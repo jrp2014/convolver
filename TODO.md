@@ -88,7 +88,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
-| **PLUG-111** | Plot options as a pull-down menu, all four options in it at every width | jrp's choice of 22 December 2026, after PLUG-110 |
 | **PLUG-113** | A speaker's level bar stays full beside "no audio yet" | With the next window change, such as PLUG-111 if small |
 | **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
@@ -372,18 +371,6 @@ done once for all three formats:
   changes workspaces, opens the disclosures and changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
-- [ ] **PLUG-111 — Make Plot options a pull-down menu.** When the plot
-  fills its room (PLUG-110), the row that **Plot options** opens lies below
-  what the window shows, so the user has to scroll to find it. jrp chose
-  (22 December 2026) a menu with Smoothing, Show Cursor, Show Paths and
-  Copy Data at every width, without the 760-wide arrangement or the
-  remembered open row, with Technical details still foldable. The
-  [design](docs/project/plans/2026-12-22-plot-options-menu.md) has the menu,
-  what goes and stays, and five
-  [open choices](docs/project/plans/2026-12-22-plot-options-menu.md#open-choices)
-  for jrp. **Done when** the menu replaces the row on macOS and
-  Windows, works from the keyboard and with a screen reader, and the
-  window guide and its pictures show it.
 - [ ] **PLUG-115 — Escape puts a Mac setting back.** In the macOS
   windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
   put the setting back as it does on Windows: AppKit's field editor takes

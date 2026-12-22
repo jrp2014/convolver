@@ -438,10 +438,10 @@ scrolling with its scrollbar in sight), and `removed()`. EDGE-2: it resizes the 
 (`checkSizeConstraint`, then `onSize`): sizes too narrow and too short
 brought to 560 points and the least height, and 5,000 points taken; at 560
 points every note under Gain and Mix and beside Latency whole in its slot;
-at 760 points the plot 200 points wider and taller, Show Cursor and Copy
-Data beside Plot shows, and neither Show Cursor nor the focus on the plot
-moving anything; at the least height the plot at its least, and with Plot
-options open Tab bringing each control it reaches into view, twice round
+at 760 points the plot 200 points wider and taller, Plot options still at
+the end of Plot shows' line, and neither Show Cursor (chosen in Plot
+options) nor the focus on the plot moving anything; at the least height the
+plot at its least, and Tab bringing each control it reaches into view, twice round
 (buttons and menus too where macOS's Keyboard navigation is on; the
 workflow runs the test with it on, then off), the same below that height,
 where the body scrolls, and a focus no key moved scrolling nothing; a refusal at 560 × 640
@@ -457,7 +457,7 @@ next view, and a size the host gives without asking first taken but not
 remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
-first, the next window opening at it within the screen's work area, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers
+first, the next window opening at it within the screen's work area, Plot options at the end of Plot shows' line and next in Tab order at 560 and 760 units, its commands (a smoothing named in the plot's note, Show Cursor moving nothing, Copy Data's answer in the button, a greyed item's command doing nothing in Impulse) and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -841,9 +841,9 @@ Five CTest tests run when the adapter is built (label `au`):
   while it still has focus), the window following the
   host window's light and dark appearance, EDGE-2's view resizing with its
   host's window (PLUG-110: every frame the host sets taken and laid out
-  for, the plot taking the extra width and height, Show Cursor and Copy
-  Data beside Plot shows at 760 points and back under Plot options at the
-  least width, Bypass inside a window narrower than that, nothing
+  for, the plot taking the extra width and height, Plot options at the end
+  of Plot shows' line at 760 points and at the least width, its items
+  greyed where they do not apply and a greyed one doing nothing, Bypass inside a window narrower than that, nothing
   remembered for a size that is not the user's, and a size set during a
   live resize remembered as the user's and the next window opening at it), the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while

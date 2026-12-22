@@ -54,7 +54,6 @@ struct ResponsePreferences {
     bool paths = false;       // Show Paths.
     bool bands = false;       // Show Bands (Decay).
     bool decay_times = false; // ▸ Decay times by band, open.
-    bool options = false;     // ▸ Plot options, open.
     // EDGE-2: the window's width and height when the user last resized it,
     // in points (1/96 inch on Windows); 0 for none (a drag that changed
     // only the width keeps no height). Windows open at them, the height as
@@ -239,6 +238,26 @@ double cursor_step(const ResponseContent&, double x, int steps);
 // Copy Data: the shown curves as tab-separated values with units, first a
 // line naming the mode; for Decay the decay times by band after them.
 std::string copy_data(const ResponseContent&);
+
+// PLUG-111: Plot options, a pull-down menu at the end of Plot shows' line
+// in both windows, at every width and in every view: its items, in their
+// order, for the content shown. An item that does not apply to the view is
+// greyed, not left out, so the menu is the same everywhere. Smoothing is a
+// submenu of the smoothings, named with the one chosen (smoothing_title()).
+enum class PlotOption { smoothing, cursor, paths, copy };
+struct PlotMenuItem {
+    PlotOption option = PlotOption::smoothing;
+    std::string title;    // "Smoothing: 1/6 octave", "Show Cursor", …
+    bool ticked = false;  // Show Cursor and Show Paths, when on.
+    bool enabled = false; // It applies to the view shown.
+    bool operator==(const PlotMenuItem&) const = default;
+};
+std::vector<PlotMenuItem> plot_menu(const ResponseContent&, const ResponsePreferences&);
+// "Smoothing: 1/6 octave": the submenu's title, and the Frequency view's
+// note, so the plot says how it is smoothed.
+std::string smoothing_title(Smoothing);
+// Whether Plot options shows: with a plot or the Routing table.
+bool plot_options_shown(const ResponseContent&);
 
 // --- What both windows lay out alike ---------------------------------------
 

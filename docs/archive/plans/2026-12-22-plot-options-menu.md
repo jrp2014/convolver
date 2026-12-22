@@ -1,8 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Plot options as a pull-down menu
 
-For jrp, who settles the open choices below, and for whoever builds
-TODO [PLUG-111](../../../TODO.md). It describes the Response workspace's
+> **Archived 22 December 2026 as done.** PR #781 built the menu on macOS
+> and Windows, with jrp's five choices below and the PLUG-113 level bar
+> fix. The [window guide](../../use/plugin-window.md) and the
+> [adapter contract](../../develop/plugin-contract.md) describe it now.
+
+For jrp, who settled the choices below, and for whoever built
+PLUG-111. It describes the Response workspace's
 **Plot options** as a pull-down menu in the macOS and Windows plug-in
 windows, checked against `main` at 787a353 (22 December 2026). It changes no
 code.
@@ -14,13 +19,14 @@ opens over the window, so nothing in the window moves and the user never
 scrolls to find an option. The row that Plot options opens today goes,
 with the 760-wide arrangement and the remembered open row. The shared
 layout's held heights stay, because the other disclosures still need them.
-Five choices are open: [open choices](#open-choices).
+jrp agreed to the five recommended choices on 22 December 2026:
+[choices](#choices).
 
 Contents: [jrp's decision](#jrps-decision) · [today](#today) ·
 [the menu](#the-menu) · [keyboard and screen readers](#keyboard-and-screen-readers) ·
 [what goes](#what-goes) · [what stays](#what-stays) ·
 [tests and documentation](#tests-and-documentation) ·
-[open choices](#open-choices) · [steps](#steps)
+[choices](#choices) · [steps](#steps)
 
 ## jrp's decision
 
@@ -68,7 +74,7 @@ Plot shows: [Effective response ▾]                [Plot options ▾]
 
 | Item | Kind | Available | What it does |
 | --- | --- | --- | --- |
-| **Smoothing** | A submenu: None, 1/24 octave, 1/6 octave, 1/3 octave, the chosen one ticked ([choice 2](#open-choices)) | Frequency | As now |
+| **Smoothing** | A submenu: None, 1/24 octave, 1/6 octave, 1/3 octave, the chosen one ticked ([choice 2](#choices)) | Frequency | As now |
 | **Show Cursor** | Ticked when on | Every view but Routing | As now: the cursor's line keeps its room, so nothing moves |
 | **Show Paths** | Ticked when on | Frequency, when the filter has several paths to a speaker | As now |
 | **Copy Data** | An action, after a separator | Whenever a plot or the routing table is shown | As now |
@@ -78,7 +84,7 @@ What the menu offers is decided once, in shared C++: a function beside
 the content and preferences, and each window draws those items in its own
 menu. That keeps the two windows' menus the same and lets the native tests
 check the items without opening a menu. An item that is not available is
-greyed or left out ([choice 1](#open-choices)).
+greyed ([choice 1](#choices)).
 
 Choosing an item changes the same preference the row's control changes
 now, and the plot redraws as it does now. Opening, choosing and closing the
@@ -87,18 +93,17 @@ for good.
 
 ## Keyboard and screen readers
 
-- **Keys.** Tab reaches Plot options once, where today it reaches up to
-  four controls. Space or Return opens the menu; the arrows, Return and Escape work inside it, as in any menu. In REAPER,
-  Space reaches the focused button only through VST3-47's key forwarding
-  (#780): the Windows `uses_key` and macOS `takeHostKey` paths have to pass
-  Space and Return to this button as they do to Choose Filter. Windows runs
-  the menu in a modal loop, so the window holds a reference and counts
-  `modal_` around it, as Choose Filter does.
-- **Names.** VoiceOver and Narrator read "Plot options" as a menu button
-  (pop-up button, or split button with no split on Windows), and each item
-  with its state: "Show Cursor, checked", "Smoothing: 1/6 octave, submenu",
-  a greyed item as unavailable. The build checks both readers in the
-  windows' accessibility tests, and Narrator in REAPER in the release smoke.
+- **Keys.** Tab reaches Plot options once, where it reached up to four
+  controls. Space opens the menu; the arrows, Return and Escape work inside
+  it, as in any menu. In REAPER, Space reaches the focused button through
+  VST3-47's key forwarding (#780), which passes Space to any button
+  (`uses_key` on Windows, `takeHostKey` on macOS). Windows runs the menu in
+  a modal loop, so the window holds a reference and counts `modal_` around
+  it, as Choose Filter does.
+- **Names.** VoiceOver reads the macOS pull-down button as "Plot options";
+  on Windows the button's name leaves out its arrow. Each item reads with
+  its state, such as "Show Cursor, checked", and a greyed item as
+  unavailable. jrp's REAPER pass checks both readers.
 - **Tab order.** Plot shows, then Plot options, then what follows under
   the plot. The Windows window's two Tab orders for the two arrangements
   become one.
@@ -152,9 +157,10 @@ for good.
   that open Plot options; [plug-in testing](../../develop/plugin-testing.md)
   where it names the row.
 
-## Open choices
+## Choices
 
-Each has a recommendation; the build follows it unless jrp says otherwise.
+Each had a recommendation. jrp agreed to all five on 22 December 2026:
+"Agreed on all five choices", with the level bar fix in its own commit.
 
 1. **Items that do not apply to the view.** Recommended: greyed, so the
    menu holds the same four items in every view, in line with jrp's reason
@@ -181,8 +187,8 @@ Each has a recommendation; the build follows it unless jrp says otherwise.
    is a key, such as C, that turns the cursor on and off while the plot has
    the focus, named in the plot's help.
 5. **The level bar fix in the same pull request.** A speaker's level bar
-   can stay full beside "no audio yet" in Response, in both windows (filed
-   by #780). Recommended:
+   can stay full beside "no audio yet" in Response, in both windows
+   (PLUG-113). Recommended:
    fix it here, as its own commit and fragment: it is small, in the same
    workspace and tests, and saves a pull request. The alternative is to
    leave it for the next window change.
@@ -193,7 +199,7 @@ Each has a recommendation; the build follows it unless jrp says otherwise.
 2. Once #780 (VST3-47, VST3-48, VST3-33), which changes the same files and
    keys, has merged: the menu on both systems, on the same branch and pull
    request, with the tests, the guide and its pictures, and the level bar
-   fix if jrp agrees.
+   fix.
 3. The independent review, then full CI by name, then ready.
 4. jrp's REAPER pass of the window steps on the next package checks the
    menu by mouse, keyboard, VoiceOver and Narrator.

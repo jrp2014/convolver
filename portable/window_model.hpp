@@ -41,11 +41,6 @@ inline constexpr double most_width = 8000;
 // EDGE-2 (jrp, 21 December 2026): "readability the constraint on the
 // contents": a line of prose holds about this many characters at most.
 inline constexpr double line_characters = 75;
-// EDGE-2: from this width, where Plot shows' line has room for them, Show
-// Cursor and Copy Data stand on it (the plan's 760-point size); narrower,
-// they stay under Plot options however they would fit, so the smallest
-// window keeps its uncrowded line.
-inline constexpr double options_beside_width = 760;
 inline constexpr double margin = 20;
 inline constexpr double inner = width - 2 * margin;
 inline constexpr double form_label = 64; // "Latency:" and the other form labels.

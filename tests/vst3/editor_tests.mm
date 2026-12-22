@@ -301,8 +301,7 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     require(reached(shown.responseWorkspace.plot) && reached(shown.settingValues[0]) &&
                 (!buttons ||
                  (reached(shown.responseWorkspace.viewMenu) &&
-                  reached(shown.responseWorkspace.optionsButton) &&
-                  reached(shown.responseWorkspace.dataCopyButton) && reached(shown.bypassButton))),
+                  reached(shown.responseWorkspace.optionsMenu) && reached(shown.bypassButton))),
             "Tab: not every control twice: " + stops);
     std::cout << "Tab brought each control into view: " << stops << '\n';
     // A focus no key moved scrolls nothing: the last event a click.
@@ -904,8 +903,8 @@ void window(const std::filesystem::path& picture) {
     // checkSizeConstraint() for each size while the edge is dragged, then
     // gives it (onSize): a width of 560 points or more and a height no
     // shorter than the least the controls need (PLUG-110: never the
-    // content's); the plot takes the extra height and width; where the line
-    // has room, Show Cursor and Copy Data stand beside Plot shows; the
+    // content's); the plot takes the extra height and width; Plot options
+    // stays at the end of Plot shows' line at every width (PLUG-111); the
     // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
@@ -913,7 +912,7 @@ void window(const std::filesystem::path& picture) {
         const NSRect plot_opened = response.plot.frame;
         // PLUG-110: the plot as tall as the opening size leaves it, no
         // shorter than its least.
-        require(!response.optionsBeside && NSHeight(plot_opened) >= convolver::view::least_plot - 1,
+        require(NSHeight(plot_opened) >= convolver::view::least_plot - 1,
                 "resizing: at 560 points, plot " + std::to_string(NSHeight(plot_opened)));
         // PLUG-110 (jrp, 22 December 2026): at the smallest width, every
         // note under Gain and Mix and beside Latency shows whole in its slot.
@@ -972,28 +971,37 @@ void window(const std::filesystem::path& picture) {
                     NSHeight(plot_wide) >= NSHeight(plot_opened) + 199,
                 "resizing: at 760, view " + text(NSStringFromRect(shown.frame)) + ", plot " +
                     text(NSStringFromRect(plot_wide)));
-        require(response.optionsBeside && response.optionsButton.state == NSControlStateValueOff &&
-                    response.cursorButton.superview == response.plotShowsMenu.superview &&
-                    response.dataCopyButton.superview == response.plotShowsMenu.superview &&
-                    !response.cursorButton.hidden && !response.dataCopyButton.hidden,
-                "resizing: Show Cursor and Copy Data beside Plot shows");
-        // PLUG-110: Show Cursor, and the focus on the plot, move neither the
-        // plot nor Show Cursor itself: the readout's line keeps its room.
+        // PLUG-111: Plot options at the end of Plot shows' line, its four
+        // items in it, as at 560 points.
         const auto on_screen = [&](NSView* v) { return [v convertRect:v.bounds toView:nil]; };
+        require(
+            response.optionsMenu.superview == response.plotShowsMenu.superview &&
+                !response.optionsMenu.hidden && response.optionsMenu.pullsDown &&
+                NSMaxX(on_screen(response.optionsMenu)) <= NSMaxX(on_screen(response.plot)) + 1 &&
+                NSMaxX(on_screen(response.optionsMenu)) >= NSMaxX(on_screen(response.plot)) - 1 &&
+                response.cursorItem.menu == response.optionsMenu.menu &&
+                response.dataCopyItem.menu == response.optionsMenu.menu &&
+                response.smoothingItem.submenu.numberOfItems == 4,
+            "resizing: Plot options at the end of Plot shows' line, at 760 points: " +
+                text(NSStringFromRect(on_screen(response.optionsMenu))));
+        // PLUG-110: Show Cursor, and the focus on the plot, move neither the
+        // plot nor Plot options: the readout's line keeps its room.
         const NSRect plot_then = on_screen(response.plot);
-        const NSRect cursor_then = on_screen(response.cursorButton);
+        const NSRect options_then = on_screen(response.optionsMenu);
         const auto cursor_line = [&](const char* what, bool reads) {
             require((response.cursorField.stringValue.length > 0) == reads &&
                         NSEqualRects(on_screen(response.plot), plot_then) &&
-                        NSEqualRects(on_screen(response.cursorButton), cursor_then),
+                        NSEqualRects(on_screen(response.optionsMenu), options_then),
                     std::string("resizing: ") + what + ": reads \"" +
                         text(response.cursorField.stringValue) + "\", plot " +
-                        text(NSStringFromRect(on_screen(response.plot))) + ", Show Cursor " +
-                        text(NSStringFromRect(on_screen(response.cursorButton))));
+                        text(NSStringFromRect(on_screen(response.plot))) + ", Plot options " +
+                        text(NSStringFromRect(on_screen(response.optionsMenu))));
         };
-        [response.cursorButton performClick:nil];
+        [response chooseOption:response.cursorItem];
+        require(response.cursorItem.state == NSControlStateValueOn, "Show Cursor is not ticked");
         cursor_line("Show Cursor on", true);
-        [response.cursorButton performClick:nil];
+        [response chooseOption:response.cursorItem];
+        require(response.cursorItem.state == NSControlStateValueOff, "Show Cursor stays ticked");
         cursor_line("Show Cursor off", false);
         [shown.window makeFirstResponder:response.plot];
         cursor_line("the focus on the plot", true);
@@ -1058,7 +1066,7 @@ void window(const std::filesystem::path& picture) {
                     "resizing: buttons resized" + at_w);
             for (NSView* v in @[
                      response.plot, shown.chooseButton, shown.bypassButton, shown.settingValues[0],
-                     response.optionsButton, shown.workspaceBar
+                     response.optionsMenu, shown.workspaceBar
                  ])
                 require(v.hidden || NSMaxX(in_view(v)) <= NSWidth(shown.frame) + 0.5,
                         "resizing: " + text(v.className) + " outside the window" + at_w);
@@ -1145,20 +1153,16 @@ void window(const std::filesystem::path& picture) {
         }
         std::filesystem::remove_all(refused_folder);
 
-        // PLUG-110: at the least height with Plot options open, the
-        // workspace scrolls and Tab brings each control into view.
+        // PLUG-110: at the least height, the workspace scrolls and Tab
+        // brings each control into view.
         ViewRect low(0, 0, 560, static_cast<int32>([shown sizeWithin:NSMakeSize(560, 100)].height));
-        require(view->onSize(&low) == kResultTrue &&
-                    response.optionsButton.state == NSControlStateValueOff,
-                "Tab: the least height");
-        [response.optionsButton performClick:nil];
+        require(view->onSize(&low) == kResultTrue, "Tab: the least height");
         tab_reveals(shown, response.enclosingScrollView);
         // Shorter than the least, where the host forces it: the body scrolls.
         ViewRect forced(0, 0, 560, low.getHeight() - 150);
         require(view->onSize(&forced) == kResultTrue, "Tab: a forced short window");
         tab_reveals(shown, shown.workspaceBar.enclosingScrollView);
         require(view->onSize(&low) == kResultTrue, "Tab: the least height again");
-        [response.optionsButton performClick:nil];
         [shown.window makeFirstResponder:nil];
         [shown.window orderOut:nil];
         require(frame.asked.empty(), "resizing asked the host for a size");

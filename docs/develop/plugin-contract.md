@@ -1325,8 +1325,9 @@ How each adapter meets the contract where its format differs:
   a size `onSize` gives after that check is the user's, which the view
   remembers for the next window (`ResponsePreferences` in
   `portable/response_view.hpp`); any other size is the host's, taken but
-  never remembered. Show Cursor and Copy Data stand beside Plot shows from
-  760 points (`layout::options_beside_width`) where the line has room. The
+  never remembered. Plot options is a pull-down menu at the end of Plot
+  shows' line at every width (PLUG-111), its items and which are greyed
+  from `plot_menu()`, so it opens over the window and moves nothing. The
   Windows view does the same in units of 1/96 inch, and the Audio Unit's
   view resizes with its host's window (`autoresizingMask`), taking every
   frame the host sets and remembering only one set during a live resize

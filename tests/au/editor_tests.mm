@@ -2134,49 +2134,56 @@ void response_workspace() {
                     !response.plot.hidden,
                 std::string("the ") + response_view_name(v) + " view");
     }
-    // Plot options, Show Cursor and Decay times by band change no content,
-    // but each shows its controls at once.
-    // PLUG-110: opening them moves neither the plot nor the button under
-    // the pointer: the workspace scrolls instead (FrameNeeds::held).
-    require(response.optionsButton.state == NSControlStateValueOff, "options start closed");
+    // PLUG-111: Plot options is a menu with its four items in every view,
+    // greyed where they do not apply.
+    require(response.optionsMenu.pullsDown && !response.optionsMenu.hidden &&
+                response.smoothingItem.enabled && response.cursorItem.enabled &&
+                response.dataCopyItem.enabled &&
+                [response.smoothingItem.title isEqualToString:@"Smoothing: 1/6 octave"] &&
+                response.smoothingItem.submenu.numberOfItems == 4,
+            "Plot options in Frequency: " + text(response.smoothingItem.title));
+    // Choosing a smoothing names it in the item and in the plot's note.
+    [response chooseOption:[response.smoothingItem.submenu itemAtIndex:3]];
+    require([response.smoothingItem.title isEqualToString:@"Smoothing: 1/3 octave"] &&
+                [response.smoothingItem.submenu itemAtIndex:3].state == NSControlStateValueOn &&
+                response.content.note == "Smoothing: 1/3 octave.",
+            "Smoothing: " + text(response.smoothingItem.title));
+    [response chooseOption:[response.smoothingItem.submenu itemAtIndex:2]];
+    require(response.content.note == "Smoothing: 1/6 octave.", "Smoothing back to 1/6 octave");
+    // PLUG-110: Show Cursor moves neither Plot options nor the plot: the
+    // readout has its line whether it shows or not.
     NSScrollView* response_scroll = response.enclosingScrollView;
     const auto in_scroll = [&](NSView* v) {
         return [v convertRect:v.bounds toView:response_scroll];
     };
-    const NSRect options_then = in_scroll(response.optionsButton);
+    const NSRect options_then = in_scroll(response.optionsMenu);
     const NSRect plot_then = in_scroll(response.plot);
-    [response.optionsButton performClick:nil];
-    require(!response.smoothingMenu.hidden && !response.smoothingMenu.superview.hidden &&
-                !response.dataCopyButton.superview.hidden,
-            "Plot options did not open");
-    require(NSEqualRects(in_scroll(response.optionsButton), options_then) &&
-                NSEqualRects(in_scroll(response.plot), plot_then),
-            "Plot options moved the button or the plot: " +
-                text(NSStringFromRect(in_scroll(response.optionsButton))) + " from " +
-                text(NSStringFromRect(options_then)) + ", plot " +
-                text(NSStringFromRect(in_scroll(response.plot))) + " from " +
-                text(NSStringFromRect(plot_then)));
-    // PLUG-110: nor does Show Cursor move its own button or the plot: the
-    // readout has its line whether it shows or not.
-    const NSRect cursor_then = in_scroll(response.cursorButton);
     const auto cursor_moved = [&] {
-        return !NSEqualRects(in_scroll(response.cursorButton), cursor_then) ||
+        return !NSEqualRects(in_scroll(response.optionsMenu), options_then) ||
                !NSEqualRects(in_scroll(response.plot), plot_then);
     };
     require(response.cursorField.stringValue.length == 0 && !response.cursorField.hidden,
             "the cursor's line has no room while the cursor is hidden");
-    [response.cursorButton performClick:nil];
-    require(response.plot.showsCursor && response.cursorField.stringValue.length > 0,
+    [response chooseOption:response.cursorItem];
+    require(response.plot.showsCursor && response.cursorField.stringValue.length > 0 &&
+                response.cursorItem.state == NSControlStateValueOn,
             "Show Cursor");
-    require(!cursor_moved(), "Show Cursor moved its button or the plot: " +
-                                 text(NSStringFromRect(in_scroll(response.cursorButton))) +
-                                 " from " + text(NSStringFromRect(cursor_then)));
-    [response.cursorButton performClick:nil];
+    require(!cursor_moved(), "Show Cursor moved Plot options or the plot: " +
+                                 text(NSStringFromRect(in_scroll(response.optionsMenu))) +
+                                 " from " + text(NSStringFromRect(options_then)));
+    [response chooseOption:response.cursorItem];
     require(!response.plot.showsCursor && response.cursorField.stringValue.length == 0 &&
-                !cursor_moved(),
+                response.cursorItem.state == NSControlStateValueOff && !cursor_moved(),
             "Show Cursor off");
-    [response.optionsButton performClick:nil];
-    require(response.dataCopyButton.superview.hidden, "Plot options did not close");
+    // Routing greys all but Copy Data, and a greyed item does nothing.
+    [response chooseView:ResponseView::routing];
+    require(!response.optionsMenu.hidden && !response.smoothingItem.enabled &&
+                !response.cursorItem.enabled && !response.pathsItem.enabled &&
+                response.dataCopyItem.enabled,
+            "Plot options in Routing");
+    [response chooseOption:response.cursorItem];
+    require(response.cursorItem.state == NSControlStateValueOff, "a greyed Show Cursor acted");
+    [response chooseView:ResponseView::frequency];
     // Copy Data names the mode first, then the curves with their units.
     NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
     response.pasteboard = board;
@@ -2184,7 +2191,8 @@ void response_workspace() {
     NSString* copied = [board stringForType:NSPasteboardTypeString];
     require([copied hasPrefix:@(response.content.caption.c_str())] &&
                 contains(copied, "Frequency (Hz)\t") &&
-                [response.dataCopyButton.title isEqualToString:@"Copied"],
+                [[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Copied"] &&
+                NSEqualRects(in_scroll(response.optionsMenu), options_then),
             "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
     [board releaseGlobally];
     // Another workspace stops reading; Response comes back as it was.
@@ -2196,15 +2204,15 @@ void response_workspace() {
     // itself out for whatever size it is given, never setting its own frame
     // (pluginval's host follows the view's frame: a view that answered a
     // frame with another fed each change back). A size gives the view its
-    // width, and where Plot shows' line has room, Show Cursor and Copy Data
-    // stand on it; the plot takes the height. Only a size the user drags to
-    // is remembered.
+    // width, Plot options stays at the end of Plot shows' line (PLUG-111),
+    // and the plot takes the height. Only a size the user drags to is
+    // remembered.
     {
         require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
                 "the view does not resize with the host's window");
         const NSRect opened = view.frame;
         const NSRect plot_opened = response.plot.frame;
-        require(!response.optionsBeside && NSWidth(opened) == 560, "resizing: at 560 points");
+        require(NSWidth(opened) == 560, "resizing: at 560 points");
         const NSUInteger fits = view.fitCount;
         [view setFrameSize:opened.size];
         require(view.fitCount == fits, "resizing: the same size laid the view out again");
@@ -2212,21 +2220,21 @@ void response_workspace() {
         require(NSWidth(view.frame) == 760 && NSHeight(view.frame) == NSHeight(opened) + 200 &&
                     std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
                     NSHeight(response.plot.frame) > NSHeight(plot_opened) + 150 &&
-                    response.optionsBeside &&
-                    response.cursorButton.superview == response.plotShowsMenu.superview &&
-                    !response.cursorButton.hidden && !response.dataCopyButton.hidden,
+                    response.optionsMenu.superview == response.plotShowsMenu.superview &&
+                    !response.optionsMenu.hidden,
                 "resizing: at 760, view " + text(NSStringFromRect(view.frame)) + ", plot " +
                     text(NSStringFromRect(response.plot.frame)));
-        // Impulse has nothing left for Plot options: its toggle goes.
+        // Impulse keeps Plot options, Smoothing greyed (PLUG-111).
         [response chooseView:ResponseView::impulse];
-        require(response.optionsButton.hidden && !response.dataCopyButton.hidden,
-                "resizing: Impulse kept Plot options");
+        require(!response.optionsMenu.hidden && !response.smoothingItem.enabled &&
+                    response.cursorItem.enabled,
+                "resizing: Impulse's Plot options");
         [response chooseView:ResponseView::frequency];
-        // Narrower than the least: laid out at 560 points, the controls back
-        // in Plot options; the frame stays the host's.
+        // Narrower than the least: laid out at 560 points; the frame stays
+        // the host's.
         [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
-        require(NSWidth(view.frame) == 300 && !response.optionsBeside &&
-                    response.cursorButton.superview != response.plotShowsMenu.superview,
+        require(NSWidth(view.frame) == 300 &&
+                    response.optionsMenu.superview == response.plotShowsMenu.superview,
                 "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)) +
                     ", held by " +
                     text([view constraintsAffectingLayoutForOrientation:
@@ -2271,8 +2279,7 @@ void response_workspace() {
         [view viewWillStartLiveResize];
         [view setFrameSize:NSMakeSize(760, NSHeight(before) + 200)];
         [view viewDidEndLiveResize];
-        require(NSWidth(view.frame) == 760 &&
-                    NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5 && response.optionsBeside,
+        require(NSWidth(view.frame) == 760 && NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5,
                 "resizing: the user's drag to 760 gave " + text(NSStringFromRect(view.frame)));
         // After the drag, a frame is the host's: taken, not remembered.
         const NSSize dragged = view.frame.size;

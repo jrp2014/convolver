@@ -1076,36 +1076,40 @@ void window(const fs::path& picture) {
         SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                      reinterpret_cast<LPARAM>(views));
         require(IsWindowVisible(item(shown, win::response_plot)), "Frequency again");
-        // Plot options and Show Cursor change no content, but each shows its
-        // controls at once.
-        require(!checked(item(shown, win::response_options)) &&
-                    !IsWindowVisible(item(shown, win::response_copy)),
-                "options start closed");
-        // PLUG-110: opening them moves neither the plot nor the button
-        // under the pointer: the workspace scrolls instead.
-        const RECT options_then = own_rect(item(shown, win::response_options));
+        // PLUG-111: Plot options is a button that drops a menu; its
+        // commands come as WM_COMMAND, as the menu sends them.
+        HWND options = item(shown, win::response_options);
+        require(IsWindowVisible(options) &&
+                    (GetWindowLongW(options, GWL_STYLE) & BS_TYPEMASK) == BS_PUSHBUTTON,
+                "Plot options' button");
+        const auto plot_command = [&](int id) {
+            SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+        };
+        // A smoothing chosen there is named in the plot's note.
+        plot_command(win::plot_smoothing_first + 3);
+        require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/3 octave.") !=
+                    std::wstring::npos,
+                "Smoothing: " + utf8(text(item(shown, win::response_caption))));
+        plot_command(win::plot_smoothing_first + 2);
+        // PLUG-110: Show Cursor moves neither Plot options nor the plot: the
+        // readout's line keeps its room while it is hidden.
+        const RECT options_then = own_rect(options);
         const RECT plot_then = own_rect(item(shown, win::response_plot));
-        click(item(shown, win::response_options));
-        require(IsWindowVisible(item(shown, win::response_copy)) &&
-                    IsWindowVisible(item(shown, win::response_smoothing)),
-                "Plot options did not open");
-        require(same_rect(own_rect(item(shown, win::response_options)), options_then) &&
-                    same_rect(own_rect(item(shown, win::response_plot)), plot_then),
-                "Plot options moved the button or the plot");
-        // Nor does Show Cursor move itself or the plot: the readout's line
-        // keeps its room while it is hidden.
-        const RECT cursor_then = own_rect(item(shown, win::response_cursor_toggle));
         for (const bool on : {true, false}) {
-            click(item(shown, win::response_cursor_toggle));
-            require(
-                (IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == on &&
-                    same_rect(own_rect(item(shown, win::response_cursor_toggle)), cursor_then) &&
-                    same_rect(own_rect(item(shown, win::response_plot)), plot_then),
-                on ? "Show Cursor, or it moved its own button or the plot"
-                   : "Show Cursor off, or it moved its own button or the plot");
+            plot_command(win::plot_cursor);
+            require((IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == on &&
+                        same_rect(own_rect(options), options_then) &&
+                        same_rect(own_rect(item(shown, win::response_plot)), plot_then),
+                    on ? "Show Cursor, or it moved Plot options or the plot"
+                       : "Show Cursor off, or it moved Plot options or the plot");
         }
-        click(item(shown, win::response_options));
-        require(!IsWindowVisible(item(shown, win::response_copy)), "Plot options did not close");
+        // Copy Data's answer stands in the button, which keeps its place.
+        plot_command(win::plot_copy);
+        require((text(options) == L"Copied" || text(options) == L"Copy failed") &&
+                    same_rect(own_rect(options), options_then),
+                "Copy Data: " + utf8(text(options)));
+        tick(shown, win::data_copied_timer);
+        require(text(options).starts_with(L"Plot options"), "Copy Data's answer stayed");
         // PLUG-76: Mix and Bypass add a sentence to the caption and move
         // nothing, in a view with a note under it (Impulse) and without.
         const auto mix_before = c.getParamNormalized(mix_id);
@@ -2212,11 +2216,16 @@ void window_resizing() {
         }
         SetWindowTextW(note, before.c_str());
     }
-    // At the smallest width, Show Cursor and Copy Data are Plot options'.
-    require(!IsWindowVisible(item(shown, win::response_cursor_toggle)) &&
-                !IsWindowVisible(item(shown, win::response_copy)) &&
-                IsWindowVisible(item(shown, win::response_options)),
-            "resizing: the options at 560 units");
+    // PLUG-111: Plot options at the end of Plot shows' line, at every width.
+    const auto options_at_end = [&](const char* at) {
+        HWND options = item(shown, win::response_options);
+        const RECT o = own_rect(options), shows = own_rect(item(shown, win::response_shows));
+        require(IsWindowVisible(options) && o.left >= shows.right && o.top < shows.bottom &&
+                    std::abs(o.right - own_rect(plot).right) <= 1 &&
+                    GetNextDlgTabItem(shown, item(shown, win::response_shows), FALSE) == options,
+                std::string("resizing: Plot options at ") + at);
+    };
+    options_at_end("560 units");
 
     // The host asks; the view gives the nearest size it can take.
     ViewRect narrow(0, 0, units(300), 100);
@@ -2244,8 +2253,7 @@ void window_resizing() {
             "resizing: after a width alone, window " + std::to_string(height_of(own_rect(shown))) +
                 " high in a frame " + std::to_string(given.getHeight()) + " high");
 
-    // Wider and taller: the plot takes all of it, and the controls join
-    // Plot shows' line, in the order they stand on screen.
+    // Wider and taller: the plot takes all of it.
     ViewRect larger(0, 0, units(760), height_of(opened) + units(200));
     require(view->checkSizeConstraint(&larger) == kResultTrue && larger.getWidth() == units(760) &&
                 larger.getHeight() == height_of(opened) + units(200),
@@ -2253,8 +2261,6 @@ void window_resizing() {
     require(view->onSize(&larger) == kResultTrue, "resizing: onSize");
     pump();
     const RECT wide = own_rect(shown), plot_wide = own_rect(plot);
-    HWND cursor_toggle = item(shown, win::response_cursor_toggle);
-    HWND copy = item(shown, win::response_copy);
     HWND options = item(shown, win::response_options);
     require(width_of(wide) == units(760) && height_of(wide) == larger.getHeight() &&
                 std::abs(width_of(plot_wide) - width_of(plot_opened) - units(200)) <= 1 &&
@@ -2264,43 +2270,50 @@ void window_resizing() {
             "resizing: at 760, window " + std::to_string(width_of(wide)) + " x " +
                 std::to_string(height_of(wide)) + ", plot " + std::to_string(width_of(plot_wide)) +
                 " x " + std::to_string(height_of(plot_wide)));
-    require(!checked(options) && IsWindowVisible(cursor_toggle) && IsWindowVisible(copy) &&
-                IsWindowVisible(options) &&
-                own_rect(cursor_toggle).top < own_rect(item(shown, win::response_shows)).bottom &&
-                own_rect(cursor_toggle).right <= own_rect(copy).left &&
-                own_rect(copy).right <= own_rect(options).left &&
-                own_rect(options).right <= wide.right,
-            "resizing: Show Cursor and Copy Data beside Plot shows");
-    require(GetNextDlgTabItem(shown, item(shown, win::response_shows), FALSE) == cursor_toggle &&
-                GetNextDlgTabItem(shown, cursor_toggle, FALSE) == copy &&
-                GetNextDlgTabItem(shown, copy, FALSE) == options,
-            "resizing: Tab does not follow Plot shows' line");
+    options_at_end("760 units");
     // PLUG-110: Show Cursor, and the focus on the plot, move neither the plot
-    // nor Show Cursor itself: the readout's line keeps its room.
-    const RECT cursor_then = own_rect(cursor_toggle);
+    // nor Plot options: the readout's line keeps its room.
+    const RECT options_then = own_rect(options);
     const auto cursor_line = [&](const char* what, bool reads) {
         require((IsWindowVisible(item(shown, win::response_cursor)) != FALSE) == reads &&
                     same_rect(own_rect(shown), wide) && same_rect(own_rect(plot), plot_wide) &&
-                    same_rect(own_rect(cursor_toggle), cursor_then),
-                std::string("resizing: ") + what + " beside Plot shows: the readout, or the plot " +
-                    "or Show Cursor moved: " + std::to_string(own_rect(cursor_toggle).top) +
-                    " from " + std::to_string(cursor_then.top));
+                    same_rect(own_rect(options), options_then),
+                std::string("resizing: ") + what + ": the readout, or the plot or Plot " +
+                    "options moved: " + std::to_string(own_rect(options).top) + " from " +
+                    std::to_string(options_then.top));
     };
-    click(cursor_toggle);
+    const auto plot_command = [&](int id) {
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+    };
+    plot_command(win::plot_cursor);
     cursor_line("Show Cursor on", true);
-    click(cursor_toggle);
+    plot_command(win::plot_cursor);
     cursor_line("Show Cursor off", false);
     SetFocus(plot);
     cursor_line("the focus on the plot", true);
     SetFocus(shown);
     cursor_line("the focus off the plot", false);
-    // Impulse has no options left to show: the toggle goes.
+    // PLUG-111: Impulse keeps Plot options; a greyed item's command (here
+    // Smoothing) does nothing.
     HWND views = item(shown, win::response_view);
     SendMessageW(views, CB_SETCURSEL, 0, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
-    require(!IsWindowVisible(options) && IsWindowVisible(copy) && same_rect(own_rect(shown), wide),
-            "resizing: Impulse kept the options' toggle");
+    require(IsWindowVisible(options) && same_rect(own_rect(options), options_then) &&
+                same_rect(own_rect(shown), wide),
+            "resizing: Impulse moved or hid Plot options");
+    const auto caption_before = text(item(shown, win::response_caption));
+    plot_command(win::plot_smoothing_first);
+    SendMessageW(views, CB_SETCURSEL, 1, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+    require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/6 octave.") !=
+                std::wstring::npos,
+            "a greyed Smoothing acted: " + utf8(text(item(shown, win::response_caption))) +
+                " after " + utf8(caption_before));
+    SendMessageW(views, CB_SETCURSEL, 0, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
     // PLUG-110: another view, chosen above the plot, fills the plot's room
     // again: no blank under Response, and nothing to scroll.
     {
