@@ -414,7 +414,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // which scrolls as one inside the height left (workspaceScroll_), and
     // playback, which keeps the bottom edge.
     NSStackView* topLine_;
-    NSStackView* statusBadge_; // The status's symbol and word, on the top line.
+    NSStackView* statusBadge_;    // The status's symbol and word, on the top line.
+    NSLayoutConstraint* topWide_; // The top line as wide as the view, its margins left.
     NSScrollView* body_;
     CONVOLVER_FLIPPED_VIEW* bodyDocument_;
     NSStackView* stack_; // The problems area, the description and the workspace bar.
@@ -626,10 +627,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // AppKit's layout engine here.)
     statusBadge_ = badge;
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
-    NSLayoutConstraint* top_wide = [top_line.widthAnchor constraintEqualToConstant:inner];
-    top_wide.priority = NSLayoutPriorityDefaultHigh;
-    widths_.constraint(top_wide, inner);
-    top_wide.active = YES;
+    // As wide as the view itself, not the layout (fitTopLine:): wider, it
+    // would pull a view the host set narrower back to the layout's width.
+    topWide_ = [top_line.widthAnchor constraintEqualToConstant:inner];
+    topWide_.priority = NSLayoutPriorityDefaultHigh;
+    topWide_.active = YES;
     topLine_ = top_line;
     [self addSubview:top_line];
     [self addSubview:body_];
@@ -1273,7 +1275,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // PLUG-110: what of the top line a window `width` wide has room for, Bypass
 // always: the status, then Choose Filter, hidden while they do not fit.
 - (void)fitTopLine:(CGFloat)width {
-    const CGFloat room = width - 2 * margin;
+    const CGFloat room = std::max<CGFloat>(width - 2 * margin, 0);
+    topWide_.constant = room;
     const CGFloat bypass = _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width;
     const CGFloat choose = loader_ ? _chooseButton.fittingSize.width + 10 : 0;
     const BOOL choose_fits = choose + bypass <= room;
