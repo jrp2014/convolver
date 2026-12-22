@@ -312,6 +312,11 @@ double window_width(double given) {
     return std::clamp(given, layout::width, layout::most_width);
 }
 
+double reading_width(double wide, double extra, double character) {
+    const double least = wide - std::max(extra, 0.0);
+    return std::min(wide, std::max(least, layout::line_characters * std::max(character, 0.0)));
+}
+
 FittedHeight fit_height(double natural, double given, double plot, std::vector<double> parts) {
     FittedHeight f{natural, plot, std::move(parts), 0};
     if (!(given > 0))

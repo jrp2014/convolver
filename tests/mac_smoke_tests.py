@@ -51,6 +51,7 @@ PLUGIN_TEXTS = (
     'Try an Example',
     'Reservoir',
     'reservoir.txt',
+    'About these figures',
 )
 
 

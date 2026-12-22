@@ -635,8 +635,9 @@ and the owner's decision its row names, and keeps its
   with the decay times that EDGE-27 added, and the displays in both
   windows (steps 7 and 8,
   [Response](docs/use/plugin-window.md#what-the-window-shows)) are built,
-  and the window resizes from 560 to 1,600 points wide where the host
-  allows it, the plot taking the room ([opening the
+  and the window resizes from 560 points wide, with no widest, where the
+  host allows it, the plot taking the room and prose keeping a readable
+  width ([opening the
   window](docs/use/plugin-window.md#opening-the-window)). Still open:
   Speakers beside Response where both fit (decision 21); the other
   speakers' annotations a larger window adds; checking each host's
