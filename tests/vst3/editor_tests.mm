@@ -31,6 +31,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -210,9 +211,10 @@ void keep_picture(NSView* view, const std::filesystem::path& file) {
 // last back to the first. Tab reaches buttons and menus only with Keyboard
 // navigation on in System Settings, as the VST3 workflow has it; without it,
 // the plot and the typed boxes: CI runs both. The key is sent as the
-// application takes one from its queue. On macOS 27 a window of an
-// application that is not in front may leave the focus where it is; the test
-// then moves it as the window does for Tab, and says how often.
+// application takes one from its queue. On macOS 27 this window, not the key
+// one, left the focus where it was for most Tabs (jrp's Mac, 22 December
+// 2026: 68 of 80 with the setting on, 20 with it off); the test then moves it
+// as the window does for Tab, and says how often and from which controls.
 void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     NSWindow* window = shown.window;
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
@@ -234,6 +236,7 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     std::vector<NSView*> met;
     std::string lost;
     std::size_t inside = 0, moved = 0;
+    std::set<std::string> moved_from;
     for (int i = 0; i < 80; ++i) {
         [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown
                                                 location:NSZeroPoint
@@ -255,6 +258,7 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
         [window sendEvent:tab];
         if (before && in_focus() == before) {
             ++moved;
+            moved_from.insert(text(before.className));
             [window selectKeyViewFollowingView:before];
         }
         NSView* focused = in_focus();
@@ -285,9 +289,13 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     require(lost.empty(), "Tab: the focus went out of sight:" + lost);
     const BOOL buttons = NSApp.isFullKeyboardAccessEnabled;
     const auto reached = [&](NSView* v) { return std::ranges::count(met, v) >= 2; };
-    const std::string stops = std::to_string(met.size()) + " stops, " + std::to_string(inside) +
-                              " in the workspace, keyboard navigation " + (buttons ? "on" : "off") +
-                              (moved ? ", " + std::to_string(moved) + " moved by the test" : "");
+    std::string kinds;
+    for (const auto& kind : moved_from)
+        kinds += " " + kind;
+    const std::string stops =
+        std::to_string(met.size()) + " stops, " + std::to_string(inside) +
+        " in the workspace, keyboard navigation " + (buttons ? "on" : "off") +
+        (moved ? ", " + std::to_string(moved) + " moved by the test, from" + kinds : "");
     require(reached(shown.responseWorkspace.plot) && reached(shown.settingValues[0]) &&
                 (!buttons ||
                  (reached(shown.responseWorkspace.viewMenu) &&

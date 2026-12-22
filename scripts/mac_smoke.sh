@@ -465,7 +465,7 @@ ask "E2. Did the Gain box show Estimated's figure at once, and the level on the 
 pause "Quit REAPER (don't save)."
 
 say ""
-say "== F. A list that follows the host's format, and Reservoir saved, in REAPER (about 13 minutes)"
+say "== F. A list that follows the host's format, and Reservoir saved, in REAPER (about 14 minutes)"
 LIST_PROJECT="$WORK/list-follows-format.rpp"
 pause "Open REAPER and $(rate_steps 48000). New project; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and open Technical details in the window."
 ask "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?"
@@ -496,7 +496,11 @@ pause "Set System Settings > Appearance > Show scroll bars to When scrolling. In
 ask "F7. Did the window keep its size, with a scroll bar beside Details before you scroll? Scrolling, do you reach the Log line, with About these figures ending in a full sentence?"
 pause "Close Technical details. Drag the corner of REAPER's window holding Convolver to make it wider and taller, then close Convolver's window and open it again."
 ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it?"
-pause "Set Show scroll bars back as you had it, and quit REAPER (don't save)."
+# PLUG-110: in the editor test on macOS 27 most Tabs leave the focus where it
+# is and the test moves it on, so a host has to show Tab at work.
+pause "Turn System Settings > Keyboard > Keyboard navigation on. In Convolver's window choose Show: Response, click in the Gain box and press Tab until the focus is back in the Gain box. Then turn Keyboard navigation off and do the same again."
+ask "F9. With Keyboard navigation on, did Tab reach the menus, buttons and sliders too, each scrolled into view? With it off, did it still go between the Gain box, the plot and the Mix box? Did it stick anywhere, or leave Convolver's window for REAPER's?"
+pause "Set Keyboard navigation and Show scroll bars back as you had them, and quit REAPER (don't save)."
 
 say ""
 say "== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)"

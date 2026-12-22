@@ -395,7 +395,7 @@ The parts, common journeys first and corner cases last:
 | C | The new Apple silicon installer over it, as a user runs it, choosing **Install for me only**, then `auval` | 3 |
 | D | [REAPER from one command](#reaper-from-one-command) three times: render, save and reopen against the example's `expected.wav`, the first run with `auval` working in another process ([repeat runs](#repeat-runs-for-a-silent-reopened-render)) | 6 |
 | E | The previous release's project reopened in the new one, and Auto (Estimated) | 3 |
-| F | A list that follows the host's format (EDGE-1): the echo at 48 kHz and the repeat at 96 kHz with the window closed, the project reopened without the list's files, the shipped `formats.txt` at both rates and on a six-channel track; the **Reservoir** example (about 63 MiB of saved state) saved and reopened (PLUG-45) | 13 |
+| F | A list that follows the host's format (EDGE-1): the echo at 48 kHz and the repeat at 96 kHz with the window closed, the project reopened without the list's files, the shipped `formats.txt` at both rates and on a six-channel track; the **Reservoir** example (about 63 MiB of saved state) saved and reopened (PLUG-45); the window resized, and Tab through it with Keyboard navigation on and off (PLUG-110) | 14 |
 | G | The Audio Unit in GarageBand at 44.1 kHz, and bypass; a filter chosen from a copy in Downloads refused with the Music/Convolver advice while the echo plays on (AU-22); the **Reservoir** example saved and reopened through GarageBand's Audio Unit hosting process (PLUG-45) | 9 |
 | H | The Intel installer: `auval`, REAPER from one command and the Audio Unit in REAPER, all under Rosetta | 8 |
 | I | Corner cases: no list entry for 44.1 kHz (Mismatch), and a file at another rate refused while the list plays (the badge stays Active and a red box gives the reason) | 5 |
@@ -1264,14 +1264,18 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    the host's Undo, where it has one for plug-in settings.
    **Q4.** Was the echo clearly quieter on Return, did Escape put −12 back
    and leave the window open, and did you hear the level return on Undo?
-5. With Keyboard navigation still on from step 2 on macOS (without it Tab
-   never reaches the buttons), press Tab from Choose Filter through the
-   whole window, then Shift-Tab.
-   Press Space on **Technical details** and on **Copy Diagnostics**.
+5. Click in the Gain box and press Tab until the focus is back there, then
+   Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left
+   it, then off (Tab then reaches only the plot and the text), then turn it
+   on again. On macOS 27 this step is the check of Tab: in the editor
+   test's window, which is not the active one, most Tabs left the focus
+   where it was and the test moved it on itself. Then press Space on **Technical details** and on **Copy
+   Diagnostics**.
    **Q5.** Did each control come into view as the focus reached it, in an
-   order that made sense, and where did the focus leave the window? Did
-   Space work the control, or start the host playing? (On 1.4.53 REAPER
-   took Space on macOS, and Return and Escape on Windows: VST3-47.)
+   order that made sense? Did the focus stick anywhere, and where did it
+   leave the window? Say so for Keyboard navigation on and off. Did Space
+   work the control, or start the host playing? (On 1.4.53 REAPER took
+   Space on macOS, and Return and Escape on Windows: VST3-47.)
 6. On **Response**, drag the window's corner wider and taller, then as
    narrow and as short as the host allows (in GarageBand, if it lets you).
    Do this on a laptop screen, a desktop screen and an ultrawide one, if you
