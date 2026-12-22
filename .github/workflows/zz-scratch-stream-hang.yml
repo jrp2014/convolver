@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Scratch: reproduce the native.stream hang on macOS (removed before review).
+name: Scratch stream hang
+on:
+  push:
+    branches: [claude/project-thread-xfvu63]
+    paths: ['scratch/**', '.github/workflows/zz-scratch-stream-hang.yml', 'portable/stream_main.cpp']
+permissions:
+  contents: read
+jobs:
+  stress:
+    name: ${{ matrix.os }} / ${{ matrix.load }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        load: [idle, cpu, suite]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - run: brew install fftw libsndfile
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-g && cmake --build build --target convolver_stream --parallel
+      - name: Stress
+        run: |
+          set +e
+          if [ "${{ matrix.load }}" != idle ]; then
+            for i in $(seq $(( $(sysctl -n hw.ncpu) * 2 ))); do (yes > /dev/null &) ; done
+          fi
+          if [ "${{ matrix.load }}" = suite ]; then
+            n=0; fails=0
+            while [ $n -lt 150 ]; do
+              python tests/native/stream_tests.py build/convolver-stream > /tmp/run.txt 2>&1 || { fails=$((fails+1)); cat /tmp/run.txt; for p in $(pgrep -f build/convolver-stream); do sudo sample $p 1 -mayDie -file /tmp/s.txt; cat /tmp/s.txt; sudo lldb -p $p --batch -o 'thread backtrace all' -o detach; kill -9 $p; done; }
+              n=$((n+1))
+            done
+            echo "suite runs: $n, failures: $fails"
+            status=$fails
+          else
+            python scratch/stress.py build/convolver-stream 600 6
+            status=$?
+          fi
+          pkill yes
+          exit $status
