@@ -1297,6 +1297,19 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 7. Drag the window to a size you will recognise, then close and open it.
    Quit the host and do the same in a new project.
    **Q7.** Did it open at your size both times?
+8. On **Response** with the echo playing, click **Plot options** and choose
+   **Smoothing › 1/3 octave**. Tab to Plot options (on macOS with Keyboard
+   navigation on), open it with Space and choose **Show Cursor** with the
+   arrow keys and Return, then open it with Return and choose **Copy
+   Data**. Paste into a text editor. Choose **View › Routing** and open
+   Plot options once more. Then stop the host, press **Clear Peaks** on
+   **Speakers** and come back to **Response**.
+   **Q8.** Did each key open the menu with the host's playback unchanged,
+   and did anything in the window move? Did the plot's note name the
+   smoothing, the cursor's line appear, the button read **Copied**, and
+   the paste hold the curves? Was all but Copy Data greyed in Routing? Did
+   the level bar beside **Speaker** follow the echo down as well as up, and
+   was it empty at the end?
 
 ### The macOS window with VoiceOver
 
@@ -1311,6 +1324,8 @@ In REAPER, then in GarageBand. Step 2 is in REAPER only.
    Plot options, the finding under the plot and Speaker, and did it reach
    the plot at all (EDGE-2)? Did it announce the refusal once, as it
    appeared, without moving the focus, and did it say "Diagnostics copied"?
+   Was Plot options read as a menu button, each of its items with its tick
+   or as dimmed, and did Copy Data say "Data copied" (PLUG-111)?
 2. Turn on *System Settings › Appearance › Dark* and REAPER's own *Allow
    10.14+ dark mode* preference, and restart REAPER. Load Echo and take a
    picture on Response, on Speakers, and in Details with Technical details
@@ -1357,7 +1372,9 @@ REAPER:
    each key (the setting, such as "-12 dB" and "50% wet", or a percentage
    of its travel: VST3-33), for Response's controls and the plot (EDGE-2),
    and for Copy Diagnostics? Was each refusal announced once, without the
-   focus moving (VST3-48)?
+   focus moving (VST3-48)? Was Plot options a menu button, collapsed until
+   opened, each item read with its tick or as unavailable, and did Copy
+   Data say "Data copied" (PLUG-111)?
 4. In a second host, such as Audacity (**Realtime Effects › Add effect ›
    VST3 › Convolver**), open the window, choose **Try an Example › Echo**
    and play.

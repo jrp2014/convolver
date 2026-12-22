@@ -118,6 +118,9 @@ constexpr double check_height = 17;
 constexpr double trackbar_height = 26;
 constexpr double dot = 10;  // The status's dot.
 constexpr double icon = 20; // The problems area's symbol.
+// PLUG-111: Plot options' button, its arrow saying it drops a menu (U+25BC,
+// which Segoe UI has).
+constexpr const wchar_t* options_title = L"Plot options \u25BC";
 
 // PLUG-102: the colours that say what a status or a problem is, each
 // at least 4.5:1 against the window's white, as the words beside them say
@@ -505,8 +508,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         HWND view_label = nullptr, view = nullptr, input_label = nullptr, input = nullptr;
         HWND start = nullptr, whole = nullptr, bands = nullptr, plot = nullptr;
         HWND routing = nullptr, cursor = nullptr, shows_label = nullptr, shows = nullptr;
-        HWND options = nullptr, smoothing_label = nullptr, smoothing = nullptr;
-        HWND cursor_toggle = nullptr, paths = nullptr, copy = nullptr, caption = nullptr;
+        HWND options = nullptr, caption = nullptr; // PLUG-111: Plot options, a menu's button.
         HWND headline = nullptr, try_line = nullptr, advisory = nullptr;
         HWND more_toggle = nullptr, more = nullptr, decay_toggle = nullptr, decay = nullptr;
         HWND speaker_label = nullptr, speaker = nullptr, level = nullptr;
@@ -592,9 +594,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         Delivering& operator=(const Delivering&) = delete;
         Editor& editor;
     };
-    // Whether Show Cursor and Copy Data stand beside Plot shows, as the
-    // controls' order last put them.
-    std::optional<bool> options_beside_;
     // PLUG-110: the least height at `wide` units wide, in pixels, from the
     // controls' sizes, never from what they show (least_height()):
     // measured, nothing moved.
@@ -624,6 +623,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void response_chosen(bool remember);
     bool response_command(int id, int code, HWND control);
     void copy_response_data();
+    void plot_options_menu(); // PLUG-111.
+    void plot_command(int id);
     // Details.
     HWND title_ = nullptr, audio_heading_ = nullptr;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
@@ -944,7 +945,6 @@ void Editor::forget_controls() {
     scrolled_ = {};
     focused_ = {};
     before_bar_ = nullptr;
-    options_beside_.reset();
     meters_.reset();
     shown_time_.clear();
     meter_reader_ = {};
@@ -1244,12 +1244,17 @@ void Editor::paint_sheet(HWND view, HDC dc) {
             SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
             Rectangle(dc, bar.left, bar.top, bar.right, bar.bottom);
             SelectObject(dc, old_brush);
+            // PLUG-113: the empty part too, since a new level repaints only
+            // the bar, without erasing it: a lower one would leave the last.
             RECT fill = bar;
             InflateRect(&fill, -1, -1);
-            fill.right =
+            RECT empty = fill;
+            empty.left = fill.right =
                 fill.left + static_cast<LONG>(std::lround((fill.right - fill.left) * level_fill_));
             if (fill.right > fill.left)
                 FillRect(dc, &fill, GetSysColorBrush(COLOR_HIGHLIGHT));
+            if (empty.right > empty.left)
+                FillRect(dc, &empty, GetSysColorBrush(COLOR_WINDOW));
         }
     }
     SelectObject(dc, old_pen);
@@ -1279,7 +1284,7 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             check_files();
         } else if (w == win::data_copied_timer) {
             KillTimer(hwnd_, win::data_copied_timer);
-            set_text(r_.copy, wide(words::copy_data));
+            set_text(r_.options, options_title);
         } else if (w == win::copied_timer) {
             KillTimer(hwnd_, win::copied_timer);
             copied_ = nullptr;
@@ -1426,17 +1431,15 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
         // VST3-47: a host that routes keys as a dialog does (IsDialogMessage,
         // and REAPER) sends a setting's box every key, Return included, as
         // VSTGUI's text boxes ask, and Escape while something is typed in
-        // it; a button Space; it keeps the rest. The box moves the focus on
-        // Tab itself.
+        // it; a button Space, and Plot options Return too; it keeps the
+        // rest. The box moves the focus on Tab itself.
         case WM_GETDLGCODE: {
             LRESULT wants = DefSubclassProc(control, message, w, l);
             const auto* key = reinterpret_cast<const MSG*>(l);
             const UINT pressed = key && key->message == WM_KEYDOWN ? static_cast<UINT>(key->wParam)
                                                                    : static_cast<UINT>(w);
-            if (pressed == VK_ESCAPE ? editor->uses_key(control, VK_ESCAPE)
-                                     : editor->uses_key(control, VK_RETURN))
-                wants |= DLGC_WANTALLKEYS;
-            else if (pressed == VK_SPACE && editor->uses_key(control, VK_SPACE))
+            const bool box = control != editor->r_.options && editor->uses_key(control, VK_RETURN);
+            if (editor->uses_key(control, pressed) || (box && pressed != VK_ESCAPE))
                 wants |= DLGC_WANTALLKEYS;
             return wants;
         }
@@ -1496,6 +1499,14 @@ bool Editor::control_key(HWND control, UINT message, WPARAM key) {
         if (HWND next = GetNextDlgTabItem(hwnd_, control, back ? TRUE : FALSE))
             SetFocus(next);
         return true;
+    }
+    // PLUG-111: Return presses Plot options as Space does, which opens its
+    // menu as the key is released; the button itself takes only Space.
+    if (control == r_.options && key == VK_RETURN &&
+        (message == WM_KEYDOWN || message == WM_KEYUP)) {
+        SendMessageW(control, message, VK_SPACE,
+                     static_cast<LPARAM>(message == WM_KEYDOWN ? 1u : 0xC0000001u));
+        return true; // The menu may release this view: nothing after it.
     }
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
@@ -1580,6 +1591,8 @@ bool Editor::uses_key(HWND control, UINT key) const {
     }
     if (key != VK_RETURN && key != VK_ESCAPE)
         return false;
+    if (control == r_.options) // PLUG-111: Return opens its menu, as Space does.
+        return key == VK_RETURN;
     for (std::size_t i = 0; i < settings_.size(); ++i)
         if (!settings_[i].list && settings_[i].value == control)
             return key == VK_RETURN || edits_.typed(i);
@@ -1736,21 +1749,10 @@ void Editor::create_controls() {
     for (const char* item : {effective_response, filter_only})
         SendMessageW(r_.shows, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(item).c_str()));
     screen_readers_.name(r_.shows, L"Plot shows");
-    r_.options =
-        make(L"BUTTON", L"Show plot options", WS_TABSTOP | BS_AUTOCHECKBOX, win::response_options);
-    r_.smoothing_label =
-        make(L"STATIC", wide(words::smoothing), label, win::response_smoothing_label);
-    r_.smoothing = make(WC_COMBOBOXW, L"", list, win::response_smoothing);
-    for (const auto sm : smoothings)
-        SendMessageW(r_.smoothing, CB_ADDSTRING, 0,
-                     reinterpret_cast<LPARAM>(wide(smoothing_name(sm)).c_str()));
-    screen_readers_.name(r_.smoothing, L"Smoothing");
-    r_.cursor_toggle = make(L"BUTTON", wide(words::show_cursor), WS_TABSTOP | BS_AUTOCHECKBOX,
-                            win::response_cursor_toggle);
-    r_.paths =
-        make(L"BUTTON", wide(words::show_paths), WS_TABSTOP | BS_AUTOCHECKBOX, win::response_paths);
-    r_.copy =
-        make(L"BUTTON", wide(words::copy_data), WS_TABSTOP | BS_PUSHBUTTON, win::response_copy);
+    // PLUG-111: a button that drops Plot options' menu below it; the arrow
+    // says so, and screen readers hear a menu button of that name.
+    r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
+    screen_readers_.menu_button(r_.options, wide(words::plot_options));
     r_.caption = make(L"STATIC", L"", label | SS_NOTIFY, win::response_caption);
     colours_[r_.caption] = grey_;
     r_.headline = make(L"STATIC", L"", label | SS_NOTIFY, win::response_headline);
@@ -1908,10 +1910,9 @@ void Editor::create_controls() {
     add_tip(r_.shows, L"Effective response: what each speaker receives, the filter with its "
                       L"routing and the gain it plays at. Filter only: the filter as designed, "
                       L"as convolver --inspect --response reports it.");
-    add_tip(r_.smoothing, L"Averages the level over this width around each frequency.");
-    add_tip(r_.cursor_toggle, L"Shows a cursor on the plot and every curve's value under it.");
-    add_tip(r_.paths, L"Draws each path that makes up a speaker's curve, thinly under it.");
-    add_tip(r_.copy, L"Copies the curves shown as tab-separated values with units.");
+    add_tip(r_.options, L"Smoothing (Frequency), Show Cursor, Show Paths (several paths to a "
+                        L"speaker) and Copy Data, which copies the curves shown as "
+                        L"tab-separated values with units.");
     add_tip(r_.speaker, L"The speaker the finding is about, drawn heavier on the plot.");
     for (HWND control : {r_.cursor, r_.caption, r_.headline, r_.try_line, r_.more, r_.decay})
         add_tip(control, L"");
@@ -2029,8 +2030,7 @@ void Editor::scale_to(double scale) {
                              r_.try_line, r_.advisory, r_.speaker_label, r_.speaker})
             font(control, body_);
         for (HWND control :
-             {r_.start, r_.whole, r_.cursor, r_.shows_label, r_.shows, r_.options,
-              r_.smoothing_label, r_.smoothing, r_.cursor_toggle, r_.paths, r_.copy, r_.caption,
+             {r_.start, r_.whole, r_.cursor, r_.shows_label, r_.shows, r_.options, r_.caption,
               r_.more_toggle, r_.more, r_.decay_toggle, r_.decay, r_.level})
             font(control, small_);
         font(r_.headline, strong_);
@@ -2518,83 +2518,24 @@ int Editor::arrange(bool place_controls, bool defer) {
             put(r_.cursor, left, y, full, small_line, has_cursor && plot_.cursor_shown());
             if (has_cursor)
                 y += small_line + px(6);
-            // Plot shows, and the options' toggle at the line's end. EDGE-2:
-            // in a window options_beside_width wide or more, where the line
-            // has room for them, Show Cursor and Copy Data join it, before
-            // the toggle, and leave the options.
+            // Plot shows, and Plot options' button at the line's end, at
+            // every width (PLUG-111), as wide as the widest of its titles
+            // (Copy Data's answer stands in it), so a title moves nothing.
             const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
             const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
                                             extent(small_, wide(filter_only)).cx) +
                                    px(36);
-            const int options_wide = small_check(L"Show plot options");
-            const int cursor_wide = small_check(wide(words::show_cursor));
-            const int copy_wide = small_button(wide(words::copy_data));
-            const bool beside = width_ >= layout::options_beside_width &&
-                                shows_label_wide + px(6) + shows_wide + px(24) + cursor_wide +
-                                        px(12) + copy_wide + px(24) + options_wide <=
-                                    full;
-            const bool smoothing_applies = rc.view == ResponseView::frequency;
-            const bool paths_apply = rc.paths_available && rc.view == ResponseView::frequency;
-            const bool has_options = !beside || smoothing_applies || paths_apply;
+            int options_wide = 0;
+            for (const std::wstring& title :
+                 {std::wstring(options_title), wide(words::copied), wide(words::copy_failed)})
+                options_wide = std::max(options_wide, small_button(title));
             put(r_.shows_label, left, y + (small_button_h - small_line) / 2, shows_label_wide,
                 small_line, on);
             put(r_.shows, left + shows_label_wide + px(6), y, shows_wide,
                 small_button_h + small_line * 3, on);
-            put(r_.options, left + full - options_wide, y + (small_button_h - px(check_height)) / 2,
-                options_wide, px(check_height), on && drawn && has_options);
-            // Tab and screen readers follow the controls' order, so it is
-            // the order they stand in on screen.
-            if (placing && r_.shows && options_beside_ != beside) {
-                options_beside_ = beside;
-                const auto order =
-                    beside ? std::vector<HWND>{r_.shows,   r_.cursor_toggle,   r_.copy,
-                                               r_.options, r_.smoothing_label, r_.smoothing,
-                                               r_.paths}
-                           : std::vector<HWND>{r_.shows,     r_.options,       r_.smoothing_label,
-                                               r_.smoothing, r_.cursor_toggle, r_.paths,
-                                               r_.copy};
-                for (std::size_t k = 1; k < order.size(); ++k)
-                    if (order[k] && order[k - 1])
-                        SetWindowPos(order[k], order[k - 1], 0, 0, 0, 0,
-                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
-            if (beside) {
-                const int end = left + full - (has_options ? options_wide + px(24) : 0);
-                put(r_.copy, end - copy_wide, y, copy_wide, small_button_h, on && drawn);
-                put(r_.cursor_toggle, end - copy_wide - px(12) - cursor_wide,
-                    y + (small_button_h - px(check_height)) / 2, cursor_wide, px(check_height),
-                    on && drawn && !routing);
-            }
+            put(r_.options, left + full - options_wide, y, options_wide, small_button_h,
+                on && plot_options_shown(rc));
             if (on)
-                y += small_button_h + px(4);
-            // The options: Smoothing (Frequency), Show Cursor, Show Paths and Copy Data.
-            const bool options = on && drawn && has_options && preferences_.options;
-            int ox = left;
-            const bool smoothing = options && smoothing_applies;
-            const int smoothing_label_wide = extent(small_, wide(words::smoothing)).cx + px(2);
-            std::vector<std::wstring> smoothing_names;
-            for (const auto sm : smoothings)
-                smoothing_names.push_back(wide(smoothing_name(sm)));
-            const int smoothing_wide = combo_wide(smoothing_names);
-            put(r_.smoothing_label, ox, y + (small_button_h - small_line) / 2, smoothing_label_wide,
-                small_line, smoothing);
-            put(r_.smoothing, ox + smoothing_label_wide + px(4), y, smoothing_wide,
-                small_button_h + small_line * 5, smoothing);
-            if (smoothing)
-                ox += smoothing_label_wide + px(4) + smoothing_wide + px(12);
-            if (!beside) {
-                put(r_.cursor_toggle, ox, y + (small_button_h - px(check_height)) / 2, cursor_wide,
-                    px(check_height), options && !routing);
-                if (options && !routing)
-                    ox += cursor_wide + px(12);
-            }
-            const bool paths = options && paths_apply;
-            const int paths_wide = small_check(wide(words::show_paths));
-            put(r_.paths, ox, y + (small_button_h - px(check_height)) / 2, paths_wide,
-                px(check_height), paths);
-            if (!beside)
-                put(r_.copy, left + full - copy_wide, y, copy_wide, small_button_h, options);
-            if (options)
                 y += small_button_h + px(4);
             // The caption, then the finding about the selected speaker.
             const auto measured = [&](HWND control, HFONT font, const std::wstring& text,
@@ -3207,7 +3148,7 @@ void Editor::show_response() {
     // The selected speaker's level, which never moves anything.
     const std::size_t o = response_.output;
     const double fill = meters_read_ && o < meters_read_->outputs.size()
-                            ? level_fraction(meters_read_->outputs[o].level)
+                            ? level_fraction(meters_read_->outputs[o])
                             : 0;
     if (fill != level_fill_) {
         level_fill_ = fill;
@@ -3277,12 +3218,6 @@ bool Editor::apply_response() {
     if (routing && (!before || before->routing != c.routing))
         show_routing();
     choose_item(r_.shows, preferences_.filter_only ? 1 : 0);
-    SendMessageW(r_.options, BM_SETCHECK, preferences_.options ? BST_CHECKED : BST_UNCHECKED, 0);
-    choose_item(r_.smoothing,
-                std::ranges::find(smoothings, preferences_.smoothing) - smoothings.begin());
-    SendMessageW(r_.cursor_toggle, BM_SETCHECK, preferences_.cursor ? BST_CHECKED : BST_UNCHECKED,
-                 0);
-    SendMessageW(r_.paths, BM_SETCHECK, preferences_.paths ? BST_CHECKED : BST_UNCHECKED, 0);
     set_text(r_.caption, response_caption(c));
     set_text(r_.headline, crlf(wide(routing ? c.summary : c.finding.headline)));
     set_text(r_.try_line, c.finding.try_line.empty()
@@ -3417,6 +3352,11 @@ void Editor::response_chosen(bool remember) {
 
 // What the user does in Response; false for another control's command.
 bool Editor::response_command(int id, int code, HWND control) {
+    if (id >= win::plot_smoothing_first && id <= win::plot_copy) {
+        if (code == BN_CLICKED)
+            plot_command(id);
+        return true;
+    }
     if (!control)
         return false;
     const auto chosen = [&] { return SendMessageW(control, CB_GETCURSEL, 0, 0); };
@@ -3460,12 +3400,6 @@ bool Editor::response_command(int id, int code, HWND control) {
             response_chosen(true);
         }
         return true;
-    case win::response_smoothing:
-        if (picked && chosen() >= 0 && static_cast<std::size_t>(chosen()) < smoothings.size()) {
-            preferences_.smoothing = smoothings[static_cast<std::size_t>(chosen())];
-            response_chosen(true);
-        }
-        return true;
     default:
         break;
     }
@@ -3483,16 +3417,7 @@ bool Editor::response_command(int id, int code, HWND control) {
         response_chosen(true);
         return true;
     case win::response_options:
-        preferences_.options = ticked();
-        response_chosen(true);
-        return true;
-    case win::response_cursor_toggle:
-        preferences_.cursor = ticked();
-        response_chosen(true);
-        return true;
-    case win::response_paths:
-        preferences_.paths = ticked();
-        response_chosen(true);
+        plot_options_menu();
         return true;
     case win::response_more_toggle:
         more_open_ = ticked();
@@ -3502,23 +3427,101 @@ bool Editor::response_command(int id, int code, HWND control) {
         preferences_.decay_times = ticked();
         response_chosen(true);
         return true;
-    case win::response_copy:
-        copy_response_data();
-        return true;
     default:
         break;
     }
     return id >= win::response_view_label && id <= win::response_level;
 }
 
-// Copy Data: the curves shown as tab-separated values, the mode first; the
-// button says so for two seconds.
+// PLUG-111: Plot options' menu, under its button: Smoothing's submenu
+// (named with the smoothing chosen), Show Cursor, Show Paths, then Copy
+// Data; an item that does not apply to the view is greyed (plot_menu()).
+void Editor::plot_options_menu() {
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return;
+    for (const auto& item : plot_menu(response_, preferences_)) {
+        const UINT state = (item.enabled ? 0 : MF_GRAYED) | (item.ticked ? MF_CHECKED : 0);
+        switch (item.option) {
+        case PlotOption::smoothing:
+            if (HMENU sub = CreatePopupMenu()) {
+                constexpr UINT first = win::plot_smoothing_first;
+                constexpr UINT last = first + static_cast<UINT>(smoothings.size()) - 1;
+                for (UINT i = 0; i < smoothings.size(); ++i) {
+                    AppendMenuW(sub, MF_STRING, first + i,
+                                wide(smoothing_name(smoothings[i])).c_str());
+                    if (smoothings[i] == preferences_.smoothing)
+                        CheckMenuRadioItem(sub, first, last, first + i, MF_BYCOMMAND);
+                }
+                if (!AppendMenuW(menu, MF_POPUP | state, reinterpret_cast<UINT_PTR>(sub),
+                                 wide(item.title).c_str()))
+                    DestroyMenu(sub);
+            }
+            break;
+        case PlotOption::cursor:
+            AppendMenuW(menu, MF_STRING | state, win::plot_cursor, wide(item.title).c_str());
+            break;
+        case PlotOption::paths:
+            AppendMenuW(menu, MF_STRING | state, win::plot_paths, wide(item.title).c_str());
+            break;
+        case PlotOption::copy:
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING | state, win::plot_copy, wide(item.title).c_str());
+            break;
+        }
+    }
+    RECT button;
+    GetWindowRect(r_.options, &button);
+    addRef(); // The menu runs a modal loop, as Choose Filter's does.
+    ++modal_;
+    screen_readers_.menu_open(r_.options, true);
+    const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
+                                      button.left, button.bottom, 0, hwnd_, nullptr);
+    screen_readers_.menu_open(r_.options, false);
+    --modal_;
+    DestroyMenu(menu);
+    if (hwnd_ && chosen)
+        plot_command(chosen);
+    release();
+}
+
+// A Plot options command, chosen in the menu or sent as WM_COMMAND; one
+// whose item is greyed in the view shown does nothing.
+void Editor::plot_command(int id) {
+    const auto items = plot_menu(response_, preferences_);
+    const auto applies = [&](PlotOption option) {
+        const auto at = std::ranges::find(items, option, &PlotMenuItem::option);
+        return at != items.end() && at->enabled;
+    };
+    if (id >= win::plot_smoothing_first &&
+        id < win::plot_smoothing_first + static_cast<int>(smoothings.size())) {
+        if (!applies(PlotOption::smoothing))
+            return;
+        preferences_.smoothing =
+            smoothings[static_cast<std::size_t>(id - win::plot_smoothing_first)];
+    } else if (id == win::plot_cursor && applies(PlotOption::cursor)) {
+        preferences_.cursor = !preferences_.cursor;
+    } else if (id == win::plot_paths && applies(PlotOption::paths)) {
+        preferences_.paths = !preferences_.paths;
+    } else {
+        if (id == win::plot_copy && applies(PlotOption::copy))
+            copy_response_data();
+        return;
+    }
+    response_chosen(true);
+}
+
+// Copy Data: the curves shown as tab-separated values, the mode first;
+// Plot options' button says so for two seconds, and screen readers are told
+// (its name stays Plot options), as VoiceOver is.
 void Editor::copy_response_data() {
     const bool success =
         response_.message.empty() && win::copy_text(hwnd_, crlf(wide(copy_data(response_))));
     if (!success)
         MessageBeep(MB_OK);
-    set_text(r_.copy, wide(success ? words::copied : words::copy_failed));
+    set_text(r_.options, wide(success ? words::copied : words::copy_failed));
+    screen_readers_.announce(r_.options,
+                             wide(success ? words::data_copied : words::data_not_copied), !success);
     SetTimer(hwnd_, win::data_copied_timer, static_cast<UINT>(copied_ms), nullptr);
 }
 

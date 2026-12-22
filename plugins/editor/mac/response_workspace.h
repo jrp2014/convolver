@@ -6,9 +6,9 @@
 // words and figures; this file only lays it out in AppKit and draws it.
 // Top to bottom: View and Input (with Scale for Impulse and Show Bands for
 // Decay); the legend, whose radio buttons select the speaker; the plot (a
-// native table for Routing); the cursor readout; Plot shows, with ▸ Plot
-// options (Smoothing, Show Cursor, Show Paths, Copy Data; where the line
-// has room, Show Cursor and Copy Data stand on it instead); the caption; the
+// native table for Routing); the cursor readout; Plot shows, with the Plot
+// options menu at the end of its line (Smoothing, Show Cursor, Show Paths,
+// Copy Data; PLUG-111); the caption; the
 // finding about the selected speaker with its Try line, the bass advisory
 // and ▸ More about this filter; ▸ Decay times by band in Decay; and the
 // selected speaker with its live level. The window's main thread only.
@@ -84,9 +84,6 @@ typedef void (^ConvolverResponseStop)(void);
 // window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
-// Whether Show Cursor and Copy Data stand beside Plot shows, as they do
-// where the line has room for them; otherwise they are Plot options'.
-@property(readonly, nonatomic) BOOL optionsBeside;
 // Where Copy Data puts its text: the general pasteboard unless a test
 // gives another.
 @property(strong, nonatomic) NSPasteboard* pasteboard;
@@ -101,11 +98,13 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSTableView* routingTable;
 @property(readonly, nonatomic) NSTextField* cursorField;
 @property(readonly, nonatomic) NSPopUpButton* plotShowsMenu;
-@property(readonly, nonatomic) NSButton* optionsButton;
-@property(readonly, nonatomic) NSPopUpButton* smoothingMenu;
-@property(readonly, nonatomic) NSButton* cursorButton;
-@property(readonly, nonatomic) NSButton* pathsButton;
-@property(readonly, nonatomic) NSButton* dataCopyButton;
+// PLUG-111: Plot options, a pull-down menu, and its items; Smoothing's
+// submenu holds the smoothings in smoothings order.
+@property(readonly, nonatomic) NSPopUpButton* optionsMenu;
+@property(readonly, nonatomic) NSMenuItem* smoothingItem;
+@property(readonly, nonatomic) NSMenuItem* cursorItem;
+@property(readonly, nonatomic) NSMenuItem* pathsItem;
+@property(readonly, nonatomic) NSMenuItem* dataCopyItem;
 @property(readonly, nonatomic) NSTextField* captionField;
 @property(readonly, nonatomic) NSTextField* headlineField;
 @property(readonly, nonatomic) NSTextField* tryField;
@@ -118,9 +117,11 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSLevelIndicator* levelBar;
 @property(readonly, nonatomic) NSTextField* levelField;
 // What the controls do, for the tests: the view menu's index (in
-// response_views order), the legend's output, a disclosure.
+// response_views order), the legend's output, a disclosure; an item of
+// Plot options, as the menu chooses it (nothing when it is greyed).
 - (void)chooseView:(convolver::view::ResponseView)view;
 - (void)chooseOutput:(std::size_t)output;
+- (void)chooseOption:(NSMenuItem*)item;
 - (void)copyData:(nullable id)sender;
 @end
 

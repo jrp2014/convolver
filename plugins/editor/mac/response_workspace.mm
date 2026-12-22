@@ -592,15 +592,8 @@ NSString* legend_title(const LegendEntry& e) {
     Widths widths_; // EDGE-2: what follows the workspace's width.
     NSLayoutConstraint* plotHeight_;
     NSLayoutConstraint* routingHeight_;
-    // Plot shows' line, its caption and Plot options' caption; whether Show
-    // Cursor and Copy Data stand on it (placeOptions), and whether they
-    // have been placed yet.
-    NSStackView* shows_;
-    NSTextField* showsCaption_;
-    NSTextField* optionsCaption_;
-    BOOL beside_;
-    BOOL placed_;
-    BOOL relayout_; // The width changed: apply shows the options' places again.
+    // PLUG-111: Plot options' Smoothing submenu.
+    NSMenu* smoothings_;
     NSStackView* stack_;
     ResponsePreferences preferences_;
     std::optional<ResponseView> chosenView_; // As chosen this session, or remembered.
@@ -614,10 +607,8 @@ NSString* legend_title(const LegendEntry& e) {
     NSStackView* inputRow_;
     NSStackView* legend_;
     NSScrollView* routingScroll_;
-    NSStackView* optionsRow_;
     NSLayoutConstraint* captionRoom_;      // The caption's least height.
     ResponsePreferences shownPreferences_; // Those the controls show.
-    NSStackView* smoothingRow_;
     NSStackView* moreRow_;
     NSStackView* decayRow_;
     NSStackView* speakerRow_;
@@ -706,17 +697,8 @@ NSString* legend_title(const LegendEntry& e) {
       [weakSelf showCursor];
     };
     [self add:_plot after:4];
-    _routingTable = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
-    _routingTable.dataSource = self;
-    _routingTable.delegate = self;
-    _routingTable.usesAutomaticRowHeights = YES;
-    _routingTable.gridStyleMask =
-        NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
-    _routingTable.allowsColumnReordering = NO;
-    _routingTable.allowsColumnSelection = NO;
-    _routingTable.accessibilityLabel = @"Routing";
     routingScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
-    routingScroll_.documentView = _routingTable;
+    [self makeRoutingTable:0];
     routingScroll_.hasVerticalScroller = YES;
     routingScroll_.hasHorizontalScroller = YES;
     routingScroll_.autohidesScrollers = YES;
@@ -741,7 +723,7 @@ NSString* legend_title(const LegendEntry& e) {
     _cursorField.hidden = YES;
     [self add:_cursorField after:6];
 
-    // Plot shows, and ▸ Plot options at the end of the line.
+    // Plot shows, and Plot options at the end of the line.
     _plotShowsMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_plotShowsMenu addItemsWithTitles:@[ @(effective_response), @(filter_only) ]];
     _plotShowsMenu.controlSize = NSControlSizeSmall;
@@ -754,53 +736,58 @@ NSString* legend_title(const LegendEntry& e) {
     [_plotShowsMenu itemAtIndex:1].toolTip =
         @"The filter as designed, with its routing gains and delays and nothing after it, as "
         @"convolver --inspect --response reports it.";
-    _optionsButton = [self disclosure:@selector(optionsToggled:) name:words::plot_options];
-    NSStackView* shows = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
-    showsCaption_ = [self smallCaption:words::plot_shows];
-    [shows addView:showsCaption_ inGravity:NSStackViewGravityLeading];
-    [shows addView:_plotShowsMenu inGravity:NSStackViewGravityLeading];
-    optionsCaption_ = [self smallCaption:words::plot_options];
-    [shows addView:_optionsButton inGravity:NSStackViewGravityTrailing];
-    [shows addView:optionsCaption_ inGravity:NSStackViewGravityTrailing];
-    [shows setCustomSpacing:2 afterView:_optionsButton];
-    widths_.view(shows, wide);
-    shows_ = shows;
-    [self add:shows after:4];
-
-    // The options: Smoothing (Frequency), Show Cursor, Show Paths and Copy Data.
-    _smoothingMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    for (const auto sm : smoothings)
-        [_smoothingMenu addItemWithTitle:@(smoothing_name(sm))];
-    _smoothingMenu.controlSize = NSControlSizeSmall;
-    _smoothingMenu.font = small_font();
-    _smoothingMenu.target = self;
-    _smoothingMenu.action = @selector(smoothingChosen:);
-    _smoothingMenu.accessibilityLabel = @"Smoothing";
-    _smoothingMenu.toolTip = @"Averages the level over this width around each frequency.";
-    smoothingRow_ = stack(@[ [self smallCaption:words::smoothing], _smoothingMenu ],
-                          NSUserInterfaceLayoutOrientationHorizontal, 4);
-    _cursorButton = [NSButton checkboxWithTitle:@(words::show_cursor)
-                                         target:self
-                                         action:@selector(cursorToggled:)];
-    _cursorButton.toolTip = @"Shows a cursor on the plot and every curve's value under it.";
-    _pathsButton = [NSButton checkboxWithTitle:@(words::show_paths)
-                                        target:self
-                                        action:@selector(pathsToggled:)];
-    _pathsButton.toolTip = @"Draws each path that makes up a speaker's curve, thinly under it.";
-    _dataCopyButton = [NSButton buttonWithTitle:@(words::copy_data)
-                                         target:self
-                                         action:@selector(copyData:)];
-    _dataCopyButton.toolTip = @"Copies the curves shown as tab-separated values with units.";
-    for (NSButton* b in @[ _cursorButton, _pathsButton, _dataCopyButton ]) {
-        b.controlSize = NSControlSizeSmall;
-        b.font = small_font();
+    // PLUG-111 (jrp, 22 December 2026): Plot options is a pull-down menu at
+    // every width and in every view, so it opens over the window and moves
+    // nothing in it. Its items stay in every view, greyed where they do not
+    // apply (plot_menu()); its first item is the button's title.
+    _optionsMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+    _optionsMenu.controlSize = NSControlSizeSmall;
+    _optionsMenu.font = small_font();
+    _optionsMenu.autoenablesItems = NO;
+    _optionsMenu.accessibilityLabel = @(words::plot_options);
+    // Its cell is what VoiceOver reads, whose title Copy Data's answer changes.
+    _optionsMenu.cell.accessibilityLabel = @(words::plot_options);
+    [_optionsMenu addItemWithTitle:@(words::plot_options)];
+    smoothings_ = [[NSMenu alloc] initWithTitle:@(words::smoothing)];
+    smoothings_.autoenablesItems = NO;
+    for (std::size_t i = 0; i < smoothings.size(); ++i) {
+        NSMenuItem* item = [smoothings_ addItemWithTitle:@(smoothing_name(smoothings[i]))
+                                                  action:@selector(smoothingChosen:)
+                                           keyEquivalent:@""];
+        item.target = self;
+        item.tag = static_cast<NSInteger>(i);
     }
-    optionsRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 12);
-    [optionsRow_ addView:smoothingRow_ inGravity:NSStackViewGravityLeading];
-    [optionsRow_ addView:_pathsButton inGravity:NSStackViewGravityLeading];
-    [self placeOptions]; // Show Cursor and Copy Data, where they fit.
-    widths_.view(optionsRow_, wide);
-    [self add:optionsRow_ after:4];
+    _smoothingItem = [self optionItem:smoothing_title(preferences_.smoothing).c_str()
+                               action:NULL
+                                 help:@"Averages the level over this width around each frequency "
+                                      @"(Frequency)."];
+    _smoothingItem.submenu = smoothings_;
+    _cursorItem = [self optionItem:words::show_cursor
+                            action:@selector(cursorToggled:)
+                              help:@"Shows a cursor on the plot and every curve's value under it."];
+    _pathsItem = [self optionItem:words::show_paths
+                           action:@selector(pathsToggled:)
+                             help:@"Draws each path that makes up a speaker's curve, thinly under "
+                                  @"it (Frequency, with several paths to a speaker)."];
+    [_optionsMenu.menu addItem:[NSMenuItem separatorItem]];
+    _dataCopyItem =
+        [self optionItem:words::copy_data
+                  action:@selector(copyData:)
+                    help:@"Copies the curves shown as tab-separated values with units."];
+    // Copy Data's answer stands in the button's title for copied_ms: as wide
+    // as the widest, so the title changes nothing around it.
+    CGFloat title_wide = 0;
+    for (const char* title : {words::copied, words::copy_failed, words::plot_options}) {
+        [_optionsMenu itemAtIndex:0].title = @(title);
+        title_wide = std::max(title_wide, ceil(_optionsMenu.fittingSize.width));
+    }
+    [_optionsMenu.widthAnchor constraintGreaterThanOrEqualToConstant:title_wide].active = YES;
+    NSStackView* shows = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
+    [shows addView:[self smallCaption:words::plot_shows] inGravity:NSStackViewGravityLeading];
+    [shows addView:_plotShowsMenu inGravity:NSStackViewGravityLeading];
+    [shows addView:_optionsMenu inGravity:NSStackViewGravityTrailing];
+    widths_.view(shows, wide);
+    [self add:shows after:4];
 
     // What the plot shows, with Mix and Bypass, and what the view leaves out.
     _captionField = wrapping(small_font(), secondary_text(), wide);
@@ -877,21 +864,17 @@ NSString* legend_title(const LegendEntry& e) {
     return self;
 }
 
-// EDGE-2: the window's width changed: every row follows it, the legend
-// and the Routing table are laid out again for it, and Show Cursor and Copy
-// Data move beside Plot shows where they fit.
+// EDGE-2: the window's width changed: every row follows it, and the
+// legend and the Routing table are laid out again for it.
 - (void)setWidth:(CGFloat)wide {
     if (wide == widths_.now())
         return;
     widths_.set(wide);
-    [self placeOptions];
     if (!shown_)
         return;
     [self breakLegend];
     if (!routingScroll_.hidden)
         [self showRouting];
-    relayout_ = YES;
-    [self apply];
 }
 
 // Puts the legend's entries in rows as wide as the workspace, moving the
@@ -936,41 +919,6 @@ NSString* legend_title(const LegendEntry& e) {
     plotHeight_.constant = routingHeight_.constant = height;
 }
 
-// Show Cursor and Copy Data stand on Plot shows' line, before ▸ Plot
-// options, in a window options_beside_width wide or more where the line has
-// room for them all; otherwise they are Plot options'. The order they stand in is the order Tab and
-// VoiceOver take.
-- (void)placeOptions {
-    const auto wide = [](NSView* v) { return ceil(v.fittingSize.width); };
-    const CGFloat needs = wide(showsCaption_) + 6 + wide(_plotShowsMenu) + 24 +
-                          wide(_cursorButton) + 12 + wide(_dataCopyButton) + 24 +
-                          wide(_optionsButton) + 2 + wide(optionsCaption_);
-    // widths_ holds the width inside the window's margins.
-    const BOOL beside = widths_.now() + 2 * layout::margin >= layout::options_beside_width &&
-                        needs <= widths_.now();
-    if (placed_ && beside == beside_)
-        return;
-    placed_ = YES;
-    beside_ = beside;
-    for (NSView* v in @[ _cursorButton, _dataCopyButton ])
-        for (NSStackView* row in @[ shows_, optionsRow_ ])
-            if ([row.views containsObject:v])
-                [row removeView:v];
-    if (beside) {
-        [shows_ insertView:_cursorButton atIndex:0 inGravity:NSStackViewGravityTrailing];
-        [shows_ insertView:_dataCopyButton atIndex:1 inGravity:NSStackViewGravityTrailing];
-        [shows_ setCustomSpacing:12 afterView:_cursorButton];
-        [shows_ setCustomSpacing:24 afterView:_dataCopyButton];
-    } else {
-        [optionsRow_ insertView:_cursorButton atIndex:1 inGravity:NSStackViewGravityLeading];
-        [optionsRow_ addView:_dataCopyButton inGravity:NSStackViewGravityTrailing];
-    }
-}
-
-- (BOOL)optionsBeside {
-    return beside_;
-}
-
 - (BOOL)isFlipped {
     return YES;
 }
@@ -993,6 +941,16 @@ NSString* legend_title(const LegendEntry& e) {
     text.font = small_font();
     text.textColor = secondary_text();
     return text;
+}
+
+// PLUG-111: an item of Plot options' menu, added at its end.
+- (NSMenuItem*)optionItem:(const char*)title action:(SEL)action help:(NSString*)help {
+    NSMenuItem* item = [_optionsMenu.menu addItemWithTitle:@(title)
+                                                    action:action
+                                             keyEquivalent:@""];
+    item.target = self;
+    item.toolTip = help;
+    return item;
 }
 
 - (NSButton*)disclosure:(SEL)action name:(const char*)name {
@@ -1039,11 +997,9 @@ NSString* legend_title(const LegendEntry& e) {
 // anything changed.
 - (BOOL)apply {
     auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
-    // Plot options, Show Cursor and the disclosures change no content; a new
-    // width (setWidth:) may change where the options stand.
-    if (shown_ && !relayout_ && c == content_ && preferences_ == shownPreferences_)
+    // Show Cursor and the disclosures change no content.
+    if (shown_ && c == content_ && preferences_ == shownPreferences_)
         return NO;
-    relayout_ = NO;
     shownPreferences_ = preferences_;
     const bool first = !shown_;
     const auto before = content_;
@@ -1079,20 +1035,21 @@ NSString* legend_title(const LegendEntry& e) {
         [self showRouting];
 
     [_plotShowsMenu selectItemAtIndex:preferences_.filter_only ? 1 : 0];
-    _optionsButton.state = preferences_.options ? NSControlStateValueOn : NSControlStateValueOff;
-    // EDGE-2: with Show Cursor and Copy Data beside Plot shows, Plot options
-    // holds only what the Frequency view has (Smoothing, Show Paths).
-    const bool has_options = !beside_ || c2.view == ResponseView::frequency;
-    _optionsButton.hidden = optionsCaption_.hidden = !has_options;
-    optionsRow_.hidden = !preferences_.options || !plot || !has_options;
-    _dataCopyButton.hidden = !plot;
-    smoothingRow_.hidden = c2.view != ResponseView::frequency;
-    [_smoothingMenu selectItemAtIndex:std::ranges::find(smoothings, preferences_.smoothing) -
-                                      smoothings.begin()];
-    _cursorButton.state = preferences_.cursor ? NSControlStateValueOn : NSControlStateValueOff;
-    _cursorButton.hidden = routing || !plot;
-    _pathsButton.hidden = !c2.paths_available || c2.view != ResponseView::frequency;
-    _pathsButton.state = preferences_.paths ? NSControlStateValueOn : NSControlStateValueOff;
+    // PLUG-111: Plot options' items, as the shared model gives them.
+    _optionsMenu.hidden = !plot_options_shown(c2);
+    for (const auto& option : plot_menu(c2, preferences_)) {
+        NSMenuItem* item = option.option == PlotOption::smoothing ? _smoothingItem
+                           : option.option == PlotOption::cursor  ? _cursorItem
+                           : option.option == PlotOption::paths   ? _pathsItem
+                                                                  : _dataCopyItem;
+        item.title = ns(option.title);
+        item.enabled = option.enabled;
+        item.state = option.ticked ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    for (NSMenuItem* item in smoothings_.itemArray)
+        item.state = smoothings[static_cast<std::size_t>(item.tag)] == preferences_.smoothing
+                         ? NSControlStateValueOn
+                         : NSControlStateValueOff;
     _plot.showsCursor = preferences_.cursor;
 
     const std::string caption = caption_text(c2);
@@ -1186,24 +1143,42 @@ NSString* legend_title(const LegendEntry& e) {
     _legendButtons = buttons;
 }
 
-// The Routing view's table: a column for the inputs, then one for each output.
-- (void)showRouting {
-    for (NSTableColumn* column in [_routingTable.tableColumns copy])
-        [_routingTable removeTableColumn:column];
-    const auto& t = content_.routing;
-    const CGFloat column_width =
-        std::max<CGFloat>(90, (widths_.now() - 60) /
-                                  static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
+// The Routing view's table: a column for the inputs, then one for each
+// output, all added before it has rows: AppKit raises an exception when a
+// column is added to a table that has shown rows of automatic height, so
+// another number of outputs gets a new table.
+- (void)makeRoutingTable:(std::size_t)outputs {
+    NSTableView* table = [[NSTableView alloc] initWithFrame:routingScroll_.bounds];
+    table.usesAutomaticRowHeights = YES;
+    table.gridStyleMask =
+        NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    table.allowsColumnReordering = NO;
+    table.allowsColumnSelection = NO;
+    table.accessibilityLabel = @"Routing";
     NSTableColumn* inputs = [[NSTableColumn alloc] initWithIdentifier:@"input"];
     inputs.title = @"";
     inputs.width = 50;
-    [_routingTable addTableColumn:inputs];
+    [table addTableColumn:inputs];
+    for (std::size_t i = 0; i < outputs; ++i)
+        [table addTableColumn:[[NSTableColumn alloc]
+                                  initWithIdentifier:[NSString stringWithFormat:@"%zu", i]]];
+    table.dataSource = self;
+    table.delegate = self;
+    _routingTable = table;
+    routingScroll_.documentView = table;
+}
+
+- (void)showRouting {
+    const auto& t = content_.routing;
+    if (static_cast<std::size_t>(_routingTable.numberOfColumns) != t.columns.size() + 1)
+        [self makeRoutingTable:t.columns.size()];
+    const CGFloat column_width =
+        std::max<CGFloat>(90, (widths_.now() - 60) /
+                                  static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
     for (std::size_t i = 0; i < t.columns.size(); ++i) {
-        NSTableColumn* column =
-            [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%zu", i]];
+        NSTableColumn* column = _routingTable.tableColumns[i + 1];
         column.title = ns(t.columns[i]);
         column.width = column_width - 8;
-        [_routingTable addTableColumn:column];
     }
     _routingTable.accessibilityHelp = ns(content_.summary);
     [_routingTable reloadData];
@@ -1280,7 +1255,7 @@ NSString* legend_title(const LegendEntry& e) {
            content:(const OutputMeterContent&)levels {
     const std::size_t o = content_.output;
     const bool has = meters && o < meters->outputs.size();
-    _levelBar.doubleValue = has ? level_fraction(meters->outputs[o].level) : 0;
+    _levelBar.doubleValue = has ? level_fraction(meters->outputs[o]) : 0;
     NSString* text = ns(speaker_level(levels, o));
     if (![_levelField.stringValue isEqualToString:text])
         _levelField.stringValue = text;
@@ -1356,26 +1331,48 @@ NSString* legend_title(const LegendEntry& e) {
     [self chose];
 }
 
-- (void)optionsToggled:(NSButton*)button {
-    preferences_.options = button.state == NSControlStateValueOn;
-    [self chose];
-}
-
-- (void)smoothingChosen:(NSPopUpButton*)menu {
-    const auto i = static_cast<std::size_t>(std::max<NSInteger>(menu.indexOfSelectedItem, 0));
+- (void)smoothingChosen:(NSMenuItem*)item {
+    const auto i = static_cast<std::size_t>(std::max<NSInteger>(item.tag, 0));
     if (i < smoothings.size())
         preferences_.smoothing = smoothings[i];
     [self chose];
 }
 
-- (void)cursorToggled:(NSButton*)button {
-    preferences_.cursor = button.state == NSControlStateValueOn;
+// An item's tick shows the option as it was: choosing it turns it over.
+- (void)cursorToggled:(NSMenuItem*)item {
+    static_cast<void>(item);
+    preferences_.cursor = !preferences_.cursor;
     [self chose];
 }
 
-- (void)pathsToggled:(NSButton*)button {
-    preferences_.paths = button.state == NSControlStateValueOn;
+- (void)pathsToggled:(NSMenuItem*)item {
+    static_cast<void>(item);
+    preferences_.paths = !preferences_.paths;
     [self chose];
+}
+
+// PLUG-111: Return and Enter open Plot options' menu as Space does, which
+// the pull-down button takes itself, except as a host passes it on
+// (takeHostKey:): a key the button leaves comes here.
+- (void)keyDown:(NSEvent*)event {
+    constexpr NSEventModifierFlags others = NSEventModifierFlagCommand |
+                                            NSEventModifierFlagControl | NSEventModifierFlagOption |
+                                            NSEventModifierFlagShift;
+    NSString* key = event.charactersIgnoringModifiers;
+    if (self.window.firstResponder != _optionsMenu || (event.modifierFlags & others) ||
+        !([key isEqualToString:@"\r"] || [key isEqualToString:@"\x03"] ||
+          [key isEqualToString:@" "])) {
+        [super keyDown:event];
+        return;
+    }
+    if (!event.isARepeat)
+        [_optionsMenu performClick:nil];
+}
+
+- (void)chooseOption:(NSMenuItem*)item {
+    NSMenu* menu = item.menu;
+    if (item.enabled && menu)
+        [menu performActionForItemAtIndex:[menu indexOfItem:item]];
 }
 
 - (void)moreToggled:(NSButton*)button {
@@ -1399,11 +1396,13 @@ NSString* legend_title(const LegendEntry& e) {
     }
     if (!copied)
         NSBeep();
-    _dataCopyButton.title = @(copied ? words::copied : words::copy_failed);
+    // PLUG-111: the answer stands in Plot options' title, where Copy Data was
+    // chosen, as it does in Copy Diagnostics' button.
+    [_optionsMenu itemAtIndex:0].title = @(copied ? words::copied : words::copy_failed);
     NSAccessibilityPostNotificationWithUserInfo(
-        _dataCopyButton, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey : copied ? @"Data copied"
-                                                    : @"Could not copy the data. Try again.",
+        _optionsMenu, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey :
+                @(copied ? words::data_copied : words::data_not_copied),
             NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
         });
     const NSUInteger press = ++copies_;
@@ -1413,7 +1412,7 @@ NSString* legend_title(const LegendEntry& e) {
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_RESPONSE_WORKSPACE* view = weakSelf;
                      if (view && view->copies_ == press)
-                         view->_dataCopyButton.title = @(words::copy_data);
+                         [view->_optionsMenu itemAtIndex:0].title = @(words::plot_options);
                    });
 }
 @end

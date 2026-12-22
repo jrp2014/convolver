@@ -387,14 +387,15 @@ top, the window has:
     Gain and Gain mode; **Filter only** is the filter as designed, with its
     routing but nothing after it. The caption under the plot says which,
     and what Mix and Bypass change about what you hear.
-  - **Plot options** shows a row with **Smoothing:** (Frequency only;
-    1/6 octave unless you choose otherwise), **Show Cursor**, **Show
-    Paths** (Frequency, when the filter has several paths to a speaker)
-    and **Copy Data**, which copies the curves shown as tab-separated
-    values with their units, for a spreadsheet. In a window 760 points
-    wide or wider, where the line has room for them, Show Cursor and
-    Copy Data stand on the Plot shows line instead, and Plot options appears only where
-    the view has Smoothing.
+  - **Plot options**, at the end of the Plot shows line, opens a menu
+    (with the keyboard, press Space or Return on it) with
+    **Smoothing** (Frequency only; 1/6 octave unless you choose otherwise,
+    and the Frequency view says which under the plot), **Show Cursor**,
+    **Show Paths** (Frequency, when the filter has several paths to a
+    speaker) and **Copy Data**, which copies the curves shown as
+    tab-separated values with their units, for a spreadsheet. An item that
+    does not apply to the view is greyed. After Copy Data, the button reads
+    **Copied** for two seconds.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
     −1.8 dB · Out 2 −28.4 dB`. The line's room is always there, so
@@ -411,7 +412,7 @@ top, the window has:
     level now as a bar and in words.
 
   The view, Plot shows, the smoothing and the other plot options, and
-  whether Plot options and Decay times by band are open, are remembered
+  whether Decay times by band is open, are remembered
   for the next window, in a file beside the recent files. More about this
   filter opens closed in each new window. For
   a screen reader the plot is a chart (an audio graph on macOS) named

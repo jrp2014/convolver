@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <string>
@@ -414,6 +415,12 @@ void window_layout() {
     require(level_fraction(1) == 1 && level_fraction(0) == 0 && level_fraction(1e-6F) == 0 &&
                 std::abs(level_fraction(static_cast<float>(std::pow(10, -30.0 / 20))) - 0.5) < 1e-6,
             "the bar from -60 to 0 dBFS");
+    // PLUG-113: empty beside "no audio yet", though the level is from before.
+    HostOutputMeter meter;
+    meter.level = 0.5F;
+    require(level_fraction(meter) == 0, "a full bar beside no audio yet");
+    meter.peak = 0.5F;
+    require(level_fraction(meter) == level_fraction(0.5F), "the level once audio has come");
     OutputMeterContent meters;
     meters.rows = {{"Out 1", "-10.0 dBFS now", true}, {"Out 2", "no audio yet", false}};
     require(speaker_level(meters, 1) == "no audio yet" && speaker_level(meters, 2).empty(),
@@ -448,6 +455,68 @@ void bass_advisory() {
             "none for a filter 12 dB louder everywhere");
 }
 
+// PLUG-111: Plot options' menu holds the same four items in every view,
+// greyed where they do not apply, Smoothing named with its choice, which
+// the Frequency view's note also gives.
+void plot_options_menu() {
+    const auto r = analyse_response(crossover());
+    const auto s = ready(r);
+    ResponseChoices ch;
+    const auto items = [&](ResponseView view) {
+        ch.view = view;
+        return plot_menu(response_content(s, ch), ch.preferences);
+    };
+    const auto enabled = [](const std::vector<PlotMenuItem>& m) {
+        std::string e;
+        for (const auto& i : m)
+            e += i.enabled ? '1' : '0';
+        return e;
+    };
+    auto f = items(ResponseView::frequency);
+    require(f.size() == 4 && f[0].option == PlotOption::smoothing &&
+                f[1].option == PlotOption::cursor && f[2].option == PlotOption::paths &&
+                f[3].option == PlotOption::copy,
+            "the four items, in order");
+    require(f[0].title == "Smoothing: 1/6 octave" && f[1].title == "Show Cursor" &&
+                f[2].title == "Show Paths" && f[3].title == "Copy Data",
+            "their titles: " + f[0].title);
+    require(enabled(f) == "1101", "Frequency, one path a pair: " + enabled(f));
+    require(!f[1].ticked && !f[2].ticked, "nothing ticked by default");
+    require(response_content(s, ch).note == "Smoothing: 1/6 octave.",
+            "the plot says its smoothing: " + response_content(s, ch).note);
+    ch.preferences.smoothing = Smoothing::none;
+    ch.preferences.cursor = true;
+    f = items(ResponseView::frequency);
+    require(f[0].title == "Smoothing: None" && f[1].ticked, "the choice in the title, and ticks");
+    require(response_content(s, ch).note == "Smoothing: None.", response_content(s, ch).note);
+    for (const auto& [view, wanted] :
+         {std::pair{ResponseView::impulse, "0101"}, std::pair{ResponseView::phase, "0101"},
+          std::pair{ResponseView::decay, "0101"}, std::pair{ResponseView::routing, "0001"}}) {
+        const auto m = items(view);
+        require(m.size() == 4 && enabled(m) == wanted,
+                std::string(response_view_name(view)) + ": " + enabled(m));
+        require(response_content(s, ch).note.find("Smoothing") == std::string::npos,
+                "only Frequency names its smoothing");
+    }
+    require(plot_options_shown(response_content(s, ch)), "shown beside the Routing table");
+    // Several paths to a speaker: Show Paths applies.
+    Configuration two;
+    two.sample_rate = rate;
+    two.input_channels = 1;
+    two.output_channels = 1;
+    two.paths.push_back({{1}, {{0, 1}}, {{0, 1}}});
+    two.paths.push_back({{0, 0.5f}, {{0, 1}}, {{0, 1}}});
+    const auto r2 = analyse_response(two);
+    ch.view = ResponseView::frequency;
+    const auto c2 = response_content(ready(r2), ch);
+    require(c2.paths_available && enabled(plot_menu(c2, ch.preferences)) == "1111",
+            "Show Paths with several paths to a speaker");
+    // A message instead of a plot: no menu.
+    const auto none = response_content(ResponseSource{}, ch);
+    require(!plot_options_shown(none) && enabled(plot_menu(none, ch.preferences)) == "0000",
+            "no menu without a plot");
+}
+
 void preferences() {
     const auto folder = convolver::test::create_temp_folder("response-prefs");
     const auto file = folder / "response-view.txt";
@@ -456,7 +525,7 @@ void preferences() {
     p.view = ResponseView::phase;
     p.smoothing = Smoothing::third;
     p.impulse = ImpulseScale::whole;
-    p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = p.options = true;
+    p.filter_only = p.cursor = p.paths = p.bands = p.decay_times = true;
     p.window_width = 760;
     p.window_height = 680;
     require(write_response_preferences(file, p), "saved");
@@ -464,6 +533,15 @@ void preferences() {
     std::ofstream(file, std::ios::app)
         << "colour=purple\nview=Spectrogram\nnonsense\nwidth=-3\nheight=12.5\nwidth=\n";
     require(read_response_preferences(file) == p, "unknown lines and values change nothing");
+    // PLUG-111: Plot options keeps no open row, and an older window's line
+    // for it is read as an unknown one.
+    {
+        std::ifstream saved(file);
+        const std::string text((std::istreambuf_iterator<char>(saved)), {});
+        require(text.find("options=") == std::string::npos, "no options line saved: " + text);
+    }
+    std::ofstream(file, std::ios::app) << "options=1\n";
+    require(read_response_preferences(file) == p, "an older window's options line");
     // EDGE-2: a width without a height (a drag that changed only the width).
     ResponsePreferences unsized = p;
     unsized.window_height = 0;
@@ -496,6 +574,7 @@ int main(int argc, char** argv) {
             {"window_layout", window_layout},
             {"shared_smoothing", shared_smoothing},
             {"bass_advisory", bass_advisory},
+            {"plot_options_menu", plot_options_menu},
             {"preferences", preferences},
         };
         const auto failed =

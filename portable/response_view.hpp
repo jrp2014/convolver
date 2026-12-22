@@ -54,7 +54,6 @@ struct ResponsePreferences {
     bool paths = false;       // Show Paths.
     bool bands = false;       // Show Bands (Decay).
     bool decay_times = false; // ▸ Decay times by band, open.
-    bool options = false;     // ▸ Plot options, open.
     // EDGE-2: the window's width and height when the user last resized it,
     // in points (1/96 inch on Windows); 0 for none (a drag that changed
     // only the width keeps no height). Windows open at them, the height as
@@ -240,6 +239,26 @@ double cursor_step(const ResponseContent&, double x, int steps);
 // line naming the mode; for Decay the decay times by band after them.
 std::string copy_data(const ResponseContent&);
 
+// PLUG-111: Plot options, a pull-down menu at the end of Plot shows' line
+// in both windows, at every width and in every view: its items, in their
+// order, for the content shown. An item that does not apply to the view is
+// greyed, not left out, so the menu is the same everywhere. Smoothing is a
+// submenu of the smoothings, named with the one chosen (smoothing_title()).
+enum class PlotOption { smoothing, cursor, paths, copy };
+struct PlotMenuItem {
+    PlotOption option = PlotOption::smoothing;
+    std::string title;    // "Smoothing: 1/6 octave", "Show Cursor", …
+    bool ticked = false;  // Show Cursor and Show Paths, when on.
+    bool enabled = false; // It applies to the view shown.
+    bool operator==(const PlotMenuItem&) const = default;
+};
+std::vector<PlotMenuItem> plot_menu(const ResponseContent&, const ResponsePreferences&);
+// "Smoothing: 1/6 octave": the submenu's title, and the Frequency view's
+// note, so the plot says how it is smoothed.
+std::string smoothing_title(Smoothing);
+// Whether Plot options shows: with a plot or the Routing table.
+bool plot_options_shown(const ResponseContent&);
+
 // --- What both windows lay out alike ---------------------------------------
 
 // Where each curve's end label goes: its curve ends at `wanted` (in the
@@ -265,6 +284,10 @@ std::optional<std::size_t> curve_at(const PlotPanel&, double x, double y_fractio
 // it ("−10.1 dBFS now, peak −3.2 dBFS"), empty while there are none.
 inline constexpr double level_floor_db = -60;
 double level_fraction(float magnitude);
+// PLUG-113: an output's bar, empty while its words say no audio has come
+// (its peak is 0): just after Clear Peaks its level can still hold what
+// played before.
+double level_fraction(const HostOutputMeter&);
 std::string speaker_level(const OutputMeterContent&, std::size_t output);
 // What the plot's keyboard keys do (the plan's Accessibility): Left and
 // Right one cell or point, Shift for ten, Home and End to the ends.

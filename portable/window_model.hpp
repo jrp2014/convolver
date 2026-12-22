@@ -41,11 +41,6 @@ inline constexpr double most_width = 8000;
 // EDGE-2 (jrp, 21 December 2026): "readability the constraint on the
 // contents": a line of prose holds about this many characters at most.
 inline constexpr double line_characters = 75;
-// EDGE-2: from this width, where Plot shows' line has room for them, Show
-// Cursor and Copy Data stand on it (the plan's 760-point size); narrower,
-// they stay under Plot options however they would fit, so the smallest
-// window keeps its uncrowded line.
-inline constexpr double options_beside_width = 760;
 inline constexpr double margin = 20;
 inline constexpr double inner = width - 2 * margin;
 inline constexpr double form_label = 64; // "Latency:" and the other form labels.
@@ -485,6 +480,9 @@ inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
 inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
 // DIAG-32: on Copy Diagnostics for copied_ms when the clipboard refused the text.
 inline constexpr const char* copy_failed = "Copy failed";
+// PLUG-111: Copy Data's answer as screen readers are told it.
+inline constexpr const char* data_copied = "Data copied";
+inline constexpr const char* data_not_copied = "Could not copy the data. Try again.";
 inline constexpr const char* host_and_signal = "Host and signal";
 inline constexpr const char* technical_details = "Technical details";
 inline constexpr const char* status_details = "Filter status details"; // The message, spoken.
