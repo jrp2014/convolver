@@ -247,6 +247,8 @@ void use() {
         shut(view, host);
         require(children().empty(), "the window program outlived the window");
         require(!logged(plug, "window program"), "an ordinary close was logged");
+        // Told to take what it put in the host's window out of it.
+        require(script.count("leave-message") == 1, "the program was not told to leave");
     }
     // Reopened: a new program, told what plays now.
     {

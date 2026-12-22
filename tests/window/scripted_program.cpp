@@ -67,6 +67,8 @@ const char* name(Kind kind) {
         return "hello";
     case Kind::summary:
         return "summary";
+    case Kind::leave:
+        return "leave-message";
     case Kind::shown:
         return "shown";
     case Kind::load:

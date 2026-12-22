@@ -60,6 +60,9 @@ class Session {
         bool choice_over = false;
         // The plug-in has gone, or is another version: the program exits.
         bool ended = false;
+        // With `ended`: the host is taking the view out of its window, so
+        // the program first takes the holder out of it.
+        bool leave = false;
     };
     Update read();
     const Shown& shown() const noexcept {

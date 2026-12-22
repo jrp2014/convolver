@@ -28,6 +28,19 @@ std::string display_problem();
 // shown, a child of the host's `parent` at its top left, outside the window
 // manager's care. False when the host's window is not there (any more).
 bool place_in_host(XDisplay* display, XWindow own, XWindow parent);
+// The holder: a plain window that fills the host's `parent` and that the
+// face's window goes into, instead of into `parent` itself. It outlives
+// the program that makes it (the X server keeps it until `parent` is
+// destroyed or let_go() destroys it), because some hosts take the first
+// window put into theirs as the plug-in's window for good and destroy
+// their own when it goes: Ardour's toolkit does. Without the holder a
+// window program that ended would take the host's window with it, and no
+// later start could show anything until the host made a new view.
+// hold(): the holder in `parent`, made if it has none; 0 when `parent` is
+// not there. let_go(): destroys it, on a connection of its own, when the
+// host takes the view out of its window.
+XWindow hold(XDisplay* display, XWindow parent);
+void let_go(XWindow parent);
 // Gives `own` the keyboard. The window manager does not, as the window is
 // not its to manage, and without it typing follows the pointer: called on
 // each click in the window, with the click's own time from the X server
@@ -72,6 +85,7 @@ void follow(XDisplay* display, XWindow parent);
 // again, and this is how the plug-in learns of it.
 enum class Waited {
     shown,      // The host has shown its window again.
+    told,       // The plug-in has sent something: read it, then wait again.
     gone,       // `parent` was destroyed, or is not there.
     left,       // The other end of `socket` closed: the plug-in has gone.
     no_display, // No X11 display can be opened.

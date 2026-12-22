@@ -139,11 +139,18 @@ class Window final : public QWidget {
         // then given the host's size exactly, so that no strip of the
         // host's window shows beside it and none of it is cut off.
         if (auto* x = display(); x && testAttribute(Qt::WA_WState_Created)) {
+            if (holder_)
+                convolver::window::resize_in_host(x, holder_, size.width, size.height);
             convolver::window::resize_in_host(x, winId(), size.width, size.height);
             // setGeometry() put the window at the screen's corner in Qt's
             // mind again.
             convolver::window::tell_place(x, winId());
         }
+    }
+
+    // The holder this window is in, which is resized with it.
+    void fill(convolver::window::XWindow holder) {
+        holder_ = holder;
     }
 
   protected:
@@ -212,6 +219,7 @@ class Window final : public QWidget {
   private:
     Session& session_;
     unsigned long parent_;
+    convolver::window::XWindow holder_ = 0;
     QPushButton* choose_ = nullptr;
     QLabel* filter_ = nullptr;
     QLabel* status_ = nullptr;
@@ -307,18 +315,29 @@ int main(int argc, char** argv) {
         // A watcher: nothing of Qt until the host has shown its window
         // again, then a start as any other.
         using convolver::window::Waited;
-        switch (convolver::window::wait_until_shown(arguments->parent, arguments->socket)) {
-        case Waited::shown:
-            if (!session.woken(wake_limit))
+        for (bool waiting = true; waiting;) {
+            switch (convolver::window::wait_until_shown(arguments->parent, arguments->socket)) {
+            case Waited::shown:
+                if (!session.woken(wake_limit))
+                    return 0;
+                waiting = false;
+                break;
+            case Waited::told:
+                if (const Session::Update update = session.read(); update.ended) {
+                    if (update.leave)
+                        convolver::window::let_go(arguments->parent);
+                    return 0;
+                }
+                break;
+            case Waited::gone:
+                session.closed_by_host();
                 return 0;
-            break;
-        case Waited::gone:
-            session.closed_by_host();
-            return 0;
-        case Waited::left:
-            return 0;
-        case Waited::no_display:
-            break; // Said below.
+            case Waited::left:
+                return 0;
+            case Waited::no_display:
+                waiting = false; // Said below.
+                break;
+            }
         }
     }
     if (const std::string problem = convolver::window::display_problem(); !problem.empty()) {
@@ -338,8 +357,11 @@ int main(int argc, char** argv) {
     Window window(session, arguments->parent);
     window.setWindowFlags(Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
     // What the plug-in sent before the window existed: what to show.
-    if (session.read().ended)
+    if (const Session::Update update = session.read(); update.ended) {
+        if (update.leave)
+            convolver::window::let_go(arguments->parent);
         return 0;
+    }
     window.refresh();
     // The host's window says how large this one is, now and whenever the
     // host resizes it: asked to tell first, then read, so that no change
@@ -348,7 +370,11 @@ int main(int argc, char** argv) {
     const auto size = convolver::window::area_of(x, arguments->parent);
     if (size)
         window.take(*size);
-    if (!size || !convolver::window::place_in_host(x, window.winId(), arguments->parent)) {
+    // Into the holder, which stays in the host's window when this program
+    // ends, not into the host's window itself.
+    const auto holder = size ? convolver::window::hold(x, arguments->parent) : 0;
+    window.fill(holder);
+    if (!holder || !convolver::window::place_in_host(x, window.winId(), holder)) {
         session.missed("the host's window is not there");
         return 1;
     }
@@ -369,6 +395,8 @@ int main(int argc, char** argv) {
     QObject::connect(&readable, &QSocketNotifier::activated, &application, [&] {
         const Session::Update update = session.read();
         if (update.ended) {
+            if (update.leave)
+                convolver::window::let_go(arguments->parent);
             readable.setEnabled(false);
             QApplication::quit();
             return;

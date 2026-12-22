@@ -390,7 +390,16 @@ void watcher_wakes() {
     require(::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, ends.data()) == 0, "pair");
     {
         Session session(ends[1]);
+        // Told to leave: the program ends and takes the holder with it,
+        // which a socket that only closes does not ask for.
+        require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent &&
+                    send(ends[0], Kind::leave, {}, Wait::never) == Sent::sent,
+                "leave");
+        const Session::Update told = session.read();
+        require(told.ended && told.leave, "a program told to leave did not");
         ::close(ends[0]);
+        const Session::Update closed = session.read();
+        require(closed.ended && !closed.leave, "a closed socket was read as being told to leave");
         const auto before = std::chrono::steady_clock::now();
         require(!session.woken(std::chrono::seconds(5)) &&
                     std::chrono::steady_clock::now() - before < std::chrono::seconds(4),

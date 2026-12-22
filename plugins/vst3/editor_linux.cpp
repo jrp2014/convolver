@@ -328,6 +328,10 @@ void Editor::detach() {
         return;
     const bool ran = opening_->program != nullptr;
     const std::string path = opening_->path;
+    // The host is taking the view out of its window: the program, window
+    // or watcher, takes what it put there with it (the holder).
+    if (ran)
+        opening_->program->send(window::Kind::leave, {});
     const Ending ending = halt();
     opening_.reset();
     state_ = State::detached;
@@ -584,6 +588,7 @@ void Editor::handle(const window::Message& message) {
         return stop("said it had waited for the host's window, and had not");
     case Kind::hello:
     case Kind::summary:
+    case Kind::leave:
         return stop("sent a message only the plug-in sends");
     }
 }

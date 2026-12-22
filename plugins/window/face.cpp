@@ -93,6 +93,10 @@ Session::Update Session::read() {
             }
             continue;
         }
+        if (message.kind == Kind::leave && greeted_) {
+            update.ended = update.leave = true;
+            return update;
+        }
         const auto summary = message.kind == Kind::summary && greeted_
                                  ? read_summary(message.payload)
                                  : std::nullopt;

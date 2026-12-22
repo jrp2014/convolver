@@ -41,6 +41,81 @@ std::string display_problem() {
                          : std::string("no X11 display: DISPLAY is not set");
 }
 
+namespace {
+// What marks a window as the holder, for a later program to find.
+constexpr const char* holder_mark = "_CONVOLVER_WINDOW_HOLDER";
+
+Window holder_of(Display* display, Window parent) {
+    const Atom mark = XInternAtom(display, holder_mark, False);
+    Window found = 0;
+    accepted(display, [&] {
+        Window root = 0, above = 0, *children = nullptr;
+        unsigned int count = 0;
+        if (!XQueryTree(display, parent, &root, &above, &children, &count))
+            return;
+        for (unsigned int i = 0; i < count && !found; ++i) {
+            Atom type = 0;
+            int format = 0;
+            unsigned long items = 0, left = 0;
+            unsigned char* data = nullptr;
+            if (XGetWindowProperty(display, children[i], mark, 0, 0, False, AnyPropertyType, &type,
+                                   &format, &items, &left, &data) == Success &&
+                type != 0)
+                found = children[i];
+            if (data)
+                XFree(data);
+        }
+        if (children)
+            XFree(children);
+    });
+    return found;
+}
+} // namespace
+
+Window hold(Display* display, Window parent) {
+    const auto size = area_of(display, parent);
+    if (!size)
+        return 0;
+    if (const Window holder = holder_of(display, parent)) {
+        resize_in_host(display, holder, size->width, size->height);
+        accepted(display, [&] { XMapWindow(display, holder); });
+        return holder;
+    }
+    // Made on a connection of its own that is closed at once: what a
+    // connection in this mode made stays when it closes, so the holder
+    // does not go when this program does.
+    Display* maker = XOpenDisplay(XDisplayString(display));
+    if (!maker)
+        return 0;
+    XSetCloseDownMode(maker, RetainPermanent);
+    const bool made = accepted(maker, [&] {
+        XSetWindowAttributes attributes{};
+        // As the host's window looks, while nothing is in it; and outside
+        // the care of a host that manages its window's children (a GTK
+        // socket), as the face's own window is.
+        attributes.background_pixmap = ParentRelative;
+        attributes.override_redirect = True;
+        const Window holder = XCreateWindow(maker, parent, 0, 0, size->width, size->height, 0,
+                                            CopyFromParent, InputOutput, CopyFromParent,
+                                            CWBackPixmap | CWOverrideRedirect, &attributes);
+        const unsigned char set = 1;
+        XChangeProperty(maker, holder, XInternAtom(maker, holder_mark, False), XA_CARDINAL, 8,
+                        PropModeReplace, &set, 1);
+        XMapWindow(maker, holder);
+    });
+    XCloseDisplay(maker);
+    return made ? holder_of(display, parent) : 0;
+}
+
+void let_go(Window parent) {
+    Display* display = XOpenDisplay(nullptr);
+    if (!display)
+        return;
+    if (const Window holder = holder_of(display, parent))
+        accepted(display, [&] { XDestroyWindow(display, holder); });
+    XCloseDisplay(display);
+}
+
 bool place_in_host(Display* display, Window own, Window parent) {
     return accepted(display, [&] {
         XSetWindowAttributes attributes{};
@@ -173,12 +248,15 @@ Waited wait_until_shown(Window parent, int socket) {
         }
         if (!waiting)
             break;
-        // The socket is not read here (the plug-in's hello waits in it):
-        // only its other end closing is looked for, which poll() reports
-        // whatever is asked.
-        std::array<pollfd, 2> ready{{{ConnectionNumber(display), POLLIN, 0}, {socket, 0, 0}}};
+        std::array<pollfd, 2> ready{{{ConnectionNumber(display), POLLIN, 0}, {socket, POLLIN, 0}}};
         if (::poll(ready.data(), ready.size(), -1) < 0 && errno != EINTR) {
             result = Waited::left;
+            break;
+        }
+        if (ready[1].revents & POLLIN) {
+            // Before the closing of its other end: what was sent before
+            // that (leave) is read first.
+            result = Waited::told;
             break;
         }
         if (ready[1].revents & (POLLHUP | POLLERR | POLLNVAL)) {

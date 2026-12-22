@@ -351,9 +351,18 @@ def check(args, env, scratch, notes):
         return int(found.group(1)), int(found.group(2))
 
     def fills(area):
-        """The size of the plug-in's area, once the face's window is the only thing in it and fills it."""
+        """The size of the plug-in's area, once it holds one window (the
+        holder) that fills it, and that one the face's window, filling it."""
         size, inside = geometry(env, area)
-        return size and len(inside) == 1 and inside[0][1:3] == size and inside[0][3:5] == (0, 0) and size
+        if not size or len(inside) != 1 or inside[0][1:3] != size or inside[0][3:5] != (0, 0):
+            return None
+        within = geometry(env, inside[0][0])[1]
+        return len(within) == 1 and within[0][1:3] == size and within[0][3:5] == (0, 0) and size
+
+    def holder_alone(area):
+        """The holder is in the plug-in's area, with nothing in it."""
+        inside = geometry(env, area)[1]
+        return len(inside) == 1 and geometry(env, inside[0][0])[1] == []
 
     def face_of(process):
         return next((face for face in screen.faces() if screen.process(face) == process), None)
@@ -523,7 +532,8 @@ def check(args, env, scratch, notes):
         # click, and with the control that had it: Space on Choose Filter
         # opens the dialog again. (Left with the host, Space would start
         # its transport.)
-        (inside,) = geometry(env, area)[1]
+        (holder,) = geometry(env, area)[1]
+        (inside,) = geometry(env, holder[0])[1]
 
         def keyboard():
             # -f: the window itself, not the top-level window it is in.
@@ -619,6 +629,9 @@ def check(args, env, scratch, notes):
         require(one.state('bypass') == '1' and screen.checked(bypass), "the second window's Bypass changed the first")
         # The second window's program crashes while the first is in use:
         # the log says so, the first goes on, and the second reopens.
+        # In a host that destroys the window it gave when the window put
+        # into it goes (Ardour).
+        two.done('adopt', 'adopting')
         os.kill(second, signal.SIGKILL)
         wait_for(lambda: second not in programs(), 'the killed program to be collected')
         wait_for(lambda: logged('was ended by signal 9 (Killed). ' + REOPEN), 'the log line for the killed program')
@@ -630,7 +643,11 @@ def check(args, env, scratch, notes):
         # No window comes back by itself: a watcher waits, and shows nothing.
         time.sleep(1.0)
         require(len(screen.faces()) == 1, 'the killed window came back by itself')
-        require(geometry(env, two.windows()[1])[1] == [], "the second instance's area is not empty")
+        # The holder stays in the host's window, empty: a host that takes
+        # the first window put into its own as the plug-in's for good
+        # (Ardour) keeps its window, for the window to come back in.
+        require(holder_alone(two.windows()[1]), "the second instance's area does not hold the empty holder alone")
+        require(not two.last('area-destroyed'), "the host destroyed its window when the program's went")
         (second,) = set(programs()) - {first}
         # The user closes and reopens the second plug-in window, in a host
         # that only hides it and tells the view nothing (Ardour): the
@@ -730,9 +747,14 @@ def check(args, env, scratch, notes):
         face = screen.faces()[0]
         wait_for(lambda: screen.find(face, LABELS, 'hall.wav'), "the filter's name after reopening")
 
+        # A host that takes the view out of a window it keeps: nothing of
+        # the plug-in's stays in that window.
+        kept = one.windows()[1]
+        one.done('release', 'released')
+        wait_for(lambda: not programs(), 'the program to go with the view')
+        require(geometry(env, kept)[1] == [], "something of the plug-in's stayed in the host's window")
         # Closed by the host in the ordinary way, nothing is left.
         one.done('remove', 'removed')
-        wait_for(lambda: not programs(), 'the program to go with the window')
         wait_for(lambda: not screen.faces(), 'the controls to leave the accessibility list')
         require(host.process.poll() is None, 'the host ended')
         require(not logged('cannot be shown'), 'a window was given up for the whole host')

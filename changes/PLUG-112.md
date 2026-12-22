@@ -21,7 +21,10 @@
   says how to build and try it, and the plan's
   [who owns what](../docs/project/plans/2026-12-22-linux-plugin-window.md#who-owns-what)
   is its design: the host's X11 window alone decides the window's size and
-  life, one opening has four states and is never restarted in place, a
+  life, one opening has four states and is never restarted in place (after its
+  program ends, the user reopening the window brings it back, also in a
+  host that only hides its window and one that destroys its own window
+  with the program's, as Ardour does both), a
   failure stays with its own opening unless it is evidence about the whole
   host, the window is sent a bounded summary instead of the whole report,
   and a file choice made before a project was restored is discarded.

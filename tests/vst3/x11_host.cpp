@@ -17,8 +17,12 @@
 //   hide       unmap the host's window and the plug-in's area, telling the
 //              view nothing: how Ardour closes a plug-in window
 //   show       map them again, telling the view nothing
+//   adopt      from now on, destroy the plug-in's area when a window put
+//              straight into it is destroyed, telling the view nothing: what
+//              a GTK socket does, and so Ardour's plug-in window
 //   destroy    destroy the host's window without telling the view first
 //   remove     tell the view its window is going, then destroy the window
+//   release    tell the view its window is going, and keep the window
 //   attach     make the window again and attach the view
 //   save       keep the plug-in's state, as a host saves a project
 //   restore    give the kept state back, as a host reopens the project
@@ -54,6 +58,7 @@ constexpr int strip = 40; // The host's own part of its window.
 struct HostWindow {
     explicit HostWindow(Display* display) : x(display) {}
     void make(int width, int height) {
+        adopting = false;
         const int screen = DefaultScreen(x);
         top = XCreateSimpleWindow(x, RootWindow(x, screen), 80, 60, static_cast<unsigned>(width),
                                   static_cast<unsigned>(height + strip), 0, BlackPixel(x, screen),
@@ -71,20 +76,41 @@ struct HostWindow {
         if (!top)
             return;
         XResizeWindow(x, top, static_cast<unsigned>(width), static_cast<unsigned>(height + strip));
-        XResizeWindow(x, area, static_cast<unsigned>(width), static_cast<unsigned>(height));
+        if (area)
+            XResizeWindow(x, area, static_cast<unsigned>(width), static_cast<unsigned>(height));
         XSync(x, False);
     }
     void show(bool shown) {
         if (!top)
             return;
         if (shown) {
-            XMapWindow(x, area);
+            if (area)
+                XMapWindow(x, area);
             XMapWindow(x, top);
         } else {
             XUnmapWindow(x, top);
-            XUnmapWindow(x, area);
+            if (area)
+                XUnmapWindow(x, area);
         }
         XSync(x, False);
+    }
+    // As a GTK socket does (Ardour's plug-in window): from now on the area
+    // is destroyed when a window put straight into it is.
+    void adopt() {
+        adopting = true;
+        if (area)
+            XSelectInput(x, area, SubstructureNotifyMask);
+        XSync(x, False);
+    }
+    // True when `event` made an adopting host destroy its area.
+    bool lost(const XEvent& event) {
+        if (!adopting || !area || event.type != DestroyNotify ||
+            event.xdestroywindow.event != area || event.xdestroywindow.window == area)
+            return false;
+        XDestroyWindow(x, area);
+        area = 0;
+        XSync(x, False);
+        return true;
     }
     void destroy() {
         if (top)
@@ -94,6 +120,7 @@ struct HostWindow {
     }
     Display* x;
     Window top = 0, area = 0;
+    bool adopting = false;
 };
 
 std::string state(PlugIn& plug) {
@@ -174,6 +201,9 @@ struct Instance {
                 view->onSize(&wanted);
             std::cout << prefix << "sized " << wanted.getWidth() << ' ' << wanted.getHeight()
                       << std::endl;
+        } else if (command == "adopt") {
+            window.adopt();
+            std::cout << prefix << "adopting" << std::endl;
         } else if (command == "hide" || command == "show") {
             window.show(command == "show");
             std::cout << prefix << (command == "show" ? "unhidden" : "hidden") << std::endl;
@@ -186,6 +216,12 @@ struct Instance {
             attached = false;
             window.destroy();
             std::cout << prefix << "removed" << std::endl;
+        } else if (command == "release") {
+            // A host that takes the view out of a window it keeps.
+            if (attached)
+                view->removed();
+            attached = false;
+            std::cout << prefix << "released" << std::endl;
         } else if (command == "attach") {
             if (attached)
                 view->removed();
@@ -237,6 +273,9 @@ int main() {
                 XNextEvent(x, &event);
                 if (event.type == KeyPress)
                     std::cout << "host-key " << event.xkey.keycode << std::endl;
+                for (auto& [number, each] : instances)
+                    if (each->window.lost(event))
+                        std::cout << each->prefix << "area-destroyed" << std::endl;
             }
             for (auto& [number, each] : instances)
                 each->turn();

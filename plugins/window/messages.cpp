@@ -21,6 +21,7 @@ bool known(std::uint32_t kind) {
     switch (static_cast<Kind>(kind)) {
     case Kind::hello:
     case Kind::summary:
+    case Kind::leave:
     case Kind::shown:
     case Kind::load:
     case Kind::set_bypass:
