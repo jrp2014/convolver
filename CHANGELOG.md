@@ -56,9 +56,10 @@ yet folded in are in [`changes/`](changes/README.md).
   over the window, so nothing moves and nothing needs scrolling to find.
   The Frequency view now says its smoothing under the plot, such as
   "Smoothing: 1/6 octave.", and after Copy Data the button reads Copied
-  for two seconds. Space or Return opens it, in REAPER too, and VoiceOver
-  and Narrator read it as a menu button and say whether the data was
-  copied. See [Convolver's window](docs/use/plugin-window.md).
+  for two seconds. Space or Return opens it, in REAPER too, and the window
+  offers it to VoiceOver and UI Automation as a menu button and tells them
+  whether the data was copied (checked by automated tests; not yet heard
+  in VoiceOver or Narrator). See [Convolver's window](docs/use/plugin-window.md).
 - Plug-in window (PLUG-110): the window keeps its size once it opens: only
   you or the host resize it, and nothing it shows makes it grow, shrink or
   move a control under the pointer. The top line and Bypass, the filter's
@@ -117,9 +118,11 @@ yet folded in are in [`changes/`](changes/README.md).
   value typed and not set is still set when you leave the box, as before,
   and dropped if the host closes the window while the box still has the
   focus, as on macOS. See [REAPER](docs/use/plugin-hosts.md#reaper).
-- Plug-ins (VST3-33): on Windows, Narrator reads the VST3 window's Gain
-  and Mix sliders as their settings, such as "−12 dB" and "100% wet",
-  instead of a percentage of the slider's travel. Each slider gives UI
+- Plug-ins (VST3-33): on Windows, the VST3 window gives screen readers
+  its Gain and Mix sliders' settings, such as "−12 dB" and "100% wet",
+  instead of a percentage of the slider's travel; a UI Automation client
+  reads them so in automated tests, and Narrator has not been checked
+  yet. Each slider gives UI
   Automation its own element with that value, so the Windows plug-in now
   also loads Windows' own `UIAutomationCore.dll`, which the release
   policy allows. See

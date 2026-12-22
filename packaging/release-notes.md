@@ -58,10 +58,12 @@ pre-commit runs it whenever the file changes.
   playback, and on Windows Return sets and Escape cancels what you typed
   in the Gain or Mix box without closing the window
   ([REAPER]({docs}/plugin-hosts.md#reaper)).
-- On Windows, Narrator reads the Gain and Mix sliders as their settings,
-  such as "−12 dB" and "100% wet", rather than a percentage of the
-  slider's travel, and announces a file the window refuses, once, as it
-  appears ([on Windows]({docs}/plugin-window.md#on-windows)).
+- On Windows, the window now gives screen readers the Gain and Mix
+  sliders' settings, such as "−12 dB" and "100% wet", rather than a
+  percentage of the slider's travel, and announces a file it refuses,
+  once, as it appears. Windows' UI Automation reads them so in automated
+  tests; whether Narrator speaks them so has not been checked yet
+  ([on Windows]({docs}/plugin-window.md#on-windows)).
 - In hosts that show a plug-in's gain reduction, such as Studio One, the
   VST3 plug-in now reports how far its Gain turns the filtered sound down.
   Nothing changes in other hosts; it has not been seen in Studio One yet
@@ -163,8 +165,8 @@ pre-commit runs it whenever the file changes.
   the window's frame, Show bar and settings staying put through loads,
   refusals, workspaces and Gain modes, every note whole at the smallest
   width, and resizing at laptop, desktop and ultrawide widths; the keys
-  REAPER passes to the VST3 window; Narrator's slider values and refusal
-  announcement; and the gain reduction a host is told, with six deliberate
+  REAPER passes to the VST3 window; the slider values and the refusal
+  notification that a UI Automation client reads, not Narrator itself; and the gain reduction a host is told, with six deliberate
   faults that each fail that test.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
