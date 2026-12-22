@@ -1356,6 +1356,10 @@ class HostProcessor {
     // chunk size, filter, history and ramps stay as they were. Invalid limits
     // leave the old limit in force. max_frames() is safe on the audio thread.
     bool set_max_frames(std::size_t frames) noexcept;
+    // The most samples one call may carry on the processor's wider side
+    // (inputs or outputs): channels times frames. set_max_frames() refuses
+    // a limit past it.
+    static constexpr std::size_t max_block_samples = std::size_t(1) << 24;
     std::size_t max_frames() const noexcept;
     HostProcessor(const HostProcessor&) = delete;
     HostProcessor& operator=(const HostProcessor&) = delete;

@@ -86,7 +86,6 @@ Check the open pull requests for an ID before starting anything.
 | --- | --- | --- |
 | **REL-4** | The [steps after publishing](docs/develop/releasing.md#after-publishing-make-it-findable) for the published releases | No code |
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
-| **VST3-43** | Log the VST3 plug-in's refusal of a new largest block size while active | From jrp's outside review of the 1.4.31 release |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 
@@ -111,7 +110,6 @@ goes first whenever one is found.
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
-| 6 | **DIAG-49** | Say that the Software line's commit is the SDK's (1.4.53 smoke test) | Plain, complete diagnostics; a small change beside any step |
 
 ### Depends on
 
@@ -341,13 +339,6 @@ done once for all three formats:
   host checks in REAPER and GarageBand (VoiceOver included), a Windows
   tester's check and a usability walkthrough with a listener new to
   Convolver, without coaching.
-- [ ] **DIAG-49 — Say whose commit the Software line names.** The
-  Software line in Technical details, Copy Diagnostics and the log names
-  the plug-in SDK as `built with VST3 SDK 3.8.1_build_84, commit
-  3cdf9ca5d1f5` (`cmake/ConvolverSdkDescription.cmake`); in the 1.4.53 smoke
-  test (21 December 2026) the commit was first read as Convolver's own.
-  **Done when** the line says the commit is the SDK's, the Audio Unit's
-  SDK line likewise, and the tests that read the line still pass.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
   macOS.** In the Technical details row, try one size smaller for the text
   and padding of Copy Diagnostics and Show Log in Finder. Leave the
@@ -931,15 +922,9 @@ and weaker atomics without a measurement and a correctness argument.
   import, so tests cannot import them. **Done when** each has one home, and
   both scripts a `main()`, with focused tests.
 
-Two smaller notes from jrp's outside review of the 1.4.31 release
+A smaller note from jrp's outside review of the 1.4.31 release
 (20 December 2026), which found nothing to hold it back:
 
-- [ ] **VST3-43 — Log a refused block size while active.** When a host
-  changes only the largest block size of an active VST3 instance and
-  `set_max_frames` refuses it, `setupProcessing` returns
-  `kInvalidArgument` without a log line, unlike every other refusal there.
-  **Done when** that refusal adds a plain line naming the size and why,
-  and an adapter test reads it.
 - [ ] **VST3-44 — Status after a lifecycle message off the UI thread.**
   The controller reloads Status at once for a lifecycle message only on
   the UI thread (VST3-42); one that a proxy or bridge delivers on another

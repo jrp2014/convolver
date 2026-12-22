@@ -660,7 +660,7 @@ points at and the SHA-256 of the archive it downloaded:
 - each preview package's `artifact-manifest.json` and
   `licenses/DEPENDENCIES.json` list the ones it was built with;
 - the Convolver log's session line names the plug-in SDK, for example
-  "built with VST3 SDK 3.8.1_build_84, commit 3cdf9ca5d1f5"
+  "built with VST3 SDK 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5)"
   ([status and the Convolver log](../use/plugin-status.md)).
   CMake reads it from the `.convolver-source.json` that `sources.py` leaves in
   each SDK it unpacks, or from `git describe` in an SDK checkout.

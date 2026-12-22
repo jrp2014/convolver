@@ -79,6 +79,11 @@ inline void (*offered_for_tests)() = nullptr;
 // PERF-26, for tests: getState() calls it after taking its snapshot and
 // releasing the lock, before encoding.
 inline void (*saving_for_tests)() = nullptr;
+// VST3-43, for tests: setupProcessing() refuses a new largest block while
+// active when it returns true. Through VST3 the processor's own limit is out
+// of reach: 16 channels of the largest block, 2^20 frames, is exactly its
+// limit of 2^24 samples.
+inline bool (*refusing_max_frames_for_tests)() = nullptr;
 // VST3-4: PLUG-10's settings as parameters, with the Audio Unit's IDs
 // (docs/develop/plugin-contract.md#settings). Gain in dB (min_gain_db to
 // max_gain_db, linear in decibels) and Mix in percent are automatable; the
@@ -251,6 +256,9 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     Steinberg::tresult load_state(Steinberg::IBStream*);
     Steinberg::tresult activate(Steinberg::TBool);
     bool start_configured(); // Under the control lock, at the accepted rate and block limit.
+    // Under the control lock, while active: gives the processor playing a
+    // new largest block, or returns true if it cannot hold one that large.
+    bool max_frames_refused(Steinberg::int32 frames) noexcept;
     HostLayout layout() const;
     std::optional<HostLayout> known_layout() const;
     template <class T>
