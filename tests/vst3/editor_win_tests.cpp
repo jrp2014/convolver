@@ -200,15 +200,18 @@ void show_workspace(HWND view, convolver::view::Workspace workspace) {
 // Plays `blocks` blocks of 512 frames at `level` through the mono
 // processor, as a host's audio thread does, so the meters move. With the
 // Latency of 1024 the window sets, a level reaches the outputs two blocks
-// later: three blocks show it.
-void play(Processor& p, float level, int blocks = 1) {
-    std::vector<float> in(512, level), out(512, 0.f);
-    float* ins[] = {in.data()};
-    float* outs[] = {out.data()};
+// later: three blocks show it. `channels`: those of a wider processor, each
+// at `level`.
+void play(Processor& p, float level, int blocks = 1, int channels = 1) {
+    const auto n = static_cast<std::size_t>(channels);
+    std::vector<float> in(512, level), out(512 * n, 0.f);
+    std::vector<float*> ins(n, in.data()), outs(n);
+    for (std::size_t i = 0; i < n; ++i)
+        outs[i] = out.data() + 512 * i;
     AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = 1;
-    input.channelBuffers32 = ins;
-    output.channelBuffers32 = outs;
+    input.numChannels = output.numChannels = channels;
+    input.channelBuffers32 = ins.data();
+    output.channelBuffers32 = outs.data();
     ProcessData data{};
     data.processMode = kRealtime;
     data.symbolicSampleSize = kSample32;
@@ -2341,7 +2344,8 @@ void host_keys() {
 // Space as REAPER offers them (IPlugView::onKeyDown, onKeyUp), with a key a
 // host sends the button, and by a screen reader. It hears a menu button,
 // open or closed, each item with its state, and Copy Data's answer; what is
-// chosen with the menu's keys takes effect. `picture`: where to keep the window with its menu open.
+// chosen with the menu's keys takes effect. PLUG-113: a level's bar shrinks
+// with it. `picture`: where to keep the window with its menu open.
 void plot_options(const fs::path& picture) {
     std::error_code ignored;
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
@@ -2511,6 +2515,35 @@ void plot_options(const fs::path& picture) {
         heard.reset();
     }
     choose_view(L"Frequency");
+
+    // PLUG-113: the speaker's level bar shrinks as the level falls, and is
+    // empty after Clear Peaks: only the bar is painted again, over the last.
+    HWND speaker = item(shown, win::response_speaker), level = item(shown, win::response_level);
+    HWND sheet = item(shown, win::workspace_sheet);
+    SetFocus(speaker); // Scrolled into view.
+    const auto filled = [&] {
+        tick(shown, win::refresh_timer);
+        UpdateWindow(sheet);
+        RECT menu = own_rect(speaker), words = own_rect(level);
+        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&menu), 2);
+        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&words), 2);
+        const HDC dc = GetDC(sheet);
+        int count = 0;
+        for (LONG x = menu.right; x < words.left; ++x)
+            count += GetPixel(dc, x, (menu.top + menu.bottom) / 2) == GetSysColor(COLOR_HIGHLIGHT);
+        ReleaseDC(sheet, dc);
+        return count;
+    };
+    play(session.p, 0.5f, 100, 6);
+    const int loud = filled();
+    play(session.p, 0.01f, 200, 6);
+    const int quiet = filled();
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::clear_peaks, BN_CLICKED), 0);
+    const int cleared = filled();
+    require(loud > quiet && quiet > 0 && cleared == 0,
+            "the level bar's fill, loud " + std::to_string(loud) + ", quiet " +
+                std::to_string(quiet) + ", after Clear Peaks " + std::to_string(cleared) + ": " +
+                utf8(text(level)));
 
     require(view->removed() == kResultOk, "options: remove");
     view->release();

@@ -5,7 +5,8 @@
 
 - Plug-ins (PLUG-113): in Response on macOS and Windows, a speaker's level
   bar is empty while its line says "no audio yet", instead of showing the
-  level from before Clear Peaks. See
+  level from before Clear Peaks, and on Windows it shrinks as the level
+  falls. See
   [Convolver's window](../docs/use/plugin-window.md).
 
 ## Done
