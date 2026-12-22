@@ -1080,6 +1080,12 @@ void window(const std::filesystem::path& picture) {
         const NSRect bar_then = in_view(shown.workspaceBar);
         const NSRect described_then = in_view(shown.descriptionField);
         print_heights(shown, "no problem");
+        require([response.plot.axisLabels isEqualToArray:@[
+                    @"20 Hz", @"50 Hz", @"100 Hz", @"200 Hz", @"500 Hz", @"1 kHz", @"2 kHz",
+                    @"5 kHz", @"10 kHz", @"20 kHz"
+                ]],
+                "the frequencies under the plot at 560: " +
+                    text([response.plot.axisLabels componentsJoinedByString:@", "]));
         if (!picture.empty())
             keep_picture(shown, picture);
         const auto refused_folder = std::filesystem::temp_directory_path() /

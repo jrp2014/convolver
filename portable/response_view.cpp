@@ -1125,6 +1125,21 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
     return at;
 }
 
+std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
+                                                     const std::vector<double>& widths, double gap,
+                                                     double low, double high) {
+    std::vector<std::optional<double>> at(centres.size());
+    double next = std::numeric_limits<double>::infinity();
+    for (std::size_t i = centres.size(); i-- > 0;) {
+        const double left = std::max(low, std::min(centres[i] - widths[i] / 2, high - widths[i]));
+        if (left + widths[i] + gap > next)
+            continue;
+        at[i] = left;
+        next = left;
+    }
+    return at;
+}
+
 std::optional<std::size_t> curve_at(const PlotPanel& panel, double x, double y_fraction,
                                     double tolerance) {
     std::optional<std::size_t> nearest;

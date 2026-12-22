@@ -316,6 +316,30 @@ NSString* legend_title(const LegendEntry& e) {
     return rects;
 }
 
+// Where the labels under the last panel, at `r`, start. The room beside the
+// curves' end labels is free there, so the last can stay under its line.
+- (std::vector<std::optional<double>>)axisPlaces:(NSRect)r {
+    const auto& x = content_.panels.back().x;
+    std::vector<double> centres, widths;
+    for (const auto& t : x.ticks) {
+        centres.push_back(NSMinX(r) + x.fraction(t.value) * NSWidth(r));
+        widths.push_back(text_width(t.label));
+    }
+    return axis_label_places(centres, widths, 4, NSMinX(r) - 4, NSMaxX(self.bounds) - 4);
+}
+
+- (NSArray<NSString*>*)axisLabels {
+    NSMutableArray<NSString*>* shown = [NSMutableArray array];
+    if (content_.panels.empty())
+        return shown;
+    const auto& ticks = content_.panels.back().x.ticks;
+    const auto places = [self axisPlaces:[self panelRects].back()];
+    for (std::size_t i = 0; i < ticks.size(); ++i)
+        if (places[i] && !ticks[i].label.empty())
+            [shown addObject:ns(ticks[i].label)];
+    return shown;
+}
+
 - (void)drawRect:(NSRect)dirty {
     static_cast<void>(dirty);
     [[NSColor textBackgroundColor] setFill];
@@ -374,11 +398,13 @@ NSString* legend_title(const LegendEntry& e) {
             g.lineWidth = hairline;
             [[NSColor separatorColor] setStroke];
             [g stroke];
-            if (n + 1 == content_.panels.size() && !t.label.empty()) {
-                const CGFloat w = text_width(t.label);
-                const CGFloat at = std::clamp<CGFloat>(x - w / 2, NSMinX(r) - 4, NSMaxX(r) + 4 - w);
-                draw_label(ns(t.label), NSMakePoint(at, NSMaxY(r) + 3), secondary_text(), NO);
-            }
+        }
+        if (n + 1 == content_.panels.size()) {
+            const auto places = [self axisPlaces:r];
+            for (std::size_t i = 0; i < places.size(); ++i)
+                if (places[i])
+                    draw_label(ns(p.x.ticks[i].label), NSMakePoint(*places[i], NSMaxY(r) + 3),
+                               secondary_text(), NO);
         }
         [[NSColor separatorColor] setStroke];
         NSFrameRectWithWidth(r, hairline);
@@ -421,8 +447,8 @@ NSString* legend_title(const LegendEntry& e) {
             }
         }
         [NSGraphicsContext restoreGraphicsState];
-        // Each curve's label at its end, kept apart.
-        const auto at = spread_labels(ends, line, NSMinY(r) - line / 2, NSMaxY(r) - line / 2);
+        // Each curve's label at its end, kept apart and above the axis's.
+        const auto at = spread_labels(ends, line, NSMinY(r) - line / 2, NSMaxY(r) - line);
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             const auto& k = *labelled[i];
             NSColor* colour = curve_colour(k.colour, k.shade);

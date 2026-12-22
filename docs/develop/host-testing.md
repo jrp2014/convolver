@@ -1237,10 +1237,11 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 1. Put the audio on a stereo track, turn on repeat, add Convolver and
    choose **Choose Filter › Try an Example › Echo**. Play: each click comes
    back three times, 0.3 s apart and fading. From the top the window shows
-   the filter's name with its status and **Bypass**, the filter's
-   description, the **Show** bar, the workspace, and Gain, Mix and Latency.
-   Note the window's size and where Bypass, the **Show** bar and the Gain
-   row are.
+   the filter's name with its status and, in VST3, **Bypass** (GarageBand
+   switches the Audio Unit off itself), the filter's description, the
+   **Show** bar, the workspace, and Gain, Mix and Latency. Note the
+   window's size and where the status, the **Show** bar and the Gain row
+   are.
    **Q1.** Is that order easy to follow, and does anything look out of line
    or cut off?
 2. With the echo playing, choose **Choose Filter › Choose File…** and open
@@ -1249,8 +1250,8 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    Choose Filter, open its menu and choose it.
    **Q2.** Did the refusal appear under the **Show** bar with a line below
    it, naming the refused file, what still plays and the fix, while the
-   echo played on? Did the window, Bypass, the bar and the Gain row stay
-   where they were as it came and went? Could you recover without the mouse,
+   echo played on? Did the window, the status, the bar and the Gain row
+   stay where they were as it came and went? Could you recover without the mouse,
    and did the focus stay on Choose Filter?
 3. Choose **Details** and open **Technical details** (on Windows, tick
    **Show technical details**). Scroll to the end, choose **Speakers**,
@@ -1274,8 +1275,8 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    Do this on a laptop screen, a desktop screen and an ultrawide one, if you
    have them.
    **Q6.** Wide, did the plot take the room while text and the settings'
-   rows stayed easy to read? Small, was Bypass still at the top right and
-   everything else within reach by scrolling? Is the workspace at the
+   rows stayed easy to read? Small, was Bypass (VST3) still at the top right
+   and everything else within reach by scrolling? Is the workspace at the
    opening size (560 × 640) comfortable to use, with and without a refusal
    showing?
 7. Drag the window to a size you will recognise, then close and open it.
@@ -1333,8 +1334,8 @@ REAPER:
    drag the FX window onto it and back.
    **P2.** Did the window keep its proportions and lay itself out again?
 3. Turn on Narrator (Windows logo key + Ctrl + Enter). Tab through
-   **Response**. On the Gain slider, then on the Mix slider, press the
-   Right arrow twice. Load Echo, so that the next refusal is new, open the
+   **Response**. Set Gain to −12 dB and Mix to 50%, so that both can move,
+   then on each slider press the Right arrow twice. Load Echo, so that the next refusal is new, open the
    file to refuse and press **Copy Diagnostics**. Turn Narrator off. With
    NVDA installed, repeat with NVDA.
    **P3.** What were the exact words for each slider on focus and after

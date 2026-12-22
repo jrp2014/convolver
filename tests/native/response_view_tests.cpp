@@ -384,6 +384,14 @@ void window_layout() {
     require(at[2] == 100 && at[1] == 86 && at[0] == 72, "pushed up from the bottom");
     at = spread_labels({0, 0, 0}, 60, 0, 100);
     require(at[0] == 0 && at[1] >= 0 && at[2] >= at[1], "a crowd starts at the top");
+    // PLUG-110: the labels under an axis, at 560 wide on macOS (10 kHz and
+    // 20 kHz 46 apart, each about 33 wide), then with less room at the end.
+    using Places = std::vector<std::optional<double>>;
+    require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 480) == Places{-4, 392.5, 438.5},
+            "every axis label has room");
+    require(axis_label_places({0, 409, 455}, {28, 33, 33}, 4, -4, 459) == Places{-4, {}, 426},
+            "an axis label that would touch the last is left out");
+    require(axis_label_places({}, {}, 4, 0, 100).empty(), "no axis labels");
     // A click near a speaker's curve selects it; far from any, nothing.
     const auto r = analyse_response(crossover());
     ResponseChoices ch;

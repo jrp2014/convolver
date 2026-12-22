@@ -329,13 +329,21 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
             for (const auto& t : p.x.ticks) {
                 const int x = px(t.value);
                 line(dc, x, r.top, x, r.bottom);
-                if (n + 1 == content_.panels.size() && !t.label.empty()) {
-                    const auto words = wide(t.label);
-                    const int tw = text_width(dc, words);
-                    const int at = std::clamp(x - tw / 2, static_cast<int>(r.left) - 4,
-                                              static_cast<int>(r.right) + 4 - tw);
-                    label(words, at, r.bottom + round_px(3 * scale_), grey, false);
+            }
+            // The labels under the last panel. The room beside the curves'
+            // end labels is free there, so the last can stay under its line.
+            if (n + 1 == content_.panels.size()) {
+                std::vector<double> centres, widths;
+                for (const auto& t : p.x.ticks) {
+                    centres.push_back(px(t.value));
+                    widths.push_back(text_width(dc, wide(t.label)));
                 }
+                const auto places = axis_label_places(centres, widths, 4 * scale_,
+                                                      r.left - 4 * scale_, all.right - 4 * scale_);
+                for (std::size_t i = 0; i < places.size(); ++i)
+                    if (places[i])
+                        label(wide(p.x.ticks[i].label), round_px(*places[i]),
+                              r.bottom + round_px(3 * scale_), grey, false);
             }
             Selected brush(dc, GetStockObject(HOLLOW_BRUSH));
             Rectangle(dc, r.left, r.top, r.right + 1, r.bottom + 1);
@@ -377,10 +385,10 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
             }
             RestoreDC(dc, saved);
         }
-        // Each curve's label at its end, kept apart.
+        // Each curve's label at its end, kept apart and above the axis's.
         std::vector<double> wanted(ends.begin(), ends.end());
         const auto at =
-            spread_labels(wanted, text_line, r.top - text_line / 2.0, r.bottom - text_line / 2.0);
+            spread_labels(wanted, text_line, r.top - text_line / 2.0, r.bottom - text_line);
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             const auto& k = *labelled[i];
             const COLORREF c = k.faint && !contrast_ ? blend(colour(k.colour, k.shade), back, 0.6)

@@ -53,6 +53,8 @@ typedef void (^ConvolverResponseStop)(void);
 // Where the cursor is, in the first panel's x units (Hz or seconds); NaN
 // for the middle of the axis.
 @property(nonatomic) double cursorX;
+// The labels drawn under the plot: those with room (axis_label_places()).
+@property(readonly, nonatomic) NSArray<NSString*>* axisLabels;
 // A click on a speaker's curve.
 @property(copy, nonatomic, nullable) void (^selected)(std::size_t output);
 // The cursor moved or was shown or hidden.

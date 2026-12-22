@@ -17,7 +17,8 @@
   reach with Tab scrolls into view and a problem too long for its box
   keeps a scroll bar in sight, as on Windows, and the cursor's
   readout goes when the focus leaves the plot, unless **Show Cursor** is
-  on. See
+  on. The frequencies under the plot no longer run into one another at the
+  smallest width. See
   [opening the window](../docs/use/plugin-window.md#opening-the-window).
 
 ## For contributors

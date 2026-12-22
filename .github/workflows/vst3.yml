@@ -223,6 +223,21 @@ jobs:
           "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF
           -DCONVOLVER_BUILD_BENCHMARKS=ON
           "-DCONVOLVER_PLUGINVAL=$PLUGINVAL" "-DCONVOLVER_PLUGINVAL_ARGS=$PLUGINVAL_ARGS"
+      - name: Tab probe (TEMPORARY)
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          clang++ -std=c++20 -fobjc-arc -framework AppKit tests/vst3/tab_probe.mm -o /tmp/tab_probe
+          probe() { for way in 1 2 3 4 5 6; do /tmp/tab_probe "$way" || true; done; }
+          for mode in 0 2; do
+            defaults write -g AppleKeyboardUIMode -int "$mode"
+            probe
+          done
+          defaults delete -g AppleKeyboardUIMode
+          open -a TextEdit
+          sleep 5
+          probe
+          osascript -e 'quit app "TextEdit"' || true
       - name: Configure Windows
         if: runner.os == 'Windows'
         shell: pwsh
