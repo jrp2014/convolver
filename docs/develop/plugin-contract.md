@@ -1302,7 +1302,11 @@ How each adapter meets the contract where its format differs:
   resizes with its host's window (`autoresizingMask`) while the user
   drags the window's edge (a live resize), and at any other time keeps
   its own size, which the host's window follows: a host whose window
-  follows the view would otherwise feed each change back to it. Everything goes through the edit controller on
+  follows the view would otherwise feed each change back to it. With Technical
+  details open, the shared Mac view also limits automatic growth to the space
+  below the host window on its screen, subject to the same minimum heights
+  (PLUG-109). This temporary limit leaves the host frame and the user's
+  size preference alone. Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
   reset is one each), with `setParamNormalized` for the controller's own

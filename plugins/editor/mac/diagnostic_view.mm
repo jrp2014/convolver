@@ -32,6 +32,7 @@ constexpr CGFloat fact_label = layout::fact_label;
 constexpr CGFloat symbol_size = 16; // A status or problem symbol.
 constexpr CGFloat padding = layout::padding;
 constexpr CGFloat text_width = inner - 2 * padding;
+constexpr CGFloat details_bottom = 6;            // Space below the last line at full scroll.
 constexpr CGFloat most_text = layout::most_text; // A list .cfg explains each entry.
 constexpr NSTimeInterval refresh_interval = refresh_ms / 1000.0;
 constexpr unsigned ticks_per_check = files_ms / refresh_ms; // Files are checked once a second.
@@ -193,10 +194,10 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
 
 // Sizes a scrolling part's text field, whose frame is set by hand, to the
 // height its text needs at its width; returns that height.
-CGFloat size_to_text(NSTextField* field) {
+CGFloat size_to_text(NSTextField* field, CGFloat bottom = 0) {
     const CGFloat wide = field.preferredMaxLayoutWidth;
     const auto size = [field.cell cellSizeForBounds:NSMakeRect(0, 0, wide, CGFLOAT_MAX)];
-    const CGFloat height = std::max(CGFloat{17}, ceil(size.height));
+    const CGFloat height = std::max(CGFloat{17}, ceil(size.height)) + bottom;
     [field setFrameSize:NSMakeSize(wide, height)];
     return height;
 }
@@ -828,6 +829,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [details addArrangedSubview:disclosure];
     [details setCustomSpacing:0 afterView:disclosure];
     detailsScroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, inner, 40)];
+    // PLUG-109: an overlay scroller disappears at rest, leaving a sentence
+    // cut in two with no indication that there is more below. The field
+    // already reserves the width of the standard non-overlay scrollbar.
+    detailsScroll_.scrollerStyle = NSScrollerStyleLegacy;
     detailsScroll_.hasVerticalScroller = YES;
     detailsScroll_.autohidesScrollers = YES;
     detailsScroll_.drawsBackground = NO;
@@ -934,12 +939,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // left above playback; with less, the plot and then those three give up
 // height, so everything stays in reach.
 - (void)fit {
+    [self fitWithGrantedHeight:0];
+}
+
+- (void)fitWithGrantedHeight:(CGFloat)granted {
     if (fitHeld_) {
         fitWanted_ = YES;
         return;
     }
     ++_fitCount;
-    const CGFloat height = [self arrange];
+    const CGFloat height = [self arrangeWithGrantedHeight:granted];
     fitted_ = NSMakeSize(widths_.now() + 2 * margin, height);
     fitting_ = YES;
     [self setFrameSize:fitted_];
@@ -949,7 +958,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 // Sets the heights fit gives the plot and the scrolling parts, and returns
 // the height the content then takes; the view's frame is left as it is.
-- (CGFloat)arrange {
+- (CGFloat)arrangeWithGrantedHeight:(CGFloat)granted {
     [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
     const auto text_height = [](NSTextView* view) {
         NSLayoutManager* layout = view.layoutManager;
@@ -967,7 +976,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (!_speakersWorkspace.hidden && !rowsScroll_.hidden)
         parts.push_back({rowsHeight_, size_to_text(_outputRowsField)});
     if (!_detailsWorkspace.hidden && !detailsScroll_.hidden)
-        parts.push_back({detailsHeight_, size_to_text(_referenceField)});
+        parts.push_back({detailsHeight_, size_to_text(_referenceField, details_bottom)});
     std::vector<double> heights;
     for (auto& part : parts) {
         part.height.constant = message_height(part.needs, most_text);
@@ -980,7 +989,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     CGFloat height = ceil(stack_.fittingSize.height);
     if (available_ > 0 && height <= available_)
         available_ = 0; // It fits whole: the host's limit no longer applies.
-    const CGFloat target = available_ > 0 ? available_ : (chosen_ > height ? chosen_ : 0);
+    CGFloat target = available_ > 0 ? available_ : (chosen_ > height ? chosen_ : 0);
+    // PLUG-109: hosts such as GarageBand keep the top fixed when the
+    // editor grows. Count the room below the whole window, including its
+    // footer. This limit belongs to this fit only, never to the user's
+    // remembered size or the height the host has granted.
+    NSWindow* window = self.window;
+    if (!_detailsWorkspace.hidden && !detailsScroll_.hidden && !dragged_ && window.visible &&
+        window.screen) {
+        const CGFloat room = NSMinY(window.frame) - NSMinY(window.screen.visibleFrame);
+        // A host may enlarge its frame before calling onSize. The new
+        // space then lies inside the frame, not below it.
+        const CGFloat limit = std::max({CGFloat{1}, granted, floor(NSHeight(self.frame) + room)});
+        if ((target > 0 ? target : height) > limit)
+            target = limit;
+    }
     if (target > 0) {
         const auto fitted = fit_height(height, target, plot ? plot_height : 0, heights);
         if (plot)
@@ -1066,7 +1089,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         available_ = size.height; // Kept shorter than its content.
     else if (available_ > 0 && size.height > available_)
         available_ = size.height; // More room: the view takes it.
-    [self fit];
+    [self fitWithGrantedHeight:size.height];
 }
 
 // The Audio Unit's view resizes with its host's window (autoresizingMask)
@@ -1112,11 +1135,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const CGFloat available = available_, chosen = chosen_;
     available_ = 1; // Shorter than anything: every part at its least.
     chosen_ = 0;
-    const CGFloat least = [self arrange];
+    const CGFloat least = [self arrangeWithGrantedHeight:0];
     available_ = available;
     chosen_ = chosen;
     [self setContentWidth:now];
-    [self arrange];
+    [self arrangeWithGrantedHeight:NSHeight(self.frame)];
     [self layoutSubtreeIfNeeded];
     // A text field being typed in has the window's field editor as its
     // responder: the field itself takes the focus back.
@@ -1523,7 +1546,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     timeShown_ = lines;
     [self keepingDetailsPlace:^{
       [self showDetails];
-      size_to_text(self->_referenceField);
+      size_to_text(self->_referenceField, details_bottom);
     }];
 }
 
