@@ -1,0 +1,82 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Scratch: repeats vst3.editor on Windows. Removed before review.
+name: Scratch Win32 window test
+'on':
+  push:
+    branches: [claude/project-thread-0ljh0b]
+    paths: ['scripts/scratch/**', '.github/workflows/scratch-win32-window.yml']
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir -p "$RUNNER_TEMP/lock"
+          python3 scripts/release/resolve.py dependencies --cache "$RUNNER_TEMP/downloads" \
+            --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" \
+            vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vst3-sdk-lock
+          path: ${{ runner.temp }}/lock/vst3-sdk-lock.json
+          if-no-files-found: error
+  repeat:
+    needs: sdk
+    name: ${{ matrix.commit }} ${{ matrix.load }}
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [1301e0d, 6e4c3d3]
+        load: [idle, loaded]
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/use-every-cpu
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - id: sdk
+        uses: ./.github/actions/locked-sources
+        with:
+          lock: vst3-sdk-lock
+          sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
+      - uses: ./.github/actions/vcpkg-cache
+        with:
+          triplet: x86-windows-static-md
+          workflow: .github/workflows/vst3.yml
+      - shell: pwsh
+        run: vcpkg install "fftw3:x86-windows-static-md" "libsndfile[core]:x86-windows-static-md"
+      - name: The commit under test, with timing marks
+        shell: bash
+        env:
+          COMMIT: ${{ matrix.commit }}
+        run: |
+          git worktree add src "$COMMIT"
+          python scripts/scratch/mark.py "src/$(git -C src ls-files '*/editor_win_tests.cpp')"
+          git -C src diff
+      - shell: pwsh
+        env:
+          OPTION: ${{ format('CONVOLVER_BUILD_{0}', 'VST3') }}
+        run: >-
+          cmake -S src -B build -A Win32 "-D$($env:OPTION)=ON"
+          "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}"
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x86-windows-static-md -DCONVOLVER_LEGACY_TESTS=OFF
+      - name: Build with symbols
+        shell: pwsh
+        env:
+          CL: /Z7
+          LINK: /DEBUG
+        run: cmake --build build --config Release --target convolver_vst3_editor_tests
+      - name: Repeat
+        shell: pwsh
+        env:
+          LOAD: ${{ matrix.load }}
+        run: python scripts/scratch/repeat.py build
