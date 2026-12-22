@@ -2,10 +2,12 @@
 """Drive a live child, stopping the PCM clock between blocks."""
 
 import array
+import contextlib
 import faulthandler
 import http.client
 import json
 import math
+import select
 import signal
 import socket
 import struct
@@ -227,6 +229,39 @@ class Stream(unittest.TestCase):
         self.player.stdout.close()
         self.player.stderr.close()
         self.player = None
+
+    def test_quick_exits(self):
+        # ROBUST-26: the player ends as soon as its input does, however soon
+        # that is after its control thread starts. On a loaded macOS runner
+        # about one exit in 150 used to hang (the pump shut the socket down
+        # while the control thread entered recv()); repeating makes a
+        # regression likely to show.
+        for i in range(100):
+            sock, child = socket.socketpair()
+            with sock, subprocess.Popen(
+                [ENGINE, '--control-fd', str(child.fileno()), *self.args],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                pass_fds=(child.fileno(),),
+            ) as player:
+                child.close()
+                partial = i % 2
+                out, err = player.communicate(struct.pack('<f', 0.5) + b'\0' * partial, timeout=10)
+                self.assertEqual((player.returncode, out), (partial, struct.pack('<f', 0.25)), err)
+
+    def test_exit_while_replies_wait(self):
+        # A controller that sends requests and never reads the replies fills
+        # both directions of the channel, so the control thread waits to
+        # send. The end of the input still ends the player.
+        self.start()
+        self.sock.settimeout(0)
+        requests, sent = b'{"status":true}\n' * 64, 0
+        while select.select([], [self.sock], [], 0.5)[1]:
+            with contextlib.suppress(BlockingIOError):
+                sent += self.sock.send(requests)
+        self.assertGreater(sent, len(requests))
+        self.player.stdin.close()
 
     def test_extended_stream_with_changes(self):
         # Ten seconds of audio pass while 160 groups are queued, refused while
