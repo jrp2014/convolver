@@ -442,10 +442,11 @@ at 760 points the plot 200 points wider and taller, Show Cursor and Copy
 Data beside Plot shows, and neither Show Cursor nor the focus on the plot
 moving anything; at the least height the plot at its least, and with Plot
 options open Tab bringing each control it reaches into view, twice round
-(buttons and menus too where macOS's Keyboard navigation is on, as the
-workflow sets it on its machine), the same below that height, where the body
-scrolls, and a focus no key moved scrolling nothing; a refusal at 560 × 640
-with scroll bars beside what is cut short; a host's window freed with the
+(buttons and menus too where macOS's Keyboard navigation is on; the
+workflow runs the test with it on, then off), the same below that height,
+where the body scrolls, and a focus no key moved scrolling nothing; a refusal at 560 × 640
+with scroll bars beside what is cut short; every frequency label under the
+plot at 560; a host's window freed with the
 view still in it (`tests/native/freed_window.h`, in the Audio Unit's test
 too); at 560, 760,
 1,280, 1,920 and 3,440 points (laptop, desktop and ultrawide) the plot as

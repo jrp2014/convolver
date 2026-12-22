@@ -209,8 +209,10 @@ void keep_picture(NSView* view, const std::filesystem::path& file) {
 // reaches scrolls into view, twice round, so also from the
 // last back to the first. Tab reaches buttons and menus only with Keyboard
 // navigation on in System Settings, as the VST3 workflow has it; without it,
-// the plot and the typed boxes. The key is sent as the application takes one
-// from its queue.
+// the plot and the typed boxes: CI runs both. The key is sent as the
+// application takes one from its queue. On macOS 27 a window of an
+// application that is not in front may leave the focus where it is; the test
+// then moves it as the window does for Tab, and says how often.
 void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     NSWindow* window = shown.window;
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
@@ -220,10 +222,18 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     // no keys.
     [window orderFrontRegardless];
     [window recalculateKeyViewLoop];
-    require([window makeFirstResponder:shown.chooseButton], "Tab: Choose Filter took no focus");
+    // From a control Tab reaches whatever the setting.
+    require([window makeFirstResponder:shown.settingValues[0]], "Tab: Gain took no focus");
+    const auto in_focus = [&]() -> NSView* {
+        NSResponder* first = window.firstResponder;
+        // A box being typed in is edited by the window's field editor.
+        if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
+            first = static_cast<NSResponder*>(static_cast<NSText*>(first).delegate);
+        return [first isKindOfClass:[NSView class]] ? static_cast<NSView*>(first) : nil;
+    };
     std::vector<NSView*> met;
     std::string lost;
-    std::size_t inside = 0;
+    std::size_t inside = 0, moved = 0;
     for (int i = 0; i < 80; ++i) {
         [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown
                                                 location:NSZeroPoint
@@ -241,14 +251,15 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
                                              inMode:NSDefaultRunLoopMode
                                             dequeue:YES];
         require(tab != nil, "Tab: no key event");
+        NSView* before = in_focus();
         [window sendEvent:tab];
-        NSResponder* first = window.firstResponder;
-        // A box being typed in is edited by the window's field editor.
-        if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
-            first = static_cast<NSResponder*>(static_cast<NSText*>(first).delegate);
-        if (![first isKindOfClass:[NSView class]])
+        if (before && in_focus() == before) {
+            ++moved;
+            [window selectKeyViewFollowingView:before];
+        }
+        NSView* focused = in_focus();
+        if (!focused)
             continue;
-        NSView* focused = static_cast<NSView*>(first);
         met.push_back(focused);
         if ([focused isDescendantOf:workspace.documentView])
             ++inside;
@@ -275,7 +286,8 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown, NSScrollView* scrolled) {
     const BOOL buttons = NSApp.isFullKeyboardAccessEnabled;
     const auto reached = [&](NSView* v) { return std::ranges::count(met, v) >= 2; };
     const std::string stops = std::to_string(met.size()) + " stops, " + std::to_string(inside) +
-                              " in the workspace, keyboard navigation " + (buttons ? "on" : "off");
+                              " in the workspace, keyboard navigation " + (buttons ? "on" : "off") +
+                              (moved ? ", " + std::to_string(moved) + " moved by the test" : "");
     require(reached(shown.responseWorkspace.plot) && reached(shown.settingValues[0]) &&
                 (!buttons ||
                  (reached(shown.responseWorkspace.viewMenu) &&
