@@ -1414,6 +1414,31 @@ How each adapter meets the contract where its format differs:
   raised by any change to the filter's state or to what the report says
   of the host and the settings) moved since the report the controller
   holds, so an unchanged report is not built either (PERF-64).
+- **Keys in the VST3 windows (VST3-47).** A host may offer a key to the
+  view before using it as its own shortcut (`IPlugView::onKeyDown`, as
+  REAPER does). The view keeps it only when the focused control in its
+  window uses it, and passes it to that control: on macOS the key being
+  dispatched (`NSApp.currentEvent`) goes up the responder chain from the
+  focus, and is kept unless it reaches the view unused (Space on a
+  focused button presses it, also where AppKit's button leaves the key
+  unused, as it does in `vst3.editor`'s window) or the focus is in text
+  no one types in, which takes every key; on Windows Space on a button,
+  Return in a setting's box, and Escape there while something is typed
+  in it, so that a second Escape is the host's. The release of a
+  key it kept goes to the same control (`onKeyUp`): a button acts on
+  Space's release. Every other key, and any with Command, Control or Alt,
+  stays the host's. A press or release the view passed on is not acted on
+  again if the host sends it to the control as well. On Windows a setting's box asks for every key (`WM_GETDLGCODE`,
+  `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space,
+  for a host that routes keys as a dialog does (Escape only while
+  something is typed). Leaving a box sets what was typed, wherever the
+  focus goes, as before; Escape puts the setting back. A host that
+  removes the view while the box still has the focus drops what was
+  typed, as on macOS; one that takes the focus from the box first (as
+  REAPER appears to, from 1.4.53's record) sets it as the focus leaves. On macOS Escape in
+  a box does not yet put the setting back (PLUG-115), and the Audio Unit
+  in REAPER is offered no keys (AU-25). Tested by `vst3.editor`
+  (`host_keys()`) on both systems.
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:

@@ -446,6 +446,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
+    // VST3-47: the key takeHostKey: is passing on and whether it went unused,
+    // the last press kept and its release, and the monitor that keeps the
+    // host from dispatching those again.
+    NSEvent* hostKey_;
+    BOOL hostKeyUnused_;
+    NSEvent* takenKey_;
+    NSEvent* takenRelease_;
+    id keyMonitor_;
     // PLUG-102: the problems area's message and the fix its button does,
     // the description's line, and Speakers as shown.
     NSImageView* problemSymbol_;
@@ -1471,6 +1479,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (void)dealloc {
+    if (keyMonitor_)
+        [NSEvent removeMonitor:keyMonitor_];
     [timer_ invalidate];
     [panel_ cancel:nil];
     // Release the rows before NSView releases their controls, so nothing a
@@ -1500,6 +1510,77 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self stopChoosing];
     [settings_ endGesture];
     [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
+}
+
+- (BOOL)takeHostKey:(NSEvent*)event {
+    takenKey_ = nil; // A release kept follows a press kept.
+    takenRelease_ = nil;
+    NSWindow* window = self.window;
+    if (!window || event.type != NSEventTypeKeyDown || event.window != window ||
+        (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)))
+        return NO;
+    NSView* focus = [self focusedView];
+    if (!focus || focus == self || ![focus isDescendantOf:self])
+        return NO;
+    // Text no one types in (the problem's explanation, a label being
+    // selected) takes every key it is sent: the host keeps them, as on
+    // Windows.
+    if (NSResponder* first = window.firstResponder;
+        [first isKindOfClass:[NSTextView class]] && !static_cast<NSTextView*>(first).editable)
+        return NO;
+    // Up the responder chain from the focus, as AppKit sends it: a key no
+    // view uses reaches this view's keyDown:, which marks it unused.
+    hostKey_ = event;
+    hostKeyUnused_ = NO;
+    [window.firstResponder keyDown:event];
+    hostKey_ = nil;
+    // Space on a focused button presses it, also where the button leaves
+    // the key unused, as AppKit's does in vst3.editor's window.
+    if (hostKeyUnused_ && [focus isKindOfClass:[NSButton class]] &&
+        static_cast<NSButton*>(focus).enabled &&
+        !(event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption)) &&
+        [event.charactersIgnoringModifiers isEqualToString:@" "]) {
+        [static_cast<NSButton*>(focus) performClick:nil];
+        hostKeyUnused_ = NO;
+    }
+    if (hostKeyUnused_)
+        return NO;
+    takenKey_ = event;
+    takenRelease_ = nil;
+    if (!keyMonitor_) {
+        __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+        keyMonitor_ =
+            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
+                                                  handler:^NSEvent*(NSEvent* e) {
+                                                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                                                    return view && (e == view->takenKey_ ||
+                                                                    e == view->takenRelease_)
+                                                               ? nil
+                                                               : e;
+                                                  }];
+    }
+    return YES;
+}
+
+// A button acts as Space is released, so the release goes to the control
+// the press went to.
+- (BOOL)tookHostKeyUp:(NSEvent*)event {
+    NSWindow* window = self.window;
+    if (!window || event.type != NSEventTypeKeyUp || !takenKey_ ||
+        event.keyCode != takenKey_.keyCode)
+        return NO;
+    takenRelease_ = event;
+    if (NSView* focus = [self focusedView]; focus && [focus isDescendantOf:self])
+        [window.firstResponder keyUp:event];
+    return YES;
+}
+
+- (void)keyDown:(NSEvent*)event {
+    if (hostKey_ && event == hostKey_) {
+        hostKeyUnused_ = YES; // For the host (takeHostKey:), without a beep.
+        return;
+    }
+    [super keyDown:event];
 }
 
 // The control with the keyboard focus: a field being typed in, not the text
@@ -1570,6 +1651,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
     if (!self.window) {
+        if (keyMonitor_)
+            [NSEvent removeMonitor:keyMonitor_];
+        keyMonitor_ = nil;
+        takenKey_ = nil;
+        takenRelease_ = nil;
         [self rememberSize];
         return;
     }

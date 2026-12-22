@@ -60,7 +60,7 @@
   shared out only when the size, the problem or the workspace changes,
   and a change inside the workspace scrolls it instead. The problem's
   explanation still gives up height before the plot, as the plan says;
-  that order was also settled without jrp, who can change it.
+  jrp approved that order on 22 December 2026 (below).
 - **22 December 2026.** The notes under Gain and Mix and beside Latency
   keep slots as tall as the longest note, and wrap in full: one line each
   cut "bypass plays silence" from every Mix note at 560 wide.
@@ -74,7 +74,7 @@
   occasional blank space. Measure the cost at 560 × 640 on both platforms.
   I'd reconsider only if the remaining workspace becomes genuinely
   difficult to use."
-- **22 December 2026 (settled without jrp, who can change it).** From the
+- **22 December 2026.** From the
   top: the top line, the filter's description, the workspace bar, the
   problem with a line across the window under it, the workspace, playback.
   The outside review pointed out that the problem, between the bar and the
@@ -82,6 +82,11 @@
   belongs with the filter's name. The description keeps its one line's
   room with no filter, so the bar never moves. The alternative was the
   problem above the bar, which would move the bar each time one appears.
+  jrp approved this order, and the explanation giving up height before
+  the plot, as #772 merged (22 December 2026, 17:07Z): "Keeping the Show
+  bar stationary makes switching views predictable. Scrolling a longer
+  explanation first preserves useful plot space while keeping the
+  essential problem and fix visible."
 - **22 December 2026 (a proposal, settled without jrp, who can change
   it).** Plot options becomes a pull-down menu later, as PLUG-111 in
   [TODO](../TODO.md), not in this change: when the plot fills its room,
