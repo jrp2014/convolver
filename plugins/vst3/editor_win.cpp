@@ -10,8 +10,9 @@
 // The view is the SDK's EditorView for kPlatformTypeHWND: the host asks its
 // size (getSize), then attaches it to an HWND of its own (attached), where
 // the view adds a child window holding the controls. The view asks the host
-// to resize when its content changes height (IPlugFrame::resizeView) and is
-// not resizable by the user. It talks only to the edit controller, on the
+// to resize when its content changes height (IPlugFrame::resizeView), and
+// EDGE-2: the user can resize it where the host lets them (canResize,
+// checkSizeConstraint, onSize). It talks only to the edit controller, on the
 // host's UI thread, as editor.mm does on macOS: settings as parameter edits
 // (beginEdit, performEdit, endEdit), the report read from the processor,
 // and a chosen file the processor loads (Controller::load_file).
@@ -95,12 +96,12 @@ using namespace convolver::view;
 using namespace convolver::vst3::resources;
 
 // The layout, in units of 1/96 inch, as the macOS window's points (the
-// AppKit window VST3 and the Audio Unit share): a fixed width and a height
-// that fits the content, one column top to bottom in reading and Tab order,
+// AppKit window VST3 and the Audio Unit share): a width of 560 or more
+// and a height that fits the content (EDGE-2: or the height the host gives
+// it, fit_height()), one column top to bottom in reading and Tab order,
 // the form's labels right-aligned with a colon. PLUG-73: the sizes both
 // windows use come from the window model (layout in window_model.hpp); the
 // rest are Win32's own controls'.
-constexpr double width = layout::width;
 constexpr double margin = layout::margin;
 constexpr double inner = layout::inner;
 constexpr double form_label = layout::form_label;
@@ -118,10 +119,6 @@ constexpr double check_height = 17;
 constexpr double trackbar_height = 26;
 constexpr double dot = 10;  // The status's dot.
 constexpr double icon = 20; // The problems area's symbol.
-// The scrolling parts (the problem's text, Speakers' rows, Technical
-// details) give up height to a host that keeps the window short, down to
-// this.
-constexpr double least_text = 48;
 
 // PLUG-102: the colours that say what a status or a problem is, each
 // at least 4.5:1 against the window's white, as the words beside them say
@@ -327,6 +324,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     tresult PLUGIN_API removed() override;
     tresult PLUGIN_API setContentScaleFactor(ScaleFactor factor) override;
     tresult PLUGIN_API onSize(ViewRect* size) override;
+    // EDGE-2: the user can resize the window where the host lets them.
+    tresult PLUGIN_API canResize() override {
+        return kResultTrue;
+    }
+    tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override;
 
     OBJ_METHODS(Editor, EditorView)
     DEFINE_INTERFACES
@@ -473,6 +475,32 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::optional<ResponseContent> response_shown_; // What the controls show,
     ResponsePreferences preferences_shown_;         // with these preferences.
     ResponsePreferences preferences_ = remembered_preferences();
+    // EDGE-2: the window's width in units of 1/96 inch, from the size the
+    // user last gave a window, then from the host.
+    double width_ = window_width(preferences_.window_width);
+    // PLUG-102: a host that keeps the window shorter than its content
+    // (refused resizeView, or onSize smaller): the height it gives, in
+    // units, until the content fits it again; 0 for none.
+    double available_ = 0;
+    // EDGE-2: the height the user gave the window (or last gave a window),
+    // in units: the window is at least this tall, the plot taking the
+    // room (fit_height()); 0 for none. sized_: the user resized this window
+    // (the host passed the size to checkSizeConstraint() first), so its
+    // size is remembered when it closes.
+    double chosen_ = preferences_.window_height;
+    bool sized_ = false;
+    ViewRect checked_;    // The size checkSizeConstraint() last gave.
+    bool asking_ = false; // follow_size() is asking the host for a size.
+    // Whether Show Cursor and Copy Data stand beside Plot shows, as the
+    // controls' order last put them.
+    std::optional<bool> options_beside_;
+    // The content's height at `wide` units wide with each part at its least,
+    // as checkSizeConstraint() keeps a window: measured, nothing moved.
+    int least_height(double wide);
+    // The width the content takes inside the margins, in pixels.
+    int full_width() const {
+        return px(width_ - 2 * margin);
+    }
     std::optional<ResponseView> chosen_view_ = preferences_.view;
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
@@ -485,6 +513,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool apply_response();
     void show_legend();
     void show_routing();
+    int routing_column_wide() const;
+    void size_routing_columns();
     void show_cursor_line();
     void response_chosen(bool remember);
     bool response_command(int id, int code, HWND control);
@@ -506,10 +536,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     }
     // show() lays the window out once for all it changes.
     bool arrange_held_ = false;
-    // PLUG-102: a host that keeps the window shorter than its content
-    // (refused resizeView, or onSize smaller): the height it gives, in
-    // pixels, until the content fits it again; 0 for none.
-    int available_ = 0;
     // EDGE-23: the Processing time lines Technical details show, and the
     // details with them.
     std::vector<HostReference> shown_time_;
@@ -718,6 +744,17 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
 }
 
 tresult PLUGIN_API Editor::removed() try {
+    // EDGE-2: the size the user gave this window, for the next one.
+    if (sized_) {
+        sized_ = false;
+        preferences_.window_width = static_cast<int>(std::lround(width_));
+        preferences_.window_height = static_cast<int>(std::lround(chosen_));
+        auto remembered = remembered_preferences();
+        remembered.window_width = preferences_.window_width;
+        remembered.window_height = preferences_.window_height;
+        if (const auto file = response_preferences_path(); !file.empty())
+            write_response_preferences(file, remembered);
+    }
     // A file chosen for this window, or a drag it no longer sees, ends here.
     stop_choosing();
     if (controller)
@@ -771,6 +808,7 @@ void Editor::forget_controls() {
     speakers_shown_.reset();
     copied_ = nullptr;
     available_ = 0;
+    options_beside_.reset();
     meters_.reset();
     shown_time_.clear();
     meter_reader_ = {};
@@ -944,7 +982,7 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         const auto old_pen_colour = SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
         for (const int y : separators_) {
             MoveToEx(dc, px(margin), y, nullptr);
-            LineTo(dc, px(margin + inner), y);
+            LineTo(dc, px(width_ - margin), y);
         }
         // The problems area's box, tinted with its kind's colour (the
         // Status's), and its symbol.
@@ -1514,14 +1552,15 @@ void Editor::scale_to(double scale) {
             DeleteObject(object);
     plot_.set_style(small_, scale_, contrast_);
     // The symbol and the rows' columns at this DPI; the host's limit is
-    // found again at this size (follow_size()).
+    // found again at this size (follow_size()). The size the user gave
+    // stays the same in units of 1/96 inch.
     make_icon();
     if (speakers_shown_)
         set_rows_tabs(speakers_shown_->rows);
     available_ = 0;
     const int height = arrange(hwnd_ != nullptr);
     if (!hwnd_) {
-        rect = ViewRect(0, 0, px(width), height);
+        rect = ViewRect(0, 0, px(width_), height);
         return;
     }
     InvalidateRect(hwnd_, nullptr, TRUE);
@@ -1552,9 +1591,10 @@ int Editor::wrapped_height(HFONT font, const std::wstring& text, int wide) const
 // stack does, and returns the height the content takes. Without `place`
 // it only measures (for getSize before the host attaches the view).
 // PLUG-102: the problem's text, Speakers' rows and Technical details each
-// grow to their text up to most_text, then scroll; where a host keeps the
-// window shorter (available_), they give up height, tallest first, down to
-// least_text each, so everything stays in reach.
+// grow to their text up to most_text, then scroll. EDGE-2: the height the
+// host keeps it to (available_), or the user gave it (chosen_), is shared out by fit_height(): the
+// plot takes more room, or it is left above the settings; with less, the plot and then those parts
+// give up height, so everything stays in reach.
 int Editor::arrange(bool place_controls, bool defer) {
     HDWP batch = place_controls && defer ? BeginDeferWindowPos(0) : nullptr;
     const bool batching = batch != nullptr;
@@ -1583,13 +1623,21 @@ int Editor::arrange(bool place_controls, bool defer) {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     };
     const WindowContent& c = content_;
-    const int left = px(margin), full = px(inner);
+    const int left = px(margin), full = full_width();
+    // EDGE-2 (jrp, 21 December 2026): the plot, the tables and the file
+    // names take a wider window's width; prose and the settings' rows keep
+    // to about line_characters a line (reading_width()).
+    const double character = extent(body_, L"abcdefghijklmnopqrstuvwxyz").cx / 26.0;
+    const auto reading = [&, extra = full - px(inner)](int wide) {
+        return static_cast<int>(std::floor(reading_width(wide, extra, character)));
+    };
+    const int prose = reading(full);
     const int line = extent(body_, L"Xg").cy;
     const int small_line = extent(small_, L"Xg").cy;
     const int heading_line = extent(heading_, L"Xg").cy;
     const int button = std::max(px(button_height), line + px(8));
     const int form = px(form_label), gap = px(form_gap);
-    const int content_left = left + form + gap, content_wide = full - form - gap;
+    const int content_left = left + form + gap, content_wide = prose - form - gap;
     const auto button_wide = [&](const std::wstring& text) {
         return std::max(extent(body_, text).cx + px(24), px(75));
     };
@@ -1609,7 +1657,8 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int fix_wide =
         std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
     const int words_left = left + 1 + inset + symbol + px(8);
-    const int words_wide = full - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
+    // The box, its words and its fix keep to the readable width together.
+    const int words_wide = prose - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
     const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
     const std::wstring explanation = top ? message_text(*top) : std::wstring();
     const int headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
@@ -1620,12 +1669,13 @@ int Editor::arrange(bool place_controls, bool defer) {
     const auto speakers = speakers_view();
     const int rows_needs =
         static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * line + px(4);
-    const int slot = std::max(wrapped_height(small_, wide(meter_note()), full),
-                              wrapped_height(small_, L"\u26A0 " + wide(clip_note()), full));
+    const int slot = std::max(wrapped_height(small_, wide(meter_note()), prose),
+                              wrapped_height(small_, L"\u26A0 " + wide(clip_note()), prose));
     // Technical details, when shown.
     const bool details_shown = on_details && reference_shown_;
     const int details_needs =
-        details_shown ? wrapped_height(small_, details_text(), full - px(4) - bar_wide) + px(4) : 0;
+        details_shown ? wrapped_height(small_, details_text(), prose - px(4) - bar_wide) + px(4)
+                      : 0;
     // The heights the three take: their text's up to most_text.
     const auto at_most = [&](int needs) {
         return static_cast<int>(std::lround(message_height(needs, px(most_text))));
@@ -1633,6 +1683,10 @@ int Editor::arrange(bool place_controls, bool defer) {
     int explanation_h = at_most(explanation_needs);
     int rows_h = on_speakers && !speakers.rows.empty() ? at_most(rows_needs) : 0;
     int details_h = at_most(details_needs);
+    // The plot (or the Routing table in its place), and the room left above
+    // the settings: fit_height() changes both for the height given.
+    int plot_h = on_response ? px(plot_height) : 0;
+    int spare = 0;
 
     const auto lay = [&] {
         separators_.clear();
@@ -1678,11 +1732,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                 put(message_, 0, 0, 0, 0, false);
             }
             const bool fixable = top->action != WindowAction::none;
-            put(problem_fix_, left + full - 1 - inset - fix_wide, inside, fix_wide, button,
+            put(problem_fix_, left + prose - 1 - inset - fix_wide, inside, fix_wide, button,
                 fixable);
             const int bottom =
                 std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
-            box_ = RECT{left, box_top, left + full, bottom};
+            box_ = RECT{left, box_top, left + prose, bottom};
             y = bottom + px(10);
         } else {
             for (HWND control : {headline_, message_, problem_fix_})
@@ -1809,7 +1863,6 @@ int Editor::arrange(bool place_controls, bool defer) {
             if (legend)
                 y += row_h + px(6);
             // The plot, or the Routing table in its place.
-            const int plot_h = px(plot_height);
             put(r_.plot, left, y, full, plot_h, on && !routing);
             put(r_.routing, left, y, full, plot_h, on && routing);
             if (on)
@@ -1818,24 +1871,59 @@ int Editor::arrange(bool place_controls, bool defer) {
             put(r_.cursor, left, y, full, small_line, cursor);
             if (cursor)
                 y += small_line + px(6);
-            // Plot shows, and the options' toggle at the line's end.
+            // Plot shows, and the options' toggle at the line's end. EDGE-2:
+            // in a window options_beside_width wide or more, where the line
+            // has room for them, Show Cursor and Copy Data join it, before
+            // the toggle, and leave the options.
             const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
             const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
                                             extent(small_, wide(filter_only)).cx) +
                                    px(36);
+            const int options_wide = small_check(L"Show plot options");
+            const int cursor_wide = small_check(wide(words::show_cursor));
+            const int copy_wide = small_button(wide(words::copy_data));
+            const bool beside = width_ >= layout::options_beside_width &&
+                                shows_label_wide + px(6) + shows_wide + px(24) + cursor_wide +
+                                        px(12) + copy_wide + px(24) + options_wide <=
+                                    full;
+            const bool smoothing_applies = rc.view == ResponseView::frequency;
+            const bool paths_apply = rc.paths_available && rc.view == ResponseView::frequency;
+            const bool has_options = !beside || smoothing_applies || paths_apply;
             put(r_.shows_label, left, y + (small_button_h - small_line) / 2, shows_label_wide,
                 small_line, on);
             put(r_.shows, left + shows_label_wide + px(6), y, shows_wide,
                 small_button_h + small_line * 3, on);
-            const int options_wide = small_check(L"Show plot options");
             put(r_.options, left + full - options_wide, y + (small_button_h - px(check_height)) / 2,
-                options_wide, px(check_height), on && drawn);
+                options_wide, px(check_height), on && drawn && has_options);
+            // Tab and screen readers follow the controls' order, so it is
+            // the order they stand in on screen.
+            if (placing && r_.shows && options_beside_ != beside) {
+                options_beside_ = beside;
+                const auto order =
+                    beside ? std::vector<HWND>{r_.shows,   r_.cursor_toggle,   r_.copy,
+                                               r_.options, r_.smoothing_label, r_.smoothing,
+                                               r_.paths}
+                           : std::vector<HWND>{r_.shows,     r_.options,       r_.smoothing_label,
+                                               r_.smoothing, r_.cursor_toggle, r_.paths,
+                                               r_.copy};
+                for (std::size_t k = 1; k < order.size(); ++k)
+                    if (order[k] && order[k - 1])
+                        SetWindowPos(order[k], order[k - 1], 0, 0, 0, 0,
+                                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            if (beside) {
+                const int end = left + full - (has_options ? options_wide + px(24) : 0);
+                put(r_.copy, end - copy_wide, y, copy_wide, small_button_h, on && drawn);
+                put(r_.cursor_toggle, end - copy_wide - px(12) - cursor_wide,
+                    y + (small_button_h - px(check_height)) / 2, cursor_wide, px(check_height),
+                    on && drawn && !routing);
+            }
             if (on)
                 y += small_button_h + px(4);
             // The options: Smoothing (Frequency), Show Cursor, Show Paths and Copy Data.
-            const bool options = on && drawn && preferences_.options;
+            const bool options = on && drawn && has_options && preferences_.options;
             int ox = left;
-            const bool smoothing = options && rc.view == ResponseView::frequency;
+            const bool smoothing = options && smoothing_applies;
             const int smoothing_label_wide = extent(small_, wide(words::smoothing)).cx + px(2);
             std::vector<std::wstring> smoothing_names;
             for (const auto sm : smoothings)
@@ -1847,24 +1935,26 @@ int Editor::arrange(bool place_controls, bool defer) {
                 small_button_h + small_line * 5, smoothing);
             if (smoothing)
                 ox += smoothing_label_wide + px(4) + smoothing_wide + px(12);
-            const int cursor_wide = small_check(wide(words::show_cursor));
-            put(r_.cursor_toggle, ox, y + (small_button_h - px(check_height)) / 2, cursor_wide,
-                px(check_height), options && !routing);
-            if (options && !routing)
-                ox += cursor_wide + px(12);
-            const bool paths = options && rc.paths_available && rc.view == ResponseView::frequency;
+            if (!beside) {
+                put(r_.cursor_toggle, ox, y + (small_button_h - px(check_height)) / 2, cursor_wide,
+                    px(check_height), options && !routing);
+                if (options && !routing)
+                    ox += cursor_wide + px(12);
+            }
+            const bool paths = options && paths_apply;
             const int paths_wide = small_check(wide(words::show_paths));
             put(r_.paths, ox, y + (small_button_h - px(check_height)) / 2, paths_wide,
                 px(check_height), paths);
-            const int copy_wide = small_button(wide(words::copy_data));
-            put(r_.copy, left + full - copy_wide, y, copy_wide, small_button_h, options);
+            if (!beside)
+                put(r_.copy, left + full - copy_wide, y, copy_wide, small_button_h, options);
             if (options)
                 y += small_button_h + px(4);
             // The caption, then the finding about the selected speaker.
             const auto measured = [&](HWND control, HFONT font, const std::wstring& text,
                                       bool wanted, int after) {
-                const int h = wanted && !text.empty() ? wrapped_height(font, text, full) : 0;
-                put(control, left, y, full, h, on && h > 0);
+                const int across = control == r_.decay ? full : prose; // A table, or prose.
+                const int h = wanted && !text.empty() ? wrapped_height(font, text, across) : 0;
+                put(control, left, y, across, h, on && h > 0);
                 if (on && h > 0)
                     y += h + after;
             };
@@ -1875,9 +1965,9 @@ int Editor::arrange(bool place_controls, bool defer) {
                 const int h =
                     caption.empty()
                         ? 0
-                        : std::max(wrapped_height(small_, caption, full),
-                                   wrapped_height(small_, crlf(wide(rc.caption_room)), full));
-                put(r_.caption, left, y, full, h, on && h > 0);
+                        : std::max(wrapped_height(small_, caption, prose),
+                                   wrapped_height(small_, crlf(wide(rc.caption_room)), prose));
+                put(r_.caption, left, y, prose, h, on && h > 0);
                 if (on && h > 0)
                     y += h + px(10);
             }
@@ -1946,7 +2036,7 @@ int Editor::arrange(bool place_controls, bool defer) {
             } else {
                 put(output_rows_, 0, 0, 0, 0, false);
             }
-            put(output_advice_, left, y, full, slot, on_speakers);
+            put(output_advice_, left, y, prose, slot, on_speakers);
             if (on_speakers)
                 y += slot;
         }
@@ -1970,11 +2060,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                     continue;
                 }
                 const auto& fact = c.audio[i];
-                const int value_left = left + facts + gap, value_wide = full - facts - gap;
+                const int value_left = left + facts + gap, value_wide = prose - facts - gap;
                 const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
                 const std::wstring note_text = window_text(row.note);
                 const int note_left = value_left + value + px(6);
-                const int note_wide = std::max(left + full - note_left, 0);
+                const int note_wide = std::max(left + prose - note_left, 0);
                 const int note_h = wrapped_height(body_, note_text, note_wide);
                 put(row.label, left, y, facts, line);
                 put(row.value, value_left, y, value, line);
@@ -1988,15 +2078,16 @@ int Editor::arrange(bool place_controls, bool defer) {
             const std::wstring toggle = L"Show technical details";
             put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
                 px(check_height), d);
-            put(diagnostics_, left + full - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
-            put(log_, left + full - log_wide, y, log_wide, button, d);
+            put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button,
+                d);
+            put(log_, left + prose - log_wide, y, log_wide, button, d);
             if (d)
                 y += button + px(8);
-            put(reference_, left, y, full, details_h, details_shown);
+            put(reference_, left, y, prose, details_h, details_shown);
             if (details_shown)
                 y += details_h;
         }
-        y += px(12);
+        y += spare + px(12);
         separators_.push_back(y);
         y += px(12);
 
@@ -2072,23 +2163,33 @@ int Editor::arrange(bool place_controls, bool defer) {
     };
 
     int height = lay();
-    if (available_ > 0 && height <= available_)
+    if (available_ > 0 && height <= px(available_))
         available_ = 0; // It fits whole: the host's limit no longer applies.
-    if (available_ > 0 && height > available_) {
-        // The most room first from the tallest part, none below least_text.
-        const int least = px(least_text);
-        int excess = height - available_;
-        std::array<int*, 3> parts{&explanation_h, &rows_h, &details_h};
-        while (excess > 0) {
-            int* tallest = nullptr;
-            for (int* part : parts)
-                if (*part > least && (!tallest || *part > *tallest))
-                    tallest = part;
-            if (!tallest)
-                break;
-            const int give = std::min(excess, *tallest - least);
-            *tallest -= give;
-            excess -= give;
+    const double target = available_ > 0 ? available_ : (px(chosen_) > height ? chosen_ : 0);
+    if (target > 0) {
+        const auto fitted =
+            fit_height(height / scale_, target, plot_h / scale_,
+                       {explanation_h / scale_, rows_h / scale_, details_h / scale_});
+        // In whole pixels, rounded down, so the parts never take more room
+        // than the window has.
+        // A part fit_height() left as it was keeps its pixels.
+        const auto down = [&](double units) {
+            return static_cast<int>(std::floor(units * scale_ + 1e-6));
+        };
+        const auto give = [&](int& part, double units) {
+            if (units < part / scale_)
+                part = std::min(part, down(units));
+        };
+        if (plot_h > 0)
+            plot_h = down(fitted.plot);
+        give(explanation_h, fitted.parts[0]);
+        give(rows_h, fitted.parts[1]);
+        give(details_h, fitted.parts[2]);
+        // The plot's rounding, and the spare room, make up the height given.
+        spare = std::max(0, px(target) - lay());
+        if (plot_h > 0) {
+            plot_h += spare;
+            spare = 0;
         }
     }
     placing = place_controls;
@@ -2098,15 +2199,14 @@ int Editor::arrange(bool place_controls, bool defer) {
     if (batching && (!batch || !EndDeferWindowPos(batch)))
         return arrange(true, false);
     if (place_controls && hwnd_)
-        SetWindowPos(hwnd_, nullptr, 0, 0, px(width), height,
+        SetWindowPos(hwnd_, nullptr, 0, 0, px(width_), height,
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     return height;
 }
 
 // Asks the host for the window's own size when it differs from the last
 // size the host gave. PLUG-102: a host that refuses a taller window keeps
-// it to the height it has (available_), the long parts scrolling, until
-// the content fits it again or the host gives more room (onSize()).
+// it to the height it has (available_), the long parts scrolling.
 void Editor::follow_size() {
     if (!hwnd_)
         return;
@@ -2119,9 +2219,11 @@ void Editor::follow_size() {
         rect = wanted;
         return;
     }
-    if (plugFrame->resizeView(this, &wanted) != kResultTrue &&
-        wanted.getHeight() > rect.getHeight() && rect.getHeight() > 0) {
-        available_ = rect.getHeight();
+    asking_ = true; // A host may check the size it gives: not the user's.
+    const bool granted = plugFrame->resizeView(this, &wanted) == kResultTrue;
+    asking_ = false;
+    if (!granted && wanted.getHeight() > rect.getHeight() && rect.getHeight() > 0) {
+        available_ = rect.getHeight() / scale_;
         arrange(true);
         InvalidateRect(hwnd_, nullptr, TRUE);
     }
@@ -2129,24 +2231,88 @@ void Editor::follow_size() {
 
 // The host's size for the view: one shorter than the window keeps the
 // window to it; one taller than a kept height gives the window that room.
+// EDGE-2: the window takes its width, within its least and most; a size the
+// host passed to checkSizeConstraint() first is the user's, which the
+// window keeps as its least height, and remembers when it closes. A drag
+// that changed only the width leaves the height to the content, which the
+// window then asks the host for, as when its content changes.
 tresult PLUGIN_API Editor::onSize(ViewRect* size) try {
     const tresult result = EditorView::onSize(size);
-    if (!size || !hwnd_)
+    if (!size || !hwnd_ || size->getWidth() <= 0 || size->getHeight() <= 0)
         return result;
     RECT own;
     GetWindowRect(hwnd_, &own);
     const int height = size->getHeight();
-    if (height > 0 && height < own.bottom - own.top)
-        available_ = height; // Kept shorter than asked.
-    else if (available_ > 0 && height > available_)
-        available_ = height; // More room: the window takes it.
-    else
+    const bool user = size->getWidth() == checked_.getWidth() && height == checked_.getHeight();
+    const double wide = window_width(size->getWidth() / scale_);
+    const bool widened = wide != width_;
+    bool changed = widened;
+    width_ = wide;
+    if (widened)
+        size_routing_columns(); // EDGE-2: the outputs' columns share the width.
+    const bool width_only = user && height == own.bottom - own.top;
+    if (user) {
+        sized_ = true;
+        if (!width_only) {
+            changed = changed || height / scale_ != chosen_;
+            chosen_ = height / scale_;
+        }
+    }
+    if (height < own.bottom - own.top)
+        available_ = height / scale_; // Kept shorter than asked.
+    else if (available_ > 0 && height > px(available_))
+        available_ = height / scale_; // More room: the window takes it.
+    else if (!changed)
         return result;
     arrange(true);
     InvalidateRect(hwnd_, nullptr, TRUE);
+    if (width_only)
+        follow_size(); // Wrapped text may need more height, or less.
     return result;
 } catch (...) { // ROBUST-21: out of memory laying the window out.
     return kInternalError;
+}
+
+// EDGE-2: while the user drags the window's edge, the host asks what size
+// it may take: a width of 560 units or more, and at least the height
+// the content takes there with its plot and scrolling parts at their least.
+tresult PLUGIN_API Editor::checkSizeConstraint(ViewRect* size) try {
+    if (!size)
+        return kInvalidArgument;
+    const double wide = window_width(size->getWidth() / scale_);
+    size->right = size->left + px(wide);
+    size->bottom = size->top + std::max(size->getHeight(), least_height(wide));
+    if (!asking_)
+        checked_ = *size;
+    return kResultTrue;
+} catch (...) { // ROBUST-21: out of memory measuring the window.
+    return kInternalError;
+}
+
+int Editor::least_height(double wide) {
+    // Measuring sets where the window paints and what it fits: all of it
+    // put back for the layout shown, whatever happens.
+    struct Kept {
+        Editor& e;
+        std::vector<int> separators = e.separators_;
+        std::vector<std::pair<RECT, LegendEntry>> swatches = e.swatches_;
+        RECT dot = e.dot_, box = e.box_, icon = e.icon_rect_;
+        double width = e.width_, available = e.available_, chosen = e.chosen_;
+        ~Kept() {
+            e.separators_ = std::move(separators);
+            e.swatches_ = std::move(swatches);
+            e.dot_ = dot;
+            e.box_ = box;
+            e.icon_rect_ = icon;
+            e.width_ = width;
+            e.available_ = available;
+            e.chosen_ = chosen;
+        }
+    } kept{*this};
+    width_ = wide;
+    available_ = 1.0 / scale_; // Shorter than anything: every part at its least.
+    chosen_ = 0;
+    return arrange(false);
 }
 
 WindowContent Editor::read_content() {
@@ -2333,6 +2499,22 @@ void Editor::show_legend() {
 
 // The Routing view's table: a column for the inputs, then one for each
 // output; a cell's whole text is its tooltip when cut short.
+// Each output's column of the Routing table: the width the window has,
+// shared out, so a resized window widens or narrows them.
+int Editor::routing_column_wide() const {
+    const auto columns = std::max(1, static_cast<int>(response_.routing.columns.size()));
+    return std::max(px(90), (full_width() - px(60)) / columns);
+}
+
+void Editor::size_routing_columns() {
+    if (!r_.routing)
+        return;
+    const int column_wide = routing_column_wide();
+    for (std::size_t i = 0; i < response_.routing.columns.size(); ++i)
+        SendMessageW(r_.routing, LVM_SETCOLUMNWIDTH, static_cast<WPARAM>(i + 1),
+                     MAKELPARAM(column_wide - px(8), 0));
+}
+
 void Editor::show_routing() {
     if (!r_.routing)
         return;
@@ -2340,8 +2522,7 @@ void Editor::show_routing() {
     while (SendMessageW(r_.routing, LVM_DELETECOLUMN, 0, 0))
         ;
     const auto& t = response_.routing;
-    const int column_wide =
-        std::max(px(90), (px(inner) - px(60)) / std::max(1, static_cast<int>(t.columns.size())));
+    const int column_wide = routing_column_wide();
     const auto add_column = [&](int i, const std::wstring& title, int w) {
         LVCOLUMNW column{};
         column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
@@ -2400,7 +2581,7 @@ void Editor::show_cursor_line() {
 void Editor::response_chosen(bool remember) {
     if (remember)
         if (const auto file = response_preferences_path(); !file.empty())
-            write_response_preferences(file, preferences_);
+            write_response_preferences(file, with_remembered_size(file, preferences_));
     apply_response();
     arrange(true);
     InvalidateRect(hwnd_, nullptr, TRUE);

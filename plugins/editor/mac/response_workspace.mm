@@ -564,7 +564,18 @@ NSString* legend_title(const LegendEntry& e) {
 // --- The workspace ------------------------------------------------------------
 
 @implementation CONVOLVER_RESPONSE_WORKSPACE {
-    CGFloat wide_;
+    Widths widths_; // EDGE-2: what follows the workspace's width.
+    NSLayoutConstraint* plotHeight_;
+    NSLayoutConstraint* routingHeight_;
+    // Plot shows' line, its caption and Plot options' caption; whether Show
+    // Cursor and Copy Data stand on it (placeOptions), and whether they
+    // have been placed yet.
+    NSStackView* shows_;
+    NSTextField* showsCaption_;
+    NSTextField* optionsCaption_;
+    BOOL beside_;
+    BOOL placed_;
+    BOOL relayout_; // The width changed: apply shows the options' places again.
     NSStackView* stack_;
     ResponsePreferences preferences_;
     std::optional<ResponseView> chosenView_; // As chosen this session, or remembered.
@@ -592,7 +603,7 @@ NSString* legend_title(const LegendEntry& e) {
     self = [super initWithFrame:NSMakeRect(0, 0, wide, 400)];
     if (!self)
         return nil;
-    wide_ = wide;
+    widths_.start(wide);
     _pasteboard = [NSPasteboard generalPasteboard];
     self.translatesAutoresizingMaskIntoConstraints = NO;
     if (const auto file = response_preferences_path(); !file.empty())
@@ -604,9 +615,9 @@ NSString* legend_title(const LegendEntry& e) {
         [stack_.topAnchor constraintEqualToAnchor:self.topAnchor],
         [stack_.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
         [stack_.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [stack_.widthAnchor constraintEqualToConstant:wide]
     ]];
-    fixed_width(self, wide);
+    widths_.view(stack_, wide);
+    widths_.view(self, wide);
 
     // View and Input, then the view's own choice at the end of the line.
     _viewMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
@@ -646,21 +657,22 @@ NSString* legend_title(const LegendEntry& e) {
     [top setCustomSpacing:14 afterView:_viewMenu];
     [top addView:_scaleControl inGravity:NSStackViewGravityTrailing];
     [top addView:_bandsButton inGravity:NSStackViewGravityTrailing];
-    fixed_width(top, wide);
+    widths_.view(top, wide);
     [self add:top after:6];
 
     // The legend: one radio button for each output the input reaches,
     // after its curve's swatch.
     legend_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 2);
-    fixed_width(legend_, wide);
+    widths_.view(legend_, wide);
     _legendButtons = @[];
     [self add:legend_ after:6];
 
     // The plot, or the Routing view's table in its place.
     _plot = [[CONVOLVER_RESPONSE_PLOT alloc] initWithFrame:NSMakeRect(0, 0, wide, plot_height)];
     _plot.translatesAutoresizingMaskIntoConstraints = NO;
-    fixed_width(_plot, wide);
-    [_plot.heightAnchor constraintEqualToConstant:plot_height].active = YES;
+    widths_.view(_plot, wide);
+    plotHeight_ = [_plot.heightAnchor constraintEqualToConstant:plot_height];
+    plotHeight_.active = YES;
     __weak CONVOLVER_RESPONSE_WORKSPACE* weakSelf = self;
     _plot.selected = ^(std::size_t output) {
       [weakSelf chooseOutput:output];
@@ -684,8 +696,9 @@ NSString* legend_title(const LegendEntry& e) {
     routingScroll_.hasHorizontalScroller = YES;
     routingScroll_.autohidesScrollers = YES;
     routingScroll_.borderType = NSLineBorder;
-    fixed_width(routingScroll_, wide);
-    [routingScroll_.heightAnchor constraintEqualToConstant:plot_height].active = YES;
+    widths_.view(routingScroll_, wide);
+    routingHeight_ = [routingScroll_.heightAnchor constraintEqualToConstant:plot_height];
+    routingHeight_.active = YES;
     routingScroll_.hidden = YES;
     [self add:routingScroll_ after:4];
 
@@ -694,7 +707,7 @@ NSString* legend_title(const LegendEntry& e) {
                                                           weight:NSFontWeightRegular],
                          [NSColor labelColor]);
     _cursorField.accessibilityLabel = @"Cursor";
-    fixed_width(_cursorField, wide);
+    widths_.view(_cursorField, wide);
     _cursorField.hidden = YES;
     [self add:_cursorField after:6];
 
@@ -713,12 +726,15 @@ NSString* legend_title(const LegendEntry& e) {
         @"convolver --inspect --response reports it.";
     _optionsButton = [self disclosure:@selector(optionsToggled:) name:words::plot_options];
     NSStackView* shows = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
-    [shows addView:[self smallCaption:words::plot_shows] inGravity:NSStackViewGravityLeading];
+    showsCaption_ = [self smallCaption:words::plot_shows];
+    [shows addView:showsCaption_ inGravity:NSStackViewGravityLeading];
     [shows addView:_plotShowsMenu inGravity:NSStackViewGravityLeading];
+    optionsCaption_ = [self smallCaption:words::plot_options];
     [shows addView:_optionsButton inGravity:NSStackViewGravityTrailing];
-    [shows addView:[self smallCaption:words::plot_options] inGravity:NSStackViewGravityTrailing];
+    [shows addView:optionsCaption_ inGravity:NSStackViewGravityTrailing];
     [shows setCustomSpacing:2 afterView:_optionsButton];
-    fixed_width(shows, wide);
+    widths_.view(shows, wide);
+    shows_ = shows;
     [self add:shows after:4];
 
     // The options: Smoothing (Frequency), Show Cursor, Show Paths and Copy Data.
@@ -751,15 +767,15 @@ NSString* legend_title(const LegendEntry& e) {
     }
     optionsRow_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 12);
     [optionsRow_ addView:smoothingRow_ inGravity:NSStackViewGravityLeading];
-    [optionsRow_ addView:_cursorButton inGravity:NSStackViewGravityLeading];
     [optionsRow_ addView:_pathsButton inGravity:NSStackViewGravityLeading];
-    [optionsRow_ addView:_dataCopyButton inGravity:NSStackViewGravityTrailing];
-    fixed_width(optionsRow_, wide);
+    [self placeOptions]; // Show Cursor and Copy Data, where they fit.
+    widths_.view(optionsRow_, wide);
     [self add:optionsRow_ after:4];
 
     // What the plot shows, with Mix and Bypass, and what the view leaves out.
     _captionField = wrapping(small_font(), secondary_text(), wide);
     _captionField.accessibilityLabel = @"About the plot";
+    widths_.prose_text(_captionField);
     // The room its longest Mix or Bypass sentence needs (apply sets it), so
     // a change of either moves nothing under it.
     captionRoom_ = [_captionField.heightAnchor constraintGreaterThanOrEqualToConstant:0];
@@ -771,13 +787,16 @@ NSString* legend_title(const LegendEntry& e) {
                                                 weight:NSFontWeightSemibold],
                               [NSColor labelColor], wide);
     _headlineField.accessibilityLabel = @"Measured";
+    widths_.prose_text(_headlineField);
     [self add:_headlineField after:3];
     _tryField = wrapping(body_font(), [NSColor labelColor], wide);
     _tryField.allowsEditingTextAttributes = YES; // Keeps "Try:" in its colour when selected.
     _tryField.accessibilityLabel = @"Try";
+    widths_.prose_text(_tryField);
     [self add:_tryField after:4];
     _advisoryField = wrapping(body_font(), warning_colour(), wide);
     _advisoryField.accessibilityLabel = @"Advisory";
+    widths_.prose_text(_advisoryField);
     [self add:_advisoryField after:4];
     _moreButton = [self disclosure:@selector(moreToggled:) name:words::more_about_filter];
     moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
@@ -785,6 +804,7 @@ NSString* legend_title(const LegendEntry& e) {
     [self add:moreRow_ after:2];
     _moreField = wrapping(small_font(), [NSColor labelColor], wide);
     _moreField.accessibilityLabel = @(words::more_about_filter);
+    widths_.prose_text(_moreField);
     [self add:_moreField after:4];
     _decayButton = [self disclosure:@selector(decayToggled:) name:words::decay_times_by_band];
     decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],
@@ -794,6 +814,7 @@ NSString* legend_title(const LegendEntry& e) {
                                                             weight:NSFontWeightRegular],
                            [NSColor labelColor], wide);
     _decayField.accessibilityLabel = @(words::decay_times_by_band);
+    widths_.text(_decayField);
     [self add:_decayField after:8];
 
     // The selected speaker, with its live level.
@@ -819,11 +840,105 @@ NSString* legend_title(const LegendEntry& e) {
     stretches(_levelField);
     speakerRow_ = stack(@[ [self caption:words::speaker], _speakerMenu, _levelBar, _levelField ],
                         NSUserInterfaceLayoutOrientationHorizontal, 8);
-    fixed_width(speakerRow_, wide);
+    widths_.view(speakerRow_, wide);
     [self add:speakerRow_ after:0];
 
     [self apply];
     return self;
+}
+
+// EDGE-2: the window's width changed: every row follows it, the legend
+// and the Routing table are laid out again for it, and Show Cursor and Copy
+// Data move beside Plot shows where they fit.
+- (void)setWidth:(CGFloat)wide {
+    if (wide == widths_.now())
+        return;
+    widths_.set(wide);
+    [self placeOptions];
+    if (!shown_)
+        return;
+    [self breakLegend];
+    if (!routingScroll_.hidden)
+        [self showRouting];
+    relayout_ = YES;
+    [self apply];
+}
+
+// Puts the legend's entries in rows as wide as the workspace, moving the
+// entries already made, so a selected or focused one stays as it is.
+- (void)breakLegend {
+    NSMutableArray<NSView*>* entries = [NSMutableArray array];
+    for (NSStackView* row in legend_.arrangedSubviews)
+        [entries addObjectsFromArray:row.arrangedSubviews];
+    std::vector<std::size_t> now, wanted;
+    for (NSStackView* row in legend_.arrangedSubviews)
+        now.push_back(row.arrangedSubviews.count);
+    CGFloat used = 0;
+    for (NSView* entry in entries) {
+        const CGFloat need = ceil(entry.fittingSize.width) + 14;
+        if (wanted.empty() || used + need > widths_.now()) {
+            wanted.push_back(0);
+            used = 0;
+        }
+        ++wanted.back();
+        used += need;
+    }
+    if (wanted == now)
+        return;
+    for (NSStackView* row in [legend_.arrangedSubviews copy]) {
+        [legend_ removeArrangedSubview:row];
+        [row removeFromSuperview];
+    }
+    std::size_t next = 0;
+    for (const std::size_t count : wanted) {
+        NSStackView* row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
+        for (std::size_t i = 0; i < count; ++i)
+            [row addArrangedSubview:entries[next++]];
+        [legend_ addArrangedSubview:row];
+    }
+}
+
+- (CGFloat)plotHeight {
+    return plotHeight_.constant;
+}
+
+- (void)setPlotHeight:(CGFloat)height {
+    plotHeight_.constant = routingHeight_.constant = height;
+}
+
+// Show Cursor and Copy Data stand on Plot shows' line, before ▸ Plot
+// options, in a window options_beside_width wide or more where the line has
+// room for them all; otherwise they are Plot options'. The order they stand in is the order Tab and
+// VoiceOver take.
+- (void)placeOptions {
+    const auto wide = [](NSView* v) { return ceil(v.fittingSize.width); };
+    const CGFloat needs = wide(showsCaption_) + 6 + wide(_plotShowsMenu) + 24 +
+                          wide(_cursorButton) + 12 + wide(_dataCopyButton) + 24 +
+                          wide(_optionsButton) + 2 + wide(optionsCaption_);
+    // widths_ holds the width inside the window's margins.
+    const BOOL beside = widths_.now() + 2 * layout::margin >= layout::options_beside_width &&
+                        needs <= widths_.now();
+    if (placed_ && beside == beside_)
+        return;
+    placed_ = YES;
+    beside_ = beside;
+    for (NSView* v in @[ _cursorButton, _dataCopyButton ])
+        for (NSStackView* row in @[ shows_, optionsRow_ ])
+            if ([row.views containsObject:v])
+                [row removeView:v];
+    if (beside) {
+        [shows_ insertView:_cursorButton atIndex:0 inGravity:NSStackViewGravityTrailing];
+        [shows_ insertView:_dataCopyButton atIndex:1 inGravity:NSStackViewGravityTrailing];
+        [shows_ setCustomSpacing:12 afterView:_cursorButton];
+        [shows_ setCustomSpacing:24 afterView:_dataCopyButton];
+    } else {
+        [optionsRow_ insertView:_cursorButton atIndex:1 inGravity:NSStackViewGravityLeading];
+        [optionsRow_ addView:_dataCopyButton inGravity:NSStackViewGravityTrailing];
+    }
+}
+
+- (BOOL)optionsBeside {
+    return beside_;
 }
 
 - (BOOL)isFlipped {
@@ -894,9 +1009,11 @@ NSString* legend_title(const LegendEntry& e) {
 // anything changed.
 - (BOOL)apply {
     auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
-    // Plot options, Show Cursor and the disclosures change no content.
-    if (shown_ && c == content_ && preferences_ == shownPreferences_)
+    // Plot options, Show Cursor and the disclosures change no content; a new
+    // width (setWidth:) may change where the options stand.
+    if (shown_ && !relayout_ && c == content_ && preferences_ == shownPreferences_)
         return NO;
+    relayout_ = NO;
     shownPreferences_ = preferences_;
     const bool first = !shown_;
     const auto before = content_;
@@ -933,12 +1050,17 @@ NSString* legend_title(const LegendEntry& e) {
 
     [_plotShowsMenu selectItemAtIndex:preferences_.filter_only ? 1 : 0];
     _optionsButton.state = preferences_.options ? NSControlStateValueOn : NSControlStateValueOff;
-    optionsRow_.hidden = !preferences_.options || !plot;
+    // EDGE-2: with Show Cursor and Copy Data beside Plot shows, Plot options
+    // holds only what the Frequency view has (Smoothing, Show Paths).
+    const bool has_options = !beside_ || c2.view == ResponseView::frequency;
+    _optionsButton.hidden = optionsCaption_.hidden = !has_options;
+    optionsRow_.hidden = !preferences_.options || !plot || !has_options;
+    _dataCopyButton.hidden = !plot;
     smoothingRow_.hidden = c2.view != ResponseView::frequency;
     [_smoothingMenu selectItemAtIndex:std::ranges::find(smoothings, preferences_.smoothing) -
                                       smoothings.begin()];
     _cursorButton.state = preferences_.cursor ? NSControlStateValueOn : NSControlStateValueOff;
-    _cursorButton.hidden = routing;
+    _cursorButton.hidden = routing || !plot;
     _pathsButton.hidden = !c2.paths_available || c2.view != ResponseView::frequency;
     _pathsButton.state = preferences_.paths ? NSControlStateValueOn : NSControlStateValueOff;
     _plot.showsCursor = preferences_.cursor;
@@ -1022,7 +1144,7 @@ NSString* legend_title(const LegendEntry& e) {
             @"Selects this speaker: its curve is drawn heavier and the finding is about it.";
         NSStackView* entry = stack(@[ mark, b ], NSUserInterfaceLayoutOrientationHorizontal, 3);
         const CGFloat need = ceil(entry.fittingSize.width) + 14;
-        if (!row || used + need > wide_) {
+        if (!row || used + need > widths_.now()) {
             row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
             [legend_ addArrangedSubview:row];
             used = 0;
@@ -1039,8 +1161,9 @@ NSString* legend_title(const LegendEntry& e) {
     for (NSTableColumn* column in [_routingTable.tableColumns copy])
         [_routingTable removeTableColumn:column];
     const auto& t = content_.routing;
-    const CGFloat column_width = std::max<CGFloat>(
-        90, (wide_ - 60) / static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
+    const CGFloat column_width =
+        std::max<CGFloat>(90, (widths_.now() - 60) /
+                                  static_cast<CGFloat>(std::max<std::size_t>(1, t.columns.size())));
     NSTableColumn* inputs = [[NSTableColumn alloc] initWithIdentifier:@"input"];
     inputs.title = @"";
     inputs.width = 50;
@@ -1130,7 +1253,7 @@ NSString* legend_title(const LegendEntry& e) {
 // The user's choices, remembered across sessions and hosts.
 - (void)chose {
     if (const auto file = response_preferences_path(); !file.empty())
-        write_response_preferences(file, preferences_);
+        write_response_preferences(file, with_remembered_size(file, preferences_));
     [self apply];
     if (_heightChanged)
         _heightChanged();

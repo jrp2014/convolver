@@ -182,6 +182,10 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
                                                                               settings:settings
                                                                                 bypass:nil
                                                                                 loader:loader];
+    // EDGE-2: a host that lets the user resize its window resizes the view
+    // with it; the view takes the size the user drags it to and otherwise
+    // keeps its own, which the host's window follows (setFrameSize:).
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     // PLUG-10: the Output section reads the meters property each refresh;
     // while a load holds the unit (an error), it shows what it read last.
     auto meters = std::make_shared<std::optional<convolver::HostMeters>>();

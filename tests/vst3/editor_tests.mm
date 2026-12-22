@@ -159,7 +159,7 @@ void window() {
     require(view->isPlatformTypeSupported(kPlatformTypeNSView) == kResultTrue &&
                 view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultTrue,
             "platform types");
-    require(view->canResize() != kResultTrue, "the view says it is resizable");
+    require(view->canResize() == kResultTrue, "the view says it cannot be resized");
     ViewRect size;
     require(view->getSize(&size) == kResultTrue && size.getWidth() == 560 &&
                 size.getHeight() > 100 && size.getHeight() < 1000,
@@ -699,10 +699,141 @@ void window() {
     [shown showReference:NO];
     require(shown.availableHeight == 0, "the view still keeps to the host's old height");
 
+    // EDGE-2: the user resizes the window. The host asks
+    // checkSizeConstraint() for each size while the edge is dragged, then
+    // gives it (onSize): a width of 560 points or more and a height no
+    // shorter than the content at its least; the plot takes the extra
+    // height and width; where the line has room, Show Cursor and Copy Data
+    // stand beside Plot shows; the size is remembered for the next window.
+    {
+        [shown showWorkspace:0];
+        const NSRect opened_frame = shown.frame;
+        const NSRect plot_opened = response.plot.frame;
+        require(!response.optionsBeside &&
+                    std::abs(NSHeight(plot_opened) - convolver::view::plot_height) < 1,
+                "resizing: at 560 points, plot " + std::to_string(NSHeight(plot_opened)));
+        ViewRect narrow(0, 0, 300, 100);
+        require(view->checkSizeConstraint(&narrow) == kResultTrue && narrow.getWidth() == 560 &&
+                    narrow.getHeight() > 100 && narrow.getHeight() < NSHeight(opened_frame),
+                "resizing: too small became " + std::to_string(narrow.getWidth()) + " x " +
+                    std::to_string(narrow.getHeight()));
+        ViewRect huge(0, 0, 5000, 900); // No widest (jrp, 21 December 2026).
+        require(view->checkSizeConstraint(&huge) == kResultTrue && huge.getWidth() == 5000 &&
+                    huge.getHeight() == 900,
+                "resizing: 5,000 points became " + std::to_string(huge.getWidth()));
+        ViewRect larger(0, 0, 760, static_cast<int32>(NSHeight(opened_frame)) + 200);
+        require(view->checkSizeConstraint(&larger) == kResultTrue && larger.getWidth() == 760,
+                "resizing: 760 refused");
+        require(view->onSize(&larger) == kResultTrue, "resizing: onSize");
+        const NSRect plot_wide = response.plot.frame;
+        require(NSWidth(shown.frame) == 760 && NSHeight(shown.frame) == larger.getHeight() &&
+                    std::abs(NSWidth(plot_wide) - NSWidth(plot_opened) - 200) < 1 &&
+                    NSHeight(plot_wide) >= NSHeight(plot_opened) + 199,
+                "resizing: at 760, view " + text(NSStringFromRect(shown.frame)) + ", plot " +
+                    text(NSStringFromRect(plot_wide)));
+        require(response.optionsBeside && response.optionsButton.state == NSControlStateValueOff &&
+                    response.cursorButton.superview == response.plotShowsMenu.superview &&
+                    response.dataCopyButton.superview == response.plotShowsMenu.superview &&
+                    !response.cursorButton.hidden && !response.dataCopyButton.hidden,
+                "resizing: Show Cursor and Copy Data beside Plot shows");
+        // Shorter than the content: the plot gives up height first.
+        ViewRect shortest(0, 0, 760, 10);
+        require(view->checkSizeConstraint(&shortest) == kResultTrue &&
+                    view->onSize(&shortest) == kResultTrue,
+                "resizing: shortest");
+        require(std::abs(NSHeight(response.plot.frame) - convolver::view::least_plot) < 1 &&
+                    std::abs(NSHeight(shown.frame) - shortest.getHeight()) < 1,
+                "resizing: at the least height, view " + text(NSStringFromRect(shown.frame)) +
+                    ", plot " + text(NSStringFromRect(response.plot.frame)));
+        // Wider, as on a laptop, a desktop and an ultrawide screen: never
+        // harder to read or operate (jrp, 21 December 2026). The plot takes
+        // the width; prose and the Gain row keep a readable width, its
+        // slider and value together; buttons keep their own size; nothing
+        // leaves the window.
+        const auto in_view = [&](NSView* v) { return [v convertRect:v.bounds toView:shown]; };
+        CGFloat plot_width = 0, least_slider = 0, least_prose = 0, least_choose = 0,
+                least_bypass = 0;
+        for (const int32 w : {560, 760, 1280, 1920, 3440}) {
+            ViewRect at(0, 0, w, 900);
+            require(view->checkSizeConstraint(&at) == kResultTrue &&
+                        view->onSize(&at) == kResultTrue,
+                    "resizing: to " + std::to_string(w));
+            [shown layoutSubtreeIfNeeded];
+            const NSRect slider = in_view(shown.settingSliders[0]);
+            const NSRect value = in_view(shown.settingValues[0]);
+            const CGFloat prose = response.headlineField.preferredMaxLayoutWidth;
+            const CGFloat choose = NSWidth(shown.chooseButton.frame);
+            const CGFloat bypass = NSWidth(shown.bypassButton.frame);
+            if (w == 560) {
+                least_slider = NSWidth(slider);
+                least_prose = prose;
+                least_choose = choose;
+                least_bypass = bypass;
+            }
+            const std::string at_w = " at " + std::to_string(w);
+            const CGFloat plot_now = NSWidth(response.plot.frame);
+            require(std::abs(plot_now - NSWidth(plot_opened) - (w - 560)) < 1 &&
+                        plot_now > plot_width,
+                    "resizing: the plot " + std::to_string(plot_now) + " wide" + at_w);
+            require(NSWidth(slider) <= least_slider + 100 && NSMinX(value) - NSMaxX(slider) <= 16 &&
+                        prose <= std::max<CGFloat>(least_prose, 640),
+                    "resizing: Gain's slider " + std::to_string(NSWidth(slider)) +
+                        ", the headline wraps at " + std::to_string(prose) + at_w);
+            require(std::abs(choose - least_choose) < 1 && std::abs(bypass - least_bypass) < 1,
+                    "resizing: buttons resized" + at_w);
+            for (NSView* v in @[
+                     response.plot, shown.chooseButton, shown.bypassButton, shown.settingValues[0],
+                     response.optionsButton, shown.workspaceBar
+                 ])
+                require(v.hidden || NSMaxX(in_view(v)) <= NSWidth(shown.frame) + 0.5,
+                        "resizing: " + text(v.className) + " outside the window" + at_w);
+            // Prose and the settings' notes: within a readable width, and
+            // none cut off (each as tall as its text at the width it has).
+            NSMutableArray<NSTextField*>* readable = [NSMutableArray arrayWithArray:@[
+                response.headlineField, response.captionField, shown.mixNoteField
+            ]];
+            [readable addObjectsFromArray:shown.settingValues];
+            for (NSTextField* field in readable) {
+                if (field.hidden || field.window == nil || field.editable ||
+                    field.stringValue.length == 0)
+                    continue; // The Gain box is a typed value, not a note.
+                const NSRect r = in_view(field);
+                const CGFloat needs =
+                    [field.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(r), CGFLOAT_MAX)].height;
+                require(NSMaxX(r) <= 20 + 660 && needs <= NSHeight(r) + 1,
+                        "resizing: \"" + text(field.stringValue) + "\" in " +
+                            text(NSStringFromRect(r)) + ", needing " + std::to_string(needs) +
+                            " high" + at_w);
+            }
+            plot_width = plot_now;
+        }
+        ViewRect kept_size(0, 0, 960, 800);
+        require(view->checkSizeConstraint(&kept_size) == kResultTrue &&
+                    view->onSize(&kept_size) == kResultTrue,
+                "resizing: 960");
+    }
+
     require(view->removed() == kResultOk && find_view(host.contentView) == nil, "remove");
     view->setFrame(nullptr);
     view->release();
     [host close];
+    // EDGE-2: the size the user gave is the next window's.
+    {
+        const auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 960 && remembered.window_height == 800,
+                "resizing: remembered " + std::to_string(remembered.window_width) + " x " +
+                    std::to_string(remembered.window_height));
+        IPlugView* next = c.createView(ViewType::kEditor);
+        ViewRect next_size;
+        require(next && next->getSize(&next_size) == kResultTrue && next_size.getWidth() == 960 &&
+                    next_size.getHeight() >= 799,
+                "resizing: the next window opens at " + std::to_string(next_size.getWidth()) +
+                    " x " + std::to_string(next_size.getHeight()));
+        next->release();
+        std::error_code ignored;
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    }
     p.setActive(false);
     p.disconnect(&c);
     c.disconnect(&p);

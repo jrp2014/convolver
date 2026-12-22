@@ -23,11 +23,29 @@
 namespace convolver::view {
 
 // PLUG-73: the layout both windows share, in macOS points and in Windows
-// units of 1/96 inch (each window scales them to its screen): a fixed width
-// and a height that fits the content, one column top to bottom, the form's
-// labels right-aligned with a colon.
+// units of 1/96 inch (each window scales them to its screen): one column
+// top to bottom, the form's labels right-aligned with a colon. `width` is
+// the smallest width and the one the window opens at until it is given
+// another (EDGE-2: as wide as the user makes it where the host lets them
+// resize it); the height fits the content (fit_height()). `inner` and the
+// widths made from it are at the smallest width: a wider window adds its
+// extra width to the plot, the tables and the file names, while prose and
+// the settings keep to a readable width (reading_width()).
 namespace layout {
 inline constexpr double width = 560;
+// No limit of design (jrp, 21 December 2026, removing the 1,600 of the
+// plan's test range): only beyond any screen (an 8K display is 7,680 pixels
+// wide), so that a size in pixels at 400% scaling still fits the 16-bit
+// sizes Windows messages carry.
+inline constexpr double most_width = 8000;
+// EDGE-2 (jrp, 21 December 2026): "readability the constraint on the
+// contents": a line of prose holds about this many characters at most.
+inline constexpr double line_characters = 75;
+// EDGE-2: from this width, where Plot shows' line has room for them, Show
+// Cursor and Copy Data stand on it (the plan's 760-point size); narrower,
+// they stay under Plot options however they would fit, so the smallest
+// window keeps its uncrowded line.
+inline constexpr double options_beside_width = 760;
 inline constexpr double margin = 20;
 inline constexpr double inner = width - 2 * margin;
 inline constexpr double form_label = 64; // "Latency:" and the other form labels.
@@ -123,6 +141,41 @@ double gain_at_position(double position);
 // PLUG-76: the height of a shown message: its own height, up to `most`,
 // beyond which it scrolls; 0 when empty (reverses PLUG-52's fixed slot).
 double message_height(double text, double most);
+
+// EDGE-2: the width the window takes when it is given `given` (0 or less:
+// none given), no less than layout::width (and within layout::most_width).
+double window_width(double given);
+
+// EDGE-2: the readable width: of the window's content (`wide`), the part
+// that prose (messages, notes, Technical details) and the settings' rows,
+// which keep their controls together, take: at most a line of
+// layout::line_characters characters of `character` average width, but
+// never narrower than at the least width (`wide` less the window's `extra`
+// width over it), so in practice the width they have in the smallest
+// window. Each part inside keeps its fixed amount less than it.
+double reading_width(double wide, double extra, double character);
+
+// EDGE-2: how the window fits the height it has. The plot is the Response
+// workspace's plot (0 while it is not shown); `parts` are the parts that
+// scroll (the problem's text, Speakers' rows, Technical details), each at
+// the height its text takes up to layout::most_text. `natural` is the
+// content's height with those, and `given` the height the host gave the
+// window (0 or less: none, so it follows the content). With more room than
+// the content takes, the plot takes all of it, or with no plot shown it is
+// left under the workspace, so playback keeps the window's bottom edge.
+// With less, the plot gives up height first, down to least_plot, then the
+// tallest of the parts, down to least_part each; `height` is then still
+// taller than `given` when even that is not enough.
+struct FittedHeight {
+    double height = 0;         // The window's height.
+    double plot = 0;           // The plot's height.
+    std::vector<double> parts; // Each part's height, in the order given.
+    double spare = 0;          // Room left under the workspace.
+    bool operator==(const FittedHeight&) const = default;
+};
+inline constexpr double least_plot = 110;
+inline constexpr double least_part = 48;
+FittedHeight fit_height(double natural, double given, double plot, std::vector<double> parts);
 
 // PLUG-52: tooltips both windows give. slider_help() is for the Gain or Mix
 // slider (`name`), with the click that puts its default back

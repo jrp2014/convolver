@@ -864,8 +864,19 @@ It follows this section except in these details:
   with what Mix and Bypass do said in the caption: per-output trims,
   delays, mute and solo wait for the Outputs panel (EDGE-20), and the
   overlay for banks in the window (EDGE-4).
-- The larger sizes and resizing are not built: the window keeps its
-  560-point width, with the plot 180 points high.
+- The window resizes where the host allows it (the follow-up pull
+  request, #767): from 560 points wide with no widest, the plot taking the extra
+  height and width and giving up height first, down to its least, when
+  the window is shorter than its content (`fit_height()` in
+  `portable/window_model.hpp`); Show Cursor and Copy Data move beside Plot
+  shows where that line has room; prose (messages, notes, Technical
+  details) keeps to lines of about 75 characters and the settings' rows
+  keep their controls together, while the plot, tables and file names
+  take the width (jrp, 21 December 2026: "readability the constraint on
+  the contents, and available screen space the constraint on the
+  window"); the size the user gave is remembered
+  with the display preferences. Speakers beside Response (decision 21)
+  and the other speakers' annotations a larger window adds are not built.
 
 ### What it shows
 
@@ -1739,7 +1750,7 @@ rules tuned to fit a set of examples.
 
   | Test | Expected |
   | --- | --- |
-  | Every width from 560 to 1,600 points | The plot never narrows as the window widens, except where the user has put Speakers beside it; nothing cut off or lost |
+  | Laptop, desktop and ultrawide widths, from 560 points (jrp, 21 December 2026, replacing a range to 1,600) | Making the window wider never makes it harder to read or operate: the plot never narrows, except where the user has put Speakers beside it; prose keeps to about 75 characters a line; nothing cut off or lost |
   | Resizing back and forth across the width where Speakers can go beside Response | The selection, focus and scroll positions survive |
   | A host that refuses a resize, or grants part of it | Every control reachable; Bypass in view |
   | A problem arriving while the user types a value | The typed value survives |

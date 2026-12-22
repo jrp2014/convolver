@@ -1282,10 +1282,27 @@ How each adapter meets the contract where its format differs:
   editor without VSTGUI: `Controller::createView(ViewType::kEditor)` returns
   the SDK's `EditorView` for `kPlatformTypeNSView` only, sized to the shared
   view's fitted content (`getSize`), which `attached()` adds to the host's
-  view and `removed()` takes away. It is not resizable by the user
-  (`canResize` stays false); when its content changes height (the folded
-  lines) it asks the host with `IPlugFrame::resizeView`, and the host's
-  `onSize` keeps it in place. Everything goes through the edit controller on
+  view and `removed()` takes away. When its content changes height (the
+  folded lines) it asks the host with `IPlugFrame::resizeView`, and the
+  host's `onSize` keeps it in place. EDGE-2: the user can resize it where
+  the host allows (`canResize` is true): `checkSizeConstraint` keeps a
+  size to 560 points wide or more (no widest, jrp's rule of 21 December
+  2026; the plot, tables and file names take the width while prose and
+  the settings' rows keep to `reading_width()`) and at least the
+  content's least height, and a size `onSize` gives after that check is the user's, which
+  the view keeps as its least height and remembers for the next window
+  (`ResponsePreferences` in `portable/response_view.hpp`). A size checked
+  while the view's own `resizeView` is under way is the host's, not the
+  user's, and a drag that changes only the width takes no new height: the
+  view asks the host for the height its content then takes, no less than
+  a height the user gave before. Show Cursor and
+  Copy Data stand beside Plot shows from 760 points
+  (`layout::options_beside_width`) where the line has room. The Windows
+  view does the same in units of 1/96 inch, and the Audio Unit's view
+  resizes with its host's window (`autoresizingMask`) while the user
+  drags the window's edge (a live resize), and at any other time keeps
+  its own size, which the host's window follows: a host whose window
+  follows the view would otherwise feed each change back to it. Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
   reset is one each), with `setParamNormalized` for the controller's own

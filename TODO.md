@@ -689,10 +689,20 @@ and the owner's decision its row names, and keeps its
   [`--inspect --response`](docs/use/command-line-checks.md#what-a-filter-does)),
   with the decay times that EDGE-27 added, and the displays in both
   windows (steps 7 and 8,
-  [Response](docs/use/plugin-window.md#what-the-window-shows)) are built.
-  Still open: the larger sizes (760 and 960 points wide) and resizing;
-  the comparison overlay, which needs banks in the window (EDGE-4); jrp's
-  VoiceOver check and a Windows tester's Narrator or NVDA check.
+  [Response](docs/use/plugin-window.md#what-the-window-shows)) are built,
+  and the window resizes from 560 points wide, with no widest, where the
+  host allows it, the plot taking the room and prose keeping a readable
+  width ([opening the
+  window](docs/use/plugin-window.md#opening-the-window)). Still open:
+  Speakers beside Response where both fit (decision 21); the other
+  speakers' annotations a larger window adds; checking each host's
+  resizing (for the Audio Unit: zoom, full screen and a host restoring
+  its window's size, which the view keeps its own size through outside a
+  live resize; out-of-process hosts such as GarageBand; and whether a
+  size the view clamped during a drag leaves it out of step with the
+  window); the comparison overlay, which needs banks in the window
+  (EDGE-4); jrp's VoiceOver check and a Windows tester's Narrator or NVDA
+  check.
 - [ ] **EDGE-4 — Selectable filter banks, level-matched.** Rank 1 since
   12 December 2026, with VST3-2
   ([plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#9-compare-two-filters-level-matched)):

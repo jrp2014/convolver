@@ -2018,7 +2018,87 @@ void response_workspace() {
     require(response.hidden, "Response hidden in Details");
     [view showWorkspace:0];
     require(!response.hidden && response.content.view == ResponseView::frequency, "Response again");
+    // EDGE-2: the view resizes with its host's window while the user drags
+    // its edge, and otherwise keeps its own size, which the host follows
+    // (pluginval's host follows the view's frame: taking its frames fed
+    // each change back). A size taken gives the view its width, and where
+    // Plot shows' line has room, Show Cursor and Copy Data stand on it. A
+    // size that is not the user's leaves the height to the content, and
+    // nothing is remembered.
+    {
+        require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
+                "the view does not resize with the host's window");
+        const NSRect opened = view.frame;
+        const NSRect plot_opened = response.plot.frame;
+        require(!response.optionsBeside && NSWidth(opened) == 560, "resizing: at 560 points");
+        [view setFrameSize:NSMakeSize(900, NSHeight(opened) + 300)];
+        require(NSEqualSizes(view.frame.size, opened.size),
+                "resizing: a frame set outside a live resize became " +
+                    text(NSStringFromRect(view.frame)));
+        [view takeSize:NSMakeSize(760, NSHeight(opened) + 200) user:NO];
+        require(NSWidth(view.frame) == 760 && NSHeight(view.frame) <= NSHeight(opened) &&
+                    std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
+                    response.optionsBeside &&
+                    response.cursorButton.superview == response.plotShowsMenu.superview &&
+                    !response.cursorButton.hidden && !response.dataCopyButton.hidden,
+                "resizing: at 760, view " + text(NSStringFromRect(view.frame)) + ", plot " +
+                    text(NSStringFromRect(response.plot.frame)));
+        // Impulse has nothing left for Plot options: its toggle goes.
+        [response chooseView:ResponseView::impulse];
+        require(response.optionsButton.hidden && !response.dataCopyButton.hidden,
+                "resizing: Impulse kept Plot options");
+        [response chooseView:ResponseView::frequency];
+        // Narrower than the least: 560 points, the controls back in Plot options.
+        [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
+        require(NSWidth(view.frame) == 560 && !response.optionsBeside &&
+                    response.cursorButton.superview != response.plotShowsMenu.superview,
+                "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)));
+    }
     [host close];
+    {
+        const auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 0 && remembered.window_height == 0,
+                "resizing: the host's size was remembered as the user's");
+    }
+    // The user drags the edge of the next window the host opens: AppKit
+    // tells each view in the window when the live resize starts and ends,
+    // and the view takes the sizes between as the user's: its width, the
+    // plot the extra height, and the size remembered for the next window.
+    {
+        NSWindow* resized = [[NSWindow alloc]
+            initWithContentRect:view.frame
+                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        resized.releasedWhenClosed = NO;
+        [resized.contentView addSubview:view];
+        const NSRect before = view.frame;
+        [view viewWillStartLiveResize];
+        [view setFrameSize:NSMakeSize(760, NSHeight(before) + 200)];
+        [view viewDidEndLiveResize];
+        require(NSWidth(view.frame) == 760 &&
+                    NSHeight(view.frame) >= NSHeight(before) + 200 - 0.5 && response.optionsBeside,
+                "resizing: the user's drag to 760 gave " + text(NSStringFromRect(view.frame)));
+        // After the drag, a frame is the host's again: kept as the view's own.
+        const NSSize dragged = view.frame.size;
+        [view setFrameSize:NSMakeSize(900, NSHeight(before))];
+        require(NSEqualSizes(view.frame.size, dragged),
+                "resizing: a frame after the drag became " + text(NSStringFromRect(view.frame)));
+        [resized close];
+        auto remembered = convolver::view::read_response_preferences(
+            convolver::view::response_preferences_path());
+        require(remembered.window_width == 760 &&
+                    std::abs(remembered.window_height - (NSHeight(before) + 200)) <= 1,
+                "resizing: the user's size remembered as " +
+                    std::to_string(remembered.window_width) + " x " +
+                    std::to_string(remembered.window_height));
+        // The next tests open the window at its least size.
+        remembered.window_width = remembered.window_height = 0;
+        require(convolver::view::write_response_preferences(
+                    convolver::view::response_preferences_path(), remembered),
+                "resizing: the preferences were not put back");
+    }
     unit.uninitialize();
 }
 

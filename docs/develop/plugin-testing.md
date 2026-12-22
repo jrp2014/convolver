@@ -419,7 +419,7 @@ and Bypass set through the controller reading Bypassed, then Active, at
 once.
 
 On macOS `vst3.editor` opens the window (VST3-11) as a host does:
-`createView("editor")` (and nothing for another name), NSView only, not
+`createView("editor")` (and nothing for another name), NSView only,
 resizable, its size, attached to an off-screen window's content view, the
 shared view with VST3's own class name, the status and title, the two
 sliders and the Latency menu, a Gain the host set shown in the window, a
@@ -433,7 +433,20 @@ slider disabled and its value read-only outside Manual, with the note under the 
 Choose Filter menu's items with the file under Recent, its Reload (named
 for the file), a change to the file reloaded on the second check (not with
 Auto-Reload While Window Is Open unticked, and not when the file is gone), Copy Diagnostics, a resize request when the folded
-lines open, and `removed()`. With a 2→6 crossover on a six-channel bus
+lines open, and `removed()`. EDGE-2: it resizes the window as a host does
+(`checkSizeConstraint`, then `onSize`): sizes too narrow and too short
+brought to 560 points and the content's least height, and 5,000 points
+taken; at 760 points the plot 200 points wider and taller and Show Cursor
+and Copy Data beside Plot shows; at the least height the plot at its
+least; at 560, 760, 1,280, 1,920 and 3,440 points (laptop, desktop and
+ultrawide) the plot as wide as the window allows, Gain's slider and the
+Response headline's lines at a readable width, the slider and its value
+together, the buttons at their own size and nothing outside the window;
+and the size remembered for the next view. The Windows test does the same in its own function, with a drag
+that changes only the width (the window and the host's frame the same
+height after it), the size remembered after the host destroys its window
+first, the Tab order along Plot shows' line, Impulse hiding Plot options and Speakers
+keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
 names the ignored inputs. Both windows' tests check that the button says
@@ -456,7 +469,7 @@ on the next refresh without a second edit.
 
 On Windows `vst3.editor` (`tests/vst3/editor_win_tests.cpp`, VST3-12) opens
 the Win32 window the same way, attached to a host window on the desktop, and
-works it through its controls as a user would: HWND only, not resizable,
+works it through its controls as a user would: HWND only, resizable,
 twice the width at a content scale of 2, the status and title, the trackbars
 and the Latency list, a Gain the host set, a typed value with a decimal
 comma and a key on the trackbar each one edit, the Gain mode list leading
@@ -793,7 +806,12 @@ Five CTest tests run when the adapter is built (label `au`):
   change), a host change moving the slider while a half-typed Mix stays
   in the field, and a restored preset updating that field after Return
   while it still has focus), the window following the
-  host window's light and dark appearance, the Gain mode menu leading the
+  host window's light and dark appearance, EDGE-2's view resizing with its
+  host's window (a frame set outside a live resize kept as the view's own,
+  a size taken for its width, Show Cursor and Copy Data beside Plot shows
+  at 760 points and back under Plot options at the least width, nothing
+  remembered for a size that is not the user's, and a size set during a
+  live resize taken and remembered as the user's), the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
   its box or the note under the row says what plays, and a host change
   back to Manual re-enabling the Gain slider). A separate check (PLUG-102)

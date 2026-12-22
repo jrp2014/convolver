@@ -7,7 +7,8 @@
 // Top to bottom: View and Input (with Scale for Impulse and Show Bands for
 // Decay); the legend, whose radio buttons select the speaker; the plot (a
 // native table for Routing); the cursor readout; Plot shows, with ▸ Plot
-// options (Smoothing, Show Cursor, Show Paths, Copy Data); the caption; the
+// options (Smoothing, Show Cursor, Show Paths, Copy Data; where the line
+// has room, Show Cursor and Copy Data stand on it instead); the caption; the
 // finding about the selected speaker with its Try line, the bass advisory
 // and ▸ More about this filter; ▸ Decay times by band in Decay; and the
 // selected speaker with its live level. The window's main thread only.
@@ -74,6 +75,14 @@ typedef void (^ConvolverResponseStop)(void);
            content:(const convolver::view::OutputMeterContent&)levels;
 // Something the user chose changed the workspace's height.
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
+// EDGE-2: the workspace's width, as the window's changes (the width made at
+// is the smallest), and the plot's height (or the Routing table's), as the
+// window shares out its height (fit_height()).
+- (void)setWidth:(CGFloat)wide;
+@property(nonatomic) CGFloat plotHeight;
+// Whether Show Cursor and Copy Data stand beside Plot shows, as they do
+// where the line has room for them; otherwise they are Plot options'.
+@property(readonly, nonatomic) BOOL optionsBeside;
 // Where Copy Data puts its text: the general pasteboard unless a test
 // gives another.
 @property(strong, nonatomic) NSPasteboard* pasteboard;

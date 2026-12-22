@@ -55,6 +55,11 @@ struct ResponsePreferences {
     bool bands = false;       // Show Bands (Decay).
     bool decay_times = false; // ▸ Decay times by band, open.
     bool options = false;     // ▸ Plot options, open.
+    // EDGE-2: the window's width and height when the user last resized it,
+    // in points (1/96 inch on Windows); 0 for none (a drag that changed
+    // only the width keeps no height). Windows open at them, the height as
+    // their least.
+    int window_width = 0, window_height = 0;
     bool operator==(const ResponsePreferences&) const = default;
 };
 // The file beside recent_files_path(): response-view.txt; empty when that is.
@@ -64,6 +69,9 @@ std::filesystem::path response_preferences_path();
 ResponsePreferences read_response_preferences(const std::filesystem::path& file);
 // Returns whether it was saved.
 bool write_response_preferences(const std::filesystem::path& file, const ResponsePreferences&);
+// `p` with the window size `file` holds now, so a window saving its other
+// choices keeps the size another window saved since it opened.
+ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p);
 // The view the window opens on until the user chooses one (decision 14):
 // Frequency for a filter whose decay ends within 0.5 s, Decay for a longer one.
 ResponseView default_view(const FilterResponse&);

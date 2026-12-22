@@ -38,6 +38,21 @@ mode, Mix and Latency, and show the Status parameter, but not the filter's
 description, the problems area or Choose Filter: switch to the plug-in's own
 view to choose a filter.
 
+The first window opens 560 points wide (on Windows, 560 units of 1/96
+inch, larger at higher display scaling) and as tall as its content. Where
+the host lets you resize a plug-in's window, drag its edge to make it as
+wide and as tall as you like. The plot, the Routing table and file names
+take the extra width. Messages, notes and Technical details, with the
+buttons beside them, stay as wide as in the smallest window (lines of
+about 75 characters), and the Gain, Mix and Latency rows keep their
+controls and values together, so a wider window is never harder to read.
+Buttons keep their size. A taller window gives the room to the plot. A shorter window takes height from the
+plot first, then from the parts that scroll. In a VST3 host the window
+cannot be made narrower than 560 or shorter than that least. The next
+window opens at the width you gave the last one, and at least at the
+height. Everything is in the window at its smallest size, so a host that
+does not let you resize it loses nothing.
+
 ## What the window shows
 
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
@@ -360,7 +375,10 @@ top, the window has:
     1/6 octave unless you choose otherwise), **Show Cursor**, **Show
     Paths** (Frequency, when the filter has several paths to a speaker)
     and **Copy Data**, which copies the curves shown as tab-separated
-    values with their units, for a spreadsheet.
+    values with their units, for a spreadsheet. In a window 760 points
+    wide or wider, where the line has room for them, Show Cursor and
+    Copy Data stand on the Plot shows line instead, and Plot options appears only where
+    the view has Smoothing.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
     −1.8 dB · Out 2 −28.4 dB`. Click or drag on the plot to move it; with
