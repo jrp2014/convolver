@@ -310,13 +310,17 @@ jobs:
         shell: bash
         run: grep -E '^(window heights|Tab brought)' build-vst3/Testing/Temporary/LastTest.log || true
       # PLUG-110: as most Macs have it, where Tab reaches the plot and the
-      # typed boxes only. After the tests, whose log it replaces.
+      # typed boxes only. After the tests, whose log it replaces. Either way
+      # this system's window takes every Tab itself.
       - name: The window without Keyboard navigation
         if: runner.os == 'macOS'
         run: |
+          log=build-vst3/Testing/Temporary/LastTest.log
+          taken() { grep '^Tab brought' "$log" && ! grep 'moved by the test' "$log"; }
+          taken
           defaults write -g AppleKeyboardUIMode -int 0
           ctest --test-dir build-vst3 -C Release -R '^vst3\.editor$' --no-tests=error --output-on-failure
-          grep '^Tab brought' build-vst3/Testing/Temporary/LastTest.log
+          taken
       # PERF-13: every callback's record, with the build and machine.
       - name: Keep the load-timing records
         if: always()

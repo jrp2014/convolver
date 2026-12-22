@@ -1264,7 +1264,9 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    the host's Undo, where it has one for plug-in settings.
    **Q4.** Was the echo clearly quieter on Return, did Escape put −12 back
    and leave the window open, and did you hear the level return on Undo?
-5. Press Tab from Choose Filter through the whole window, then Shift-Tab.
+5. With Keyboard navigation still on from step 2 on macOS (without it Tab
+   never reaches the buttons), press Tab from Choose Filter through the
+   whole window, then Shift-Tab.
    Press Space on **Technical details** and on **Copy Diagnostics**.
    **Q5.** Did each control come into view as the focus reached it, in an
    order that made sense, and where did the focus leave the window? Did
