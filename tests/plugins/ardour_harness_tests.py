@@ -39,9 +39,13 @@ class Run(unittest.TestCase):
                 self.run_tool(-signal.SIGABRT, message)
 
     def test_the_fatal_message_fails_even_with_exit_status_0(self):
-        for check in (True, False):
-            with self.subTest(check=check), self.assertRaisesRegex(SystemExit, r'ardour9-lua: FATAL.*exit code 0'):
-                self.run_tool(0, 'FATAL: exception not rethrown\n', check=check)
+        with self.assertRaisesRegex(SystemExit, r'ardour9-lua: FATAL.*exit code 0'):
+            self.run_tool(0, 'FATAL: exception not rethrown\n')
+
+    def test_without_check_the_caller_decides(self):
+        result = self.run_tool(-signal.SIGABRT, 'FATAL: exception not rethrown\n', check=False)
+        with self.assertRaisesRegex(SystemExit, 'ardour9-lua: FATAL'):
+            ardour_tests.fail_on_abort(['ardour9-lua'], result)
 
 
 class Tool(unittest.TestCase):
@@ -54,6 +58,10 @@ class Tool(unittest.TestCase):
 
     def test_the_tool_of_ardour_9(self):
         self.assertTrue(self.find('ardour9-lua').endswith('ardour9-lua'))
+
+    def test_an_older_release_is_only_out_of_date(self):
+        with self.assertRaisesRegex(SystemExit, 'ardour9-lua is not on PATH; build the newest Ardour'):
+            self.find('ardour8-lua')
 
     def test_a_new_major_release_is_named(self):
         with self.assertRaisesRegex(SystemExit, 'ardour10-lua on PATH, but this test is written for Ardour 9'):

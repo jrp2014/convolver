@@ -4,7 +4,7 @@ name: Newest Ardour
 description: >-
   Puts Ardour's newest release on PATH for the headless Ardour test
   (HOST-25, tests/plugins/ardour_tests.py). No distribution packages it, so
-  tests/plugins/ardour_build.py builds it from its release tag, about 20
+  tests/plugins/ardour_build.py builds it from its release tag, 20 to 33
   minutes on a runner, and the installed prefix is cached under the release's
   commit, the runner image's system and the build script. A job builds it
   only when no cache entry it can see has that key: the first run of a new

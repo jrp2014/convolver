@@ -109,19 +109,20 @@ def tool(name):
     path = shutil.which(f'ardour{MAJOR}-{name}')
     if path:
         return path
-    # CI builds the newest release, which may be a new major version.
-    others = sorted(
+    # CI builds the newest release, which may be a new major version; an
+    # older one, such as Ubuntu 24.04's ardour8-lua, is only out of date.
+    newer = sorted(
         {
             found.name
             for folder in os.environ.get('PATH', '').split(os.pathsep)
             if folder
             for found in pathlib.Path(folder).glob(f'ardour*-{name}')
-            if re.fullmatch(rf'ardour\d+-{re.escape(name)}', found.name)
+            if (major := re.fullmatch(rf'ardour(\d+)-{re.escape(name)}', found.name)) and int(major[1]) > MAJOR
         }
     )
-    if others:
+    if newer:
         sys.exit(
-            f'{", ".join(others)} on PATH, but this test is written for Ardour {MAJOR} (ardour{MAJOR}-{name}): '
+            f'{", ".join(newer)} on PATH, but this test is written for Ardour {MAJOR} (ardour{MAJOR}-{name}): '
             'a new major release is out; set MAJOR in tests/plugins/ardour_tests.py and check the Lua scripts '
             'against it'
         )
@@ -222,11 +223,17 @@ def run(command, environment, timeout=300, *, check=True):
     result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout, check=False)
     sys.stdout.write(result.stdout)
     sys.stdout.write(result.stderr)
+    if check:
+        fail_on_abort(command, result)
+    return result
+
+
+def fail_on_abort(command, result):
+    """Fails the test if the process failed or printed glibc's abort message."""
     if FATAL in result.stderr:
         sys.exit(f'{pathlib.Path(command[0]).name}: {FATAL} (exit code {result.returncode})')
-    if check and result.returncode != 0:
+    if result.returncode != 0:
         sys.exit(f'{pathlib.Path(command[0]).name} failed with exit code {result.returncode}')
-    return result
 
 
 # An export takes a few seconds; a hung one fails the test.
@@ -316,11 +323,11 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
         'CONVOLVER_STRICT_IO': '1' if mode == 'strict' else '',
     }
     log_start = log_size(directory)
-    result = run([tools['lua'], SCRIPT], {**environment, **settings}, check=False)
-    if result.returncode != 0:
-        if format_name == 'VST3':
-            explain_vst3_discovery(directory)
-        sys.exit(f'{name}: {pathlib.Path(tools["lua"]).name} failed with exit code {result.returncode}')
+    command = [tools['lua'], SCRIPT]
+    result = run(command, {**environment, **settings}, check=False)
+    if (result.returncode != 0 or FATAL in result.stderr) and format_name == 'VST3':
+        explain_vst3_discovery(directory)
+    fail_on_abort(command, result)
     log = result.stdout
     # HOST-10: the channels Ardour gives the plug-in are printed, not
     # asserted: what users hear is the export, checked against the oracle
