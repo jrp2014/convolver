@@ -99,11 +99,14 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   channels, and offers every instance 64 channels each way first; the log
   lists that offer as declined, not as a problem
   ([status and the Convolver log](plugin-status.md)).
-- REAPER offers each key to the plug-in's window before using it as a
-  shortcut. Convolver keeps a key that the control with the focus uses:
-  Space presses a focused button, and Return sets and Escape cancels what
-  you typed in the Gain or Mix box. Other keys, Space on a slider among
-  them, still reach REAPER, so Space there starts playback.
+- REAPER offers each key to the VST3 plug-in's window before using it as
+  a shortcut. Convolver keeps a key that the control with the focus uses:
+  Space presses a focused button, and on Windows Return sets and Escape
+  cancels what you typed in the Gain or Mix box. Other keys, Space on a
+  slider among them, still reach REAPER, so Space there starts playback,
+  and so does Escape in a box with nothing typed in it, which closes the
+  window. The Audio Unit's window is not offered keys this way, so there
+  Space can still start playback with a button focused.
 - With Convolver 1.4.53 and earlier, in
   [REAPER 7.86 on Windows](../project/host-compatibility.md#windows-hosts),
   Return can leave a typed Gain value pending, and Escape can close the

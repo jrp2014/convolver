@@ -499,8 +499,8 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         IUIAutomationElement* element = nullptr;
         IUIAutomationCacheRequest* cache = nullptr;
         IUIAutomationCondition* raw = nullptr;
-        // In the raw view, as a screen reader listens: the default (the
-        // control view) leaves out an element that only announces.
+        // In the raw view: the default (the control view) leaves out an
+        // element that only announces.
         if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
                                        __uuidof(IUIAutomation5),
                                        reinterpret_cast<void**>(&automation))) &&
@@ -2084,14 +2084,17 @@ void host_keys() {
     pump();
     require(handler.kinds(gain_id) == "bpe" && text(box) == L"-3",
             "Return: edits " + handler.kinds(gain_id) + ", the box shows " + utf8(text(box)));
-    // The focus leaving for the host, as when Escape closed the window,
-    // sets nothing; leaving for another control of the window sets it.
-    typed(L"-6");
+    // Leaving the box sets what was typed, for the host (a click in its
+    // window, another program) as for another control of the window, and
+    // a refresh keeps it.
+    typed(L"-4");
     SetFocus(host);
     pump();
-    require(handler.kinds(gain_id).empty() && text(box) == L"-6",
-            "the focus going to the host set the typed Gain: " + handler.kinds(gain_id));
-    SetFocus(box);
+    tick(shown, win::refresh_timer);
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-4",
+            "the focus going to the host: edits " + handler.kinds(gain_id) + ", the box shows " +
+                utf8(text(box)));
+    typed(L"-6");
     SetFocus(bypass);
     pump();
     require(handler.kinds(gain_id) == "bpe" && text(box) == L"-6",
@@ -2138,6 +2141,10 @@ void host_keys() {
             "Space on the Gain trackbar was kept");
     SetFocus(box);
     require(key_down(u'a', 0) == kResultFalse, "a letter in the Gain box was kept");
+    // With nothing typed, Escape is the host's: a second one closes its window.
+    require(key_down(0x1b, KEY_ESCAPE) == kResultFalse &&
+                !(wants(box, VK_ESCAPE) & DLGC_WANTALLKEYS),
+            "Escape in the Gain box with nothing typed was kept");
     SetFocus(host);
     require(key_down(u' ', KEY_SPACE) == kResultFalse, "Space outside the window was kept");
     require(view->removed() == kResultOk, "keys remove");

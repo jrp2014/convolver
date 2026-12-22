@@ -1421,17 +1421,23 @@ How each adapter meets the contract where its format differs:
   dispatched (`NSApp.currentEvent`) goes up the responder chain from the
   focus, and is kept unless it reaches the view unused (Space on a
   focused button presses it, also where AppKit's button leaves the key
-  unused, as it does in `vst3.editor`'s window); on Windows Space
-  on a button and Return or Escape in a setting's box. The release of a
+  unused, as it does in `vst3.editor`'s window) or the focus is in text
+  no one types in, which takes every key; on Windows Space on a button,
+  Return in a setting's box, and Escape there while something is typed
+  in it, so that a second Escape is the host's. The release of a
   key it kept goes to the same control (`onKeyUp`): a button acts on
   Space's release. Every other key, and any with Command, Control or Alt,
   stays the host's. A press or release the view passed on is not acted on
   again if the host sends it to the control as well. On Windows a setting's box asks for every key (`WM_GETDLGCODE`,
   `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space,
-  for a host that routes keys as a dialog does. Leaving a box for another
-  part of the window sets what was typed; the focus going to the host or
-  the window closing does not, and closing drops it, as on macOS. Tested
-  by `vst3.editor` (`host_keys()`) on both systems.
+  for a host that routes keys as a dialog does (Escape only while
+  something is typed). Leaving a box sets what was typed, wherever the
+  focus goes, as before; Escape puts the setting back, and the window
+  closing drops what was typed, as on macOS, so a host that closes the
+  window on Escape without offering it never sets it. On macOS Escape in
+  a box does not yet put the setting back (PLUG-115), and the Audio Unit
+  in REAPER is offered no keys (AU-25). Tested by `vst3.editor`
+  (`host_keys()`) on both systems.
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:

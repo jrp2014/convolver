@@ -90,6 +90,8 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 | **PLUG-111** | Plot options as a pull-down menu, all four options in it at every width | jrp's choice of 22 December 2026, after PLUG-110 |
 | **PLUG-113** | A speaker's level bar stays full beside "no audio yet" | With the next window change, such as PLUG-111 if small |
+| **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
+| **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
 
 ### Order after 1.0
 
@@ -386,6 +388,12 @@ done once for all three formats:
   that Details is a workspace of its own that scrolls. **Done when** the menu replaces the row on macOS and
   Windows, works from the keyboard and with a screen reader, and the
   window guide and its pictures show it.
+- [ ] **PLUG-115 — Escape puts a Mac setting back.** In the macOS
+  windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
+  put the setting back as it does on Windows: AppKit's field editor takes
+  it as completion (`complete:`). Noticed during VST3-47 (22 December
+  2026). **Done when** Escape there shows the setting again and sets
+  nothing, with a test in `vst3.editor` and `au.editor`.
 - [ ] **PLUG-113 — A speaker's level bar empty with "no audio yet".** In
   Response, on macOS and Windows, a speaker's level bar can stay full
   beside "no audio yet": the bar reads the last level after the peak was
@@ -968,6 +976,13 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
+- [ ] **AU-25 — Keys in the Audio Unit window in REAPER.** REAPER offers
+  keys to a VST3 view first (`IPlugView::onKeyDown`, VST3-47) but has no
+  such offer for an Audio Unit's view, so in REAPER on macOS Space on a
+  focused button in the Audio Unit's window can still start playback.
+  Noticed during VST3-47 (22 December 2026); not checked in REAPER yet.
+  **Done when** REAPER is checked, and either the window keeps the keys
+  its focused control uses or the guide names REAPER's own setting for it.
 - [ ] **AU-24 — Audio Unit refusal figures read whole.** Found with
   DIAG-47: `observe_faults()` reads the refusal count, then the figures,
   without checking the count again, so a render refused meanwhile can mix

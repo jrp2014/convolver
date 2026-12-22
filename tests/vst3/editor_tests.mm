@@ -1322,8 +1322,9 @@ void host_keys() {
     require(!offer(@" ", 49, NSEventModifierFlagCommand), "Command-Space on Bypass was kept");
     NSSlider* slider = shown.settingSliders[0];
     const double at = slider.doubleValue;
-    require([host makeFirstResponder:slider] && !offer(@" ", 49) && slider.doubleValue == at,
-            "Space on the Gain slider was kept");
+    require([host makeFirstResponder:slider] && !offer(@" ", 49) && slider.doubleValue == at &&
+                !release(@" ", 49),
+            "Space on the Gain slider, or its release, was kept");
     // Typing and Return in the Gain box: one edit.
     NSTextField* box = shown.settingValues[0];
     require([host makeFirstResponder:box], "keys: the Gain box took no focus");
@@ -1333,6 +1334,16 @@ void host_keys() {
     require(handler.kinds(gain_id) == "bpe" &&
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3)) < 1e-9,
             "Return in the Gain box: edits " + handler.kinds(gain_id));
+    // Text no one types in (the problem's explanation) takes every key it
+    // is sent: Space there stays the host's, as on Windows.
+    const auto broken = std::filesystem::temp_directory_path() /
+                        ("convolver-keys-" + std::to_string(std::random_device{}()) + ".wav");
+    std::ofstream(broken) << "not a sound file";
+    require(!c.load_file(broken.string()), "keys: the broken file loaded");
+    [shown refresh];
+    require([host makeFirstResponder:shown.explanationView] && !offer(@" ", 49),
+            "Space in the problem's explanation was kept");
+    std::filesystem::remove(broken);
     [host makeFirstResponder:nil];
     require(!offer(@" ", 49), "Space with no focus in the view was kept");
     require(view->removed() == kResultOk, "keys remove");

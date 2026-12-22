@@ -182,8 +182,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // playback on Space): the control with the focus in this view gets
 // `event`, as AppKit would have given it. YES if that control (or a view
 // between it and this one) used it; NO, for the host to keep, if it went
-// unused, if no control here has the focus, or for a shortcut with Command
-// or Control. A press passed on here is not given to the control again by
+// unused, if no control here has the focus, if the focus is in text no one
+// types in (which takes every key), or for a shortcut with Command or
+// Control. A press passed on here is not given to the control again by
 // a host that dispatches it as well.
 - (BOOL)takeHostKey:(NSEvent*)event;
 // The release of a key takeHostKey: kept, given to the control with the

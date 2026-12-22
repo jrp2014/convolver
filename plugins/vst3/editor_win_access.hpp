@@ -53,7 +53,9 @@ class ScreenReaders {
     // VST3-48: a UI Automation notification, which Narrator says whatever
     // has the focus; where Windows has none (before Windows 10 1709),
     // `control` becomes an assertive live region, its text read.
-    void announce(HWND control, const std::wstring& words);
+    // `whole`: said in full even if another announcement follows at once
+    // (a refusal), where otherwise the latest replaces it (a cursor's line).
+    void announce(HWND control, const std::wstring& words, bool whole = false);
     // EDGE-2 step 7: a control's role, where its window class gives none
     // (the Response plot is a chart).
     void role(HWND control, long role);

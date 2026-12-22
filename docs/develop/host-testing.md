@@ -1260,21 +1260,22 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    Details where you left it? Did you hear the dry track alone at 0%, and
    did every note show whole without moving a control?
 4. Click the Gain box, type `-12` and press Return. Press **Clear Peaks**
-   on **Speakers**, then type `-3` in the Gain box and press Escape. Type
-   `-3` again, close the window with its close button and open it again.
-   Choose the host's Undo, where it has one for plug-in settings. In
-   REAPER, leave *Send all keyboard input to plug-in* off.
-   **Q4.** Was the echo clearly quieter on Return, did Escape put −12 back
-   and leave the window open, was Gain still −12 after the close, and did
-   you hear the level return on Undo?
+   on **Speakers**, then type `-3` in the Gain box and press Escape, then
+   Escape again. Choose the host's Undo, where it has one for plug-in
+   settings. In REAPER, leave *Send all keyboard input to plug-in* off.
+   **Q4.** Was the echo clearly quieter on Return, did the first Escape
+   put −12 back and leave the window open (on macOS it may not yet:
+   PLUG-115), did the second close the window in REAPER, and did you hear the
+   level return on Undo?
 5. Click in the Gain box and press Tab until the focus is back there, then
    Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left
    it, then off (Tab then reaches only the plot and the text), then turn it
    on again. On macOS 27 this step is the check of Tab: that system acts
    on it only in the active window, which the editor test's is not, so the
    test moves the focus on itself. Then press Space on **Technical details**, on **Copy
-   Diagnostics**, on **Bypass** (VST3; press it again to undo) and on the
-   Gain slider.
+   Diagnostics**, on **Bypass** (VST3; press it again to undo), on
+   **Choose Filter** (press Escape to close its menu) and on the Gain
+   slider.
    **Q5.** Did each control come into view as the focus reached it, in an
    order that made sense? Did the focus stick anywhere, and where did it
    leave the window? Say so for Keyboard navigation on and off. Did Space

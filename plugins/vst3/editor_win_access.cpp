@@ -248,6 +248,8 @@ void ScreenReaders::stop() {
     }
     elements_.clear();
     if (announcing_) {
+        if (announcer_)
+            RemoveWindowSubclass(announcer_, element_proc, element_subclass);
         static_cast<Element*>(announcing_)->disconnect();
         announcing_->Release();
         announcing_ = nullptr;
@@ -342,7 +344,7 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
     return true;
 }
 
-void ScreenReaders::announce(HWND control, const std::wstring& words) {
+void ScreenReaders::announce(HWND control, const std::wstring& words, bool whole) {
     if (!control || words.empty())
         return;
     if (RaiseNotification raise = raise_notification(); raise && window_) {
@@ -368,9 +370,11 @@ void ScreenReaders::announce(HWND control, const std::wstring& words) {
         }
         if (announcing_) {
             BSTR said = SysAllocString(words.c_str());
-            BSTR activity = SysAllocString(L"Convolver");
+            BSTR activity = SysAllocString(whole ? L"Convolver problem" : L"Convolver");
             const HRESULT done = raise(announcing_, NotificationKind_Other,
-                                       NotificationProcessing_ImportantMostRecent, said, activity);
+                                       whole ? NotificationProcessing_ImportantAll
+                                             : NotificationProcessing_ImportantMostRecent,
+                                       said, activity);
             SysFreeString(said);
             SysFreeString(activity);
             if (SUCCEEDED(done))

@@ -1513,12 +1513,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (BOOL)takeHostKey:(NSEvent*)event {
+    takenKey_ = nil; // A release kept follows a press kept.
+    takenRelease_ = nil;
     NSWindow* window = self.window;
     if (!window || event.type != NSEventTypeKeyDown || event.window != window ||
         (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)))
         return NO;
     NSView* focus = [self focusedView];
     if (!focus || focus == self || ![focus isDescendantOf:self])
+        return NO;
+    // Text no one types in (the problem's explanation, a label being
+    // selected) takes every key it is sent: the host keeps them, as on
+    // Windows.
+    if (NSResponder* first = window.firstResponder;
+        [first isKindOfClass:[NSTextView class]] && !static_cast<NSTextView*>(first).editable)
         return NO;
     // Up the responder chain from the focus, as AppKit sends it: a key no
     // view uses reaches this view's keyDown:, which marks it unused.
