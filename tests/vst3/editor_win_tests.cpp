@@ -1835,6 +1835,14 @@ void window_resizing() {
                  reinterpret_cast<LPARAM>(views));
     require(!IsWindowVisible(options) && IsWindowVisible(copy) && same_rect(own_rect(shown), wide),
             "resizing: Impulse kept the options' toggle");
+    // PLUG-110: another view, chosen above the plot, fills the plot's room
+    // again: no blank under Response, and nothing to scroll.
+    {
+        const auto info = scroll_of(item(shown, win::workspace_pane));
+        require(std::abs(info.nMax + 1 - static_cast<int>(info.nPage)) <= 1,
+                "resizing: Impulse is " + std::to_string(info.nMax + 1) + " high in " +
+                    std::to_string(info.nPage));
+    }
     // Routing's output columns share the width the window has.
     SendMessageW(views, CB_SETCURSEL, 4, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),

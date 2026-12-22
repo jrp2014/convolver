@@ -468,6 +468,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     std::optional<FrameLayout> laid_;
     CGFloat laidTop_;
     BOOL laidDrawn_; // Whether Response had drawn its analysis: its first answer shares again.
+    ResponseView laidView_; // And its view and input: another one fills the plot's room again.
+    std::size_t laidInput_;
     BOOL reshare_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
     NSStackView* mixNoteRow_; // The mix note's row, its slot kept while Mix applies.
@@ -1077,8 +1079,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [workspaces_ layoutSubtreeIfNeeded];
     const CGFloat workspace = ceil(workspaces_.fittingSize.height);
     const CGFloat playback = [self playbackHeight];
-    const BOOL drawn = plot && _responseWorkspace.content.message.empty();
+    const auto response = _responseWorkspace.content;
+    const BOOL drawn = plot && response.message.empty();
     const BOOL held = !reshare_ && laid_ && top == laidTop_ && drawn == laidDrawn_;
+    const BOOL refill = held && (response.view != laidView_ || response.input != laidInput_);
     // Narrower than the layout, the body scrolls sideways, its scroller
     // taking from the height.
     const CGFloat layout_width = std::max(size.width, window_width(size.width));
@@ -1095,7 +1099,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                  .workspace = workspace,
                                  .plot = plot ? plot_height : 0,
                                  .playback = playback,
-                                 .held = held ? &*laid_ : nullptr});
+                                 .held = held ? &*laid_ : nullptr,
+                                 .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
     if (plot)
         _responseWorkspace.plotHeight = floor(f.plot);
@@ -1114,7 +1119,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self layoutSubtreeIfNeeded];
     // What rounding left between the workspace's height and its content
     // goes to the plot, while the workspace does not scroll.
-    if (plot && !held && !f.forced && !f.workspace_scrolls()) {
+    if (plot && (!held || refill) && !f.forced && !f.workspace_scrolls()) {
         [workspaces_ layoutSubtreeIfNeeded];
         const CGFloat left =
             NSHeight(workspaceScroll_.contentView.bounds) - ceil(workspaces_.fittingSize.height);
@@ -1136,6 +1141,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     laid_->plot = plot ? _responseWorkspace.plotHeight : 0;
     laidTop_ = top;
     laidDrawn_ = drawn;
+    laidView_ = response.view;
+    laidInput_ = response.input;
     reshare_ = NO;
 }
 

@@ -191,6 +191,9 @@ struct FrameNeeds {
     // or an analysis has drawn its first answer: the height is then shared
     // out again.
     const FrameLayout* held = nullptr;
+    // With `held`, after a choice made above the plot (Response's View or
+    // Input): the plot takes the room left again, as nothing above it moves.
+    bool refill = false;
 };
 struct FrameLayout {
     double explanation = 0; // Shorter than its text: the explanation scrolls.

@@ -751,6 +751,16 @@ void window() {
                     response.dataCopyButton.superview == response.plotShowsMenu.superview &&
                     !response.cursorButton.hidden && !response.dataCopyButton.hidden,
                 "resizing: Show Cursor and Copy Data beside Plot shows");
+        // PLUG-110: another view, chosen above the plot, fills the plot's
+        // room again: no blank under Response, and nothing to scroll.
+        NSScrollView* room = response.enclosingScrollView;
+        for (const auto v :
+             {convolver::view::ResponseView::impulse, convolver::view::ResponseView::frequency}) {
+            [response chooseView:v];
+            require(std::abs(NSHeight(response.frame) - NSHeight(room.contentView.bounds)) <= 1,
+                    "resizing: another view is " + std::to_string(NSHeight(response.frame)) +
+                        " high in " + std::to_string(NSHeight(room.contentView.bounds)));
+        }
         // At the least height the plot gives up height first, then the
         // workspace scrolls; it is the same whatever the workspace shows.
         ViewRect shortest(0, 0, 760, 10);

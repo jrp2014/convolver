@@ -537,6 +537,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // workspace or the first answer of an analysis changes it.
     std::optional<FrameLayout> laid_;
     std::array<double, 5> laid_for_{};
+    // Response's view and input then: another one fills the plot's room again.
+    std::pair<ResponseView, std::size_t> laid_choice_{};
     bool reshare_ = true;
     int body_scroll_ = 0, workspace_scroll_ = 0, body_hscroll_ = 0;
     int body_content_ = 0, workspace_content_ = 0;
@@ -2652,6 +2654,8 @@ int Editor::arrange(bool place_controls, bool defer) {
                                          static_cast<double>(top_end - keep_needs),
                                          on_response && response_.message.empty() ? 1.0 : 0.0};
     const bool held = !reshare_ && laid_ && laid_for == laid_for_;
+    const std::pair choice{response_.view, response_.input};
+    const bool refill = held && choice != laid_choice_;
     const auto f = frame_layout({.height = height_given / scale_,
                                  .top_line = top_line_end / scale_,
                                  .top = (top_end - keep_needs) / scale_,
@@ -2661,7 +2665,8 @@ int Editor::arrange(bool place_controls, bool defer) {
                                  .workspace = content_end / scale_,
                                  .plot = plot_h / scale_,
                                  .playback = playback_h / scale_,
-                                 .held = held ? &*laid_ : nullptr});
+                                 .held = held ? &*laid_ : nullptr,
+                                 .refill = refill});
     // In whole pixels, rounded down, so the parts never take more room
     // than the window has.
     const auto down = [&](double units) {
@@ -2679,7 +2684,7 @@ int Editor::arrange(bool place_controls, bool defer) {
         // plot while the workspace does not scroll.
         playback_top = body_h - playback_h;
         workspace_h = std::max(playback_top - top_end, 0);
-        if (plot_h > 0 && !held && content_end < workspace_h) {
+        if (plot_h > 0 && (!held || refill) && content_end < workspace_h) {
             plot_h += workspace_h - content_end;
             lay();
         }
@@ -2705,6 +2710,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     laid_->explanation = explanation_h / scale_;
     laid_->plot = plot_h / scale_;
     laid_for_ = laid_for;
+    laid_choice_ = choice;
     reshare_ = false;
     // The panes: the body under the top line, the workspace in its sheet;
     // each sheet as tall as what it holds, where its pane is scrolled to.

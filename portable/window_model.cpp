@@ -337,9 +337,13 @@ FrameLayout frame_layout(const FrameNeeds& n) {
         f.explanation = std::clamp(n.held->explanation, keep,
                                    std::max(keep, std::min(wanted, room - shortest_workspace)));
         f.workspace = room - f.explanation;
-        if (n.plot > 0)
-            f.plot = std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot);
-        f.content = n.workspace - n.plot + f.plot;
+        if (n.refill) {
+            fill(f.workspace);
+        } else {
+            if (n.plot > 0)
+                f.plot = std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot);
+            f.content = n.workspace - n.plot + f.plot;
+        }
         f.body = n.height - n.top_line;
         return f;
     }

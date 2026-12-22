@@ -1278,8 +1278,9 @@ How each adapter meets the contract where its format differs:
   one, with no scroll view inside it and its scroller in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response first draws an analysis, and any other change
-  inside the workspace keeps those heights
-  and scrolls it (`FrameNeeds::held`), so a disclosure never moves;
+  inside the workspace keeps those heights and scrolls it
+  (`FrameNeeds::held`), so a disclosure never moves, except that another
+  View or Input, chosen above the plot, lets the plot fill its room again;
   below the least height the body under the top line scrolls, and
   narrower than the least width it scrolls sideways, the top line keeping
   Bypass in the window (the name gives way first, then the status, then

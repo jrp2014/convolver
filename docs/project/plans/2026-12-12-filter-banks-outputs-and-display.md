@@ -1724,7 +1724,8 @@ rules tuned to fit a set of examples.
   first draws an analysis; any other change inside the workspace (a
   disclosure opening, Speakers' rows, a new answer) keeps the
   explanation's and the plot's heights and scrolls the workspace, so the
-  disclosure clicked never moves. (4) A host that forces the window below its
+  disclosure clicked never moves; another View or Input, chosen above the
+  plot, lets the plot fill its room again. (4) A host that forces the window below its
   least height: everything under the line with **Bypass** scrolls as one,
   the workspace at its whole height inside it, so everything stays
   reachable and Bypass stays in view. Words are never cut off: a name is

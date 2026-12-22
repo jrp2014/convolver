@@ -438,6 +438,17 @@ void frame_tests() {
         require(closed.explanation == before.explanation && closed.plot == before.plot &&
                     closed.content == 200 && !closed.workspace_scrolls(),
                 "held as the content shrinks");
+        // Another View or Input, chosen above the plot: the plot fills the
+        // room again, longer or shorter, and the explanation stays.
+        h.refill = true;
+        for (const double content : {200.0, 324.0}) {
+            h.workspace = content;
+            const FrameLayout refilled = frame_layout(h);
+            require(refilled.explanation == before.explanation &&
+                        refilled.content == refilled.workspace &&
+                        refilled.plot == 180 + 300 - content,
+                    "refilled: the plot " + std::to_string(refilled.plot));
+        }
     }
     // Without a plot the workspace keeps its own height, at the top.
     n.explanation = n.keep = 0;
