@@ -253,7 +253,9 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
         ++inside;
         const NSRect at = [workspace.contentView convertRect:focused.bounds fromView:focused];
         const NSRect seen = NSIntersectionRect(at, workspace.contentView.bounds);
-        if (NSHeight(seen) < std::min(NSHeight(at), NSHeight(workspace.contentView.bounds)) - 1)
+        // Whole, or taller than the room from its top, under its focus ring.
+        const CGFloat room = NSHeight(workspace.contentView.bounds);
+        if (NSHeight(seen) < std::min(NSHeight(at), room - 4) - 1)
             lost += "\n  " + text(focused.className) + " \"" + text(focused.accessibilityLabel) +
                     "\" at " + text(NSStringFromRect(at)) + " in " +
                     text(NSStringFromRect(workspace.contentView.bounds));
