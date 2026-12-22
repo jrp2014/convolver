@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        load: [idle, cpu, suite]
+        load: [idle, cpu, cpu2, suite]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -24,6 +24,9 @@ jobs:
           python-version: '3.x'
       - run: brew install fftw libsndfile
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-g && cmake --build build --target convolver_stream --parallel
+      - name: Probe shutdown and recv
+        if: matrix.load == 'idle'
+        run: cc -O1 -pthread scratch/probe.c -o probe && ./probe
       - name: Stress
         run: |
           set +e
