@@ -17,7 +17,8 @@ dumps = os.path.abspath('dumps')
 os.makedirs(dumps, exist_ok=True)
 exe = 'convolver_vst3_editor_tests.exe'
 KEY = r'SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps' + '\\' + exe
-for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+views = () if os.environ['LOAD'] == 'timing' else (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY)
+for view in views:
     with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, KEY, 0, winreg.KEY_WRITE | view) as k:
         winreg.SetValueEx(k, 'DumpFolder', 0, winreg.REG_EXPAND_SZ, dumps)
         winreg.SetValueEx(k, 'DumpType', 0, winreg.REG_DWORD, 2)
@@ -77,6 +78,12 @@ if os.environ['LOAD'] == 'threads':
             time.sleep(5)
         run(dict(os.environ))
     client.kill()
+    sys.exit()
+
+if os.environ['LOAD'] in ('timing', 'unfixed'):
+    # timing: as in CI, with no dump asked for, how long the crash takes.
+    for i in range(6):
+        run(dict(os.environ, SCRATCH_DELAY='3000') if os.environ['LOAD'] == 'timing' and i % 2 else dict(os.environ))
     sys.exit()
 
 for ms in (3000, 3000, 3000, 35000):

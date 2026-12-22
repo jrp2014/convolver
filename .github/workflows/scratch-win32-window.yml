@@ -30,8 +30,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        commit: [c906173650]
-        load: [threads, loaded, loaded-again, idle]
+        commit: [0dcd660df2]
+        load: [threads, loaded, loaded-again, idle, unfixed]
+        include:
+          - commit: 1301e0d
+            load: timing
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -60,6 +63,8 @@ jobs:
           LOAD: ${{ matrix.load }}
         run: |
           git worktree add src "$COMMIT"
+          test "$LOAD" != unfixed || git -C src show "$COMMIT~1:$(git -C src ls-files '*/editor_win_access.cpp')" \
+            > "src/$(git -C src ls-files '*/editor_win_access.cpp')"
           python scripts/scratch/mark.py "src/$(git -C src ls-files '*/editor_win_tests.cpp')"
           test "$LOAD" != threads ||
             python scripts/scratch/threads.py "src/$(git -C src ls-files '*/editor_win_access.cpp')"
