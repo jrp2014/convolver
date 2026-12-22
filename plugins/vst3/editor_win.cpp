@@ -819,7 +819,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
         return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
     contrast_ = high_contrast();
-    screen_readers_.start();
+    screen_readers_.start(hwnd_);
     create_controls();
     // Read before scale_to() lays it out, so the initial size matches what
     // the window shows now.
@@ -3369,7 +3369,7 @@ void Editor::show_cursor_line() {
         set_text(r_.cursor, line);
         set_tip(r_.cursor, line);
         if (plot_.focused() && !line.empty())
-            screen_readers_.announce(r_.cursor);
+            screen_readers_.announce(r_.cursor, line);
     }
     // The line comes and goes with the cursor, in the room kept for it.
     if (hwnd_ && IsWindowVisible(r_.cursor) != (shown ? TRUE : FALSE) && !arrange_held_) {
@@ -3594,7 +3594,7 @@ void Editor::show_speakers() {
     InvalidateRect(output_summary_, nullptr, TRUE);
     // Said once as it happens, as a new problem is.
     if (u->announce)
-        screen_readers_.announce(output_summary_);
+        screen_readers_.announce(output_summary_, window_text(output_summary_));
 }
 
 // Speakers' columns: the name, the speaker (where any output has one),
@@ -3687,7 +3687,8 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     set_text(headline_, headline);
     // Screen readers say which kind it is, as the symbol's shape and
     // colour do.
-    screen_readers_.name(headline_, wide(kind_word(m->kind)) + L": " + headline);
+    const std::wstring said = wide(kind_word(m->kind)) + L": " + headline;
+    screen_readers_.name(headline_, said);
     set_text(message_, message_text(*m));
     if (!before || before->action != m->action) {
         fix_action_ = m->action;
@@ -3700,7 +3701,7 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
     if (message_announced(before, *m, !announce_it))
-        screen_readers_.announce(headline_);
+        screen_readers_.announce(headline_, said);
 }
 
 // The bar: shows `workspace`, remembered for the next window.

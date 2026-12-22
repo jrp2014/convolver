@@ -503,7 +503,9 @@ set (VST3-33: "-6 dB", "50% wet", as a slider's Value through UI
 Automation, which Narrator reads, and through MSAA), Tab from control to
 control, a resize request
 when the folded lines open, a refused file shown in its box with Choose
-Filter drawn as the fix, the tooltips of the filter's name, its length (the
+Filter drawn as the fix and announced once as a UI Automation
+notification, heard by a listener on another thread as Narrator would
+hear it (VST3-48), the tooltips of the filter's name, its length (the
 taps) and an Audio fact (PLUG-73), and `removed()`; then the same mix-note
 check as on macOS. The opening-size test compares two unattached views
 in Manual and Clip-safe, then checks that the note fits after attachment.

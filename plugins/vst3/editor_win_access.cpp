@@ -220,10 +220,24 @@ Element* own_element(HWND window, bool slider) {
     return element;
 }
 
+// Windows 10 1709 and later: UiaRaiseNotificationEvent, looked up so that
+// the plug-in still loads on an earlier Windows.
+using RaiseNotification = HRESULT(WINAPI*)(IRawElementProviderSimple*, NotificationKind,
+                                           NotificationProcessing, BSTR, BSTR);
+RaiseNotification raise_notification() {
+    static const RaiseNotification found = [] {
+        HMODULE core = GetModuleHandleW(L"UIAutomationCore.dll");
+        return core ? reinterpret_cast<RaiseNotification>(reinterpret_cast<void*>(
+                          GetProcAddress(core, "UiaRaiseNotificationEvent")))
+                    : nullptr;
+    }();
+    return found;
+}
 } // namespace
 
-void ScreenReaders::start() {
+void ScreenReaders::start(HWND window) {
     com_.emplace();
+    window_ = window;
 }
 
 void ScreenReaders::stop() {
@@ -233,10 +247,16 @@ void ScreenReaders::stop() {
         element->Release();
     }
     elements_.clear();
+    if (announcing_) {
+        static_cast<Element*>(announcing_)->disconnect();
+        announcing_->Release();
+        announcing_ = nullptr;
+    }
+    window_ = nullptr;
     if (service_) {
-        const std::array<MSAAPROPID, 5> props{PROPID_ACC_NAME, PROPID_ACC_VALUE,
+        const std::array<MSAAPROPID, 6> props{PROPID_ACC_NAME,        PROPID_ACC_VALUE,
                                               PROPID_ACC_DESCRIPTION, PROPID_ACC_ROLE,
-                                              LiveSetting_Property_GUID};
+                                              PROPID_ACC_STATE,       LiveSetting_Property_GUID};
         for (HWND control : named_)
             service_->ClearHwndProps(control, client_object, self_child, props.data(),
                                      static_cast<int>(props.size()));
@@ -244,6 +264,9 @@ void ScreenReaders::stop() {
         service_ = nullptr;
     }
     named_.clear();
+    if (announcer_)
+        DestroyWindow(announcer_);
+    announcer_ = nullptr;
     com_.reset();
 }
 
@@ -319,9 +342,41 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
     return true;
 }
 
-void ScreenReaders::announce(HWND control) {
-    if (!control)
+void ScreenReaders::announce(HWND control, const std::wstring& words) {
+    if (!control || words.empty())
         return;
+    if (RaiseNotification raise = raise_notification(); raise && window_) {
+        // The announcer: a disabled window of one pixel in the corner (a
+        // notification from an element with no size is not delivered),
+        // hidden from MSAA and passed over by screen readers.
+        if (!announcer_) {
+            announcer_ = CreateWindowExW(WS_EX_TRANSPARENT, L"STATIC", L"",
+                                         WS_CHILD | WS_VISIBLE | WS_DISABLED, 0, 0, 1, 1, window_,
+                                         nullptr, GetModuleHandleW(nullptr), nullptr);
+            if (announcer_) {
+                if (auto* s = service()) {
+                    VARIANT hidden;
+                    VariantInit(&hidden);
+                    hidden.vt = VT_I4;
+                    hidden.lVal = STATE_SYSTEM_INVISIBLE;
+                    if (SUCCEEDED(s->SetHwndProp(announcer_, client_object, self_child,
+                                                 PROPID_ACC_STATE, hidden)))
+                        remember(announcer_);
+                }
+                announcing_ = own_element(announcer_, false);
+            }
+        }
+        if (announcing_) {
+            BSTR said = SysAllocString(words.c_str());
+            BSTR activity = SysAllocString(L"Convolver");
+            const HRESULT done = raise(announcing_, NotificationKind_Other,
+                                       NotificationProcessing_ImportantMostRecent, said, activity);
+            SysFreeString(said);
+            SysFreeString(activity);
+            if (SUCCEEDED(done))
+                return;
+        }
+    }
     if (auto* s = service()) {
         VARIANT assertive;
         VariantInit(&assertive);
