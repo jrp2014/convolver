@@ -245,22 +245,21 @@ bool checked(HWND box) {
 HFONT font_of(HWND control) {
     return reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
 }
-// PLUG-110: a note in playback: one line of its font, its whole text in
-// its tooltip (a longer note ends in an ellipsis), and in its window text,
-// which a screen reader reads.
-bool one_line_note(HWND view, HWND note) {
+// Whether a static control's text, wrapped at its width in its own font,
+// fits its height, so no line is cut off, nor any end given an ellipsis.
+bool fits(HWND control) {
     RECT client{};
-    GetClientRect(note, &client);
-    HDC dc = GetDC(note);
-    const auto old = SelectObject(dc, font_of(note));
-    TEXTMETRICW metrics{};
-    GetTextMetricsW(dc, &metrics);
+    GetClientRect(control, &client);
+    const auto words = text(control);
+    HDC dc = GetDC(control);
+    const auto old = SelectObject(dc, font_of(control));
+    RECT need{0, 0, std::max<LONG>(client.right, 1), 0};
+    DrawTextW(dc, words.c_str(), static_cast<int>(words.size()), &need,
+              DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
     SelectObject(dc, old);
-    ReleaseDC(note, dc);
-    const LONG high = client.bottom - client.top;
-    return high >= metrics.tmHeight && high < 2 * metrics.tmHeight &&
-           (GetWindowLongPtrW(note, GWL_STYLE) & SS_ENDELLIPSIS) &&
-           tip_text(view, note) == text(note);
+    ReleaseDC(control, dc);
+    return !(GetWindowLongPtrW(control, GWL_STYLE) & SS_ELLIPSISMASK) &&
+           need.right <= client.right && need.bottom - need.top <= client.bottom - client.top;
 }
 
 // A file dropped on the window from File Explorer.
@@ -610,12 +609,11 @@ void window(const fs::path& picture) {
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
                 utf8(text(setting(shown, 1, win::value))));
     // VST3-21 (jrp's review of 0.18.14): the note is in the small type of
-    // Mix's note, which its height was measured in. PLUG-110: on one line,
-    // all of it in its tooltip.
+    // Mix's note, which its height was measured in; in the larger type it
+    // was cut off.
     require(font_of(setting(shown, 1, win::value)) == font_of(item(shown, win::mix_note)) &&
-                one_line_note(shown, setting(shown, 1, win::value)),
-            "the note under the Gain row is not in the notes' small type, or not on one line "
-            "with its tooltip");
+                fits(setting(shown, 1, win::value)),
+            "the note under the Gain row is not in the notes' small type, or is cut off");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
     // The host's Manual (its generic controls, or a preset): the note goes,
     // and (PLUG-110) its slot stays, so nothing under it moves; the host's
@@ -634,8 +632,7 @@ void window(const fs::path& picture) {
     c.setParamNormalized(gain_mode_id, 1.0);
     tick(shown, win::refresh_timer);
     require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
-                IsWindowVisible(gain_note) && one_line_note(shown, gain_note) &&
-                mix_top() == with_note,
+                IsWindowVisible(gain_note) && fits(gain_note) && mix_top() == with_note,
             "the host's No clipping did not bring the note back: " + utf8(text(gain_note)));
     const auto check_delay = [&](convolver::GainMode next) {
         const auto refresh = [&] { tick(shown, win::refresh_timer); };
@@ -650,7 +647,7 @@ void window(const fs::path& picture) {
             reads(gain, wide(convolver::view::pending_gain_help), "pending Gain");
         });
         require(utf8(text(gain_box)) == current.gain_played &&
-                    utf8(text(gain_note)) == current.gain_note && one_line_note(shown, gain_note),
+                    utf8(text(gain_note)) == current.gain_note && fits(gain_note),
                 "Gain did not follow the matching report: " + utf8(text(gain_box)));
     };
     check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
@@ -1299,6 +1296,13 @@ void window(const fs::path& picture) {
     SendMessageW(reference, WM_KEYDOWN, VK_NEXT, 0);
     pump();
     const int paged = scroll_of(workspace).nPos;
+    // The caret came along: the next arrow key goes on from the page shown
+    // rather than taking the pane back.
+    SendMessageW(reference, WM_KEYDOWN, VK_DOWN, 0);
+    pump();
+    require(scroll_of(workspace).nPos == paged, "an arrow key after Page Down took the pane from " +
+                                                    std::to_string(paged) + " to " +
+                                                    std::to_string(scroll_of(workspace).nPos));
     SendMessageW(reference, WM_KEYDOWN, VK_PRIOR, 0);
     pump();
     require(paged > 0 && scroll_of(workspace).nPos == 0,
@@ -1634,7 +1638,7 @@ void gain_note_in_opening_size() {
     tick(shown, win::refresh_timer);
     HWND note = setting(shown, 1, win::value);
     require(text(note) == L"Each filter gets its own gain when it loads." &&
-                IsWindowVisible(note) && one_line_note(shown, note),
+                IsWindowVisible(note) && fits(note),
             "the Gain note in No clipping: " + utf8(text(note)));
     require(view->removed() == kResultOk, "opening size: remove");
     view->release();
@@ -1745,6 +1749,19 @@ void window_resizing() {
                 height_of(plot_opened) >= units(convolver::view::least_plot) - 1,
             "resizing: opened " + std::to_string(width_of(opened)) + " wide, plot " +
                 std::to_string(height_of(plot_opened)) + " high");
+    // PLUG-110 (jrp, 22 December 2026): at the smallest width, every note
+    // under Gain and Mix and beside Latency shows whole in its slot.
+    for (const auto& [note, texts] :
+         {std::pair{setting(shown, 1, win::value), convolver::view::gain_note_texts()},
+          std::pair{item(shown, win::mix_note), convolver::view::mix_note_texts()},
+          std::pair{setting(shown, 3, win::value), convolver::view::latency_note_texts()}}) {
+        const auto before = text(note);
+        for (const auto& words : texts) {
+            SetWindowTextW(note, wide(words).c_str());
+            require(IsWindowVisible(note) && fits(note), "a note is cut at 560 units: " + words);
+        }
+        SetWindowTextW(note, before.c_str());
+    }
     // At the smallest width, Show Cursor and Copy Data are Plot options'.
     require(!IsWindowVisible(item(shown, win::response_cursor_toggle)) &&
                 !IsWindowVisible(item(shown, win::response_copy)) &&

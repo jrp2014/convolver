@@ -1731,10 +1731,10 @@ rules tuned to fit a set of examples.
   cut short with an ellipsis and read whole by its tooltip and
   accessible name, and nothing lies past the window's edge.
 - **Playback has a fixed height.** The notes under Gain and Mix and
-  beside Latency have slots of one line, so a change of Gain mode, of the
-  dry signal or of Latency moves no control; a longer note ends in an
-  ellipsis, the whole of it in its tooltip and read whole by a screen
-  reader.
+  beside Latency wrap in full, in slots as tall as the longest of their
+  texts at the window's width, so a change of Gain mode, of the dry
+  signal or of Latency moves no control and no note is cut; a little
+  space is better than either.
 - **The host decides the size.** A host may refuse a resize, grant part
   of it, or grant it later; the window lays itself out for the size it
   is given, whatever that is, and remembers only a size the user gave

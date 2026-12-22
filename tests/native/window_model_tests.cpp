@@ -540,6 +540,37 @@ void frame_tests() {
     require(top_line_fit(120 + layout::after_choose + 90, 120, 90, 0) == TopLineFit{true, true},
             "no Bypass parameter");
 
+    // The notes' slots hold every text they can show.
+    const auto gains = gain_note_texts();
+    require(gains.size() == 4 && std::ranges::any_of(gains,
+                                                     [](const std::string& t) {
+                                                         return t.find("Plays far quieter") == 0 &&
+                                                                t.find("199.9 dB.") !=
+                                                                    std::string::npos;
+                                                     }),
+            "the Gain note's texts");
+    const auto mixes = mix_note_texts();
+    require(mixes.size() == 4 && mixes.back() == mix_note(convolver::HostDrySignal::mismatch) &&
+                std::ranges::all_of(mixes,
+                                    [](const std::string& t) {
+                                        return t.find("so there is no dry signal") !=
+                                               std::string::npos;
+                                    }),
+            "the Mix note's texts");
+    const auto latencies = latency_note_texts();
+    require(latencies.size() == 9 &&
+                std::ranges::any_of(latencies,
+                                    [](const std::string& t) {
+                                        return t == "Adds 512.0 ms; pending: the previous latency "
+                                                    "still plays";
+                                    }) &&
+                std::ranges::any_of(latencies,
+                                    [](const std::string& t) {
+                                        return t == "No added delay; applies when the host next "
+                                                    "starts the plug-in";
+                                    }),
+            "the Latency note's texts");
+
     // The opening size: the user's last, or 560 by 640, within the screen.
     require(opening_size({}, {}, 500) == FrameSize{layout::width, opening_height},
             "the first window");

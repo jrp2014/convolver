@@ -399,10 +399,14 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // A tall read-only box (Technical details, Speakers' rows): its caret
     // followed as keys move it, and Page Up and Page Down scroll its pane.
     bool tall_box(HWND control) const;
-    // The line its caret is on (or the selection begins on), in screen
-    // coordinates, from the line's number and the box's font: a caret far
-    // down a tall box gave GetCaretPos a position outside the box.
-    RECT caret_line(HWND box) const;
+    // The line its caret is on, in screen coordinates, from the line's
+    // number and the box's font (a caret far down a tall box gave
+    // GetCaretPos a position outside the box): with a selection, its end
+    // where `forward` (Shift with Down, Right, End or Page Down), else its
+    // start.
+    RECT caret_line(HWND box, bool forward) const;
+    // Pages the pane that holds `control`, then puts the box's caret on
+    // the first line it shows, so the next arrow key goes on from there.
     void page(HWND control, bool down);
     // The window's opening size for the host's getSize(), in pixels.
     void open_at_size();
@@ -1370,8 +1374,9 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
                     return 0;
                 }
                 const LRESULT done = DefSubclassProc(control, message, w, l);
+                const bool forward = w == VK_DOWN || w == VK_RIGHT || w == VK_END;
                 if (GetFocus() == control)
-                    editor->reveal_area(control, editor->caret_line(control));
+                    editor->reveal_area(control, editor->caret_line(control, forward));
                 return done;
             }
             break;
@@ -1648,8 +1653,7 @@ void Editor::create_controls() {
             // Latency's time; the note under the Gain row comes after
             // Gain's controls (below), in reading order.
             if (i != gain_mode_) {
-                s.value = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS | SS_NOTIFY,
-                               id + win::value);
+                s.value = make(L"STATIC", L"", shown | label, id + win::value);
                 colours_[s.value] = grey_;
             }
         } else {
@@ -1679,14 +1683,14 @@ void Editor::create_controls() {
         screen_readers_.name(s.control, s.name);
         if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
             Setting& m = settings_[gain_mode_];
-            m.value = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS | SS_NOTIFY,
+            m.value = make(L"STATIC", L"", shown | label,
                            win::settings + win::setting_stride * static_cast<int>(gain_mode_) +
                                win::value);
             colours_[m.value] = grey_;
         }
     }
     if (mix_ != SIZE_MAX) {
-        mix_note_ = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS | SS_NOTIFY, win::mix_note);
+        mix_note_ = make(L"STATIC", L"", shown | label, win::mix_note);
         colours_[mix_note_] = grey_;
     }
     making_ = nullptr;
@@ -1722,11 +1726,6 @@ void Editor::create_controls() {
     for (HWND control :
          {status_, name_, description_, watch_note_, output_summary_, output_rows_, output_advice_})
         add_tip(control, L"");
-    // PLUG-110: the notes in playback, one line each, all of a note in its tip.
-    for (const auto& s : settings_)
-        if (s.list)
-            add_tip(s.value, L"");
-    add_tip(mix_note_, L"");
     for (HWND button : workspace_buttons_)
         add_tip(button, L"");
     // EDGE-2 step 7: Response's, as on macOS.
@@ -2102,11 +2101,17 @@ int Editor::arrange(bool place_controls, bool defer) {
     // which frame_layout() sets.
     int explanation_h = keep_needs;
     int plot_h = on_response ? px(plot_height) : 0;
-    // PLUG-110: the slots the notes in playback keep, one line each (a
-    // longer note ends in an ellipsis, all of it in its tooltip), so a
-    // change of Gain mode, of the dry signal or of Latency moves no control.
-    const int gain_slot = extent(small_, L"Xg").cy;
-    const int mix_slot = gain_slot;
+    // PLUG-110: the slots the notes in playback keep, the height of their
+    // longest texts (jrp, 22 December 2026: every note whole), so a change
+    // of Gain mode, of the dry signal or of Latency moves no control.
+    const auto tallest = [&](HFONT font, const std::vector<std::string>& texts, int at) {
+        int most = 0;
+        for (const auto& t : texts)
+            most = std::max(most, wrapped_height(font, crlf(wide(t)), at));
+        return most;
+    };
+    const int gain_slot = tallest(small_, gain_note_texts(), content_wide);
+    const int mix_slot = tallest(small_, mix_note_texts(), content_wide);
     // Where each part ends, from each pass: the top line in the window;
     // the top of the body (the bar, the problem, the description), the workspace's content and
     // playback, each from its own top.
@@ -2568,12 +2573,13 @@ int Editor::arrange(bool place_controls, bool defer) {
                 put(s.control, content_left, y, menu,
                     button + line * static_cast<int>(s.choices.size() + 1));
                 // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
-                // host next starts the plug-in"). PLUG-110: one line, a
-                // longer note ending in an ellipsis, all of it in its tooltip.
+                // host next starts the plug-in") wraps rather than being cut.
+                // PLUG-110: in a slot as tall as its longest text.
                 const int note_wide = content_wide - menu - px(12);
+                const int note_h = std::max(line, tallest(body_, latency_note_texts(), note_wide));
                 put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide,
-                    line);
-                y += button + px(12);
+                    note_h);
+                y += std::max(button, (button - line) / 2 + note_h) + px(12);
                 continue;
             }
             // PLUG-50: Gain mode's list leads the Gain row.
@@ -2825,9 +2831,10 @@ bool Editor::tall_box(HWND control) const {
     return control && (control == reference_ || control == output_rows_);
 }
 
-RECT Editor::caret_line(HWND box) const {
-    const auto line = SendMessageW(box, EM_LINEFROMCHAR, static_cast<WPARAM>(-1), 0) -
-                      SendMessageW(box, EM_GETFIRSTVISIBLELINE, 0, 0);
+namespace {
+// A tall box's line height and where its text starts, in its own client
+// coordinates.
+std::pair<int, RECT> box_lines(HWND box) {
     const HDC dc = GetDC(box);
     const auto old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(box, WM_GETFONT, 0, 0)));
     TEXTMETRICW metrics{};
@@ -2836,8 +2843,19 @@ RECT Editor::caret_line(HWND box) const {
     ReleaseDC(box, dc);
     RECT format{};
     SendMessageW(box, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&format));
-    const int top = format.top + static_cast<int>(line) * metrics.tmHeight;
-    RECT area{format.left, top, format.left + 1, top + metrics.tmHeight};
+    return {std::max<int>(metrics.tmHeight, 1), format};
+}
+} // namespace
+
+RECT Editor::caret_line(HWND box, bool forward) const {
+    DWORD from = 0, to = 0;
+    SendMessageW(box, EM_GETSEL, reinterpret_cast<WPARAM>(&from), reinterpret_cast<LPARAM>(&to));
+    const bool selection_end = forward && (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    const auto line = SendMessageW(box, EM_LINEFROMCHAR, selection_end ? to : from, 0) -
+                      SendMessageW(box, EM_GETFIRSTVISIBLELINE, 0, 0);
+    const auto [high, format] = box_lines(box);
+    const int top = format.top + static_cast<int>(line) * high;
+    RECT area{format.left, top, format.left + 1, top + high};
     MapWindowPoints(box, nullptr, reinterpret_cast<POINT*>(&area), 2);
     return area;
 }
@@ -2854,6 +2872,18 @@ void Editor::page(HWND control, bool down) {
         const int content = view == workspace_view_ ? workspace_content_ : body_content_;
         if (content > room.bottom) { // The innermost pane that scrolls.
             scroll_pane(view, at + (down ? step : -step));
+            // The caret to the first of the box's lines the pane shows.
+            const auto [high, format] = box_lines(control);
+            POINT text{0, format.top};
+            MapWindowPoints(control, view, &text, 1);
+            const auto lines = SendMessageW(control, EM_GETLINECOUNT, 0, 0);
+            const auto first =
+                std::clamp<LRESULT>(SendMessageW(control, EM_GETFIRSTVISIBLELINE, 0, 0) +
+                                        (text.y < 0 ? (-text.y + high - 1) / high : 0),
+                                    0, std::max<LRESULT>(lines - 1, 0));
+            const auto at_line = SendMessageW(control, EM_LINEINDEX, first, 0);
+            if (at_line >= 0)
+                SendMessageW(control, EM_SETSEL, at_line, at_line);
             return;
         }
     }
@@ -3463,7 +3493,6 @@ void Editor::show(const WindowContent& c) {
         Setting& mix = settings_[mix_];
         const bool applies = c.mix_note.empty();
         set_text(mix_note_, wide(c.mix_note));
-        set_tip(mix_note_, wide(c.mix_note));
         for (HWND control : {mix.control, mix.value})
             EnableWindow(control, applies);
         if (applies)
@@ -3724,16 +3753,14 @@ void Editor::read_settings() {
             if (SendMessageW(s.control, CB_GETCURSEL, 0, 0) != index)
                 SendMessageW(s.control, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
             // PLUG-50: under the Gain row, what its box cannot say; beside
-            // Latency, the time it adds. arrange() sizes both to their text.
+            // Latency, the time it adds; each in its slot (arrange()).
             const std::wstring note =
                 i == gain_mode_
                     ? gain_note_shown()
                     : wide(latency_choice_note(index, content_.sample_rate, content_.latency_waits,
                                                content_.latency_next_start));
-            if (window_text(s.value) != note) {
+            if (window_text(s.value) != note)
                 SetWindowTextW(s.value, note.c_str());
-                set_tip(s.value, note); // PLUG-110: all of it, if its line cuts it.
-            }
             continue;
         }
         if (!edits_.open(i))
@@ -3748,7 +3775,7 @@ void Editor::read_settings() {
         value_for_screen_readers(s, spoken_setting(number, utf8(s.unit)));
     }
     // PLUG-110: a note the host's change of mode or Latency showed or hid
-    // stays in its slot of one line: nothing moves, nothing is laid out.
+    // stays in its slot: nothing moves, nothing is laid out.
 }
 
 void Editor::read_bypass() {

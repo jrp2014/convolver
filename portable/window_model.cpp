@@ -365,6 +365,46 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     return f;
 }
 
+std::vector<std::string> gain_note_texts() {
+    std::vector<std::string> texts;
+    const auto add = [&](GainMode mode, const FilterGains& gains, bool has_filter) {
+        HostSettings s;
+        s.gain_mode = mode;
+        if (auto note = gain_note(s, gains, has_filter); !note.empty())
+            texts.push_back(std::move(note));
+    };
+    add(GainMode::estimate, {}, false);
+    add(GainMode::estimate, {.estimate_db = std::nullopt, .estimate_failed = true}, true);
+    // The longest figure a filter's gain shows.
+    add(GainMode::no_clipping,
+        {.estimate_db = -199.9, .no_clipping_db = -199.9, .bound_far_above_music = true}, true);
+    add(GainMode::no_clipping,
+        {.estimate_db = std::nullopt, .no_clipping_db = -199.9, .bound_far_above_music = true},
+        true);
+    return texts;
+}
+
+std::vector<std::string> mix_note_texts() {
+    std::vector<std::string> texts;
+    for (const auto dry : {HostDrySignal::filter_counts, HostDrySignal::failed_load,
+                           HostDrySignal::host_counts, HostDrySignal::mismatch})
+        texts.push_back(mix_note(dry));
+    return texts;
+}
+
+std::vector<std::string> latency_note_texts() {
+    std::vector<std::string> texts;
+    // The most frames at the lowest rate a host runs at (the longest time),
+    // at a rate not known, and none ("No added delay", longer still).
+    const auto most = static_cast<double>(host_latencies.back());
+    for (const auto& [frames, rate] :
+         {std::pair{most, 8000}, std::pair{most, 0}, std::pair{0.0, 8000}})
+        for (const auto& [waits, next_start] :
+             {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
+            texts.push_back(latency_note(frames, rate, waits, next_start));
+    return texts;
+}
+
 ExplanationHeights explanation_heights(double whole, double through_fix, double three_lines) {
     if (!(whole > 0))
         return {};

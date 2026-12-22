@@ -427,8 +427,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* workspaceHeight_; // Only below the least height: the workspace whole.
     NSLayoutConstraint* playbackBottom_;  // Otherwise: playback keeps the bottom edge.
     NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix
-    NSLayoutConstraint* mixSlot_;         // and beside Latency, one line each
-    NSLayoutConstraint* latencySlot_;     // (one_line()).
+    NSLayoutConstraint* mixSlot_;         // and beside Latency, of fixed height
+    NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
     NSTextField* gainNoteField_;
     NSTextField* latencyNoteField_;
     std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
@@ -970,7 +970,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                           }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
-    one_line(_mixNoteField);
     widths_.text(_mixNoteField);
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
@@ -979,10 +978,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [playback_ addArrangedSubview:row];
         if (settings[i].kind == ConvolverSettingKind::mix) {
             // PLUG-23: with no dry signal, a note under Mix says why it has
-            // no effect. PLUG-110: its slot of one line is always there, 4
-            // points under Mix (PLUG-77), so the note coming or going moves
-            // nothing; a longer note ends in an ellipsis, all of it in its
-            // tooltip.
+            // no effect. PLUG-110: its slot is always there, 4 points under
+            // Mix (PLUG-77), at the height of the longest note, so the note
+            // coming or going moves nothing.
             mix_ = i;
             mixRow_ = row;
             mixNoteRow_ = [self formRow:@"" content:_mixNoteField];
@@ -1232,7 +1230,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // The slots of fixed height: Speakers' under the rows, the height of the
 // longer of its two texts at its width, so the one shown never moves what
 // is under it; PLUG-110: the notes under Gain and Mix and beside Latency,
-// one line each, so playback never changes height.
+// the height of their longest notes, so playback never changes height.
 - (void)measureSlot {
     NSAttributedString* shown = _outputAdviceField.attributedStringValue;
     slotHeight_.constant = tallest(_outputAdviceField, {meter_note(), "⚠︎ " + clip_note()});
@@ -1241,11 +1239,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     else
         _outputAdviceField.stringValue = ns(meter_note());
     if (gainSlot_)
-        gainSlot_.constant = tallest(gainNoteField_, {"Xg"});
+        gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
     if (mixSlot_)
-        mixSlot_.constant = tallest(_mixNoteField, {"Xg"});
+        mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
     if (latencySlot_)
-        latencySlot_.constant = tallest(latencyNoteField_, {"Xg"});
+        latencySlot_.constant = tallest(latencyNoteField_, latency_note_texts());
 }
 
 // EDGE-2: a size the host gave the view other than its own: the user
@@ -1929,7 +1927,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // PLUG-110: in its slot, which stays whether or not there is a note.
     if (![_mixNoteField.stringValue isEqualToString:mixNote]) {
         _mixNoteField.stringValue = mixNote;
-        _mixNoteField.toolTip = applies ? nil : mixNote; // All of it, if its line cuts it.
         _mixNoteField.accessibilityElement = !applies;
     }
     for (NSSlider* slider in settings_.sliders)

@@ -569,13 +569,9 @@ void window() {
     // share, so Mix is dimmed and its note says why. Then the track becomes
     // stereo again and the filter plays, with a dry signal, for the
     // settings below.
-    // PLUG-110: one line, all of it in its tooltip.
     require(!view.mixNoteField.superview.hidden &&
-                contains(view.mixNoteField.stringValue, "Mix has no effect") &&
-                [view.mixNoteField.toolTip isEqualToString:view.mixNoteField.stringValue] &&
-                view.mixNoteField.maximumNumberOfLines == 1,
-            "no Mix note in Mismatch, or not on one line with its tooltip: " +
-                text(view.mixNoteField.stringValue));
+                contains(view.mixNoteField.stringValue, "Mix has no effect"),
+            "no Mix note in Mismatch: " + text(view.mixNoteField.stringValue));
     unit.uninitialize();
     check(unit.configure(44100, 2, 2, 512), "stereo formats");
     check(unit.initialize(), "stereo initialization");
@@ -1577,17 +1573,16 @@ void files() {
         "active layout with long-named watch note: chooser " +
             text(NSStringFromRect(chooser_then)) + ", name " + text(NSStringFromRect(name_then)) +
             ", watch " + text(view.watchNoteField.stringValue));
-    // PLUG-77, PLUG-110: the Mix note's slot is 4 points under Mix and one
-    // line tall, whether or not a note shows, so Latency is that slot and
-    // 12 points under Mix.
+    // PLUG-77, PLUG-110: the Mix note's slot is 4 points under Mix and as
+    // tall as its longest note, whether or not one shows, so Latency is
+    // that slot and 12 points under Mix.
     {
         const NSRect mix_row = in_view(view.settingSliders[1].superview.superview);
         const NSRect latency_row = in_view(view.settingMenus[1].superview);
         const NSRect slot = in_view(view.mixNoteField);
         const CGFloat gap = NSMinY(latency_row) - NSMaxY(mix_row);
         require(view.mixNoteField.stringValue.length == 0 && !view.mixNoteField.hidden &&
-                    NSHeight(slot) >= 12 && NSHeight(slot) < 24 &&
-                    std::abs(NSMinY(slot) - NSMaxY(mix_row) - 4) <= 1 &&
+                    NSHeight(slot) >= 12 && std::abs(NSMinY(slot) - NSMaxY(mix_row) - 4) <= 1 &&
                     std::abs(gap - (4 + NSHeight(slot) + 12)) <= 2,
                 "Mix to Latency with the note's slot: gap " + std::to_string(gap) + ", slot " +
                     text(NSStringFromRect(slot)));

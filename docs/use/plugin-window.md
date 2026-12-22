@@ -566,8 +566,7 @@ parts in a different order. From the top, the window has:
     Mix is labelled Dry and Wet at its ends. When there is no dry signal
     (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
     label and slider are dimmed and a note under them says why. Each note
-    takes one line, so a note coming or going moves nothing: one too long
-    for it ends in **…**, and holding the pointer over it shows all of it. A host that shows
+    has room kept for it, so one coming or going moves nothing. A host that shows
     Convolver's window shows it instead of its generic controls, so the
     settings are here. Moving a slider changes the setting and tells the
     host, and the sliders follow changes the host makes (automation, its own
@@ -633,7 +632,10 @@ as the VST3 window above, except:
   travel a step: 1% wet for Mix) and Page Up and Page Down (10%). A drag
   is one change for the host's undo; each key press is one change.
   Ctrl-click a trackbar to put it back to its default (0 dB, 100% wet), as
-  Option-click does on macOS.
+  Option-click does on macOS. The mouse wheel changes Gain, Mix, Gain mode
+  or Latency only once you have clicked it or reached it with Tab;
+  otherwise it scrolls the window, so scrolling past them changes
+  nothing.
 - Choose Filter is a split button: its main part is Choose File…, and its
   arrow opens the menu. The file dialog is Windows' own, and the host's
   window waits while it is open.

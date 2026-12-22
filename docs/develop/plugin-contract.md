@@ -1264,9 +1264,10 @@ How each adapter meets the contract where its format differs:
   host for another size after that (no `IPlugFrame::resizeView`): what it
   shows never changes its size. It lays itself out for the size it has
   (`frame_layout()`): the top line keeps the top edge and playback the
-  bottom edge, the notes under Gain and Mix and beside Latency in slots of
-  one line (a longer note ends in an ellipsis, all of it in its tooltip
-  and read whole by VoiceOver and Narrator); the workspace bar sits right
+  bottom edge, the notes under Gain and Mix and beside Latency in slots as
+  tall as their longest texts at the window's width (`gain_note_texts()`,
+  `mix_note_texts()`, `latency_note_texts()`), so every note shows whole
+  and none moves a control; the workspace bar sits right
   under the top line, so a problem coming or going never moves it; which
   parts of the top line give way, the least height and what of a message
   stays in view come from `top_line_fit()`, `least_height()` and

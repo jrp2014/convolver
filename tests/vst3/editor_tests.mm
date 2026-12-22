@@ -219,10 +219,7 @@ void window() {
                 [shown.settingValues[1].stringValue
                     isEqualToString:@"Each filter gets its own gain when it loads."] &&
                 !shown.settingValues[1].hidden && !shown.settingSliders[0].enabled &&
-                !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0 &&
-                // PLUG-110: one line, all of it in its tooltip.
-                shown.settingValues[1].maximumNumberOfLines == 1 &&
-                [shown.settingValues[1].toolTip isEqualToString:shown.settingValues[1].stringValue],
+                !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0,
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
                 text(shown.settingValues[1].stringValue));
     const auto check_delay = [&](convolver::GainMode next) {
@@ -296,10 +293,7 @@ void window() {
     [shown refresh];
     require([shown.settingValues[3].stringValue
                 rangeOfString:@"pending: the previous latency still plays"]
-                        .location != NSNotFound &&
-                // PLUG-110: on one line, all of it in its tooltip.
-                shown.settingValues[3].maximumNumberOfLines == 1 &&
-                [shown.settingValues[3].toolTip isEqualToString:shown.settingValues[3].stringValue],
+                    .location != NSNotFound,
             "Latency note after a failed choice " + text(shown.settingValues[3].stringValue));
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
                 p.getLatencySamples() == 2048 && handler.latency_restarts() == 1,
@@ -711,6 +705,28 @@ void window() {
         // shorter than its least.
         require(!response.optionsBeside && NSHeight(plot_opened) >= convolver::view::least_plot - 1,
                 "resizing: at 560 points, plot " + std::to_string(NSHeight(plot_opened)));
+        // PLUG-110 (jrp, 22 December 2026): at the smallest width, every
+        // note under Gain and Mix and beside Latency shows whole in its slot.
+        const auto whole = [&](NSTextField* note, const std::vector<std::string>& texts) {
+            NSString* before = note.stringValue;
+            for (const auto& words : texts) {
+                note.stringValue = @(words.c_str());
+                const NSSize need = [note.cell
+                    cellSizeForBounds:NSMakeRect(0, 0, NSWidth(note.bounds), CGFLOAT_MAX)];
+                require(note.maximumNumberOfLines == 0 &&
+                            note.lineBreakMode == NSLineBreakByWordWrapping &&
+                            need.width <= NSWidth(note.bounds) + 0.5 &&
+                            need.height <= NSHeight(note.bounds) + 0.5,
+                        "a note is cut at 560 points: " + words + ": needs " +
+                            text(NSStringFromSize(need)) + " in " +
+                            text(NSStringFromRect(note.bounds)));
+            }
+            note.stringValue = before;
+        };
+        require(NSWidth(shown.frame) == 560, "the notes' width: not the smallest window");
+        whole(shown.settingValues[1], convolver::view::gain_note_texts());
+        whole(shown.mixNoteField, convolver::view::mix_note_texts());
+        whole(shown.settingValues[3], convolver::view::latency_note_texts());
         ViewRect narrow(0, 0, 300, 100);
         require(view->checkSizeConstraint(&narrow) == kResultTrue && narrow.getWidth() == 560 &&
                     narrow.getHeight() > 100 && narrow.getHeight() < NSHeight(opened_frame),

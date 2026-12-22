@@ -1263,8 +1263,8 @@ PLUG-110 in [TODO](../../TODO.md), with the details in
 3. Choose **Details**, open **Technical details** and play: the details
    scroll inside the workspace, with a scroll bar in view. Choose Auto
    (Estimated) and then Manual in the Gain mode menu, and set Mix to 0% and
-   back. Each note under Gain and Mix takes one line; hold the pointer over
-   one cut short with **…** to read all of it.
+   back. Each note under Gain and Mix and beside **Latency** shows
+   whole, and none moves a control as it comes or goes.
 4. Scroll Details to the end, choose **Speakers**, then **Details** again:
    Details is where you left it. On Windows, click a line near the bottom
    of Technical details: nothing scrolls under the pointer. Then press Tab
