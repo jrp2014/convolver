@@ -83,10 +83,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override {
         if (!size)
             return kInvalidArgument;
-        if (size->getWidth() < opening_width)
-            size->right = size->left + opening_width;
-        if (size->getHeight() < opening_height)
-            size->bottom = size->top + opening_height;
+        if (size->getWidth() < least_.getWidth())
+            size->right = size->left + least_.getWidth();
+        if (size->getHeight() < least_.getHeight())
+            size->bottom = size->top + least_.getHeight();
         return kResultTrue;
     }
     void PLUGIN_API onFDIsSet(Linux::FileDescriptor fd) override;
@@ -116,10 +116,17 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     Controller& controller_;
     IPtr<Linux::IRunLoop> loop_; // The host's, while attached.
     std::unique_ptr<window::Program> program_;
-    std::string path_;          // The program's.
-    unsigned long parent_ = 0;  // The host's X11 window.
-    bool greeted_ = false;      // The program said hello.
-    bool shown_ = false;        // It said its window is shown.
+    std::string path_;         // The program's.
+    unsigned long parent_ = 0; // The host's X11 window.
+    bool greeted_ = false;     // The program said hello.
+    bool shown_ = false;       // It said its window is shown.
+    bool again_ = false;       // It was started in place of one that ended.
+    bool host_closed_ = false; // It said the host closed its window.
+    // The least size: the opening size until the program says what its
+    // controls need at the desktop's scale, which the host is asked for
+    // once, as the window opens.
+    ViewRect least_{0, 0, opening_width, opening_height};
+    bool asked_ = false;
     Clock::time_point started_; // When it was started.
     std::string failure_;       // Why it can show no window, in its words.
     std::optional<std::string> sent_report_;
@@ -131,6 +138,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     if (!parent || isPlatformTypeSupported(type) != kResultTrue)
         return kResultFalse;
     close(); // A host that attaches again without removing first.
+    again_ = false;
     loop_ = FUnknownPtr<Linux::IRunLoop>(plugFrame);
     if (!loop_) {
         controller_.log("Convolver's window cannot be shown: this host gives plug-ins no run loop "
@@ -160,7 +168,7 @@ bool Editor::start() {
                         ". The host's own controls still work.");
         return false;
     }
-    greeted_ = shown_ = false;
+    greeted_ = shown_ = host_closed_ = false;
     started_ = Clock::now();
     failure_.clear();
     sent_report_.reset();
@@ -201,6 +209,15 @@ void Editor::ended(const std::string& fault) {
     program_.reset();
     if (!failure_.empty())
         text += " (" + failure_ + ")";
+    // The host closed its window before telling the view: nothing is wrong,
+    // and there is no window to start a program for.
+    if (host_closed_)
+        return;
+    if (!shown_ && again_) {
+        controller_.log("Convolver's window closed: " + text +
+                        ". Close and reopen the plug-in's window to start it again.");
+        return;
+    }
     if (!shown_) {
         unavailable = true;
         controller_.log("Convolver's window cannot be shown: " + text +
@@ -212,8 +229,10 @@ void Editor::ended(const std::string& fault) {
     controller_.log("Convolver's window closed: " + text +
                     (again ? ". Starting it again."
                            : ". Close and reopen the plug-in's window to start it again."));
-    if (again)
+    if (again) {
+        again_ = true;
         start();
+    }
 }
 
 void Editor::send_state() {
@@ -254,8 +273,29 @@ void Editor::handle(const window::Message& message) {
     if (!greeted_)
         return ended("sent a message before its hello");
     switch (message.kind) {
-    case Kind::shown:
+    case Kind::shown: {
+        const auto needs = window::read_size(message.payload);
+        if (!needs || needs->width == 0 || needs->height == 0 || needs->width > 32767 ||
+            needs->height > 32767)
+            return ended("sent a window size that cannot be read");
         shown_ = true;
+        least_ =
+            ViewRect(0, 0, static_cast<int32>(needs->width), static_cast<int32>(needs->height));
+        if (asked_)
+            return;
+        asked_ = true;
+        // Only the opening size: later the window's size is the host's
+        // and the user's alone (PLUG-110).
+        ViewRect wanted = least_;
+        if (plugFrame &&
+            (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight()) &&
+            plugFrame->resizeView(this, &wanted) == kResultTrue &&
+            (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight()))
+            onSize(&wanted); // A host that resized its window without telling the view.
+        return;
+    }
+    case Kind::closed:
+        host_closed_ = true;
         return;
     case Kind::load:
         // The report then says what happened: the new filter, or the

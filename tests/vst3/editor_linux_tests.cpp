@@ -12,6 +12,7 @@
 // process of its own: with no argument this program runs itself once for
 // each.
 #include "editor.hpp"
+#include "linux_host.hpp"
 #include "pluginterfaces/gui/iplugview.h"
 #include "recent_files.hpp"
 #include "scripted.hpp"
@@ -35,114 +36,6 @@ using namespace convolver::vst3;
 using namespace convolver::vst3::test;
 using convolver::window::test::Scripted;
 namespace fs = std::filesystem;
-using Clock = std::chrono::steady_clock;
-
-// The host's frame for a plug-in window, with the run loop.
-class Host final : public IPlugFrame, public Linux::IRunLoop {
-  public:
-    tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* size) override {
-        return view && size ? view->onSize(size) : kInvalidArgument;
-    }
-    tresult PLUGIN_API registerEventHandler(Linux::IEventHandler* handler,
-                                            Linux::FileDescriptor fd) override {
-        if (!handler)
-            return kInvalidArgument;
-        events.push_back({handler, fd});
-        return kResultOk;
-    }
-    tresult PLUGIN_API unregisterEventHandler(Linux::IEventHandler* handler) override {
-        const auto removed =
-            std::erase_if(events, [&](const auto& e) { return e.first == handler; });
-        return removed ? kResultOk : kResultFalse;
-    }
-    tresult PLUGIN_API registerTimer(Linux::ITimerHandler* handler,
-                                     Linux::TimerInterval milliseconds) override {
-        if (!handler)
-            return kInvalidArgument;
-        timers.push_back({handler, std::chrono::milliseconds(milliseconds), Clock::now()});
-        return kResultOk;
-    }
-    tresult PLUGIN_API unregisterTimer(Linux::ITimerHandler* handler) override {
-        const auto removed =
-            std::erase_if(timers, [&](const auto& t) { return t.handler == handler; });
-        return removed ? kResultOk : kResultFalse;
-    }
-    tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
-        QUERY_INTERFACE(_iid, obj, FUnknown::iid, IPlugFrame)
-        QUERY_INTERFACE(_iid, obj, IPlugFrame::iid, IPlugFrame)
-        if (offers_loop) {
-            QUERY_INTERFACE(_iid, obj, Linux::IRunLoop::iid, Linux::IRunLoop)
-        }
-        *obj = nullptr;
-        return kNoInterface;
-    }
-    uint32 PLUGIN_API addRef() override {
-        return 1;
-    }
-    uint32 PLUGIN_API release() override {
-        return 1;
-    }
-    // One turn of the loop: the handlers whose descriptors can be read,
-    // then the timers that are due. A handler may leave the loop meanwhile.
-    void turn() {
-        const auto readable = events;
-        for (const auto& [handler, fd] : readable) {
-            pollfd waiting{fd, POLLIN, 0};
-            const bool still =
-                std::find(events.begin(), events.end(), std::pair{handler, fd}) != events.end();
-            if (still && ::poll(&waiting, 1, 0) > 0)
-                handler->onFDIsSet(fd);
-        }
-        const auto now = Clock::now();
-        for (std::size_t i = 0; i < timers.size(); ++i) {
-            if (now - timers[i].last < timers[i].interval)
-                continue;
-            timers[i].last = now;
-            timers[i].handler->onTimer();
-        }
-    }
-    struct Timer {
-        Linux::ITimerHandler* handler;
-        std::chrono::milliseconds interval;
-        Clock::time_point last;
-    };
-    std::vector<std::pair<Linux::IEventHandler*, Linux::FileDescriptor>> events;
-    std::vector<Timer> timers;
-    bool offers_loop = true;
-};
-
-// A plug-in as a host sets it up for a stereo track at 48 kHz.
-struct PlugIn {
-    PlugIn() {
-        require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
-                    c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
-                    c.connect(&p) == kResultOk,
-                "initialize");
-        SpeakerArrangement stereo = SpeakerArr::kStereo;
-        require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "buses");
-        p.activateBus(kAudio, kInput, 0, true);
-        p.activateBus(kAudio, kOutput, 0, true);
-        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
-        require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
-                "activate");
-    }
-    ~PlugIn() {
-        p.setActive(false);
-        p.disconnect(&c);
-        c.disconnect(&p);
-        c.terminate();
-        p.terminate();
-    }
-    PlugIn(const PlugIn&) = delete;
-    PlugIn& operator=(const PlugIn&) = delete;
-    IPlugView* view() {
-        return c.createView(ViewType::kEditor);
-    }
-    HostApplication context;
-    Handler handler; // Outlives the controller and the view, which hold it.
-    Processor p;
-    Controller c;
-};
 
 // The host's window: any number will do, as nothing here draws.
 void* const parent = reinterpret_cast<void*>(std::uintptr_t{0x2a00007});
@@ -332,6 +225,67 @@ void two() {
     require(children().empty(), "a program was left");
 }
 
+// A desktop at 200%: the program says the size its controls need in the
+// screen's pixels, and the view asks the host for it, once.
+void scaled() {
+    PlugIn plug;
+    for (const int kind : {0, 1, 2}) {
+        Host host;
+        host.tells = kind != 1;
+        host.refuses = kind == 2;
+        const auto turn = [&] { host.turn(); };
+        Scripted script("hello\nshown 1120 440\nexpect size\nshown 1200 500\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait([&] { return host.asked.size() == 1; }, "the view's request for a size", turn);
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 440,
+                "the size the view asked the host for");
+        ViewRect size;
+        require(view->getSize(&size) == kResultOk, "getSize");
+        if (host.refuses) {
+            require(size.getWidth() == 560 && size.getHeight() == 220,
+                    "the view took a size the host refused");
+        } else {
+            // Told by the host or not, the view has the size and passes it on.
+            require(size.getWidth() == 1120 && size.getHeight() == 440, "the view's size");
+            script.wait_for("size 1120 440", 1, turn);
+            // What the window needs later never resizes the host's window.
+            const auto until = Clock::now() + std::chrono::milliseconds(300);
+            while (Clock::now() < until)
+                host.turn();
+            require(host.asked.size() == 1, "the view asked the host for a size a second time");
+        }
+        ViewRect small(0, 0, 100, 50);
+        require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() >= 1120 &&
+                    small.getHeight() >= 440,
+                "the least size is not what the program needs");
+        shut(view, host);
+    }
+}
+
+// A host that closes its window before it tells the view: the program
+// says so and ends, and nothing is logged, restarted or held against the
+// window.
+void host_closes_first() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    {
+        Scripted script("hello\nshown\nexpect bypass\nclosed\nexit 0\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait([&] { return host.events.empty(); }, "the program to be collected", turn);
+        require(children().empty() && script.count("start ") == 1, "the program was started again");
+        require(!logged(plug, "window program"), plug.c.diagnostics());
+        shut(view, host);
+    }
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait_for("start ", 1, turn);
+    shut(view, host);
+}
+
 // A program that ends after showing its window: soon after its start, the
 // log says how and the window stays closed until reopened; after it has run
 // a while, it is started again.
@@ -454,6 +408,12 @@ const std::map<std::string, void (*)()> cases{
     {"use", use},
     {"two", two},
     {"ends-later", ends_later},
+    {"scaled", scaled},
+    {"host-closes-first", host_closes_first},
+    {"bad-size",
+     [] {
+         broken("hello\nraw 10000000\n", "sent a window size that cannot be read and was stopped");
+     }},
     {"ends-early", ends_early},
     {"other-version",
      [] { broken("hello 99\n", "is from another version of Convolver and was stopped"); }},

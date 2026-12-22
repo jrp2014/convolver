@@ -42,7 +42,7 @@ void packets() {
             "packet round trip");
     require(read_packet(packet(Kind::shown, {})) == Message{Kind::shown, {}}, "empty payload");
     require(!read_packet("") && !read_packet("abc"), "a packet shorter than a kind was read");
-    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(20)),
+    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(21)),
             "an unknown kind was read");
     const std::string most(most_payload, 'x');
     require(read_packet(packet(Kind::report, most)).has_value(), "the longest payload");
@@ -141,7 +141,7 @@ void starts_and_stops() {
         require(got == Message{Kind::hello, number(protocol_version)}, "hello from the program");
         require(program->send(Kind::hello, number(protocol_version)), "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got.kind == Kind::shown, "shown");
+        require(got == Message{Kind::shown, size({560, 220})}, "shown");
         require(program->send(Kind::size, size({640, 480})) &&
                     program->send(Kind::bypass, flag(true)),
                 "send size and bypass");

@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "embed_x11.hpp"
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <cstdlib>
+
+namespace convolver::window {
+namespace {
+// Xlib reports a request's failure to one handler for the whole process:
+// the calls below set this one for their own requests and put the
+// toolkit's back.
+bool request_failed = false;
+int note_failure(Display*, XErrorEvent*) {
+    request_failed = true;
+    return 0;
+}
+
+// Runs `requests` and says whether the server accepted them all.
+template <class Requests> bool accepted(Display* display, Requests&& requests) {
+    XSync(display, False);
+    request_failed = false;
+    const auto previous = XSetErrorHandler(note_failure);
+    requests();
+    XSync(display, False);
+    XSetErrorHandler(previous);
+    return !request_failed;
+}
+} // namespace
+
+std::string display_problem() {
+    const char* name = std::getenv("DISPLAY");
+    Display* display = XOpenDisplay(nullptr);
+    if (display) {
+        XCloseDisplay(display);
+        return {};
+    }
+    return name && *name ? std::string("cannot open the X11 display \"") + name + "\""
+                         : std::string("no X11 display: DISPLAY is not set");
+}
+
+bool place_in_host(Display* display, Window own, Window parent) {
+    return accepted(display, [&] {
+        XSetWindowAttributes attributes{};
+        attributes.override_redirect = True;
+        XChangeWindowAttributes(display, own, CWOverrideRedirect, &attributes);
+        XReparentWindow(display, own, parent, 0, 0);
+    });
+}
+
+void take_keyboard(Display* display, Window own) {
+    // A window that is not viewable (the host has just hidden its own)
+    // cannot take it: the server's refusal is not an error here.
+    accepted(display, [&] { XSetInputFocus(display, own, RevertToParent, CurrentTime); });
+}
+
+void resize_in_host(Display* display, Window own, unsigned width, unsigned height) {
+    if (width && height)
+        accepted(display, [&] { XMoveResizeWindow(display, own, 0, 0, width, height); });
+}
+
+void make_transient(Display* display, Window dialog, Window host) {
+    accepted(display, [&] { XSetTransientForHint(display, dialog, host); });
+}
+
+Window host_window(Display* display, Window parent) {
+    const Atom state = XInternAtom(display, "WM_STATE", False);
+    Window found = parent;
+    Window current = parent;
+    // Upwards to the root: the window the window manager manages carries
+    // WM_STATE; without a window manager, the outermost is the host's.
+    for (int depth = 0; depth < 64; ++depth) {
+        Window root = 0, above = 0, *children = nullptr;
+        unsigned int count = 0;
+        Atom type = 0;
+        int format = 0;
+        unsigned long items = 0, left = 0;
+        unsigned char* data = nullptr;
+        bool managed = false;
+        const bool there = accepted(display, [&] {
+            if (XGetWindowProperty(display, current, state, 0, 0, False, AnyPropertyType, &type,
+                                   &format, &items, &left, &data) == Success)
+                managed = type != 0;
+            if (data)
+                XFree(data);
+            if (!XQueryTree(display, current, &root, &above, &children, &count))
+                above = 0;
+            if (children)
+                XFree(children);
+        });
+        if (!there)
+            break;
+        found = current;
+        if (managed || above == 0 || above == root)
+            break;
+        current = above;
+    }
+    return found;
+}
+} // namespace convolver::window

@@ -7,7 +7,8 @@
 // CONVOLVER_WINDOW_RECORD names, a line each, so a test can wait for a
 // line. Commands:
 //   hello [version]   say hello (this build's version, or another)
-//   shown             say the window is shown
+//   shown [W H]       say the window is shown and the size it needs (560 220)
+//   closed            say the host closed its window
 //   load PATH         ask for a filter file
 //   bypass 0|1        set Bypass
 //   failed TEXT       say why no window can be shown
@@ -64,6 +65,8 @@ const char* name(Kind kind) {
         return "set_bypass";
     case Kind::failed:
         return "failed";
+    case Kind::closed:
+        return "closed";
     }
     return "unknown";
 }
@@ -165,7 +168,12 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            send(fd, Kind::shown, {}, Wait::for_room);
+            Size needs{560, 220};
+            if (!rest.empty())
+                std::istringstream(rest) >> needs.width >> needs.height;
+            send(fd, Kind::shown, size(needs), Wait::for_room);
+        } else if (command == "closed") {
+            send(fd, Kind::closed, {}, Wait::for_room);
         } else if (command == "load") {
             send(fd, Kind::load, rest, Wait::for_room);
         } else if (command == "bypass") {

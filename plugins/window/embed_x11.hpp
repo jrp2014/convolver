@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// PLUG-112 (a prototype): the one place where a face's window goes into the
+// host's X11 window, for the faces whose toolkits make X11 windows (Qt 6,
+// GTK 4, and GTK 3 under the web face). The trial behind the plan found
+// that each toolkit's own embedding (Qt's foreign parent, GTK's plug) hides
+// the controls from screen readers, while an ordinary window of the
+// toolkit's, taken out of the window manager's care and given the host's
+// window as its parent, keeps them listed: so that is what this does, in
+// plain Xlib on the toolkit's own connection.
+#pragma once
+#include <string>
+
+// Xlib's own names for its connection and for a window's number, declared
+// here so that a face need not include Xlib's headers, whose macros (None,
+// Bool, CursorShape) break the toolkits' own.
+extern "C" {
+struct _XDisplay; // NOLINT(bugprone-reserved-identifier): Xlib's name.
+}
+
+namespace convolver::window {
+using XDisplay = ::_XDisplay;
+using XWindow = unsigned long;
+// Why no X11 display can be opened, for the plug-in's log, before a
+// toolkit tries and ends the program in its own way; empty when one can.
+std::string display_problem();
+// Makes `own`, a realized top-level window of the toolkit's that is not yet
+// shown, a child of the host's `parent` at its top left, outside the window
+// manager's care. False when the host's window is not there (any more).
+bool place_in_host(XDisplay* display, XWindow own, XWindow parent);
+// Gives `own` the keyboard. The window manager does not, as the window is
+// not its to manage, and without it typing follows the pointer: called on
+// each click in the window.
+void take_keyboard(XDisplay* display, XWindow own);
+// Gives `own`, placed in the host's window, the size the host gave. The
+// window manager has no say, so the size is set on the window itself.
+void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);
+// Says that the dialog window `dialog` belongs to `host` (host_window()).
+void make_transient(XDisplay* display, XWindow dialog, XWindow host);
+// The host's own top-level window above `parent`: what a dialog is
+// transient for, so that the window manager keeps it in front of the host.
+XWindow host_window(XDisplay* display, XWindow parent);
+} // namespace convolver::window

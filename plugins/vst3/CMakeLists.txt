@@ -134,6 +134,16 @@ endif()
 target_link_libraries(convolver_vst3 PRIVATE Convolver::host sdk ${vst3_file_libraries}
     ${vst3_editor_libraries})
 add_dependencies(convolver_vst3 convolver_build_version)
+# PLUG-112, a prototype: the window programs beside the plug-in's library,
+# where the view looks for them.
+if(CONVOLVER_BUILD_LINUX_WINDOW AND convolver_window_faces)
+    add_dependencies(convolver_vst3 ${convolver_window_faces})
+    foreach(face IN LISTS convolver_window_faces)
+        add_custom_command(TARGET convolver_vst3 POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${face}>"
+                "$<TARGET_FILE_DIR:convolver_vst3>/$<TARGET_FILE_NAME:${face}>")
+    endforeach()
+endif()
 # VST3-12: on Linux the module exports only its entry points, as the LV2
 # library does, so the libsndfile built into a package cannot clash with a
 # host's or another plug-in's.
@@ -273,6 +283,19 @@ if(CONVOLVER_BUILD_TESTS)
         add_dependencies(convolver_vst3_editor_tests convolver_window_scripted)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;window;real-libraries" TIMEOUT 180)
+        # A small host with a real X11 window, to try a face with the real
+        # view (tests/window/faces_test.py, or by hand on a desktop).
+        find_package(X11 QUIET)
+        if(X11_FOUND)
+            convolver_vst3_test_program(convolver_vst3_x11_host
+                "${PROJECT_SOURCE_DIR}/tests/vst3/x11_host.cpp")
+            target_link_libraries(convolver_vst3_x11_host PRIVATE sdk_hosting X11::X11)
+            set_target_properties(convolver_vst3_x11_host PROPERTIES
+                RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
+            if(convolver_window_faces)
+                add_dependencies(convolver_vst3_x11_host ${convolver_window_faces})
+            endif()
+        endif()
     endif()
     if(CONVOLVER_VST3_RUNTIME_VALIDATION)
         find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

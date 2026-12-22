@@ -36,7 +36,10 @@ enum class Kind : std::uint32_t {
     bypass = 3,
     // From the plug-in. Payload: size(), the size the host gave the window.
     size = 4,
-    // From the program: its controls are in the host's window. No payload.
+    // From the program: its controls are in the host's window. Payload:
+    // size(), the size its window needs for its opening content, in the
+    // screen's pixels: only the program knows the desktop's scale and its
+    // controls' sizes, so the plug-in asks the host for this size once.
     shown = 16,
     // From the program: the path (UTF-8) of the filter file the user chose.
     load = 17,
@@ -44,6 +47,10 @@ enum class Kind : std::uint32_t {
     set_bypass = 18,
     // From the program: why it can show no window, as text for the log.
     failed = 19,
+    // From the program: the host closed its window with the program's
+    // window in it, so the program is ending and is not to be started
+    // again for this window. No payload.
+    closed = 20,
 };
 
 struct Message {
