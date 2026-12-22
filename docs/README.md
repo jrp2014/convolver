@@ -184,6 +184,9 @@ guides and TODO.
   kept beside the revised one), per-output trim, delay, polarity, mute and
   solo, a display of what a filter does (impulse, frequency, phase, decay
   and routing), and a processing-load line.
+- [Plot options as a pull-down menu](project/plans/2026-12-22-plot-options-menu.md):
+  the Response workspace's Plot options as a menu at every width, what
+  goes from the windows and what stays, and the choices open for jrp.
 - [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
   fourth adapter would reuse and add, its latency rule, the window,
   packages, tests and host checks, the steps and the decisions for jrp.

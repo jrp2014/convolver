@@ -367,20 +367,16 @@ done once for all three formats:
   changes workspaces, opens the disclosures and changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
-- [ ] **PLUG-111 — Make Plot options a pull-down menu.** A proposal of
-  the independent review of #772 (22 December 2026), which jrp can still
-  change. When the plot fills its room (PLUG-110), the row that **Plot
-  options** opens lies below what the window shows, so the user has to
-  scroll to find it. A menu with Smoothing, Show Cursor, Show Paths and
-  Copy Data opens nothing in the window, so Response's height no longer
-  depends on it. Decide first which of them stay on the **Plot shows**
-  line from 760 wide. The menu could also simplify the shared layout: the
-  plot's height is held while a disclosure opens and shared out again for
-  another View or Input (`FrameNeeds::held` and `refill`), partly because
-  this row opens in place; check what the other disclosures (Response's
-  More and decay lines, Technical details) still need before removing any
-  of it. Decide too whether **Technical details** still needs folding, now
-  that Details is a workspace of its own that scrolls. **Done when** the menu replaces the row on macOS and
+- [ ] **PLUG-111 — Make Plot options a pull-down menu.** When the plot
+  fills its room (PLUG-110), the row that **Plot options** opens lies below
+  what the window shows, so the user has to scroll to find it. jrp chose
+  (22 December 2026) a menu with Smoothing, Show Cursor, Show Paths and
+  Copy Data at every width, without the 760-wide arrangement or the
+  remembered open row, with Technical details still foldable. The
+  [design](docs/project/plans/2026-12-22-plot-options-menu.md) has the menu,
+  what goes and stays, and five
+  [open choices](docs/project/plans/2026-12-22-plot-options-menu.md#open-choices)
+  for jrp. **Done when** the menu replaces the row on macOS and
   Windows, works from the keyboard and with a screen reader, and the
   window guide and its pictures show it.
 
