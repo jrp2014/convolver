@@ -392,6 +392,22 @@ void frame_tests() {
     f = frame_layout(n);
     require(!f.forced && f.explanation == 250 && f.workspace == 60 && f.workspace_scrolls(),
             "the explanation keeps what plays and the fix");
+    // A refusal whose reason is longer than the window has room for keeps
+    // three lines in view, never forcing a window at its least height or
+    // taller: the rest scrolls in the explanation, the workspace at its
+    // shortest, playback where it was.
+    n.keep = n.explanation = 900;
+    n.least_keep = 50;
+    f = frame_layout(n);
+    require(!f.forced && f.explanation == 310 - shortest_workspace &&
+                f.workspace == shortest_workspace && f.body == 520,
+            "a long reason scrolls in the explanation: " + std::to_string(f.explanation));
+    n.height = 40 + 60 + 150 + 50 + shortest_workspace - 1;
+    f = frame_layout(n);
+    require(f.forced, "below its three lines and the shortest workspace, the window is forced");
+    n.least_keep = 0;
+    n.explanation = 400;
+    n.keep = 250;
     n.height = 640;
     // Without a plot the workspace keeps its own height, at the top.
     n.explanation = n.keep = 0;

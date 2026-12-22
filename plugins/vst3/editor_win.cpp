@@ -1958,6 +1958,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     // why, and the Fix (before Cause and the note), and at least three
     // lines.
     int keep_needs = 0;
+    int least_keep = 0; // Three lines, when a long reason leaves no room for the rest.
     if (top && !explanation.empty()) {
         TopMessage kept = *top;
         kept.cause.clear();
@@ -1966,6 +1967,7 @@ int Editor::arrange(bool place_controls, bool defer) {
             explanation_needs,
             std::max(wrapped_height(body_, message_text(kept), words_wide - px(4)), 3 * line) +
                 px(4));
+        least_keep = std::min(keep_needs, 3 * line + px(4));
     }
     // Speakers' rows, one line each (they do not wrap), whole: the
     // workspace scrolls. The slot under them: the height of the longer of
@@ -2527,6 +2529,7 @@ int Editor::arrange(bool place_controls, bool defer) {
                                  .top = (top_end - keep_needs) / scale_,
                                  .explanation = explanation_needs / scale_,
                                  .keep = keep_needs / scale_,
+                                 .least_keep = least_keep / scale_,
                                  .workspace = content_end / scale_,
                                  .plot = plot_h / scale_,
                                  .playback = playback_h / scale_});
@@ -2536,7 +2539,7 @@ int Editor::arrange(bool place_controls, bool defer) {
         return static_cast<int>(std::floor(units * scale_ + 1e-6));
     };
     if (keep_needs > 0)
-        explanation_h = std::clamp(down(f.explanation), keep_needs, explanation_needs);
+        explanation_h = std::clamp(down(f.explanation), least_keep, explanation_needs);
     if (plot_h > 0)
         plot_h = std::max(down(f.plot), down(least_plot));
     lay();

@@ -1267,7 +1267,8 @@ How each adapter meets the contract where its format differs:
   bottom edge, the notes under Gain and Mix and beside Latency in slots as
   tall as their longest texts; the problem's explanation gives up height
   down to what it keeps (what still plays, why, the Fix, at least three
-  lines), then the plot down to its least, then the workspace scrolls as
+  lines; a reason too long to leave the shortest workspace keeps only
+  the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
   one, with no scroll view inside it and its scroller in sight (PLUG-109);
   below the least height the body under the top line scrolls, and
   narrower than the least width it scrolls sideways, the top line keeping

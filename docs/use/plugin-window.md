@@ -51,8 +51,9 @@ scrollbar in view, and each keeps its place when you switch to another.
 Where the host lets you resize a plug-in's window, drag its edge to make it
 up to 1,600 wide and as tall as you like: the plot takes the extra room,
 and the rows and text widen with the window. A shorter window takes height
-from a problem's explanation first, which always keeps what still plays
-and the fix in view, then from the plot. In a VST3 host the window cannot
+from a problem's explanation first, which keeps what still plays and the
+fix in view (a reason too long for the window keeps three lines, and you
+scroll the explanation for the rest), then from the plot. In a VST3 host the window cannot
 be made narrower than 560 or shorter than its least height, which depends
 on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window

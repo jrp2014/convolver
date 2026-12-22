@@ -315,9 +315,16 @@ double window_width(double given) {
 
 FrameLayout frame_layout(const FrameNeeds& n) {
     FrameLayout f;
-    const double keep = std::clamp(n.keep, 0.0, std::max(0.0, n.explanation));
-    const double wanted = std::max(message_height(n.explanation, layout::most_text), keep);
+    const double whole_keep = std::clamp(n.keep, 0.0, std::max(0.0, n.explanation));
     const double room = n.height - n.top_line - n.top - n.playback;
+    // What it keeps beats the workspace's least, down to the shortest
+    // workspace; a reason longer than that leaves room keeps only its
+    // least, and the rest scrolls in the explanation.
+    const double keep = n.height > 0
+                            ? std::clamp(room - shortest_workspace,
+                                         std::clamp(n.least_keep, 0.0, whole_keep), whole_keep)
+                            : whole_keep;
+    const double wanted = std::max(message_height(n.explanation, layout::most_text), keep);
     // The plot's height for a visible workspace `shown` high, and the
     // workspace's whole height with it.
     const auto fill = [&](double shown) {

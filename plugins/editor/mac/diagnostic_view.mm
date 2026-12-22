@@ -1063,14 +1063,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                  ? [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
                                                              scrollerStyle:NSScrollerStyleLegacy]
                                  : 0;
-    const auto f = frame_layout({.height = size.height - sideways,
-                                 .top_line = top_line,
-                                 .top = top,
-                                 .explanation = whole,
-                                 .keep = keep,
-                                 .workspace = workspace,
-                                 .plot = plot ? plot_height : 0,
-                                 .playback = playback});
+    const auto f =
+        frame_layout({.height = size.height - sideways,
+                      .top_line = top_line,
+                      .top = top,
+                      .explanation = whole,
+                      .keep = keep,
+                      .least_keep = explained ? std::min(whole, [self lines:3 of:body_font()]) : 0,
+                      .workspace = workspace,
+                      .plot = plot ? plot_height : 0,
+                      .playback = playback});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
     if (plot)
         _responseWorkspace.plotHeight = floor(f.plot);

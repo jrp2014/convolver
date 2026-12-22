@@ -161,10 +161,14 @@ struct FrameNeeds {
     // gaps after each.
     double top = 0;
     // The problems area's explanation: its whole text's height (0: none),
-    // and what of it stays in view however short the window (through the
-    // fix, and at least three lines; no more than the whole).
+    // what of it stays in view however short the window (through the
+    // fix, and at least three lines; no more than the whole), and the
+    // least of that it keeps when a reason is too long for the window
+    // (three lines: the rest scrolls in the explanation, so a window at
+    // its least height or taller is never forced).
     double explanation = 0;
     double keep = 0;
+    double least_keep = 0;
     double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
     double plot = 0;      // The plot's own height in it (0: no plot).
     double playback = 0;  // Playback's fixed height, its gaps and the bottom margin included.

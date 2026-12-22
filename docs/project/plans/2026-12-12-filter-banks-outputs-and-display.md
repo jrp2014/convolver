@@ -1703,7 +1703,9 @@ rules tuned to fit a set of examples.
 - **Overflow, in order of priority.** (1) The problems area's
   explanation gives up height, down to its least, and scrolls; its least
   keeps what was refused (the headline), what still plays and the fix in
-  view, and is never less than three lines. (2) In the workspace, the
+  view, and is never less than three lines; a reason too long for the
+  window keeps only the three lines, the rest scrolling, so content never
+  forces a window at its least height or taller. (2) In the workspace, the
   plot gives up height down to its least. (3) The workspace scrolls as
   one inside its height, under the workspace bar, which stays where it
   is, and above playback, with a scroll bar that stays visible while
