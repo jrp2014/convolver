@@ -12,6 +12,7 @@
 #endif
 #include "editor_win_access.hpp"
 
+#include <cstdio> // TEMPORARY
 #include <initguid.h>
 #include <oleacc.h>
 #include <uiautomation.h> // LiveSetting_Property_GUID: PLUG-102's announcements.
@@ -345,6 +346,8 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
 void ScreenReaders::announce(HWND control, const std::wstring& words) {
     if (!control || words.empty())
         return;
+    std::fprintf(stderr, "TEMPORARY VST3-48: announce, raise %d, window %d\n",
+                 raise_notification() != nullptr, window_ != nullptr);
     if (RaiseNotification raise = raise_notification(); raise && window_) {
         // The announcer: a disabled window of one pixel in the corner (a
         // notification from an element with no size is not delivered),
@@ -373,6 +376,8 @@ void ScreenReaders::announce(HWND control, const std::wstring& words) {
                                        NotificationProcessing_ImportantMostRecent, said, activity);
             SysFreeString(said);
             SysFreeString(activity);
+            std::fprintf(stderr, "TEMPORARY VST3-48: raised %08lx from %p\n",
+                         static_cast<unsigned long>(done), static_cast<void*>(announcer_));
             if (SUCCEEDED(done))
                 return;
         }

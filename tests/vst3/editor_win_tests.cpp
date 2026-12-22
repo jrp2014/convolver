@@ -507,7 +507,9 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
             SUCCEEDED(automation->get_RawViewCondition(&raw)) &&
             SUCCEEDED(cache->put_TreeFilter(raw)) &&
-            SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
+            SUCCEEDED(window ? automation->ElementFromHandle(window, &element)
+                             : automation->GetRootElement(&element)) &&
+            element)
             listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
                 element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
                 this));
@@ -1613,6 +1615,9 @@ void window(const fs::path& picture) {
         heard.emplace(shown);
         require(heard->listening(), "could not listen for UI Automation's notifications");
     }
+    std::optional<Heard> anywhere; // TEMPORARY: the whole desktop, as Narrator listens.
+    if (!under_wine())
+        anywhere.emplace(nullptr);
     // How many times the refusal was said, and all that was said.
     const auto refusals = [&] {
         return heard
@@ -1649,9 +1654,18 @@ void window(const fs::path& picture) {
         Heard::wait([&] { return refusals() > 0; });
         tick(shown, win::refresh_timer);
         Heard::wait([] { return false; }); // Two seconds for any second one.
-        require(refusals() == 1 && GetFocus() == focus,
-                "Narrator heard the refusal " + std::to_string(refusals()) +
-                    " times, or the focus moved; all it heard:" + all_heard());
+        require(
+            refusals() == 1 && GetFocus() == focus,
+            "Narrator heard the refusal " + std::to_string(refusals()) +
+                " times, or the focus moved; all it heard:" + all_heard() +
+                "; on the desktop (listening " + std::to_string(anywhere && anywhere->listening()) +
+                "): " + [&] {
+                    std::string all;
+                    if (anywhere)
+                        for (const auto& words : anywhere->said())
+                            all += " \"" + utf8(words) + "\"";
+                    return all;
+                }());
     }
     // A meter refresh keeps a selection in the problem's text.
     SendMessageW(message, EM_SETSEL, 0, 5);
