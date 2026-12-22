@@ -1244,6 +1244,98 @@ void mix_note() {
     [host close];
     session.close();
 }
+// VST3-47: REAPER offers a key to the view (IPlugView::onKeyDown) before
+// using it as its own shortcut, so Space on a focused button started
+// playback. The view gives the key to the focused control, as AppKit would,
+// and keeps it if the control used it: Space presses Bypass once, even if
+// the host then dispatches it too, and typing and Return reach the Gain
+// box. A key the control leaves (Space on a slider), a shortcut, or a key
+// while nothing in the view has the focus stays the host's. The key is the
+// one the application is dispatching (NSApp.currentEvent).
+void host_keys() {
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Handler& handler = session.handler;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "keys view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "keys attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "keys: no view");
+    [host orderFrontRegardless];
+    [shown refresh];
+    // The key as the host's application takes it from its queue.
+    const auto next = [&](NSEventType type, NSString* chars, unsigned short code,
+                          NSEventModifierFlags flags) {
+        [NSApp postEvent:[NSEvent keyEventWithType:type
+                                                location:NSZeroPoint
+                                           modifierFlags:flags
+                                               timestamp:NSProcessInfo.processInfo.systemUptime
+                                            windowNumber:host.windowNumber
+                                                 context:nil
+                                              characters:chars
+                             charactersIgnoringModifiers:chars
+                                               isARepeat:NO
+                                                 keyCode:code]
+                 atStart:YES];
+        NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
+                                            untilDate:NSDate.distantPast
+                                               inMode:NSDefaultRunLoopMode
+                                              dequeue:YES];
+        require(event != nil && NSApp.currentEvent == event, "keys: no current key event");
+        return event;
+    };
+    const auto offer = [&](NSString* chars, unsigned short code, NSEventModifierFlags flags = 0) {
+        next(NSEventTypeKeyDown, chars, code, flags);
+        return view->onKeyDown([chars characterAtIndex:0], 0, 0) == kResultTrue;
+    };
+    const auto release = [&](NSString* chars, unsigned short code) {
+        next(NSEventTypeKeyUp, chars, code, 0);
+        return view->onKeyUp([chars characterAtIndex:0], 0, 0) == kResultTrue;
+    };
+    NSButton* bypass = shown.bypassButton;
+    require([host makeFirstResponder:bypass], "keys: Bypass took no focus");
+    const NSControlStateValue was = bypass.state;
+    handler.edits.clear();
+    require(offer(@" ", 49) && bypass.state != was && handler.kinds(bypass_id) == "bpe",
+            "Space on Bypass: edits " + handler.kinds(bypass_id));
+    require(release(@" ", 49), "Space's release on Bypass was not kept");
+    // A host that dispatches the press as well: the view has had it.
+    require(offer(@" ", 49), "Space on Bypass, again");
+    [NSApp sendEvent:NSApp.currentEvent];
+    require(bypass.state == was && handler.kinds(bypass_id) == "bpebpe",
+            "Space on Bypass that the host also sent: edits " + handler.kinds(bypass_id));
+    require(!offer(@" ", 49, NSEventModifierFlagCommand), "Command-Space on Bypass was kept");
+    NSSlider* slider = shown.settingSliders[0];
+    const double at = slider.doubleValue;
+    require([host makeFirstResponder:slider] && !offer(@" ", 49) && slider.doubleValue == at,
+            "Space on the Gain slider was kept");
+    // Typing and Return in the Gain box: one edit.
+    NSTextField* box = shown.settingValues[0];
+    require([host makeFirstResponder:box], "keys: the Gain box took no focus");
+    handler.edits.clear();
+    require(offer(@"-", 27) && offer(@"3", 20) && offer(@"\r", 36),
+            "typing in the Gain box was not kept");
+    require(handler.kinds(gain_id) == "bpe" &&
+                std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3)) < 1e-9,
+            "Return in the Gain box: edits " + handler.kinds(gain_id));
+    [host makeFirstResponder:nil];
+    require(!offer(@" ", 49), "Space with no focus in the view was kept");
+    require(view->removed() == kResultOk, "keys remove");
+    view->release();
+    [host close];
+    session.close();
+}
+
 void audio_rows_follow_report_changes() {
     convolver::HostReport report;
     report.audio.push_back({"Sample rate", "48 kHz", "", false, "Host sample rate"});
@@ -1346,6 +1438,7 @@ int main(int argc, char** argv) {
             output_section_follows_meters();
             window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());
             mix_note();
+            host_keys();
             convolver::test::window_freed_with_the_view_in_it();
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

@@ -21,6 +21,7 @@
 #endif
 #include "editor_win.hpp"
 #include "host_log.hpp"
+#include "pluginterfaces/base/keycodes.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "processor.hpp"
 #include "public.sdk/source/common/memorystream.h"
@@ -1835,6 +1836,121 @@ void mix_note() {
     session.close();
 }
 
+// VST3-47: REAPER offers keys to the view first (IPlugView::onKeyDown) and
+// routes the rest as a dialog does, so Space started playback from a focused
+// button, Return left a typed Gain pending and Escape closed the window,
+// setting it. The view keeps a key the focused control uses and passes it
+// on, once even where a host sends it to the control as well; it leaves
+// every other key, and any with Ctrl or Alt, to the host.
+void host_keys() {
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Handler& handler = session.handler;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "keys view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "keys attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "keys: no window");
+    tick(shown, win::refresh_timer);
+    HWND box = setting(shown, 0, win::value), slider = setting(shown, 0, win::control);
+    HWND bypass = item(shown, win::bypass);
+    const std::wstring before = text(box);
+    const auto key_down = [&](char16 key, int16 code, int16 modifiers = 0) {
+        return view->onKeyDown(key, code, modifiers);
+    };
+    const auto key_up = [&](char16 key, int16 code, int16 modifiers = 0) {
+        return view->onKeyUp(key, code, modifiers);
+    };
+    const auto typed = [&](const wchar_t* value) {
+        SetFocus(box);
+        SetWindowTextW(box, value); // EN_CHANGE: typed, not yet set.
+        pump();
+        handler.edits.clear();
+    };
+    // Escape puts the setting back in the box and sets nothing, the press
+    // the host also sends the box included.
+    typed(L"-3");
+    require(key_down(0x1b, KEY_ESCAPE) == kResultTrue, "Escape in the Gain box is not kept");
+    SendMessageW(box, WM_KEYDOWN, VK_ESCAPE, 1);
+    SendMessageW(box, WM_CHAR, 0x1b, 1);
+    require(key_up(0x1b, KEY_ESCAPE) == kResultTrue, "Escape's release is not kept");
+    pump();
+    require(text(box) == before && handler.kinds(gain_id).empty(),
+            "Escape: the box shows " + utf8(text(box)) + ", edits " + handler.kinds(gain_id));
+    // Return sets what was typed, as one edit.
+    typed(L"-3");
+    require(key_down(u'\r', KEY_RETURN) == kResultTrue, "Return in the Gain box is not kept");
+    SendMessageW(box, WM_KEYDOWN, VK_RETURN, 1);
+    require(key_up(u'\r', KEY_RETURN) == kResultTrue, "Return's release is not kept");
+    pump();
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-3",
+            "Return: edits " + handler.kinds(gain_id) + ", the box shows " + utf8(text(box)));
+    // The focus leaving for the host, as when Escape closed the window,
+    // sets nothing; leaving for another control of the window sets it.
+    typed(L"-6");
+    SetFocus(host);
+    pump();
+    require(handler.kinds(gain_id).empty() && text(box) == L"-6",
+            "the focus going to the host set the typed Gain: " + handler.kinds(gain_id));
+    SetFocus(box);
+    SetFocus(bypass);
+    pump();
+    require(handler.kinds(gain_id) == "bpe" && text(box) == L"-6",
+            "leaving the box for Bypass did not set the typed Gain: " + handler.kinds(gain_id));
+    // A host that routes keys as a dialog does gives the box Escape, which
+    // would otherwise close its window (IDCANCEL), and the box every other
+    // key; a button gets Space, and a trackbar nothing more.
+    typed(L"-9");
+    MSG escape{box, WM_KEYDOWN, VK_ESCAPE, 1, 0, {}};
+    require(IsDialogMessageW(host, &escape) && text(box) == L"-6" && handler.kinds(gain_id).empty(),
+            "Escape through a dialog's keys: the box shows " + utf8(text(box)));
+    const auto wants = [](HWND control, UINT key) {
+        MSG pressed{control, WM_KEYDOWN, key, 1, 0, {}};
+        return SendMessageW(control, WM_GETDLGCODE, key, reinterpret_cast<LPARAM>(&pressed));
+    };
+    require((wants(box, VK_TAB) & DLGC_WANTALLKEYS) &&
+                (wants(bypass, VK_SPACE) & DLGC_WANTALLKEYS) &&
+                !(wants(bypass, VK_RETURN) & DLGC_WANTALLKEYS) &&
+                !(wants(slider, VK_SPACE) & DLGC_WANTALLKEYS),
+            "the controls' dialog codes");
+    // Space presses a focused button once, on its release.
+    SetFocus(bypass);
+    const bool was = checked(bypass);
+    handler.edits.clear();
+    require(key_down(u' ', KEY_SPACE) == kResultTrue && checked(bypass) == was,
+            "Space on Bypass is not kept, or acted before its release");
+    require(key_up(u' ', KEY_SPACE) == kResultTrue && checked(bypass) != was &&
+                handler.kinds(bypass_id) == "bpe",
+            "Space on Bypass: edits " + handler.kinds(bypass_id));
+    require(key_down(u' ', KEY_SPACE) == kResultTrue, "Space on Bypass, again");
+    SendMessageW(bypass, WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(bypass, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0000001u));
+    require(key_up(u' ', KEY_SPACE) == kResultTrue && checked(bypass) == was &&
+                handler.kinds(bypass_id) == "bpebpe",
+            "Space on Bypass that the host also sent it: edits " + handler.kinds(bypass_id));
+    pump();
+    // The host keeps the keys no focused control uses, and shortcuts.
+    require(key_down(u' ', KEY_SPACE, kCommandKey) == kResultFalse &&
+                key_down(0x1b, KEY_ESCAPE) == kResultFalse &&
+                key_down(u'\r', KEY_RETURN) == kResultFalse,
+            "a key Bypass does not use was kept");
+    SetFocus(slider);
+    require(key_down(u' ', KEY_SPACE) == kResultFalse && key_up(u' ', KEY_SPACE) == kResultFalse,
+            "Space on the Gain trackbar was kept");
+    SetFocus(box);
+    require(key_down(u'a', 0) == kResultFalse, "a letter in the Gain box was kept");
+    SetFocus(host);
+    require(key_down(u' ', KEY_SPACE) == kResultFalse, "Space outside the window was kept");
+    require(view->removed() == kResultOk, "keys remove");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
 // EDGE-2: the user resizes the window where the host lets them. The host
 // asks checkSizeConstraint() for each size while the edge is dragged, then
 // gives it (onSize): the window takes a width of 560 units or more and
@@ -2135,6 +2251,7 @@ int main(int argc, char** argv) {
     try {
         window(argc > 1 ? fs::path(argv[1]) : fs::path());
         mix_note();
+        host_keys();
         gain_note_in_opening_size();
         window_resizing();
         std::cout << "VST3 window checks passed\n";

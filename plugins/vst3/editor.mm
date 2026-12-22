@@ -126,6 +126,16 @@ class Editor final : public EditorView {
         return kResultTrue;
     }
     tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override;
+    // VST3-47: a key the host offers before using it as its own shortcut,
+    // as REAPER does (Space starts playback): kept when the focused control
+    // uses it. The key is the event being dispatched, not the arguments,
+    // which REAPER fills in its own way.
+    tresult PLUGIN_API onKeyDown(char16, int16, int16) override {
+        return view_ && [view_ takeHostKey:NSApp.currentEvent] ? kResultTrue : kResultFalse;
+    }
+    tresult PLUGIN_API onKeyUp(char16, int16, int16) override {
+        return view_ && [view_ tookHostKeyUp:NSApp.currentEvent] ? kResultTrue : kResultFalse;
+    }
 
   private:
     // Keeps the view's top at the top of the host's view, whichever way up

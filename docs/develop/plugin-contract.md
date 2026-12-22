@@ -1414,6 +1414,21 @@ How each adapter meets the contract where its format differs:
   raised by any change to the filter's state or to what the report says
   of the host and the settings) moved since the report the controller
   holds, so an unchanged report is not built either (PERF-64).
+- **Keys in the VST3 windows (VST3-47).** A host may offer a key to the
+  view before using it as its own shortcut (`IPlugView::onKeyDown`, as
+  REAPER does). The view keeps it only when the focused control in its
+  window uses it, and passes it to that control: on macOS the key being
+  dispatched (`NSApp.currentEvent`) goes up the responder chain from the
+  focus, and is kept unless it reaches the view unused; on Windows Space
+  on a button and Return or Escape in a setting's box. Every other key,
+  and any with Command, Control or Alt, stays the host's. A press the view
+  passed on is not acted on again if the host sends it to the control as
+  well. On Windows a setting's box asks for every key (`WM_GETDLGCODE`,
+  `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space,
+  for a host that routes keys as a dialog does. Leaving a box for another
+  part of the window sets what was typed; the focus going to the host or
+  the window closing does not, and closing drops it, as on macOS. Tested
+  by `vst3.editor` (`host_keys()`) on both systems.
 - **Audio Unit window in a host** (the evidence is in TODO AU-6); the VST3
   window (VST3-11) follows these too:
   - The host may run the plug-in in a process of its own (GarageBand:
