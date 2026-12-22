@@ -640,6 +640,10 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         late_ = late;
         worker_ = std::thread([this, window] { listen(window); });
         ++running_;
+        // The limit starts with the operation held up, which the thread may
+        // itself be slow to reach.
+        if (late.count() > 0)
+            wait([&] { return held_.load(); }, std::chrono::seconds(30));
         if (!wait([&] { return started_.load(); }, limit)) {
             const std::string why = "the notification listener did not start within " +
                                     std::to_string(limit.count()) + " ms: after " + elapsed() +
@@ -749,6 +753,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         doing_ = operation;
         {
             std::unique_lock lock(mutex_);
+            held_ = true;
             if (stop_.wait_for(lock, std::exchange(late_, Milliseconds(0)),
                                [&] { return stopping_; }))
                 return false;
@@ -764,6 +769,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     }
     void listen(HWND window) {
         std::set_terminate(say_terminated);
+        doing_ = "CoInitializeEx";
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IUIAutomation5* automation = nullptr;
         IUIAutomationElement* element = nullptr;
@@ -822,7 +828,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     std::mutex mutex_;
     std::condition_variable stop_;
     bool stopping_ = false;
-    std::atomic<bool> started_ = false, stopped_ = false;
+    std::atomic<bool> held_ = false, started_ = false, stopped_ = false;
     bool listening_ = false; // Set before started_, as problem_ is.
     std::string problem_;
     std::vector<std::wstring> said_;
@@ -836,6 +842,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
 // asks UI Automation for anything, so Wine runs this too.
 void slow_listener() {
     std::string said = "nothing";
+    std::cerr << "expected next, as a listener is held up on purpose:\n";
     try {
         const Heard late(GetDesktopWindow(), Heard::Milliseconds(100), std::chrono::minutes(10));
     } catch (const std::runtime_error& e) {

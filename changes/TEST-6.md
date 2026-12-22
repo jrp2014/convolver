@@ -10,9 +10,9 @@
   each stopped in the listener's start, and none with the listener's thread
   joined. The listener and each announcement now have 30 seconds, the test
   prints how long they took, and a slow or failed start names the operation
-  and the elapsed time; a listener started late on purpose checks this. The
-  same exit code on `main` at 1301e0d (22 December 2026) left no dump, so
-  that it was this is inferred. See
+  and the elapsed time; a listener started late on purpose checks this. That
+  the same exit code on `main` at 1301e0d (22 December 2026) was this is
+  not shown (TEST-7). See
   [plug-in tests](../docs/develop/plugin-testing.md#plug-in-format-tests).
 
 ## Done
