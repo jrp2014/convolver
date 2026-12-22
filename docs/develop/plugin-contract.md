@@ -1276,7 +1276,8 @@ How each adapter meets the contract where its format differs:
   the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
   one, with no scroll view inside it and its scroller in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
-  shown changes, and a change inside the workspace keeps those heights
+  shown changes, or Response first draws an analysis, and any other change
+  inside the workspace keeps those heights
   and scrolls it (`FrameNeeds::held`), so a disclosure never moves;
   below the least height the body under the top line scrolls, and
   narrower than the least width it scrolls sideways, the top line keeping

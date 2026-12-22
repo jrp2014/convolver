@@ -187,8 +187,9 @@ struct FrameNeeds {
     // arriving): the explanation and the plot keep their heights and the
     // workspace scrolls, or leaves room at its foot, so nothing in view
     // moves, the disclosure clicked included. Null when the window's size,
-    // the message or the workspace shown has changed: the height is then
-    // shared out again.
+    // the message, the workspace shown or the rest of the top has changed,
+    // or an analysis has drawn its first answer: the height is then shared
+    // out again.
     const FrameLayout* held = nullptr;
 };
 struct FrameLayout {

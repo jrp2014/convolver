@@ -527,11 +527,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND body_view_ = nullptr, workspace_view_ = nullptr;
     HWND body_sheet_ = nullptr, workspace_sheet_ = nullptr;
     // The layout arrange() last gave and what it was given (the client
-    // size, the scale and the rest of the top), held while only the
-    // workspace's own content changes (FrameNeeds::held); shared out again
-    // when the size, the message or the workspace changes.
+    // size, the scale, the rest of the top and whether Response has drawn
+    // its analysis), held while only the workspace's own content changes
+    // (FrameNeeds::held); shared out again when the size, the message, the
+    // workspace or the first answer of an analysis changes it.
     std::optional<FrameLayout> laid_;
-    std::array<double, 4> laid_for_{};
+    std::array<double, 5> laid_for_{};
     bool reshare_ = true;
     int body_scroll_ = 0, workspace_scroll_ = 0, body_hscroll_ = 0;
     int body_content_ = 0, workspace_content_ = 0;
@@ -2640,9 +2641,10 @@ int Editor::arrange(bool place_controls, bool defer) {
     // layout, its scroll bar taking from the height.
     const bool sideways = client_w < px(width_);
     const int height_given = client_h - (sideways ? bar_high : 0);
-    const std::array<double, 4> laid_for{static_cast<double>(client_w),
+    const std::array<double, 5> laid_for{static_cast<double>(client_w),
                                          static_cast<double>(client_h), scale_,
-                                         static_cast<double>(top_end - keep_needs)};
+                                         static_cast<double>(top_end - keep_needs),
+                                         on_response && response_.message.empty() ? 1.0 : 0.0};
     const bool held = !reshare_ && laid_ && laid_for == laid_for_;
     const auto f = frame_layout({.height = height_given / scale_,
                                  .top_line = top_line_end / scale_,

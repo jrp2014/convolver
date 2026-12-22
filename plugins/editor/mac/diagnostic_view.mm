@@ -467,6 +467,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // out again when the size, the message or the workspace changes.
     std::optional<FrameLayout> laid_;
     CGFloat laidTop_;
+    BOOL laidDrawn_; // Whether Response had drawn its analysis: its first answer shares again.
     BOOL reshare_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
     NSStackView* mixNoteRow_; // The mix note's row, its slot kept while Mix applies.
@@ -1078,7 +1079,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [workspaces_ layoutSubtreeIfNeeded];
     const CGFloat workspace = ceil(workspaces_.fittingSize.height);
     const CGFloat playback = [self playbackHeight];
-    const BOOL held = !reshare_ && laid_ && top == laidTop_;
+    const BOOL drawn = plot && _responseWorkspace.content.message.empty();
+    const BOOL held = !reshare_ && laid_ && top == laidTop_ && drawn == laidDrawn_;
     // Narrower than the layout, the body scrolls sideways, its scroller
     // taking from the height.
     const CGFloat layout_width = std::max(size.width, window_width(size.width));
@@ -1135,6 +1137,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     laid_->explanation = scrollHeight_.constant;
     laid_->plot = plot ? _responseWorkspace.plotHeight : 0;
     laidTop_ = top;
+    laidDrawn_ = drawn;
     reshare_ = NO;
 }
 
