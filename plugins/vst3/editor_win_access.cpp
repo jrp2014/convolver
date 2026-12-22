@@ -48,7 +48,8 @@ constexpr DWORD self_child = CHILDID_SELF;
 // own parameter slider.
 class Element final : public IRawElementProviderSimple,
                       public IValueProvider,
-                      public IExpandCollapseProvider {
+                      public IExpandCollapseProvider,
+                      public IInvokeProvider {
   public:
     // A focusable slider with a name and value; a focusable button with a
     // name, whose menu opens and closes; or an element screen readers do
@@ -77,6 +78,8 @@ class Element final : public IRawElementProviderSimple,
             *out = static_cast<IValueProvider*>(this);
         else if (kind_ == Kind::menu_button && id == __uuidof(IExpandCollapseProvider))
             *out = static_cast<IExpandCollapseProvider*>(this);
+        else if (kind_ == Kind::menu_button && id == __uuidof(IInvokeProvider))
+            *out = static_cast<IInvokeProvider*>(this);
         else
             return E_NOINTERFACE;
         AddRef();
@@ -99,6 +102,9 @@ class Element final : public IRawElementProviderSimple,
             AddRef();
         } else if (kind_ == Kind::menu_button && pattern == UIA_ExpandCollapsePatternId) {
             *out = static_cast<IExpandCollapseProvider*>(this);
+            AddRef();
+        } else if (kind_ == Kind::menu_button && pattern == UIA_InvokePatternId) {
+            *out = static_cast<IInvokeProvider*>(this);
             AddRef();
         }
         return S_OK;
@@ -176,6 +182,10 @@ class Element final : public IRawElementProviderSimple,
                          MAKEWPARAM(GetDlgCtrlID(window_), BN_CLICKED),
                          reinterpret_cast<LPARAM>(window_));
         return S_OK;
+    }
+    // A screen reader's own press, as Windows' push buttons take it.
+    HRESULT STDMETHODCALLTYPE Invoke() override {
+        return Expand();
     }
     HRESULT STDMETHODCALLTYPE Collapse() override {
         if (open_)

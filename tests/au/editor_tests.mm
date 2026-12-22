@@ -2199,14 +2199,23 @@ void response_workspace() {
     // Copy Data names the mode first, then the curves with their units.
     NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
     response.pasteboard = board;
+    // Where the button is now: a view chosen since may have moved its line.
+    const NSRect options_before = in_scroll(response.optionsMenu);
     [response copyData:nil];
     NSString* copied = [board stringForType:NSPasteboardTypeString];
     require([copied hasPrefix:@(response.content.caption.c_str())] &&
-                contains(copied, "Frequency (Hz)\t") &&
-                [[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Copied"] &&
-                spoken() == "Plot options, menu button" &&
-                NSEqualRects(in_scroll(response.optionsMenu), options_then),
+                contains(copied, "Frequency (Hz)\t"),
             "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
+    // Its answer stands in the button, which keeps its name and its place.
+    [response layoutSubtreeIfNeeded];
+    require([[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Copied"] &&
+                spoken() == "Plot options, menu button",
+            "Copy Data's answer: the button shows " +
+                text([response.optionsMenu itemAtIndex:0].title) + ", VoiceOver hears " + spoken());
+    require(NSEqualRects(in_scroll(response.optionsMenu), options_before),
+            "Copy Data's answer moved Plot options: " +
+                text(NSStringFromRect(in_scroll(response.optionsMenu))) + " from " +
+                text(NSStringFromRect(options_before)));
     [board releaseGlobally];
     // Another workspace stops reading; Response comes back as it was.
     [view showWorkspace:2];
