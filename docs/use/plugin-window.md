@@ -662,12 +662,13 @@ as the VST3 window above, except:
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
 - The window gives screen readers control names and slider values through
-  UI Automation. In [REAPER on Windows with Convolver 1.4.53](../project/host-compatibility.md#windows-hosts),
+  UI Automation: the Gain slider reads its setting, such as "−12 dB", and
+  Mix its share of wet sound, such as "100% wet". With Convolver 1.4.53,
+  in [REAPER on Windows](../project/host-compatibility.md#windows-hosts),
   Narrator reported Gain as a percentage of the slider's travel (48% at
-  −12 dB). Tab to the Gain box to read the value in dB. Mix is the
-  percentage of wet sound. If a file fails to load, move to the message
-  to read the reason. Narrator may skip the warning when it appears.
-  NVDA still needs checking.
+  −12 dB); there, Tab to the Gain box to read the value in dB. If a file
+  fails to load, move to the message to read the reason. Narrator may
+  skip the warning when it appears. NVDA still needs checking.
 - The window follows the screen's scaling and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.

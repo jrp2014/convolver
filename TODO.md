@@ -565,9 +565,12 @@ relevant to a convolver unless the product changes.
   allows the next refusal to be announced.
 - [ ] **VST3-33 — The Windows window level with macOS.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
-  Narrator gave 48% for −12 dB and omitted “wet” for Mix. Make the
-  sliders announce the actual dB and % wet on focus and on changes.
-  Check whether repeated entries in Speech Recap are spoken twice.
+  Narrator gave 48% for −12 dB and omitted “wet” for Mix: it read the
+  trackbars' own UI Automation element, which gives their position, and
+  not the value given through MSAA. Each trackbar now has an element of
+  its own, a slider whose Value is its setting, which `vst3.editor`
+  reads. Check in N7 that Narrator says the dB and % wet on focus and on
+  changes, and whether repeated entries in Speech Recap are spoken twice.
   Still to check with a person are focus, tooltips, trackbar clicks
   and both Narrator and NVDA ([Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)).
   Other differences from the 28 November 2026 parity check include

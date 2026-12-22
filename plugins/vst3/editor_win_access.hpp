@@ -3,8 +3,9 @@
 // PLUG-105: what Convolver's Windows window (editor_win.cpp) tells screen
 // readers beyond its controls' own text, through IAccPropServices (MSAA,
 // which UI Automation bridges for Narrator and NVDA): names, descriptions,
-// values and announcements. Apart from the window so that only this file
-// needs oleacc and UI Automation and owns the COM service's lifetime.
+// values and announcements. VST3-33: where that bridge loses what was
+// given (a trackbar's value), UI Automation is told directly. Apart from the window so that only
+// this file needs oleacc and UI Automation and owns the COM service's lifetime.
 #include "editor_win_resources.hpp"
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 #include <windows.h>
 
 struct IAccPropServices;
+struct IRawElementProviderSimple;
 
 namespace convolver::vst3::win {
 // One window's annotations, from attachment until the window closes. The
@@ -40,6 +42,11 @@ class ScreenReaders {
     // position, or its own again when empty; screen readers are told it
     // changed. False when it could not be set.
     bool value(HWND control, const std::wstring& text);
+    // VST3-33: the trackbar `control`, named `words`, as UI Automation gives
+    // it to Narrator: a slider whose value is the one value() gives. A
+    // trackbar's own element gives only its position, which Narrator reads
+    // as a percentage of its travel, and takes no value given through MSAA.
+    void slider(HWND control, const std::wstring& words);
     // PLUG-102: `control`'s text read at once, as VoiceOver does an
     // announcement: a UI Automation live region, assertive.
     void announce(HWND control);
@@ -50,9 +57,13 @@ class ScreenReaders {
   private:
     IAccPropServices* service();
     void remember(HWND control);
+    // The UI Automation element of a control given one (slider()), or null.
+    IRawElementProviderSimple* element(HWND control) const;
 
     std::optional<resources::Com> com_;
     IAccPropServices* service_ = nullptr;
     std::vector<HWND> named_; // Controls given a property, cleared on stop().
+    // Each control with its own element, released on stop().
+    std::vector<std::pair<HWND, IRawElementProviderSimple*>> elements_;
 };
 } // namespace convolver::vst3::win

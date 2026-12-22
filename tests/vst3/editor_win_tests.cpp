@@ -33,6 +33,7 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <oleacc.h>
 #include <shlobj.h>
 #include <uiautomation.h>
 
@@ -366,9 +367,12 @@ std::wstring spoken_name(HWND control) {
     return name;
 }
 
-// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it,
-// and the one through its MSAA bridge, as NVDA reads it, joined as "value |
-// MSAA value", so a failure shows both; "(none)" for one that gives no text.
+// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it
+// (its Value pattern: Narrator reads a RangeValue, the trackbar's own, as a
+// percentage of its travel), and its value through MSAA, as NVDA may read
+// it, joined as "value | MSAA value", so a failure shows both; "(none)"
+// for one that gives no text, and "(not a slider)" for an element that is
+// not one.
 std::wstring spoken_value(HWND control) {
     IUIAutomation* automation = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
@@ -377,22 +381,40 @@ std::wstring spoken_value(HWND control) {
     std::wstring spoken;
     IUIAutomationElement* element = nullptr;
     if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
-        for (const PROPERTYID id :
-             {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId}) {
-            VARIANT value;
-            VariantInit(&value);
-            if (id != UIA_ValueValuePropertyId)
-                spoken += L" | ";
-            if (SUCCEEDED(element->GetCurrentPropertyValue(id, &value)) && value.vt == VT_BSTR &&
-                value.bstrVal)
-                spoken += value.bstrVal;
-            else
-                spoken += L"(none)";
-            VariantClear(&value);
-        }
+        CONTROLTYPEID type = 0;
+        IUIAutomationValuePattern* value = nullptr;
+        BSTR text = nullptr;
+        if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_SliderControlTypeId)
+            spoken += L"(not a slider) ";
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+                                                   __uuidof(IUIAutomationValuePattern),
+                                                   reinterpret_cast<void**>(&value))) &&
+            value && SUCCEEDED(value->get_CurrentValue(&text)) && text)
+            spoken += text;
+        else
+            spoken += L"(none)";
+        SysFreeString(text);
+        if (value)
+            value->Release();
         element->Release();
     }
     automation->Release();
+    spoken += L" | ";
+    IAccessible* msaa = nullptr;
+    VARIANT self;
+    VariantInit(&self);
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+    BSTR text = nullptr;
+    if (SUCCEEDED(AccessibleObjectFromWindow(control, static_cast<DWORD>(OBJID_CLIENT),
+                                             IID_IAccessible, reinterpret_cast<void**>(&msaa))) &&
+        msaa && SUCCEEDED(msaa->get_accValue(self, &text)) && text)
+        spoken += text;
+    else
+        spoken += L"(none)";
+    SysFreeString(text);
+    if (msaa)
+        msaa->Release();
     return spoken;
 }
 

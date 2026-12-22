@@ -1816,7 +1816,12 @@ void Editor::create_controls() {
                 colours_[s.low_label] = colours_[s.high_label] = grey_;
             }
         }
-        screen_readers_.name(s.control, s.name);
+        // VST3-33: a trackbar is a slider with its setting as its value for
+        // Narrator, which reads UI Automation; a list is named.
+        if (s.list)
+            screen_readers_.name(s.control, s.name);
+        else
+            screen_readers_.slider(s.control, s.name);
         if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
             Setting& m = settings_[gain_mode_];
             m.value = make(L"STATIC", L"", shown | label,
