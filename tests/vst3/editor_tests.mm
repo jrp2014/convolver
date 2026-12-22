@@ -211,8 +211,29 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
     require(NSHeight(workspace.documentView.frame) > NSHeight(workspace.contentView.bounds) + 20,
             "Tab: the workspace has nothing to scroll");
+    // On the desktop, as a host shows it: a window that is not there takes
+    // no keys.
+    [window orderFrontRegardless];
     [window recalculateKeyViewLoop];
-    [window makeFirstResponder:nil];
+    require([window makeFirstResponder:shown.chooseButton], "Tab: Choose Filter took no focus");
+    std::cout << "tab probe: full access " << NSApp.isFullKeyboardAccessEnabled << ", visible "
+              << window.isVisible << ", key " << window.isKeyWindow << ", can "
+              << shown.chooseButton.canBecomeKeyView << ", next "
+              << text(shown.chooseButton.nextValidKeyView.className) << '\n';
+    for (int i = 0; i < 30; ++i) {
+        [window selectNextKeyView:nil];
+        NSView* f = [window.firstResponder isKindOfClass:[NSView class]]
+                        ? static_cast<NSView*>(window.firstResponder)
+                        : nil;
+        std::cout << "tab probe " << i << ": " << text(window.firstResponder.className) << " \""
+                  << (f ? text(f.accessibilityLabel) : std::string()) << "\" in document "
+                  << (f && [f isDescendantOf:workspace.documentView]) << ", at "
+                  << (f ? text(NSStringFromRect([workspace.contentView convertRect:f.bounds
+                                                                          fromView:f]))
+                        : std::string())
+                  << ", clip " << text(NSStringFromRect(workspace.contentView.bounds)) << '\n';
+    }
+    [window makeFirstResponder:shown.chooseButton];
     std::vector<NSView*> met;
     std::string lost;
     std::size_t inside = 0;
@@ -235,6 +256,8 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
         require(tab != nil, "Tab: no key event");
         [window sendEvent:tab];
         NSResponder* first = window.firstResponder;
+        std::cout << "tab probe key " << i << ": " << text(first.className) << ", clip "
+                  << text(NSStringFromRect(workspace.contentView.bounds)) << '\n';
         // A box being typed in is edited by the window's field editor.
         if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
             first = static_cast<NSResponder*>(static_cast<NSText*>(first).delegate);
@@ -1005,17 +1028,6 @@ void window(const std::filesystem::path& picture) {
                     NSHeight(shown.frame) == 700,
                 "resizing: the host's size became " + text(NSStringFromRect(shown.frame)));
 
-        // PLUG-110: at the least height with Plot options open, the
-        // workspace scrolls and Tab brings each control into view.
-        ViewRect low(0, 0, 560, static_cast<int32>([shown sizeWithin:NSMakeSize(560, 100)].height));
-        require(view->onSize(&low) == kResultTrue &&
-                    response.optionsButton.state == NSControlStateValueOff,
-                "Tab: the least height");
-        [response.optionsButton performClick:nil];
-        tab_reveals(shown);
-        [response.optionsButton performClick:nil];
-        [shown.window makeFirstResponder:nil];
-
         // PLUG-110: the size the window opens at, with Response, playing and
         // then with a file refused: what each part of the height gets, and
         // the pictures CI keeps. The description and the bar stand still.
@@ -1052,6 +1064,18 @@ void window(const std::filesystem::path& picture) {
             keep_picture(shown, refused);
         }
         std::filesystem::remove_all(refused_folder);
+
+        // PLUG-110: at the least height with Plot options open, the
+        // workspace scrolls and Tab brings each control into view.
+        ViewRect low(0, 0, 560, static_cast<int32>([shown sizeWithin:NSMakeSize(560, 100)].height));
+        require(view->onSize(&low) == kResultTrue &&
+                    response.optionsButton.state == NSControlStateValueOff,
+                "Tab: the least height");
+        [response.optionsButton performClick:nil];
+        tab_reveals(shown);
+        [response.optionsButton performClick:nil];
+        [shown.window makeFirstResponder:nil];
+        [shown.window orderOut:nil];
         require(frame.asked.empty(), "resizing asked the host for a size");
     }
 
