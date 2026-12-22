@@ -47,10 +47,11 @@ bool place_in_host(Display* display, Window own, Window parent) {
     });
 }
 
-void take_keyboard(Display* display, Window own) {
+void take_keyboard(Display* display, Window own, unsigned long time) {
     // A window that is not viewable (the host has just hidden its own)
     // cannot take it: the server's refusal is not an error here.
-    accepted(display, [&] { XSetInputFocus(display, own, RevertToParent, CurrentTime); });
+    accepted(display,
+             [&] { XSetInputFocus(display, own, RevertToParent, static_cast<Time>(time)); });
 }
 
 void resize_in_host(Display* display, Window own, unsigned width, unsigned height) {
@@ -80,6 +81,12 @@ void tell_place(Display* display, Window own) {
         event.xconfigure.override_redirect = attributes.override_redirect;
         XSendEvent(display, own, False, StructureNotifyMask, &event);
     });
+}
+
+void watch_place(Display* display, Window host) {
+    // This program's own interest in the host's window: the host's own
+    // selection of events on it is untouched.
+    accepted(display, [&] { XSelectInput(display, host, StructureNotifyMask); });
 }
 
 void make_transient(Display* display, Window dialog, Window host) {

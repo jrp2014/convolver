@@ -4,6 +4,7 @@
 #include "window_model.hpp"
 #include <charconv>
 #include <cstring>
+#include <fcntl.h>
 #include <string_view>
 
 namespace convolver::window {
@@ -48,6 +49,11 @@ std::optional<Arguments> arguments(int argc, const char* const* argv) {
 }
 
 Session::Session(int socket) : socket_(socket) {
+    // The plug-in gave the socket as an open descriptor, so it would pass to
+    // every process a toolkit starts (a web view's helpers, a desktop
+    // service): while one of those lived, the plug-in would never see this
+    // program end.
+    ::fcntl(socket_, F_SETFD, FD_CLOEXEC);
     send(socket_, Kind::hello, number(protocol_version), Wait::for_room);
     show({}); // Until the first report: as with no report to give.
 }
@@ -127,6 +133,9 @@ void Session::choose(const std::string& path) {
 }
 void Session::set_bypass(bool on) {
     send(socket_, Kind::set_bypass, flag(on), Wait::for_room);
+}
+void Session::missed(const std::string& why) {
+    send(socket_, Kind::missed, why.substr(0, most_payload), Wait::for_room);
 }
 void Session::fail(const std::string& why) {
     send(socket_, Kind::failed, why.substr(0, most_payload), Wait::for_room);

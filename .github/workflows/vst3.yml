@@ -587,6 +587,24 @@ jobs:
             tests: -R '^vst3\.adapter$'
             cache: vst3-tsan-ubuntu-latest
             tsan: true
+          # PLUG-112, a prototype: the opt-in Linux window, which no other
+          # job builds. The plug-in's side against a scripted window program
+          # (window.program, vst3.editor), and each face of the program in a
+          # real X11 window under a virtual display at 100%, 150% and 200%
+          # (window.face.*, tests/window/faces_test.py), which needs the
+          # toolkits, a window manager and the accessibility bus.
+          - name: Linux window prototype (Debug, ASan and UBSan, Qt 6 and GTK 4)
+            configure: >-
+              -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_FFT_BACKEND=FFTW
+              -DCONVOLVER_BUILD_LINUX_WINDOW=ON
+            targets: convolver_window_suite
+            tests: -L window
+            cache: vst3-window-ubuntu-latest
+            tsan: false
+            window: true
+            packages: >-
+              qt6-base-dev libgtk-4-dev libx11-dev xvfb openbox xdotool x11-utils
+              x11-xserver-utils dbus at-spi2-core python3-gi gir1.2-atspi-2.0 imagemagick
     env:
       # Every race is reported, with both threads' stacks, and any report
       # fails the test when it exits.
@@ -608,7 +626,7 @@ jobs:
           lock: vst3-sdk-lock
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Linux libraries
-        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev ${{ matrix.packages }}
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:
@@ -645,11 +663,31 @@ jobs:
           object=$(find build-vst3 -path '*convolver_vst3_test_adapter.dir*' -name 'processor.cpp.o' | head -n 1)
           test -n "$object"
           nm "$object" | grep -c ' U __tsan_func_entry'
+      # A toolkit that CMake did not find would leave its face out without a
+      # word: both faces' tests must be there.
+      - name: Check that both faces are tested
+        if: matrix.window
+        run: |
+          ctest --test-dir build-vst3 -N -L window | tee window-tests.txt
+          grep -q 'window\.face\.qt6\.150' window-tests.txt
+          grep -q 'window\.face\.gtk4\.150' window-tests.txt
+          grep -q 'vst3\.editor' window-tests.txt
+          grep -q 'window\.program' window-tests.txt
       # A test renamed away from the selection fails rather than passing unrun.
       - name: Test
         run: >-
           ctest --test-dir build-vst3 --output-on-failure --output-junit junit.xml
           --no-tests=error ${{ matrix.tests }}
+      # PLUG-112: a picture of each face at each scale and the list a screen
+      # reader is offered, kept from passing runs too: they are the record
+      # the face is chosen from.
+      - name: Keep the faces' pictures and accessibility lists
+        if: always() && matrix.window
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-window-faces
+          path: build-vst3/window/faces
+          if-no-files-found: warn
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python scripts/release/resolve.py explain-failure

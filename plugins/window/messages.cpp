@@ -28,6 +28,7 @@ bool known(std::uint32_t kind) {
     case Kind::set_bypass:
     case Kind::failed:
     case Kind::closed:
+    case Kind::missed:
         return true;
     }
     return false;

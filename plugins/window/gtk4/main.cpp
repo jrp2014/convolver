@@ -33,6 +33,7 @@ struct Face {
     GtkWidget* description = nullptr;
     GtkWidget* headline = nullptr;
     GtkWidget* message = nullptr;
+    GtkWidget* message_scroll = nullptr; // Around message.
     GtkWidget* dialog = nullptr;
     bool showing = false; // refresh() is setting Bypass: not the user's change.
     bool done = false;
@@ -79,7 +80,8 @@ void refresh(Face& face) {
     gtk_widget_set_tooltip_text(face.bypass, shown.bypass_help.c_str());
     set_text(face.description, shown.description, true);
     set_text(face.headline, shown.headline, true);
-    set_text(face.message, shown.message, true);
+    set_text(face.message, shown.message, false);
+    gtk_widget_set_visible(face.message_scroll, !shown.message.empty());
 }
 
 // The size the window needs now, in the screen's pixels.
@@ -148,10 +150,12 @@ void bypass_toggled(GtkCheckButton* button, gpointer data) {
 }
 
 // A click in the window takes the keyboard for it (embed_x11.hpp).
-void clicked(GtkGestureClick*, int, double, double, gpointer data) {
+void clicked(GtkGestureClick* click, int, double, double, gpointer data) {
     auto& face = *static_cast<Face*>(data);
     if (const Window own = window_of(face.window))
-        convolver::window::take_keyboard(display_of(face.window), own);
+        convolver::window::take_keyboard(
+            display_of(face.window), own,
+            gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click)));
 }
 
 gboolean readable(int, GIOCondition, gpointer data) {
@@ -199,7 +203,13 @@ int main(int argc, char** argv) {
     // needs no graphics driver in this process; a user's own choice stands.
     ::setenv("GDK_BACKEND", "x11", 1);
     ::setenv("GSK_RENDERER", "cairo", 0);
-    // What a screen reader calls the program.
+    // What a screen reader calls the program (GTK gives it the program's
+    // name), and the names GTK's file dialog records with a chosen file in
+    // the desktop's list of recent files. With an application name and no
+    // program name, GTK 4.14 ended the program, in GLib's
+    // g_bookmark_file_get_application_info, the second time its dialog
+    // opened.
+    g_set_prgname("Convolver");
     g_set_application_name("Convolver");
     if (!gtk_init_check()) {
         session.fail("GTK could not start on the X11 display");
@@ -236,7 +246,15 @@ int main(int argc, char** argv) {
     gtk_box_append(GTK_BOX(column), top);
     gtk_box_append(GTK_BOX(column), face.description);
     gtk_box_append(GTK_BOX(column), face.headline);
-    gtk_box_append(GTK_BOX(column), face.message);
+    // The explanation scrolls, so that what the window shows never decides
+    // how small the host may make it (PLUG-110).
+    gtk_widget_set_valign(face.message, GTK_ALIGN_START);
+    face.message_scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(face.message_scroll), GTK_POLICY_NEVER,
+                                   GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(face.message_scroll), face.message);
+    gtk_widget_set_vexpand(face.message_scroll, TRUE);
+    gtk_box_append(GTK_BOX(column), face.message_scroll);
     gtk_window_set_child(GTK_WINDOW(face.window), column);
 
     g_signal_connect(choose_button, "clicked", G_CALLBACK(choose), &face);
@@ -253,15 +271,16 @@ int main(int argc, char** argv) {
         return 0;
     refresh(face);
     const convolver::window::Size size = first.size.value_or(arguments->size);
-    const int scale = std::max(1, gtk_widget_get_scale_factor(face.window));
-    gtk_window_set_default_size(GTK_WINDOW(face.window), static_cast<int>(size.width) / scale,
-                                static_cast<int>(size.height) / scale);
+    take(face, size);
     gtk_widget_realize(face.window);
     if (!convolver::window::place_in_host(display_of(face.window), window_of(face.window),
                                           arguments->parent)) {
-        session.fail("the host's window is not there");
+        session.missed("the host's window is not there");
         return 1;
     }
+    // Again, now that the window exists: its size to the pixel, which
+    // GTK's whole units do not reach at an odd size on a scaled desktop.
+    take(face, size);
     g_signal_connect(gtk_widget_get_display(face.window), "xevent", G_CALLBACK(x_event), &face);
     gtk_window_present(GTK_WINDOW(face.window));
     g_unix_fd_add(arguments->socket, static_cast<GIOCondition>(G_IO_IN | G_IO_HUP), readable,

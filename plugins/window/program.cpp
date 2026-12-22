@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "program.hpp"
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <mutex>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <system_error>
+#include <thread>
 #include <time.h>
 #include <unistd.h>
 #include <vector>
@@ -44,24 +49,69 @@ std::string described(const siginfo_t& info) {
            (name ? " (" + std::string(name) + ")" : std::string());
 }
 
-// The programs stop() left running or uncollected (Program::collect()).
+// The programs stop() left running or uncollected. No view may be open
+// again in this host's run to collect them (the last window has closed), and
+// the host's run loop is only there while a view is, so while any is left a
+// thread looks again, at first after `first_look` and then less and less
+// often, and ends once none is. It only waits and collects: it touches
+// nothing of the host's and nothing of a view's.
+constexpr auto first_look = std::chrono::milliseconds(50);
+constexpr auto slowest_look = std::chrono::milliseconds(2000);
 struct Left {
     int handle; // A pidfd, or -1.
     pid_t pid;
 };
 class LeftList {
   public:
+    // When the plug-in's library is unloaded or the host exits: the thread
+    // is told to end and has ended before this returns, at once, since it
+    // waits on the condition this signals.
     ~LeftList() {
+        {
+            const std::lock_guard lock(mutex_);
+            leaving_ = true;
+        }
+        wake_.notify_all();
+        if (watcher_.joinable())
+            watcher_.join();
         for (const Left& one : list_)
             if (one.handle >= 0)
                 ::close(one.handle);
     }
+    LeftList() = default;
+    LeftList(const LeftList&) = delete;
+    LeftList& operator=(const LeftList&) = delete;
+
     void add(Left one) {
         const std::lock_guard lock(mutex_);
         list_.push_back(one);
+        if (watching_)
+            return;
+        // An earlier thread that found nothing left has said so under this
+        // lock and takes it no more: it ends without waiting for anything.
+        if (watcher_.joinable())
+            watcher_.join();
+        // The thread takes none of the host's signals: it starts with all
+        // of them blocked, and this thread's own are put back at once.
+        sigset_t all, before;
+        ::sigfillset(&all);
+        const bool blocked = ::pthread_sigmask(SIG_BLOCK, &all, &before) == 0;
+        try {
+            watcher_ = std::thread([this] { watch(); });
+            watching_ = true;
+        } catch (const std::system_error&) {
+            // No thread to be had: the next start() or stop() collects it.
+        }
+        if (blocked)
+            ::pthread_sigmask(SIG_SETMASK, &before, nullptr);
     }
     std::size_t collect() noexcept {
         const std::lock_guard lock(mutex_);
+        return collect_locked();
+    }
+
+  private:
+    std::size_t collect_locked() noexcept {
         std::erase_if(list_, [](const Left& one) {
             siginfo_t info{};
             const int waited =
@@ -76,10 +126,26 @@ class LeftList {
         });
         return list_.size();
     }
+    void watch() {
+        ::pthread_setname_np(::pthread_self(), "convolver-left"); // For a debugger's thread list.
+        auto look = first_look;
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            if (leaving_ || collect_locked() == 0) {
+                watching_ = false;
+                return;
+            }
+            wake_.wait_for(lock, look, [this] { return leaving_; });
+            look = std::min(look * 2, slowest_look);
+        }
+    }
 
-  private:
     std::mutex mutex_;
+    std::condition_variable wake_;
     std::vector<Left> list_;
+    std::thread watcher_;
+    bool watching_ = false; // watch() runs and will look again.
+    bool leaving_ = false;
 };
 LeftList& left() {
     static LeftList list;
@@ -122,8 +188,9 @@ std::string face_program(const std::string& folder) {
 }
 
 std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent, Size size,
-                                        std::string& error) {
+                                        std::string& error, bool& lasting) {
     collect();
+    lasting = false;
     std::array<int, 2> ends{-1, -1};
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends.data()) != 0) {
         error = std::string("no socket pair: ") + std::strerror(errno);
@@ -178,6 +245,9 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     if (failed) {
         ::close(ends[0]);
         error = "could not start " + path + ": " + std::strerror(failed);
+        // Out of memory or processes now; anything else is the program's
+        // file, which will be the same next time.
+        lasting = failed != ENOMEM && failed != EAGAIN;
         return nullptr;
     }
     std::unique_ptr<Program> program(new Program);
@@ -214,29 +284,20 @@ const std::string& Program::stop() {
     const idtype_t type = handle_ >= 0 ? P_PIDFD : P_PID;
     const auto id = static_cast<id_t>(handle_ >= 0 ? handle_ : pid_);
     siginfo_t info{};
-    // Had it ended by itself? Then say how.
-    int waited = ::waitid(type, id, &info, WEXITED | WNOHANG);
-    int unsignalled = 0; // Why it could not be told to end, if it could not.
-    bool ended = false;  // The kernel said it ended, though it cannot be collected yet.
-    if (waited == 0 && info.si_pid == 0) {
-        const long sent = handle_ >= 0
-                              ? ::syscall(SYS_pidfd_send_signal, handle_, SIGKILL, nullptr, 0)
-                              : ::kill(pid_, SIGKILL);
-        // ESRCH: it ended, or the host collected it, a moment ago; the wait
-        // below says which.
-        if (sent != 0 && errno != ESRCH)
-            unsignalled = errno;
-        // The host's UI thread waits here, so never without a limit, and
-        // not at all for a program that was not told to end.
-        const auto until = std::chrono::steady_clock::now() + most_stop;
+    const auto began = std::chrono::steady_clock::now();
+    // Waits until `until` for the program to end; true once it has ended
+    // and been collected, or the host has collected it.
+    bool ended = false; // The kernel said it ended, though it cannot be collected yet.
+    int waited = 0;
+    const auto wait_until = [&](std::chrono::steady_clock::time_point until) {
         for (;;) {
             waited = ::waitid(type, id, &info, WEXITED | WNOHANG);
             if (waited != 0 || info.si_pid != 0)
-                break;
+                return true;
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
                 until - std::chrono::steady_clock::now());
-            if (unsignalled || remaining.count() <= 0)
-                break;
+            if (remaining.count() <= 0)
+                return false;
             if (handle_ >= 0 && !ended) {
                 pollfd end{handle_, POLLIN, 0};
                 ended = ::poll(&end, 1, static_cast<int>(remaining.count())) > 0;
@@ -245,6 +306,21 @@ const std::string& Program::stop() {
                 ::nanosleep(&nap, nullptr);
             }
         }
+    };
+    // With its socket closed a window program ends by itself, in order;
+    // one that has not within the grace is killed. The host's UI thread
+    // waits here, so never past `most_stop` in all, and not at all for a
+    // program that could not be told to end.
+    int unsignalled = 0; // Why it could not be told to end, if it could not.
+    if (!wait_until(began + stop_grace)) {
+        const long sent = handle_ >= 0
+                              ? ::syscall(SYS_pidfd_send_signal, handle_, SIGKILL, nullptr, 0)
+                              : ::kill(pid_, SIGKILL);
+        // ESRCH: it ended, or the host collected it, a moment ago; the wait
+        // below says which.
+        if (sent != 0 && errno != ESRCH)
+            unsignalled = errno;
+        wait_until(unsignalled ? began : began + most_stop);
     }
     if (waited != 0) {
         ending_ = "ended, and the host collected it"; // ECHILD: the host waits for every child.

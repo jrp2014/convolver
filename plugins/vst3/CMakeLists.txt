@@ -135,24 +135,35 @@ target_link_libraries(convolver_vst3 PRIVATE Convolver::host sdk ${vst3_file_lib
     ${vst3_editor_libraries})
 add_dependencies(convolver_vst3 convolver_build_version)
 # PLUG-112, a prototype: the window programs beside the plug-in's library,
-# where the view looks for them. Each copy follows its own program and the
-# bundle (a rule that ran only when the plug-in was linked left an older
-# program in the bundle after the program alone was rebuilt), and is part of
-# every build.
+# where the view looks for them. The copy in the bundle is the rule's own
+# output and follows its program, so the build makes it again when the
+# program changes and when the copy has been deleted, and the plug-in
+# depends on the copies, so building convolver_vst3 alone brings them. (A
+# rule that ran when the plug-in was linked left an older program in the
+# bundle; one that wrote a marker file beside the build never noticed a
+# deleted copy, and was no part of a build of the plug-in alone.) The SDK
+# puts the library in a folder it names when CMake runs, read here.
 if(CONVOLVER_BUILD_LINUX_WINDOW AND convolver_window_faces)
+    get_target_property(vst3_library_dir convolver_vst3 LIBRARY_OUTPUT_DIRECTORY)
+    if(NOT vst3_library_dir OR vst3_library_dir MATCHES "\\$<")
+        message(FATAL_ERROR "The VST3 SDK no longer says where the plug-in's library goes "
+            "(LIBRARY_OUTPUT_DIRECTORY is '${vst3_library_dir}'), so the window programs "
+            "cannot be put beside it; see plugins/vst3/CMakeLists.txt")
+    endif()
     set(vst3_window_copies)
     foreach(face IN LISTS convolver_window_faces)
-        set(copied "${CMAKE_CURRENT_BINARY_DIR}/${face}.copied")
+        get_target_property(face_file ${face} OUTPUT_NAME)
+        set(copied "${vst3_library_dir}/${face_file}")
         add_custom_command(OUTPUT "${copied}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${face}>"
-                "$<TARGET_FILE_DIR:convolver_vst3>/$<TARGET_FILE_NAME:${face}>"
-            COMMAND "${CMAKE_COMMAND}" -E touch "${copied}"
-            DEPENDS ${face} convolver_vst3
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${vst3_library_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:${face}>" "${copied}"
+            DEPENDS ${face}
             COMMENT "Copying ${face} into the VST3 bundle"
             VERBATIM)
         list(APPEND vst3_window_copies "${copied}")
     endforeach()
     add_custom_target(convolver_vst3_window_programs ALL DEPENDS ${vst3_window_copies})
+    add_dependencies(convolver_vst3 convolver_vst3_window_programs)
 endif()
 # VST3-12: on Linux the module exports only its entry points, as the LV2
 # library does, so the libsndfile built into a package cannot clash with a
@@ -305,6 +316,39 @@ if(CONVOLVER_BUILD_TESTS)
             if(convolver_window_faces)
                 add_dependencies(convolver_vst3_x11_host ${convolver_window_faces})
             endif()
+            # Each face in that host under a virtual display of its own, at
+            # 100%, 150% and 200%, used through the accessibility interface,
+            # the pointer and the keyboard (tests/window/faces_test.py says
+            # what it needs). PyGObject comes with the system's Python, not
+            # with one installed beside it, so that one is looked for first.
+            find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+            set(faces_python "${Python3_EXECUTABLE}")
+            foreach(candidate IN ITEMS /usr/bin/python3 /usr/bin/python3.14 /usr/bin/python3.13
+                    /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.10)
+                if(EXISTS "${candidate}")
+                    execute_process(COMMAND "${candidate}" -c
+                        "import gi; gi.require_version('Atspi', '2.0'); from gi.repository import Atspi"
+                        RESULT_VARIABLE faces_python_failed OUTPUT_QUIET ERROR_QUIET)
+                    if(NOT faces_python_failed)
+                        set(faces_python "${candidate}")
+                        break()
+                    endif()
+                endif()
+            endforeach()
+            foreach(face IN LISTS convolver_window_faces)
+                string(REPLACE "convolver_window_" "" face_name "${face}")
+                foreach(percent IN ITEMS 100 150 200)
+                    math(EXPR whole "${percent} / 100")
+                    math(EXPR tenths "${percent} % 100 / 10")
+                    add_test(NAME window.face.${face_name}.${percent}
+                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                            --scale "${whole}.${tenths}"
+                            --keep "${Convolver_BINARY_DIR}/window/faces")
+                    set_tests_properties(window.face.${face_name}.${percent} PROPERTIES
+                        LABELS "vst3;window;real-libraries" TIMEOUT 240)
+                endforeach()
+            endforeach()
         endif()
     endif()
     if(CONVOLVER_VST3_RUNTIME_VALIDATION)
@@ -494,6 +538,20 @@ if(CONVOLVER_BUILD_TESTS)
             convolver_preset_tool convolver_cli)
         if(TARGET ${target})
             add_dependencies(convolver_vst3_suite ${target})
+        endif()
+    endforeach()
+endif()
+
+# PLUG-112, a prototype: everything the tests labelled "window" run, for the
+# CI job that builds the opt-in Linux window.
+if(CONVOLVER_BUILD_TESTS AND CONVOLVER_BUILD_LINUX_WINDOW AND TARGET convolver_window_tests)
+    add_custom_target(convolver_window_suite)
+    add_dependencies(convolver_window_suite convolver_vst3 convolver_window_tests
+        convolver_window_scripted ${convolver_window_faces})
+    foreach(target IN ITEMS convolver_vst3_editor_tests convolver_vst3_x11_host
+            convolver_vst3_window_programs)
+        if(TARGET ${target})
+            add_dependencies(convolver_window_suite ${target})
         endif()
     endforeach()
 endif()

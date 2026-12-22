@@ -65,7 +65,12 @@ class Session {
     void closed_by_host();
     void choose(const std::string& path);
     void set_bypass(bool on);
+    // Why no window can be shown in this session of the host at all (no
+    // display, a toolkit that will not start).
     void fail(const std::string& why);
+    // Why the window could not be shown this time only: the host's window
+    // had already gone.
+    void missed(const std::string& why);
 
   private:
     void show(const std::string& report);

@@ -3,6 +3,7 @@
 // (plugins/window/messages.hpp) and the plug-in's side that starts, stops
 // and collects the program (program.hpp), against the scripted program
 // (scripted_program.cpp), which this build puts beside this test.
+#include "face.hpp"
 #include "messages.hpp"
 #include "program.hpp"
 #include "scripted.hpp"
@@ -16,6 +17,7 @@
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 using namespace convolver::window;
@@ -44,7 +46,7 @@ void packets() {
             "packet round trip");
     require(read_packet(packet(Kind::shown, {})) == Message{Kind::shown, {}}, "empty payload");
     require(!read_packet("") && !read_packet("abc"), "a packet shorter than a kind was read");
-    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(21)),
+    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(22)),
             "an unknown kind was read");
     const std::string most(most_payload, 'x');
     require(read_packet(packet(Kind::report, most)).has_value(), "the longest payload");
@@ -121,10 +123,12 @@ std::string program_path() {
 // tests that need the number ask the program for it through a file.
 void starts_and_stops() {
     std::string error;
-    require(!Program::start("/nonexistent/convolver-window-qt6", 1, {560, 220}, error) &&
+    bool lasting = false;
+    require(!Program::start("/nonexistent/convolver-window-qt6", 1, {560, 220}, error, lasting) &&
                 error.find("could not start /nonexistent/convolver-window-qt6: ") == 0 &&
                 error.find("No such file") != std::string::npos,
             "a missing program: " + error);
+    require(lasting, "a missing program was taken as a passing fault");
 
     // An open file of the host's that is not close-on-exec must not reach
     // the program: it gets the three standard descriptors and its socket.
@@ -132,7 +136,7 @@ void starts_and_stops() {
     require(leak >= 0, "open a file to leak");
     {
         Scripted script("hello\nexpect hello\nshown\n");
-        auto program = Program::start(program_path(), 0x1234abcd, {600, 300}, error);
+        auto program = Program::start(program_path(), 0x1234abcd, {600, 300}, error, lasting);
         require(program != nullptr, "start: " + error);
         script.wait_for("start ");
         require(script.last("start ") ==
@@ -149,18 +153,39 @@ void starts_and_stops() {
                 "send size and bypass");
         script.wait_for("bypass 1");
         require(script.count("size 640 480") == 1, "the size arrived");
-        require(program->stop() == "was stopped", program->stop());
+        // Reading to its script's end, it ends by itself when the socket
+        // closes, or is ended if a busy machine keeps it past the grace.
+        const std::string how = program->stop();
+        require(how == "exited with status 0" || how == "was stopped", how);
         require(program->socket() == -1 && !program->send(Kind::shown, {}) &&
                     program->receive(got) == Received::ended,
                 "a stopped program still has a socket");
-        require(program->stop() == "was stopped", "a second stop");
+        require(program->stop() == how && program->collected(), "a second stop");
     }
     ::close(leak);
+
+    // A program that ends when its socket closes is given the time to, and
+    // is not killed. (Three tries: a busy machine may keep one past the
+    // grace.)
+    {
+        std::string how;
+        for (int tries = 0; tries < 3 && how != "exited with status 0"; ++tries) {
+            Scripted script("hello\nleave\n");
+            auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
+            require(program != nullptr, error);
+            script.wait_for("leave");
+            const auto before = std::chrono::steady_clock::now();
+            how = program->stop();
+            require(std::chrono::steady_clock::now() - before < most_stop,
+                    "the stop took too long");
+        }
+        require(how == "exited with status 0", "a program that ends by itself " + how);
+    }
 
     // How a program that ends by itself is described.
     {
         Scripted script("exit 3\n");
-        auto program = Program::start(program_path(), 1, {560, 220}, error);
+        auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
         require(program != nullptr, error);
         Message got;
         script.wait([&] { return program->receive(got) == Received::ended; }, "the exit");
@@ -171,7 +196,7 @@ void starts_and_stops() {
     }
     {
         Scripted script("die\n");
-        auto program = Program::start(program_path(), 1, {560, 220}, error);
+        auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
         require(program != nullptr, error);
         Message got;
         script.wait([&] { return program->receive(got) == Received::ended; }, "the signal");
@@ -181,7 +206,7 @@ void starts_and_stops() {
     // closing still ends it at once.
     {
         Scripted script("ignore\n");
-        auto program = Program::start(program_path(), 1, {560, 220}, error);
+        auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
         require(program != nullptr, error);
         script.wait_for("ignore");
         std::size_t queued = 0;
@@ -194,13 +219,33 @@ void starts_and_stops() {
     }
 }
 
+// This process's children, running or waiting to be collected.
+std::vector<std::string> children() {
+    std::vector<std::string> found;
+    for (const auto& entry : std::filesystem::directory_iterator("/proc")) {
+        const std::string name = entry.path().filename();
+        if (name.find_first_not_of("0123456789") != std::string::npos)
+            continue;
+        std::ifstream status(entry.path() / "status");
+        std::string line, parent;
+        while (std::getline(status, line))
+            if (line.starts_with("PPid:"))
+                parent = line.substr(5);
+        if (!parent.empty() && std::stol(parent) == ::getpid())
+            found.push_back(name);
+    }
+    return found;
+}
+
 // A program that something else holds after it is killed, as a debugger
 // attached to it does: stop() gives the host's thread back within its limit
-// and says what happened, and the program is collected once it can be.
+// and says what happened, and the program is collected once it can be,
+// with no window open and nothing more asked.
 void held_by_another() {
     Scripted script("hello\nheld\nignore\n");
     std::string error;
-    auto program = Program::start(program_path(), 1, {560, 220}, error);
+    bool lasting = false;
+    auto program = Program::start(program_path(), 1, {560, 220}, error, lasting);
     require(program != nullptr, error);
     script.wait_for("ignore");
     const std::string held = script.last("held ");
@@ -220,27 +265,42 @@ void held_by_another() {
             how);
     require(took < most_stop + std::chrono::seconds(1), "stopping a held program took too long");
     program.reset();
+    // Nothing more is asked of the plug-in's side (the last window has
+    // closed): it collects the program by itself once the holder lets go.
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (Program::collect() != 0) {
-        require(std::chrono::steady_clock::now() < until, "the held program was never collected");
+    for (auto left = children(); !left.empty(); left = children()) {
+        require(std::chrono::steady_clock::now() < until,
+                "the held program was never collected: process " + left.front());
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+    require(Program::collect() == 0, "a collected program is still listed");
+}
+
+// A face's end of the socket does not pass to the processes its toolkit
+// starts: one of those would otherwise keep the plug-in from seeing the
+// program end.
+void session_socket() {
+    std::array<int, 2> ends{-1, -1};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
+    require((::fcntl(ends[1], F_GETFD) & FD_CLOEXEC) == 0, "the test's socket is close-on-exec");
+    {
+        const Session session(ends[1]);
+        require((::fcntl(ends[1], F_GETFD) & FD_CLOEXEC) != 0,
+                "the program's socket would pass to its own child processes");
+        Message got;
+        require(receive(ends[0], got) == Received::message &&
+                    got == Message{Kind::hello, number(protocol_version)},
+                "the session's hello");
+    }
+    ::close(ends[0]);
+    ::close(ends[1]);
 }
 
 // Nothing started above is left, running or waiting to be collected.
 void none_left() {
-    for (const auto& entry : std::filesystem::directory_iterator("/proc")) {
-        const std::string name = entry.path().filename();
-        if (name.find_first_not_of("0123456789") != std::string::npos)
-            continue;
-        std::ifstream status(entry.path() / "status");
-        std::string line, parent;
-        while (std::getline(status, line))
-            if (line.starts_with("PPid:"))
-                parent = line.substr(5);
-        if (!parent.empty() && std::stol(parent) == ::getpid())
-            require(false, "process " + name + " was left behind");
-    }
+    const auto left = children();
+    require(left.empty(),
+            "process " + (left.empty() ? std::string() : left.front()) + " was left behind");
 }
 } // namespace
 
@@ -252,6 +312,7 @@ int main() {
         faces();
         starts_and_stops();
         held_by_another();
+        session_socket();
         none_left();
     } catch (const std::exception& error) {
         std::cerr << "window tests failed: " << error.what() << '\n';

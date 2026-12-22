@@ -14,9 +14,10 @@ set_target_properties(convolver_window_messages PROPERTIES POSITION_INDEPENDENT_
 convolver_warnings(convolver_window_messages)
 
 # The plug-in's side: starting, stopping and collecting the program.
+find_package(Threads REQUIRED)
 add_library(convolver_window_program STATIC program.cpp)
 target_link_libraries(convolver_window_program PUBLIC convolver_window_messages
-    PRIVATE ${CMAKE_DL_LIBS})
+    PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
 set_target_properties(convolver_window_program PROPERTIES POSITION_INDEPENDENT_CODE ON)
 convolver_warnings(convolver_window_program)
 convolver_sanitize(convolver_window_messages convolver_window_program)
@@ -44,8 +45,11 @@ function(convolver_window_face_program name)
     target_link_libraries(convolver_window_${name} PRIVATE convolver_window_face)
     convolver_warnings(convolver_window_${name})
     if(CONVOLVER_SANITIZERS)
-        # The shared code is instrumented; the program links its runtime.
+        # The shared code is instrumented; the program links its runtime,
+        # and reports no leaks of its toolkit's at exit (face_leaks.cpp).
         target_link_options(convolver_window_${name} PRIVATE -fsanitize=address,undefined)
+        target_sources(convolver_window_${name} PRIVATE
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/face_leaks.cpp")
     endif()
     set(convolver_window_faces ${convolver_window_faces} convolver_window_${name} PARENT_SCOPE)
 endfunction()
@@ -93,7 +97,8 @@ if(CONVOLVER_BUILD_TESTS)
     target_link_libraries(convolver_window_scripted PRIVATE convolver_window_messages Convolver::host)
     target_include_directories(convolver_window_scripted PRIVATE "${PROJECT_SOURCE_DIR}/portable")
     add_executable(convolver_window_tests "${PROJECT_SOURCE_DIR}/tests/window/window_tests.cpp")
-    target_link_libraries(convolver_window_tests PRIVATE convolver_window_program)
+    target_link_libraries(convolver_window_tests PRIVATE convolver_window_program
+        convolver_window_face)
     add_dependencies(convolver_window_tests convolver_window_scripted)
     set_target_properties(convolver_window_scripted convolver_window_tests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")

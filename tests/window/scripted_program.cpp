@@ -12,12 +12,15 @@
 //   load PATH         ask for a filter file
 //   bypass 0|1        set Bypass
 //   failed TEXT       say why no window can be shown
+//   missed TEXT       say why the window could not be shown this time
 //   raw HEX           send these bytes as one packet
 //   expect KIND       read until a message of this kind has arrived
 //   sleep MS
 //   exit STATUS       exit at once
 //   die               end by a signal (SIGTERM), as a crash would
 //   burst N           send N Bypass changes at once (on, off, on, ...)
+//   leave             read until the plug-in closes the socket, then end
+//                     at once with status 0
 //   held              have another process attach to this one as a debugger
 //                     does, and record "held PID" (that process's), or
 //                     "not-held REASON" where the system does not allow it
@@ -76,6 +79,8 @@ const char* name(Kind kind) {
         return "failed";
     case Kind::closed:
         return "closed";
+    case Kind::missed:
+        return "missed";
     }
     return "unknown";
 }
@@ -189,6 +194,8 @@ int main(int argc, char** argv) {
             send(fd, Kind::set_bypass, flag(rest == "1"), Wait::for_room);
         } else if (command == "failed") {
             send(fd, Kind::failed, rest, Wait::for_room);
+        } else if (command == "missed") {
+            send(fd, Kind::missed, rest, Wait::for_room);
         } else if (command == "raw") {
             const std::string bytes = bytes_of(rest);
             // NOLINTNEXTLINE(bugprone-unused-return-value): a test's deliberate bad packet.
@@ -211,6 +218,13 @@ int main(int argc, char** argv) {
             for (long i = 0; i < count; ++i)
                 send(fd, Kind::set_bypass, flag(i % 2 == 0), Wait::for_room);
             note("burst");
+        } else if (command == "leave") {
+            // As a window program does: read until the plug-in closes the
+            // socket, then end at once (no leak check to wait for).
+            note("leave");
+            while (read_one(message)) {
+            }
+            std::_Exit(0);
         } else if (command == "held") {
             // Another process attaches to this one as a debugger does and
             // never lets go: once this program is killed, the plug-in cannot

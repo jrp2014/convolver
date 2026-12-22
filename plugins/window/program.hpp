@@ -32,15 +32,23 @@ std::string face_program(const std::string& folder);
 // well under a millisecond, unless something holds it (a debugger attached
 // to it, a file system that does not answer).
 constexpr auto most_stop = std::chrono::milliseconds(1000);
+// Of that, how long a program has to end by itself once its socket is
+// closed, before it is killed: a window program ends within a few
+// milliseconds of that, leaving its display and accessibility connections
+// and any dialog of the desktop's in order.
+constexpr auto stop_grace = std::chrono::milliseconds(100);
 
 class Program {
   public:
     // Starts the program at `path` for the host's window `parent` (an X11
     // window ID) of `size`. Nothing, with `error` saying why, when it could
-    // not be started. A program that starts and then fails (a missing
-    // desktop library, no display) is seen later, as its socket ending.
+    // not be started; `lasting` then says whether the same would happen
+    // again (no such program, not a program) or may not (the system was
+    // out of memory, processes or descriptors). A program that starts and
+    // then fails (a missing desktop library, no display) is seen later, as
+    // its socket ending.
     static std::unique_ptr<Program> start(const std::string& path, unsigned long parent, Size size,
-                                          std::string& error);
+                                          std::string& error, bool& lasting);
     ~Program(); // stop().
     Program(const Program&) = delete;
     Program& operator=(const Program&) = delete;
@@ -54,12 +62,14 @@ class Program {
     // stopped reading (the host's thread never waits for it).
     bool send(Kind kind, std::string_view payload) noexcept;
     Received receive(Message& out);
-    // Closes the socket, ends the program if it still runs, collects it and
-    // says how it ended: "exited with status 0", "was ended by signal 11
-    // (Segmentation fault)", or "was stopped" when this call had to end it.
+    // Closes the socket, gives the program `stop_grace` to end by itself,
+    // ends it if it still runs, collects it and says how it ended: "exited
+    // with status 0", "was ended by signal 11 (Segmentation fault)", or
+    // "was stopped" when this call had to end it.
     // Never waits longer than `most_stop`: a program that has not ended by
     // then, or that could not be signalled, is left (collected() is false,
-    // and the answer says which) and collected by a later collect().
+    // and the answer says which) and collected once it has ended, without
+    // another call: a thread looks for as long as any is left.
     // The first call's answer is kept for later ones.
     const std::string& stop();
     // After stop(): whether the program has ended and been collected, by
@@ -69,8 +79,9 @@ class Program {
     }
     // Collects the programs that stop() left and that have ended since, so
     // that none stays in the process table for the rest of the host's run.
-    // Every start() and stop() does this; the answer is how many are still
-    // left.
+    // Every start() and stop() does this, and so does a thread that runs
+    // only while any is left, since the last window may already have
+    // closed; the answer is how many are still left.
     static std::size_t collect() noexcept;
 
   private:

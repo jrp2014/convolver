@@ -51,6 +51,11 @@ enum class Kind : std::uint32_t {
     // window in it, so the program is ending and is not to be started
     // again for this window. No payload.
     closed = 20,
+    // From the program: it could not put its window in the host's this
+    // time, because the host's window was no longer there (closed while the
+    // program was starting). Payload: text for the log. Unlike `failed`,
+    // nothing is held against the next opening.
+    missed = 21,
 };
 
 struct Message {

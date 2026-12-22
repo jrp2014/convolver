@@ -15,8 +15,10 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSocketNotifier>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -70,8 +72,18 @@ class Window final : public QWidget {
         column->addLayout(top);
         column->addWidget(description_);
         column->addWidget(headline_);
-        column->addWidget(message_);
-        column->addStretch(1);
+        // The explanation scrolls, so that what the window shows never
+        // decides how small the host may make it (PLUG-110).
+        message_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        scroll_ = new QScrollArea;
+        scroll_->setWidget(message_);
+        scroll_->setWidgetResizable(true);
+        scroll_->setFrameShape(QFrame::NoFrame);
+        scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll_->viewport()->setAutoFillBackground(false);
+        message_->setAutoFillBackground(false);
+        column->addWidget(scroll_, 1);
+        column->addStretch(0); // Takes the room when there is no explanation.
         connect(choose_, &QPushButton::clicked, this, [this] { choose(); });
         // toggled(), not clicked(): a screen reader's toggle changes the box
         // without a click. refresh() shows the plug-in's value without
@@ -99,7 +111,7 @@ class Window final : public QWidget {
         headline_->setText(text(shown.headline));
         headline_->setVisible(!shown.headline.empty());
         message_->setText(text(shown.message));
-        message_->setVisible(!shown.message.empty());
+        scroll_->setVisible(!shown.message.empty());
     }
 
     // The size the window needs now, in the screen's pixels.
@@ -115,6 +127,16 @@ class Window final : public QWidget {
         const qreal scale = devicePixelRatioF();
         setGeometry(0, 0, static_cast<int>(std::lround(size.width / scale)),
                     static_cast<int>(std::lround(size.height / scale)));
+        // At a fractional scale Qt's whole units do not reach every size in
+        // pixels (627 units at 150% are 940.5 pixels): the window itself is
+        // then given the host's size exactly, so that no strip of the
+        // host's window shows beside it and none of it is cut off.
+        if (auto* x = display(); x && testAttribute(Qt::WA_WState_Created)) {
+            convolver::window::resize_in_host(x, winId(), size.width, size.height);
+            // setGeometry() put the window at the screen's corner in Qt's
+            // mind again.
+            convolver::window::tell_place(x, winId());
+        }
     }
 
   protected:
@@ -141,8 +163,11 @@ class Window final : public QWidget {
         dialog_->setModal(true);
         dialog_->winId();
         if (auto* x = display(); x && dialog_->windowHandle()) {
+            // Qt's object for the host's window (not the window itself)
+            // goes with the dialog.
             host_ = QWindow::fromWinId(convolver::window::host_window(x, parent_));
             dialog_->windowHandle()->setTransientParent(host_);
+            connect(dialog_, &QObject::destroyed, host_, &QObject::deleteLater);
         }
         connect(dialog_, &QFileDialog::fileSelected, this,
                 [this](const QString& path) { session_.choose(path.toStdString()); });
@@ -158,7 +183,8 @@ class Window final : public QWidget {
     QLabel* description_ = nullptr;
     QLabel* headline_ = nullptr;
     QLabel* message_ = nullptr;
-    bool showing_ = false; // refresh() is setting Bypass: not the user's change.
+    QScrollArea* scroll_ = nullptr; // Around message_.
+    bool showing_ = false;          // refresh() is setting Bypass: not the user's change.
     QPointer<QFileDialog> dialog_;
     QPointer<QWindow> host_;
 };
@@ -175,7 +201,8 @@ class Clicks final : public QObject {
             const auto* widget = qobject_cast<QWidget*>(watched);
             if (widget && widget->window() == &window_)
                 if (auto* x = display())
-                    convolver::window::take_keyboard(x, window_.winId());
+                    convolver::window::take_keyboard(
+                        x, window_.winId(), static_cast<const QMouseEvent*>(event)->timestamp());
         } else if (watched == &window_ &&
                    (event->type() == QEvent::Enter || event->type() == QEvent::WindowActivate)) {
             if (auto* x = display())
@@ -188,30 +215,37 @@ class Clicks final : public QObject {
     Window& window_;
 };
 
-// The host destroyed its window, and this one with it, before telling the
-// plug-in. Qt's own close event for it does not always come (not after the
-// window was resized, in Qt 6.4), so the X server's own notice is read.
-class Gone final : public QAbstractNativeEventFilter {
+// What the X server says that Qt does not pass on. The host destroyed its
+// window, and this one with it, before telling the plug-in: Qt's own close
+// event for it does not always come (not after the window was resized, in
+// Qt 6.4). And the host's window was moved: Qt is told where its window now
+// is (tell_place()).
+class Notices final : public QAbstractNativeEventFilter {
   public:
-    Gone(Session& session, WId own) : session_(session), own_(own) {}
+    Notices(Session& session, WId own, WId host) : session_(session), own_(own), host_(host) {}
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr* /*result*/) override {
         if (type != "xcb_generic_event_t")
             return false;
         const auto* event = static_cast<const xcb_generic_event_t*>(message);
-        if ((event->response_type & 0x7f) != XCB_DESTROY_NOTIFY)
-            return false;
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): xcb's own way to read an
-        // event.
-        if (reinterpret_cast<const xcb_destroy_notify_event_t*>(event)->window != own_)
-            return false;
-        session_.closed_by_host();
-        QApplication::quit();
+        const int kind = event->response_type & 0x7f;
+        // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): xcb's own way to read an event.
+        if (kind == XCB_DESTROY_NOTIFY &&
+            reinterpret_cast<const xcb_destroy_notify_event_t*>(event)->window == own_) {
+            session_.closed_by_host();
+            QApplication::quit();
+        } else if (kind == XCB_CONFIGURE_NOTIFY &&
+                   reinterpret_cast<const xcb_configure_notify_event_t*>(event)->window == host_) {
+            if (auto* x = display())
+                convolver::window::tell_place(x, own_);
+        }
+        // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
         return false;
     }
 
   private:
     Session& session_;
     WId own_;
+    WId host_;
 };
 } // namespace
 
@@ -244,19 +278,23 @@ int main(int argc, char** argv) {
     if (first.ended)
         return 0;
     window.refresh();
-    window.take(first.size.value_or(arguments->size));
+    const convolver::window::Size size = first.size.value_or(arguments->size);
+    window.take(size);
     if (!convolver::window::place_in_host(x, window.winId(), arguments->parent)) {
-        session.fail("the host's window is not there");
+        session.missed("the host's window is not there");
         return 1;
     }
     window.move(0, 0);
+    window.take(size); // Again, now that the window exists: exact to the pixel.
     // The window is never the desktop's active window, which Qt otherwise
     // waits for before it shows a tooltip.
     window.setAttribute(Qt::WA_AlwaysShowToolTips);
     window.show();
     convolver::window::tell_place(x, window.winId());
-    Gone gone(session, window.winId());
-    application.installNativeEventFilter(&gone);
+    const WId host = convolver::window::host_window(x, arguments->parent);
+    convolver::window::watch_place(x, host);
+    Notices notices(session, window.winId(), host);
+    application.installNativeEventFilter(&notices);
     Clicks clicks(window);
     application.installEventFilter(&clicks);
     QSocketNotifier readable(arguments->socket, QSocketNotifier::Read);

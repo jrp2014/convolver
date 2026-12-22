@@ -1003,6 +1003,7 @@ FORMAT_REFERENCES = {
         'scripts/release/responsiveness.py': "times the candidate source's VST3 build, on manual tag runs (REL-44)",
         'plugins/window/CMakeLists.txt': 'a comment; the Linux window prototype counts as shared code (PLUG-112)',
         'tests/window/scripted_program.cpp': 'a comment',
+        'tests/window/faces_test.py': 'a comment',
     },
     'au': {
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',

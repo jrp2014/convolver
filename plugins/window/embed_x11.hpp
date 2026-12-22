@@ -29,8 +29,12 @@ std::string display_problem();
 bool place_in_host(XDisplay* display, XWindow own, XWindow parent);
 // Gives `own` the keyboard. The window manager does not, as the window is
 // not its to manage, and without it typing follows the pointer: called on
-// each click in the window.
-void take_keyboard(XDisplay* display, XWindow own);
+// each click in the window, with the click's own time from the X server
+// (`time`, in its milliseconds). The server's "now" will not do: a dialog
+// that the same click opens is given the keyboard by the window manager at
+// the click's time, which the server refuses as older than "now", and the
+// dialog would open without the keyboard.
+void take_keyboard(XDisplay* display, XWindow own, unsigned long time);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);
@@ -41,8 +45,13 @@ void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned hei
 // and pop-ups, and the positions it gives screen readers and magnifiers, at
 // the screen's top left. Called when the pointer enters the window and when
 // the window gets the keyboard, as nothing tells it that the host's window
-// has moved.
+// has moved (see watch_place() for a toolkit that can read the X server's
+// events itself).
 void tell_place(XDisplay* display, XWindow own);
+// Asks the X server to tell this program when `host` (host_window()) is
+// moved or resized: the program then calls tell_place(), so that the
+// toolkit knows where its window is without waiting for the pointer.
+void watch_place(XDisplay* display, XWindow host);
 // Says that the dialog window `dialog` belongs to `host` (host_window()).
 void make_transient(XDisplay* display, XWindow dialog, XWindow host);
 // The host's own top-level window above `parent`: what a dialog is

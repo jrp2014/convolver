@@ -52,14 +52,47 @@ constexpr auto least_run = std::chrono::seconds(5);
 constexpr int most_messages = 16;
 
 void anchor() {}
-std::string program_path() {
-    return window::face_program(window::module_folder(reinterpret_cast<const void*>(&anchor)));
+// The window program beside this library, looked for once: the view, its
+// offer (create_editor()) and Status (has_editor()) then always agree, and
+// Status, which asks often, reads no folder. Empty when there is none.
+const std::string& program_path() {
+    static const std::string found =
+        window::face_program(window::module_folder(reinterpret_cast<const void*>(&anchor)));
+    return found;
 }
 
 // Set once a window program has ended without showing its window: the view
 // is then not offered again, so the host shows its own controls instead of
 // an empty window. Until the host is restarted.
 std::atomic<bool> unavailable{false};
+// Set once any instance's window has been shown in this host's run: this
+// host and this desktop can show it, so whatever stops another window
+// showing afterwards (a second instance's program that fails, say) is
+// logged and holds nothing against the windows that work or the next
+// opening.
+std::atomic<bool> shown_once{false};
+// The window programs in a row, in any instance, that did not show their
+// window in time. One may be the machine's load; a second is taken as the
+// program's own fault.
+std::atomic<int> slow_starts{0};
+
+// What the prototype's window shows of the report: its top line (the
+// filter, the status, a problem and what still plays). The parts that grow
+// with a filter list and that this window does not show are left out (each
+// file's path and stamp, the outputs, the audio facts, the reference lines,
+// the settings and the full explanation): with them the report of a valid
+// list of a few hundred files is more than one message holds, and the
+// window would say it had no status for a filter that plays.
+HostReport top_line(HostReport report) {
+    report.filter_files.clear();
+    report.filter_stamps.clear();
+    report.audio.clear();
+    report.reference.clear();
+    report.outputs.clear();
+    report.settings.clear();
+    report.explanation.clear();
+    return report;
+}
 
 class Editor final : public EditorView, public Linux::IEventHandler, public Linux::ITimerHandler {
   public:
@@ -109,7 +142,8 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // socket, and sends it hello and what to show. False, with `why` saying
     // what failed and nothing left running or registered, when any of that
     // could not be done.
-    bool start(std::string& why);
+    // `lasting`: whether the same would happen at the next opening.
+    bool start(std::string& why, bool& lasting);
     // Stops the program, if any, and leaves the host's run loop.
     void close();
     // Stops the program and has the host stop watching its socket; says how
@@ -124,6 +158,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // the view not offered again and Status stop naming the window's
     // chooser (has_editor()). Always kResultFalse, for attached().
     tresult give_up(const std::string& why);
+    // The window cannot be shown this time, for a reason that may pass:
+    // says so in the log and holds nothing against the next opening.
+    // Always kResultFalse.
+    tresult not_now(const std::string& why);
     // The program's socket ended, or the program did what only a broken one
     // does (`fault`, empty for none): collects it, logs how it ended, and
     // starts it again if it had shown its window for a while.
@@ -146,6 +184,7 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     bool shown_ = false;       // It said its window is shown.
     bool again_ = false;       // It was started in place of one that ended.
     bool host_closed_ = false; // It said the host closed its window.
+    bool passing_ = false;     // Why it ends may pass: nothing is held against the window.
     // The least size: the opening size until the program says what its
     // controls need at the desktop's scale, which the host is asked for
     // once, as the window opens.
@@ -161,8 +200,15 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
 tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     if (!parent || isPlatformTypeSupported(type) != kResultTrue)
         return kResultFalse;
-    close(); // A host that attaches again without removing first.
+    const IPtr<Editor> self(this); // As in onFDIsSet(): giving up reads the report.
+    close();                       // A host that attaches again without removing first.
     again_ = false;
+    // Each opening is its own: a view the host keeps and opens again, on a
+    // desktop whose scale has changed since, asks for the room its
+    // controls need now, and its least size is the new program's.
+    asked_ = false;
+    least_ = ViewRect(0, 0, opening_width, opening_height);
+    too_long_logged_ = false;
     loop_ = FUnknownPtr<Linux::IRunLoop>(plugFrame);
     if (!loop_)
         return give_up("this host gives plug-ins no run loop (VST3's Linux::IRunLoop)");
@@ -175,9 +221,10 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
     }
     timed_ = true;
     std::string why;
-    if (!start(why)) {
+    bool lasting = true;
+    if (!start(why, lasting)) {
         close();
-        return give_up(why);
+        return lasting ? give_up(why) : not_now(why);
     }
     const tresult result = EditorView::attached(parent, type);
     if (result != kResultOk)
@@ -186,6 +233,9 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
 }
 
 tresult Editor::give_up(const std::string& why) {
+    // A window has been shown in this host: this one's fault is its own.
+    if (shown_once)
+        return not_now(why);
     unavailable = true;
     controller_.log("Convolver's window cannot be shown: " + why +
                     ". The host's own controls still work; the window is not offered again "
@@ -196,20 +246,29 @@ tresult Editor::give_up(const std::string& why) {
     return kResultFalse;
 }
 
-bool Editor::start(std::string& why) {
+tresult Editor::not_now(const std::string& why) {
+    controller_.log("Convolver's window could not be shown this time: " + why +
+                    ". Close and reopen the plug-in's window to try again; the host's own "
+                    "controls work meanwhile.");
+    return kResultFalse;
+}
+
+bool Editor::start(std::string& why, bool& lasting) {
     path_ = program_path();
     std::string error = "no window program is installed beside the plug-in";
+    lasting = true;
     program_ = path_.empty()
                    ? nullptr
                    : window::Program::start(path_, parent_,
                                             {static_cast<std::uint32_t>(rect.getWidth()),
                                              static_cast<std::uint32_t>(rect.getHeight())},
-                                            error);
+                                            error, lasting);
     if (!program_) {
         why = error;
         return false;
     }
-    greeted_ = shown_ = host_closed_ = false;
+    lasting = true; // Whatever fails from here on is the host's way or the program's.
+    greeted_ = shown_ = host_closed_ = passing_ = false;
     started_ = Clock::now();
     failure_.clear();
     sent_report_.reset();
@@ -274,6 +333,10 @@ void Editor::ended(const std::string& fault) {
         controller_.log("Convolver's window closed: " + text + reopen);
         return;
     }
+    if (!shown_ && passing_) {
+        not_now(text);
+        return;
+    }
     if (!shown_) {
         give_up(text);
         return;
@@ -284,7 +347,8 @@ void Editor::ended(const std::string& fault) {
     if (again) {
         again_ = true;
         std::string why;
-        if (!start(why))
+        bool lasting = true;
+        if (!start(why, lasting))
             controller_.log("Convolver's window could not be started again: " + why + reopen);
     }
 }
@@ -299,11 +363,15 @@ bool Editor::send_changes() {
     // The report's own callbacks may have closed the window.
     if (!program_)
         return true;
-    std::string bytes = report ? encode_report(*report) : std::string();
+    std::string bytes = report ? encode_report(top_line(*report)) : std::string();
     if (bytes.size() > window::most_payload) {
+        // Only texts of thousands of characters each could do this now.
         if (!too_long_logged_)
-            controller_.log("Convolver's window shows no report: it is " +
-                            std::to_string(bytes.size()) + " bytes, more than one message holds.");
+            controller_.log("Convolver's window cannot show the plug-in's status, which the "
+                            "host's Status parameter still gives: what the window shows of it "
+                            "is " +
+                            std::to_string(bytes.size()) + " bytes, more than one message (" +
+                            std::to_string(window::most_payload) + " bytes) holds.");
         too_long_logged_ = true;
         bytes.clear();
     }
@@ -339,6 +407,18 @@ void Editor::handle(const window::Message& message) {
             needs->height > 32767)
             return ended("sent a window size that cannot be read");
         shown_ = true;
+        slow_starts = 0;
+        shown_once = true;
+        // Another instance's window gave up while this one was starting,
+        // or the host opened a view it already had: a window is on the
+        // screen, so the window is offered again and Status names its
+        // chooser again.
+        if (unavailable.exchange(false)) {
+            controller_.log("Convolver's window is shown after all, so it is offered again.");
+            static_cast<void>(controller_.report());
+            if (!program_)
+                return;
+        }
         least_ =
             ViewRect(0, 0, static_cast<int32>(needs->width), static_cast<int32>(needs->height));
         if (asked_)
@@ -378,6 +458,10 @@ void Editor::handle(const window::Message& message) {
     case Kind::failed:
         failure_ = message.payload;
         return;
+    case Kind::missed:
+        failure_ = message.payload;
+        passing_ = true;
+        return;
     case Kind::hello:
     case Kind::report:
     case Kind::bypass:
@@ -387,6 +471,10 @@ void Editor::handle(const window::Message& message) {
 }
 
 void PLUGIN_API Editor::onFDIsSet(Linux::FileDescriptor) {
+    // What a message leads to calls the host (an edit, a size, a restart),
+    // and a host may close the window and let go of the view in answer:
+    // the view stays until this call is over.
+    const IPtr<Editor> self(this);
     window::Message message;
     // `program_` may be another after a message: one that was started again.
     // Only so many messages at a time: the descriptor stays readable, so the
@@ -409,12 +497,18 @@ void PLUGIN_API Editor::onFDIsSet(Linux::FileDescriptor) {
 }
 
 void PLUGIN_API Editor::onTimer() {
-    if (program_ && !shown_ && Clock::now() - started_ > most_start)
+    const IPtr<Editor> self(this); // As in onFDIsSet(): reading the report may call the host.
+    if (program_ && !shown_ && Clock::now() - started_ > most_start) {
+        passing_ = slow_starts++ == 0;
         return ended("did not show its window within 10 seconds");
+    }
     send_state();
 }
 
 tresult PLUGIN_API Editor::onSize(ViewRect* size) {
+    // As in onFDIsSet(): ending a program that has gone reads the report,
+    // which may call the host.
+    const IPtr<Editor> self(this);
     const tresult result = EditorView::onSize(size);
     if (size && program_ && size->getWidth() > 0 && size->getHeight() > 0 &&
         !program_->send(window::Kind::size,
@@ -426,23 +520,19 @@ tresult PLUGIN_API Editor::onSize(ViewRect* size) {
 } // namespace
 
 IPlugView* create_editor(Controller& controller) {
-    if (unavailable || program_path().empty())
+    if (!has_editor())
         return nullptr;
     return new Editor(controller);
 }
 
 bool has_editor() noexcept {
-    // Whether this build came with a window program: asked often (the
-    // Status advice), so looked for once.
-    static const bool found = [] {
-        try {
-            return !program_path().empty();
-        } catch (...) {
-            return false;
-        }
-    }();
-    // Once the window could not be shown in this host it is not offered
-    // again, so Status and the report stop naming its chooser.
-    return found && !unavailable;
+    // Whether this build came with a window program, and the window has not
+    // been given up in this host: Status and the report then stop naming
+    // its chooser as the view stops being offered.
+    try {
+        return !program_path().empty() && !unavailable;
+    } catch (...) { // No memory to look: no window.
+        return false;
+    }
 }
 } // namespace convolver::vst3
