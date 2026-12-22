@@ -1,0 +1,83 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Newest Ardour
+description: >-
+  Puts Ardour's newest release on PATH for the headless Ardour test
+  (HOST-25, tests/plugins/ardour_tests.py): the version ardour.org's release
+  page announces, not the newest tag, as Ardour has tagged and withdrawn a
+  release (9.12). Ubuntu packages only 9.0, so
+  tests/plugins/ardour_build.py builds it from its release tag, 20 to 33
+  minutes on a runner, and the installed prefix is cached under the release's
+  commit, the runner image's system and the build script. A job builds it
+  only when no cache entry it can see has that key: the first run of a new
+  release (two workflows starting together can both build), and again
+  after a change to the build script or 7 days unused, and a pull request's
+  entries serve only that pull request. A restored prefix needs only the
+  Ubuntu packages its build recorded.
+outputs:
+  version:
+    description: The Ardour release on PATH, such as 9.11
+    value: ${{ steps.newest.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - name: Name Ardour's newest release
+      id: newest
+      shell: bash
+      run: |
+        python tests/plugins/ardour_build.py newest --github-output "$GITHUB_OUTPUT"
+        echo "prefix=$RUNNER_TEMP/ardour" >> "$GITHUB_OUTPUT"
+        echo "image=$ImageOS" >> "$GITHUB_OUTPUT"
+    - name: Restore its build
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.newest.outputs.prefix }}
+        key: >-
+          ${{ format('ardour-v1-{0}-{1}-{2}-{3}-{4}', runner.arch, steps.newest.outputs.image,
+          steps.newest.outputs.version, steps.newest.outputs.revision,
+          hashFiles('tests/plugins/ardour_build.py')) }}
+    - name: Build it (when no cache entry has the key)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # Ubuntu's build dependencies for its own Ardour package, from its
+        # source package, and libjpeg-dev, which Ardour's bundled toolkit
+        # also needs. apt_install.sh fetches both without waiting on a slow
+        # mirror (CI-99); its first call also reads the source index.
+        sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+        scripts/apt_install.sh --no-install-recommends libjpeg-dev
+        plan=$(apt-get build-dep -s -qq ardour)
+        mapfile -t needed < <(awk '/^Inst /{print $2}' <<< "$plan")
+        if ((${#needed[@]})); then
+          scripts/apt_install.sh --no-install-recommends "${needed[@]}"
+        fi
+        python tests/plugins/ardour_build.py build --prefix "${{ steps.newest.outputs.prefix }}" \
+          --tag "${{ steps.newest.outputs.tag }}" --revision "${{ steps.newest.outputs.revision }}"
+    - name: Keep its build
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ steps.newest.outputs.prefix }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+    - name: The libraries a restored build loads
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        mapfile -t packages < "${{ steps.newest.outputs.prefix }}/runtime-packages.txt"
+        scripts/apt_install.sh --no-install-recommends "${packages[@]}"
+    - name: Put it on PATH
+      shell: bash
+      run: |
+        prefix="${{ steps.newest.outputs.prefix }}"
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+        {
+          echo "### Ardour"
+          echo
+          echo "Ardour ${{ steps.newest.outputs.version }} (tag ${{ steps.newest.outputs.tag }}," \
+            "commit ${{ steps.newest.outputs.revision }}), built from source by tests/plugins/ardour_build.py:"
+          echo
+          echo '```json'
+          cat "$prefix/convolver-build.json"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"

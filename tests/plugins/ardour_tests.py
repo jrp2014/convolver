@@ -12,16 +12,16 @@ test:
 1. makes a preset from the fixture's filter with convolver-preset (an LV2
    preset bundle, or a .vstpreset in the folder Ardour lists VST3 presets
    from);
-2. makes a session with ardourN-new_session, its master bus one channel per
+2. makes a session with ardour9-new_session, its master bus one channel per
    plug-in output;
-3. runs ardour_session.lua in ardourN-lua: on Ardour's Dummy backend, a track
+3. runs ardour_session.lua in ardour9-lua: on Ardour's Dummy backend, a track
    with the plug-in, the preset loaded from Ardour's preset list, the case's
    Latency chosen through Ardour's parameter (Ardour must then report it
    without reopening), white noise recorded onto the track, the region's
    fades off, the session saved;
-4. reopens the session in a new ardourN-lua process with ardour_reopen.lua:
+4. reopens the session in a new ardour9-lua process with ardour_reopen.lua:
    the restored plug-in must report the Latency the session was saved with;
-5. exports the session with ardourN-export, a separate process that restores
+5. exports the session with ardour9-export, a separate process that restores
    the saved session, plug-in state and Latency included, and renders it
    offline with Ardour's latency compensation;
 6. compares the export with the direct double-precision oracle applied to
@@ -29,12 +29,13 @@ test:
    compensates the latency the restored plug-in reports, so a session saved
    at Latency 1024 must play in time when reopened), within 1e-5.
 
-Needs Ardour 9's or 8's headless tools (Ubuntu's `ardour` package:
-ardour9-lua, ardour9-new_session, ardour9-export, or ardour8-*), and for VST3
-Ardour's scanner, ardour-vst3-scanner, which the package installs beside its
-libraries. Ardour's configuration and the plug-in's VST3 folder go to a
-temporary home folder, not the user's. An export that Ardour kills by a
-signal is tried again with a warning. Session creation must succeed.
+Needs Ardour 9's headless tools on PATH (ardour9-lua, ardour9-new_session,
+ardour9-export) and its VST3 scanner beside them (PREFIX/lib/ardour9/
+ardour-vst3-scanner). CI builds Ardour's newest release with
+ardour_build.py (HOST-25); Ubuntu's `ardour` package lags behind it.
+Ardour's configuration and the plug-in's VST3 folder go to a temporary home
+folder, not the user's. Every Ardour process runs without Ardour's MIDI
+patch files (HOST-8), and any process that aborts fails the test.
 """
 
 import json
@@ -42,7 +43,6 @@ import os
 import pathlib
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -59,6 +59,7 @@ SCRIPT = pathlib.Path(__file__).with_name('ardour_session.lua')
 REOPEN = pathlib.Path(__file__).with_name('ardour_reopen.lua')
 REGISTRY = json.loads((REPOSITORY / 'plugins' / 'identities.json').read_text(encoding='utf-8'))
 RATE = 48000
+MAJOR = 9  # Ardour's major version, which names its tools.
 VST3_CLASS = 'Convolver'  # The name the VST3 factory gives the processor class.
 VST3_CLASS_ID = REGISTRY['vst3']['processor_class_id']  # Ardour finds the plug-in by it.
 RECORD = 24000  # Half a second of the Dummy backend's noise.
@@ -76,24 +77,15 @@ LATENCIES = [
 # Each fixture at the default Latency, 0; then a session saved at a larger
 # Latency, which Ardour must compensate when the export restores it: the
 # largest delay a user is likely to choose, and a multichannel one. Ardour's
-# LV2 host chooses the layout by URI. With its automatic pin configuration,
-# Ardour (8.4 and 9.0) runs Convolver's VST3 with 2 in, 2 out on a
-# Flexible-I/O track, the kind its Lua adds, feeding a mono track to both
-# inputs, so a crossover preset plays silence there (HOST-10): Ardour
-# 9.0's request for one channel reaches the plug-in as none
-# (VST3PI::request_bus_layout masks kMono with the default bus width), and a
-# request for more as two. A mono preset plays there on each of the two
-# channels (EDGE-3), and Ardour mixes them to the mono track. On a
-# Strict-I/O track, the kind Ardour's window adds by default ('strict'), the
-# mono preset plays as it is: Ardour connects one output and asks for a mono
-# layout without the mask. On a Flexible-I/O track it also plays as set by hand, as the Pin Connections
-# window's Manual Config does: with the outputs set to 1 ('outputs', all
-# Ardour 8's window can set for a VST3) and with the input pins set to 1 as
-# well ('all', which Ardour 9's window can set). A crossover set by hand
-# still gets 2 outputs (tried on Ardour 8.4), so it is not run. Strict-I/O
-# keeps the track's channel count, so a crossover cannot play on such a
-# track in either format (tried on Ardour 8.4) and runs on Flexible-I/O
-# tracks only; mono and stereo run on both kinds.
+# LV2 host chooses the layout by URI. On a Strict-I/O track, the kind
+# Ardour's window adds by default ('strict'), Ardour keeps the track's
+# channel count through the plug-in, so a crossover (2 in, 6 out) cannot
+# play there in either format and runs on Flexible-I/O tracks, the kind its
+# Lua adds. Since Ardour 9.11, a mono track on a Flexible-I/O track gives
+# the VST3 1 in, 1 out (HOST-10's mono half, Ardour's 41cddfe); a VST3
+# crossover still gets 2 outputs there, even with its outputs set by hand,
+# because Ardour cuts a request wider than the plug-in's default bus to that
+# width, so it is not run.
 CASES = {
     'LV2': [
         ('mono', 0),
@@ -108,27 +100,43 @@ CASES = {
         ('stereo', 1024),
         ('mono', 0, 'strict'),
         ('mono', 0),
-        ('mono', 0, 'outputs'),
-        ('mono', 0, 'all'),
     ],
 }
 
 
 def tool(name):
-    """Ardour's headless tools carry its major version: ardour8-lua, ardour9-lua..."""
-    for major in (9, 8):
-        path = shutil.which(f'ardour{major}-{name}')
-        if path:
-            return path
-    sys.exit(f"Ardour's headless tool ardour*-{name} is not installed (Ubuntu: apt-get install ardour)")
+    """Ardour 9's headless tool: ardour9-lua, ardour9-new_session, ardour9-export."""
+    path = shutil.which(f'ardour{MAJOR}-{name}')
+    if path:
+        return path
+    # CI builds the newest release, which may be a new major version; an
+    # older one, such as Ubuntu 24.04's ardour8-lua, is only out of date.
+    newer = sorted(
+        {
+            found.name
+            for folder in os.environ.get('PATH', '').split(os.pathsep)
+            if folder
+            for found in pathlib.Path(folder).glob(f'ardour*-{name}')
+            if (major := re.fullmatch(rf'ardour(\d+)-{re.escape(name)}', found.name)) and int(major[1]) > MAJOR
+        }
+    )
+    if newer:
+        sys.exit(
+            f'{", ".join(newer)} on PATH, but this test is written for Ardour {MAJOR} (ardour{MAJOR}-{name}): '
+            'a new major release is out; set MAJOR in tests/plugins/ardour_tests.py and check the Lua scripts '
+            'against it'
+        )
+    sys.exit(
+        f"Ardour's headless tool ardour{MAJOR}-{name} is not on PATH; build the newest Ardour with "
+        'tests/plugins/ardour_build.py (docs/develop/plugin-testing.md#ardour-headless)'
+    )
 
 
 def scanner(lua_tool):
-    """Ardour's VST3 scanner, which its package installs beside its libraries."""
-    major = re.match(r'ardour(\d+)-', pathlib.Path(lua_tool).name)[1]
-    path = pathlib.Path(f'/usr/lib/ardour{major}/ardour-vst3-scanner')
+    """Ardour's VST3 scanner, which Ardour installs in its library folder, PREFIX/lib/ardour9."""
+    path = pathlib.Path(lua_tool).parent.parent / 'lib' / f'ardour{MAJOR}' / 'ardour-vst3-scanner'
     if not path.is_file():
-        sys.exit(f"Ardour's VST3 scanner {path} is not installed (Ubuntu: apt-get install ardour)")
+        sys.exit(f"Ardour's VST3 scanner {path} is not installed beside {lua_tool}")
     return path
 
 
@@ -205,67 +213,46 @@ def plugin_uri(inputs, outputs):
     sys.exit(f'no discrete {inputs} in, {outputs} out layout in plugins/identities.json')
 
 
+# glibc's message when a thread's forced unwind is swallowed: Ardour's MIDI
+# patch loader can print it as the process exits, even with exit status 0.
+FATAL = 'FATAL: exception not rethrown'
+
+
 def run(command, environment, timeout=300, *, check=True):
     print('+', ' '.join(str(part) for part in command), flush=True)
     result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout, check=False)
     sys.stdout.write(result.stdout)
     sys.stdout.write(result.stderr)
-    if check and result.returncode != 0:
-        sys.exit(f'{pathlib.Path(command[0]).name} failed with exit code {result.returncode}')
+    if check:
+        fail_on_abort(command, result)
     return result
 
 
-# Ardour 8.4's export sometimes corrupts its heap and aborts at the end
-# ("double free or corruption", in ExportGraphBuilder::reset or
-# ~PortExportChannel) when a track has a plug-in. On 2026-11-06, with the
-# mono session: 4 of 40 exports with Convolver, 3 of 30 with Ardour's own
-# a-delay plug-in instead, 3 of 30 with Convolver and no filter loaded, none
-# of 40 with no plug-in. valgrind found no error in Convolver. The corrupted
-# heap can also leave the export hung (1 in about 100), so a hung export is
-# stopped and tried again too. An export takes a few seconds.
-EXPORT_ATTEMPTS = 3
+def fail_on_abort(command, result, case=None):
+    """Fails the test if the process failed or printed glibc's abort message."""
+    program = f'{case}: {pathlib.Path(command[0]).name}' if case else pathlib.Path(command[0]).name
+    if FATAL in result.stderr:
+        sys.exit(f'{program}: {FATAL} (exit code {result.returncode})')
+    if result.returncode != 0:
+        sys.exit(f'{program} failed with exit code {result.returncode}')
+
+
+# An export takes a few seconds; a hung one fails the test.
 EXPORT_TIMEOUT = 120
 
 
-def warn(message):
-    print(f'warning: {message}', flush=True)
-    if os.environ.get('GITHUB_ACTIONS') == 'true':
-        print(f'::warning title=Ardour export::{message}', flush=True)
-
-
 def new_session(tool_path, environment, session, name, outputs):
-    """Create an audio session without starting Ardour's MIDI patch loader (HOST-8)."""
-    command = [tool_path, '-m', str(outputs), '-s', str(RATE), session, name]
-    result = run(command, {**environment, 'ARDOUR_NO_PATCHFILES': '1'})
-    # The loader can print glibc's fatal error just as the main thread exits with status 0.
-    fatal = 'FATAL: exception not rethrown'
-    if fatal in result.stderr:
-        sys.exit(f'{name}: {pathlib.Path(tool_path).name}: {fatal}')
+    """Create an audio session, its master bus one channel per plug-in output."""
+    run([tool_path, '-m', str(outputs), '-s', str(RATE), session, name], environment)
 
 
 def export(tool_path, environment, exported, session, name):
-    """Export the session; an export killed by a signal, or hung, is tried again with a warning."""
-    tool_name = pathlib.Path(tool_path).name
-    for attempt in range(1, EXPORT_ATTEMPTS + 1):
-        exported.unlink(missing_ok=True)  # Nothing from an attempt that died.
-        command = [tool_path, '-b', 'float', '-o', exported, session, name]
-        try:
-            returncode = run(command, environment, timeout=EXPORT_TIMEOUT, check=False).returncode
-        except subprocess.TimeoutExpired:
-            returncode, failure = None, f'did not finish in {EXPORT_TIMEOUT} s'
-        else:
-            if returncode >= 0:
-                break
-            failure = f'died by {signal.Signals(-returncode).name}'
-        if attempt < EXPORT_ATTEMPTS:
-            warn(
-                f'{name}: {tool_name} {failure} (attempt {attempt} of {EXPORT_ATTEMPTS}), '
-                f"as Ardour's export can with any plug-in; trying again"
-            )
-    if returncode is None:
-        sys.exit(f'{name}: {tool_name} {failure}, {EXPORT_ATTEMPTS} times')
-    if returncode != 0:
-        sys.exit(f'{name}: {tool_name} failed with exit code {returncode}')
+    """Export the session: any failure, or no end within EXPORT_TIMEOUT, fails the test."""
+    command = [tool_path, '-b', 'float', '-o', exported, session, name]
+    try:
+        run(command, environment, timeout=EXPORT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        sys.exit(f'{name}: {pathlib.Path(tool_path).name} did not finish in {EXPORT_TIMEOUT} s')
 
 
 def recorded_take(session, name):
@@ -320,7 +307,6 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     new_session(tools['new_session'], environment, session, name, outputs)
     filter_tail = tail(fixture['paths'], fixture['input_delays'], fixture['output_delays'])
     settings = {
-        'CONVOLVER_ARDOUR_MAJOR': re.match(r'ardour(\d+)-', pathlib.Path(tools['lua']).name)[1],
         'CONVOLVER_SESSION_DIR': str(session),
         'CONVOLVER_SESSION_NAME': name,
         'CONVOLVER_FORMAT': format_name,
@@ -335,16 +321,14 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
         'CONVOLVER_FRAMES': str(RECORD),
         'CONVOLVER_TAIL': str(filter_tail + MARGIN),
         'CONVOLVER_LEAD': str(LEAD),
-        'CONVOLVER_PINS': mode if mode in {'outputs', 'all'} else '',
-        'CONVOLVER_LOG': str(convolver_log(directory)),
         'CONVOLVER_STRICT_IO': '1' if mode == 'strict' else '',
     }
     log_start = log_size(directory)
-    result = run([tools['lua'], SCRIPT], {**environment, **settings}, check=False)
-    if result.returncode != 0:
-        if format_name == 'VST3':
-            explain_vst3_discovery(directory)
-        sys.exit(f'{name}: {pathlib.Path(tools["lua"]).name} failed with exit code {result.returncode}')
+    command = [tools['lua'], SCRIPT]
+    result = run(command, {**environment, **settings}, check=False)
+    if (result.returncode != 0 or FATAL in result.stderr) and format_name == 'VST3':
+        explain_vst3_discovery(directory)
+    fail_on_abort(command, result, name)
     log = result.stdout
     # HOST-10: the channels Ardour gives the plug-in are printed, not
     # asserted: what users hear is the export, checked against the oracle
@@ -405,6 +389,24 @@ def check(tools, environment, directory, plugin_tool, format_name, fixture_name,
     return worst
 
 
+def ardour_environment(directory):
+    """Ardour's settings for this test: its configuration and plug-in folders under directory."""
+    return {
+        **os.environ,
+        # Ardour lists VST3 plug-ins and their presets under ~/.vst3.
+        'HOME': str(directory / 'home'),
+        'LV2_PATH': str(directory / 'lv2'),
+        'XDG_CONFIG_HOME': str(directory / 'config'),
+        'XDG_CACHE_HOME': str(directory / 'cache'),
+        'XDG_STATE_HOME': str(directory / 'home' / '.local' / 'state'),
+        # HOST-8: Ardour 9.0 to 9.11 can abort as a short-lived tool exits
+        # while its MIDI patch loader is still reading; these audio sessions
+        # need no patch files. On 9.11, 24 to 27 of 30 session creations and
+        # 4 to 12 of 20 reopenings failed with them, none without.
+        'ARDOUR_NO_PATCHFILES': '1',
+    }
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -427,15 +429,7 @@ def main():
         (directory / 'lv2').mkdir()
         (directory / 'sessions').mkdir()
         (directory / 'home').mkdir()
-        environment = {
-            **os.environ,
-            # Ardour lists VST3 plug-ins and their presets under ~/.vst3.
-            'HOME': str(directory / 'home'),
-            'LV2_PATH': str(directory / 'lv2'),
-            'XDG_CONFIG_HOME': str(directory / 'config'),
-            'XDG_CACHE_HOME': str(directory / 'cache'),
-            'XDG_STATE_HOME': str(directory / 'home' / '.local' / 'state'),
-        }
+        environment = ardour_environment(directory)
         if format_name == 'LV2':
             shutil.copytree(bundle, directory / 'lv2' / bundle.name)
         else:

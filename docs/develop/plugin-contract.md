@@ -1101,8 +1101,7 @@ the report's Routing fact a note
 ([configuration](../use/configuration.md#mono-and-true-stereo-ir-files),
 [decision](../project/decisions.md#configuration-and-sound)). Tests:
 `native.io` (the reading rule), `native.filter_file` `default_layouts`,
-`vst3.adapter` `kept_until_channels_fit`, `au.editor` `files`, the Ardour
-`mono` VST3 case on a Flexible-I/O track.
+`vst3.adapter` `kept_until_channels_fit`, `au.editor` `files`.
 
 ## Replacement and threads
 

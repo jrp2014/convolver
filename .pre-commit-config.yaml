@@ -222,11 +222,11 @@ repos:
         pass_filenames: false
         files: ^(scripts/ci_evidence\.py|tests/ci_evidence_tests\.py)$
       - id: ardour-harness-tests
-        name: Ardour session creation (HOST-8)
+        name: Ardour session creation, export and build (HOST-8, HOST-25)
         entry: python tests/plugins/ardour_harness_tests.py
         language: python
         pass_filenames: false
-        files: ^tests/plugins/ardour_(tests|harness_tests)\.py$
+        files: ^tests/plugins/ardour_(tests|harness_tests|build)\.py$
       - id: host-checks-tests
         name: Headless Jalv and Carla checks without a host (HOST-23)
         entry: python tests/plugins/host_checks_tests.py

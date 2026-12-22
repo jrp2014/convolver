@@ -479,14 +479,15 @@ jobs:
   # from its preset list, takes a Latency through its parameter, saves,
   # reopens and exports the session in separate processes, and the export
   # must match the oracle in time (tests/plugins/ardour_tests.py, which the
-  # LV2 workflow runs on the LV2 bundle). Ardour is the image's Ubuntu
-  # package (Ardour 9 on Ubuntu 26.04).
+  # LV2 workflow runs on the LV2 bundle). Ardour is its newest release, built
+  # from source and cached (HOST-25): a build takes 20 to 33 minutes of the
+  # limit.
   ardour:
     # Skipped with the sdk job when the scope job finds nothing to build.
     needs: sdk
     name: Ardour (headless)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -498,10 +499,10 @@ jobs:
         with:
           lock: vst3-sdk-lock
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
-      - name: Ardour and libraries
-        run: |
-          scripts/apt_install.sh --no-install-recommends ardour ninja-build libsndfile1-dev
-          python scripts/release/resolve.py packages ardour
+      - name: Build tools and libraries
+        run: scripts/apt_install.sh --no-install-recommends ninja-build libsndfile1-dev
+      - name: Newest Ardour
+        uses: ./.github/actions/ardour
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:
