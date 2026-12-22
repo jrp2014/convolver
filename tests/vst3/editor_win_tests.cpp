@@ -2361,6 +2361,56 @@ void mix_note() {
     session.close();
 }
 
+// VST3-51: a screen reader that still holds an element of the window when
+// it closes is told that it is gone; UI Automation has let go of it, so
+// nothing calls it once the host unloads the plug-in.
+void closed_window_lets_go() {
+    if (under_wine()) // Its UI Automation has none of this.
+        return;
+    SurroundCrossover session;
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue, "letting go: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "letting go: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "letting go: no window");
+    tick(shown, win::refresh_timer);
+
+    IUIAutomation* automation = nullptr;
+    IUIAutomationElement* element = nullptr;
+    IUIAutomationValuePattern* value = nullptr;
+    require(
+        SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                   __uuidof(IUIAutomation),
+                                   reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->ElementFromHandle(setting(shown, 0, win::control), &element)) &&
+            element &&
+            SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+                                                   __uuidof(IUIAutomationValuePattern),
+                                                   reinterpret_cast<void**>(&value))) &&
+            value,
+        "letting go: no Value for the Gain trackbar");
+    const auto read = [&] {
+        BSTR text = nullptr;
+        const HRESULT got = value->get_CurrentValue(&text);
+        SysFreeString(text);
+        return got;
+    };
+    const HRESULT before = read();
+    require(view->removed() == kResultOk, "letting go: remove");
+    const HRESULT after = read();
+    value->Release();
+    element->Release();
+    automation->Release();
+    require(SUCCEEDED(before) && after == static_cast<HRESULT>(UIA_E_ELEMENTNOTAVAILABLE),
+            "UI Automation reads the Gain of a closed window: " + std::to_string(before) +
+                " before it closed, " + std::to_string(after) + " after");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
 // VST3-47: REAPER offers keys to the view first (IPlugView::onKeyDown) and
 // routes the rest as a dialog does, so Space started playback from a focused
 // button, Return left a typed Gain pending and Escape closed the window,
@@ -3018,6 +3068,7 @@ int main(int argc, char** argv) {
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);
+        step("closed_window_lets_go", closed_window_lets_go);
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);

@@ -224,10 +224,12 @@ class Element final : public IRawElementProviderSimple,
         VariantClear(&before);
         VariantClear(&after);
     }
-    // The window is going: UI Automation lets go of the element.
+    // The window is going: UI Automation lets go of the element, which it
+    // finds by the element's window, so that goes after (VST3-51). One it
+    // still held could be released after the host unloads the plug-in.
     void disconnect() {
-        window_ = nullptr;
         UiaDisconnectProvider(this);
+        window_ = nullptr;
     }
 
   private:
