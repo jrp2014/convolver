@@ -43,6 +43,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -422,6 +423,85 @@ std::wstring spoken_value(HWND control) {
         msaa->Release();
     return spoken;
 }
+
+// TEMPORARY VST3-48 probe: a provider of the test's own that raises a
+// notification, to tell whether this machine delivers any.
+class Probe final : public IRawElementProviderSimple {
+  public:
+    explicit Probe(HWND window) : window_(window) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out)
+            return E_INVALIDARG;
+        if (id == __uuidof(IUnknown) || id == __uuidof(IRawElementProviderSimple)) {
+            *out = static_cast<IRawElementProviderSimple*>(this);
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return 1;
+    }
+    ULONG STDMETHODCALLTYPE Release() override {
+        return 1;
+    }
+    HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions* options) override {
+        *options = static_cast<ProviderOptions>(ProviderOptions_ServerSideProvider |
+                                                ProviderOptions_UseComThreading);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetPatternProvider(PATTERNID, IUnknown** out) override {
+        *out = nullptr;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetPropertyValue(PROPERTYID property, VARIANT* out) override {
+        VariantInit(out);
+        if (property == UIA_NamePropertyId) {
+            out->vt = VT_BSTR;
+            out->bstrVal = SysAllocString(L"probe");
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE get_HostRawElementProvider(IRawElementProviderSimple** out) override {
+        return UiaHostProviderFromHwnd(window_, out);
+    }
+    static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR,
+                                 DWORD_PTR data) {
+        if (message == WM_GETOBJECT && static_cast<long>(l) == static_cast<long>(UiaRootObjectId))
+            return UiaReturnRawElementProvider(window, w, l,
+                                               reinterpret_cast<IRawElementProviderSimple*>(data));
+        return DefSubclassProc(window, message, w, l);
+    }
+    // What raising it answered.
+    static std::string raise(HWND parent, bool disabled) {
+        using Raise = HRESULT(WINAPI*)(IRawElementProviderSimple*, NotificationKind,
+                                       NotificationProcessing, BSTR, BSTR);
+        HMODULE core = GetModuleHandleW(L"UIAutomationCore.dll");
+        auto found = core ? reinterpret_cast<Raise>(reinterpret_cast<void*>(
+                                GetProcAddress(core, "UiaRaiseNotificationEvent")))
+                          : nullptr;
+        if (!found)
+            return "no UiaRaiseNotificationEvent";
+        HWND window = CreateWindowExW(WS_EX_TRANSPARENT, L"STATIC", L"probe",
+                                      WS_CHILD | WS_VISIBLE | (disabled ? WS_DISABLED : 0), 0, 0,
+                                      20, 20, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+        static Probe* probe = nullptr;
+        probe = new Probe(window); // Leaked: temporary.
+        SetWindowSubclass(window, proc, 9, reinterpret_cast<DWORD_PTR>(probe));
+        BSTR said = SysAllocString(disabled ? L"probe disabled" : L"probe enabled");
+        BSTR activity = SysAllocString(L"probe");
+        const HRESULT done = found(probe, NotificationKind_Other,
+                                   NotificationProcessing_ImportantMostRecent, said, activity);
+        SysFreeString(said);
+        SysFreeString(activity);
+        char text[64];
+        std::snprintf(text, sizeof text, "raised %08lx", static_cast<unsigned long>(done));
+        return text;
+    }
+
+  private:
+    HWND window_;
+};
 
 // VST3-48: the UI Automation notifications the window raises, as Narrator
 // hears them. The handler runs on a thread of its own, as a screen
@@ -1616,8 +1696,12 @@ void window(const fs::path& picture) {
         require(heard->listening(), "could not listen for UI Automation's notifications");
     }
     std::optional<Heard> anywhere; // TEMPORARY: the whole desktop, as Narrator listens.
-    if (!under_wine())
+    std::string probed;
+    if (!under_wine()) {
         anywhere.emplace(nullptr);
+        probed = Probe::raise(shown, false) + ", " + Probe::raise(shown, true);
+        Heard::wait([] { return false; });
+    }
     // How many times the refusal was said, and all that was said.
     const auto refusals = [&] {
         return heard
@@ -1657,7 +1741,7 @@ void window(const fs::path& picture) {
         require(
             refusals() == 1 && GetFocus() == focus,
             "Narrator heard the refusal " + std::to_string(refusals()) +
-                " times, or the focus moved; all it heard:" + all_heard() +
+                " times, or the focus moved; all it heard:" + all_heard() + "; probes " + probed +
                 "; on the desktop (listening " + std::to_string(anywhere && anywhere->listening()) +
                 "): " + [&] {
                     std::string all;
