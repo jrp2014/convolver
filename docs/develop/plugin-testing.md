@@ -520,11 +520,13 @@ check as on macOS. The opening-size test compares two unattached views
 in Manual and Clip-safe, then checks that the note fits after attachment.
 This keeps the host's initial size request separate from later updates to
 the Gain row.
-TEST-6: the listener has 30 seconds to start. When it does not, or an
-operation fails, the test names the operation and the elapsed time, and the
-listener's thread is stopped and joined first; a listener started late on
-purpose checks that message. The test names each step as it begins, so a
-crash shows the step it was in.
+TEST-6: the listener has 30 seconds to start, and each announcement 30
+seconds to arrive; the test prints how long both took. When the start is too
+slow or an operation in it fails, the test names the operation and the
+elapsed time, and the listener's thread is stopped and joined first; a
+listener started late on purpose checks that message. The test names each
+step as it begins and says when `std::terminate` ends it, so a crash shows
+the step it was in.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its
 height and Choose Filter its place after a shorter message, and the reload

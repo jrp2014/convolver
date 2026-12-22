@@ -3,12 +3,16 @@
 
 ## For contributors
 
-- Tests (TEST-6): on Windows `vst3.editor` could end with exit code
-  0xc0000409 and no message when its UI Automation listener took more than
-  two seconds to start. The listener now has 30 seconds, always stops and
-  joins its thread, and reports a slow or failed start with the operation
+- Tests (TEST-6): on Windows `vst3.editor` ended with exit code 0xc0000409
+  and no message when its UI Automation listener took more than two seconds
+  to start on a busy machine: its thread was still running when the failure
+  was thrown. On a loaded 32-bit Windows runner this ended 36 of 108 runs,
+  each stopped in the listener's start, and none with the listener's thread
+  joined. The listener and each announcement now have 30 seconds, the test
+  prints how long they took, and a slow or failed start names the operation
   and the elapsed time; a listener started late on purpose checks this. The
-  test also names each step as it begins. The plug-ins are unchanged. See
+  same exit code on `main` at 1301e0d (22 December 2026) left no dump, so
+  that it was this is inferred. See
   [plug-in tests](../docs/develop/plugin-testing.md#plug-in-format-tests).
 
 ## Done
