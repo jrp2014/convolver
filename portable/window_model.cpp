@@ -354,46 +354,26 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     return f;
 }
 
-std::vector<std::string> gain_note_texts() {
-    std::vector<std::string> texts;
-    const auto add = [&](GainMode mode, const FilterGains& gains, bool has_filter) {
-        HostSettings s;
-        s.gain_mode = mode;
-        if (auto note = gain_note(s, gains, has_filter); !note.empty())
-            texts.push_back(std::move(note));
-    };
-    add(GainMode::estimate, {}, false);
-    add(GainMode::estimate, {.estimate_db = std::nullopt, .estimate_failed = true}, true);
-    // The longest figure a filter's gain shows.
-    add(GainMode::no_clipping,
-        {.estimate_db = -199.9, .no_clipping_db = -199.9, .bound_far_above_music = true}, true);
-    add(GainMode::no_clipping,
-        {.estimate_db = std::nullopt, .no_clipping_db = -199.9, .bound_far_above_music = true},
-        true);
-    return texts;
+ExplanationHeights explanation_heights(double whole, double through_fix, double three_lines) {
+    if (!(whole > 0))
+        return {};
+    const double keep = std::min(whole, std::max(through_fix, three_lines));
+    return {whole, keep, std::min(keep, three_lines)};
 }
 
-std::vector<std::string> mix_note_texts() {
-    std::vector<std::string> texts;
-    for (const auto dry :
-         {HostDrySignal::filter_counts, HostDrySignal::failed_load, HostDrySignal::host_counts})
-        texts.push_back(mix_note(dry));
-    return texts;
+double least_height(const LeastParts& p) {
+    const double top = p.bar + layout::under_bar + p.box + 2 * p.headline + layout::under_part +
+                       p.description + layout::above_workspace;
+    return p.top_line + top + p.three_lines + least_workspace + p.playback;
 }
 
-std::vector<std::string> latency_note_texts() {
-    std::vector<std::string> texts;
-    // The most frames at the lowest rate a host runs at: the longest time.
-    const auto most = static_cast<double>(host_latencies.back());
-    for (const int rate : {8000, 0})
-        for (const auto& [waits, next_start] :
-             {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
-            texts.push_back(latency_note(most, rate, waits, next_start));
-    return texts;
-}
-
-double least_height(double top_line, double top, double keep, double playback) {
-    return top_line + top + keep + least_workspace + playback;
+TopLineFit top_line_fit(double room, double choose, double status, double bypass) {
+    const double end = bypass > 0 ? layout::before_bypass + bypass : 0;
+    TopLineFit f;
+    f.choose = choose > 0 && choose + end <= room;
+    const double start = f.choose ? choose + layout::after_choose : 0;
+    f.status = status > 0 && (f.choose || !(choose > 0)) && start + status + end <= room;
+    return f;
 }
 
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
@@ -1047,6 +1027,12 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
         m.plays.clear();
     }
     return m;
+}
+
+TopMessage kept_message(TopMessage message) {
+    message.cause.clear();
+    message.note.clear();
+    return message;
 }
 
 const char* kind_word(TopKind kind) {

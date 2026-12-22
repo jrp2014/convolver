@@ -427,8 +427,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* workspaceHeight_; // Only below the least height: the workspace whole.
     NSLayoutConstraint* playbackBottom_;  // Otherwise: playback keeps the bottom edge.
     NSLayoutConstraint* gainSlot_;        // The notes' slots under Gain and Mix
-    NSLayoutConstraint* mixSlot_;         // and beside Latency, of fixed height
-    NSLayoutConstraint* latencySlot_;     // (gain_note_texts()).
+    NSLayoutConstraint* mixSlot_;         // and beside Latency, one line each
+    NSLayoutConstraint* latencySlot_;     // (one_line()).
     NSTextField* gainNoteField_;
     NSTextField* latencyNoteField_;
     std::array<CGFloat, workspaces.size()> scrolled_; // Each workspace's scroll position,
@@ -610,13 +610,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* top_line = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     if (loader_) {
         [top_line addView:_chooseButton inGravity:NSStackViewGravityLeading];
-        [top_line setCustomSpacing:10 afterView:_chooseButton];
+        [top_line setCustomSpacing:layout::after_choose afterView:_chooseButton];
         [self registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
     }
     [top_line addView:_filterNameField inGravity:NSStackViewGravityLeading];
     [top_line addView:badge inGravity:NSStackViewGravityTrailing];
     [top_line addView:_bypassButton inGravity:NSStackViewGravityTrailing];
-    [top_line setCustomSpacing:14 afterView:badge];
+    [top_line setCustomSpacing:layout::before_bypass afterView:badge];
     // PLUG-110: as wide as the rest, but never past the view's edge, so
     // Bypass stays in sight in a window the host keeps narrower than the
     // least width (the body then scrolls sideways): the name gives way
@@ -649,8 +649,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     ]];
     [self updateFilterMenu];
 
-    // PLUG-102: the problems area (DIAG-2's message box, under the top
-    // line): the report's one problem, or a notice in its place, whole: the
+    // PLUG-102: the problems area (DIAG-2's message box, under the
+    // workspace bar, PLUG-110): the report's one problem, or a notice in its place, whole: the
     // headline, then what plays and why, Fix and Cause as labelled rows and
     // the note, scrolling past the height the window can give it
     // (frame_layout()); and the button for its fix. It
@@ -733,7 +733,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
     widths_.view(_problemsArea, inner);
-    [self add:_problemsArea after:8];
+    [self add:_problemsArea after:layout::under_part];
 
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, so toggling watching never shifts anything.
@@ -753,7 +753,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [descriptionRow_ addView:_watchNoteField inGravity:NSStackViewGravityTrailing];
     descriptionRow_.alignment = NSLayoutAttributeFirstBaseline;
     widths_.view(descriptionRow_, inner);
-    [self add:descriptionRow_ after:10];
+    [self add:descriptionRow_ after:0];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
     // control, centred: Response, Speakers and Details (decision 24).
@@ -787,7 +787,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
     widths_.view(bar, inner);
     bar_ = bar;
-    [self add:bar after:0];
+    // PLUG-110: first in the body, right under the top line, so a problem
+    // coming or going moves the bar not at all.
+    [stack_ insertArrangedSubview:bar atIndex:0];
+    [stack_ setCustomSpacing:layout::under_bar afterView:bar];
 
     // PLUG-110: the workspace, 12 points under the bar: one of the three,
     // whole, in a scroll view that has the height between the bar and
@@ -817,7 +820,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bodyDocument_ addSubview:workspaceScroll_];
     workspaceHeight_ = [workspaceScroll_.heightAnchor constraintEqualToConstant:200];
     [NSLayoutConstraint activateConstraints:@[
-        [workspaceScroll_.topAnchor constraintEqualToAnchor:stack_.bottomAnchor constant:12],
+        [workspaceScroll_.topAnchor constraintEqualToAnchor:stack_.bottomAnchor
+                                                   constant:layout::above_workspace],
         [workspaceScroll_.leadingAnchor constraintEqualToAnchor:bodyDocument_.leadingAnchor
                                                        constant:margin],
     ]];
@@ -959,6 +963,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                           }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
+    one_line(_mixNoteField);
     widths_.text(_mixNoteField);
     for (NSUInteger i = 0; i < settings_.rows.count; ++i) {
         if ([settings_ joinsRowBefore:i])
@@ -967,9 +972,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [playback_ addArrangedSubview:row];
         if (settings[i].kind == ConvolverSettingKind::mix) {
             // PLUG-23: with no dry signal, a note under Mix says why it has
-            // no effect. PLUG-110: its slot is always there, 4 points under
-            // Mix (PLUG-77), at the height of the longest note, so the note
-            // coming or going moves nothing.
+            // no effect. PLUG-110: its slot of one line is always there, 4
+            // points under Mix (PLUG-77), so the note coming or going moves
+            // nothing; a longer note ends in an ellipsis, all of it in its
+            // tooltip.
             mix_ = i;
             mixRow_ = row;
             mixNoteRow_ = [self formRow:@"" content:_mixNoteField];
@@ -1056,9 +1062,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const BOOL explained = !_problemsArea.hidden && !scroll_.hidden;
     scrollHeight_.constant = 0;
     [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
-    const CGFloat top = ceil(stack_.fittingSize.height) + 12;
-    const CGFloat whole = explained ? [self explanationHeight] : 0;
-    const CGFloat keep = explained ? [self explanationKeep] : 0;
+    const CGFloat top = ceil(stack_.fittingSize.height) + layout::above_workspace;
+    const auto e = explained ? explanation_heights([self explanationHeight], [self explanationKept],
+                                                   [self lines:3 of:body_font()])
+                             : ExplanationHeights{};
     // The workspace whole, its plot at its own height.
     const BOOL plot = !_responseWorkspace.hidden;
     _responseWorkspace.plotHeight = plot_height;
@@ -1072,16 +1079,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                  ? [NSScroller scrollerWidthForControlSize:NSControlSizeRegular
                                                              scrollerStyle:NSScrollerStyleLegacy]
                                  : 0;
-    const auto f =
-        frame_layout({.height = size.height - sideways,
-                      .top_line = top_line,
-                      .top = top,
-                      .explanation = whole,
-                      .keep = keep,
-                      .least_keep = explained ? std::min(whole, [self lines:3 of:body_font()]) : 0,
-                      .workspace = workspace,
-                      .plot = plot ? plot_height : 0,
-                      .playback = playback});
+    const auto f = frame_layout({.height = size.height - sideways,
+                                 .top_line = top_line,
+                                 .top = top,
+                                 .explanation = e.whole,
+                                 .keep = e.keep,
+                                 .least_keep = e.least_keep,
+                                 .workspace = workspace,
+                                 .plot = plot ? plot_height : 0,
+                                 .playback = playback});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
     if (plot)
         _responseWorkspace.plotHeight = floor(f.plot);
@@ -1142,16 +1148,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         17, ceil(NSHeight([layout usedRectForTextContainer:_explanationView.textContainer])));
 }
 
-// What of the explanation stays in view however short the window: what
-// still plays, why the file was refused and the fix (all before Cause and
-// the note, message_text()), and at least three lines.
-- (CGFloat)explanationKeep {
+// The height of what of the explanation stays in view however short the
+// window (kept_message(): what still plays, why the file was refused and
+// the fix, all before Cause and the note in message_text()).
+- (CGFloat)explanationKept {
     if (!messageShown_)
         return 0;
-    TopMessage kept = *messageShown_;
-    kept.cause.clear();
-    kept.note.clear();
-    NSTextStorage* storage = [[NSTextStorage alloc] initWithAttributedString:message_text(kept)];
+    NSTextStorage* storage =
+        [[NSTextStorage alloc] initWithAttributedString:message_text(kept_message(*messageShown_))];
     NSLayoutManager* layout = [[NSLayoutManager alloc] init];
     NSTextContainer* container = [[NSTextContainer alloc]
         initWithSize:NSMakeSize(_explanationView.textContainer.size.width, CGFLOAT_MAX)];
@@ -1159,8 +1163,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [layout addTextContainer:container];
     [storage addLayoutManager:layout];
     [layout ensureLayoutForTextContainer:container];
-    const CGFloat through_fix = ceil(NSHeight([layout usedRectForTextContainer:container]));
-    return std::max(through_fix, [self lines:3 of:body_font()]);
+    return ceil(NSHeight([layout usedRectForTextContainer:container]));
 }
 
 // `count` lines of `font`, as a text view sets them.
@@ -1177,20 +1180,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 // PLUG-110: the least height the window gives its host, from the
 // controls' measured sizes at the system's text size, never from what
-// shows: the top line; a problem whose headline takes two lines, with
-// three lines of explanation; the description; the bar; a workspace of
-// least_workspace; and playback (least_height()).
+// shows (least_height()): the box's border, padding and the gap under its
+// headline; lines of the headline's, the explanation's and the
+// description's fonts.
 - (CGFloat)leastHeight {
     [topLine_ layoutSubtreeIfNeeded];
     [bar_ layoutSubtreeIfNeeded];
-    const CGFloat headline = [self lines:2
-                                      of:[NSFont systemFontOfSize:[NSFont systemFontSize]
-                                                           weight:NSFontWeightSemibold]];
-    const CGFloat box = 2 + 2 * padding + headline + 4;
-    const CGFloat description = [self lines:1 of:body_font()];
-    const CGFloat top = box + 8 + description + 10 + ceil(bar_.fittingSize.height) + 12;
-    return least_height(12 + ceil(topLine_.fittingSize.height) + 10, top,
-                        [self lines:3 of:body_font()], [self playbackHeight]);
+    return least_height({.top_line = 12 + ceil(topLine_.fittingSize.height) + 10,
+                         .bar = ceil(bar_.fittingSize.height),
+                         .headline = [self lines:1
+                                              of:[NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                                   weight:NSFontWeightSemibold]],
+                         .box = 2 + 2 * padding + 4,
+                         .three_lines = [self lines:3 of:body_font()],
+                         .description = [self lines:1 of:body_font()],
+                         .playback = [self playbackHeight]});
 }
 
 // EDGE-2: the width of everything inside the margins. Each view that
@@ -1210,7 +1214,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // The slots of fixed height: Speakers' under the rows, the height of the
 // longer of its two texts at its width, so the one shown never moves what
 // is under it; PLUG-110: the notes under Gain and Mix and beside Latency,
-// the height of their longest notes, so playback never changes height.
+// one line each, so playback never changes height.
 - (void)measureSlot {
     NSAttributedString* shown = _outputAdviceField.attributedStringValue;
     slotHeight_.constant = tallest(_outputAdviceField, {meter_note(), "⚠︎ " + clip_note()});
@@ -1219,11 +1223,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     else
         _outputAdviceField.stringValue = ns(meter_note());
     if (gainSlot_)
-        gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
+        gainSlot_.constant = tallest(gainNoteField_, {"Xg"});
     if (mixSlot_)
-        mixSlot_.constant = tallest(_mixNoteField, mix_note_texts());
+        mixSlot_.constant = tallest(_mixNoteField, {"Xg"});
     if (latencySlot_)
-        latencySlot_.constant = tallest(latencyNoteField_, latency_note_texts());
+        latencySlot_.constant = tallest(latencyNoteField_, {"Xg"});
 }
 
 // EDGE-2: a size the host gave the view other than its own: the user
@@ -1273,19 +1277,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 // PLUG-110: what of the top line a window `width` wide has room for, Bypass
-// always: the status, then Choose Filter, hidden while they do not fit.
+// always: the status, then Choose Filter, hidden while they do not fit
+// (top_line_fit()).
 - (void)fitTopLine:(CGFloat)width {
     const CGFloat room = std::max<CGFloat>(width - 2 * margin, 0);
     topWide_.constant = room;
-    const CGFloat bypass = _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width;
-    const CGFloat choose = loader_ ? _chooseButton.fittingSize.width + 10 : 0;
-    const BOOL choose_fits = choose + bypass <= room;
-    const BOOL status_fits =
-        choose_fits && choose + statusBadge_.fittingSize.width + 14 + bypass <= room;
-    if (loader_ && _chooseButton.hidden == choose_fits)
-        _chooseButton.hidden = !choose_fits;
-    if (statusBadge_.hidden == status_fits)
-        statusBadge_.hidden = !status_fits;
+    // The status with the stack's gap between the name and it.
+    const auto fits = top_line_fit(room, loader_ ? _chooseButton.fittingSize.width : 0,
+                                   statusBadge_.fittingSize.width + topLine_.spacing,
+                                   _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width);
+    if (loader_ && _chooseButton.hidden == fits.choose)
+        _chooseButton.hidden = !fits.choose;
+    if (statusBadge_.hidden == fits.status)
+        statusBadge_.hidden = !fits.status;
 }
 
 - (NSSize)sizeWithin:(NSSize)size {
@@ -1904,6 +1908,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // PLUG-110: in its slot, which stays whether or not there is a note.
     if (![_mixNoteField.stringValue isEqualToString:mixNote]) {
         _mixNoteField.stringValue = mixNote;
+        _mixNoteField.toolTip = applies ? nil : mixNote; // All of it, if its line cuts it.
         _mixNoteField.accessibilityElement = !applies;
     }
     for (NSSlider* slider in settings_.sliders)

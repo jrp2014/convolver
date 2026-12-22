@@ -88,6 +88,14 @@ inline NSTextField* label(NSFont* font, NSColor* colour) {
     text.translatesAutoresizingMaskIntoConstraints = NO;
     return text;
 }
+// PLUG-110: a note of one line in a slot of one line, its end cut with an
+// ellipsis where it is longer; the whole text is its tooltip (set with it)
+// and what VoiceOver reads.
+inline void one_line(NSTextField* field) {
+    field.maximumNumberOfLines = 1;
+    field.cell.truncatesLastVisibleLine = YES;
+    field.lineBreakMode = NSLineBreakByTruncatingTail;
+}
 // A label that wraps within `wide` points.
 inline NSTextField* wrapping(NSFont* font, NSColor* colour, CGFloat wide) {
     NSTextField* text = [NSTextField wrappingLabelWithString:@""];

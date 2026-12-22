@@ -1557,18 +1557,19 @@ place says what will appear there once a filter plays.
 
 ### Layout and sizes
 
-Top to bottom, at every size (decision 19):
+Top to bottom, at every size (decision 19; PLUG-110 moved the bar up, so
+a problem arriving or clearing moves it not at all):
 
 1. **Choose Filter**, the filter's name, the Status and **Bypass** on one
    line (decision 20): Bypass sits with the Status that says whether the
    filter is processing, and stays in view however the window scrolls.
-2. **The problems area**, when there is a problem ([exceptions](#exceptions)).
-3. **The comparison** (or, with one filter, its description), then **the
-   quiet line** when there is no problem.
-4. **The workspace bar**: **Show:** then **Response**, **Speakers** and
+2. **The workspace bar**: **Show:** then **Response**, **Speakers** and
    **Details**, a native segmented control (decision 22). Response is the
    default; the label says the bar chooses what the lower part shows, so
    someone who only wants a reverb sees there is nothing to pick.
+3. **The problems area**, when there is a problem ([exceptions](#exceptions)).
+4. **The comparison** (or, with one filter, its description), then **the
+   quiet line** when there is no problem.
 5. **The workspace**, which takes the height left:
    - **Response**: view, input, the legend that selects the speaker, the
      plot, the **difference strip** under a Frequency comparison (about
@@ -1670,9 +1671,13 @@ One policy, owned by shared C++ and followed by both systems (decision
 available; each system measures its own controls and draws. It replaces
 rules tuned to fit a set of examples.
 
-- **Regions.** The top (Choose Filter, the problems area, the comparison
-  or description, the quiet line, the workspace bar) and playback stay in
-  view; the workspace takes the height between them.
+- **Regions.** The top (Choose Filter, the workspace bar, the problems
+  area, the comparison or description, the quiet line) and playback stay
+  in view; the workspace takes the height between them. Which parts of
+  the top line give way in a narrow window, how the least height is
+  composed and what of a message stays in view are decided once, in
+  `portable/window_model` (`top_line_fit()`, `least_height()`,
+  `kept_message()` and `explanation_heights()`).
 - **Bounded content.** The top's height has a ceiling whatever the
   content: the filter's name takes one line, cut short in the middle with
   the whole in its tooltip and accessible name; the problems area at most
@@ -1707,8 +1712,8 @@ rules tuned to fit a set of examples.
   window keeps only the three lines, the rest scrolling, so content never
   forces a window at its least height or taller. (2) In the workspace, the
   plot gives up height down to its least. (3) The workspace scrolls as
-  one inside its height, under the workspace bar, which stays where it
-  is, and above playback, with a scroll bar that stays visible while
+  one inside its height, under the top, whose workspace bar stays where
+  it is, and above playback, with a scroll bar that stays visible while
   there is more to read (as PLUG-109 does for Technical details). Parts
   inside it, such as Speakers' rows and Technical details, take their
   whole height rather than scrolling inside a scrolling workspace. Each
@@ -1720,10 +1725,11 @@ rules tuned to fit a set of examples.
   reachable and Bypass stays in view. Words are never cut off: a name is
   cut short with an ellipsis and read whole by its tooltip and
   accessible name, and nothing lies past the window's edge.
-- **Playback has a fixed height.** The notes under Gain and Mix have
-  slots of fixed height, the longest of their texts at the window's
-  width, so a change of Gain mode or of the dry signal moves no control;
-  a little space is better than a control that moves.
+- **Playback has a fixed height.** The notes under Gain and Mix and
+  beside Latency have slots of one line, so a change of Gain mode, of the
+  dry signal or of Latency moves no control; a longer note ends in an
+  ellipsis, the whole of it in its tooltip and read whole by a screen
+  reader.
 - **The host decides the size.** A host may refuse a resize, grant part
   of it, or grant it later; the window lays itself out for the size it
   is given, whatever that is, and remembers only a size the user gave

@@ -431,11 +431,40 @@ void frame_tests() {
     require(f.forced && f.explanation == 150 && f.plot == least_plot && f.workspace == f.content &&
                 f.content == 230 && f.body == 60 + 150 + 230 + 150,
             "a forced window scrolls under the top line");
-    // The least height leaves the workspace its least with a problem
-    // kept, and is never forced.
-    const double least = least_height(40, 60, 70, 150);
-    require(least == 40 + 60 + 70 + least_workspace + 150, "the least height");
+    // The least height leaves the workspace its least with a problem of a
+    // two-line headline and three lines of explanation, and is never
+    // forced: the top line 40, the bar 24, a box of 26 round headline
+    // lines of 16, a description of 16, playback 150.
+    const LeastParts parts{.top_line = 40,
+                           .bar = 24,
+                           .headline = 16,
+                           .box = 26,
+                           .three_lines = 51,
+                           .description = 16,
+                           .playback = 150};
+    const double least_top =
+        24 + layout::under_bar + 26 + 2 * 16 + layout::under_part + 16 + layout::above_workspace;
+    const double least = least_height(parts);
+    require(least == 40 + least_top + 51 + least_workspace + 150,
+            "the least height: " + std::to_string(least));
+    n.top = least_top;
+    n.explanation = 900; // A long cause, which scrolls; three lines kept.
+    n.keep = n.least_keep = 51;
     n.height = least;
+    f = frame_layout(n);
+    require(!f.forced && f.explanation == 51 && f.workspace == least_workspace,
+            "the least height keeps three lines and the least workspace: " +
+                std::to_string(f.explanation) + ", " + std::to_string(f.workspace));
+    n.keep = 900; // A reason too long for any window: still not forced.
+    f = frame_layout(n);
+    require(!f.forced && f.explanation == 51 + least_workspace - shortest_workspace &&
+                f.workspace == shortest_workspace,
+            "a long reason at the least height: " + std::to_string(f.explanation));
+    n.top = 60;
+    n.explanation = 150;
+    n.keep = 70;
+    n.least_keep = 0;
+    n.height = 40 + 60 + 70 + least_workspace + 150;
     f = frame_layout(n);
     require(!f.forced && f.explanation == 70 && f.workspace == least_workspace,
             "the least height is not forced");
@@ -445,31 +474,41 @@ void frame_tests() {
     require(f.explanation == 150 && f.workspace == 300 && f.plot == 180 && !f.forced,
             "no height given: the content's");
 
-    // The notes' slots hold every text they can show.
-    const auto gains = gain_note_texts();
-    require(gains.size() == 4 && std::ranges::any_of(gains,
-                                                     [](const std::string& t) {
-                                                         return t.find("Plays far quieter") == 0 &&
-                                                                t.find("199.9 dB.") !=
-                                                                    std::string::npos;
-                                                     }),
-            "the Gain note's texts");
-    const auto mixes = mix_note_texts();
-    require(mixes.size() == 3 &&
-                std::ranges::all_of(mixes,
-                                    [](const std::string& t) {
-                                        return t.find("so there is no dry signal") !=
-                                               std::string::npos;
-                                    }),
-            "the Mix note's texts");
-    const auto latencies = latency_note_texts();
-    require(latencies.size() == 6 &&
-                std::ranges::any_of(latencies,
-                                    [](const std::string& t) {
-                                        return t == "Adds 512.0 ms; pending: the previous latency "
-                                                    "still plays";
-                                    }),
-            "the Latency note's texts");
+    // The explanation keeps what plays, why and the fix, and at least three
+    // lines, never more than all of it; a reason too long keeps three.
+    require(explanation_heights(0, 0, 51) == ExplanationHeights{}, "no explanation");
+    require(explanation_heights(300, 120, 51) == ExplanationHeights{300, 120, 51},
+            "through the fix");
+    require(explanation_heights(300, 20, 51) == ExplanationHeights{300, 51, 51}, "three lines");
+    require(explanation_heights(30, 20, 51) == ExplanationHeights{30, 30, 30},
+            "no more than the whole");
+    TopMessage message{.kind = TopKind::failure,
+                       .headline = "Could not load “a.wav”.",
+                       .plays = "Still playing “b.wav”.",
+                       .reason = "It has 3 channels.",
+                       .cause = "The track is stereo.",
+                       .fix = "Choose a stereo filter.",
+                       .note = "Copy Diagnostics for more."};
+    const TopMessage kept = kept_message(message);
+    require(kept.cause.empty() && kept.note.empty() && kept.plays == message.plays &&
+                kept.reason == message.reason && kept.fix == message.fix &&
+                kept.headline == message.headline,
+            "the kept message: what plays, why and the fix");
+
+    // The top line: Bypass always; the status gives way first, then
+    // Choose Filter. Choose 120, status 90, Bypass 80.
+    const double whole_line = 120 + layout::after_choose + 90 + layout::before_bypass + 80; // 314
+    require(top_line_fit(whole_line, 120, 90, 80) == TopLineFit{true, true}, "all of it fits");
+    require(top_line_fit(whole_line - 1, 120, 90, 80) == TopLineFit{true, false},
+            "the status gives way first");
+    require(top_line_fit(120 + layout::before_bypass + 80, 120, 90, 80) == TopLineFit{true, false},
+            "Choose Filter while it fits beside Bypass");
+    require(top_line_fit(120 + layout::before_bypass + 79, 120, 90, 80) == TopLineFit{false, false},
+            "then Choose Filter");
+    require(top_line_fit(90 + layout::before_bypass + 80, 0, 90, 80) == TopLineFit{false, true},
+            "no Choose Filter (a host without a loader): the status");
+    require(top_line_fit(120 + layout::after_choose + 90, 120, 90, 0) == TopLineFit{true, true},
+            "no Bypass parameter");
 
     // The opening size: the user's last, or 560 by 640, within the screen.
     require(opening_size({}, {}, 500) == FrameSize{layout::width, opening_height},

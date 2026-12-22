@@ -118,6 +118,7 @@ constexpr CGFloat unit_field = layout::unit_width;
                 [before setCustomSpacing:8 afterView:menu];
                 // The form's content width, as for the note under Mix.
                 value = wrapping(small_font(), secondary_text(), layout::form_content);
+                one_line(value);
                 _gainNoteField = value;
                 NSStackView* column =
                     stack(@[ before, value ], NSUserInterfaceLayoutOrientationVertical, 4);
@@ -134,6 +135,7 @@ constexpr CGFloat unit_field = layout::unit_width;
                 // rather than losing its end.
                 value = wrapping(body_font(), secondary_text(),
                                  layout::form_content - 12 - menu.fittingSize.width);
+                one_line(value); // PLUG-110: its slot one line, the rest in its tooltip.
                 if (setting.kind == ConvolverSettingKind::latency)
                     _latencyNoteField = value;
                 stretches(value);
@@ -280,6 +282,8 @@ constexpr CGFloat unit_field = layout::unit_width;
         } else {
             _values[i].stringValue = [self latencyNote:menu];
         }
+        // PLUG-110: all of a note its one line cuts short.
+        _values[i].toolTip = _values[i].stringValue.length ? _values[i].stringValue : nil;
         return;
     }
     NSString* number = [self number:value of:settings_[i]];

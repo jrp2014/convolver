@@ -340,7 +340,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     static LRESULT CALLBACK control_proc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     LRESULT handle(UINT, WPARAM, LPARAM);
     LRESULT pane(HWND, UINT, WPARAM, LPARAM);
-    void paint_pane(HWND view, HDC dc);
+    void paint_sheet(HWND view, HDC dc);
+    void place_sheet(HWND view); // Where the pane `view` is scrolled to.
     bool control_key(HWND control, UINT message, WPARAM key);
 
     Controller& owner() {
@@ -516,8 +517,11 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // PLUG-110: the body under the top line, which scrolls only below the
     // least height, and the workspace in it, which scrolls whenever what it
     // shows is taller than its room; how far each is scrolled, in pixels,
-    // and how tall what each holds is.
+    // and how tall what each holds is. Each pane holds a sheet with its
+    // controls, laid out once for what they show: scrolling moves the
+    // sheet, as an NSScrollView moves its document, and lays nothing out.
     HWND body_view_ = nullptr, workspace_view_ = nullptr;
+    HWND body_sheet_ = nullptr, workspace_sheet_ = nullptr;
     int body_scroll_ = 0, workspace_scroll_ = 0, body_hscroll_ = 0;
     int body_content_ = 0, workspace_content_ = 0;
     // Each workspace's place and the control it had focused, kept while
@@ -864,6 +868,7 @@ void Editor::forget_controls() {
     copied_ = nullptr;
     making_ = nullptr;
     body_view_ = workspace_view_ = nullptr; // Destroyed with the window.
+    body_sheet_ = workspace_sheet_ = nullptr;
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
     scrolled_ = {};
     focused_ = {};
@@ -950,9 +955,10 @@ LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM
     return DefWindowProcW(window, message, w, l);
 }
 
-// PLUG-110: the body and workspace panes. What their controls send goes to
-// the window's handle(), as if they were the window's own; each pane
-// scrolls what it holds and paints what lies in it.
+// PLUG-110: the body and workspace panes and their sheets. What their
+// controls send goes to the window's handle(), as if they were the
+// window's own; each pane scrolls by moving its sheet (place_sheet()), and
+// each sheet paints what lies in it.
 LRESULT CALLBACK Editor::pane_proc(HWND window, UINT message, WPARAM w, LPARAM l) try {
     if (message == WM_NCCREATE) {
         const auto* create = reinterpret_cast<CREATESTRUCTW*>(l);
@@ -965,7 +971,8 @@ LRESULT CALLBACK Editor::pane_proc(HWND window, UINT message, WPARAM w, LPARAM l
         return DefWindowProcW(window, message, w, l);
     }
     if (!editor || !editor->hwnd_ ||
-        (window != editor->body_view_ && window != editor->workspace_view_))
+        (window != editor->body_view_ && window != editor->workspace_view_ &&
+         window != editor->body_sheet_ && window != editor->workspace_sheet_))
         return DefWindowProcW(window, message, w, l);
     return editor->pane(window, message, w, l);
 } catch (...) { // ROBUST-21, as window_proc().
@@ -973,9 +980,17 @@ LRESULT CALLBACK Editor::pane_proc(HWND window, UINT message, WPARAM w, LPARAM l
 }
 
 LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
+    const bool sheet = view == body_sheet_ || view == workspace_sheet_;
     switch (message) {
     case WM_HSCROLL:
-        if (l == 0 && view == body_view_) { // The body's own scroll bar, sideways.
+    case WM_VSCROLL:
+        if (l != 0) // A trackbar's, to the sheet that holds it.
+            return handle(message, w, l);
+        if (sheet)
+            return 0;
+        if (message == WM_VSCROLL)
+            break;
+        if (view == body_view_) { // The body's own scroll bar, sideways.
             SCROLLINFO info{};
             info.cbSize = sizeof info;
             info.fMask = SIF_ALL;
@@ -1007,11 +1022,10 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
             to = std::clamp(to, 0, std::max(px(width_) - static_cast<int>(room.right), 0));
             if (to != body_hscroll_) {
                 body_hscroll_ = to;
-                relayout();
+                place_sheet(body_view_);
             }
-            return 0;
         }
-        return handle(message, w, l);
+        return 0;
     case WM_COMMAND:
     case WM_NOTIFY:
     case WM_CTLCOLORSTATIC:
@@ -1019,6 +1033,35 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
     case WM_CTLCOLORBTN:
     case WM_DROPFILES:
         return handle(message, w, l);
+    default:
+        break;
+    }
+    if (sheet) {
+        // The sheets paint the body's and the workspace's own drawing; the
+        // wheel goes on to the pane that holds them.
+        switch (message) {
+        case WM_ERASEBKGND: {
+            RECT all;
+            GetClientRect(view, &all);
+            FillRect(reinterpret_cast<HDC>(w), &all, GetSysColorBrush(COLOR_WINDOW));
+            return 1;
+        }
+        case WM_PAINT: {
+            PAINTSTRUCT paint;
+            const HDC dc = BeginPaint(view, &paint);
+            paint_sheet(view, dc);
+            EndPaint(view, &paint);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:
+            SetFocus(hwnd_); // A click beside the controls ends typing in a box.
+            return 0;
+        default:
+            break;
+        }
+        return DefWindowProcW(view, message, w, l);
+    }
+    switch (message) {
     case WM_VSCROLL: {
         SCROLLINFO info{};
         info.cbSize = sizeof info;
@@ -1078,13 +1121,6 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
         FillRect(reinterpret_cast<HDC>(w), &all, GetSysColorBrush(COLOR_WINDOW));
         return 1;
     }
-    case WM_PAINT: {
-        PAINTSTRUCT paint;
-        const HDC dc = BeginPaint(view, &paint);
-        paint_pane(view, dc);
-        EndPaint(view, &paint);
-        return 0;
-    }
     case WM_LBUTTONDOWN:
         SetFocus(hwnd_); // A click beside the controls ends typing in a box.
         return 0;
@@ -1094,21 +1130,17 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
     return DefWindowProcW(view, message, w, l);
 }
 
-// What a pane paints, where it lies in what the pane holds, less how far
-// the pane is scrolled: in the body, the problems area's box and symbol and
-// the separator above the settings; in the workspace, the legend's swatches
-// and the selected speaker's level bar.
-void Editor::paint_pane(HWND view, HDC dc) {
+// What a sheet paints, where it lies in what the sheet holds: in the
+// body's, the problems area's box and symbol and the separator above the
+// settings; in the workspace's, the legend's swatches and the selected
+// speaker's level bar.
+void Editor::paint_sheet(HWND view, HDC dc) {
     const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
     const auto old_pen_colour = SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
-    const auto at = [&](RECT r, int scrolled) {
-        OffsetRect(&r, 0, -scrolled);
-        return r;
-    };
-    if (view == body_view_) {
+    if (view == body_sheet_) {
         for (const int y : separators_) {
-            MoveToEx(dc, px(margin), y - body_scroll_, nullptr);
-            LineTo(dc, px(width_ - margin), y - body_scroll_);
+            MoveToEx(dc, px(margin), y, nullptr);
+            LineTo(dc, px(width_ - margin), y);
         }
         // The problems area's box, tinted with its kind's colour (the
         // Status's), and its symbol.
@@ -1121,10 +1153,10 @@ void Editor::paint_pane(HWND view, HDC dc) {
             // the text inside it is (WM_CTLCOLORSTATIC), not the tint.
             const auto old_brush =
                 SelectObject(dc, contrast_ ? GetSysColorBrush(COLOR_WINDOW) : tint_);
-            const RECT box = at(box_, body_scroll_);
+            const RECT& box = box_;
             RoundRect(dc, box.left, box.top, box.right, box.bottom, px(8), px(8));
             SelectObject(dc, old_brush);
-            const RECT symbol = at(icon_rect_, body_scroll_);
+            const RECT& symbol = icon_rect_;
             if (problem_icon_ && !IsRectEmpty(&symbol))
                 DrawIconEx(dc, symbol.left, symbol.top, problem_icon_, symbol.right - symbol.left,
                            symbol.bottom - symbol.top, 0, nullptr, DI_NORMAL);
@@ -1133,9 +1165,9 @@ void Editor::paint_pane(HWND view, HDC dc) {
         // EDGE-2 step 7: the legend's swatches, and the selected speaker's
         // level as one plain bar in the highlight colour.
         for (const auto& [where, entry] : swatches_)
-            plot_.draw_swatch(dc, at(where, workspace_scroll_), entry.colour, entry.dash);
+            plot_.draw_swatch(dc, where, entry.colour, entry.dash);
         if (!IsRectEmpty(&level_bar_)) {
-            const RECT bar = at(level_bar_, workspace_scroll_);
+            const RECT& bar = level_bar_;
             const auto old_brush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
             SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
             Rectangle(dc, bar.left, bar.top, bar.right, bar.bottom);
@@ -1440,9 +1472,10 @@ void Editor::create_controls() {
                                this);
     };
     body_view_ = make_pane(hwnd_, win::body_pane);
-    if (!body_view_)
+    body_sheet_ = body_view_ ? make_pane(body_view_, win::body_sheet) : nullptr;
+    if (!body_sheet_)
         throw std::bad_alloc(); // attached() closes the window.
-    making_ = body_view_;
+    making_ = body_sheet_;
     // The problems area: the headline, then read-only text the user can
     // select and copy (what plays and why, Cause and Fix, the note), which
     // scrolls past what the window gives it (frame_layout()), and the
@@ -1468,12 +1501,13 @@ void Editor::create_controls() {
         workspace_buttons_[i] = make(L"BUTTON", wide(workspace_name(workspaces[i], true)),
                                      shown | WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                                      win::workspace_first + static_cast<int>(i));
-    workspace_view_ = make_pane(body_view_, win::workspace_pane);
-    if (!workspace_view_) {
+    workspace_view_ = make_pane(body_sheet_, win::workspace_pane);
+    workspace_sheet_ = workspace_view_ ? make_pane(workspace_view_, win::workspace_sheet) : nullptr;
+    if (!workspace_sheet_) {
         making_ = nullptr;
         throw std::bad_alloc();
     }
-    making_ = workspace_view_;
+    making_ = workspace_sheet_;
     // EDGE-2 step 7: Response (response_view.hpp), in reading order: View,
     // Input, Scale and Show Bands; the plot (a focusable chart) or the
     // Routing table; the cursor's line; Plot shows and its options; the
@@ -1583,7 +1617,7 @@ void Editor::create_controls() {
     // PLUG-110: whole, as the workspace scrolls.
     reference_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY, win::reference);
     screen_readers_.name(reference_, wide(words::technical_details));
-    making_ = body_view_;
+    making_ = body_sheet_;
     // The settings, each a row of the form; Gain mode's list first in Tab
     // order, since it leads the Gain row.
     std::vector<std::size_t> order;
@@ -1604,7 +1638,8 @@ void Editor::create_controls() {
             // Latency's time; the note under the Gain row comes after
             // Gain's controls (below), in reading order.
             if (i != gain_mode_) {
-                s.value = make(L"STATIC", L"", shown | label, id + win::value);
+                s.value = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS | SS_NOTIFY,
+                               id + win::value);
                 colours_[s.value] = grey_;
             }
         } else {
@@ -1634,14 +1669,14 @@ void Editor::create_controls() {
         screen_readers_.name(s.control, s.name);
         if (i + 1 == gain_mode_) { // The note under the Gain row, after the row.
             Setting& m = settings_[gain_mode_];
-            m.value = make(L"STATIC", L"", shown | label,
+            m.value = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS | SS_NOTIFY,
                            win::settings + win::setting_stride * static_cast<int>(gain_mode_) +
                                win::value);
             colours_[m.value] = grey_;
         }
     }
     if (mix_ != SIZE_MAX) {
-        mix_note_ = make(L"STATIC", L"", shown | label, win::mix_note);
+        mix_note_ = make(L"STATIC", L"", shown | label | SS_ENDELLIPSIS | SS_NOTIFY, win::mix_note);
         colours_[mix_note_] = grey_;
     }
     making_ = nullptr;
@@ -1677,6 +1712,11 @@ void Editor::create_controls() {
     for (HWND control :
          {status_, name_, description_, watch_note_, output_summary_, output_rows_, output_advice_})
         add_tip(control, L"");
+    // PLUG-110: the notes in playback, one line each, all of a note in its tip.
+    for (const auto& s : settings_)
+        if (s.list)
+            add_tip(s.value, L"");
+    add_tip(mix_note_, L"");
     for (HWND button : workspace_buttons_)
         add_tip(button, L"");
     // EDGE-2 step 7: Response's, as on macOS.
@@ -1933,8 +1973,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     // DeferWindowPos moves only siblings together: a batch for each parent.
     std::vector<std::pair<HWND, HDWP>> batches;
     bool batch_failed = false;
-    bool placing = false;         // Only the last of the passes below moves anything.
-    int shift_x = 0, shift_y = 0; // Where the part being laid out is scrolled to.
+    bool placing = false; // Only the last of the passes below moves anything.
     const auto move = [&](HWND control, int x, int y, int w, int h, UINT flags) {
         if (!control)
             return;
@@ -1956,7 +1995,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     const auto put = [&](HWND control, int x, int y, int w, int h, bool shown = true) {
         if (!placing || !control)
             return;
-        move(control, x + shift_x, y + shift_y, std::max(w, 0), std::max(h, 0),
+        move(control, x, y, std::max(w, 0), std::max(h, 0),
              SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     // A box's scroll bar only while its text is longer than it shows.
@@ -2020,20 +2059,19 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
     const int explanation_needs =
         explanation.empty() ? 0 : wrapped_height(body_, explanation, words_wide - px(4)) + px(4);
-    // What of it stays in view however short the window: what still plays,
-    // why, and the Fix (before Cause and the note), and at least three
-    // lines.
+    // What of it stays in view however short the window
+    // (explanation_heights()): what still plays, why, and the Fix
+    // (kept_message(), before Cause and the note), and at least three
+    // lines; three, when a long reason leaves no room for the rest.
     int keep_needs = 0;
-    int least_keep = 0; // Three lines, when a long reason leaves no room for the rest.
+    int least_keep = 0;
     if (top && !explanation.empty()) {
-        TopMessage kept = *top;
-        kept.cause.clear();
-        kept.note.clear();
-        keep_needs = std::min(
+        const auto e = explanation_heights(
             explanation_needs,
-            std::max(wrapped_height(body_, message_text(kept), words_wide - px(4)), 3 * line) +
-                px(4));
-        least_keep = std::min(keep_needs, 3 * line + px(4));
+            wrapped_height(body_, message_text(kept_message(*top)), words_wide - px(4)) + px(4),
+            3 * line + px(4));
+        keep_needs = static_cast<int>(e.keep);
+        least_keep = static_cast<int>(e.least_keep);
     }
     // Speakers' rows, one line each (they do not wrap), whole: the
     // workspace scrolls. The slot under them: the height of the longer of
@@ -2054,19 +2092,13 @@ int Editor::arrange(bool place_controls, bool defer) {
     // which frame_layout() sets.
     int explanation_h = keep_needs;
     int plot_h = on_response ? px(plot_height) : 0;
-    // PLUG-110: the slots the notes in playback keep, the height of their
-    // longest texts, so a change of Gain mode, of the dry signal or of
-    // Latency moves no control.
-    const auto tallest = [&](HFONT font, const std::vector<std::string>& texts, int at) {
-        int most = 0;
-        for (const auto& t : texts)
-            most = std::max(most, wrapped_height(font, crlf(wide(t)), at));
-        return most;
-    };
-    const int gain_slot = tallest(small_, gain_note_texts(), content_wide);
-    const int mix_slot = tallest(small_, mix_note_texts(), content_wide);
+    // PLUG-110: the slots the notes in playback keep, one line each (a
+    // longer note ends in an ellipsis, all of it in its tooltip), so a
+    // change of Gain mode, of the dry signal or of Latency moves no control.
+    const int gain_slot = extent(small_, L"Xg").cy;
+    const int mix_slot = gain_slot;
     // Where each part ends, from each pass: the top line in the window;
-    // the top of the body (to the bar), the workspace's content and
+    // the top of the body (the bar, the problem, the description), the workspace's content and
     // playback, each from its own top.
     int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
     int playback_top = 0; // In the body.
@@ -2076,7 +2108,6 @@ int Editor::arrange(bool place_controls, bool defer) {
             separators_.clear();
             dot_ = box_ = icon_rect_ = RECT{};
         }
-        shift_x = shift_y = 0;
         full = top_full;
         int y = px(14);
 
@@ -2093,31 +2124,59 @@ int Editor::arrange(bool place_controls, bool defer) {
         const int bypass_left = left + full - bypass_wide;
         put(bypass_, bypass_left, y + (top_line - px(check_height)) / 2, bypass_wide,
             px(check_height), bypassable);
-        const int before_bypass = bypassable ? bypass_left - px(14) : left + full;
+        const int before_bypass =
+            bypassable ? bypass_left - px(layout::before_bypass) : left + full;
         const std::wstring status = wide(c.status_name);
         const int status_wide = extent(strong_, status).cx + px(2);
         const int status_left = before_bypass - status_wide;
         const int dot_size = px(dot);
-        const int choose_end = left + choose_wide + px(10);
-        const bool status_fits = status_left - dot_size - px(5) >= choose_end;
-        const bool choose_fits = before_bypass >= left + choose_wide;
+        // What of it the room has (top_line_fit()), in units.
+        const auto fits = top_line_fit(full / scale_, choose_wide / scale_,
+                                       (dot_size + px(5) + status_wide) / scale_,
+                                       bypassable ? bypass_wide / scale_ : 0);
+        const bool status_fits = fits.status;
+        const bool choose_fits = fits.choose;
         put(choose_, left, y + (top_line - button) / 2, choose_wide, button, choose_fits);
         put(status_, status_left, y + (top_line - line) / 2, status_wide, line, status_fits);
         const int dot_top = y + (top_line - dot_size) / 2;
         if (placing && status_fits && c.symbol != StatusSymbol::none)
             dot_ = RECT{status_left - dot_size - px(5), dot_top, status_left - px(5),
                         dot_top + dot_size};
-        const int name_left = left + choose_wide + px(10);
+        const int name_left = left + choose_wide + px(layout::after_choose);
         put(name_, name_left, y + (top_line - heading_line) / 2,
             std::max(status_left - dot_size - px(16) - name_left, 0), heading_line, status_fits);
         y += top_line + px(8);
         top_line_end = y;
 
-        // The body, from its own top, scrolled as far as it is.
+        // The body, in its sheet, from its top.
         full = body_full;
-        shift_x = -body_hscroll_;
-        shift_y = -body_scroll_;
         y = 0;
+
+        // The bar, centred: "Show:" and the workspaces' buttons, each as
+        // wide as the widest with the warning sign. PLUG-110: first in the
+        // body, right under the top line, so a problem coming or going
+        // moves it not at all.
+        {
+            const std::wstring show = wide(words::show);
+            const int show_wide = extent(body_, show).cx + px(2);
+            int segment = 0;
+            for (const auto workspace : workspaces)
+                for (const bool named : {true, false})
+                    segment = std::max(
+                        segment,
+                        extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
+            segment += px(24);
+            const int bar =
+                show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
+            int x = left + (full - bar) / 2;
+            put(show_label_, x, y + (button - line) / 2, show_wide, line);
+            x += show_wide + px(8);
+            for (HWND b : workspace_buttons_) {
+                put(b, x, y, segment, button);
+                x += segment;
+            }
+            y += button + px(layout::under_bar);
+        }
 
         // The problems area, hidden with nothing to say.
         if (top) {
@@ -2142,7 +2201,7 @@ int Editor::arrange(bool place_controls, bool defer) {
                 std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
             if (placing)
                 box_ = RECT{left, box_top, left + full, bottom};
-            y = bottom + px(10);
+            y = bottom + px(layout::under_part);
         } else {
             for (HWND control : {headline_, message_, problem_fix_})
                 put(control, 0, 0, 0, 0, false);
@@ -2161,41 +2220,16 @@ int Editor::arrange(bool place_controls, bool defer) {
             put(description_, left, y, description_wide, line, !description.empty());
             put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide,
                 small_line, !watched.empty());
-            y += line + px(10);
+            y += line + px(layout::under_part);
         } else {
             put(description_, 0, 0, 0, 0, false);
             put(watch_note_, 0, 0, 0, 0, false);
         }
 
-        // The bar, centred: "Show:" and the workspaces' buttons, each as
-        // wide as the widest with the warning sign.
-        {
-            const std::wstring show = wide(words::show);
-            const int show_wide = extent(body_, show).cx + px(2);
-            int segment = 0;
-            for (const auto workspace : workspaces)
-                for (const bool named : {true, false})
-                    segment = std::max(
-                        segment,
-                        extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
-            segment += px(24);
-            const int bar =
-                show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
-            int x = left + (full - bar) / 2;
-            put(show_label_, x, y + (button - line) / 2, show_wide, line);
-            x += show_wide + px(8);
-            for (HWND b : workspace_buttons_) {
-                put(b, x, y, segment, button);
-                x += segment;
-            }
-            y += button + px(12);
-        }
-        top_end = y;
+        top_end = y + px(layout::above_workspace - layout::under_part);
 
-        // The workspace, from its own top, scrolled as far as it is.
+        // The workspace, in its sheet, from its top.
         full = workspace_full;
-        shift_x = 0;
-        shift_y = -workspace_scroll_;
         y = 0;
 
         // Response (EDGE-2 step 7), from what its controls show.
@@ -2501,8 +2535,6 @@ int Editor::arrange(bool place_controls, bool defer) {
 
         // Playback, under the workspace: the separator, then the settings.
         full = body_full;
-        shift_x = -body_hscroll_;
-        shift_y = -body_scroll_;
         y = playback_top + px(12);
         if (placing)
             separators_.push_back(y);
@@ -2526,13 +2558,12 @@ int Editor::arrange(bool place_controls, bool defer) {
                 put(s.control, content_left, y, menu,
                     button + line * static_cast<int>(s.choices.size() + 1));
                 // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
-                // host next starts the plug-in") wraps rather than being cut.
-                // PLUG-110: in a slot as tall as its longest text.
+                // host next starts the plug-in"). PLUG-110: one line, a
+                // longer note ending in an ellipsis, all of it in its tooltip.
                 const int note_wide = content_wide - menu - px(12);
-                const int note_h = std::max(line, tallest(body_, latency_note_texts(), note_wide));
                 put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide,
-                    note_h);
-                y += std::max(button, (button - line) / 2 + note_h) + px(12);
+                    line);
+                y += button + px(12);
                 continue;
             }
             // PLUG-50: Gain mode's list leads the Gain row.
@@ -2580,16 +2611,18 @@ int Editor::arrange(bool place_controls, bool defer) {
     lay();
     const int playback_h = playback_end - playback_top;
     // PLUG-110: the least height, from the controls' sizes at this DPI and
-    // text size, never from what they show: the top line; a problem whose
-    // headline takes two lines, with three lines of explanation; the
-    // description; the bar; a workspace of least_workspace; and playback,
-    // whose notes have slots of their own (least_height()).
-    const int strong_line = extent(strong_, L"Xg").cy;
-    const int least_top =
-        1 + inset + 2 * strong_line + px(4) + inset + 1 + px(10) + line + px(10) + button + px(12);
+    // text size, never from what they show (least_height()): the box's
+    // border, padding and the gap under its headline; lines of the
+    // headline's, the explanation's and the description's fonts; playback,
+    // whose notes have slots of their own.
     const int least =
-        static_cast<int>(std::ceil(least_height(top_line_end / scale_, least_top / scale_,
-                                                (3 * line + px(4)) / scale_, playback_h / scale_) *
+        static_cast<int>(std::ceil(least_height({.top_line = top_line_end / scale_,
+                                                 .bar = button / scale_,
+                                                 .headline = extent(strong_, L"Xg").cy / scale_,
+                                                 .box = (2 + 2 * inset + px(4)) / scale_,
+                                                 .three_lines = (3 * line + px(4)) / scale_,
+                                                 .description = line / scale_,
+                                                 .playback = playback_h / scale_}) *
                                        scale_ -
                                    1e-6));
     if (!place_controls)
@@ -2644,11 +2677,16 @@ int Editor::arrange(bool place_controls, bool defer) {
     body_hscroll_ = std::clamp(body_hscroll_, 0, std::max(wide_content - client_w, 0));
     placing = true;
     lay();
-    // The panes: the body under the top line, the workspace in it.
+    // The panes: the body under the top line, the workspace in its sheet;
+    // each sheet as tall as what it holds, where its pane is scrolled to.
+    const int sheet_w = std::max(wide_content, client_w);
     move(body_view_, 0, top_line_end, client_w, client_h - top_line_end,
          SWP_NOZORDER | SWP_NOACTIVATE);
-    move(workspace_view_, -body_hscroll_, top_end - body_scroll_, std::max(wide_content, client_w),
-         workspace_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    move(body_sheet_, -body_hscroll_, -body_scroll_, sheet_w, std::max(body_content_, body_h),
+         SWP_NOZORDER | SWP_NOACTIVATE);
+    move(workspace_view_, 0, top_end, sheet_w, workspace_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    move(workspace_sheet_, 0, -workspace_scroll_, sheet_w,
+         std::max(workspace_content_, workspace_h), SWP_NOZORDER | SWP_NOACTIVATE);
     // A failed DeferWindowPos discards every queued move. Repeat the layout
     // with immediate positioning so every child still gets its intended bounds.
     for (auto& [parent, batch] : batches)
@@ -2675,7 +2713,7 @@ int Editor::arrange(bool place_controls, bool defer) {
 }
 
 void Editor::repaint() {
-    for (HWND window : {hwnd_, body_view_, workspace_view_})
+    for (HWND window : {hwnd_, body_view_, body_sheet_, workspace_view_, workspace_sheet_})
         if (window)
             InvalidateRect(window, nullptr, TRUE);
 }
@@ -2703,9 +2741,23 @@ void Editor::scroll_pane(HWND view, int to) {
     if (to == at)
         return;
     at = to;
-    // Laid out again where it is now: the controls and what the pane
-    // paints move together.
-    relayout();
+    place_sheet(view);
+}
+
+// The pane's sheet moved to where the pane is scrolled to, and its scroll
+// bars with it: the controls and what the sheet paints move together, and
+// nothing is laid out again.
+void Editor::place_sheet(HWND view) {
+    const bool body = view == body_view_;
+    const HWND sheet = body ? body_sheet_ : workspace_sheet_;
+    if (!sheet)
+        return;
+    SetWindowPos(sheet, nullptr, body ? -body_hscroll_ : 0,
+                 body ? -body_scroll_ : -workspace_scroll_, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetScrollPos(view, SB_VERT, body ? body_scroll_ : workspace_scroll_, TRUE);
+    if (body)
+        SetScrollPos(view, SB_HORZ, body_hscroll_, TRUE);
 }
 
 // PLUG-110: a control that takes the focus (Tab, a click, a screen
@@ -2898,9 +2950,7 @@ void Editor::show_response() {
                             : 0;
     if (fill != level_fill_) {
         level_fill_ = fill;
-        RECT bar = level_bar_; // Where the workspace paints it, as scrolled.
-        OffsetRect(&bar, 0, -workspace_scroll_);
-        InvalidateRect(workspace_view_, &bar, FALSE);
+        InvalidateRect(workspace_sheet_, &level_bar_, FALSE); // Where its sheet paints it.
     }
     const std::wstring level = wide(speaker_level(meter_content(), o));
     if (window_text(r_.level) != level)
@@ -3000,7 +3050,7 @@ void Editor::show_legend() {
     r_.legend.clear();
     for (std::size_t k = 0; k < response_.legend.size(); ++k) {
         const auto& e = response_.legend[k];
-        making_ = workspace_view_;
+        making_ = workspace_sheet_;
         HWND b = make(L"BUTTON", legend_title(e), WS_TABSTOP | BS_RADIOBUTTON,
                       win::response_legend_first + static_cast<int>(k));
         making_ = nullptr;
@@ -3373,6 +3423,7 @@ void Editor::show(const WindowContent& c) {
         Setting& mix = settings_[mix_];
         const bool applies = c.mix_note.empty();
         set_text(mix_note_, wide(c.mix_note));
+        set_tip(mix_note_, wide(c.mix_note));
         for (HWND control : {mix.control, mix.value})
             EnableWindow(control, applies);
         if (applies)
@@ -3519,7 +3570,7 @@ void Editor::rebuild_audio(const std::vector<convolver::HostFact>& facts) {
         AudioRow row;
         // SS_NOTIFY: each part of the row shows the fact's help (PLUG-73).
         const DWORD style = SS_LEFT | SS_NOPREFIX | SS_NOTIFY; // arrange() shows them in Details.
-        making_ = workspace_view_;
+        making_ = workspace_sheet_;
         row.label = make(L"STATIC", L"", style | SS_ENDELLIPSIS, id);
         row.value = make(L"STATIC", L"", style, id + 1);
         row.note = make(L"STATIC", L"", style, id + 2);
@@ -3591,7 +3642,6 @@ void Editor::read_settings() {
     const auto display = gain_display(choice, content_.reported_gain_mode);
     const bool automatic = display != GainDisplay::manual;
     const bool pending = display == GainDisplay::pending;
-    bool note_changed = false;
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
         const double value = i == gain_mode_ ? choice : plain(s);
@@ -3640,7 +3690,7 @@ void Editor::read_settings() {
                                                content_.latency_next_start));
             if (window_text(s.value) != note) {
                 SetWindowTextW(s.value, note.c_str());
-                note_changed = true;
+                set_tip(s.value, note); // PLUG-110: all of it, if its line cuts it.
             }
             continue;
         }
@@ -3655,12 +3705,8 @@ void Editor::read_settings() {
         }
         value_for_screen_readers(s, spoken_setting(number, utf8(s.unit)));
     }
-    // A note the host's change of mode or Latency showed, hid or rewrapped
-    // (the report may not have changed): the rows move to fit it, as the
-    // macOS window's stack does. show() lays out once after it instead.
-    if (note_changed && hwnd_ && !arrange_held_) {
-        relayout();
-    }
+    // PLUG-110: a note the host's change of mode or Latency showed or hid
+    // stays in its slot of one line: nothing moves, nothing is laid out.
 }
 
 void Editor::read_bypass() {

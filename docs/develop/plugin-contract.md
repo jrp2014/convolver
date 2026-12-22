@@ -1264,8 +1264,13 @@ How each adapter meets the contract where its format differs:
   host for another size after that (no `IPlugFrame::resizeView`): what it
   shows never changes its size. It lays itself out for the size it has
   (`frame_layout()`): the top line keeps the top edge and playback the
-  bottom edge, the notes under Gain and Mix and beside Latency in slots as
-  tall as their longest texts; the problem's explanation gives up height
+  bottom edge, the notes under Gain and Mix and beside Latency in slots of
+  one line (a longer note ends in an ellipsis, all of it in its tooltip
+  and read whole by VoiceOver and Narrator); the workspace bar sits right
+  under the top line, so a problem coming or going never moves it; which
+  parts of the top line give way, the least height and what of a message
+  stays in view come from `top_line_fit()`, `least_height()` and
+  `kept_message()`; the problem's explanation gives up height
   down to what it keeps (what still plays, why, the Fix, at least three
   lines; a reason too long to leave the shortest workspace keeps only
   the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
@@ -1330,7 +1335,9 @@ How each adapter meets the contract where its format differs:
   size the user gave). The
   layout is the macOS view's (`frame_layout()`): the top line in the
   window, everything under it in a body pane, and the workspace in a pane
-  in the body that scrolls as one. A control that takes the focus from the
+  in the body that scrolls as one. Each pane holds a sheet with its
+  controls, laid out once for what they show; scrolling moves the sheet,
+  as an `NSScrollView` moves its document, and lays nothing out. A control that takes the focus from the
   keyboard is scrolled into view, never one clicked (nothing moves under
   the pointer); in Technical details and Speakers' rows the pane follows
   the caret, and Page Up and Page Down scroll it. The wheel over a list or

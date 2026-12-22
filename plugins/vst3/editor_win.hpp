@@ -81,9 +81,12 @@ enum Control : int {
     response_level,
     // PLUG-110: the panes (pane_class): the body, holding everything under
     // the top line, and the workspace in it, holding Response, Speakers
-    // and Details.
+    // and Details; each holds a sheet with its controls, which scrolling
+    // moves.
     body_pane = 195,
     workspace_pane,
+    body_sheet,
+    workspace_sheet,
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under

@@ -245,20 +245,22 @@ bool checked(HWND box) {
 HFONT font_of(HWND control) {
     return reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
 }
-// Whether a static control's text, wrapped at its width in its own font,
-// fits its height, so no line is cut off.
-bool fits(HWND control) {
+// PLUG-110: a note in playback: one line of its font, its whole text in
+// its tooltip (a longer note ends in an ellipsis), and in its window text,
+// which a screen reader reads.
+bool one_line_note(HWND view, HWND note) {
     RECT client{};
-    GetClientRect(control, &client);
-    const auto words = text(control);
-    HDC dc = GetDC(control);
-    const auto old = SelectObject(dc, font_of(control));
-    RECT need{0, 0, std::max<LONG>(client.right, 1), 0};
-    DrawTextW(dc, words.c_str(), static_cast<int>(words.size()), &need,
-              DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+    GetClientRect(note, &client);
+    HDC dc = GetDC(note);
+    const auto old = SelectObject(dc, font_of(note));
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
     SelectObject(dc, old);
-    ReleaseDC(control, dc);
-    return need.bottom - need.top <= client.bottom - client.top;
+    ReleaseDC(note, dc);
+    const LONG high = client.bottom - client.top;
+    return high >= metrics.tmHeight && high < 2 * metrics.tmHeight &&
+           (GetWindowLongPtrW(note, GWL_STYLE) & SS_ENDELLIPSIS) &&
+           tip_text(view, note) == text(note);
 }
 
 // A file dropped on the window from File Explorer.
@@ -608,11 +610,12 @@ void window(const fs::path& picture) {
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
                 utf8(text(setting(shown, 1, win::value))));
     // VST3-21 (jrp's review of 0.18.14): the note is in the small type of
-    // Mix's note, which its height was measured in; in the larger type it
-    // was cut off.
+    // Mix's note, which its height was measured in. PLUG-110: on one line,
+    // all of it in its tooltip.
     require(font_of(setting(shown, 1, win::value)) == font_of(item(shown, win::mix_note)) &&
-                fits(setting(shown, 1, win::value)),
-            "the note under the Gain row is not in the notes' small type, or is cut off");
+                one_line_note(shown, setting(shown, 1, win::value)),
+            "the note under the Gain row is not in the notes' small type, or not on one line "
+            "with its tooltip");
     reads(gain, L"Each filter gets its own gain when it loads.", "Gain in No clipping");
     // The host's Manual (its generic controls, or a preset): the note goes,
     // and (PLUG-110) its slot stays, so nothing under it moves; the host's
@@ -631,7 +634,8 @@ void window(const fs::path& picture) {
     c.setParamNormalized(gain_mode_id, 1.0);
     tick(shown, win::refresh_timer);
     require(text(gain_note) == L"Each filter gets its own gain when it loads." &&
-                IsWindowVisible(gain_note) && fits(gain_note) && mix_top() == with_note,
+                IsWindowVisible(gain_note) && one_line_note(shown, gain_note) &&
+                mix_top() == with_note,
             "the host's No clipping did not bring the note back: " + utf8(text(gain_note)));
     const auto check_delay = [&](convolver::GainMode next) {
         const auto refresh = [&] { tick(shown, win::refresh_timer); };
@@ -646,7 +650,7 @@ void window(const fs::path& picture) {
             reads(gain, wide(convolver::view::pending_gain_help), "pending Gain");
         });
         require(utf8(text(gain_box)) == current.gain_played &&
-                    utf8(text(gain_note)) == current.gain_note && fits(gain_note),
+                    utf8(text(gain_note)) == current.gain_note && one_line_note(shown, gain_note),
                 "Gain did not follow the matching report: " + utf8(text(gain_box)));
     };
     check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
@@ -1198,12 +1202,34 @@ void window(const fs::path& picture) {
     ViewRect shorter(0, 0, least_size.getWidth(), least_size.getHeight() + 20);
     require(view->onSize(&shorter) == kResultTrue && scrolls(workspace) && !scrolls(body),
             "Technical details in a short window: " + workspace_text());
+    // Scrolling moves the workspace's sheet, as the Mac's scroll view
+    // moves its document: each control keeps its place in the sheet and
+    // moves on screen by just the scroll, and nothing outside it moves.
+    HWND sheet = item(shown, win::workspace_sheet);
+    HWND toggle = item(shown, win::reference_toggle);
+    require(GetParent(sheet) == workspace && GetParent(toggle) == sheet &&
+                GetParent(workspace) == item(shown, win::body_sheet),
+            "the workspace's controls are not in its sheet");
+    const auto in_sheet = [&](HWND control) {
+        RECT r = own_rect(control);
+        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&r), 2);
+        return r;
+    };
+    const RECT toggle_in_sheet = in_sheet(toggle);
+    const RECT toggle_before = own_rect(toggle);
+    const int from = scroll_of(workspace).nPos;
     // Scrolled to the end, then Details shown again from elsewhere: each
     // workspace keeps its place.
     SendMessageW(workspace, WM_VSCROLL, SB_BOTTOM, 0);
     pump();
     const int place = scroll_of(workspace).nPos;
     require(place > 0, "the workspace did not scroll: " + std::to_string(place));
+    require(same_rect(in_sheet(toggle), toggle_in_sheet) &&
+                own_rect(toggle).top == toggle_before.top - (place - from) &&
+                same_rect(own_rect(setting(shown, 0, win::control)), gain_before),
+            "scrolling did more than move the sheet: the toggle at " +
+                std::to_string(own_rect(toggle).top) + ", was " +
+                std::to_string(toggle_before.top) + ", scrolled " + std::to_string(place - from));
     show_workspace(shown, convolver::view::Workspace::speakers);
     require(scroll_of(workspace).nPos == 0, "Speakers did not open at its own top");
     show_workspace(shown, convolver::view::Workspace::details);
@@ -1600,7 +1626,7 @@ void gain_note_in_opening_size() {
     tick(shown, win::refresh_timer);
     HWND note = setting(shown, 1, win::value);
     require(text(note) == L"Each filter gets its own gain when it loads." &&
-                IsWindowVisible(note) && fits(note),
+                IsWindowVisible(note) && one_line_note(shown, note),
             "the Gain note in No clipping: " + utf8(text(note)));
     require(view->removed() == kResultOk, "opening size: remove");
     view->release();

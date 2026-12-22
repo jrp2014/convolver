@@ -6,16 +6,21 @@
 - Plug-in window (PLUG-110): the window keeps its size once it opens: only
   you or the host resize it, and nothing it shows makes it grow, shrink or
   move a control under the pointer. The top line and Bypass stay at the
-  top, Gain, Gain mode, Mix and Latency at the bottom, and Response,
-  Speakers or Details scrolls between them, each keeping its place. It
-  opens at the size you last gave it, or 560 × 640. See
+  top with the Show bar right under them, Gain, Gain mode, Mix and Latency
+  at the bottom, and Response, Speakers or Details scrolls between them,
+  each keeping its place. The notes under Gain and Mix and beside Latency
+  take one line each; hold the pointer over one for all of it. It opens
+  at the size you last gave it, or 560 × 640. See
   [opening the window](../docs/use/plugin-window.md#opening-the-window).
 
 ## For contributors
 
 - Plug-in windows (PLUG-110): `frame_layout()`, `least_height()`,
-  `opening_size()` and the notes' slot texts in
-  `portable/window_model.hpp` replace `fit_height()`; neither VST3 view
+  `opening_size()`, `top_line_fit()`, `explanation_heights()` and
+  `kept_message()` in `portable/window_model.hpp` replace `fit_height()`
+  and the layout decisions each window made for itself; the Windows panes
+  scroll by moving a sheet that holds their controls, as macOS scroll
+  views do, instead of laying the window out again; neither VST3 view
   calls `IPlugFrame::resizeView` after opening for anything it shows. On
   Windows a change of display scale (the system's or the host's, never the
   content's) still asks once for the same size in units at the new scale,
@@ -25,6 +30,20 @@
   a forced short window keeps everything reachable.
 
 ## Decisions: Plug-in behaviour
+
+- **22 December 2026.** After the independent review of #772, jrp agreed
+  to its four design improvements ("yes, please go for the design
+  improvements"): the workspace bar stays still when a problem appears or
+  clears; the notes under Gain and Mix (and beside Latency) take one line,
+  the whole note in a tooltip, replacing the slots as tall as the longest
+  note; the Windows panes scroll by moving a content window, as macOS
+  does; and which parts of the top line give way, how the least height is
+  composed and what of a message stays in view are decided once, in the
+  shared model. Where the bar goes was not jrp's choice: the bar now sits
+  right under the top line (top line, bar, problem, description,
+  workspace, playback), which jrp can still change. The problem's
+  explanation still gives up height before the plot, as the plan says;
+  that order was also settled without jrp, who can change it.
 
 - **21 December 2026.** The plug-in window's frame is stable: "Once
   opened, the plug-in window changes size only when the user or host

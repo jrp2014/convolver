@@ -1255,15 +1255,16 @@ PLUG-110 in [TODO](../../TODO.md), with the details in
 [every report](#every-report).
 
 1. Open Convolver's window and load the echo. Note the window's size and
-   where the Gain row and **Bypass** are; each step below should leave all
-   three where they are.
+   where the **Show** bar, the Gain row and **Bypass** are; each step below
+   should leave all four where they are.
 2. Load the preset at the other rate (44.1 kHz in REAPER, 48 kHz in
-   GarageBand): the refusal appears under the top line, the echo plays on,
-   and the window does not change size. Load the echo again.
+   GarageBand): the refusal appears under the **Show** bar, the echo plays
+   on, and the window does not change size. Load the echo again.
 3. Choose **Details**, open **Technical details** and play: the details
    scroll inside the workspace, with a scroll bar in view. Choose Auto
    (Estimated) and then Manual in the Gain mode menu, and set Mix to 0% and
-   back.
+   back. Each note under Gain and Mix takes one line; hold the pointer over
+   one cut short with **…** to read all of it.
 4. Scroll Details to the end, choose **Speakers**, then **Details** again:
    Details is where you left it. On Windows, click a line near the bottom
    of Technical details: nothing scrolls under the pointer. Then press Tab

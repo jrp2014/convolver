@@ -219,7 +219,10 @@ void window() {
                 [shown.settingValues[1].stringValue
                     isEqualToString:@"Each filter gets its own gain when it loads."] &&
                 !shown.settingValues[1].hidden && !shown.settingSliders[0].enabled &&
-                !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0,
+                !shown.settingValues[0].enabled && shown.settingValues[0].stringValue.length == 0 &&
+                // PLUG-110: one line, all of it in its tooltip.
+                shown.settingValues[1].maximumNumberOfLines == 1 &&
+                [shown.settingValues[1].toolTip isEqualToString:shown.settingValues[1].stringValue],
             "Gain mode choice: " + handler.kinds(gain_mode_id) + ", " +
                 text(shown.settingValues[1].stringValue));
     const auto check_delay = [&](convolver::GainMode next) {
@@ -293,7 +296,10 @@ void window() {
     [shown refresh];
     require([shown.settingValues[3].stringValue
                 rangeOfString:@"pending: the previous latency still plays"]
-                    .location != NSNotFound,
+                        .location != NSNotFound &&
+                // PLUG-110: on one line, all of it in its tooltip.
+                shown.settingValues[3].maximumNumberOfLines == 1 &&
+                [shown.settingValues[3].toolTip isEqualToString:shown.settingValues[3].stringValue],
             "Latency note after a failed choice " + text(shown.settingValues[3].stringValue));
     require(p.setActive(false) == kResultOk && p.setActive(true) == kResultOk &&
                 p.getLatencySamples() == 2048 && handler.latency_restarts() == 1,
