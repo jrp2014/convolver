@@ -43,6 +43,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio> // TEMPORARY
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1786,6 +1787,7 @@ void window(const fs::path& picture) {
                 watch_then.bottom >= description_then.top &&
                 watch_then.top <= description_then.bottom,
             "PLUG-102 order and alignment");
+    std::fprintf(stderr, "TEMPORARY reload\n");
     menu(win::menu_reload);
     tick(shown, win::refresh_timer);
     const RECT window_now = own_rect(shown), choose_now = own_rect(item(shown, win::choose));
@@ -1820,6 +1822,7 @@ void window(const fs::path& picture) {
     // fixed while it was closed, opens showing what plays now, without the
     // refusal's room as a blank gap; PLUG-110: at the host's size.
     focus = GetFocus();
+    std::fprintf(stderr, "TEMPORARY second drop\n");
     drop(shown, broken);
     require(text(item(shown, win::status)) == L"Active" &&
                 IsWindowVisible(item(shown, win::problem_headline)) &&

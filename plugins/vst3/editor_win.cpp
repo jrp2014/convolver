@@ -3683,6 +3683,8 @@ void Editor::show(const WindowContent& c) {
 // button's "Copied" stay while the window refreshes. The layout follows
 // in show().
 void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) {
+    std::fprintf(stderr, "TEMPORARY show_message call %d same %d\n", m.has_value(),
+                 message_shown_ == m);
     if (message_shown_ == m)
         return;
     const auto before = message_shown_;
@@ -3707,6 +3709,14 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     make_tint();
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
+    std::fprintf(
+        stderr,
+        "TEMPORARY show_message %lu announce_it %d before %d/%d \"%s\" now %d \"%s\" says %d\n",
+        static_cast<unsigned long>(GetTickCount()), announce_it, before.has_value(),
+        before ? static_cast<int>(before->kind) : -1, before ? before->headline.c_str() : "",
+        static_cast<int>(m->kind), m->headline.c_str(),
+        message_announced(before, *m, !announce_it));
+    std::fflush(stderr);
     if (message_announced(before, *m, !announce_it))
         screen_readers_.announce(headline_, said);
 }
