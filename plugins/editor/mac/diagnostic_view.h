@@ -177,6 +177,17 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // points, and at least the least height, measured from the controls at the
 // system's text size and never from what shows (least_height()).
 - (NSSize)sizeWithin:(NSSize)size;
+// VST3-47: a key the host offers the view before using it as its own
+// shortcut (IPlugView::onKeyDown, as REAPER does, which otherwise starts
+// playback on Space): the control with the focus in this view gets
+// `event`, as AppKit would have given it. YES if that control (or a view
+// between it and this one) used it; NO, for the host to keep, if it went
+// unused, if no control here has the focus, or for a shortcut with Command
+// or Control. A press passed on here is not given to the control again by
+// a host that dispatches it as well.
+- (BOOL)takeHostKey:(NSEvent*)event;
+// The release of a key takeHostKey: kept, which the host leaves alone too.
+- (BOOL)tookHostKeyUp:(NSEvent*)event;
 // How many times the view has laid itself out, for the tests: a meter
 // refresh must not.
 @property(readonly, nonatomic) NSUInteger fitCount;

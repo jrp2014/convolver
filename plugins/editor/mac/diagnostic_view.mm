@@ -446,6 +446,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
+    // VST3-47: the key takeHostKey: is passing on and whether it went unused,
+    // the last one kept, and the monitor that keeps the host from
+    // dispatching that one again.
+    NSEvent* hostKey_;
+    BOOL hostKeyUnused_;
+    NSEvent* takenKey_;
+    id keyMonitor_;
     // PLUG-102: the problems area's message and the fix its button does,
     // the description's line, and Speakers as shown.
     NSImageView* problemSymbol_;
@@ -1457,6 +1464,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (void)dealloc {
+    if (keyMonitor_)
+        [NSEvent removeMonitor:keyMonitor_];
     [timer_ invalidate];
     [panel_ cancel:nil];
     // Release the rows before NSView releases their controls, so nothing a
@@ -1486,6 +1495,47 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self stopChoosing];
     [settings_ endGesture];
     [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
+}
+
+- (BOOL)takeHostKey:(NSEvent*)event {
+    NSWindow* window = self.window;
+    if (!window || event.type != NSEventTypeKeyDown || event.window != window ||
+        (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)))
+        return NO;
+    NSView* focus = [self focusedView];
+    if (!focus || focus == self || ![focus isDescendantOf:self])
+        return NO;
+    // Up the responder chain from the focus, as AppKit sends it: a key no
+    // view uses reaches this view's keyDown:, which marks it unused.
+    hostKey_ = event;
+    hostKeyUnused_ = NO;
+    [window.firstResponder keyDown:event];
+    hostKey_ = nil;
+    if (hostKeyUnused_)
+        return NO;
+    takenKey_ = event;
+    if (!keyMonitor_) {
+        __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+        keyMonitor_ =
+            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                                                  handler:^NSEvent*(NSEvent* e) {
+                                                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                                                    return view && e == view->takenKey_ ? nil : e;
+                                                  }];
+    }
+    return YES;
+}
+
+- (BOOL)tookHostKeyUp:(NSEvent*)event {
+    return event.type == NSEventTypeKeyUp && takenKey_ && event.keyCode == takenKey_.keyCode;
+}
+
+- (void)keyDown:(NSEvent*)event {
+    if (hostKey_ && event == hostKey_) {
+        hostKeyUnused_ = YES; // For the host (takeHostKey:), without a beep.
+        return;
+    }
+    [super keyDown:event];
 }
 
 // The control with the keyboard focus: a field being typed in, not the text
@@ -1556,6 +1606,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
     if (!self.window) {
+        if (keyMonitor_)
+            [NSEvent removeMonitor:keyMonitor_];
+        keyMonitor_ = nil;
+        takenKey_ = nil;
         [self rememberSize];
         return;
     }

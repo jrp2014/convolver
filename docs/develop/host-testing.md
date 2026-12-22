@@ -1253,10 +1253,13 @@ the filters are Convolver's installed examples.
    edge cut a line in half?
 6. Turn on *System Settings › Keyboard › Keyboard navigation*. Click the
    filter's name in Convolver's window, then press Tab repeatedly, then
-   Shift-Tab.
+   Shift-Tab. In **Details**, Tab to **Technical details** and press
+   Space, then to **Copy Diagnostics** and press Space; then Tab to the
+   Gain slider and press Space.
    **W5.** In which order did the focus move, and where did it stop,
-   jump or leave the window? Did Space on a focused button press it, or
-   start REAPER playing?
+   jump or leave the window? Did Space open Technical details and copy the
+   diagnostics with REAPER still stopped, and did Space on the slider start
+   REAPER playing (VST3-47)?
 7. Turn on VoiceOver (Command-F5). Click the filter's name, then move
    through the window with Control-Option-Right Arrow from the top to the
    Latency menu.
@@ -1344,9 +1347,13 @@ numbered question (N1, N2, …) in a line, with the details in
    pointer left?
 4. Click the Gain box, type `-12` and press Return: the echo is clearly
    quieter, and REAPER's *Edit › Undo history* gains one entry. Type `-3`
-   and press Escape: the box shows −12 again and nothing changes.
+   and press Escape: the box shows −12 again, the window stays open and
+   nothing changes. Type `-3` again and close the window with its close
+   button, then open it again: Gain is still −12 (VST3-47). Leave *Send
+   all keyboard input to plug-in* off.
    **N3.** While the box has the focus, does Space start REAPER playing or
-   go into the box?
+   go into the box? Tab to **Bypass** and press Space: does it tick
+   Bypass with REAPER still stopped? Untick it.
 5. Back on **Speakers**, press Tab repeatedly, then Shift+Tab.
    **N4.** In which order did the focus move, and where did it stop, jump
    or leave the window?

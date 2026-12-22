@@ -550,10 +550,15 @@ relevant to a convolver unless the product changes.
   details and Copy Diagnostics on macOS. On Windows Return left Gain
   pending and Escape closed the window and applied the edit. Switching
   keyboard routing on and back off [isolated the Windows dependency](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#reaper-keyboard-routing-on-windows).
-  Check which keys reach the plug-in. **Done when** W5 and N3 cover
-  activation, commit and cancel without taking shortcuts elsewhere,
-  with a regression test for keys the plug-in handles and a verified
-  workaround for any keys the host keeps.
+  The view now keeps a key the focused control uses (`onKeyDown`), and
+  on Windows a box asks for Return and Escape (`WM_GETDLGCODE`) and no
+  longer sets what was typed when the window closes; `vst3.editor`
+  (`host_keys()`) checks both systems
+  ([contract](docs/develop/plugin-contract.md)). What remains is jrp's
+  recheck of W5 and N3 in REAPER, with keyboard routing off, in the next
+  release's smoke test. **Done when** W5 and N3 pass there without taking
+  shortcuts elsewhere, or a verified workaround covers any key REAPER
+  still keeps.
 - [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows),
   neither fresh refusal appeared automatically in Speech Recap. Moving

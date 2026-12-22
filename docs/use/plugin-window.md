@@ -13,8 +13,8 @@ for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
 On Windows, the [REAPER and Audacity checks](../project/host-compatibility.md#windows-hosts)
-covered the rearranged window in 1.4.53. See the [REAPER notes](plugin-hosts.md#reaper)
-before using Escape to cancel an edit.
+covered the rearranged window in 1.4.53. With 1.4.53 and earlier, see the
+[REAPER notes](plugin-hosts.md#reaper) before using Escape to cancel an edit.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)

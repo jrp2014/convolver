@@ -460,7 +460,12 @@ names the ignored inputs. Both windows' tests check that the button says
 speaker names. They take that case's host side,
 the six-channel track with the saved crossover restored and activated, from
 `SurroundCrossover` in `tests/vst3/view_host.hpp` (CI-67); each attaches its
-own view and checks its own controls and note. PLUG-67: the secondary text
+own view and checks its own controls and note. On the same session,
+`host_keys()` checks the keys a host offers the view first (VST3-47): Space
+presses Bypass once even when the host also dispatches it, Return in the
+Gain box sets one edit (on Windows Escape puts it back, and the focus
+going to the host sets nothing), and Space on a slider, a shortcut and a
+key with nothing focused stay the host's. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
