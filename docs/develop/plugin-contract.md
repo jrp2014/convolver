@@ -1432,9 +1432,10 @@ How each adapter meets the contract where its format differs:
   `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space,
   for a host that routes keys as a dialog does (Escape only while
   something is typed). Leaving a box sets what was typed, wherever the
-  focus goes, as before; Escape puts the setting back, and the window
-  closing drops what was typed, as on macOS, so a host that closes the
-  window on Escape without offering it never sets it. On macOS Escape in
+  focus goes, as before; Escape puts the setting back. A host that
+  removes the view while the box still has the focus drops what was
+  typed, as on macOS; one that takes the focus from the box first (as
+  REAPER appears to, from 1.4.53's record) sets it as the focus leaves. On macOS Escape in
   a box does not yet put the setting back (PLUG-115), and the Audio Unit
   in REAPER is offered no keys (AU-25). Tested by `vst3.editor`
   (`host_keys()`) on both systems.

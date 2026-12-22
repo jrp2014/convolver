@@ -2147,7 +2147,10 @@ void host_keys() {
             "Escape in the Gain box with nothing typed was kept");
     SetFocus(host);
     require(key_down(u' ', KEY_SPACE) == kResultFalse, "Space outside the window was kept");
-    require(view->removed() == kResultOk, "keys remove");
+    // The window closed with the focus still in a box drops what was typed.
+    typed(L"-2");
+    require(view->removed() == kResultOk && handler.kinds(gain_id).empty(),
+            "closing the window with a typed Gain set it: edits " + handler.kinds(gain_id));
     view->release();
     DestroyWindow(host);
     session.close();

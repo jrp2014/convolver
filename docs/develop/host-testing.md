@@ -1261,12 +1261,15 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    did every note show whole without moving a control?
 4. Click the Gain box, type `-12` and press Return. Press **Clear Peaks**
    on **Speakers**, then type `-3` in the Gain box and press Escape, then
-   Escape again. Choose the host's Undo, where it has one for plug-in
-   settings. In REAPER, leave *Send all keyboard input to plug-in* off.
+   Escape again. Open the window again, type `-3` in the Gain box, close
+   the window with its close button and open it again. Choose the host's
+   Undo, where it has one for plug-in settings. In REAPER, leave *Send all
+   keyboard input to plug-in* off.
    **Q4.** Was the echo clearly quieter on Return, did the first Escape
    put −12 back and leave the window open (on macOS it may not yet:
-   PLUG-115), did the second close the window in REAPER, and did you hear the
-   level return on Undo?
+   PLUG-115), and did the second close the window in REAPER? After the
+   close button, did Gain show −3 or −12? Did you hear the level return
+   on Undo?
 5. Click in the Gain box and press Tab until the focus is back there, then
    Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left
    it, then off (Tab then reaches only the plot and the text), then turn it
