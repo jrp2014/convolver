@@ -48,6 +48,8 @@ typedef void (^ConvolverResponseStop)(void);
 - (void)showContent:(const convolver::view::ResponseContent&)content;
 // Show Cursor, or the plot focused.
 @property(nonatomic) BOOL showsCursor;
+// Whether it is drawn: Show Cursor, or the plot focused.
+@property(readonly, nonatomic) BOOL cursorShown;
 // Where the cursor is, in the first panel's x units (Hz or seconds); NaN
 // for the middle of the axis.
 @property(nonatomic) double cursorX;

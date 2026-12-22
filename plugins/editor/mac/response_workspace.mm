@@ -187,7 +187,6 @@ NSString* legend_title(const LegendEntry& e) {
     [self cursorUpdated];
 }
 
-// Whether the cursor is drawn: Show Cursor, or the plot focused.
 - (BOOL)cursorShown {
     return (_showsCursor || focused_) && !content_.panels.empty();
 }
@@ -1230,7 +1229,9 @@ NSString* legend_title(const LegendEntry& e) {
 
 - (void)showCursor {
     const BOOL room = !content_.panels.empty() && content_.view != ResponseView::routing;
-    const BOOL shown = room && (_plot.showsCursor || _plot.window.firstResponder == _plot);
+    // Asked of the plot: as it gives up the focus, the window still names it
+    // as the first responder, and the readout would stay.
+    const BOOL shown = room && _plot.cursorShown;
     if (shown) {
         const auto& x = content_.panels.front().x;
         const double at = std::isfinite(_plot.cursorX) ? _plot.cursorX : x.value_at(0.5);
