@@ -33,20 +33,26 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <oleacc.h>
 #include <shlobj.h>
 #include <uiautomation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace Steinberg;
@@ -366,9 +372,12 @@ std::wstring spoken_name(HWND control) {
     return name;
 }
 
-// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it,
-// and the one through its MSAA bridge, as NVDA reads it, joined as "value |
-// MSAA value", so a failure shows both; "(none)" for one that gives no text.
+// VST3-33: the value UI Automation gives a trackbar, as Narrator reads it
+// (its Value pattern: Narrator reads a RangeValue, the trackbar's own, as a
+// percentage of its travel), and its value through MSAA, as NVDA may read
+// it, joined as "value | MSAA value", so a failure shows both; "(none)"
+// for one that gives no text, and "(not a slider)" for an element that is
+// not one.
 std::wstring spoken_value(HWND control) {
     IUIAutomation* automation = nullptr;
     if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
@@ -377,24 +386,148 @@ std::wstring spoken_value(HWND control) {
     std::wstring spoken;
     IUIAutomationElement* element = nullptr;
     if (SUCCEEDED(automation->ElementFromHandle(control, &element)) && element) {
-        for (const PROPERTYID id :
-             {UIA_ValueValuePropertyId, UIA_LegacyIAccessibleValuePropertyId}) {
-            VARIANT value;
-            VariantInit(&value);
-            if (id != UIA_ValueValuePropertyId)
-                spoken += L" | ";
-            if (SUCCEEDED(element->GetCurrentPropertyValue(id, &value)) && value.vt == VT_BSTR &&
-                value.bstrVal)
-                spoken += value.bstrVal;
-            else
-                spoken += L"(none)";
-            VariantClear(&value);
-        }
+        CONTROLTYPEID type = 0;
+        IUIAutomationValuePattern* value = nullptr;
+        BSTR text = nullptr;
+        if (FAILED(element->get_CurrentControlType(&type)) || type != UIA_SliderControlTypeId)
+            spoken += L"(not a slider) ";
+        if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
+                                                   __uuidof(IUIAutomationValuePattern),
+                                                   reinterpret_cast<void**>(&value))) &&
+            value && SUCCEEDED(value->get_CurrentValue(&text)) && text)
+            spoken += text;
+        else
+            spoken += L"(none)";
+        SysFreeString(text);
+        if (value)
+            value->Release();
         element->Release();
     }
     automation->Release();
+    spoken += L" | ";
+    IAccessible* msaa = nullptr;
+    VARIANT self;
+    VariantInit(&self);
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+    BSTR text = nullptr;
+    if (SUCCEEDED(AccessibleObjectFromWindow(control, static_cast<DWORD>(OBJID_CLIENT),
+                                             IID_IAccessible, reinterpret_cast<void**>(&msaa))) &&
+        msaa && SUCCEEDED(msaa->get_accValue(self, &text)) && text)
+        spoken += text;
+    else
+        spoken += L"(none)";
+    SysFreeString(text);
+    if (msaa)
+        msaa->Release();
     return spoken;
 }
+
+// VST3-48: the UI Automation notifications the window raises, as Narrator
+// hears them. The handler runs on a thread of its own, as a screen
+// reader's would: UI Automation's client asks the window's thread for its
+// elements, which the test keeps pumping meanwhile (wait()).
+class Heard final : public IUIAutomationNotificationEventHandler {
+  public:
+    explicit Heard(HWND window) {
+        worker_ = std::thread([this, window] { listen(window); });
+        wait([&] { return started_.load(); }, "the notification listener did not start");
+    }
+    ~Heard() {
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        stop_.notify_one();
+        while (!stopped_.load()) // It asks the window's thread to let go.
+            pump();
+        worker_.join();
+    }
+    Heard(const Heard&) = delete;
+    Heard& operator=(const Heard&) = delete;
+
+    // What was said, each announcement once.
+    std::vector<std::wstring> said() {
+        std::lock_guard lock(mutex_);
+        return said_;
+    }
+    bool listening() const {
+        return listening_;
+    }
+    // Pumps the window's messages until `done` or two seconds pass.
+    template <typename Done> static bool wait(Done done, const char* what = nullptr) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!done()) {
+            if (std::chrono::steady_clock::now() > until) {
+                require(what == nullptr, what ? what : "");
+                return false;
+            }
+            pump();
+            Sleep(10);
+        }
+        return true;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (!out)
+            return E_INVALIDARG;
+        if (id == __uuidof(IUnknown) || id == __uuidof(IUIAutomationNotificationEventHandler)) {
+            *out = static_cast<IUIAutomationNotificationEventHandler*>(this);
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return 1; // It outlives its registration.
+    }
+    ULONG STDMETHODCALLTYPE Release() override {
+        return 1;
+    }
+    HRESULT STDMETHODCALLTYPE HandleNotificationEvent(IUIAutomationElement*, NotificationKind,
+                                                      NotificationProcessing, BSTR words,
+                                                      BSTR) override {
+        std::lock_guard lock(mutex_);
+        said_.emplace_back(words ? words : L"");
+        return S_OK;
+    }
+
+  private:
+    void listen(HWND window) {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IUIAutomation5* automation = nullptr;
+        IUIAutomationElement* element = nullptr;
+        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
+                                       __uuidof(IUIAutomation5),
+                                       reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
+            listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
+                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), nullptr,
+                this));
+        started_ = true;
+        {
+            std::unique_lock lock(mutex_);
+            stop_.wait(lock, [&] { return stopping_; });
+        }
+        if (listening_)
+            automation->RemoveNotificationEventHandler(element, this);
+        if (element)
+            element->Release();
+        if (automation)
+            automation->Release();
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        stopped_ = true;
+    }
+
+    std::thread worker_;
+    std::mutex mutex_;
+    std::condition_variable stop_;
+    bool stopping_ = false;
+    std::atomic<bool> started_ = false, stopped_ = false;
+    bool listening_ = false; // Set before started_.
+    std::vector<std::wstring> said_;
+};
 
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -1463,6 +1596,12 @@ void window(const fs::path& picture) {
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto broken = folder / "broken.wav";
     std::ofstream(broken) << "not a sound file";
+    // VST3-48: Narrator hears a UI Automation notification (Wine has none).
+    std::optional<Heard> heard;
+    if (!under_wine()) {
+        heard.emplace(shown);
+        require(heard->listening(), "could not listen for UI Automation's notifications");
+    }
     drop(shown, broken);
     HWND message = item(shown, win::message);
     HWND headline = item(shown, win::problem_headline);
@@ -1475,6 +1614,24 @@ void window(const fs::path& picture) {
                 own_rect(fix).right <= own_rect(shown).right,
             "a refused file: " + utf8(text(item(shown, win::status))) + ", " +
                 utf8(text(headline)) + " | " + utf8(text(message)) + " | " + utf8(text(fix)));
+    // The new refusal is said once, as it is shown; refreshing the same
+    // message says nothing more.
+    if (heard) {
+        const auto refusals = [&] {
+            return std::ranges::count_if(heard->said(), [](const std::wstring& words) {
+                return words.find(L"Could not load “broken.wav”.") != std::wstring::npos;
+            });
+        };
+        Heard::wait([&] { return refusals() > 0; });
+        tick(shown, win::refresh_timer);
+        Heard::wait([] { return false; }); // Two seconds for any second one.
+        std::string all;
+        for (const auto& words : heard->said())
+            all += " \"" + utf8(words) + "\"";
+        require(refusals() == 1, "Narrator heard the refusal " + std::to_string(refusals()) +
+                                     " times; all it heard:" + all);
+        heard.reset();
+    }
     // A meter refresh keeps a selection in the problem's text.
     SendMessageW(message, EM_SETSEL, 0, 5);
     const RECT before_ticks = own_rect(shown);

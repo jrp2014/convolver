@@ -562,15 +562,22 @@ relevant to a convolver unless the product changes.
 - [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows),
   neither fresh refusal appeared automatically in Speech Recap. Moving
-  to the message exposed the details. Check the notification and spoken
-  result in REAPER. **Done when** a new refusal is announced once without
-  taking focus, an unchanged message stays quiet and clearing with Echo
-  allows the next refusal to be announced.
+  to the message exposed the details. The window announced it as a UI
+  Automation live region set through MSAA, which Narrator did not take
+  up; it now raises a UI Automation notification, which `vst3.editor`
+  hears once for a new refusal and not again for the same one. What
+  remains is jrp's N7 in the next release's smoke test. **Done when** a
+  new refusal is announced once there without taking focus, an unchanged
+  message stays quiet and clearing with Echo allows the next refusal to be
+  announced.
 - [ ] **VST3-33 — The Windows window level with macOS.** In
   [N7 on 1.4.53](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows)
-  Narrator gave 48% for −12 dB and omitted “wet” for Mix. Make the
-  sliders announce the actual dB and % wet on focus and on changes.
-  Check whether repeated entries in Speech Recap are spoken twice.
+  Narrator gave 48% for −12 dB and omitted “wet” for Mix: it read the
+  trackbars' own UI Automation element, which gives their position, and
+  not the value given through MSAA. Each trackbar now has an element of
+  its own, a slider whose Value is its setting, which `vst3.editor`
+  reads. Check in N7 that Narrator says the dB and % wet on focus and on
+  changes, and whether repeated entries in Speech Recap are spoken twice.
   Still to check with a person are focus, tooltips, trackbar clicks
   and both Narrator and NVDA ([N7](docs/develop/host-testing.md#the-windows-window-in-a-host)).
   Other differences from the 28 November 2026 parity check include
