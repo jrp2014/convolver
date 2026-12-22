@@ -11,7 +11,8 @@
 > 5 December 2026, and 0.22.87 to the published 1.0.0 on 6 December 2026;
 > both entries moved here on 6 December 2026. The 19 December 2026 entry
 > that accepted a lagging VST3 Status moved here on 20 December 2026, when
-> VST3-42 replaced it.
+> VST3-42 replaced it, and the 20 December 2026 entry that withheld decay
+> times on 21 December 2026, when EDGE-27 replaced it.
 >
 > On 8 December 2026 (DOC-80), after 1.0, the log lost the entries that had
 > been carried out and no longer guide any work, as well as those wholly
@@ -56,6 +57,21 @@ Moved 20 December 2026, when VST3-42 replaced it:
   does not ask a host that is setting it up to read its parameters again;
   this is a documented limitation (jrp, choosing HOST-24's approach).
   Replaced 20 December 2026 (VST3-42).
+
+## Diagnostics
+
+Moved 21 December 2026, when EDGE-27 replaced it:
+
+- **20 December 2026.** `--inspect --response` shows each band's energy
+  decay curve but no decay times (EDT, T20, T30) until EDGE-27 settles when
+  a curve supports one, amending EDGE-2's acceptance of 12 December 2026.
+  Five review rounds of #735 each found a curve that the latest acceptance
+  rule misjudged, and jrp's own study found that 2d6476e's rule accepted an
+  isolated energy step at 17 of 19 positions. jrp chose to
+  split the times out and research them against measured responses,
+  keeping the frequency response, FFT, command line and curves. See
+  [what a filter does](../../use/command-line-checks.md#what-a-filter-does).
+  Replaced 21 December 2026 (EDGE-27).
 
 ## Carried out or replaced by 1.0
 

@@ -12,10 +12,9 @@ playing** before adjusting the filter. **Fix** tells you what to try next.
 for paths and routing.
 
 On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
-On Windows, the [VSTHost checks](../project/host-compatibility.md#windows-hosts)
-covered Bypass and Mix in the earlier layout. The
-[rearranged window](../project/status.md#what-the-tests-do-not-establish)
-still needs a check in a Windows host.
+On Windows, the [REAPER and Audacity checks](../project/host-compatibility.md#windows-hosts)
+covered the rearranged window in 1.4.53. See the [REAPER notes](plugin-hosts.md#reaper)
+before using Escape to cancel an edit.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
 [in VST3](#in-vst3) · [on Windows](#on-windows)
@@ -62,10 +61,11 @@ room than that, move the host's window up and reopen the details.
 
 ## What the window shows
 
-<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.3.22's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz, in its earlier layout: Active, the filter's facts, Host audio settings 48000 Hz, 2 in to 2 out, matching the filter, and in the Output section a peak of −24.1 dBFS on Out 1 with no samples over full scale" width="560">
+<img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
-The picture shows the window before its current layout, which has the same
-parts in a different order. From the top, the window has:
+The picture shows 1.4.53's window, before **Response** joined the bar
+under the filter's name; otherwise it has the current layout. From the
+top, the window has:
 
 - **The top line**: **Choose Filter** (below), the filter's name, the
   status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
@@ -308,10 +308,9 @@ parts in a different order. From the top, the window has:
   details** line) and routing alternatives, or use **Copy Diagnostics**. Accepting another filter clears the refusal in
   that window. Other instances keep their own selection and messages.
 
-  <img src="images/window-refused-rate.jpg" alt="Convolver 1.3.22's window, in its earlier layout, in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the note reads Could not load filter.cfg, and the red box says filter.cfg cannot be used with this host: its sample rate is 44100 Hz, not 48000 Hz. The filter echo-48k-repeat-96k.txt keeps playing. Cause: filter.cfg is a configuration for 44100 Hz audio with 2 input channels and 2 output channels. Fix: Choose a filter made for 48000 Hz. The badge stays Active, and Host sample rate is flagged: the refused file is for 44100 Hz" width="560">
+  <img src="images/window-refused-rate.jpg" alt="Convolver 1.4.53's window in REAPER after choosing a 44100 Hz filter.cfg at 48000 Hz while the configuration list echo-48k-repeat-96k.txt plays: the badge stays Active, and a red box reads Could not load “echo-44100-stereo/filter.cfg”. Still playing “echo-48000-stereo/filter.cfg” From “echo-48k-repeat-96k.txt”. The new filter is for 44100 Hz. REAPER is running at 48000 Hz. Fix: Choose a filter made for 48000 Hz, with a Choose File… button; Speakers shows both outputs with their peaks" width="560">
 
-  The picture shows the earlier wording and layout of 1.3.22. The badge stays Active
-  because the list’s 48 kHz entry keeps playing.
+  The badge stays Active because the list’s 48 kHz entry keeps playing.
 
   On a mono track in GarageBand, a stereo preset needs two channels but
   gets one. Convolver stays silent and offers **Choose File…**.
@@ -651,12 +650,14 @@ as the VST3 window above, except:
   checkbox. Scroll inside the details to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
   takes those keys for itself first.
-- Each control has a name that screen readers (Narrator, NVDA) read
-  through UI Automation, and the Gain and Mix sliders give their settings
-  as their values ("-6 dB", "50% wet"), also after a key, a drag or the
-  host's automation moves them. A new problem, and samples going over full
-  scale, are announced once through UI Automation. What Narrator and NVDA
-  announce from any of these has not yet been checked in a host. The window follows the screen's scaling, and uses only the
+- The window gives screen readers control names and slider values through
+  UI Automation. In [REAPER on Windows with Convolver 1.4.53](../project/host-compatibility.md#windows-hosts),
+  Narrator reported Gain as a percentage of the slider's travel (48% at
+  −12 dB). Tab to the Gain box to read the value in dB. Mix is the
+  percentage of wet sound. If a file fails to load, move to the message
+  to read the reason. Narrator may skip the warning when it appears.
+  NVDA still needs checking.
+- The window follows the screen's scaling and uses only the
   system's colours in high-contrast mode; it stays light in a dark host,
   since Windows' standard controls have no dark style.
 - **Show Log in Explorer** selects the log in File Explorer. The software line names

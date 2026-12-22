@@ -1,0 +1,17 @@
+583 366 AXCheckBox Bypass  0
+415 422 AXRadioButton  Details 1
+131 590 AXDisclosureTriangle  Technical details 0
+11.242	0.000	0
+11.782	0.303	1
+0.23 DisclosureTriangle 131 590 15 15  Technical details 0
+0.25 Button 377 587 128 22 Copy Diagnostics
+12.502	1.018	1
+583 366 AXCheckBox Bypass  0
+415 422 AXRadioButton  Details 1
+131 590 AXDisclosureTriangle  Technical details 0
+377 587 AXButton Copy Diagnostics
+14.902	1.050	0
+15.442	0.314	1
+0.23 DisclosureTriangle 131 590 15 15  Technical details 0
+0.25 Button 377 587 128 22 Copy Diagnostics
+16.162	1.039	1

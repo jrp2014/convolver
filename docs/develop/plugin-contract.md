@@ -316,15 +316,19 @@ separates three responsibilities.
 - **The block limit** bounds each callback. It can change between blocks.
   The processor works in chunks that fit its existing buffers. A new limit
   changes the callback budget and the guard against oversized blocks,
-  leaving the filter, its history and its ramps alone.
+  leaving the filter, its history and its ramps alone. A limit the
+  processor playing cannot hold (its wider side's channels times the frames
+  past `HostProcessor::max_block_samples`) is refused and logged with the
+  reason, and the old limit stays in force. VST3's 16 channels and largest
+  block cannot reach it today; `refused_resize_logged` forces it.
 - **Transport** determines continuity. Setup for the same stream keeps the
   tail whether the host repeats either start call or neither. A stop ends
   continuity. A new start requests a reset on the audio thread, as does a
   standalone `setProcessing(true)`.
 
 The adapter tests `active_track_rate`, `growing_blocks`,
-`activation_callbacks` and `status_copy_told` (VST3-42) check these rules
-and the [controller notifications](plugin-diagnostics.md);
+`refused_resize_logged`, `activation_callbacks` and `status_copy_told`
+(VST3-42) check these rules and the [controller notifications](plugin-diagnostics.md);
 `rate_changed_while_active` and `larger_blocks_while_active` replay
 foobar2000's and JUCE's orders, and `vst3.pedalboard` plays the bundle in
 [Pedalboard](plugin-testing.md#pedalboard). The Audio Unit binds
@@ -1007,6 +1011,27 @@ the plan's Gain modes (12 November 2026); its meters follow later
   (`edits_survive_late_answer`, `edits_before_controller_first_restore`,
   `accepted_restore_beats_queued_edit`,
   `accepted_restore_follows_its_own_request`).
+- **VST3 gain reduction (VST3-45).** The controller also implements
+  PreSonus's `IGainReductionInfo`
+  ([`presonus.hpp`](../../plugins/vst3/presonus.hpp), declared from
+  PreSonus's public-domain header), which Studio One reads for its gain
+  reduction meter; a host that does not know it never asks. Each call asks
+  the processor for the cut the gain that plays makes to the filtered
+  signal: Manual's Gain, or Estimated's or Clip-safe's figure
+  (`applied_gain_db()`), as a negative number of decibels
+  (`gain_reduction_db()`). It is 0 for a boost, while the plug-in is
+  inactive (`setActive(false)`; a transport stop still reports it) or
+  bypassed, without an accepted filter that suits the host, when the mode
+  has no figure for the filter, and while unpaired. It is 0 too at Mix 0
+  where there is a dry signal (`dry_signal_rule()`), since only that plays,
+  as under bypass; any other Mix keeps the cut, which applies to the
+  filtered share. Mix is read as the Status reads it (`show_mix()`).
+  `vst3.adapter`'s `gain_reduction_meter` checks each of these but a failed
+  first load and Mix 0 without a dry signal; Studio One has not shown it yet
+  (VST3-46). The processor only tries its control lock, as the host polls
+  from its own thread and a load preparing a filter must not hold it up;
+  while another call holds the lock, it returns the value it last read
+  ([calls that do not wait](#calls-that-do-not-wait-for-the-control-lock)).
 
 ## Channel layouts
 
@@ -1207,7 +1232,7 @@ what the host sees stale. These are every such call; the audio threads
 | Audio Unit | Bypass (`SetProperty`, `kAudioUnitProperty_BypassEffect`) | Stores the bypass and wakes the Latency work's serial queue (AU-16) | The queue may wait for the lock, then updates the Status and tells the host and the window, even when the Status value is the same both ways (no filter, a failed load, a filter waiting for the host's settings), since the text and the report still change (AU-20); a run woken for something else updates it only when its value is still the one for the other bypass setting (`host_status_value()`), and a Fault that Render wrote stays until the host reads the Status text, which explains it | `au.adapter` `bypass_while_latency_work_holds_lock`, `bypass_without_filter_while_latency_work_holds_lock` |
 | Audio Unit | The Status notification after a change (`Effect::notify_status()`), from every caller but the Latency work, among them the window's report and the bypass right after a lock they only tried (AU-23) | Wakes the Latency work's serial queue (`request_status()`), when writing the log lines has changed whether the log can be written and the Status must say so; otherwise it needs no lock | The queue may wait for the lock; a run woken this way always reads whether the log was written, updates the Status and tells the host and the window, as for the bypass | `au.adapter` `bypass_while_lock_taken_before_notifying` (the log stops being writable while a held run has the lock) |
 | LV2 | `deactivate()` | Waits for it: it only tries first, to signal the tests (`WorkerPoint::deactivate_waits`) | It does not skip | `lv2.adapter` `held_while_deactivating` |
-| VST3 | None | Every call takes its locks without trying | | |
+| VST3 | The host's gain reduction poll (`Controller::getGainReductionValueInDb()`, VST3-45) | Reads the playing filter's figures, the settings and bypass, and keeps the value it returns | While another call holds the lock it returns the value kept, the cut in force before that call; the next poll after the holder finishes reads the new one | `vst3.adapter` `gain_reduction_meter` (a Latency prepared while active) |
 
 The Audio Unit's snapshot holds a copy of the `HostFilter`, which shares the
 accepted filter rather than copying it (`HostFilter::filter()`, immutable,

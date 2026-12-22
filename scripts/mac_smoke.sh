@@ -39,8 +39,8 @@
 # GarageBand, with Reservoir saved and reopened; (H) the Intel installer and REAPER
 # under Rosetta; (I) corner cases: no entry for 44.1 kHz shows Mismatch, and
 # a file that does not fit is refused while the list plays; (J) your own
-# copies back and the session's Convolver log saved. Three steps (in C, F
-# and I) capture a window for the user guides into FOLDER/screenshots.
+# copies back and the session's Convolver log saved. Four steps (in C, F
+# and twice in I) capture a window for the user guides into FOLDER/screenshots.
 #
 # Every installer installs for you only, in ~/Library, which needs no
 # password (HOST-19). Hosts would also load a copy installed for all users
@@ -583,6 +583,7 @@ say ""
 say "== I. Corner cases: a rate the list has no entry for, and a file that does not fit (about 5 minutes)"
 pause "Open REAPER (Apple silicon), open $LIST_PROJECT (saved at 96 kHz), then $(rate_steps 48000). Play 5 s: the staircase. Stop, $(rate_steps 44100), and play 7 s."
 ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
+shot window-rate-mismatch "Keep Mismatch showing in Convolver's window (the orange box and the badge)."
 pause "Stop, $(rate_steps 48000), and play 7 s."
 ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
 pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."

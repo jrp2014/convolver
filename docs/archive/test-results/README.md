@@ -24,6 +24,7 @@ and limits of each observation.
 | [20 December · EDGE-21 paced playback](2026-12-20-edge-21-paced-playback/README.md) | Music streamed in real time through `convolver-stream` while a browser applied seven changes: timings, bit-identical Identity sections and the steps near each change. |
 | [20 December · EDGE-2 response analysis cost](2026-12-20-edge-2-response-cost/README.md) | `--inspect` and `--inspect --response` on PERF-3's workloads at 48 and 96 kHz: plain inspection no slower, the analysis's time and memory. |
 | [20 December · EDGE-27 decay times](2026-12-20-edge-27-decay-times/README.md) | How the rule for giving EDT, T20 and T30 was chosen on synthetic and measured responses, frozen, and checked once on 644 held-out responses from four published datasets. |
+| [21 December · 1.4.53 window checks](2026-12-21-window-check-1.4.53/) | Logs, keyboard and parameter readings, and selected pictures from the [Mac and Windows sessions](../reviews/2026-12-21-window-check-1.4.53.md). |
 
 In the host files, `~` stands for the tester's home directory and
 `<scratch>` for the temporary build directory. Where several render
