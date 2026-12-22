@@ -43,6 +43,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio> // TEMPORARY
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1660,7 +1661,9 @@ void window(const fs::path& picture) {
         return all;
     };
     HWND focus = GetFocus();
+    std::fprintf(stderr, "TEMPORARY listening %lu\n", static_cast<unsigned long>(GetTickCount()));
     drop(shown, broken);
+    std::fprintf(stderr, "TEMPORARY dropped %lu\n", static_cast<unsigned long>(GetTickCount()));
     HWND message = item(shown, win::message);
     HWND headline = item(shown, win::problem_headline);
     HWND fix = item(shown, win::problem_fix);

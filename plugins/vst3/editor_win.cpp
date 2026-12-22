@@ -3700,6 +3700,10 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     make_tint();
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
+    std::fprintf(stderr, "TEMPORARY show_message %lu announce_it %d before %d kind %d\n",
+                 static_cast<unsigned long>(GetTickCount()), announce_it, before.has_value(),
+                 static_cast<int>(m->kind));
+    std::fflush(stderr);
     if (message_announced(before, *m, !announce_it))
         screen_readers_.announce(headline_, said);
 }

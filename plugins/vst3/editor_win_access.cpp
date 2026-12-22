@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio> // TEMPORARY
 
 #ifdef _MSC_VER
 #pragma comment(lib, "oleacc.lib")
@@ -345,6 +346,14 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
 void ScreenReaders::announce(HWND control, const std::wstring& words) {
     if (!control || words.empty())
         return;
+    {
+        char text[512]{};
+        WideCharToMultiByte(CP_UTF8, 0, words.c_str(), -1, text, sizeof text - 1, nullptr, nullptr);
+        std::fprintf(stderr, "TEMPORARY announce %lu \"%s\" raise %d window %d\n",
+                     static_cast<unsigned long>(GetTickCount()), text,
+                     raise_notification() != nullptr, window_ != nullptr);
+        std::fflush(stderr);
+    }
     if (RaiseNotification raise = raise_notification(); raise && window_) {
         // The announcer: a disabled window of one pixel in the corner (a
         // notification from an element with no size is not delivered),
@@ -373,6 +382,8 @@ void ScreenReaders::announce(HWND control, const std::wstring& words) {
                                        NotificationProcessing_ImportantMostRecent, said, activity);
             SysFreeString(said);
             SysFreeString(activity);
+            std::fprintf(stderr, "TEMPORARY raised %08lx\n", static_cast<unsigned long>(done));
+            std::fflush(stderr);
             if (SUCCEEDED(done))
                 return;
         }
