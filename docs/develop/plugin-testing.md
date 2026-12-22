@@ -442,7 +442,8 @@ at 760 points the plot 200 points wider and taller, Show Cursor and Copy
 Data beside Plot shows, and neither Show Cursor nor the focus on the plot
 moving anything; at the least height the plot at its least, and with Plot
 options open Tab bringing each control it reaches into view, twice round
-(the test turns on keyboard navigation for itself); at 560, 760,
+(buttons and menus too where macOS's Keyboard navigation is on, as the
+workflow sets it on its machine); at 560, 760,
 1,280, 1,920 and 3,440 points (laptop, desktop and ultrawide) the plot as
 wide as the window allows, Gain's slider and the Response headline's lines
 at a readable width, the slider and its value together, the buttons at

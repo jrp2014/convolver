@@ -205,9 +205,10 @@ void keep_picture(NSView* view, const std::filesystem::path& file) {
 
 // PLUG-110: Tab through a window too short for its workspace: each control
 // the focus reaches there scrolls into view, twice round, so also from the
-// last back to the first. The test's application turns on the keyboard
-// navigation that takes Tab to buttons and menus. The key is sent as the
-// application takes one from its queue.
+// last back to the first. Tab reaches buttons and menus only with Keyboard
+// navigation on in System Settings, as the VST3 workflow has it; without it,
+// the plot and the typed boxes. The key is sent as the application takes one
+// from its queue.
 void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
     NSWindow* window = shown.window;
     NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
@@ -257,16 +258,18 @@ void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
                     "\" at " + text(NSStringFromRect(at)) + " in " +
                     text(NSStringFromRect(workspace.contentView.bounds));
     }
-    const auto reached = [&](NSView* v) { return std::ranges::count(met, v) >= 2; };
-    require(reached(shown.responseWorkspace.viewMenu) &&
-                reached(shown.responseWorkspace.optionsButton) &&
-                reached(shown.responseWorkspace.dataCopyButton) && reached(shown.bypassButton),
-            "Tab: keyboard navigation " + std::to_string(NSApp.isFullKeyboardAccessEnabled) + ", " +
-                text(shown.chooseButton.className) + " a stop " +
-                std::to_string(shown.chooseButton.canBecomeKeyView) + ", " +
-                std::to_string(met.size()) + " stops, " + std::to_string(inside) +
-                " in the workspace, not all its controls twice");
     require(lost.empty(), "Tab: the focus went out of sight:" + lost);
+    const BOOL buttons = NSApp.isFullKeyboardAccessEnabled;
+    const auto reached = [&](NSView* v) { return std::ranges::count(met, v) >= 2; };
+    const std::string stops = std::to_string(met.size()) + " stops, " + std::to_string(inside) +
+                              " in the workspace, keyboard navigation " + (buttons ? "on" : "off");
+    require(reached(shown.responseWorkspace.plot) && reached(shown.settingValues[0]) &&
+                (!buttons ||
+                 (reached(shown.responseWorkspace.viewMenu) &&
+                  reached(shown.responseWorkspace.optionsButton) &&
+                  reached(shown.responseWorkspace.dataCopyButton) && reached(shown.bypassButton))),
+            "Tab: not every control twice: " + stops);
+    std::cout << "Tab brought each control into view: " << stops << '\n';
 }
 
 void window(const std::filesystem::path& picture) {
@@ -1253,21 +1256,11 @@ void output_section_follows_meters() {
 }
 } // namespace
 
-// Tab reaches buttons and menus too, as with Keyboard navigation on in
-// System Settings, whatever this Mac's setting (tab_reveals).
-@interface CONVOLVER_TEST_APPLICATION : NSApplication
-@end
-@implementation CONVOLVER_TEST_APPLICATION
-- (BOOL)isFullKeyboardAccessEnabled {
-    return YES;
-}
-@end
-
 // `argv[1]`, when given, is where to keep the window's picture.
 int main(int argc, char** argv) {
     @autoreleasepool {
         try {
-            [CONVOLVER_TEST_APPLICATION sharedApplication];
+            [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
             output_section_follows_meters();
             window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());

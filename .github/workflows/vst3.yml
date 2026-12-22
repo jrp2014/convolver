@@ -235,6 +235,11 @@ jobs:
           "-DCONVOLVER_PLUGINVAL=$env:PLUGINVAL"
       - name: Build actual plugin, preset tool and SDK validator
         run: cmake --build build-vst3 --config Release ${{ matrix.targets }}
+      # PLUG-110: Tab reaches buttons and menus too, so vst3.editor can check
+      # that each one scrolls into view (Keyboard navigation in System Settings).
+      - name: Keyboard navigation for the window's Tab test
+        if: runner.os == 'macOS'
+        run: defaults write -g AppleKeyboardUIMode -int 2
       - name: VST3 validator, pluginval and the VST3 tests
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
@@ -298,11 +303,12 @@ jobs:
         run: >-
           sed -n '/load timing (/,/load timing: /p'
           build-vst3/Testing/Temporary/LastTest.log || true
-      # PLUG-110: how the plug-in window shares its opening height out.
+      # PLUG-110: how the plug-in window shares its opening height out, and
+      # how many controls the Mac's Tab test reached.
       - name: Window heights
         if: always() && runner.os != 'Linux'
         shell: bash
-        run: grep '^window heights' build-vst3/Testing/Temporary/LastTest.log || true
+        run: grep -E '^(window heights|Tab brought)' build-vst3/Testing/Temporary/LastTest.log || true
       # TEMPORARY, removed before review: the pictures in the log.
       - name: Pictures as PNG
         if: always() && runner.os == 'Windows' && !matrix.arch
