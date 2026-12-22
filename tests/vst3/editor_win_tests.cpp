@@ -601,11 +601,17 @@ class OpenMenu {
 // elements, which the test keeps pumping meanwhile (wait()).
 class Heard final : public IUIAutomationNotificationEventHandler {
   public:
-    explicit Heard(HWND window) {
+    // TEST-6: a slow start is reported, not a crash. Once Heard() has run,
+    // the destructor stops and joins the thread when wait() throws here;
+    // destroying a running thread ends the program without a word.
+    explicit Heard(HWND window) : Heard() {
         worker_ = std::thread([this, window] { listen(window); });
-        wait([&] { return started_.load(); }, "the notification listener did not start");
+        wait([&] { return started_.load(); }, "the notification listener did not start",
+             std::chrono::seconds(30)); // UI Automation starting on a busy machine.
     }
     ~Heard() {
+        if (!worker_.joinable())
+            return;
         {
             std::lock_guard lock(mutex_);
             stopping_ = true;
@@ -626,9 +632,11 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     bool listening() const {
         return listening_;
     }
-    // Pumps the window's messages until `done` or two seconds pass.
-    template <typename Done> static bool wait(Done done, const char* what = nullptr) {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    // Pumps the window's messages until `done` or `limit` passes.
+    template <typename Done>
+    static bool wait(Done done, const char* what = nullptr,
+                     std::chrono::seconds limit = std::chrono::seconds(2)) {
+        const auto until = std::chrono::steady_clock::now() + limit;
         while (!done()) {
             if (std::chrono::steady_clock::now() > until) {
                 require(what == nullptr, what ? what : "");
@@ -665,6 +673,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     }
 
   private:
+    Heard() = default;
     void listen(HWND window) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IUIAutomation5* automation = nullptr;
@@ -2860,13 +2869,20 @@ void window_resizing() {
 int main(int argc, char** argv) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int status = 0;
+    const fs::path picture = argc > 1 ? fs::path(argv[1]) : fs::path();
+    // TEST-6: written at once, so that a crash leaves the step it was in.
+    std::cout << std::unitbuf;
+    const auto step = [](const char* name, const auto& check) {
+        std::cout << "step: " << name << '\n';
+        check();
+    };
     try {
-        window(argc > 1 ? fs::path(argv[1]) : fs::path());
-        mix_note();
-        host_keys();
-        plot_options(argc > 1 ? fs::path(argv[1]) : fs::path());
-        gain_note_in_opening_size();
-        window_resizing();
+        step("window", [&] { window(picture); });
+        step("mix_note", mix_note);
+        step("host_keys", host_keys);
+        step("plot_options", [&] { plot_options(picture); });
+        step("gain_note_in_opening_size", gain_note_in_opening_size);
+        step("window_resizing", window_resizing);
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
