@@ -18,4 +18,4 @@
 ## Done
 
 - [x] **HOST-25 — Test the newest Ardour, without old releases' workarounds.**
-  22 December 2026 ([Ardour, headless](../docs/develop/plugin-testing.md#ardour-headless)).
+  22 December 2026, PR #778 ([Ardour, headless](../docs/develop/plugin-testing.md#ardour-headless)).
