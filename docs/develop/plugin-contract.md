@@ -1420,10 +1420,11 @@ How each adapter meets the contract where its format differs:
   window uses it, and passes it to that control: on macOS the key being
   dispatched (`NSApp.currentEvent`) goes up the responder chain from the
   focus, and is kept unless it reaches the view unused; on Windows Space
-  on a button and Return or Escape in a setting's box. Every other key,
-  and any with Command, Control or Alt, stays the host's. A press the view
-  passed on is not acted on again if the host sends it to the control as
-  well. On Windows a setting's box asks for every key (`WM_GETDLGCODE`,
+  on a button and Return or Escape in a setting's box. The release of a
+  key it kept goes to the same control (`onKeyUp`): a button acts on
+  Space's release. Every other key, and any with Command, Control or Alt,
+  stays the host's. A press or release the view passed on is not acted on
+  again if the host sends it to the control as well. On Windows a setting's box asks for every key (`WM_GETDLGCODE`,
   `DLGC_WANTALLKEYS`, as VSTGUI's text boxes do) and a button for Space,
   for a host that routes keys as a dialog does. Leaving a box for another
   part of the window sets what was typed; the focus going to the host or

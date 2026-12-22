@@ -447,11 +447,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
     // VST3-47: the key takeHostKey: is passing on and whether it went unused,
-    // the last one kept, and the monitor that keeps the host from
-    // dispatching that one again.
+    // the last press kept and its release, and the monitor that keeps the
+    // host from dispatching those again.
     NSEvent* hostKey_;
     BOOL hostKeyUnused_;
     NSEvent* takenKey_;
+    NSEvent* takenRelease_;
     id keyMonitor_;
     // PLUG-102: the problems area's message and the fix its button does,
     // the description's line, and Speakers as shown.
@@ -1528,20 +1529,33 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (hostKeyUnused_)
         return NO;
     takenKey_ = event;
+    takenRelease_ = nil;
     if (!keyMonitor_) {
         __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
         keyMonitor_ =
-            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
                                                   handler:^NSEvent*(NSEvent* e) {
                                                     CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
-                                                    return view && e == view->takenKey_ ? nil : e;
+                                                    return view && (e == view->takenKey_ ||
+                                                                    e == view->takenRelease_)
+                                                               ? nil
+                                                               : e;
                                                   }];
     }
     return YES;
 }
 
+// A button acts as Space is released, so the release goes to the control
+// the press went to.
 - (BOOL)tookHostKeyUp:(NSEvent*)event {
-    return event.type == NSEventTypeKeyUp && takenKey_ && event.keyCode == takenKey_.keyCode;
+    NSWindow* window = self.window;
+    if (!window || event.type != NSEventTypeKeyUp || !takenKey_ ||
+        event.keyCode != takenKey_.keyCode)
+        return NO;
+    takenRelease_ = event;
+    if (NSView* focus = [self focusedView]; focus && [focus isDescendantOf:self])
+        [window.firstResponder keyUp:event];
+    return YES;
 }
 
 - (void)keyDown:(NSEvent*)event {
@@ -1624,6 +1638,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             [NSEvent removeMonitor:keyMonitor_];
         keyMonitor_ = nil;
         takenKey_ = nil;
+        takenRelease_ = nil;
         [self rememberSize];
         return;
     }

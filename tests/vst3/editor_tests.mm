@@ -1306,11 +1306,16 @@ void host_keys() {
     require([host makeFirstResponder:bypass], "keys: Bypass took no focus");
     const NSControlStateValue was = bypass.state;
     handler.edits.clear();
-    require(offer(@" ", 49) && bypass.state != was && handler.kinds(bypass_id) == "bpe",
-            "Space on Bypass: edits " + handler.kinds(bypass_id));
+    // A button acts as the key is released.
+    require(offer(@" ", 49), "Space on Bypass was not kept");
     require(release(@" ", 49), "Space's release on Bypass was not kept");
-    // A host that dispatches the press as well: the view has had it.
+    require(bypass.state != was && handler.kinds(bypass_id) == "bpe",
+            "Space on Bypass: edits " + handler.kinds(bypass_id));
+    // A host that dispatches the press and release as well: the view has
+    // had them.
     require(offer(@" ", 49), "Space on Bypass, again");
+    [NSApp sendEvent:NSApp.currentEvent];
+    require(release(@" ", 49), "Space's release on Bypass, again");
     [NSApp sendEvent:NSApp.currentEvent];
     require(bypass.state == was && handler.kinds(bypass_id) == "bpebpe",
             "Space on Bypass that the host also sent: edits " + handler.kinds(bypass_id));

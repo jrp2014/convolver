@@ -186,7 +186,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // or Control. A press passed on here is not given to the control again by
 // a host that dispatches it as well.
 - (BOOL)takeHostKey:(NSEvent*)event;
-// The release of a key takeHostKey: kept, which the host leaves alone too.
+// The release of a key takeHostKey: kept, given to the control with the
+// focus as the press was (a button acts on Space's release), and not
+// again by a host that dispatches it as well.
 - (BOOL)tookHostKeyUp:(NSEvent*)event;
 // How many times the view has laid itself out, for the tests: a meter
 // refresh must not.
