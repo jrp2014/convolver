@@ -76,8 +76,9 @@ Parallels, using x64 and x86 emulation respectively.
 
 ### Carla
 
-The [Linux runs](../develop/host-testing.md#jalv-and-carla) used Carla's
-Python backend and JACK's dummy driver. The window remains untested.
+The [headless Linux runs](../develop/host-testing.md#jalv-and-carla) used
+Carla's Python backend and JACK's dummy driver. The separate VST3 save
+test used Carla's window on a virtual display with the same dummy driver.
 [PR #677](https://github.com/jrp2014/convolver/pull/677) used Ubuntu 24.04
 locally and Ubuntu 26.04 in continuous integration (CI).
 
@@ -85,7 +86,8 @@ locally and Ubuntu 26.04 in continuous integration (CI).
 | --- | --- | --- | --- |
 | Carla 2.5.8 · LV2 | [Ubuntu 24.04, PR #641](https://github.com/jrp2014/convolver/pull/641), project load | **Failed before the fix.** Carla linked the configuration into its project directory. Convolver could no longer find the impulse responses named by relative paths. | Resolving paths beside the original file fixed stereo and crossover playback. Status and Output peak updated. |
 | Carla 2.5.10 · LV2 | [PR #677](https://github.com/jrp2014/convolver/pull/677), headless load, save and reopen | **Passed.** Mono, stereo and crossover matched the reference. Stereo also passed at Latency 256. | [Carla reports no latency to JACK](../use/plugin-hosts.md#carla). Keep Latency at 0 when mixing with other JACK paths. |
-| Carla 2.5.10 · VST3 | [PR #677](https://github.com/jrp2014/convolver/pull/677), same method | **Partial.** Stereo and mono played before and after reopening. The crossover was silent. Carla used only two outputs despite showing 16. | Use LV2 for six outputs. [Carla also omits VST3 Bypass](../use/plugin-hosts.md#carla) from its parameter list. |
+| Carla 2.5.10 · VST3 | [PR #677](https://github.com/jrp2014/convolver/pull/677), same method | **Partial.** Stereo and mono played before and after reopening. The crossover was silent. Carla used only two outputs despite showing 16. | Use LV2 for six outputs. [Bypass availability](../use/plugin-hosts.md#carla) depends on Carla's VST3 host. |
+| Carla 2.5.10 · VST3 via JUCE 7.0.1 | [1.4.13 source build, rack controls and project playback](../archive/test-results/2026-12-19-carla-vst3-save/README.md) | **Failed with the slot off.** The project reopened with the previous Latency and Gain mode. | [Switch the slot back on](../use/plugin-hosts.md#carla) and let audio run before saving. Both changes survived. Saving with Bypass on also worked. |
 | Carla 2.5.10 · VST3 | [1.4.30 tag, unreleased](https://github.com/jrp2014/convolver/pull/729), automated Status check | **Failed.** Carla kept showing “Waiting for host”, hiding the reason for the silent crossover. | [PR #729](https://github.com/jrp2014/convolver/pull/729) passed all six loads and showed the channel mismatch. The two-output limit remains. |
 
 ### Jalv and PipeWire
