@@ -8,7 +8,9 @@
 #include <cerrno>
 #include <charconv>
 #include <csignal>
+#include <cstring>
 #include <iostream>
+#include <poll.h>
 #include <stdexcept>
 #include <string>
 #include <sys/socket.h>
@@ -25,10 +27,30 @@ int positive(std::string_view arg) {
         throw std::invalid_argument("Expected a positive integer");
     return value;
 }
-bool reply(int fd, std::string_view s) {
+// ROBUST-26: the control thread waits in poll() for the socket and for
+// `stop`, a pipe whose write end the pump closes when the stream ends, and
+// never blocks in recv() or send(). The pump's shutdown() of the socket used
+// to end those calls, but macOS can miss it while the thread is entering
+// recv(), and the pump's join then waited for ever. poll() reports a pipe
+// whose write end is closed (POLLIN or POLLHUP) for as long as it stays
+// closed, so the stop cannot be missed. False once the stream has ended or
+// the wait failed.
+bool wait_for(int fd, short events, int stop) {
+    std::array<pollfd, 2> fds{{{fd, events, 0}, {stop, POLLIN, 0}}};
+    while (poll(fds.data(), fds.size(), -1) < 0)
+        if (errno != EINTR)
+            return false;
+    return fds[1].revents == 0;
+}
+bool again() {
+    return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
+}
+bool reply(int fd, int stop, std::string_view s) {
     while (!s.empty()) {
-        auto n = send(fd, s.data(), s.size(), 0);
-        if (n < 0 && errno == EINTR)
+        if (!wait_for(fd, POLLOUT, stop))
+            return false;
+        auto n = send(fd, s.data(), s.size(), MSG_DONTWAIT);
+        if (n < 0 && again())
             continue;
         if (n <= 0)
             return false;
@@ -36,12 +58,14 @@ bool reply(int fd, std::string_view s) {
     }
     return true;
 }
-void serve(int fd, StreamControl& control) {
+void serve(int fd, int stop, StreamControl& control) {
     std::array<char, 1024> buffer{};
     std::string line;
     for (;;) {
-        const auto n = recv(fd, buffer.data(), buffer.size(), 0);
-        if (n < 0 && errno == EINTR)
+        if (!wait_for(fd, POLLIN, stop))
+            return;
+        const auto n = recv(fd, buffer.data(), buffer.size(), MSG_DONTWAIT);
+        if (n < 0 && again())
             continue;
         if (n <= 0)
             return;
@@ -49,7 +73,7 @@ void serve(int fd, StreamControl& control) {
             if (ch == '\n') {
                 if (line.ends_with('\r'))
                     line.pop_back();
-                if (!reply(fd, control.request(line) + "\n"))
+                if (!reply(fd, stop, control.request(line) + "\n"))
                     return;
                 line.clear();
             } else if (line.size() < 4098)
@@ -136,9 +160,13 @@ int main(int argc, char** argv) try {
         256, (static_cast<std::size_t>(layout.sample_rate) * 256 + 47999) / 48000);
     HostProcessor processor(first, frames);
     StreamControl control(processor, layout, std::move(files));
+    std::array<int, 2> stop{};
+    if (pipe(stop.data()) != 0)
+        throw std::runtime_error(std::string("Could not create the control thread's stop pipe: ") +
+                                 std::strerror(errno));
     std::thread worker([&] {
         try {
-            serve(fd, control);
+            serve(fd, stop[0], control);
         } catch (const std::exception& error) {
             std::cerr << "Control stopped: " << error.what() << '\n';
         }
@@ -146,15 +174,24 @@ int main(int argc, char** argv) try {
         // close rather than waiting for a reply that will never come.
         shutdown(fd, SHUT_RDWR);
     });
+    // Closing the write end wakes the control thread wherever it waits.
+    // The shutdown still closes the channel at once when that thread is
+    // busy elsewhere, such as in a load waiting on file I/O, which the stop
+    // cannot interrupt: the controller sees the end of the stream then,
+    // and the player exits once the load returns.
+    const auto finish = [&] {
+        shutdown(fd, SHUT_RDWR);
+        close(stop[1]);
+        worker.join();
+        close(stop[0]);
+    };
     try {
         pump(processor, control, layout, frames);
     } catch (...) {
-        shutdown(fd, SHUT_RDWR);
-        worker.join();
+        finish();
         throw;
     }
-    shutdown(fd, SHUT_RDWR);
-    worker.join();
+    finish();
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
