@@ -298,6 +298,33 @@ jobs:
         run: >-
           sed -n '/load timing (/,/load timing: /p'
           build-vst3/Testing/Temporary/LastTest.log || true
+      # PLUG-110: how the plug-in window shares its opening height out.
+      - name: Window heights
+        if: always() && runner.os != 'Linux'
+        shell: bash
+        run: grep '^window heights' build-vst3/Testing/Temporary/LastTest.log || true
+      # TEMPORARY, removed before review: the pictures in the log.
+      - name: Pictures as PNG
+        if: always() && runner.os == 'Windows' && !matrix.arch
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in Get-ChildItem build-vst3/plugins/vst3/vst3-editor*.bmp) {
+            $b = New-Object System.Drawing.Bitmap $f.FullName
+            $b.Save(($f.FullName -replace 'bmp$', 'png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            $b.Dispose()
+          }
+      - name: Pictures in the log
+        if: always() && runner.os != 'Linux' && !matrix.arch
+        shell: bash
+        run: |
+          cd build-vst3/plugins/vst3 || exit 0
+          for f in vst3-editor*.png; do
+            echo "PICTURE-BEGIN $f"
+            base64 < "$f" | tr -d '\r\n' | fold -w 1000
+            echo
+            echo "PICTURE-END"
+          done
       # PERF-13: every callback's record, with the build and machine.
       - name: Keep the load-timing records
         if: always()
@@ -310,11 +337,15 @@ jobs:
       # VST3-12: the Windows window as vst3.editor drew it, with a filter
       # playing and with one refused (docs/develop/plugin-testing.md#vst3-tests).
       - name: Keep the window's pictures
-        if: always() && runner.os == 'Windows'
+        if: always() && runner.os != 'Linux'
         uses: actions/upload-artifact@v7
         with:
-          name: vst3-window-windows${{ matrix.arch && '-Win32' || '' }}-attempt-${{ github.run_attempt }}
-          path: build-vst3/plugins/vst3/vst3-editor*.bmp
+          name: >-
+            vst3-window-${{ runner.os == 'macOS' && 'macos' || 'windows'
+            }}${{ matrix.arch && '-Win32' || '' }}-attempt-${{ github.run_attempt }}
+          path: |
+            build-vst3/plugins/vst3/vst3-editor*.bmp
+            build-vst3/plugins/vst3/vst3-editor*.png
           retention-days: 14
           if-no-files-found: ignore
       # The newest pluginval beta or release candidate, when one is newer than

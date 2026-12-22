@@ -267,9 +267,9 @@ bool checked(HWND box) {
 HFONT font_of(HWND control) {
     return reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
 }
-// Whether a static control's text, wrapped at its width in its own font,
-// fits its height, so no line is cut off, nor any end given an ellipsis.
-bool fits(HWND control) {
+// The size a static control's text needs, wrapped at its width in its own
+// font.
+SIZE needs(HWND control) {
     RECT client{};
     GetClientRect(control, &client);
     const auto words = text(control);
@@ -280,8 +280,39 @@ bool fits(HWND control) {
               DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
     SelectObject(dc, old);
     ReleaseDC(control, dc);
-    return !(GetWindowLongPtrW(control, GWL_STYLE) & SS_ELLIPSISMASK) &&
-           need.right <= client.right && need.bottom - need.top <= client.bottom - client.top;
+    return {need.right, words.empty() ? 0 : need.bottom - need.top};
+}
+// Whether a static control's text fits its height and width, so no line is
+// cut off, nor any end given an ellipsis.
+bool fits(HWND control) {
+    RECT client{};
+    GetClientRect(control, &client);
+    const SIZE need = needs(control);
+    return !(GetWindowLongPtrW(control, GWL_STYLE) & SS_ELLIPSISMASK) && need.cx <= client.right &&
+           need.cy <= client.bottom - client.top;
+}
+
+// PLUG-110: what of the window's height each part takes, in the test's log
+// for jrp's question of 22 December 2026, what the notes' full-height slots
+// cost: playback, each slot with what of it stands blank, the workspace,
+// the plot and the problem's explanation.
+void print_heights(HWND shown, const std::string& when) {
+    const auto height = [](HWND control) {
+        const RECT r = own_rect(control);
+        return IsWindowVisible(control) ? r.bottom - r.top : 0;
+    };
+    HWND workspace = item(shown, win::workspace_pane);
+    std::cout << "window heights, " << when << ": window " << height(shown) << ", explanation "
+              << height(item(shown, win::message)) << ", workspace " << height(workspace)
+              << " (holds " << height(item(shown, win::workspace_sheet)) << "), plot "
+              << height(item(shown, win::response_plot)) << ", playback "
+              << own_rect(shown).bottom - own_rect(workspace).bottom;
+    for (const auto& [name, note] : {std::pair{"Gain", setting(shown, 1, win::value)},
+                                     std::pair{"Mix", item(shown, win::mix_note)},
+                                     std::pair{"Latency", setting(shown, 3, win::value)}})
+        std::cout << ", " << name << " note " << height(note) << " ("
+                  << height(note) - std::min<LONG>(height(note), needs(note).cy) << " blank)";
+    std::cout << '\n';
 }
 
 // A file dropped on the window from File Explorer.
@@ -551,6 +582,9 @@ void window(const fs::path& picture) {
     require(!no_filter_tip.empty(), "the status word has no tooltip");
     require(text(item(shown, win::title)).find(L"VST3 #") != std::wstring::npos,
             "title " + utf8(text(item(shown, win::title))));
+    // PLUG-110: the description's line keeps its room with no filter, so
+    // the first one loaded moves the bar not at all (below).
+    const RECT bar_opened = own_rect(item(shown, win::workspace_first));
     // EDGE-2 step 7: the window opens on Response (decision 24), which
     // says what will appear while no filter plays.
     require(checked(item(shown, win::workspace_first)) &&
@@ -866,6 +900,8 @@ void window(const fs::path& picture) {
             "after loading: " + utf8(text(item(shown, win::status))) + ", " +
                 utf8(text(item(shown, win::filter_name))) + ", " +
                 utf8(text(item(shown, win::description))));
+    require(same_rect(own_rect(item(shown, win::workspace_first)), bar_opened),
+            "the first filter moved the bar");
     require(convolver::recent_files().size() == 1, "not in the recent files");
     // EDGE-2 step 7: Response shows the dropped filter's analysis, which
     // runs on its own thread: its plot and the finding about the selected
@@ -1524,20 +1560,21 @@ void window(const fs::path& picture) {
     require(text(item(shown, win::watch_note)) == L"Reloads when room.wav changes." &&
                 IsWindowVisible(item(shown, win::watch_note)),
             "watch note while refused: " + utf8(text(item(shown, win::watch_note))));
-    // PLUG-102: the top line (Choose Filter, then the filter's name), the
-    // problems area under it, then the description with the watch note at
-    // the end of its line; on recovery the problems area goes and the top
-    // line stays put.
+    // PLUG-102, PLUG-110: the top line (Choose Filter, then the filter's
+    // name), the description under it with the watch note at the end of its
+    // line, the bar, then the problems area; on recovery the problems area
+    // goes and everything above it stays put.
     const RECT window_then = own_rect(shown), name_then = own_rect(item(shown, win::filter_name)),
                choose_then = own_rect(item(shown, win::choose)),
                watch_then = own_rect(item(shown, win::watch_note)),
                description_then = own_rect(item(shown, win::description)),
                headline_then = own_rect(item(shown, win::problem_headline)),
-               message_then = own_rect(item(shown, win::message));
+               message_then = own_rect(item(shown, win::message)),
+               bar_then = own_rect(item(shown, win::workspace_first));
     require(name_then.left > choose_then.right && name_then.top < choose_then.bottom &&
-                headline_then.top > choose_then.bottom && message_then.top > headline_then.top &&
-                description_then.top > message_then.bottom &&
-                watch_then.left > description_then.right &&
+                description_then.top > choose_then.bottom &&
+                bar_then.top > description_then.bottom && headline_then.top > bar_then.bottom &&
+                message_then.top > headline_then.top && watch_then.left > description_then.right &&
                 watch_then.bottom >= description_then.top &&
                 watch_then.top <= description_then.bottom,
             "PLUG-102 order and alignment");
@@ -1546,6 +1583,8 @@ void window(const fs::path& picture) {
     const RECT window_now = own_rect(shown), choose_now = own_rect(item(shown, win::choose));
     require(text(item(shown, win::status)) == L"Active" && same_rect(window_now, window_then) &&
                 choose_now.top - window_now.top == choose_then.top - window_then.top &&
+                same_rect(own_rect(item(shown, win::description)), description_then) &&
+                same_rect(own_rect(item(shown, win::workspace_first)), bar_then) &&
                 !IsWindowVisible(item(shown, win::problem_headline)) &&
                 !IsWindowVisible(item(shown, win::message)),
             "recovery moved the window or Choose Filter: " + utf8(text(item(shown, win::status))) +
@@ -1585,7 +1624,8 @@ void window(const fs::path& picture) {
     const RECT fixed_window = own_rect(shown);
     require(same_rect(fixed_window, refused_window) &&
                 !IsWindowVisible(item(shown, win::problem_headline)) &&
-                own_rect(item(shown, win::description)).top < description_then.top,
+                same_rect(own_rect(item(shown, win::workspace_first)), bar_then) &&
+                own_rect(item(shown, win::workspace_pane)).top < headline_then.bottom,
             "the window opened with the closed refusal's room: " +
                 std::to_string(fixed_window.bottom - fixed_window.top) + ", refused " +
                 std::to_string(refused_window.bottom - refused_window.top));
@@ -1603,6 +1643,36 @@ void window(const fs::path& picture) {
             "an example is watched: " + utf8(text(item(shown, win::watch_note))));
     menu(win::menu_example_first + 100);
     require(handler.dirty == tried + 1, "an example the menu lacks loaded");
+    // PLUG-110: the size the window opens at, on Response with that example,
+    // playing and then with a file refused: what each part of the height
+    // gets, and their pictures.
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    const auto keep_response = [&](const char* name) {
+        if (picture.empty())
+            return;
+        RedrawWindow(host, nullptr, nullptr,
+                     RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        pump();
+        auto file_name = picture;
+        file_name.replace_filename(picture.stem().string() + name + picture.extension().string());
+        keep_picture(host, file_name);
+    };
+    require(!IsWindowVisible(item(shown, win::message)), "a problem with the example");
+    print_heights(shown, "no problem");
+    keep_response("-response");
+    const RECT bar_playing = own_rect(item(shown, win::workspace_first));
+    drop(shown, broken);
+    require(IsWindowVisible(item(shown, win::message)) &&
+                same_rect(own_rect(item(shown, win::workspace_first)), bar_playing) &&
+                IsWindowVisible(item(shown, win::response_plot)),
+            "a refusal moved the bar on Response");
+    print_heights(shown, "a refused file");
+    keep_response("-response-refused");
+    show_workspace(shown, convolver::view::Workspace::details);
     // A host that destroys its window before removing the view.
     DestroyWindow(host);
     pump();

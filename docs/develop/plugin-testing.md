@@ -440,7 +440,9 @@ brought to 560 points and the least height, and 5,000 points taken; at 560
 points every note under Gain and Mix and beside Latency whole in its slot;
 at 760 points the plot 200 points wider and taller, Show Cursor and Copy
 Data beside Plot shows, and neither Show Cursor nor the focus on the plot
-moving anything; at the least height the plot at its least; at 560, 760,
+moving anything; at the least height the plot at its least, and with Plot
+options open Tab bringing each control it reaches into view, twice round
+(the test turns on keyboard navigation for itself); at 560, 760,
 1,280, 1,920 and 3,440 points (laptop, desktop and ultrawide) the plot as
 wide as the window allows, Gain's slider and the Response headline's lines
 at a readable width, the slider and its value together, the buttons at
@@ -505,9 +507,14 @@ was fixed meanwhile opens without the refusal's height. PLUG-68: a plain
 click on the Gain track after typing without Return sets nothing for the
 typing: the only edit is the click's own, when the trackbar pages for a sent
 click, and the box then shows the setting.
-It keeps two pictures of the window, `vst3-editor.bmp` and
-`vst3-editor-refused.bmp` in the build's `plugins/vst3` folder, which the VST3
-workflow keeps with the run. Under Wine, where a Linux session can run it
+It keeps pictures of the window in the build's `plugins/vst3` folder:
+`vst3-editor.bmp` and `vst3-editor-refused.bmp`, and Response at the opening
+size as `vst3-editor-response.bmp` and `vst3-editor-response-refused.bmp`.
+On macOS the test keeps those last two as `vst3-editor.png` and
+`vst3-editor-refused.png`. The VST3 workflow keeps them with the run. For the
+same two states both tests print what each part of the window's height gets
+(`window heights`, in the job's **Window heights** step), the blank part of
+each note's slot included. Under Wine, where a Linux session can run it
 cross-compiled with MinGW, it skips the UI Automation names and values, which
 Wine does not give.
 

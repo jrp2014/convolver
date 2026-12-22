@@ -1292,8 +1292,10 @@ How each adapter meets the contract where its format differs:
   bottom edge, the notes under Gain and Mix and beside Latency in slots as
   tall as their longest texts at the window's width (`gain_note_texts()`,
   `mix_note_texts()`, `latency_note_texts()`), so every note shows whole
-  and none moves a control; the workspace bar sits right
-  under the top line, so a problem coming or going never moves it; which
+  and none moves a control; under the top line come the filter's
+  description (one line, its room kept with no filter), the workspace bar,
+  then the problem with a separator under it, so neither a filter nor a
+  problem coming or going moves the bar; which
   parts of the top line give way, the least height and what of a message
   stays in view come from `top_line_fit()`, `least_height()` and
   `kept_message()`; the problem's explanation gives up height

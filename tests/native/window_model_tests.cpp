@@ -490,8 +490,8 @@ void frame_tests() {
                            .three_lines = 51,
                            .description = 16,
                            .playback = 150};
-    const double least_top =
-        24 + layout::under_bar + 26 + 2 * 16 + layout::under_part + 16 + layout::above_workspace;
+    const double least_top = 16 + layout::under_description + 24 + layout::under_bar + 26 + 2 * 16 +
+                             layout::under_problem + layout::problem_line + layout::above_workspace;
     const double least = least_height(parts);
     require(least == 40 + least_top + 51 + least_workspace + 150,
             "the least height: " + std::to_string(least));

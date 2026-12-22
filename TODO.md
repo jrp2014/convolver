@@ -373,7 +373,13 @@ done once for all three formats:
   scroll to find it. A menu with Smoothing, Show Cursor, Show Paths and
   Copy Data opens nothing in the window, so Response's height no longer
   depends on it. Decide first which of them stay on the **Plot shows**
-  line from 760 wide. **Done when** the menu replaces the row on macOS and
+  line from 760 wide. The menu could also simplify the shared layout: the
+  plot's height is held while a disclosure opens and shared out again for
+  another View or Input (`FrameNeeds::held` and `refill`), partly because
+  this row opens in place; check what the other disclosures (Response's
+  More and decay lines, Technical details) still need before removing any
+  of it. Decide too whether **Technical details** still needs folding, now
+  that Details is a workspace of its own that scrolls. **Done when** the menu replaces the row on macOS and
   Windows, works from the keyboard and with a screen reader, and the
   window guide and its pictures show it.
 

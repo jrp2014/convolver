@@ -1151,8 +1151,8 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
 }
 
 // What a sheet paints, where it lies in what the sheet holds: in the
-// body's, the problems area's box and symbol and the separator above the
-// settings; in the workspace's, the legend's swatches and the selected
+// body's, the problems area's box and symbol and the separators under it and
+// above the settings; in the workspace's, the legend's swatches and the selected
 // speaker's level bar.
 void Editor::paint_sheet(HWND view, HDC dc) {
     const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
@@ -2125,7 +2125,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     const int gain_slot = tallest(small_, gain_note_texts(), content_wide);
     const int mix_slot = tallest(small_, mix_note_texts(), content_wide);
     // Where each part ends, from each pass: the top line in the window;
-    // the top of the body (the bar, the problem, the description), the workspace's content and
+    // the top of the body (the description, the bar, the problem), the workspace's content and
     // playback, each from its own top.
     int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
     int playback_top = 0; // In the body.
@@ -2179,10 +2179,27 @@ int Editor::arrange(bool place_controls, bool defer) {
         full = body_full;
         y = 0;
 
+        // The filter described, and the watch note at the end of its line.
+        // PLUG-110: its line keeps its room with nothing to say, so the bar
+        // under it never moves.
+        {
+            const std::wstring description = wide(filter_description(c));
+            const std::wstring watched = watch_note_text();
+            const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
+            const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 3) + px(10);
+            const int description_wide =
+                std::min(extent(body_, description).cx + px(2), full - keep);
+            const int watch_wide =
+                watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
+            put(description_, left, y, description_wide, line, !description.empty());
+            put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide,
+                small_line, !watched.empty());
+            y += line + px(layout::under_description);
+        }
+
         // The bar, centred: "Show:" and the workspaces' buttons, each as
-        // wide as the widest with the warning sign. PLUG-110: first in the
-        // body, right under the top line, so a problem coming or going
-        // moves it not at all.
+        // wide as the widest with the warning sign. PLUG-110: above the
+        // problem, so one coming or going moves it not at all.
         {
             const std::wstring show = wide(words::show);
             const int show_wide = extent(body_, show).cx + px(2);
@@ -2202,11 +2219,12 @@ int Editor::arrange(bool place_controls, bool defer) {
                 put(b, x, y, segment, button);
                 x += segment;
             }
-            y += button + px(layout::under_bar);
+            y += button;
         }
 
         // The problems area, hidden with nothing to say.
         if (top) {
+            y += px(layout::under_bar);
             const int box_top = y;
             const int inside = y + 1 + inset;
             if (placing)
@@ -2228,32 +2246,18 @@ int Editor::arrange(bool place_controls, bool defer) {
                 std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
             if (placing)
                 box_ = RECT{left, box_top, left + body_prose, bottom};
-            y = bottom + px(layout::under_part);
+            // A line across the window sets the problem, which is the whole
+            // plug-in's, apart from the workspace.
+            y = bottom + px(layout::under_problem);
+            if (placing)
+                separators_.push_back(y);
+            y += std::max(px(layout::problem_line), 1);
         } else {
             for (HWND control : {headline_, message_, problem_fix_})
                 put(control, 0, 0, 0, 0, false);
         }
 
-        // The filter described, and the watch note at the end of its line.
-        const std::wstring description = wide(filter_description(c));
-        const std::wstring watched = watch_note_text();
-        if (!description.empty() || !watched.empty()) {
-            const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
-            const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 3) + px(10);
-            const int description_wide =
-                std::min(extent(body_, description).cx + px(2), full - keep);
-            const int watch_wide =
-                watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
-            put(description_, left, y, description_wide, line, !description.empty());
-            put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide,
-                small_line, !watched.empty());
-            y += line + px(layout::under_part);
-        } else {
-            put(description_, 0, 0, 0, 0, false);
-            put(watch_note_, 0, 0, 0, 0, false);
-        }
-
-        top_end = y + px(layout::above_workspace - layout::under_part);
+        top_end = y + px(layout::above_workspace);
 
         // The workspace, in its sheet, from its top.
         full = workspace_full;

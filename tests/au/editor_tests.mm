@@ -1521,20 +1521,21 @@ void files() {
                 contains(reference_text(report(unit)), missing.c_str()),
             "missing file: " + text(report(unit).explanation));
     // PLUG-102: Choose Filter, the name, the Status and Bypass share the
-    // top line; the watch note ends the description's line. A refusal opens
-    // the problems area under the top line, and on recovery it closes and
-    // nothing above it moves.
+    // top line; the watch note ends the description's line, under it. A
+    // refusal opens the problems area under the bar, and on recovery it
+    // closes and nothing above it moves.
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto long_named =
         folder / "very-long-room-correction-filter-name-for-listening-room-44100.wav";
     write_impulse_wav(long_named, 44100, 2, 8);
     require([view loadFile:@(long_named.c_str())], "long-named stereo file refused");
     const CGFloat active_height = NSHeight(view.frame);
-    // PLUG-110: the frame, the workspace bar (right under the top line, so
-    // a problem coming or going moves it not at all) and every playback
+    // PLUG-110: the frame, the description and the workspace bar (above the
+    // problem, so one coming or going moves them not at all) and every playback
     // control, which nothing the window shows may move (stays_put below).
     const NSRect frame_then = view.frame;
     NSMutableArray<NSView*>* playback = [NSMutableArray arrayWithObject:view.workspaceBar];
+    [playback addObject:view.descriptionField.superview];
     [playback addObjectsFromArray:view.settingSliders];
     [playback addObjectsFromArray:view.settingMenus];
     [playback addObjectsFromArray:view.settingValues];
@@ -1562,6 +1563,7 @@ void files() {
             NSMinX(name_then) > NSMaxX(chooser_then) && NSMinX(status_then) > NSMaxX(name_then) &&
             NSMaxX(in_view(view.bypassButton)) <= NSWidth(view.frame) &&
             NSMinY(description_frame) >= NSMaxY(chooser_then) &&
+            NSMinY(playback_then.front()) >= NSMaxY(description_frame) &&
             NSMinX(watch_frame) > NSMaxX(description_frame) &&
             std::abs(NSMidY(watch_frame) - NSMidY(description_frame)) <= 4 &&
             [view.watchNoteField.stringValue isEqualToString:expected_watch] &&
@@ -2236,6 +2238,10 @@ void response_workspace() {
         const NSRect bypass_at = [view convertRect:view.bypassButton.bounds
                                           fromView:view.bypassButton];
         NSScrollView* body = view.workspaceBar.enclosingScrollView;
+        // What the top line has no room for is hidden, for VoiceOver too:
+        // the name with the status.
+        require(view.filterNameField.hidden == view.statusField.superview.hidden,
+                "resizing: at 420 points the name stays without the status");
         require((view.bypassButton.hidden || NSContainsRect(view.bounds, bypass_at)) &&
                     NSWidth(body.documentView.frame) >= 560 && body.hasHorizontalScroller,
                 "resizing: at 420 points, Bypass at " + text(NSStringFromRect(bypass_at)));

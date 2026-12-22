@@ -1454,8 +1454,8 @@ Anything that deserves attention appears as an **exception**: a
 headline that says what happened and what still plays, a line of detail,
 and at most one fix that says what it will change. Every exception,
 a refusal or one about the candidate included, belongs to the
-**problems area** directly under Choose Filter (decision 19), described
-below.
+**problems area** near the top (decision 19), under the workspace bar
+since PLUG-110, described below.
 
 **What was chosen, what plays and what was refused are never confused.**
 A refusal names the choice (**Could not load** and the file or preset),
@@ -1562,19 +1562,22 @@ place says what will appear there once a filter plays.
 
 ### Layout and sizes
 
-Top to bottom, at every size (decision 19; PLUG-110 moved the bar up, so
-a problem arriving or clearing moves it not at all):
+Top to bottom, at every size (decision 19; PLUG-110 moved the description
+and the bar above the problem, so one arriving or clearing moves neither):
 
 1. **Choose Filter**, the filter's name, the Status and **Bypass** on one
    line (decision 20): Bypass sits with the Status that says whether the
    filter is processing, and stays in view however the window scrolls.
-2. **The workspace bar**: **Show:** then **Response**, **Speakers** and
+2. **The filter's description**, one line whose room is kept while there
+   is no filter. A comparison takes its place; since its height can change,
+   whether it stays above the bar is settled when it is built.
+3. **The workspace bar**: **Show:** then **Response**, **Speakers** and
    **Details**, a native segmented control (decision 22). Response is the
    default; the label says the bar chooses what the lower part shows, so
    someone who only wants a reverb sees there is nothing to pick.
-3. **The problems area**, when there is a problem ([exceptions](#exceptions)).
-4. **The comparison** (or, with one filter, its description), then **the
-   quiet line** when there is no problem.
+4. **The problems area**, when there is a problem
+   ([exceptions](#exceptions)), with a line across the window under it, or
+   **the quiet line** when there is none.
 5. **The workspace**, which takes the height left:
    - **Response**: view, input, the legend that selects the speaker, the
      plot, the **difference strip** under a Frequency comparison (about
@@ -1676,8 +1679,8 @@ One policy, owned by shared C++ and followed by both systems (decision
 available; each system measures its own controls and draws. It replaces
 rules tuned to fit a set of examples.
 
-- **Regions.** The top (Choose Filter, the workspace bar, the problems
-  area, the comparison or description, the quiet line) and playback stay
+- **Regions.** The top (Choose Filter, the comparison or description, the
+  workspace bar, the problems area or the quiet line) and playback stay
   in view; the workspace takes the height between them. Which parts of
   the top line give way in a narrow window, how the least height is
   composed and what of a message stays in view are decided once, in

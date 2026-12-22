@@ -129,7 +129,139 @@ CONVOLVER_DIAGNOSTIC_VIEW* find_view(NSView* parent) {
     return nil;
 }
 
-void window() {
+// PLUG-110: what of a window `shown` high each part takes, in the test's log
+// for jrp's question of 22 December 2026, what the notes' full-height slots
+// cost: playback, each slot with what of it stands blank, the workspace,
+// the plot and the problem's explanation.
+void print_heights(CONVOLVER_DIAGNOSTIC_VIEW* shown, const std::string& when) {
+    const auto blank = [](NSTextField* note) {
+        const CGFloat room = NSHeight(note.bounds);
+        if (note.stringValue.length == 0)
+            return room;
+        return room -
+               std::min(room, [note.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(note.bounds),
+                                                                      CGFLOAT_MAX)]
+                                  .height);
+    };
+    NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
+    const NSRect room = [shown convertRect:workspace.bounds fromView:workspace];
+    std::cout << "window heights, " << when << ": window " << NSHeight(shown.frame) << ", problem "
+              << (shown.problemsArea.hidden ? 0 : NSHeight(shown.problemsArea.frame))
+              << ", workspace " << NSHeight(room) << " (holds "
+              << NSHeight(workspace.documentView.frame) << "), plot "
+              << NSHeight(shown.responseWorkspace.plot.frame) << ", playback "
+              << NSHeight(shown.frame) - NSMaxY(room);
+    for (const auto& [name, note] :
+         {std::pair{"Gain", shown.settingValues[1]}, std::pair{"Mix", shown.mixNoteField},
+          std::pair{"Latency", shown.settingValues[3]}})
+        std::cout << ", " << name << " note " << NSHeight(note.bounds) << " (" << blank(note)
+                  << " blank)";
+    std::cout << '\n';
+}
+
+// The view as it is drawn, on the window's background, as a .png at twice
+// its size in points.
+void keep_picture(NSView* view, const std::filesystem::path& file) {
+    const NSRect all = view.bounds;
+    const auto canvas = [&] {
+        NSBitmapImageRep* made = [[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:nullptr
+                          pixelsWide:static_cast<NSInteger>(2 * NSWidth(all))
+                          pixelsHigh:static_cast<NSInteger>(2 * NSHeight(all))
+                       bitsPerSample:8
+                     samplesPerPixel:4
+                            hasAlpha:YES
+                            isPlanar:NO
+                      colorSpaceName:NSDeviceRGBColorSpace
+                         bytesPerRow:0
+                        bitsPerPixel:0];
+        made.size = all.size;
+        return made;
+    };
+    NSBitmapImageRep* drawn = canvas();
+    [view cacheDisplayInRect:all toBitmapImageRep:drawn];
+    NSBitmapImageRep* picture = canvas();
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext =
+        [NSGraphicsContext graphicsContextWithBitmapImageRep:picture];
+    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+      [[NSColor windowBackgroundColor] setFill];
+      NSRectFill(NSMakeRect(0, 0, NSWidth(all), NSHeight(all)));
+    }];
+    [drawn drawInRect:NSMakeRect(0, 0, NSWidth(all), NSHeight(all))
+              fromRect:NSZeroRect
+             operation:NSCompositingOperationSourceOver
+              fraction:1
+        respectFlipped:NO
+                 hints:nil];
+    [NSGraphicsContext restoreGraphicsState];
+    NSData* png = [picture representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    require([png writeToFile:@(file.c_str()) atomically:YES],
+            "could not write the picture " + file.string());
+    std::cout << "the window's picture: " << file.string() << '\n';
+}
+
+// PLUG-110: Tab through a window too short for its workspace: each control
+// the focus reaches there scrolls into view, twice round, so also from the
+// last back to the first. main() turns on the keyboard navigation that
+// takes Tab to buttons and menus, for this program alone. The key is sent
+// as the application takes one from its queue.
+void tab_reveals(CONVOLVER_DIAGNOSTIC_VIEW* shown) {
+    NSWindow* window = shown.window;
+    NSScrollView* workspace = shown.responseWorkspace.enclosingScrollView;
+    require(NSHeight(workspace.documentView.frame) > NSHeight(workspace.contentView.bounds) + 20,
+            "Tab: the workspace has nothing to scroll");
+    [window recalculateKeyViewLoop];
+    [window makeFirstResponder:nil];
+    std::vector<NSView*> met;
+    std::string lost;
+    std::size_t inside = 0;
+    for (int i = 0; i < 80; ++i) {
+        [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown
+                                                location:NSZeroPoint
+                                           modifierFlags:0
+                                               timestamp:NSProcessInfo.processInfo.systemUptime
+                                            windowNumber:window.windowNumber
+                                                 context:nil
+                                              characters:@"\t"
+                             charactersIgnoringModifiers:@"\t"
+                                               isARepeat:NO
+                                                 keyCode:48]
+                 atStart:YES];
+        NSEvent* tab = [NSApp nextEventMatchingMask:NSEventMaskKeyDown
+                                          untilDate:NSDate.distantPast
+                                             inMode:NSDefaultRunLoopMode
+                                            dequeue:YES];
+        require(tab != nil, "Tab: no key event");
+        [window sendEvent:tab];
+        NSResponder* first = window.firstResponder;
+        // A box being typed in is edited by the window's field editor.
+        if ([first isKindOfClass:[NSText class]] && static_cast<NSText*>(first).isFieldEditor)
+            first = static_cast<NSResponder*>(static_cast<NSText*>(first).delegate);
+        if (![first isKindOfClass:[NSView class]])
+            continue;
+        NSView* focused = static_cast<NSView*>(first);
+        met.push_back(focused);
+        if (![focused isDescendantOf:workspace.documentView])
+            continue;
+        ++inside;
+        const NSRect at = [workspace.contentView convertRect:focused.bounds fromView:focused];
+        const NSRect seen = NSIntersectionRect(at, workspace.contentView.bounds);
+        if (NSHeight(seen) < std::min(NSHeight(at), NSHeight(workspace.contentView.bounds)) - 1)
+            lost += "\n  " + text(focused.className) + " \"" + text(focused.accessibilityLabel) +
+                    "\" at " + text(NSStringFromRect(at)) + " in " +
+                    text(NSStringFromRect(workspace.contentView.bounds));
+    }
+    const auto reached = [&](NSView* v) { return std::ranges::count(met, v) >= 2; };
+    require(reached(shown.responseWorkspace.viewMenu) &&
+                reached(shown.responseWorkspace.optionsButton) &&
+                reached(shown.responseWorkspace.dataCopyButton) && reached(shown.bypassButton),
+            "Tab: " + std::to_string(met.size()) + " stops, " + std::to_string(inside) +
+                " in the workspace, not all its controls twice");
+    require(lost.empty(), "Tab: the focus went out of sight:" + lost);
+}
+
+void window(const std::filesystem::path& picture) {
     HostApplication context;
     Handler handler; // Outlive the controller and the view, which hold them.
     Frame frame;
@@ -185,7 +317,10 @@ void window() {
     require([shown.statusField.stringValue isEqualToString:@"No filter"],
             "status " + text(shown.statusField.stringValue));
     // PLUG-67, PLUG-102: without a filter the description is empty and
-    // shows no tooltip over the blank space.
+    // shows no tooltip over the blank space. PLUG-110: its line keeps its
+    // room, so loading a filter moves the bar under it not at all.
+    const NSRect bar_opened = [shown convertRect:shown.workspaceBar.bounds
+                                        fromView:shown.workspaceBar];
     require(shown.descriptionField.stringValue.length == 0 && shown.descriptionField.toolTip == nil,
             "a description without a filter: " + text(shown.descriptionField.stringValue));
     require([shown.titleField.stringValue rangeOfString:@"VST3 #"].location != NSNotFound,
@@ -429,6 +564,9 @@ void window() {
         require([shown.statusField.stringValue isEqualToString:@"Active"],
                 "after bypass: " + text(shown.statusField.stringValue));
     }
+    require(NSEqualRects([shown convertRect:shown.workspaceBar.bounds fromView:shown.workspaceBar],
+                         bar_opened),
+            "the first filter moved the bar");
     // PLUG-102: with a filter, the description says what it is, and its
     // tooltip how long its longest path is.
     require(shown.descriptionField.stringValue.length > 0 &&
@@ -866,6 +1004,54 @@ void window() {
         require(view->onSize(&hosts) == kResultTrue && NSWidth(shown.frame) == 1000 &&
                     NSHeight(shown.frame) == 700,
                 "resizing: the host's size became " + text(NSStringFromRect(shown.frame)));
+
+        // PLUG-110: at the least height with Plot options open, the
+        // workspace scrolls and Tab brings each control into view.
+        ViewRect low(0, 0, 560, static_cast<int32>([shown sizeWithin:NSMakeSize(560, 100)].height));
+        require(view->onSize(&low) == kResultTrue &&
+                    response.optionsButton.state == NSControlStateValueOff,
+                "Tab: the least height");
+        [response.optionsButton performClick:nil];
+        tab_reveals(shown);
+        [response.optionsButton performClick:nil];
+        [shown.window makeFirstResponder:nil];
+
+        // PLUG-110: the size the window opens at, with Response, playing and
+        // then with a file refused: what each part of the height gets, and
+        // the pictures CI keeps. The description and the bar stand still.
+        ViewRect opening(0, 0, 560, 640);
+        require(view->onSize(&opening) == kResultTrue && shown.problemsArea.hidden,
+                "the opening size");
+        const NSRect bar_then = in_view(shown.workspaceBar);
+        const NSRect described_then = in_view(shown.descriptionField);
+        print_heights(shown, "no problem");
+        if (!picture.empty())
+            keep_picture(shown, picture);
+        const auto refused_folder = std::filesystem::temp_directory_path() /
+                                    ("convolver-refused-" + std::to_string(std::random_device{}()));
+        std::filesystem::create_directories(refused_folder);
+        const auto broken = refused_folder / "broken.wav";
+        std::ofstream(broken) << "not a sound file";
+        require(![shown loadFile:@(broken.c_str())] && !shown.problemsArea.hidden,
+                "a broken file was taken");
+        [shown layoutSubtreeIfNeeded];
+        require(NSEqualRects(in_view(shown.workspaceBar), bar_then) &&
+                    NSEqualRects(in_view(shown.descriptionField), described_then) &&
+                    NSMinY(bar_then) >= NSMaxY(described_then) &&
+                    NSMinY(in_view(shown.problemsArea)) >= NSMaxY(bar_then) &&
+                    NSHeight(response.plot.frame) >= convolver::view::least_plot - 1,
+                "a refusal at 560 x 640: the bar " + text(NSStringFromRect(bar_then)) + " then " +
+                    text(NSStringFromRect(in_view(shown.workspaceBar))) + ", the problem " +
+                    text(NSStringFromRect(in_view(shown.problemsArea))) + ", plot " +
+                    std::to_string(NSHeight(response.plot.frame)));
+        print_heights(shown, "a refused file");
+        if (!picture.empty()) {
+            auto refused = picture;
+            refused.replace_filename(picture.stem().string() + "-refused" +
+                                     picture.extension().string());
+            keep_picture(shown, refused);
+        }
+        std::filesystem::remove_all(refused_folder);
         require(frame.asked.empty(), "resizing asked the host for a size");
     }
 
@@ -1042,13 +1228,23 @@ void output_section_follows_meters() {
 }
 } // namespace
 
-int main() {
+// `argv[1]`, when given, is where to keep the window's picture.
+int main(int argc, char** argv) {
     @autoreleasepool {
         try {
+            // As if started with -AppleKeyboardUIMode 2: Tab reaches buttons
+            // and menus too, as with Keyboard navigation on in System
+            // Settings (tab_reveals).
+            NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+            NSMutableDictionary* arguments =
+                [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy];
+            arguments[@"AppleKeyboardUIMode"] = @2;
+            [defaults removeVolatileDomainForName:NSArgumentDomain];
+            [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
             [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
             output_section_follows_meters();
-            window();
+            window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());
             mix_note();
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

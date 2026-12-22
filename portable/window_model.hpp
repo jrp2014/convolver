@@ -59,11 +59,15 @@ inline constexpr double unit_width = 40;  // Its unit after it.
 // PLUG-110: the top line's gaps, after Choose Filter and before Bypass.
 inline constexpr double after_choose = 10;
 inline constexpr double before_bypass = 14;
-// The body's, top to bottom: under the workspace bar, under the problems
-// area and the description, and above the workspace (after whichever of
-// them is last).
+// The body's, top to bottom: under the filter's description (one line,
+// its room kept while there is no filter, so the bar never moves), under
+// the workspace bar when a problem follows, under the problem to the line
+// that sets it apart from the workspace, that line's own, and above the
+// workspace (after the bar, or after that line).
+inline constexpr double under_description = 8;
 inline constexpr double under_bar = 10;
-inline constexpr double under_part = 10;
+inline constexpr double under_problem = 10;
+inline constexpr double problem_line = 1;
 inline constexpr double above_workspace = 12;
 } // namespace layout
 

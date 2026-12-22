@@ -248,13 +248,26 @@ top, the window has:
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.
-- **Show: Response · Speakers · Details**, a bar right under the top
-  line that chooses what the lower part of the window shows; a problem
-  arriving or clearing never moves it. The first window opens on Response; after that,
+- **The filter in one line**, under the top line (blank with no filter):
+  `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
+  are labelled for, when the filter names them. Hold the pointer over it
+  for the length in taps. These are the filter's values; Host and signal
+  (in Details) gives the host's, which need not be the same: a filter made
+  for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
+  with **Filter**. When the sample rate rules out every entry in a list,
+  the problems area suggests up to three rates that fit the track's channels
+  before listing the entries. Convolver keeps the list and tries it again
+  when the host next starts the plug-in. The watch note, while
+  Auto-Reload is on, sits at the end of the same line, so turning it on or
+  off moves nothing.
+- **Show: Response · Speakers · Details**, a bar under the
+  filter's line that chooses what the lower part of the window shows; a
+  problem arriving or clearing never moves it. The first window opens on Response; after that,
   each window opens on the one shown last, in any Convolver window the
   host has open. While samples have gone over full scale, Speakers'
   button carries a warning sign, so it shows from the others too.
-- **The problems area**, under the Show bar, shown only when there is
+- **The problems area**, under the Show bar, with a line below it to set it
+  apart from Response, Speakers or Details, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
   no empty gap. It shows the problem whole, in a box with a symbol: red with
   a cross for a refused file, Load failed or a plug-in that gives the window
@@ -340,18 +353,6 @@ top, the window has:
   Windows, “click the arrow on Choose Filter”, since the button itself opens
   the file dialog). Without examples, the window leaves out this
   sentence. Windows also hides the submenu.
-- **The filter in one line**, under the problems area:
-  `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
-  are labelled for, when the filter names them. Hold the pointer over it
-  for the length in taps. These are the filter's values; Host and signal
-  (in Details) gives the host's, which need not be the same: a filter made
-  for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
-  with **Filter**. When the sample rate rules out every entry in a list,
-  the message above suggests up to three rates that fit the track's channels
-  before listing the entries. Convolver keeps the list and tries it again
-  when the host next starts the plug-in. The watch note, while
-  Auto-Reload is on, sits at the end of the same line, so turning it on or
-  off moves nothing.
 - **Response**: a plot of what the playing filter does, from the chosen
   input to each output it reaches, and one finding about the selected
   speaker under it. Convolver analyses the filter in the background while

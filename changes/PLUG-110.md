@@ -5,8 +5,9 @@
 
 - Plug-in window (PLUG-110): the window keeps its size once it opens: only
   you or the host resize it, and nothing it shows makes it grow, shrink or
-  move a control under the pointer. The top line and Bypass stay at the
-  top with the Show bar right under them, Gain, Gain mode, Mix and Latency
+  move a control under the pointer. The top line and Bypass, the filter's
+  description and the Show bar stay at the top, a problem appears under
+  them with a line to set it apart, Gain, Gain mode, Mix and Latency stay
   at the bottom, and Response, Speakers or Details scrolls between them,
   each keeping its place. The notes under Gain and Mix and beside Latency
   always show whole, in room kept for them, as the cursor's readout under
@@ -29,9 +30,12 @@
   Windows a change of display scale (the system's or the host's, never the
   content's) still asks once for the same size in units at the new scale,
   as the VST3 SDK asks of a view that takes `setContentScaleFactor`. The macOS and Windows
-  editor tests check that the frame and every playback control stay put
+  editor tests check that the frame, the bar and every playback control stay put
   through loads, refusals, workspaces, disclosures and Gain modes, and that
-  a forced short window keeps everything reachable.
+  a forced short window keeps everything reachable. On macOS a filter name
+  the window has no room for is hidden from VoiceOver too, as on Windows,
+  and `vst3.editor` checks that Tab brings each control into view and keeps
+  pictures of the window.
 
 ## Decisions: Plug-in behaviour
 
@@ -42,9 +46,8 @@
   (undone the same day, below); the Windows panes scroll by moving a content window, as macOS
   does; and which parts of the top line give way, how the least height is
   composed and what of a message stays in view are decided once, in the
-  shared model. Where the bar goes was not jrp's choice: the bar now sits
-  right under the top line (top line, bar, problem, description,
-  workspace, playback), which jrp can still change. Giving the
+  shared model. Where the bar goes was not jrp's choice (see the order
+  below). Giving the
   explanation's height up first made it follow the workspace's content,
   so opening a disclosure moved it under the pointer: the height is now
   shared out only when the size, the problem or the workspace changes,
@@ -58,6 +61,20 @@
   that bypass plays silence is important enough to warrant permanent
   space whenever applicable" (jrp). Every note is tested at the least
   width on macOS and Windows.
+- **22 December 2026.** jrp confirmed the full-height slots after an
+  outside review of #772 suggested shorter or shared notes: "Keep the
+  full-height Playback notes. Readability and stable controls outweigh the
+  occasional blank space. Measure the cost at 560 × 640 on both platforms.
+  I'd reconsider only if the remaining workspace becomes genuinely
+  difficult to use."
+- **22 December 2026 (settled without jrp, who can change it).** From the
+  top: the top line, the filter's description, the workspace bar, the
+  problem with a line across the window under it, the workspace, playback.
+  The outside review pointed out that the problem, between the bar and the
+  workspace, read as part of the workspace, and that the description
+  belongs with the filter's name. The description keeps its one line's
+  room with no filter, so the bar never moves. The alternative was the
+  problem above the bar, which would move the bar each time one appears.
 - **22 December 2026 (a proposal, settled without jrp, who can change
   it).** Plot options becomes a pull-down menu later, as PLUG-111 in
   [TODO](../TODO.md), not in this change: when the plot fills its room,

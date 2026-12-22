@@ -419,7 +419,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* topWide_; // The top line as wide as the view, its margins left.
     NSScrollView* body_;
     CONVOLVER_FLIPPED_VIEW* bodyDocument_;
-    NSStackView* stack_; // The problems area, the description and the workspace bar.
+    NSStackView* stack_; // The description, the workspace bar and the problems area.
     NSStackView* bar_;
     NSScrollView* workspaceScroll_;
     CONVOLVER_FLIPPED_VIEW* workspaceDocument_;
@@ -448,6 +448,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSImageView* problemSymbol_;
     std::optional<TopMessage> messageShown_;
     WindowAction fix_;
+    NSBox* problemLine_;
     NSStackView* descriptionRow_;
     std::optional<SpeakersContent> speakersShown_;
     // EDGE-2: the widths that follow the window's (inner at the smallest).
@@ -743,10 +744,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
     widths_.prose(_problemsArea, inner); // The fix stays by the words.
-    [self add:_problemsArea after:layout::under_part];
+    [self add:_problemsArea after:layout::under_problem];
+    // A line across the window sets the problem, which is the whole
+    // plug-in's, apart from the workspace.
+    problemLine_ = separator();
+    problemLine_.hidden = YES;
+    widths_.view(problemLine_, inner);
+    [self add:problemLine_ after:0];
 
     // The filter described, with the watch note (PLUG-76) at the end of the
-    // same line, so toggling watching never shifts anything.
+    // same line, so toggling watching never shifts anything. PLUG-110: the
+    // first line of the body, and its room is kept with nothing to say, so
+    // the bar under it never moves.
     _descriptionField = label(body_font(), [NSColor labelColor]);
     _descriptionField.accessibilityLabel = @"Filter description";
     stretches(_descriptionField);
@@ -763,7 +772,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [descriptionRow_ addView:_watchNoteField inGravity:NSStackViewGravityTrailing];
     descriptionRow_.alignment = NSLayoutAttributeFirstBaseline;
     widths_.view(descriptionRow_, inner);
-    [self add:descriptionRow_ after:0];
+    [descriptionRow_.heightAnchor
+        constraintEqualToConstant:ceil(_descriptionField.fittingSize.height)]
+        .active = YES;
+    [stack_ insertArrangedSubview:descriptionRow_ atIndex:0];
+    [stack_ setCustomSpacing:layout::under_description afterView:descriptionRow_];
 
     // The workspace bar (decision 22): "Show:" and a native segmented
     // control, centred: Response, Speakers and Details (decision 24).
@@ -797,9 +810,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bar addView:_workspaceBar inGravity:NSStackViewGravityCenter];
     widths_.view(bar, inner);
     bar_ = bar;
-    // PLUG-110: first in the body, right under the top line, so a problem
-    // coming or going moves the bar not at all.
-    [stack_ insertArrangedSubview:bar atIndex:0];
+    // PLUG-110: above the problem, so one coming or going moves the bar not
+    // at all.
+    [stack_ insertArrangedSubview:bar atIndex:1];
     [stack_ setCustomSpacing:layout::under_bar afterView:bar];
 
     // PLUG-110: the workspace, 12 points under the bar: one of the three,
@@ -1217,7 +1230,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                                    weight:NSFontWeightSemibold]],
                          .box = 2 + 2 * padding + 4,
                          .three_lines = [self lines:3 of:body_font()],
-                         .description = [self lines:1 of:body_font()],
+                         .description = ceil(descriptionRow_.fittingSize.height),
                          .playback = [self playbackHeight]});
 }
 
@@ -1313,8 +1326,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                    _bypassButton.hidden ? 0 : _bypassButton.fittingSize.width);
     if (loader_ && _chooseButton.hidden == fits.choose)
         _chooseButton.hidden = !fits.choose;
+    // The name goes with the status, as on Windows: squeezed to nothing it
+    // would still be there for VoiceOver.
     if (statusBadge_.hidden == fits.status)
-        statusBadge_.hidden = !fits.status;
+        statusBadge_.hidden = _filterNameField.hidden = !fits.status;
 }
 
 - (NSSize)sizeWithin:(NSSize)size {
@@ -1848,8 +1863,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _descriptionField.accessibilityElement = c.facts_shown;
     _descriptionField.stringValue = ns(filter_description(c));
     [self showWatchNote];
-    descriptionRow_.hidden =
-        _descriptionField.stringValue.length == 0 && _watchNoteField.stringValue.length == 0;
     if (newDetails)
         [self showDetails];
     [self showMessage:top_message(c) announce:!opened];
@@ -1867,7 +1880,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const auto before = messageShown_;
     messageShown_ = m;
     reshare_ = YES;
-    _problemsArea.hidden = !m;
+    _problemsArea.hidden = problemLine_.hidden = !m;
     if (!m)
         return;
     _problemHeadlineField.stringValue = ns(m->headline);
@@ -1922,7 +1935,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // DIAG-30: VoiceOver reads its whole text once (the value); a label the
     // same as the value was read twice.
     _watchNoteField.accessibilityElement = shown.length > 0;
-    descriptionRow_.hidden = _descriptionField.stringValue.length == 0 && shown.length == 0;
     [self fit];
 }
 

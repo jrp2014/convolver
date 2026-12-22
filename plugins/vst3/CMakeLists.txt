@@ -225,7 +225,8 @@ if(CONVOLVER_BUILD_TESTS)
         add_test(NAME vst3.signature COMMAND codesign --verify --deep --strict "${bundle}")
         set_tests_properties(vst3.signature PROPERTIES LABELS "vst3;real-libraries")
         # VST3-11: the window, created, attached to an off-screen window and
-        # removed as a host does.
+        # removed as a host does, and kept as pictures (vst3-editor.png and
+        # vst3-editor-refused.png in the build folder) for CI to keep.
         convolver_vst3_test_program(convolver_vst3_editor_tests
             "${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm")
         set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/vst3/editor_tests.mm" PROPERTIES
@@ -237,7 +238,8 @@ if(CONVOLVER_BUILD_TESTS)
         target_compile_definitions(convolver_vst3_editor_tests PRIVATE
             "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
         add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
-        add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
+        add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
+            "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.png")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     elseif(WIN32)
         # VST3-12: the window, attached to a host's window on the desktop,

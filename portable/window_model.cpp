@@ -422,8 +422,9 @@ ExplanationHeights explanation_heights(double whole, double through_fix, double 
 }
 
 double least_height(const LeastParts& p) {
-    const double top = p.bar + layout::under_bar + p.box + 2 * p.headline + layout::under_part +
-                       p.description + layout::above_workspace;
+    const double top = p.description + layout::under_description + p.bar + layout::under_bar +
+                       p.box + 2 * p.headline + layout::under_problem + layout::problem_line +
+                       layout::above_workspace;
     return p.top_line + top + p.three_lines + least_workspace + p.playback;
 }
 
