@@ -629,7 +629,9 @@ Who owns each piece of the window's state, the states of one opening and
 what the two processes send each other are in the plan's
 [who owns what](../project/plans/2026-12-22-linux-plugin-window.md#who-owns-what);
 the code follows it. `convolver_window_suite` builds everything the
-`window` tests use.
+`window` tests use. What was tried in Ardour, and what still needs a
+person at a desktop, is in the
+[record of 22 December 2026](../archive/test-results/2026-12-22-linux-window-ardour/README.md).
 
 ```sh
 cmake -S . -B build-window -DCMAKE_BUILD_TYPE=Debug \

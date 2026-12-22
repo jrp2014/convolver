@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Linux window prototype in Ardour, 22 December 2026
+
+The prototype of the Linux plug-in window (PLUG-112, step 1 of the
+[Linux window plan](../../../project/plans/2026-12-22-linux-plugin-window.md))
+used by hand in Ardour's own plug-in window. It ships nothing: this is
+evidence for the plan, not a host report for a release, so
+[host compatibility](../../../project/host-compatibility.md) is unchanged.
+
+## What was run
+
+| | |
+| --- | --- |
+| Machine | A cloud container, Ubuntu 24.04.5, x86-64, no sound card |
+| Display | Xvfb 21.1.12 at 1600 × 1000, Openbox 3.6.1, a session D-Bus and the accessibility bus. No compositor, no Wayland. |
+| Hosts | Ardour 8.4.0 (Ubuntu's package `1:8.4.0+ds1-2ubuntu8`) and Ardour 9.12 (tag `9.12`, `886b88f`, built from source with `tests/plugins/ardour_build.py` of pull request 778), both on the Dummy backend at 48 kHz with 1024-frame blocks |
+| Plug-in | The VST3 bundle built from this branch without sanitizers (`RelWithDebInfo`, FFTW, `CONVOLVER_BUILD_LINUX_WINDOW=ON`), with `convolver-window-qt6` beside its library. Qt 6.4.2. Commits `cbe6dd4` and `ab62d90` for the first part in Ardour 8.4, `065a2e0` for the rows marked with it and for all of Ardour 9.12. |
+| Session | Two audio tracks, "Convolver" and "Second", each with one Convolver. Filters: short synthetic stereo WAV files, and a 16-byte file that is not audio for the refusal. |
+| How | The pointer and keyboard through `xdotool`, the controls read through AT-SPI as a screen reader reads them, windows read with `xwininfo` and `xprop`, and the Convolver log. Nothing was listened to. |
+
+## Results
+
+| Step | Ardour 8.4 | Ardour 9.12 |
+| --- | --- | --- |
+| Open the plug-in window | Convolver's window fills Ardour's area under its toolbar | The same |
+| Click Bypass, and press Space on it with the pointer elsewhere | Bypass changes, Status follows, the transport does not start | Click: the same. Space: not tried |
+| Choose Filter | The dialog is transient for Ardour's plug-in window, modal, and has the keyboard. The chosen file loads and is named. | The same |
+| After the dialog closes | At `cbe6dd4` the window manager gave the keyboard to Ardour's editor, and Space started the transport. Since `ab62d90` the keyboard returns to the control that had it. | The keyboard returns: Space opened the dialog again |
+| A file that is not audio, in the second instance | "Problem: Could not load “notes.wav”." with the fix and the cause; the first instance's window is unchanged | Not tried |
+| Drag the plug-in window larger and smaller | The window follows to the pixel. Ardour holds it at 560 × 260 or more with its toolbar. | The same |
+| Two instances open ([picture](ardour-8.4-two-instances.png)) | Each window shows its own instance | Not tried |
+| Desktop scale 200% (`QT_SCALE_FACTOR=2`) ([picture](ardour-8.4-scale-200.png)) | The plug-in asks for 1120 × 440 and Ardour gives it | Not tried |
+| Close the plug-in window and open it again | Ardour only hides its window: the view is told nothing either time, and the same program shows the same window | The same |
+| Save, quit and reopen the session with the window open | The window, the filter and Bypass come back, at the saved size | The window, filter and Bypass came back on opening the 8.4 session |
+| Quit Ardour, and `kill -9` it | No window program is left either time | Quit: none left. Kill: not tried |
+| `kill -9` the window program, before `065a2e0` | Ardour destroys the window it gave the plug-in. Closing and reopening the plug-in window shows an empty one until the session is reopened. | Read in the source (`libs/tk/ytk/gtksocket-x11.c`: an unhandled `plug-removed` destroys the socket, and `gtk2_ardour/vst3_x11_plugin_ui.cc` does not handle it) |
+| `kill -9` the window program, at `065a2e0` | Ardour's window stays, empty, and the log says why. Nothing starts by itself. Closing and reopening the plug-in window brings Convolver's window back with the filter and Bypass, and Bypass and resizing work in it. | The same ([picture](ardour-9.12-back-after-kill.png)) |
+
+The findings that changed the prototype are in the plan's
+[one opening](../../../project/plans/2026-12-22-linux-plugin-window.md#one-opening):
+the keyboard after a dialog, the watcher for a host that only hides its
+window, and the holder for a host that destroys its own window with the
+program's.
+
+## Not checked here
+
+These need a person at a Linux desktop:
+
+- a desktop with a compositing window manager (GNOME, KDE Plasma), and a
+  Wayland session, where Ardour and the window program both run through
+  XWayland: focus, the file dialog's place and stacking, tooltips, scale
+  factors set by the desktop instead of `QT_SCALE_FACTOR`;
+- the desktop's own file dialog (through the portal) instead of Qt's;
+- Orca speaking the controls, not only the list it is given;
+- sound: that Bypass and a loaded filter are heard;
+- REAPER, Qtractor, Carla and Bitwig, none of which was tried.
