@@ -1296,9 +1296,12 @@ void meters_never_move_the_window() {
     // 10e6c7d7: the frame stayed 294 points while the text needed 342).
     {
         NSTextField* details = view.referenceField;
+        // A point in the middle of the line: the field's frame reaches 2
+        // points left of the workspace (its alignment inset), where the
+        // workspace clips nothing of the text.
         const NSRect last = NSMakeRect(
-            0, details.isFlipped ? details_needs - 1 : NSHeight(details.frame) - details_needs, 1,
-            1);
+            NSMidX(details.bounds),
+            details.isFlipped ? details_needs - 1 : NSHeight(details.frame) - details_needs, 1, 1);
         [details scrollRectToVisible:last];
         require(NSContainsRect(details.visibleRect, last),
                 "the last line of Technical details cannot be scrolled to: frame " +
