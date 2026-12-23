@@ -1331,7 +1331,18 @@ How each adapter meets the contract where its format differs:
   view resizes with its host's window (`autoresizingMask`), taking every
   frame the host sets and remembering only one set during a live resize
   (the user dragging the window's edge); since the view never sets its own
-  frame, a host whose window follows the view gets nothing fed back.
+  frame, a host whose window follows the view gets nothing fed back. Where
+  Auto Layout sizes it instead (AU-26: Apple's view hosting, which runs
+  the view in another process for GarageBand, fits its window to the
+  view), constraints ask for its opening size, at a priority below a
+  window's own size and above fitting's, so the window opens at that size.
+  In the host's own process such a window then keeps any size the host or
+  the user gives it, the top line's width giving way to the window's too.
+  Out of process, Apple's remote view controller
+  (`RemoteAUv2ContainerViewController`) takes the opening size as its
+  preferred size and stays at it when its window is given another, so
+  there the window cannot be resized (`tests/au/remote_view.swift`,
+  macOS 26 on CI, 23 December 2026).
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
