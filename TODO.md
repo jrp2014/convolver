@@ -1003,9 +1003,9 @@ A smaller note from jrp's outside review of the 1.4.31 release
   ([run 51155198390](https://github.com/jrp2014/convolver/actions/runs/51155198390),
   job `vst3 (windows-latest, AUTO, Win32)`). A listener too slow to start
   gave the same end on loaded runners, which TEST-6 fixed, but that is not
-  shown for this one: it left no dump, and those came about halfway
-  through a run, where this one came after longer than a whole run usually
-  takes there (14.6 s). The test now names the step it is in, how long the
+  shown for this one: it left no dump, and those came after about
+  5 s, where this one came after longer than a whole run usually takes there
+  (14.6 s). The test now names the step it is in, how long the
   listener took to start and an end by `std::terminate`. **Done when** the
   same exit code comes again and its log explains it, or it has not come
   back in CI by the end of March 2027.
