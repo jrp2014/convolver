@@ -1253,9 +1253,7 @@ Reservoir restart for the second half of Q7 and for M2 in REAPER.
 **On Windows use one REAPER project.** Take the two P2 pictures during
 Q1 and Q2, check scrolling and tooltips (P1) during Q3, then scaling
 (P2) during Q6. Check the keys with Narrator off first. Do Q8 and P3
-before quitting for Q7, then P4 in the second host. Start Q8 on Frequency
-with Show Cursor off, return from Routing to Frequency before reading
-the level, and include the Plot options menu in the screen reader pass.
+before quitting for Q7, then P4 in the second host.
 Answer each question in a line for each
 host, such as "Q3 GarageBand: yes", and send the answers and pictures to
 Claude, who writes the dated record with the details in
@@ -1337,13 +1335,16 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 7. Drag the window to a size you will recognise, then close and open it.
    Quit the host and do the same in a new project.
    **Q7.** Did it open at your size both times?
-8. On **Response** with the echo playing, click **Plot options** and choose
-   **Smoothing › 1/3 octave**. Tab to Plot options (on macOS with Keyboard
-   navigation on), open it with Space and choose **Show Cursor** with the
-   arrow keys and Return, then open it with Return and choose **Copy
-   Data**. Paste into a text editor. Choose **View › Routing** and open
-   Plot options once more. Then stop the host, press **Clear Peaks** on
-   **Speakers** and come back to **Response**.
+8. On **Response** with the echo playing, choose **View › Frequency**,
+   click **Plot options** and choose **Smoothing › 1/3 octave**; if **Show
+   Cursor** is ticked in that menu, choose it to turn it off. Tab to
+   Plot options (on macOS with Keyboard navigation on), open it with Space
+   and choose **Show Cursor** with the arrow keys and Return, then open it
+   with Return and choose **Copy Data**. Paste into a text editor. Choose **View › Routing** and open
+   Plot options once more, close it with Escape and choose **View ›
+   Frequency** again, as Routing hides the level bar beside **Speaker**.
+   Watch that bar for a few echoes, then stop the host, press **Clear
+   Peaks** on **Speakers** and come back to **Response**.
    **Q8.** Did each key open the menu with the host's playback unchanged,
    and did anything in the window move? Did the plot's note name the
    smoothing, the cursor's line appear, the button read **Copied**, and
@@ -1353,13 +1354,17 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 
 ### The macOS window with VoiceOver
 
-In each Mac host, include Plot options in the VoiceOver pass. Open it
-with Control-Option-Space, read Smoothing in Frequency and the unavailable
-choices in Routing, then return to Frequency to copy. Step 2 is in REAPER only.
+In each Mac host. Step 2 is in REAPER only.
 
 1. Turn on VoiceOver (Command-F5). Click the filter's name, then move from
    the top to the Latency menu with Control-Option-Right Arrow, once on
-   **Response** and once on **Speakers**. Then open the file to refuse
+   **Response** and once on **Speakers**. On **Response**, on the
+   Frequency view, open **Plot options** with Control-Option-Space and
+   move through its items and the Smoothing submenu with the arrow keys;
+   press Escape, choose **View › Routing**, open Plot options and move
+   through its items again, then press Escape and choose **View ›
+   Frequency**. Open Plot options once more and choose **Copy Data** with
+   Control-Option-Space. Then open the file to refuse
    again, and press **Copy Diagnostics** in Details. Turn VoiceOver off.
    **M1.** Was anything read with no name of its own, such as just "text"?
    On Response, what did it say for the View menu, the legend, the plot,
@@ -1409,14 +1414,23 @@ as above. Only P4 needs a second host.
    **Response**. Set Gain to −12 dB and Mix to 50%, so that both can move,
    then on each slider press the Right arrow twice. Load Echo, so that the next refusal is new, open the
    file to refuse, load Echo and open it again, then press **Copy
-   Diagnostics**. Turn Narrator off. With NVDA installed, repeat with NVDA.
+   Diagnostics**. Choose **Response** and, on the Frequency view, Tab to
+   **Plot options**, open it with Space and move through its items and the
+   Smoothing submenu with the arrow keys; press Escape, choose **View ›
+   Routing**, open Plot options and move through its items again, then
+   press Escape and choose **View › Frequency**. Open Plot options once
+   more and choose **Copy Data** with the arrow keys and Return. With
+   Narrator still on, close the FX window and open it again, then remove
+   Convolver from the track. Turn Narrator off. With NVDA installed,
+   repeat with NVDA.
    **P3.** What were the exact words for each slider on focus and after
    each key (the setting, such as "-12 dB" and "50% wet", or a percentage
    of its travel: VST3-33), for Response's controls and the plot (EDGE-2),
    and for Copy Diagnostics? Was each refusal announced once, without the
    focus moving (VST3-48)? Was Plot options a menu button, collapsed until
    opened, each item read with its tick or as unavailable, and did Copy
-   Data say "Data copied" (PLUG-111)?
+   Data say "Data copied" (PLUG-111)? Did REAPER keep running as the
+   window closed and reopened and Convolver was removed (VST3-51)?
 4. In a second host, such as Audacity (**Realtime Effects › Add effect ›
    VST3 › Convolver**), open the window, choose **Try an Example › Echo**
    and play.
