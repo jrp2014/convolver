@@ -138,6 +138,7 @@ goes first whenever one is found.
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
+| **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -995,6 +996,19 @@ A smaller note from jrp's outside review of the 1.4.31 release
   Status follows, with a test of its order.
 
 ## Developer tooling
+
+- [ ] **TEST-7 — Explain the window test's end on 32-bit Windows.**
+  `vst3.editor` ended once on `main` at 1301e0d with exit code 0xc0000409,
+  after 20.45 s and with no message
+  ([run 51155198390](https://github.com/jrp2014/convolver/actions/runs/51155198390),
+  job `vst3 (windows-latest, AUTO, Win32)`). A listener too slow to start
+  gave the same end on loaded runners, which TEST-6 fixed, but that is not
+  shown for this one: it left no dump, and those came after about
+  5 s, where this one came after longer than a whole run usually takes there
+  (14.6 s). The test now names the step it is in, how long the
+  listener took to start and an end by `std::terminate`. **Done when** the
+  same exit code comes again and its log explains it, or it has not come
+  back in CI by the end of March 2027.
 
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
   workloads' everyday budget (PERF-21), loading responsiveness on macOS
