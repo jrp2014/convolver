@@ -245,12 +245,13 @@ class Server {
         ::setenv("DISPLAY", (":" + number).c_str(), 1);
     }
     ~Server() {
-        stop();
+        stop(SIGTERM);
     }
-    // The X server ends, as one that crashed or was shut down does.
-    void stop() {
+    // The X server ends: by default as one that crashed does, at once and
+    // leaving its socket's name behind.
+    void stop(int how = SIGKILL) {
         if (pid_ > 0) {
-            ::kill(pid_, SIGKILL);
+            ::kill(pid_, how);
             ::waitpid(pid_, nullptr, 0);
             pid_ = -1;
         }
@@ -1795,7 +1796,10 @@ void display_goes(bool unheard) {
     require(view->removed() == kResultOk && host.events.empty() && host.timers.empty() &&
                 children().empty(),
             "removing a view whose display had gone");
-    // No display to open now: this opening's fault, said in the log.
+    // No display to open now: this opening's fault, said in the log. Under
+    // a name that no X server has, as the number of the one that went is
+    // free for the next server that anything on this machine starts.
+    ::setenv("DISPLAY", ":convolver-no-such-display", 1);
     require(view->attached(root, kPlatformTypeX11EmbedWindowID) == kResultFalse,
             "attached with no X server");
     require(logged(plug, "Convolver's window could not be shown this time: cannot open the X11 "
