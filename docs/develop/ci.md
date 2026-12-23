@@ -881,12 +881,13 @@ the install log for restored packages rather than relying only on the Actions
 cache hit. Branch caches are scoped by GitHub, so the first run on `main` may be
 cold after testing a feature branch. Bump a cache key prefix to discard a cache
 generation if needed; an unavailable cache must only affect build time, with
-one exception. The Win32 VST3 job caches Hermann Seib's x86 VSTHost archive
-under a key made from `tests/vst3/vsthost.sha256`, the digest it must have
-(CI-83). Unlike ccache, pull requests save it too, as a copy only later runs
+one exception. The Windows VST3 jobs cache Hermann Seib's VSTHost archive
+for their architecture under a key made from `tests/vst3/vsthost.sha256`
+(x86, CI-83) or `tests/vst3/vsthost-x64.sha256` (HOST-27), the digest it
+must have. Unlike ccache, pull requests save it too, as a copy only later runs
 of the same pull request can read; `main` saves the one every pull request
 reads. When no copy with that digest is cached and the publisher's download
 fails or has changed, the VSTHost check is skipped with a warning
 ([VST3 tests](plugin-testing.md#vst3-tests)). GitHub removes a cache unused
-for seven days, so after a week with no Win32 VST3 run the next one
+for seven days, so after a week with no Windows VST3 run the next one
 downloads the archive again.

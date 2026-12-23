@@ -1,31 +1,36 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Run the just-built Win32 module in VSTHost's own process on the Windows runner.
+# Run the just-built module in VSTHost's own process on the Windows runner:
+# the Win32 module in the 32-bit VSTHost (-Architecture x86), or the x64
+# module in the 64-bit VSTHost (-Architecture x64, HOST-27).
 #
 # The archive comes from -Cache when a copy with the SHA-256 recorded in
-# vsthost.sha256 is there. Otherwise it is downloaded and, if its SHA-256
-# matches, copied into -Cache, and the step output stored=true asks the
-# workflow to keep it. A failed download or a changed archive is not a defect
+# vsthost.sha256 (x86) or vsthost-x64.sha256 (x64) is there. Otherwise it is
+# downloaded and, if its SHA-256 matches, copied into -Cache, and the step
+# output stored=true asks the workflow to keep it. A failed download or a changed archive is not a defect
 # in the change under test: the check then warns, naming the new SHA-256 for
 # someone to verify, and is skipped. A copy that matches always runs the check,
 # and any failure of Convolver in VSTHost fails the step.
 param(
     [Parameter(Mandatory)][string] $Module,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [Parameter(Mandatory)][string] $Cache
+    [Parameter(Mandatory)][string] $Cache,
+    [ValidateSet('x86', 'x64')][string] $Architecture = 'x86'
 )
 $ErrorActionPreference = 'Stop'
 $modulePath = (Resolve-Path -LiteralPath $Module).Path
 # Refuse an old work directory so neither an earlier log nor VSTHost preferences can pass the test.
 $work = New-Item -ItemType Directory -Path $WorkDirectory
-$url = 'https://www.hermannseib.com/programs/vsthostx86.zip'
+$name = "vsthost$Architecture.zip"
+$url = "https://www.hermannseib.com/programs/$name"
 # The publisher updates this URL in place. Verify a new version before changing
-# the digest in vsthost.sha256; the workflow's cache key follows that file
-# alone, so only a new digest starts a new cache.
-$expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'vsthost.sha256') -TotalCount 1).Trim()
-$cached = Join-Path $Cache 'vsthostx86.zip'
+# the digest in its file; the workflow's cache key follows that file alone,
+# so only a new digest starts a new cache.
+$digestFile = if ($Architecture -eq 'x86') { 'vsthost.sha256' } else { "vsthost-$Architecture.sha256" }
+$expected = (Get-Content -LiteralPath (Join-Path $PSScriptRoot $digestFile) -TotalCount 1).Trim()
+$cached = Join-Path $Cache $name
 
 function Skip([string] $reason) {
-    Write-Output "::warning title=x86 VSTHost check skipped::$reason"
+    Write-Output "::warning title=$Architecture VSTHost check skipped::$reason"
     exit 0
 }
 
@@ -34,13 +39,13 @@ if (Test-Path -LiteralPath $cached) {
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $cached).Hash
     if ($digest -eq $expected) {
         $archive = $cached
-        Write-Output "Using the cached x86 VSTHost archive ($digest)"
+        Write-Output "Using the cached $Architecture VSTHost archive ($digest)"
     } else {
-        Write-Output "The cached x86 VSTHost archive has SHA-256 $digest, not $expected; downloading it again"
+        Write-Output "The cached $Architecture VSTHost archive has SHA-256 $digest, not $expected; downloading it again"
     }
 }
 if (-not $archive) {
-    $download = Join-Path $work.FullName 'vsthostx86.zip'
+    $download = Join-Path $work.FullName $name
     curl.exe --fail --location --silent --show-error --retry 3 --max-time 90 $url --output $download
     if ($LASTEXITCODE -ne 0) {
         Skip "Could not download $url (curl exit $LASTEXITCODE) and no cached copy with SHA-256 $expected."
@@ -48,7 +53,7 @@ if (-not $archive) {
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
     if ($digest -ne $expected) {
         Skip ("$url now has SHA-256 $digest, not $expected. Check the new VSTHost release, " +
-            'then record its digest in tests/vst3/vsthost.sha256.')
+            "then record its digest in tests/vst3/$digestFile.")
     }
     New-Item -ItemType Directory -Force -Path $Cache | Out-Null
     Copy-Item -LiteralPath $download -Destination $cached -Force
@@ -58,11 +63,15 @@ if (-not $archive) {
 }
 
 Expand-Archive -LiteralPath $archive -DestinationPath $work.FullName
-$exe = Get-Item -LiteralPath (Join-Path $work.FullName 'vsthost.exe')
+$exe = Get-ChildItem -LiteralPath $work.FullName -Recurse -Filter 'vsthost.exe' | Select-Object -First 1
+if (-not $exe) {
+    $listed = (Get-ChildItem -LiteralPath $work.FullName -Recurse -Name) -join ', '
+    throw "$name has no vsthost.exe; it holds: $listed"
+}
 $log = Join-Path $work.FullName 'Convolver.log'
-Write-Output "VSTHost $($exe.VersionInfo.FileVersion) x86 ($digest) loading $modulePath"
+Write-Output "VSTHost $($exe.VersionInfo.FileVersion) $Architecture ($digest) loading $modulePath"
 
-$process = Start-Process -FilePath $exe.FullName -WorkingDirectory $work.FullName -PassThru `
+$process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru `
     -ArgumentList @('/noload', '/nosave', '/nolocal', ('"' + $modulePath + '"')) `
     -Environment @{ CONVOLVER_LOG = $log }
 # Reading the handle now keeps ExitCode available after the process ends.
