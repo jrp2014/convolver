@@ -1781,10 +1781,16 @@ void window(const fs::path& picture) {
     require(scroll_of(workspace).nPos == place,
             "Details lost its place: " + std::to_string(scroll_of(workspace).nPos));
     // A control out of sight that takes the focus (Tab) comes into view.
+    // The toggle can still hold the focus from its click above (a click on
+    // a workspace button gives it back), and a control that already has it
+    // gets no WM_SETFOCUS: move the focus away first, as Tab would.
     if (!in_view(item(shown, win::reference_toggle), workspace)) {
+        SetFocus(shown);
+        pump();
         SetFocus(item(shown, win::reference_toggle));
         pump();
-        require(in_view(item(shown, win::reference_toggle), workspace),
+        require(GetFocus() == item(shown, win::reference_toggle) &&
+                    in_view(item(shown, win::reference_toggle), workspace),
                 "the focused control is out of sight");
     }
     // A click in Technical details, its top out of sight, scrolls nothing
