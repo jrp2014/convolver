@@ -17,7 +17,7 @@ the tag:
 - The guided smoke test's log (scripts/mac_smoke.sh, `--smoke`): the host
   tests' system build, host versions and the installers' hashes. A host
   test is drafted only when its part of the smoke test ran, was not
-  skipped and had no failed check, and its automatic checks passed; every
+  skipped and had no failed check, and its automatic checks and required observations are present; every
   failed check in the log is listed as missing evidence.
 
 A check that did not run, or did not pass, is left out and listed in the
@@ -72,7 +72,9 @@ SMOKE_TESTS = (
         'platform': 'macos-arm64',
         'host': 'REAPER',
         'formats': ['vst3'],
-        'sample_rates': [48000, 96000],
+        'sample_rates': [48000],
+        'observations': ['B1', 'E1', 'F1'],
+        'extra_rate': ('F2', 96000),
         'part': 'D',
         'requires': ['HOST vst3 arm64 run'],
     },
@@ -82,6 +84,7 @@ SMOKE_TESTS = (
         'formats': ['au'],
         'sample_rates': [44100],
         'part': 'G',
+        'observations': ['G2'],
         'requires': [],
     },
     {
@@ -100,6 +103,7 @@ SMOKE_TESTS = (
         'host_execution': 'rosetta',
         'sample_rates': [48000],
         'part': 'H',
+        'observations': ['H1'],
         'requires': ['auval passes the Intel Audio Unit under Rosetta'],
     },
 )
@@ -130,10 +134,12 @@ def smoke_facts(text):
     """What a smoke-log.txt says: the system, the host versions, the
     installers' SHA-256, and the automatic checks and guided answers."""
     facts = {'files': {}, 'passed': [], 'failed': [], 'answers': [], 'parts': {}, 'skipped': set()}
+    facts.update(mode='legacy', finished=False, observations={})
     question = None
     part = None
     for line in text.splitlines():
         if m := re.fullmatch(r'== ([A-J])\d*\. .*', line):
+            question = None
             part = m[1]
             facts['parts'].setdefault(part, {'passed': [], 'failed': []})
         if m := re.search(r'\b[Pp]art ([A-J])(?: will be)? skipped', line):
@@ -142,6 +148,10 @@ def smoke_facts(text):
             facts['skipped'].add(part)
         if m := re.fullmatch(r'EVIDENCE os_build (\S+) \(macOS ([^)]*)\), (\S+), ?(.*)', line):
             facts.update(os_build=m[1], macos=m[2], architecture=m[3], cpu=m[4].strip())
+        elif m := re.fullmatch(r'EVIDENCE walkthrough (core|window|extended)', line):
+            facts['mode'] = m[1]
+        elif line == 'EVIDENCE finished' or (facts['mode'] == 'legacy' and line.startswith('Automatic checks: ')):
+            facts['finished'] = True
         elif m := re.fullmatch(r'EVIDENCE REAPER (\S+), GarageBand (\S+)', line):
             facts['versions'] = {'REAPER': m[1], 'GarageBand': m[2]}
         elif m := re.fullmatch(r'EVIDENCE file (\S+) ([0-9a-f]{64})', line):
@@ -158,6 +168,8 @@ def smoke_facts(text):
             question = m[1]
         elif (m := re.fullmatch(r'  -> (.*)', line)) and question is not None:
             facts['answers'].append((question, m[1]))
+            if (key := re.match(r'([A-J]\d+)\. ', question)) and key[1][0] == part:
+                facts['observations'][key[1]] = m[1].strip()
             question = None
     for key, what in [('os_build', 'EVIDENCE os_build'), ('versions', 'EVIDENCE REAPER')]:
         if key not in facts:
@@ -165,8 +177,18 @@ def smoke_facts(text):
     return facts
 
 
+def confirmed(smoke, key):
+    """Only explicit observations count. Older scripts asked for free text."""
+    answer = smoke['observations'].get(key, '')
+    if smoke['mode'] == 'legacy':
+        return bool(re.match(r'(?i)(yes|ok|pass|passed)\b', answer))
+    return answer.split(maxsplit=1)[:1] == ['ok']
+
+
 def smoke_gap(smoke, test):
     """Why the smoke log holds no host test for `test`, or None."""
+    if not smoke['finished']:
+        return 'the smoke log ends before the final summary'
     part = test['part']
     if part in smoke['skipped']:
         return f'part {part} was skipped'
@@ -177,6 +199,9 @@ def smoke_gap(smoke, test):
     for check in test['requires']:
         if not any(name.startswith(check) for name in smoke['parts'][part]['passed']):
             return f'part {part} has no passed check "{check}"'
+    for key in test.get('observations', []):
+        if not confirmed(smoke, key):
+            return f'{key} was not confirmed'
     return None
 
 
@@ -336,6 +361,13 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
             if reason := smoke_gap(smoke, test):
                 missing.append(f'{label}: {reason}')
                 continue
+            rates = list(test['sample_rates'])
+            if extra := test.get('extra_rate'):
+                key, rate = extra
+                if confirmed(smoke, key):
+                    rates.append(rate)
+                else:
+                    missing.append(f'{label}: {key} was not confirmed, leaving out {rate} Hz')
             fields = {
                 'formats': test['formats'],
                 'host': test['host'],
@@ -343,7 +375,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
                 'os_build': smoke['os_build'],
                 'architecture': ARCHITECTURES[test['platform']],
                 **({'host_execution': test['host_execution']} if 'host_execution' in test else {}),
-                'sample_rates': test['sample_rates'],
+                'sample_rates': rates,
                 'channels': [2],
             }
             entries.append(entry('host', [installer], digests, links['host'], result=PENDING, **fields))
@@ -389,6 +421,7 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         lines += [
             f'macOS {smoke["macos"]} ({smoke["os_build"]}), {smoke["architecture"]}, {smoke["cpu"]};',
             f'REAPER {smoke["versions"]["REAPER"]}, GarageBand {smoke["versions"]["GarageBand"]}.',
+            f'Walkthrough: {smoke["mode"]} ({"finished" if smoke["finished"] else "incomplete"}).',
             f'{len(smoke["passed"])} automatic checks passed and {len(smoke["failed"])} failed.',
             '',
             '**To write:** who ran it, when, and what the guided answers below show.',

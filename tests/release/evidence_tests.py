@@ -67,6 +67,7 @@ class EvidenceTests(Fixture):
         self.pkgs = {r['id']: r['installers'][0] for r in self.candidate['platforms'] if r['id'].startswith('macos')}
         self.smoke_log = '\n'.join(
             [
+                'EVIDENCE walkthrough window',
                 'EVIDENCE os_build 26C62 (macOS 27.3), arm64, Apple M5 Max',
                 # REAPER's bundle version, as 1.4.14's smoke log gave it.
                 'EVIDENCE REAPER 7.86.0_f6d0464u, GarageBand 10.4.15',
@@ -74,15 +75,29 @@ class EvidenceTests(Fixture):
                 f'EVIDENCE file {self.pkgs["macos-x86_64"]} {self.digests[self.pkgs["macos-x86_64"]]}',
                 '== A1. Checksums, signatures, notarization and Gatekeeper',
                 'PASS  A1 checksums',
+                '== B. Save',
+                'MANUAL: B1. Saved?',
+                '  -> ok saved',
                 '== D. VST3 on Apple silicon: REAPER from one command, three times (about 6 minutes)',
                 'PASS  HOST vst3 arm64 run 1 of 3: REAPER render, save and reopen match the CLI',
+                '== E. Upgrade',
+                'MANUAL: E1. Reopened?',
+                '  -> ok reopened',
+                '== F. List',
+                'MANUAL: F1. 48 kHz?',
+                '  -> ok staircase',
+                'MANUAL: F2. 96 kHz?',
+                '  -> ok double hit',
                 '== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)',
-                'MANUAL: Did the echo fade three times?',
-                '  -> yes, three repeats',
+                'MANUAL: G2. Did the echo fade three times?',
+                '  -> ok three repeats',
                 '== H. The Intel installer, in REAPER under Rosetta (about 8 minutes)',
                 'PASS  auval passes the Intel Audio Unit under Rosetta',
                 'PASS  HOST vst3 x86_64 rosetta: REAPER render, save and reopen match',
+                'MANUAL: H1. Intel AU?',
+                '  -> ok Intel',
                 '== J. Your own copies back',
+                'EVIDENCE finished',
             ]
         )
 
@@ -138,6 +153,54 @@ class EvidenceTests(Fixture):
         self.assertEqual({tuple(h['formats']) for h in intel}, {('vst3',), ('au',)})
         self.assertTrue(all(h['host_execution'] == 'rosetta' for h in intel))
         self.assertTrue(all('host_execution' not in h for h in hosts if h['architecture'] == 'arm64'))
+
+    def test_only_confirmed_rates_and_host_observations_are_drafted(self):
+        original = self.smoke_log
+        for answer, host, arch, fmt in (
+            ('saved', 'REAPER', 'arm64', 'vst3'),
+            ('reopened', 'REAPER', 'arm64', 'vst3'),
+            ('staircase', 'REAPER', 'arm64', 'vst3'),
+            ('three repeats', 'GarageBand', 'arm64', 'au'),
+            ('Intel', 'REAPER', 'x86_64', 'au'),
+        ):
+            for reply in ('', 'skip no time', 'fail silence', 'yes'):
+                with self.subTest(answer=answer, reply=reply):
+                    self.smoke_log = original.replace(f'  -> ok {answer}', f'  -> {reply}')
+                    draft, notes = self.draft()
+                    hosts = [
+                        (e['host'], e['architecture'], e['formats']) for e in draft['evidence'] if e['kind'] == 'host'
+                    ]
+                    self.assertNotIn((host, arch, [fmt]), hosts)
+                    self.assertEqual(len(hosts), 3)
+                    self.assertTrue(notes['after_review'])
+        for mode in ('core', 'window', 'extended', 'legacy'):
+            for reply in ('ok double hit', '', 'skip', 'fail'):
+                with self.subTest(mode=mode, reply=reply):
+                    self.smoke_log = original.replace('ok double hit', reply)
+                    if mode == 'legacy':
+                        self.smoke_log = (
+                            self.smoke_log.replace('EVIDENCE walkthrough window', '')
+                            .replace('EVIDENCE finished', 'Automatic checks: 40 passed, 0 failed.')
+                            .replace('  -> ok ', '  -> Yes. ')
+                        )
+                    else:
+                        self.smoke_log = self.smoke_log.replace('walkthrough window', f'walkthrough {mode}')
+                    draft, notes = self.draft()
+                    hosts = [e for e in draft['evidence'] if e['kind'] == 'host']
+                    self.assertEqual(len(hosts), 4)
+                    native = next(h for h in hosts if h['host'] == 'REAPER' and h['architecture'] == 'arm64')
+                    self.assertEqual(native['sample_rates'], [48000, 96000] if reply.startswith('ok') else [48000])
+                    self.assertEqual(any('F2' in gap for gap in notes['missing']), not reply.startswith('ok'))
+
+    def test_truncated_session_or_header_alone_is_not_host_evidence(self):
+        original = self.smoke_log
+        self.smoke_log = original.split('EVIDENCE finished')[0]
+        draft, notes = self.draft()
+        self.assertFalse(any(e['kind'] == 'host' for e in draft['evidence']))
+        self.assertTrue(notes['after_review'])
+        self.smoke_log = original.replace('MANUAL: G2. Did the echo fade three times?', '')
+        draft, _ = self.draft()
+        self.assertFalse(any(e.get('host') == 'GarageBand' for e in draft['evidence']))
 
     def test_a_check_that_did_not_pass_is_left_out_and_listed(self):
         cases = [
@@ -321,7 +384,7 @@ class EvidenceTests(Fixture):
         self.assertLessEqual(set(evidence.SECTIONS.values()), anchors)
         self.assertIn('Failed automatic checks:\n\n- H2 REAPER under Rosetta', text)
         self.assertIn('- smoke test: "H2 REAPER under Rosetta" failed', text)
-        self.assertIn('Did the echo fade three times?: yes, three repeats', text)
+        self.assertIn('Did the echo fade three times?: ok three repeats', text)
         self.assertIn('what the workloads run showed', text)
         self.assertIn('- attempt 1: failure', text)
         for name, digest in self.digests.items():
@@ -396,6 +459,8 @@ class LogTests(unittest.TestCase):
         # smoke_facts reads these lines; scripts/mac_smoke.sh must still say them.
         script = (ROOT / 'scripts/mac_smoke.sh').read_text(encoding='utf-8')
         for line in [
+            'say "EVIDENCE walkthrough $MODE"',
+            'say "EVIDENCE finished"',
             'say "EVIDENCE os_build $(sw_vers -buildVersion) (macOS $(sw_vers -productVersion)), $(uname -m),',
             'say "EVIDENCE REAPER $(version_of "$REAPER_BUNDLE"), GarageBand $(version_of "$GARAGEBAND")"',
             'say "EVIDENCE file $(basename "$ARM_PKG") $(sha_of "$ARM_PKG")"',
@@ -407,7 +472,7 @@ class LogTests(unittest.TestCase):
             'say "== D. VST3 on Apple silicon',
             'say "== G. Audio Unit on Apple silicon',
             'say "== H. The Intel installer',
-            'check "HOST vst3 arm64 run $attempt of 3',
+            'check "HOST vst3 arm64 run $attempt of $RUNS',
             'check "HOST vst3 x86_64 rosetta',
             'check "auval passes the Intel Audio Unit under Rosetta"',
             'part H will be skipped',
