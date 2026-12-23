@@ -652,11 +652,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
     // As wide as the view itself, not the layout (fitTopLine:): wider, it
     // would pull a view the host set narrower back to the layout's width.
-    // AU-26: weaker than a window's own size and a drag of its edge, where
-    // Auto Layout sizes the window (GarageBand), or the width it had would
-    // hold the window that wide; stronger than the stack's hugging.
     topWide_ = [top_line.widthAnchor constraintEqualToConstant:inner];
-    topWide_.priority = NSLayoutPriorityDragThatCannotResizeWindow;
+    topWide_.priority = NSLayoutPriorityDefaultHigh;
     topWide_.active = YES;
     topLine_ = top_line;
     [self addSubview:top_line];
@@ -1060,22 +1057,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                       {NSWidth(screen), NSHeight(screen)}, [self leastHeight]);
     building_ = NO;
     [self setFrameSize:NSMakeSize(opening.width, opening.height)];
-    // AU-26: where Auto Layout decides the view's size, it is the opening
-    // size. The Audio Unit's view resizes with its host's window
-    // (autoresizingMask), so its frame no longer fixes its size, and a host
-    // that sizes its window to the view's fitting size (GarageBand, which
-    // runs the view in another process) otherwise got the top line's
-    // alone, 46 points high in the window test, with everything under it
-    // hidden. The
-    // constraints are weaker (NSLayoutPriorityDefaultLow) than a window's
-    // own size and stronger than fitting's, so a size the host or the user
-    // gives the window still wins, and nothing the view shows changes them
-    // (PLUG-110). An intrinsic content size did not do it: the window
-    // test's fitting size stayed the top line's.
-    NSLayoutConstraint* wide = [self.widthAnchor constraintEqualToConstant:opening.width];
-    NSLayoutConstraint* high = [self.heightAnchor constraintEqualToConstant:opening.height];
-    wide.priority = high.priority = NSLayoutPriorityDefaultLow;
-    [NSLayoutConstraint activateConstraints:@[ wide, high ]];
     return self;
 }
 
