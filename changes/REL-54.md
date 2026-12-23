@@ -22,7 +22,8 @@
   candidate's setup a second time over itself, as an upgrade does, while
   the installed uninstaller is held open (started without `/S`, it waits on
   its first page), and check that it was moved aside, that the same files
-  are in place, and that the uninstall removes the moved copy too. Clean
+  are in place, and that the uninstall removes the moved copy too. A
+  publishing dry run's candidate from 1.4.68 or older is passed over. Clean
   machines only ever installed fresh, so nothing tested that path
   ([clean machines](../docs/develop/releasing.md#publishing-a-preview)).
 
