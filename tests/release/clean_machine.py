@@ -68,6 +68,7 @@ from contract import libsndfile_licence_problems, load_policy, platform_policy, 
 
 # The version the package was built as: a dry run's scripts come from a later
 # commit than the files, so the checkout's VERSION may differ.
+from lv2_bundle import as_numbers  # noqa: E402
 from lv2_bundle import package_version_at as package_version  # noqa: E402
 from macos_signatures import verify_signed_installer  # noqa: E402
 from promotion_gate import macos_signing_team  # noqa: E402
@@ -248,7 +249,73 @@ def registry_key_exists(winreg, key, view):
         return False
 
 
-def check_windows_installer(setup, unpacked, architecture, validator=None):
+class HeldAsImage:
+    """REL-54: holds a program file as Windows does while it runs, or as x64
+    emulation and virus scanners can for a moment after it has exited: the
+    file is mapped as an image, which refuses a delete or an overwrite but
+    allows a rename. (A running NSIS program also keeps its own file open
+    without sharing delete, which refuses the rename too.)"""
+
+    def __init__(self, path):
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        kernel32.CreateFileMappingW.restype = wintypes.HANDLE
+        kernel32.CreateFileMappingW.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPCWSTR,
+        ]
+        kernel32.MapViewOfFile.restype = ctypes.c_void_p
+        kernel32.MapViewOfFile.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_size_t,
+        ]
+        kernel32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.kernel32 = kernel32
+        generic_read, generic_execute = 0x80000000, 0x20000000
+        share_read, share_delete = 0x1, 0x4
+        open_existing, page_readonly, sec_image, file_map_read = 3, 0x02, 0x1000000, 0x4
+        handle = kernel32.CreateFileW(
+            str(path), generic_read | generic_execute, share_read | share_delete, None, open_existing, 0, None
+        )
+        if handle in (None, wintypes.HANDLE(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            self.mapping = kernel32.CreateFileMappingW(handle, None, page_readonly | sec_image, 0, 0, None)
+            if not self.mapping:
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel32.CloseHandle(handle)
+        self.view = kernel32.MapViewOfFile(self.mapping, file_map_read, 0, 0, 0)
+        if not self.view:
+            error = ctypes.get_last_error()
+            kernel32.CloseHandle(self.mapping)
+            raise ctypes.WinError(error)
+
+    def close(self):
+        self.kernel32.UnmapViewOfFile(self.view)
+        self.kernel32.CloseHandle(self.mapping)
+
+
+def check_windows_installer(setup, unpacked, architecture, validator=None, *, older_candidate=False):
     import winreg
 
     from installers import destinations, windows_folders
@@ -291,6 +358,38 @@ def check_windows_installer(setup, unpacked, architecture, validator=None):
     extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller})
     assert uninstaller.is_file() and not extra, f'installer added files the ZIP does not hold: {extra}'
     print(f'Installer put {len(installed)} files in place with the ZIP bytes', flush=True)
+    # REL-54: an upgrade runs the installed uninstaller, then deletes it and
+    # installs; in 1.4.68's walkthrough on Windows 11 on Arm Windows still
+    # held that file after it exited, and the upgrade stopped with no
+    # Convolver left. Installing again over this one takes the same path,
+    # with the uninstaller held for certain (HeldAsImage). A pull request's publishing dry run runs
+    # newer scripts on the last tag's candidate (--older-candidate); one from
+    # before the fix (1.4.68 or older) is passed over, as on Arm it fails
+    # even without the hold. A release run's own candidates always run it,
+    # whatever VERSION says.
+    version = package_version(unpacked)
+    if older_candidate and as_numbers(version) <= (1, 4, 68):
+        print(f'Installing again over a held uninstaller passed over: {version} predates REL-54', flush=True)
+    else:
+        held = HeldAsImage(uninstaller)
+        try:
+            result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
+        finally:
+            held.close()
+        assert result.returncode == 0, f'installing over the installed version exited with {result.returncode}'
+        moved = install_dir / 'Uninstall-previous.exe'
+        assert moved.is_file(), (
+            'the held uninstaller was not moved aside to Uninstall-previous.exe (or holding it did not stop a delete)'
+        )
+        for name, path in installed.items():
+            assert path.is_file(), f'installing again did not leave {name} at {path}'
+            assert path.read_bytes() == (unpacked / name).read_bytes(), (
+                f'{path} differs from the ZIP after installing again'
+            )
+        present = {p for folder in (install_dir, bundle) for p in folder.rglob('*') if p.is_file()}
+        extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller, moved})
+        assert uninstaller.is_file() and not extra, f'installing again left files the ZIP does not hold: {extra}'
+        print('Installing again over a held uninstaller moved it aside and put the same files in place', flush=True)
     # REL-1: the installed licence materials (package_smoke.py says why an
     # older candidate is passed over).
     if 'licenses/Convolver-libsndfile.txt' in installed:
@@ -403,7 +502,7 @@ def describe_machine(system):
     print(f'Machine: {detail}; Python {platform.python_version()} built for {sysconfig.get_platform()}', flush=True)
 
 
-def summarised_check(candidate_dir, platform_id, *, install=False, validator=None):
+def summarised_check(candidate_dir, platform_id, *, install=False, validator=None, older_candidate=False):
     """CI-88: check(), and a job-summary row for the case whether it passes
     or fails, even before the files' checksums are checked."""
     architecture = platform_policy(load_policy(ROOT / 'packaging/release-policy.json'), platform_id)['architecture']
@@ -413,17 +512,19 @@ def summarised_check(candidate_dir, platform_id, *, install=False, validator=Non
         record = {record['id']: record for record in candidate['platforms']}[platform_id]
         for name in (record['artifact'], *record.get('installers', [])):
             files[name] = sha256(candidate_dir / name)
-        check(candidate_dir, platform_id, install=install, validator=validator)
+        check(candidate_dir, platform_id, install=install, validator=validator, older_candidate=older_candidate)
     except BaseException:
         write_summary(platform_id, architecture, files, 'failed')
         raise
     write_summary(platform_id, architecture, files, 'passed')
 
 
-def check(candidate_dir, platform_id, *, install=False, validator=None, summary=False):
+def check(candidate_dir, platform_id, *, install=False, validator=None, summary=False, older_candidate=False):
     if summary:
         assert platform.system() == 'Windows', '--summary records Windows cases (CI-88)'
-        summarised_check(candidate_dir, platform_id, install=install, validator=validator)
+        summarised_check(
+            candidate_dir, platform_id, install=install, validator=validator, older_candidate=older_candidate
+        )
         return
     system = platform.system()
     describe_machine(system)
@@ -453,7 +554,9 @@ def check(candidate_dir, platform_id, *, install=False, validator=None, summary=
         if install:
             assert system in ('Windows', 'Darwin') and len(installers) == 1, '--install needs the package installer'
             if system == 'Windows':
-                check_windows_installer(candidate_dir / installers[0], unpacked, architecture, validator)
+                check_windows_installer(
+                    candidate_dir / installers[0], unpacked, architecture, validator, older_candidate=older_candidate
+                )
             else:
                 check_macos_installer(
                     candidate_dir / installers[0], candidate_dir / record['artifact'], unpacked, payload_team
@@ -471,6 +574,11 @@ if __name__ == '__main__':
         '--validator', type=Path, help='with --install on Windows, the SDK validator to run on the installed plug-in'
     )
     parser.add_argument('--summary', action='store_true', help='write the case to the job summary (Windows, CI-88)')
+    parser.add_argument(
+        '--older-candidate',
+        action='store_true',
+        help="the candidate is an earlier tag's, run with this checkout's scripts (a pull request's dry run)",
+    )
     args = parser.parse_args()
     if args.validator and not (args.install and platform.system() == 'Windows'):
         parser.error('--validator needs --install on Windows')
@@ -483,6 +591,7 @@ if __name__ == '__main__':
             install=args.install,
             validator=args.validator.resolve() if args.validator else None,
             summary=args.summary,
+            older_candidate=args.older_candidate,
         )
     else:
         parser.error('give --candidate and --platform, or --plugin')

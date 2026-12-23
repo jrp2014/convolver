@@ -149,7 +149,11 @@ kind of Windows host (32-bit or 64-bit), the installer leaves it alone
 and stops before changing anything, naming the bundle (a silent
 installation ends with exit code 1): move it out of that folder and run
 the installer again. What an upgrade interrupted by an open host leaves
-behind is still replaced.
+behind is still replaced. If Windows keeps the previous version's
+uninstaller in use for a moment after removing that version, as it does
+for the x64 installer on Windows on Arm, the installer waits up to 10
+seconds, then moves it aside as `Uninstall-previous.exe` for Windows to
+delete at the next restart.
 
 Hosts look in your own account's plug-in folder before the all-users one.
 If your account's VST3 folder

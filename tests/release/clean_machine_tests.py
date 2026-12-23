@@ -188,7 +188,9 @@ class WindowsImageSummaryTests(unittest.TestCase):
                 )
                 patches.enter_context(mock.patch('builtins.print'))
                 clean_machine.summarised_check(root, 'windows-x86', install=True, validator=Path('v.exe'))
-                checked.assert_called_once_with(root, 'windows-x86', install=True, validator=Path('v.exe'))
+                checked.assert_called_once_with(
+                    root, 'windows-x86', install=True, validator=Path('v.exe'), older_candidate=False
+                )
                 return summary.read_text(encoding='utf-8')
 
     def test_a_passing_case_records_its_image_runtime_and_files(self):

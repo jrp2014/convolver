@@ -385,6 +385,7 @@ jobs:
         run: >-
           ${{ matrix.python || 'python3' }} tests/release/clean_machine.py --candidate build/candidate
           --platform ${{ matrix.platform }} ${{ matrix.install }}
+          ${{ github.event_name == 'pull_request' && '--older-candidate' || '' }}
 
   draft:
     needs: [prepare, clean-machines]
