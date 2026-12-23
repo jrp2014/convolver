@@ -335,6 +335,41 @@ void window() {
                 std::to_string(NSHeight(view.frame)));
     NSView* offered = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(1270, 1120)];
     require(NSEqualSizes(offered.frame.size, view.frame.size), "the host's size was used");
+    // AU-26: a host that sizes its window to the view through Auto Layout,
+    // as Apple's view hosting does for a unit in another process
+    // (GarageBand), with the view in a view controller's view and resizing
+    // with it (autoresizingMask). The fitting size is the opening size
+    // (1.4.68's was the top line's, about 40 points high, everything under
+    // it hidden), and a window made from the controller opens at it and
+    // keeps each size given to it afterwards, the view taking that size.
+    {
+        const NSSize opening = offered.frame.size;
+        NSViewController* controller = [[NSViewController alloc] init];
+        controller.view = [[NSView alloc] initWithFrame:offered.frame];
+        [controller.view addSubview:offered];
+        require(NSEqualSizes(controller.view.fittingSize, opening),
+                "fitted to the view, the window would be " +
+                    text(NSStringFromSize(controller.view.fittingSize)) + ", not " +
+                    text(NSStringFromSize(opening)));
+        NSWindow* fitted = [NSWindow windowWithContentViewController:controller];
+        fitted.styleMask |= NSWindowStyleMaskResizable;
+        fitted.releasedWhenClosed = NO;
+        [fitted layoutIfNeeded];
+        require(NSEqualSizes(fitted.contentLayoutRect.size, opening),
+                "the fitted window opened at " +
+                    text(NSStringFromSize(fitted.contentLayoutRect.size)));
+        for (const NSSize given : {NSMakeSize(800, 900), NSMakeSize(600, 500)}) {
+            [fitted setContentSize:given];
+            [fitted layoutIfNeeded];
+            require(NSEqualSizes(fitted.contentLayoutRect.size, given) &&
+                        NSEqualSizes(offered.frame.size, given),
+                    "given " + text(NSStringFromSize(given)) + ", the fitted window is " +
+                        text(NSStringFromSize(fitted.contentLayoutRect.size)) + " and the view " +
+                        text(NSStringFromSize(offered.frame.size)));
+        }
+        [fitted close];
+        [offered removeFromSuperview];
+    }
 
     NSWindow* host = [[NSWindow alloc] initWithContentRect:view.frame
                                                  styleMask:NSWindowStyleMaskTitled
