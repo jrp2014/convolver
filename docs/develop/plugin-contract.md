@@ -1336,7 +1336,11 @@ How each adapter meets the contract where its format differs:
   the view in another process for GarageBand, fits its window to the
   view), constraints ask for its opening size, at a priority below a
   window's own size and above fitting's, so the window opens at that size
-  and keeps any size the host or the user gives it afterwards.
+  and keeps any size the host or the user gives it afterwards; the top
+  line's width gives way to the window's too. Out of process, Apple's
+  remote view controller (`RemoteAUv2ContainerViewController`) takes the
+  opening size as its preferred size and keeps it when its window is given
+  another (`tests/au/remote_view.swift`, macOS 26 on CI, 23 December 2026).
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a

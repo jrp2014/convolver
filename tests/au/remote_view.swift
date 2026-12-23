@@ -11,16 +11,18 @@
 // Usage: remote_view CODES [--in-process]
 //   CODES  the unit's type, subtype and manufacturer, as "aufx,Conv,CONV"
 // Prints the sizes it sees, in points, then checks them:
-//   opened   the window's content once it has settled; at least 560 wide
+//   opened   the window's content once it has settled: at least 560 wide
 //            and 400 high (Convolver opens at the user's last size, else
-//            560 by 640; 1.4.68 opened at the view's least height in
-//            GarageBand, about 40 points, everything below the top line
-//            hidden)
-//   resized  the content after the window is given 800 by 700, as a user
-//            drags its edge: it keeps that size, the view not answering
-//            with another
-// Exits 0 when both hold, 1 when either does not, 2 when the window cannot
-// be opened at all.
+//            560 by 640; the 1.4.68 candidate's view opened at its top
+//            line's height in GarageBand, about 40 points, everything
+//            under it hidden)
+//   resized  the content after the window is given 700 by 600, as a user
+//            drags its edge: in process, the window and the view take that
+//            size; out of process, Apple's remote view keeps the size the
+//            view opened at (macOS 26 on CI, 23 December 2026), and must
+//            neither collapse nor chase another size
+// Exits 0 when they hold, 1 when one does not, 2 when the window cannot be
+// opened at all.
 
 import AppKit
 import AudioToolbox
@@ -49,84 +51,105 @@ let description = AudioComponentDescription(
     componentType: fourCharacterCode(codes[0]), componentSubType: fourCharacterCode(codes[1]),
     componentManufacturer: fourCharacterCode(codes[2]), componentFlags: 0, componentFlagsMask: 0)
 
-let application = NSApplication.shared
-application.setActivationPolicy(.accessory)
+// The window and its checks, on the main thread, where AppKit runs.
+@MainActor
+final class Probe {
+    var unit: AUAudioUnit?  // Kept for the window's life.
+    var window: NSWindow?
+    var failures = 0
 
-var unit: AUAudioUnit?  // Kept for the window's life.
-var window: NSWindow?
-var failures = 0
-
-func size(_ s: NSSize) -> String {
-    String(format: "%.0f x %.0f", s.width, s.height)
-}
-
-// What the host sees of the controller and its view, for the log.
-func describe(_ label: String, _ controller: NSViewController) {
-    let content = window?.contentLayoutRect.size ?? .zero
-    print("\(label): content \(size(content)), preferred \(size(controller.preferredContentSize)), "
-        + "fitting \(size(controller.view.fittingSize)), view \(size(controller.view.frame.size)) "
-        + "(\(type(of: controller)), \(type(of: controller.view)))")
-    for sub in controller.view.subviews {
-        print("  subview \(type(of: sub)) \(size(sub.frame.size)) mask \(sub.autoresizingMask.rawValue) "
-            + "constraints-from-mask \(sub.translatesAutoresizingMaskIntoConstraints)")
+    func size(_ s: NSSize) -> String {
+        String(format: "%.0f x %.0f", s.width, s.height)
     }
-}
 
-func check(_ holds: Bool, _ message: String) {
-    if !holds {
-        failures += 1
-        print("FAIL: " + message)
-    }
-}
-
-// Runs `then` once the run loop has turned for `seconds`: the remote view
-// sizes itself asynchronously.
-func after(_ seconds: Double, _ then: @escaping () -> Void) {
-    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: then)
-}
-
-func show(_ controller: NSViewController) {
-    let shown = NSWindow(contentViewController: controller)
-    shown.styleMask.insert(.resizable)
-    shown.title = "Convolver"
-    shown.makeKeyAndOrderFront(nil)
-    window = shown
-    describe("shown", controller)
-    after(3) {
-        describe("opened", controller)
-        let opened = shown.contentLayoutRect.size
-        check(opened.width >= 560 && opened.height >= 400,
-              "the window opened at \(size(opened)), not the view's own size (560 by 640, or the user's)")
-        shown.setContentSize(NSSize(width: 800, height: 700))
-        after(2) {
-            describe("resized", controller)
-            let resized = shown.contentLayoutRect.size
-            check(resized.width == 800 && resized.height == 700,
-                  "given 800 x 700, the window became \(size(resized))")
-            print(failures == 0 ? "PASS" : "\(failures) failed")
-            exit(failures == 0 ? 0 : 1)
+    // What the host sees of the controller and its view, for the log.
+    func describe(_ label: String, _ controller: NSViewController) {
+        let content = window?.contentLayoutRect.size ?? .zero
+        print(
+            "\(label): content \(size(content)), preferred \(size(controller.preferredContentSize)), "
+                + "fitting \(size(controller.view.fittingSize)), view \(size(controller.view.frame.size)) "
+                + "(\(type(of: controller)), \(type(of: controller.view)))")
+        for sub in controller.view.subviews {
+            print(
+                "  subview \(type(of: sub)) \(size(sub.frame.size)) mask \(sub.autoresizingMask.rawValue) "
+                    + "constraints-from-mask \(sub.translatesAutoresizingMaskIntoConstraints)")
         }
     }
-}
 
-let options: AudioComponentInstantiationOptions = inProcess ? [] : [.loadOutOfProcess]
-print("instantiating \(arguments[1]) " + (inProcess ? "in process" : "out of process"))
-AUAudioUnit.instantiate(with: description, options: options) { made, error in
-    guard let made = made else {
-        fail("cannot instantiate the unit: \(String(describing: error))")
+    func check(_ holds: Bool, _ message: String) {
+        if !holds {
+            failures += 1
+            print("FAIL: " + message)
+        }
     }
-    unit = made
-    made.requestViewController { controller in
-        DispatchQueue.main.async {
-            guard let controller = controller else {
-                fail("the unit gave no view controller")
+
+    func show(_ controller: NSViewController) {
+        let shown = NSWindow(contentViewController: controller)
+        shown.styleMask.insert(.resizable)
+        shown.title = "Convolver"
+        shown.makeKeyAndOrderFront(nil)
+        window = shown
+        describe("shown", controller)
+        // The remote view sizes itself asynchronously: let it settle.
+        after(3) {
+            self.describe("opened", controller)
+            let opened = shown.contentLayoutRect.size
+            self.check(
+                opened.width >= 560 && opened.height >= 400,
+                "the window opened at \(self.size(opened)), not the view's own size (560 by 640, or the user's)")
+            let given = NSSize(width: 700, height: 600)
+            shown.setContentSize(given)
+            after(2) {
+                self.describe("resized", controller)
+                let resized = shown.contentLayoutRect.size
+                if inProcess {
+                    self.check(
+                        resized == given && controller.view.frame.size == given,
+                        "given \(self.size(given)), the window became \(self.size(resized))")
+                } else {
+                    self.check(
+                        resized == given || resized == opened,
+                        "given \(self.size(given)), the window became \(self.size(resized)), "
+                            + "neither that nor its opening size")
+                }
+                print(self.failures == 0 ? "PASS" : "\(self.failures) failed")
+                exit(self.failures == 0 ? 0 : 1)
             }
-            show(controller)
         }
     }
 }
-// Nothing may wait for ever: a remote view that never arrives fails.
-after(60) {
-    fail("no window within 60 seconds")
+
+// Runs `then` on the main thread once the run loop has turned for `seconds`.
+func after(_ seconds: Double, _ then: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+        MainActor.assumeIsolated(then)
+    }
 }
-application.run()
+
+MainActor.assumeIsolated {
+    let probe = Probe()
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let options: AudioComponentInstantiationOptions = inProcess ? [] : [.loadOutOfProcess]
+    print("instantiating \(arguments[1]) " + (inProcess ? "in process" : "out of process"))
+    AUAudioUnit.instantiate(with: description, options: options) { made, error in
+        guard let made = made else {
+            fail("cannot instantiate the unit: \(String(describing: error))")
+        }
+        made.requestViewController { controller in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let controller = controller else {
+                        fail("the unit gave no view controller")
+                    }
+                    probe.unit = made
+                    probe.show(controller)
+                }
+            }
+        }
+    }
+    // Nothing may wait for ever: a remote view that never arrives fails.
+    after(60) {
+        fail("no window within 60 seconds")
+    }
+    NSApplication.shared.run()
+}
