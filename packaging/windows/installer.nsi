@@ -95,11 +95,26 @@ Section "Convolver" SecMain
     SetErrorLevel 1
     Abort "Previous version could not be uninstalled. Close all plug-in hosts and retry."
   ${EndIf}
+  ; REL-54: Windows can hold the uninstaller's file for a moment after it
+  ; has exited (a virus scan, or x64 emulation on Arm), so try for 10 s.
+  ; The previous version is gone by now: stopping here would leave no
+  ; Convolver at all, so a file still held does not stop the installation.
+  ; In the same folder the new uninstaller replaces it; in another folder
+  ; Windows deletes it at the next restart.
+  StrCpy $1 0
+  retry_uninstaller:
   ClearErrors
   Delete "$PreviousInstallDir\Uninstall.exe"
   ${If} ${Errors}
-    SetErrorLevel 1
-    Abort "Cannot remove the previous uninstaller. Close hosts and retry."
+    IntOp $1 $1 + 1
+    ${If} $1 < 20
+      Sleep 500
+      Goto retry_uninstaller
+    ${EndIf}
+    DetailPrint "The previous uninstaller is still in use: $PreviousInstallDir\Uninstall.exe"
+    ${If} $PreviousInstallDir != $INSTDIR
+      Delete /REBOOTOK "$PreviousInstallDir\Uninstall.exe"
+    ${EndIf}
   ${EndIf}
   RMDir "$PreviousInstallDir"
   install:
