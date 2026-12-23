@@ -527,8 +527,8 @@ elapsed time, and the listener's thread is stopped and joined first; a
 listener started late on purpose checks that message. The test names each
 step as it begins and says when `std::terminate` ends it, so a crash shows
 the step it was in.
-VST3-51: a Value read before the window closes answers
-`UIA_E_ELEMENTNOTAVAILABLE` after it, as UI Automation has let go of the
+VST3-51: Gain's Value, held by a reader on another thread, is
+refused once the window has closed, as UI Automation has let go of the
 element.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its

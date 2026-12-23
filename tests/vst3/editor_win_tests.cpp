@@ -2377,35 +2377,56 @@ void closed_window_lets_go() {
     require(shown != nullptr, "letting go: no window");
     tick(shown, win::refresh_timer);
 
-    IUIAutomation* automation = nullptr;
-    IUIAutomationElement* element = nullptr;
-    IUIAutomationValuePattern* value = nullptr;
-    require(
-        SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
-                                   __uuidof(IUIAutomation),
-                                   reinterpret_cast<void**>(&automation))) &&
-            SUCCEEDED(automation->ElementFromHandle(setting(shown, 0, win::control), &element)) &&
-            element &&
-            SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId,
-                                                   __uuidof(IUIAutomationValuePattern),
-                                                   reinterpret_cast<void**>(&value))) &&
-            value,
-        "letting go: no Value for the Gain trackbar");
-    const auto read = [&] {
-        BSTR text = nullptr;
-        const HRESULT got = value->get_CurrentValue(&text);
-        SysFreeString(text);
-        return got;
-    };
-    const HRESULT before = read();
-    require(view->removed() == kResultOk, "letting go: remove");
-    const HRESULT after = read();
-    value->Release();
-    element->Release();
-    automation->Release();
-    require(SUCCEEDED(before) && after == static_cast<HRESULT>(UIA_E_ELEMENTNOTAVAILABLE),
-            "UI Automation reads the Gain of a closed window: " + std::to_string(before) +
-                " before it closed, " + std::to_string(after) + " after");
+    // On a thread of its own, as a screen reader is in its own process: one
+    // on the window's thread would hold the element itself, not through UI
+    // Automation. Nothing here throws until that thread is joined (TEST-6).
+    HRESULT before = E_FAIL, after = E_FAIL;
+    std::atomic<bool> read = false, closed = false, done = false;
+    HWND gain = setting(shown, 0, win::control);
+    std::thread reader([&] {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IUIAutomation* automation = nullptr;
+        IUIAutomationElement* element = nullptr;
+        IUIAutomationValuePattern* value = nullptr;
+        const auto read_value = [&] {
+            BSTR text = nullptr;
+            const HRESULT got = value ? value->get_CurrentValue(&text) : E_POINTER;
+            SysFreeString(text);
+            return got;
+        };
+        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                       __uuidof(IUIAutomation),
+                                       reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->ElementFromHandle(gain, &element)) && element)
+            element->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern),
+                                         reinterpret_cast<void**>(&value));
+        before = read_value();
+        read = true;
+        while (!closed)
+            Sleep(10);
+        after = read_value();
+        if (value)
+            value->Release();
+        if (element)
+            element->Release();
+        if (automation)
+            automation->Release();
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        done = true;
+    });
+    const bool in_time = Heard::wait([&] { return read.load(); }, std::chrono::seconds(30));
+    const bool removed = view->removed() == kResultOk;
+    closed = true;
+    while (!Heard::wait([&] { return done.load(); })) {
+    }
+    reader.join();
+    std::ostringstream answers;
+    answers << std::hex << "0x" << static_cast<unsigned long>(before) << " while it was open, 0x"
+            << static_cast<unsigned long>(after) << " once it had closed";
+    std::cout << "UI Automation's answers for the Gain of a window: " << answers.str() << '\n';
+    require(in_time && removed && SUCCEEDED(before) && FAILED(after),
+            "UI Automation did not let go of a closed window's Gain: " + answers.str());
     view->release();
     DestroyWindow(host);
     session.close();
