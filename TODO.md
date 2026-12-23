@@ -1110,6 +1110,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **HOST-26 — Streamline the release smoke and host walkthrough.**
+  22 December 2026, PR #784 ([host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
 - [x] **PLUG-113 — A speaker's level bar empty with "no audio yet".**
   22 December 2026, PR #781 ([window](docs/use/plugin-window.md)).
 - [x] **PLUG-111 — Make Plot options a pull-down menu.** 22 December 2026,

@@ -145,6 +145,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Tests (HOST-26) combine the Mac release smoke and window checks in the
+  same host sessions. Candidate CI compares the audible list at both rates.
+  The [guided test](docs/develop/host-testing.md#smoke-test-for-a-release)
+  offers core, window and extended runs. Release evidence needs recorded
+  observations and lists 96 kHz only when confirmed.
 - Plug-in windows (PLUG-111): `plot_menu()`, `plot_options_shown()` and
   `smoothing_title()` in `portable/response_view.hpp` decide the menu's
   items for both windows; `layout::options_beside_width` and

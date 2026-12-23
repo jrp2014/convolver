@@ -130,7 +130,7 @@ window_checks() {
     "$host Q3. Stayed on screen, scroll bar visible before scrolling, Log reachable, About these figures complete, scroll position kept? Dry at 0%, notes whole, no movement?"
   if [ "$host" = REAPER ]; then printf 'Leave Send all keyboard input to plug-in off.\n'; fi
   observe "Type Gain -12, Return. On Speakers, Clear Peaks. Type -3, Escape twice. Reopen if needed. Type -3 again, close with the close button, reopen and try host Undo." \
-    "$host Q4. Quieter on Return? First Escape restored -12 and kept window open, second closed it in REAPER? Gain after close and after Undo? Record any host shortcuts."
+    "$host Q4. Quieter on Return? On macOS Escape does not yet put -12 back (PLUG-115): what did the first Escape do, and did the second close the window in REAPER? Gain after close and after Undo? Record any host shortcuts."
   observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off, then restore it to on. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
     "$host Q5. Focus visible and scrolled into view? Where did it stick or leave, on and off? With navigation off, text and plot reachable? Buttons worked without starting playback, slider passed Space to host?"
   observe "On Response resize wide and tall, then as small as possible. Pick a recognisable size, close and reopen the editor. If GarageBand prevents resizing, say so." \
