@@ -2277,10 +2277,16 @@ int Editor::arrange(bool place_controls, bool defer) {
             : 0;
     const int slot = std::max(wrapped_height(small_, wide(meter_note()), prose),
                               wrapped_height(small_, L"\u26A0 " + wide(clip_note()), prose));
-    // Technical details, when shown, whole.
+    // Technical details, when shown, whole. The box wraps its text within
+    // its width less the margins the edit control keeps, which can be
+    // narrower than px(4): measured narrower, a long path such as the
+    // plug-in's file (DIAG-50) took a line more than the box shows, left
+    // empty under the text.
     const bool details_shown = on_details && reference_shown_;
+    const auto margins = reference_ ? SendMessageW(reference_, EM_GETMARGINS, 0, 0) : 0;
+    const int details_wide = prose - LOWORD(margins) - HIWORD(margins);
     const int details_h =
-        details_shown ? wrapped_height(small_, details_text(), prose - px(4)) + px(4) : 0;
+        details_shown ? wrapped_height(small_, details_text(), details_wide) + px(4) : 0;
     // The explanation's and the plot's (or the Routing table's) heights,
     // which frame_layout() sets.
     int explanation_h = keep_needs;
