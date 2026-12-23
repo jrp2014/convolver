@@ -347,10 +347,17 @@ void window() {
         NSViewController* controller = [[NSViewController alloc] init];
         controller.view = [[NSView alloc] initWithFrame:offered.frame];
         [controller.view addSubview:offered];
-        require(NSEqualSizes(controller.view.fittingSize, opening),
-                "fitted to the view, the window would be " +
-                    text(NSStringFromSize(controller.view.fittingSize)) + ", not " +
-                    text(NSStringFromSize(opening)));
+        const NSSize fitting = controller.view.fittingSize;
+        if (!NSEqualSizes(fitting, opening)) {
+            std::string holding; // What decides the height, for the log.
+            for (NSLayoutConstraint* c in [offered constraintsAffectingLayoutForOrientation:
+                                                       NSLayoutConstraintOrientationVertical])
+                holding += "\n  " + text(c.description);
+            require(false, "fitted to the view, the window would be " +
+                               text(NSStringFromSize(fitting)) + ", not " +
+                               text(NSStringFromSize(opening)) +
+                               "; vertical constraints:" + holding);
+        }
         NSWindow* fitted = [NSWindow windowWithContentViewController:controller];
         fitted.styleMask |= NSWindowStyleMaskResizable;
         fitted.releasedWhenClosed = NO;

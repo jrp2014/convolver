@@ -469,8 +469,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // whether the view is still being made, when its frame is its own.
     Widths widths_;
     NSSize userSize_;
-    NSSize
-        openedSize_; // AU-26: its opening size, which Auto Layout asks for (intrinsicContentSize).
     BOOL sized_;
     BOOL dragged_; // Between the window's live resize starting and ending.
     BOOL building_;
@@ -1058,30 +1056,23 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                        static_cast<double>(remembered.window_height)},
                                       {NSWidth(screen), NSHeight(screen)}, [self leastHeight]);
     building_ = NO;
-    openedSize_ = NSMakeSize(opening.width, opening.height);
-    [self setFrameSize:openedSize_];
-    // AU-26: weaker than any size a window holds or a user drags to, so the
-    // opening size counts only where nothing else gives the view one.
-    for (const auto orientation :
-         {NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical}) {
-        [self setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:orientation];
-        [self setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-                                       forOrientation:orientation];
-    }
+    [self setFrameSize:NSMakeSize(opening.width, opening.height)];
+    // AU-26: where Auto Layout decides the view's size, it is the opening
+    // size. The Audio Unit's view resizes with its host's window
+    // (autoresizingMask), so its frame no longer fixes its size, and a host
+    // that sizes its window to the view's fitting size (GarageBand, which
+    // runs the view in another process) otherwise got the top line's
+    // alone, about 40 points high, with everything under it hidden. The
+    // constraints are weaker (NSLayoutPriorityDefaultLow) than a window's
+    // own size and stronger than fitting's, so a size the host or the user
+    // gives the window still wins, and nothing the view shows changes them
+    // (PLUG-110). An intrinsic content size did not do it: the window
+    // test's fitting size stayed the top line's.
+    NSLayoutConstraint* wide = [self.widthAnchor constraintEqualToConstant:opening.width];
+    NSLayoutConstraint* high = [self.heightAnchor constraintEqualToConstant:opening.height];
+    wide.priority = high.priority = NSLayoutPriorityDefaultLow;
+    [NSLayoutConstraint activateConstraints:@[ wide, high ]];
     return self;
-}
-
-// AU-26: the view's size where Auto Layout decides it: its opening size.
-// The Audio Unit's view resizes with its host's window (autoresizingMask),
-// so its frame no longer fixes its size, and a host that sizes its window
-// to the view's fitting size (GarageBand, which runs the view in another
-// process) otherwise got the top line's alone, about 40 points high, with
-// everything under it hidden. Its priority (NSLayoutPriorityDefaultLow)
-// is above fitting's and below a window's own size, so a size the host or
-// the user gives the window still wins, and nothing the view shows changes
-// it (PLUG-110).
-- (NSSize)intrinsicContentSize {
-    return openedSize_;
 }
 
 // Adds `view` to the top under the others, with `space` points before the next.

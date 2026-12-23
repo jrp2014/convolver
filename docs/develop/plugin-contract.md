@@ -1334,8 +1334,8 @@ How each adapter meets the contract where its format differs:
   frame, a host whose window follows the view gets nothing fed back. Where
   Auto Layout sizes it instead (AU-26: Apple's view hosting, which runs
   the view in another process for GarageBand, fits its window to the
-  view), the view asks for its opening size (`intrinsicContentSize`), at
-  a priority below a window's own size, so the window opens at that size
+  view), constraints ask for its opening size, at a priority below a
+  window's own size and above fitting's, so the window opens at that size
   and keeps any size the host or the user gives it afterwards.
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
