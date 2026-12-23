@@ -20,7 +20,9 @@
   again while the other stays, which must be unchanged after every step
   (`tests/release/windows_side_by_side.py`). On 23 December 2026, from
   1.4.53 to 1.4.71, neither installer touched the other's files or
-  registry values. See [candidates](../docs/develop/releasing.md#candidates).
+  registry values. The job also opens the installed 32-bit plug-in in the
+  64-bit VSTHost's bridge and keeps what it shows, unchecked, as evidence.
+  See [candidates](../docs/develop/releasing.md#candidates).
 - Release CI (REL-56): `windows_installer.py` also seeds a per-user copy
   holding only the other architecture's binary and checks that it stays.
 
