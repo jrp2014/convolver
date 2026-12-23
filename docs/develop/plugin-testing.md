@@ -530,6 +530,9 @@ the step it was in.
 VST3-51: Gain's Value, held by a reader on another thread, is
 refused once the window has closed, as UI Automation has let go of the
 element.
+VST3-52: the status word's pixels on the screen match what its label
+paints after Bypassed and after Active again, so a word shorter than the
+last shows whole.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its
 height and Choose Filter its place after a shorter message, and the reload

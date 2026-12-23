@@ -2170,11 +2170,16 @@ int Editor::arrange(bool place_controls, bool defer) {
         if (!batch_failed)
             SetWindowPos(control, nullptr, x, y, w, h, flags);
     };
+    // VST3-52: a control moved or resized paints itself again. Windows
+    // would keep its old pixels instead, from its old top left, which a
+    // label whose words are not at its left (the status word, right-aligned)
+    // shows in the wrong place, cut at its edge or not at all.
     const auto put = [&](HWND control, int x, int y, int w, int h, bool shown = true) {
         if (!placing || !control)
             return;
         move(control, x, y, std::max(w, 0), std::max(h, 0),
-             SWP_NOZORDER | SWP_NOACTIVATE | (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS |
+                 (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
     };
     // A box's scroll bar only while its text is longer than it shows.
     const auto scroll_bar = [&](HWND box, bool wanted) {

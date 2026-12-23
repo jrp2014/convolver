@@ -2361,6 +2361,76 @@ void mix_note() {
     session.close();
 }
 
+// VST3-52: the columns of `control` that hold text as the screen shows it
+// now, read from its window (not painted for the test): the first and one
+// past the last column with a dark pixel, or {0, 0}.
+std::pair<int, int> ink(HWND control) {
+    RECT r{};
+    GetClientRect(control, &r);
+    const HDC screen = GetDC(control);
+    const HDC memory = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, r.right, r.bottom);
+    const auto old = SelectObject(memory, bitmap);
+    BitBlt(memory, 0, 0, r.right, r.bottom, screen, 0, 0, SRCCOPY);
+    int first = r.right, last = -1;
+    for (int x = 0; x < r.right; ++x)
+        for (int y = 0; y < r.bottom; ++y) {
+            const COLORREF c = GetPixel(memory, x, y);
+            if (GetRValue(c) + GetGValue(c) + GetBValue(c) < 3 * 128) {
+                first = std::min(first, x);
+                last = std::max(last, x);
+                break;
+            }
+        }
+    SelectObject(memory, old);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(control, screen);
+    return last < 0 ? std::pair{0, 0} : std::pair{first, last + 1};
+}
+
+// VST3-52 (jrp's 1.4.68 walkthrough): the status word, right-aligned in a
+// label as wide as the word, shows whole after a longer word. The label
+// then narrows from the left; moved with its old pixels, it kept the
+// longer word's place, so REAPER showed "Acti" after Bypassed and Audacity
+// nothing after Waiting for host. What the screen shows must be what the
+// label paints.
+void status_word() {
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Frame& frame = session.frame;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "status word: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "status word: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "status word: no window");
+    HWND status = item(shown, win::status);
+    const auto shows_whole = [&](const wchar_t* word) {
+        tick(shown, win::refresh_timer);
+        pump();
+        const auto seen = ink(status);
+        RedrawWindow(status, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+        const auto painted = ink(status);
+        require(text(status) == word && painted.second > painted.first && seen == painted,
+                "status word " + utf8(text(status)) + ": the screen shows columns " +
+                    std::to_string(seen.first) + " to " + std::to_string(seen.second) +
+                    ", the label paints " + std::to_string(painted.first) + " to " +
+                    std::to_string(painted.second));
+    };
+    shows_whole(L"Active");
+    c.setParamNormalized(bypass_id, 1.0);
+    shows_whole(L"Bypassed"); // Wider, to the left.
+    c.setParamNormalized(bypass_id, 0.0);
+    shows_whole(L"Active"); // Narrower again.
+    require(view->removed() == kResultOk, "status word: remove");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
 // VST3-51: a screen reader that still holds an element of the window when
 // it closes is told that it is gone; UI Automation has let go of it, so
 // nothing calls it once the host unloads the plug-in.
@@ -3090,6 +3160,7 @@ int main(int argc, char** argv) {
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);
+        step("status_word", status_word);
         step("closed_window_lets_go", closed_window_lets_go);
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });
