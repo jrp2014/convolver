@@ -250,7 +250,7 @@ def registry_key_exists(winreg, key, view):
         return False
 
 
-def check_windows_installer(setup, unpacked, architecture, validator=None):
+def check_windows_installer(setup, unpacked, architecture, validator=None, *, older_candidate=False):
     import winreg
 
     from installers import destinations, windows_folders
@@ -299,11 +299,13 @@ def check_windows_installer(setup, unpacked, architecture, validator=None):
     # Convolver left. Installing again over this one takes the same path,
     # with the uninstaller held for certain: started without /S, it waits on
     # its first page with its file in use, which refuses a delete or an
-    # overwrite but allows a rename. A publishing dry run's candidate from
-    # before the fix (1.4.68 or older) is passed over: on Arm it fails even
-    # without the hold.
+    # overwrite but allows a rename. A pull request's publishing dry run runs
+    # newer scripts on the last tag's candidate (--older-candidate); one from
+    # before the fix (1.4.68 or older) is passed over, as on Arm it fails
+    # even without the hold. A release run's own candidates always run it,
+    # whatever VERSION says.
     version = package_version(unpacked)
-    if as_numbers(version) <= (1, 4, 68):
+    if older_candidate and as_numbers(version) <= (1, 4, 68):
         print(f'Installing again over a held uninstaller passed over: {version} predates REL-54', flush=True)
     else:
         held = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)]) + f' _?={install_dir}')
@@ -438,7 +440,7 @@ def describe_machine(system):
     print(f'Machine: {detail}; Python {platform.python_version()} built for {sysconfig.get_platform()}', flush=True)
 
 
-def summarised_check(candidate_dir, platform_id, *, install=False, validator=None):
+def summarised_check(candidate_dir, platform_id, *, install=False, validator=None, older_candidate=False):
     """CI-88: check(), and a job-summary row for the case whether it passes
     or fails, even before the files' checksums are checked."""
     architecture = platform_policy(load_policy(ROOT / 'packaging/release-policy.json'), platform_id)['architecture']
@@ -448,17 +450,19 @@ def summarised_check(candidate_dir, platform_id, *, install=False, validator=Non
         record = {record['id']: record for record in candidate['platforms']}[platform_id]
         for name in (record['artifact'], *record.get('installers', [])):
             files[name] = sha256(candidate_dir / name)
-        check(candidate_dir, platform_id, install=install, validator=validator)
+        check(candidate_dir, platform_id, install=install, validator=validator, older_candidate=older_candidate)
     except BaseException:
         write_summary(platform_id, architecture, files, 'failed')
         raise
     write_summary(platform_id, architecture, files, 'passed')
 
 
-def check(candidate_dir, platform_id, *, install=False, validator=None, summary=False):
+def check(candidate_dir, platform_id, *, install=False, validator=None, summary=False, older_candidate=False):
     if summary:
         assert platform.system() == 'Windows', '--summary records Windows cases (CI-88)'
-        summarised_check(candidate_dir, platform_id, install=install, validator=validator)
+        summarised_check(
+            candidate_dir, platform_id, install=install, validator=validator, older_candidate=older_candidate
+        )
         return
     system = platform.system()
     describe_machine(system)
@@ -488,7 +492,9 @@ def check(candidate_dir, platform_id, *, install=False, validator=None, summary=
         if install:
             assert system in ('Windows', 'Darwin') and len(installers) == 1, '--install needs the package installer'
             if system == 'Windows':
-                check_windows_installer(candidate_dir / installers[0], unpacked, architecture, validator)
+                check_windows_installer(
+                    candidate_dir / installers[0], unpacked, architecture, validator, older_candidate=older_candidate
+                )
             else:
                 check_macos_installer(
                     candidate_dir / installers[0], candidate_dir / record['artifact'], unpacked, payload_team
@@ -506,6 +512,11 @@ if __name__ == '__main__':
         '--validator', type=Path, help='with --install on Windows, the SDK validator to run on the installed plug-in'
     )
     parser.add_argument('--summary', action='store_true', help='write the case to the job summary (Windows, CI-88)')
+    parser.add_argument(
+        '--older-candidate',
+        action='store_true',
+        help="the candidate is an earlier tag's, run with this checkout's scripts (a pull request's dry run)",
+    )
     args = parser.parse_args()
     if args.validator and not (args.install and platform.system() == 'Windows'):
         parser.error('--validator needs --install on Windows')
@@ -518,6 +529,7 @@ if __name__ == '__main__':
             install=args.install,
             validator=args.validator.resolve() if args.validator else None,
             summary=args.summary,
+            older_candidate=args.older_candidate,
         )
     else:
         parser.error('give --candidate and --platform, or --plugin')
