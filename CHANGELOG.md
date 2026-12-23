@@ -145,6 +145,30 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- VST3 (VST3-51): when Convolver's window closes on Windows, UI Automation
+  lets go of its Gain, Mix, Plot options and announcement elements. The call
+  that asks for this (`UiaDisconnectProvider`) was refused every time, as the
+  element had already forgotten its window. With a program reading the window
+  as a screen reader does, six or seven elements were still held when the
+  test ended, which could have crashed a host that unloads the plug-in. From
+  VST3-33 and VST3-48, so in no release. `vst3.editor` checks it.
+- VST3 (VST3-50): the reference count of the Windows window's own UI
+  Automation elements is atomic, from jrp's review. It guards against a
+  thread other than the window's holding an element. None was seen: in eight
+  runs of `vst3.editor`, six with a second program reading the window, every
+  call on an element, `AddRef` and `Release` included, came on the window's
+  thread, as `ProviderOptions_UseComThreading` asks.
+- Tests (TEST-6): on Windows `vst3.editor` ended with exit code 0xc0000409
+  and no message when its UI Automation listener took more than two seconds
+  to start on a busy machine: its thread was still running when the failure
+  was thrown. On a loaded 32-bit Windows runner this ended 36 of 108 runs,
+  each stopped in the listener's start, and none with the listener's thread
+  joined. The listener and each announcement now have 30 seconds, the test
+  prints how long they took, and a slow or failed start names the operation
+  and the elapsed time; a listener started late on purpose checks this. That
+  the same exit code on `main` at 1301e0d (22 December 2026) was this is
+  not shown (TEST-7). See
+  [plug-in tests](docs/develop/plugin-testing.md#plug-in-format-tests).
 - Tests (HOST-26) combine the Mac release smoke and window checks in the
   same host sessions. Candidate CI compares the audible list at both rates.
   The [guided test](docs/develop/host-testing.md#smoke-test-for-a-release)

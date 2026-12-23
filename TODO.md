@@ -1124,6 +1124,16 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **VST3-51 — Let go of the UI Automation elements of a closed window.**
+  23 December 2026, PR #783
+  ([screen readers](plugins/vst3/editor_win_access.cpp)).
+- [x] **VST3-50 — Count the UI Automation elements' references atomically.**
+  22 December 2026, PR #783
+  ([screen readers](plugins/vst3/editor_win_access.cpp)).
+- [x] **TEST-6 — Report a slow start of the Windows window test's listener.**
+  22 December 2026, PR #783: the listener's thread is stopped and joined
+  when the start fails, and the message names the operation and the elapsed
+  time ([window test](tests/vst3/editor_win_tests.cpp)).
 - [x] **HOST-26 — Streamline the release smoke and host walkthrough.**
   22 December 2026, PR #784 ([host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
 - [x] **PLUG-113 — A speaker's level bar empty with "no audio yet".**
