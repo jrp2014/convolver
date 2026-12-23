@@ -2307,7 +2307,7 @@ void response_workspace() {
         // at the right margin (the Audio Unit's view has no Bypass).
         [view layoutSubtreeIfNeeded];
         const NSRect status = [view convertRect:view.statusField.bounds fromView:view.statusField];
-        require(std::abs(NSMaxX(status) - (900 - convolver::view::margin)) <= 1,
+        require(std::abs(NSMaxX(status) - (900 - convolver::view::layout::margin)) <= 1,
                 "resizing: at 900 points the status ends at " + std::to_string(NSMaxX(status)));
         [response chooseView:ResponseView::frequency];
         // Narrower than the least: laid out at 560 points; the frame stays
