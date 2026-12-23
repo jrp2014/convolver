@@ -51,12 +51,23 @@ pre-commit runs it whenever the file changes.
   scrolls between them. On Windows, the mouse wheel over Gain, Mix, Gain
   mode or Latency now scrolls the window unless that control has the
   focus, so scrolling through the window no longer changes a setting.
-  Where the host allows,
+  Where the host allows (GarageBand does not),
   drag its corner to make it
   larger (from 560 points wide): the plot and tables take the room while
   text stays easy to read, and it opens at the size you last gave it, or
   560 × 640 ([opening the
   window]({docs}/plugin-window.md#opening-the-window)).
+- **Upgrading on Windows finishes.** Installing over an earlier version
+  could stop half-way with "Cannot remove the previous uninstaller",
+  after removing that version, leaving no Convolver installed; it did on
+  Windows 11 on Arm. Every earlier Windows installer could do this. If
+  Windows still holds the old uninstaller, setup now moves it aside for
+  Windows to delete at the next restart and carries on ([upgrading on
+  Windows]({docs}/install.md#upgrading-on-windows)).
+- On Windows, the status word beside the dot at the top of the window
+  shows whole after it changes. After a longer word, such as "Bypassed",
+  it could be cut short ("Acti") or missing until the window was drawn
+  again.
 - In REAPER, a key that the focused control in the VST3 window uses stays
   with it: Space presses a focused button on macOS instead of starting
   playback, and on Windows Return sets and Escape cancels what you typed
@@ -170,8 +181,12 @@ pre-commit runs it whenever the file changes.
   refusals, workspaces and Gain modes, every note whole at the smallest
   width, and resizing at laptop, desktop and ultrawide widths; the keys
   REAPER passes to the VST3 window; the slider values and the refusal
-  notification that a UI Automation client reads, not Narrator itself; and the gain reduction a host is told, with six deliberate
-  faults that each fail that test.
+  notification that a UI Automation client reads, not Narrator itself; the gain reduction a host is told, with six deliberate
+  faults that each fail that test; the status word's pixels on the
+  screen after it changes; the Audio Unit window's opening size, opened
+  out of process as GarageBand opens it; and each Windows installer run
+  again over itself while the previous uninstaller is held, on Windows
+  Server 2022 and 2025 and Windows 11 on Arm.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer

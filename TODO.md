@@ -1124,6 +1124,16 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **AU-26 — Audio Unit window at its own size in GarageBand.** 23
+  December 2026, PR #785. The 1.4.68 Mac smoke found GarageBand opening
+  the window at 1123 by 162 points, only the top line showing; the next
+  candidate's Mac smoke confirms the fix in GarageBand
+  ([plug-in contract](docs/develop/plugin-contract.md)).
+- [x] **REL-54 — Finish a Windows upgrade when the old uninstaller is held.**
+  23 December 2026, PR #786 ([upgrading on Windows](docs/use/install.md#upgrading-on-windows)).
+- [x] **VST3-52 — Show the Windows status word whole after it changes.**
+  23 December 2026, PR #787
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
 - [x] **VST3-51 — Let go of the UI Automation elements of a closed window.**
   23 December 2026, PR #783
   ([screen readers](plugins/vst3/editor_win_access.cpp)).

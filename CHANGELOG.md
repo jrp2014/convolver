@@ -97,6 +97,23 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Windows installer (REL-54): an upgrade no longer stops half-way with
+  "Cannot remove the previous uninstaller. Close hosts and retry." after
+  removing the previous version, which left no Convolver installed. In
+  1.4.68's walkthrough on Windows 11 on Arm, the 1.4.53 uninstaller had
+  run and exited, but Windows still held its file. The installer now tries
+  to delete it for 10 seconds, then moves it aside as
+  `Uninstall-previous.exe`, which Windows deletes at the next restart (and
+  an uninstall removes), and writes the new uninstaller before any other
+  file. Should even that fail, it stops before installing anything and
+  says to restart Windows and run it again. Every published Windows
+  installer had the abort. See
+  [upgrading on Windows](docs/use/install.md#upgrading-on-windows).
+- VST3 on Windows (VST3-52): the status word beside the dot shows whole after
+  it changes. After a longer word, such as "No filter" or "Bypassed", it was
+  cut ("Acti" in REAPER) or left out (Audacity, after "Waiting for host")
+  until something else made the window draw it again. Found in jrp's
+  walkthrough of 1.4.68 at 250% scaling; it happens at 100% too.
 - Plug-ins (PLUG-113): in Response on macOS and Windows, a speaker's level
   bar is empty while its line says "no audio yet", instead of showing the
   level from before Clear Peaks, and on Windows it shrinks as the level
@@ -145,6 +162,39 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Plug-ins (AU-26): the Audio Unit window opens at its own size where
+  Auto Layout sizes it. Since the window became resizable (EDGE-2), the
+  view resizes with its host's window and its frame no longer fixed its
+  size, so in GarageBand, whose view hosting fits the window to the
+  view, the 1.4.68 candidate's window showed only the top line,
+  everything under it hidden. Constraints now ask for the view's opening
+  size, below a window's own size
+  ([plug-in contract](docs/develop/plugin-contract.md)). Apple's
+  out-of-process view hosting, which GarageBand uses, keeps the window at
+  the size it opened at, so it cannot be resized there. Released versions
+  are not affected.
+- Tests (AU-26): the window test holds the view as a view controller's
+  view and checks the fitting size, the opening size of a window made from
+  the controller and that sizes given later stay; the Audio Unit workflow
+  opens the installed unit's window through `AUAudioUnit`'s
+  `requestViewController`, in process and out of process as GarageBand
+  does (`tests/au/remote_view.swift`).
+- Release tests (REL-54): the Windows clean machines install each
+  candidate's setup a second time over itself, as an upgrade does, while
+  the installed uninstaller is held (mapped as a program image, which
+  refuses a delete but allows a rename), and check that it was moved aside, that the same files
+  are in place, and that the uninstall removes the moved copy too. A pull
+  request's publishing dry run, which runs its scripts on the last tag's
+  candidate, passes over a candidate from 1.4.68 or older
+  (`--older-candidate`); release runs always run the check. Clean
+  machines only ever installed fresh, so nothing tested that path
+  ([clean machines](docs/develop/releasing.md#publishing-a-preview)).
+- VST3 (VST3-52): the Windows window's layout moves its controls with
+  `SWP_NOCOPYBITS`, so each one moved or resized paints itself again rather
+  than keeping its old pixels from its old top left. `vst3.editor` compares
+  the status word's pixels on the screen with what the label paints, after
+  Bypassed and after Active again; under Wine it failed without the fix
+  ("the screen shows columns 0 to 53, the label paints 3 to 53").
 - VST3 (VST3-51): when Convolver's window closes on Windows, UI Automation
   lets go of its Gain, Mix, Plot options and announcement elements. The call
   that asks for this (`UiaDisconnectProvider`) was refused every time, as the
