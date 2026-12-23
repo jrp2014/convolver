@@ -115,6 +115,12 @@ These still apply to new work:
   work's locked part. A failure forced in AudioToolbox, which the work then
   calls and which allocates now and then, most likely ended `au.adapter`
   once with an uncaught `std::bad_alloc` (FFT-7).
+- A test that starts a `std::thread` must join it however it leaves, a
+  thrown failure included: destroying a running thread ends the program
+  without a message (exit code 0xc0000409 on Windows). In a class, start it
+  from a constructor that delegates to another, so that the destructor runs
+  if the start throws, as `Heard` in `tests/vst3/editor_win_tests.cpp` does
+  (TEST-6).
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
