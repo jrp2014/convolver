@@ -702,6 +702,7 @@ jobs:
           grep -q 'window\.face\.qt6\.200' window-tests.txt
           grep -q 'vst3\.editor' window-tests.txt
           grep -q 'window\.program' window-tests.txt
+          grep -q 'window\.headless' window-tests.txt
       # The plug-in is of no use without the window program beside its
       # library: building the plug-in alone must put it there, and put it
       # back when it has gone.
@@ -714,6 +715,21 @@ jobs:
           rm "$program"
           cmake --build build-vst3 --parallel --target convolver_vst3
           test -x "$program"
+      # The same plug-in without sanitizers, whose library any program can
+      # load: the SDK's validator scans it and plays through it with no
+      # display named, and the dynamic linker loads nothing of the desktop
+      # (tests/window/headless_module.py). The instrumented build above can
+      # only check which libraries the plug-in's library names.
+      - name: Check that the plug-in scans and plays with no display and no desktop library
+        if: matrix.window
+        run: |
+          cmake -S . -B build-headless -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_VST3=ON \
+            "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF \
+            -DCONVOLVER_BUILD_LINUX_WINDOW=ON
+          cmake --build build-headless --parallel --target convolver_vst3
+          ctest --test-dir build-headless -V -R '^window\.headless$' | tee headless.txt
+          grep -q 'The SDK validator passed with no display' headless.txt
       # A test renamed away from the selection fails rather than passing unrun.
       - name: Test
         run: >-

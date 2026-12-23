@@ -4,6 +4,7 @@
 // and collects the program (program.hpp), against the scripted program
 // (scripted_program.cpp), which this build puts beside this test.
 #include "face.hpp"
+#include "holder.hpp"
 #include "messages.hpp"
 #include "program.hpp"
 #include "scripted.hpp"
@@ -129,7 +130,7 @@ std::string program_path() {
 // tests that need the number ask the program for it through a file.
 void starts_and_stops() {
     std::string error;
-    require(!Program::start("/nonexistent/convolver-window-qt6", 1, false, error) &&
+    require(!Program::start("/nonexistent/convolver-window-qt6", 1, error) &&
                 error.find("could not start /nonexistent/convolver-window-qt6: ") == 0 &&
                 error.find("No such file") != std::string::npos,
             "a missing program: " + error);
@@ -140,7 +141,7 @@ void starts_and_stops() {
     require(leak >= 0, "open a file to leak");
     {
         Scripted script("hello\nexpect hello\nshown\nexpect summary\n");
-        auto program = Program::start(program_path(), 0x1234abcd, false, error);
+        auto program = Program::start(program_path(), 0x1234abcd, error);
         require(program != nullptr, "start: " + error);
         script.wait_for("start ");
         require(script.last("start ") == "start --parent 305441741 --socket 3 open: 0 1 2 3",
@@ -177,7 +178,7 @@ void starts_and_stops() {
         std::string how;
         for (int tries = 0; tries < 3 && how != "exited with status 0"; ++tries) {
             Scripted script("hello\nleave\n");
-            auto program = Program::start(program_path(), 1, false, error);
+            auto program = Program::start(program_path(), 1, error);
             require(program != nullptr, error);
             script.wait_for("leave");
             const auto before = std::chrono::steady_clock::now();
@@ -191,7 +192,7 @@ void starts_and_stops() {
     // How a program that ends by itself is described.
     {
         Scripted script("exit 3\n");
-        auto program = Program::start(program_path(), 1, false, error);
+        auto program = Program::start(program_path(), 1, error);
         require(program != nullptr, error);
         Message got;
         script.wait([&] { return program->receive(got) == Received::ended; }, "the exit");
@@ -202,7 +203,7 @@ void starts_and_stops() {
     }
     {
         Scripted script("die\n");
-        auto program = Program::start(program_path(), 1, false, error);
+        auto program = Program::start(program_path(), 1, error);
         require(program != nullptr, error);
         Message got;
         script.wait([&] { return program->receive(got) == Received::ended; }, "the signal");
@@ -212,7 +213,7 @@ void starts_and_stops() {
     // closing still ends it at once.
     {
         Scripted script("ignore\n");
-        auto program = Program::start(program_path(), 1, false, error);
+        auto program = Program::start(program_path(), 1, error);
         require(program != nullptr, error);
         script.wait_for("ignore");
         std::size_t queued = 0;
@@ -250,7 +251,7 @@ std::vector<std::string> children() {
 void held_by_another() {
     Scripted script("hello\nheld\nignore\n");
     std::string error;
-    auto program = Program::start(program_path(), 1, false, error);
+    auto program = Program::start(program_path(), 1, error);
     require(program != nullptr, error);
     script.wait_for("ignore");
     const std::string held = script.last("held ");
@@ -352,76 +353,56 @@ void summaries() {
 
 // The program's side: a file choice carries the request number its dialog
 // opened under, and a dialog whose project has been replaced is over.
-// A watcher that has woken says so and waits for the summary the plug-in
-// sends in answer, for so long and no longer.
-void watcher_wakes() {
+// What a program said before it ended is read, also when it ended with
+// something of the plug-in's unread: Linux then reports a reset first, and
+// the messages sent ahead of the closing (why no window can be shown) come
+// after it.
+void reads_past_a_reset() {
     std::array<int, 2> ends{-1, -1};
     require(::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, ends.data()) == 0, "pair");
-    {
-        Session session(ends[1]);
-        Message got;
-        require(receive(ends[0], got) == Received::message && got.kind == Kind::hello, "hello");
-        // The plug-in's hello has waited in the socket since the start.
-        require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent,
-                "hello");
-        const auto before = std::chrono::steady_clock::now();
-        require(!session.woken(std::chrono::milliseconds(150)) &&
-                    std::chrono::steady_clock::now() - before >= std::chrono::milliseconds(150) &&
-                    std::chrono::steady_clock::now() - before < std::chrono::seconds(5),
-                "a watcher did not wait its time for the summary, or waited longer");
-        require(receive(ends[0], got) == Received::message && got.kind == Kind::woken, "woken");
-        std::thread plug_in([&] {
-            Message asked;
-            while (receive(ends[0], asked) != Received::message)
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            Summary s;
-            s.request = 4;
-            s.filter = "now.wav";
-            std::this_thread::sleep_for(std::chrono::milliseconds(30));
-            send(ends[0], Kind::summary, summary(s), Wait::never);
-        });
-        const bool told = session.woken(std::chrono::seconds(5));
-        plug_in.join();
-        require(told && session.shown().filter == "now.wav",
-                "a woken watcher did not get the summary it asked for");
-    }
+    Summary unread;
+    unread.filter = "unread.wav";
+    require(send(ends[0], Kind::summary, summary(unread), Wait::never) == Sent::sent &&
+                send(ends[1], Kind::failed, "no X11 display", Wait::never) == Sent::sent,
+            "the two messages");
+    ::close(ends[1]);
+    Message got;
+    require(receive(ends[0], got) == Received::message && got.kind == Kind::failed &&
+                got.payload == "no X11 display",
+            "what a program said before it ended with a message unread was lost");
+    require(receive(ends[0], got) == Received::ended, "the end after it");
     ::close(ends[0]);
-    ::close(ends[1]);
-    require(::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, ends.data()) == 0, "pair");
-    {
-        Session session(ends[1]);
-        // Told to leave: the program ends and takes the holder with it,
-        // which a socket that only closes does not ask for.
-        require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent &&
-                    send(ends[0], Kind::leave, {}, Wait::never) == Sent::sent,
-                "leave");
-        const Session::Update told = session.read();
-        require(told.ended && told.leave, "a program told to leave did not");
-        ::close(ends[0]);
-        const Session::Update closed = session.read();
-        require(closed.ended && !closed.leave, "a closed socket was read as being told to leave");
-        const auto before = std::chrono::steady_clock::now();
-        require(!session.woken(std::chrono::seconds(5)) &&
-                    std::chrono::steady_clock::now() - before < std::chrono::seconds(4),
-                "a watcher waited for a plug-in that has gone");
-    }
-    ::close(ends[1]);
-    // The plug-in closes with something of the program's unread: Linux
-    // reports a reset before the leave that was sent ahead of the closing,
-    // and the leave is still read.
-    require(::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, ends.data()) == 0, "pair");
-    {
-        Session session(ends[1]);
-        session.shown_in_host({560, 220}); // Never read by the other side.
-        require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent &&
-                    send(ends[0], Kind::leave, {}, Wait::never) == Sent::sent,
-                "leave");
-        ::close(ends[0]);
-        const Session::Update told = session.read();
-        require(told.ended && told.leave && session.told_to_leave(),
-                "a leave sent before a closing with messages unread was lost");
-    }
-    ::close(ends[1]);
+}
+
+// The holder without an X server and without the X11 client library: each
+// says why, and which of them is about the whole host. (With an X server:
+// the tests of the view.)
+void holder_without_x11() {
+    const std::string missing = xcb_problem("libconvolver-no-such-library.so.1");
+    require(missing.find("libconvolver-no-such-library.so.1 cannot be loaded") != std::string::npos,
+            "a missing X11 client library was not named: " + missing);
+    // A library that loads and is not libxcb.
+    const std::string other = xcb_problem("libc.so.6");
+    require(other.find("libc.so.6 has no xcb_connect") != std::string::npos,
+            "a library without libxcb's functions was taken: " + other);
+    require(xcb_problem("libxcb.so.1").empty(),
+            "libxcb.so.1, which this test needs installed: " + xcb_problem("libxcb.so.1"));
+    const char* had = std::getenv("DISPLAY");
+    const std::string display = had ? had : "";
+    ::unsetenv("DISPLAY");
+    Holder::Problem problem;
+    require(!Holder::make(1, problem) && problem.whole_host &&
+                problem.why == "no X11 display: DISPLAY is not set",
+            "a holder without DISPLAY: " + problem.why);
+    ::setenv("DISPLAY", ":convolver-no-such-display", 1);
+    problem = {};
+    require(!Holder::make(1, problem) && !problem.whole_host &&
+                problem.why == "cannot open the X11 display \":convolver-no-such-display\"",
+            "a holder with a display that is not there: " + problem.why);
+    if (had)
+        ::setenv("DISPLAY", display.c_str(), 1);
+    else
+        ::unsetenv("DISPLAY");
 }
 
 // How the plug-in starts the program, and nothing else, is read.
@@ -430,17 +411,13 @@ void program_arguments() {
         return arguments(static_cast<int>(words.size()), words.data());
     };
     const auto plain = read({"p", "--parent", "305441741", "--socket", "3"});
-    require(plain && plain->parent == 305441741UL && plain->socket == 3 && !plain->wait,
+    require(plain && plain->parent == 305441741UL && plain->socket == 3,
             "the arguments of a start");
-    const auto watcher = read({"p", "--parent", "7", "--socket", "3", "--wait"});
-    require(watcher && watcher->parent == 7 && watcher->socket == 3 && watcher->wait,
-            "the arguments of a watcher");
     require(!read({"p"}) && !read({"p", "--parent", "7"}) &&
                 !read({"p", "--parent", "0", "--socket", "3"}) &&
                 !read({"p", "--parent", "7", "--socket", "x"}) &&
                 !read({"p", "--parent", "7", "--socket", "3", "--other"}) &&
-                !read({"p", "--wait", "--parent", "7", "--socket", "3"}) &&
-                !read({"p", "--parent", "7", "--socket", "3", "--wait", "--wait"}),
+                !read({"p", "--parent", "7", "--socket", "3", "--wait"}),
             "arguments the plug-in never gives were read");
 }
 
@@ -518,7 +495,8 @@ int main() {
         session_socket();
         summaries();
         program_arguments();
-        watcher_wakes();
+        reads_past_a_reset();
+        holder_without_x11();
         session_requests();
         none_left();
     } catch (const std::exception& error) {

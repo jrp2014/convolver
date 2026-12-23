@@ -21,14 +21,12 @@ bool known(std::uint32_t kind) {
     switch (static_cast<Kind>(kind)) {
     case Kind::hello:
     case Kind::summary:
-    case Kind::leave:
     case Kind::shown:
     case Kind::load:
     case Kind::set_bypass:
     case Kind::failed:
     case Kind::closed:
     case Kind::missed:
-    case Kind::woken:
         return true;
     }
     return false;
@@ -198,7 +196,7 @@ Received receive(int fd, Message& out) {
                 continue;
             // The other side closed with something of ours unread: Linux
             // says so once, before the messages it sent ahead of closing
-            // (the plug-in's leave), which are still to be read.
+            // (a program's reason for ending), which are still to be read.
             if (errno == ECONNRESET && !reset) {
                 reset = true;
                 continue;

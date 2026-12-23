@@ -608,17 +608,31 @@ It is off in every preset and release build, so the published plug-in still
 has no window on Linux. With it, on Linux:
 
 - the VST3 plug-in offers a view (`plugins/vst3/editor_linux.cpp`) that
-  starts a window program from the folder its own library is in, gives it
-  the host's X11 window and exchanges messages with it over a socket pair
-  (`plugins/window/`);
+  puts one plain window of its own in the host's X11 window (the holder,
+  `plugins/window/holder.cpp`), starts a window program from the folder its
+  own library is in with the holder to fill, and exchanges messages with it
+  over a socket pair (`plugins/window/`);
+- the plug-in is compiled against libxcb's headers (`libxcb1-dev`, which
+  `libx11-dev` brings) and is not linked with libxcb: it loads the library
+  itself when a host opens the window, so it scans, loads and plays without
+  it and without a display;
 - where Qt 6 (`qt6-base-dev`) and Xlib (`libx11-dev`) are installed, the
   window program `convolver-window-qt6` is built and copied beside the
   plug-in's library in its bundle, also when the plug-in alone is built
   (`--target convolver_vst3`);
-- CTest gains `window.program` (the messages, and starting, stopping and
-  collecting a program) and `vst3.editor` (the view with a test as the host
-  and a scripted program in place of a real one), neither of which needs a
-  display;
+- CTest gains `window.program` (the messages, starting, stopping and
+  collecting a program, and the holder's refusals without a display), which
+  needs no display, and `vst3.editor` (the view with a test as the host and
+  a scripted program in place of a real one). `vst3.editor` gives the view
+  real X11 windows: it starts an X server without a screen for itself
+  (`xvfb`), limited to 64 clients, and fails if any of the server's places
+  for clients has not come back after its cases, after 80 openings, or
+  after a host is killed with windows open;
+- CTest gains `window.headless`
+  ([`tests/window/headless_module.py`](../../tests/window/headless_module.py)):
+  the plug-in's library names no desktop library, and in a build without
+  sanitizers the VST3 SDK's validator scans and plays it with no display
+  while the dynamic linker loads none;
 - CTest gains `window.face.qt6.100`, `.150` and `.200`: the Qt 6 program in
   a real X11 window at those desktop scales, used through the accessibility
   interface, the pointer and the keyboard

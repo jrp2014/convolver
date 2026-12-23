@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-112 (a prototype): the one place where a face's window goes into the
-// host's X11 window, for the faces whose toolkits make X11 windows (Qt 6,
-// GTK 4, and GTK 3 under the web face). The trial behind the plan found
+// window the plug-in gives it, for the faces whose toolkits make X11
+// windows (Qt 6, GTK 4, and GTK 3 under the web face). That window is the
+// holder, which the plug-in keeps in the host's X11 window and keeps the
+// host's size (holder.hpp): to a face it is "the host's window" below, its
+// one source of size and lifetime. The trial behind the plan found
 // that each toolkit's own embedding (Qt's foreign parent, GTK's plug) hides
 // the controls from screen readers, while an ordinary window of the
 // toolkit's, taken out of the window manager's care and given the host's
@@ -25,22 +28,9 @@ using XWindow = unsigned long;
 // toolkit tries and ends the program in its own way; empty when one can.
 std::string display_problem();
 // Makes `own`, a realized top-level window of the toolkit's that is not yet
-// shown, a child of the host's `parent` at its top left, outside the window
-// manager's care. False when the host's window is not there (any more).
+// shown, a child of `parent` at its top left, outside the window manager's
+// care. False when `parent` is not there (any more).
 bool place_in_host(XDisplay* display, XWindow own, XWindow parent);
-// The holder: a plain window that fills the host's `parent` and that the
-// face's window goes into, instead of into `parent` itself. It outlives
-// the program that makes it (the X server keeps it until `parent` is
-// destroyed or let_go() destroys it), because some hosts take the first
-// window put into theirs as the plug-in's window for good and destroy
-// their own when it goes: Ardour's toolkit does. Without the holder a
-// window program that ended would take the host's window with it, and no
-// later start could show anything until the host made a new view.
-// hold(): the holder in `parent`, made if it has none; 0 when `parent` is
-// not there. let_go(): destroys it, on a connection of its own, when the
-// host takes the view out of its window.
-XWindow hold(XDisplay* display, XWindow parent);
-void let_go(XWindow parent);
 // Gives `own` the keyboard. The window manager does not, as the window is
 // not its to manage, and without it typing follows the pointer: called on
 // each click in the window, with the click's own time from the X server
@@ -77,22 +67,6 @@ struct Area {
 };
 std::optional<Area> area_of(XDisplay* display, XWindow parent);
 void follow(XDisplay* display, XWindow parent);
-// For a watcher (the plan's "One opening"): waits, on an X11 connection of
-// its own and without a toolkit, until the X server says that the host has
-// shown its window again: that `parent`, or the host's top-level window
-// above it, has been mapped. A host that only hides its plug-in window on
-// closing it (Ardour) tells the plug-in nothing when it shows the window
-// again, and this is how the plug-in learns of it. While it waits it
-// says in the holder, in the X server's own font, that the window has
-// stopped and that closing and reopening it brings it back.
-enum class Waited {
-    shown,      // The host has shown its window again.
-    told,       // The plug-in has sent something: read it, then wait again.
-    gone,       // `parent` was destroyed, or is not there.
-    left,       // The other end of `socket` closed: the plug-in has gone.
-    no_display, // No X11 display can be opened.
-};
-Waited wait_until_shown(XWindow parent, int socket);
 // Says that the dialog window `dialog` belongs to `host` (host_window()).
 void make_transient(XDisplay* display, XWindow dialog, XWindow host);
 // The host's own top-level window above `parent`: what a dialog is

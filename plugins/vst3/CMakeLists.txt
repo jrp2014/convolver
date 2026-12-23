@@ -295,10 +295,13 @@ if(CONVOLVER_BUILD_TESTS)
     elseif(CONVOLVER_BUILD_LINUX_WINDOW)
         # PLUG-112, a prototype: the view with this test as the host and
         # the scripted window program, which is beside the test, where the
-        # view looks for its program. It needs no display.
+        # view looks for its program. The host's window is a real X11
+        # window: the test starts an X server without a screen (Xvfb) for
+        # itself, limited to 64 clients.
+        find_package(X11 REQUIRED)
         convolver_vst3_test_program(convolver_vst3_editor_tests
             "${PROJECT_SOURCE_DIR}/tests/vst3/editor_linux_tests.cpp")
-        target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting)
+        target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting X11::X11)
         target_include_directories(convolver_vst3_editor_tests PRIVATE
             "${PROJECT_SOURCE_DIR}/tests/window")
         set_target_properties(convolver_vst3_editor_tests PROPERTIES
@@ -306,6 +309,20 @@ if(CONVOLVER_BUILD_TESTS)
         add_dependencies(convolver_vst3_editor_tests convolver_window_scripted)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;window;real-libraries" TIMEOUT 180)
+        # The plug-in's library names no desktop library: it loads libxcb
+        # itself, when a host opens the window. Where any program can load
+        # the library (no sanitizers), the SDK's validator also scans and
+        # plays with no display, and nothing of the desktop is loaded.
+        find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+        set(headless_validator "")
+        if(CONVOLVER_VST3_RUNTIME_VALIDATION AND NOT CONVOLVER_SANITIZERS)
+            set(headless_validator "$<TARGET_FILE:validator>" "${bundle}")
+        endif()
+        add_test(NAME window.headless COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/window/headless_module.py" "$<TARGET_FILE:convolver_vst3>"
+            ${headless_validator})
+        set_tests_properties(window.headless PROPERTIES LABELS "vst3;window;real-libraries"
+            TIMEOUT 180 SKIP_RETURN_CODE 77)
         # A small host with a real X11 window, to try a face with the real
         # view (tests/window/faces_test.py, or by hand on a desktop).
         find_package(X11 QUIET)

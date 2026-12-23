@@ -13,8 +13,9 @@ cancelled dialog, a project restored while the dialog is open, keyboard
 focus, the host resizing its window with and without telling the view, a
 second instance in the same host whose program is killed while the first
 goes on, the host closing its window first, reopening at once with another
-size, reopening on a desktop whose scale has changed, and the program ended
-from outside. With --scale it starts on a scaled desktop.
+size, reopening on a desktop whose scale has changed, the program ended
+from outside, and the host killed with its window open. With --scale it
+starts on a scaled desktop.
 
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
@@ -380,6 +381,7 @@ def check(args, env, scratch, notes):
 
     host = Host(args.host, env, scratch / 'host.txt')
     one, two = Instance(host), Instance(host, 2)
+    killed = False
     try:
         # The window opens with what plays.
         wait_for(one.windows, 'the host to attach the view')
@@ -648,16 +650,16 @@ def check(args, env, scratch, notes):
         require(two.state('bypass') == '1', "the first window's Bypass changed the second instance")
         choose(third)
         wait_for(lambda: one.state('filter') == 'hall.wav', "the first window's file dialog after the other's crash")
-        # No window comes back by itself: a watcher waits, and shows nothing.
+        # No window comes back by itself, and no program is started for it.
         time.sleep(1.0)
-        require(len(screen.faces()) == 1, 'the killed window came back by itself')
+        require(len(screen.faces()) == 1 and programs() == [first], 'the killed window came back by itself')
         # The holder stays in the host's window, empty: a host that takes
         # the first window put into its own as the plug-in's for good
         # (Ardour) keeps its window, for the window to come back in.
         require(holder_alone(two.windows()[1]), "the second instance's area does not hold the empty holder alone")
         require(not two.last('area-destroyed'), "the host destroyed its window when the program's went")
         # And it says, in the window itself, that the window has stopped
-        # and what brings it back: the watcher draws that in the holder.
+        # and what brings it back: the plug-in draws that in the holder.
         stopped = geometry(env, two.windows()[1])[1][0][0]
         wait_for(lambda: colours(stopped) > 1, 'the stopped window to say that it has stopped')
         if args.keep:
@@ -665,7 +667,6 @@ def check(args, env, scratch, notes):
                 ['import', '-window', str(stopped), str(Path(args.keep) / f'{args.face}-scale-{scale:g}-stopped.png')],
                 env,
             )
-        (second,) = set(programs()) - {first}
         # The user closes and reopens the second plug-in window, in a host
         # that only hides it and tells the view nothing (Ardour): the
         # window comes back.
@@ -673,8 +674,10 @@ def check(args, env, scratch, notes):
         time.sleep(0.5)
         require(len(screen.faces()) == 1, 'hiding the host window started a window')
         two.done('show', 'unhidden')
+        wait_for(lambda: len(programs()) == 2, 'a program for the reopened second window')
+        (second,) = set(programs()) - {first}
         other = wait_for(lambda: face_of(second), "the reopened second window's controls")
-        require(sorted(programs()) == sorted([first, second]), 'the window that came back is not the watcher')
+        require(fills(two.windows()[1]), 'the window that came back does not fill the holder that stayed')
         wait_for(
             lambda: screen.checked(screen.find(other, CHECKS, 'Bypass')), 'the reopened second window to show Bypass on'
         )
@@ -756,11 +759,10 @@ def check(args, env, scratch, notes):
         require(not screen.faces(), 'the window was started again by itself')
         require(one.state('filter') == 'hall.wav' and one.state('bypass') == '1', 'the plug-in lost its state')
         # A host that removes the view and attaches it again on reopening:
-        # a new opening, and the old one's watcher goes.
-        (watcher,) = programs()
+        # a new opening.
+        require(not programs(), 'a program was left for the stopped window')
         one.say('attach')
         wait_for(lambda: len(programs()) == 1 and screen.faces(), 'the window to come back when reopened')
-        require(watcher not in programs(), "the old opening's watcher stayed")
         face = screen.faces()[0]
         wait_for(lambda: screen.find(face, LABELS, 'hall.wav'), "the filter's name after reopening")
 
@@ -775,6 +777,17 @@ def check(args, env, scratch, notes):
         wait_for(lambda: not screen.faces(), 'the controls to leave the accessibility list')
         require(host.process.poll() is None, 'the host ended')
         require(not logged('cannot be shown'), 'a window was given up for the whole host')
+
+        # The host is killed with a window open: the window program ends,
+        # and nothing of the plug-in's is left on the display.
+        one.say('attach')
+        wait_for(lambda: len(programs()) == 1 and screen.faces(), 'the window before the host is killed')
+        (left,) = programs()
+        host.process.kill()
+        host.process.wait()
+        wait_for(lambda: not Path(f'/proc/{left}').exists(), 'the window program to end with its killed host')
+        wait_for(lambda: not screen.faces(), "the killed host's controls to leave the accessibility list")
+        killed = True
     finally:
         if sys.exc_info()[0] is not None and args.keep and shutil.which('import'):
             # What was on the screen when a check failed.
@@ -783,7 +796,7 @@ def check(args, env, scratch, notes):
         if log.exists():
             notes.append('Convolver log:\n' + log.read_text(encoding='utf-8', errors='replace'))
         notes.append('Host:\n' + (scratch / 'host.txt').read_text(encoding='utf-8', errors='replace'))
-    require(status == 0, f'the host exited with status {status}')
+    require(killed and status == -signal.SIGKILL, f'the host exited with status {status} before the test killed it')
 
 
 def main():

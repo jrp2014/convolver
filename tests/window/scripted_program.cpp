@@ -67,8 +67,6 @@ const char* name(Kind kind) {
         return "hello";
     case Kind::summary:
         return "summary";
-    case Kind::leave:
-        return "leave-message";
     case Kind::shown:
         return "shown";
     case Kind::load:
@@ -81,8 +79,6 @@ const char* name(Kind kind) {
         return "closed";
     case Kind::missed:
         return "missed";
-    case Kind::woken:
-        return "woken";
     }
     return "unknown";
 }
@@ -165,32 +161,10 @@ int main(int argc, char** argv) {
     if (fd < 0)
         return 64;
 
-    // Started as a watcher ("--wait" last), it first does what
-    // "<script>.wait" says, or without that file what a watcher does: says
-    // hello, waits for the test to "show the host's window again" (the
-    // gate "reopened", which it then closes behind it) and says it has
-    // woken. Then the script as it is at that moment, as any start.
-    const bool watcher = argc > 1 && std::string(argv[argc - 1]) == "--wait";
-    const auto all_of = [](const std::string& path) {
-        std::ifstream file(path);
-        return std::string(std::istreambuf_iterator<char>(file), {});
-    };
-    std::string before = "hello\ngate reopened\nungate reopened\nwoken\n";
-    if (std::filesystem::exists(std::string(script_path) + ".wait"))
-        before = all_of(std::string(script_path) + ".wait");
-    std::istringstream script(watcher ? before : all_of(script_path));
-    bool at_script = !watcher;
+    std::ifstream script(script_path);
     std::string line;
     Message message;
-    for (;;) {
-        if (!std::getline(script, line)) {
-            if (at_script)
-                break;
-            at_script = true;
-            script.clear();
-            script.str(all_of(script_path));
-            continue;
-        }
+    while (std::getline(script, line)) {
         std::istringstream words(line);
         std::string command, rest;
         words >> command;
@@ -218,11 +192,6 @@ int main(int argc, char** argv) {
                 if (::poll(&other, 1, 2) > 0 && (other.revents & (POLLHUP | POLLERR)))
                     return 0;
             }
-        } else if (command == "ungate") {
-            std::filesystem::remove(std::filesystem::path(record_path).parent_path() / rest);
-        } else if (command == "woken") {
-            note("woke");
-            send(fd, Kind::woken, {}, Wait::for_room);
         } else if (command == "note") {
             note("noted " + rest);
         } else if (command == "failed") {

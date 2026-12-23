@@ -84,10 +84,6 @@ class Scripted {
     void rewrite(const std::string& commands) const {
         std::ofstream(folder_ / "script") << commands;
     }
-    // What a watcher does before the script, in place of the usual.
-    void waiting(const std::string& commands) const {
-        std::ofstream(folder_ / "script.wait") << commands;
-    }
     // Lets a script past its "gate NAME".
     void open(const std::string& gate) const {
         std::ofstream(folder_ / gate) << "open";

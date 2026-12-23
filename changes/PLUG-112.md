@@ -29,6 +29,12 @@
   failure stays with its own opening unless it is evidence about the whole
   host, the window is sent a bounded summary instead of the whole report,
   and a file choice made before a project was restored is discarded.
+  The plug-in itself keeps one plain X11 window in the host's for as long
+  as the view is attached
+  ([the holder](../docs/project/plans/2026-12-22-linux-plugin-window.md#the-holder)),
+  through libxcb, which it loads only when a host opens the window: the
+  plug-in's library still names no desktop library, and scans, loads and
+  plays without a display.
 
 ## Decisions: Direction
 
@@ -50,6 +56,20 @@
   that the desktop manages, shown by the same program, is the first
   fallback if the window cannot be made to behave inside a host's own, and
   VSTGUI the second.
+- **22 December 2026.** The plug-in owns the holder, the window of
+  Convolver's that stays in the host's whatever the window program does
+  ([the holder](../docs/project/plans/2026-12-22-linux-plugin-window.md#the-holder)):
+  jrp chose it over a second program that would own it, on five
+  conditions. XCB on a connection private to the opening, not Xlib; every
+  X11 operation on the editor thread through the host's run loop; no
+  watcher program, kept connection or `XKillClient`; scanning and rendering
+  without an X server or installed desktop libraries; and tests of repeated
+  opening, the window program crashing, the host destroying its window,
+  several instances and the X server's places for clients coming back,
+  against a deliberately limited X server. The second program stays in
+  reserve if a connection inside the host proves unreliable. This replaces
+  "no desktop libraries in the plug-in" with "no toolkit, and libxcb loaded
+  only when a window opens".
 - **22 December 2026.** The [Linux window plan](../docs/project/plans/2026-12-22-linux-plugin-window.md)
   is the one plan for VST3-13 and LV2-6. The filter chooser proposal of 21
   December 2026 (pull request 770) is closed once its useful material is in

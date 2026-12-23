@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-112 (a prototype): the plug-in's side of its window program on Linux.
 // The plug-in starts the program directly (posix_spawn, no shell) from the
-// folder its own library is in, gives it the host's X11 window and one end
-// of a socket pair (messages.hpp), and stops and collects it when the window
-// closes. No toolkit or desktop library enters the host's process: this
-// file needs only the C library. Every call is made on the host's UI thread
+// folder its own library is in, gives it the X11 window to fill (the
+// plug-in's holder in the host's window, holder.hpp) and one end of a
+// socket pair (messages.hpp), and stops and collects it when the window
+// closes. No toolkit enters the host's process: this file needs only the
+// C library. Every call is made on the host's UI thread
 // and none waits for the program, except stop(), which waits at most
 // `most_stop` for the kernel to end a process it has killed.
 #pragma once
@@ -40,14 +41,12 @@ constexpr auto stop_grace = std::chrono::milliseconds(100);
 
 class Program {
   public:
-    // Starts the program at `path` for the host's window `parent` (an X11
-    // window ID), which the program fills and follows. Nothing, with
+    // Starts the program at `path` for the window `parent` (an X11 window
+    // ID: the holder), which the program fills and follows. Nothing, with
     // `error` saying why, when it could not be started. A program that
     // starts and then fails (a missing desktop library, no display) is
     // seen later, as its socket ending.
-    // `wait`: as a watcher (the plan's "One opening"), which shows nothing
-    // until the host has shown its window again.
-    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent, bool wait,
+    static std::unique_ptr<Program> start(const std::string& path, unsigned long parent,
                                           std::string& error);
     ~Program(); // stop().
     Program(const Program&) = delete;

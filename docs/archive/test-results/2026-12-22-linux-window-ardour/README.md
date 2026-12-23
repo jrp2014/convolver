@@ -35,26 +35,44 @@ evidence for the plan, not a host report for a release, so
 | Quit Ardour, and `kill -9` it | No window program is left either time | Quit: none left. Kill: not tried |
 | `kill -9` the window program, before `065a2e0` | Ardour destroys the window it gave the plug-in. Closing and reopening the plug-in window shows an empty one until the session is reopened. | Read in the source (`libs/tk/ytk/gtksocket-x11.c`: an unhandled `plug-removed` destroys the socket, and `gtk2_ardour/vst3_x11_plugin_ui.cc` does not handle it) |
 | `kill -9` the window program, at `065a2e0` | Ardour's window stays, empty, and the log says why. Nothing starts by itself. Closing and reopening the plug-in window brings Convolver's window back with the filter and Bypass, and Bypass and resizing work in it. | The same ([picture](ardour-snapshot-back-after-kill.png)) |
-| `kill -9` the window program, with the note a stopped window shows (the commit after `c9c8629`) | Not tried | The stopped window says that it has stopped, that audio is not affected and that closing and reopening it brings it back ([picture](ardour-snapshot-stopped.png)); reopening it does |
+| `kill -9` the window program, with the note a stopped window shows (the commit after `c9c8629`) | Not tried | The stopped window says that it has stopped, that audio is not affected and that closing and reopening it brings it back; reopening it does |
+| The same with the holder owned by the plug-in (the commit after `394d72c`, [below](#the-holder-owned-by-the-plug-in)) | Ardour's window stays and says that Convolver's has stopped. Closing it with its close button and double-clicking the processor brings Convolver's window back in the same holder, with the filter and Bypass. | The same ([stopped](ardour-snapshot-stopped.png), [back](ardour-snapshot-back-after-kill.png)); Bypass and resizing work in the window that came back |
+| Quit Ardour, and `kill -9` it, with the holder owned by the plug-in | Quit after the above: no window program and no window of the plug-in's left | `kill -9` with the window open: the same |
 
 The findings that changed the prototype are in the plan's
 [one opening](../../../project/plans/2026-12-22-linux-plugin-window.md#one-opening):
-the keyboard after a dialog, the watcher for a host that only hides its
-window, and the holder for a host that destroys its own window with the
-program's.
+the keyboard after a dialog, a host that only hides its window, and the
+holder for a host that destroys its own window with the program's.
+
+### The holder owned by the plug-in
+
+Up to `c018b11` the window program made the holder and the X server kept
+it, and a second start of the program (a watcher) waited for the host to
+show its window. The independent review found that this used up one of the
+X server's places for clients whenever a host was killed, so the plug-in
+now owns the holder through an X11 connection of its own
+([the holder](../../../project/plans/2026-12-22-linux-plugin-window.md#the-holder)).
+The last two rows of the table were run with that build, late on 22
+December 2026, in both Ardours with the saved session: the window tree was
+Ardour's socket window, the plug-in's holder in it and the Qt window in
+the holder; after `kill -9` of the window program the holder stayed with
+its three lines; the window came back in the same holder from a new
+program. The two pictures of the snapshot are from this run. The rows
+above it were not run again with this build.
 
 ## Under XWayland
 
 The same build of the plug-in in the tests' own host
 (`convolver_vst3_x11_host`), on the X server of a headless Weston 13.0.0
 (Xwayland 23.2.6) instead of Xvfb and Openbox, at the commit after
-`c9c8629`:
+`c9c8629`, so with the holder as the window program then made it; not run
+again with the holder owned by the plug-in:
 
 | Step | Result |
 | --- | --- |
 | Open the window | The window program's window fills the holder, and the holder the host's area. The controls are listed for a screen reader, and Bypass set through that interface reaches the plug-in. |
-| `kill -9` the window program in a host that destroys its window as Ardour does | The host's window stays, and the holder says that the window has stopped. A watcher waits. |
-| Hide the host's window and show it again | Convolver's window comes back from the watcher |
+| `kill -9` the window program in a host that destroys its window as Ardour does | The host's window stays, and the holder says that the window has stopped. A watcher waited, as the design then had it. |
+| Hide the host's window and show it again | Convolver's window comes back |
 | Resize the host's area | The holder and the window follow to the pixel |
 | Remove the view | No program is left |
 

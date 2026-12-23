@@ -2,8 +2,8 @@
 # PLUG-112: the prototype of the Linux plug-in window (step 1 of
 # docs/project/plans/2026-12-22-linux-plugin-window.md), built only with
 # CONVOLVER_BUILD_LINUX_WINDOW. The plug-in's side (messages.cpp, program.cpp,
-# summary.cpp) needs no desktop library; the face of the window program is a
-# program of its own with its toolkit, built when that toolkit's development
+# summary.cpp, holder.cpp) links no desktop library; the face of the window
+# program is a program of its own with its toolkit, built when that toolkit's development
 # files are installed. Qt 6 is the first face; GTK 4 and a web page follow
 # it (the plan's Decisions).
 
@@ -17,10 +17,19 @@ convolver_warnings(convolver_window_messages)
 # The plug-in's side: starting, stopping and collecting the program, and
 # what the window shows of the plug-in's report (the shared window model).
 find_package(Threads REQUIRED)
-add_library(convolver_window_program STATIC program.cpp summary.cpp)
+# The holder (holder.cpp) is compiled against libxcb's headers for its types
+# and is not linked with it: the plug-in loads the library itself when a
+# host opens the window, so that it does not need it to scan, load or play.
+find_path(convolver_xcb_headers xcb/xcb.h)
+if(NOT convolver_xcb_headers)
+    message(FATAL_ERROR "CONVOLVER_BUILD_LINUX_WINDOW needs libxcb's headers (xcb/xcb.h; "
+        "libxcb1-dev on Debian and Ubuntu, which libx11-dev brings)")
+endif()
+add_library(convolver_window_program STATIC program.cpp summary.cpp holder.cpp)
 target_link_libraries(convolver_window_program PUBLIC convolver_window_messages Convolver::host
     PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
 target_include_directories(convolver_window_program PUBLIC "${PROJECT_SOURCE_DIR}/portable")
+target_include_directories(convolver_window_program SYSTEM PRIVATE "${convolver_xcb_headers}")
 set_target_properties(convolver_window_program PROPERTIES POSITION_INDEPENDENT_CODE ON)
 convolver_warnings(convolver_window_program)
 convolver_sanitize(convolver_window_messages convolver_window_program)

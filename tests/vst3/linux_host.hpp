@@ -34,7 +34,7 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
                                             Linux::FileDescriptor fd) override {
         if (!handler)
             return kInvalidArgument;
-        if (refuses_socket)
+        if (refuses_socket || events.size() >= most_events)
             return kResultFalse;
         if (before_socket)
             before_socket();
@@ -103,6 +103,8 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
     std::vector<Timer> timers;
     bool offers_loop = true;
     bool refuses_socket = false; // A run loop that takes no descriptor to watch.
+    // A run loop that takes only so many descriptors.
+    std::size_t most_events = static_cast<std::size_t>(-1);
     // Called before a descriptor is taken: a host that is slow just then.
     std::function<void()> before_socket;
     bool refuses_timer = false;  // A run loop that takes no timer.

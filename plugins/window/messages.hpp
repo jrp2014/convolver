@@ -23,7 +23,7 @@
 #include <string_view>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 2;
+inline constexpr std::uint32_t protocol_version = 3;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
 inline constexpr std::size_t most_payload = 64 * 1024;
@@ -35,12 +35,6 @@ enum class Kind : std::uint32_t {
     // time, so a later one replaces an earlier one and none depends on
     // another having arrived.
     summary = 2,
-    // From the plug-in: the host is taking the view out of its window, so
-    // the program takes everything of its own out of that window (the
-    // holder as well, see embed_x11.hpp) and ends. No payload. A program
-    // whose socket only closes leaves the holder, for a watcher or a later
-    // start to use.
-    leave = 3,
     // From the program: its controls are in the host's window. Payload:
     // size(), the size its window needs for its opening content, in the
     // screen's pixels: only the program knows the desktop's scale and its
@@ -65,10 +59,6 @@ enum class Kind : std::uint32_t {
     // program was starting). Payload: text for the log. Unlike `failed`,
     // nothing is held against the next opening.
     missed = 21,
-    // From a program started to wait (a watcher, the plan's "One
-    // opening"): the host has shown its window again, so the program is
-    // now starting its own and wants the summary. No payload.
-    woken = 22,
 };
 
 struct Message {

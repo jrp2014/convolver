@@ -10,20 +10,18 @@
 // host's.
 #pragma once
 #include "messages.hpp"
-#include <chrono>
 #include <optional>
 #include <string>
 
 namespace convolver::window {
-// "--parent ID --socket FD", and "--wait" after them for a watcher, as the
-// plug-in starts the program (program.cpp); nothing when the first two are
-// not both there and sensible, or anything else is.
+// "--parent ID --socket FD", as the plug-in starts the program
+// (program.cpp); nothing when the two are not both there and sensible, or
+// anything else is.
 struct Arguments {
-    unsigned long parent = 0; // The host's X11 window.
+    // The X11 window to fill: the holder that the plug-in keeps in the
+    // host's window (holder.hpp).
+    unsigned long parent = 0;
     int socket = -1;
-    // A watcher: show nothing until the host has shown its window again
-    // (the plan's "One opening").
-    bool wait = false;
 };
 std::optional<Arguments> arguments(int argc, const char* const* argv);
 // For a program started by hand or with other arguments.
@@ -60,22 +58,10 @@ class Session {
         bool choice_over = false;
         // The plug-in has gone, or is another version: the program exits.
         bool ended = false;
-        // With `ended`: the host is taking the view out of its window, so
-        // the program first takes the holder out of it.
-        bool leave = false;
     };
     Update read();
     const Shown& shown() const noexcept {
         return shown_;
-    }
-    // A watcher, once the host has shown its window again: tells the
-    // plug-in, and waits for the summary it sends in answer, for at most
-    // `limit`. False when none came or the plug-in has gone.
-    bool woken(std::chrono::milliseconds limit);
-    // The plug-in has said to leave (Update::leave), in whichever call
-    // read it.
-    bool told_to_leave() const noexcept {
-        return left_;
     }
     // The face's messages to the plug-in. Each waits while the plug-in is
     // busy; once the plug-in has gone they do nothing.
@@ -99,8 +85,6 @@ class Session {
   private:
     int socket_;
     bool greeted_ = false;
-    bool told_ = false; // A summary has been read.
-    bool left_ = false; // Told to leave.
     Shown shown_;
     std::uint64_t request_ = 0;          // The newest summary's.
     std::optional<std::uint64_t> asked_; // The open dialog's.
