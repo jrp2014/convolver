@@ -90,7 +90,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 | **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
-| **REL-56** | Install both Windows packages on one computer in a release job | From a user's report of 23 December 2026; before any installer redesign |
+| **REL-56** | Report a per-user copy that lacks this architecture's binary | jrp's decision on the installer message |
 
 ### Order after 1.0
 
@@ -198,19 +198,16 @@ Media Foundation items are parked by owner decision instead.
   **Done when** jrp has chosen for each platform, recorded as a decision
   with any build work filed as its own item, or both are out of scope until
   users ask.
-- [ ] **REL-56 — Both Windows packages on one computer.** The x64 and
-  32-bit installers are built to live side by side, but each is tested
-  alone, and a user's report of 23 December 2026 (the plug-in failed in
-  the 64-bit VSTHost after trouble installing both) shows the pair needs
-  its own test. Both architectures' hosts also scan one per-user folder,
+- [ ] **REL-56 — Both Windows packages on one computer.** The release
+  job `windows-side-by-side` installs both packages on one runner in both
+  orders, upgrades each from the previous release, opens each in the
+  VSTHost of its own architecture and uninstalls each, and the other
+  package stays unchanged throughout (passed 23 December 2026, from 1.4.53).
+  **Remains:** both architectures' hosts scan one per-user folder,
   `%LOCALAPPDATA%\Programs\Common\VST3`, where each installer ignores a
-  copied `Convolver.vst3` that lacks its own binary. **Done when** a
-  release job installs both packages on one Windows runner in both orders,
-  upgrades each from the previous release and uninstalls each, checking
-  after every step that the other's files, registry keys and uninstaller
-  are untouched and that each installed plug-in opens in the VSTHost of its
-  own architecture; and the installer reports a copy in the per-user
-  folder that its hosts would find without their binary.
+  copied `Convolver.vst3` that lacks its own binary. **Done when** the
+  installer reports such a copy, if jrp agrees to the new message, or he
+  decides it should stay silent.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4), with REAPER step 9's check that a file chosen in the window adds no

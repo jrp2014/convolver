@@ -11,10 +11,20 @@
   A log now shows which installed copy a host chose. See
   [the Convolver log](../docs/use/plugin-status.md#the-convolver-log).
 
+## Fixed
+
+- VST3 on Windows (DIAG-50): **Technical details** end with their last line,
+  without the empty line or two that could follow it. The window measured
+  the text with DrawText, which breaks lines in other places than the box
+  does and counted the line after the last line break.
+
 ## For contributors
 
 - Tests (DIAG-50): `native.host` checks that the session line names the
-  test program's word size and its own file.
+  test program's word size and its own file; `vst3.editor` checks that
+  Technical details' last line ends less than a line above the box's
+  bottom, and moves the focus off the details toggle before checking that
+  taking it from elsewhere scrolls the toggle into view.
 
 ## Done
 
