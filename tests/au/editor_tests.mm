@@ -2304,10 +2304,11 @@ void response_workspace() {
                 "resizing: the Routing table at 900 points");
         // AU-26: the top line still stretches across a wide view, its
         // width constraint now weaker than a window's size: the status ends
-        // at the right margin (the Audio Unit's view has no Bypass).
+        // at the right margin (the Audio Unit's view has no Bypass), within
+        // 3 points: a label's frame reaches 2 past its text (882 on CI).
         [view layoutSubtreeIfNeeded];
         const NSRect status = [view convertRect:view.statusField.bounds fromView:view.statusField];
-        require(std::abs(NSMaxX(status) - (900 - convolver::view::layout::margin)) <= 1,
+        require(std::abs(NSMaxX(status) - (900 - convolver::view::layout::margin)) <= 3,
                 "resizing: at 900 points the status ends at " + std::to_string(NSMaxX(status)));
         [response chooseView:ResponseView::frequency];
         // Narrower than the least: laid out at 560 points; the frame stays
