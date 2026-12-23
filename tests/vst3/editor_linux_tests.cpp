@@ -31,6 +31,8 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <deque>
@@ -42,6 +44,7 @@
 #include <set>
 #include <spawn.h>
 #include <string>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <vector>
@@ -62,7 +65,8 @@ namespace fs = std::filesystem;
 constexpr int place_width = 720, place_height = 360, places_across = 4, places_down = 2;
 class HostWindow {
   public:
-    HostWindow() : x_(XOpenDisplay(nullptr)) {
+    // `shown`: false for a host that has not shown its window yet.
+    explicit HostWindow(bool shown = true) : x_(XOpenDisplay(nullptr)) {
         require(x_ != nullptr, "the test has no X11 display");
         const int screen = DefaultScreen(x_);
         const unsigned long grey = 0x808080;
@@ -73,7 +77,8 @@ class HostWindow {
                                 (place / places_across) * place_height, 560, 260, 0, 0, grey);
         area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 220, 0, 0, grey);
         XMapWindow(x_, area_);
-        XMapWindow(x_, top_);
+        if (shown)
+            XMapWindow(x_, top_);
         XSync(x_, False);
     }
     ~HostWindow() {
@@ -81,6 +86,10 @@ class HostWindow {
     }
     HostWindow(const HostWindow&) = delete;
     HostWindow& operator=(const HostWindow&) = delete;
+    // The host's outermost window, which a window manager takes.
+    unsigned long outer() const {
+        return top_;
+    }
     // What the host gives the view.
     void* handle() const {
         return reinterpret_cast<void*>(std::uintptr_t{area_});
@@ -190,6 +199,68 @@ void places_back(std::size_t expected, const std::string& after) {
     require(now == expected, "the X server has " + std::to_string(now) + " places for clients " +
                                  "free " + after + ", and had " + std::to_string(expected));
 }
+
+// An X server without a screen for the cases, limited to 64 clients, so
+// that a place that does not come back is missed soon.
+class Server {
+  public:
+    Server() {
+        int ends[2] = {-1, -1};
+        require(::pipe(ends) == 0, "pipe");
+        ::fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+        std::string program = "Xvfb", fd = std::to_string(ends[1]);
+        const std::string screen = std::to_string(places_across * place_width) + "x" +
+                                   std::to_string(places_down * place_height) + "x24";
+        std::vector<std::string> words{program,     "-displayfd", fd,        "-maxclients",
+                                       "64",        "-screen",    "0",       screen,
+                                       "-nolisten", "tcp",        "-noreset"};
+        std::vector<char*> arguments;
+        for (auto& word : words)
+            arguments.push_back(word.data());
+        arguments.push_back(nullptr);
+        // Started so that it ends with this process however this one ends
+        // (a test that the runner stops at its time limit has no chance to
+        // stop it), and without its keyboard compiler's warnings on the
+        // test's output.
+        const pid_t starter = ::getpid();
+        pid_ = ::fork();
+        require(pid_ >= 0, "fork");
+        if (pid_ == 0) {
+            ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+            if (::getppid() != starter)
+                ::_exit(0);
+            const int quiet = ::open("/dev/null", O_WRONLY);
+            if (quiet >= 0)
+                ::dup2(quiet, 2);
+            ::execvp("Xvfb", arguments.data());
+            ::_exit(127);
+        }
+        ::close(ends[1]);
+        std::string number;
+        char c = 0;
+        while (::read(ends[0], &c, 1) == 1 && c != '\n')
+            number += c;
+        ::close(ends[0]);
+        require(!number.empty(), "this test needs Xvfb, which did not start");
+        ::setenv("DISPLAY", (":" + number).c_str(), 1);
+    }
+    ~Server() {
+        stop();
+    }
+    // The X server ends, as one that crashed or was shut down does.
+    void stop() {
+        if (pid_ > 0) {
+            ::kill(pid_, SIGKILL);
+            ::waitpid(pid_, nullptr, 0);
+            pid_ = -1;
+        }
+    }
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+
+  private:
+    pid_t pid_ = -1;
+};
 
 IPlugView* open(PlugIn& plug, Host& host) {
     IPlugView* view = plug.view();
@@ -632,7 +703,8 @@ void ends_later() {
 // server does: after a program has ended, the host showing its window
 // starts the program again in the same holder, with what is true then.
 // The user's reopening is the retry: nothing comes back by itself, and
-// each showing is one start, of a program that ends every time too.
+// each showing after a hiding is one start, of a program that ends every
+// time too. (The host's first showing is `first-showing`'s.)
 void comes_back() {
     PlugIn plug;
     Host host;
@@ -1539,6 +1611,201 @@ void no_such_window() {
     shut(view, host);
 }
 
+// A host that attaches the view and then shows its window for the first
+// time (the usual order) has not reopened anything: a program that ended
+// meanwhile is not started a second time by that. Hiding and showing the
+// window afterwards is the user's retry, as anywhere.
+void first_showing() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    HostWindow late(false);
+    Scripted script("hello\nshown\nexpect summary\nexit 7\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(late.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait([&] { return script.count("exit 7") == 1 && children().empty(); }, "the ending",
+                turn);
+    late.show();
+    auto until = Clock::now() + std::chrono::milliseconds(400);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 1,
+            "the host's first showing of its window started an ended program again");
+    stopped_says_so(host, 0, late);
+    // Only the area hidden and shown, then the outer window: one start each.
+    for (const bool outer : {false, true}) {
+        late.hide(outer);
+        late.show(outer);
+        const std::size_t starts = outer ? 3 : 2;
+        script.wait([&] { return script.count("exit 7") == starts && children().empty(); },
+                    "ending number " + std::to_string(starts), turn);
+        until = Clock::now() + std::chrono::milliseconds(200);
+        while (Clock::now() < until)
+            host.turn();
+        require(script.count("start ") == starts, "one showing started more than one program");
+    }
+    // Hidden twice over, the window is shown when both are shown again.
+    late.hide(true);
+    late.hide(false);
+    late.show(false);
+    until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 3, "a program was started in a window still hidden");
+    late.show(true);
+    script.wait([&] { return script.count("exit 7") == 4 && children().empty(); },
+                "the ending after both were shown", turn);
+    shut(view, host);
+}
+
+// A window manager takes the host's outer window into a frame of its own
+// and shows both, at about the moment the holder learns that the window
+// was put somewhere else and looks up what is above it now. The showing
+// is seen every time: a window that stays above the host's stays watched
+// while the others are looked up. (With the windows let go first and
+// asked for again afterwards, about one showing in six was missed when
+// the two fell within a tenth of a millisecond of each other, so this
+// case fails most runs without that order, not every run.)
+void window_manager_takes_window() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nexit 7\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait([&] { return script.count("exit 7") == 1 && children().empty(); }, "the ending",
+                turn);
+    Display* const manager = XOpenDisplay(nullptr);
+    require(manager != nullptr, "the window manager's connection");
+    const Window root = DefaultRootWindow(manager);
+    const std::array<int, 6> waits{0, 20, 40, 60, 100, 200}; // Microseconds.
+    window.hide();
+    for (std::size_t round = 0; round < 60; ++round) {
+        const Window frame = XCreateSimpleWindow(manager, root, 0, 0, 600, 320, 0, 0, 0);
+        XSync(manager, False);
+        std::atomic<bool> done{false};
+        {
+            const std::jthread takes([&] {
+                XReparentWindow(manager, window.outer(), frame, 0, 0);
+                XFlush(manager);
+                std::this_thread::sleep_for(std::chrono::microseconds(waits[round % waits.size()]));
+                XMapWindow(manager, window.outer());
+                XMapWindow(manager, frame);
+                XSync(manager, False);
+                done = true;
+            });
+            // Without a pause: the holder is to hear of each step as it happens.
+            while (!done)
+                host.turn();
+        }
+        script.wait([&] { return script.count("exit 7") == round + 2 && children().empty(); },
+                    "the window to come back as a window manager took the host's window (showing " +
+                        std::to_string(round + 1) + ")",
+                    turn);
+        window.hide();
+        XReparentWindow(manager, window.outer(), root, 0, 0);
+        XDestroyWindow(manager, frame);
+        XSync(manager, False);
+    }
+    require(script.count("start ") == 61, "a showing started more than one program");
+    XCloseDisplay(manager);
+    shut(view, host);
+}
+
+// What the X server said can already have been read when the run loop
+// looks at the connection (an answer that was waited for brings it in),
+// and the loop then says nothing: the opening's timer reads it. Here the
+// loop never says anything of the X11 connection at all, and the window
+// still comes back when the host shows its window again.
+void timer_reads_display() {
+    PlugIn plug;
+    Host host;
+    HostWindow& window = host_window();
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    require(host.events.size() == 2, "the X11 connection and the socket in the run loop");
+    host.unheard = host.events.front().second;
+    script.wait([&] { return logged(plug, "was ended by signal 15 (Terminated)"); }, "the log line",
+                turn);
+    stopped_says_so(host);
+    script.rewrite("hello\nshown\nexpect summary\nnote back\n");
+    window.hide();
+    window.show();
+    script.wait_for("noted back", 1, turn);
+    says_nothing(host);
+    window.resize(640, 300);
+    const auto holders = window.inside();
+    script.wait([&] { return window.size_of(holders.at(0)) == std::pair{640U, 300U}; },
+                "the holder to take the host's size", turn);
+    shut(view, host);
+}
+
+// The X server goes while a view is open (it crashed, or the desktop
+// session ended under a host that outlives it): the opening leaves the
+// connection alone and says so in the log once, the view still answers the
+// host and is removed in the ordinary way, and nothing ends the host.
+// `unheard`: the plug-in first finds out as it writes to the server (the
+// note of a program that has just ended), not as it reads.
+void display_goes(bool unheard) {
+    Server own;
+    Display* const x = XOpenDisplay(nullptr);
+    require(x != nullptr, "the case's own X server");
+    void* const root = reinterpret_cast<void*>(std::uintptr_t{DefaultRootWindow(x)});
+    XCloseDisplay(x);
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nnote up\ngate end\nexit 7\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(root, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted up", 1, turn);
+    require(host.events.size() == 2, "the X11 connection and the socket in the run loop");
+    const std::string lost = "Convolver's window lost its connection to the X11 display.";
+    if (unheard)
+        host.unheard = host.events.front().second;
+    own.stop();
+    if (unheard) {
+        script.open("end");
+        script.wait([&] { return logged(plug, "exited with status 7"); }, "the ending", turn);
+        // Now the loop says so too.
+        host.unheard = -1;
+    }
+    script.wait([&] { return logged(plug, lost); }, "the log to say the display went", turn);
+    const auto until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    const std::string log = plug.c.diagnostics();
+    require(log.find(lost) == log.rfind(lost), "the lost display was logged more than once");
+    require(host.events.size() == (unheard ? 0U : 1U) && host.timers.size() == 1,
+            "the lost connection stayed in the run loop");
+    ViewRect wanted(0, 0, 600, 240), size;
+    require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
+                size.getWidth() == 600,
+            "onSize without a display");
+    if (!unheard) {
+        // The window program has no window any more, and ends as it will.
+        require(children().size() == 1, "the program before it ends");
+        script.open("end");
+        script.wait([&] { return logged(plug, "exited with status 7"); }, "the ending", turn);
+    }
+    require(view->removed() == kResultOk && host.events.empty() && host.timers.empty() &&
+                children().empty(),
+            "removing a view whose display had gone");
+    // No display to open now: this opening's fault, said in the log.
+    require(view->attached(root, kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached with no X server");
+    require(logged(plug, "Convolver's window could not be shown this time: cannot open the X11 "
+                         "display"),
+            plug.c.diagnostics());
+    require(host.events.empty() && host.timers.empty(), "a view without a display left a handler");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+}
+
 // The cases below need the X server to themselves, as they count its free
 // places for clients: main() runs them one at a time, after the others.
 
@@ -1686,6 +1953,11 @@ const std::map<std::string, void (*)()> cases{
     {"host-destroys-window-and-crash", [] { host_destroys_window(true); }},
     {"ends-later", ends_later},
     {"comes-back", comes_back},
+    {"first-showing", first_showing},
+    {"window-manager-takes-window", window_manager_takes_window},
+    {"timer-reads-display", timer_reads_display},
+    {"display-goes", [] { display_goes(false); }},
+    {"display-goes-unheard", [] { display_goes(true); }},
     {"ends-early", [] { ends_early(true); }},
     {"ends-silently", [] { ends_early(false); }},
     {"ends-before-hello", [] { ends_early(false, true); }},
@@ -1747,55 +2019,6 @@ const std::map<std::string, void (*)()> cases{
      }},
     {"closes-socket", [] { broken("hello\nclose\n", "closed its connection and was stopped"); }},
 };
-// An X server without a screen for the cases, limited to 64 clients, so
-// that a place that does not come back is missed soon.
-class Server {
-  public:
-    Server() {
-        int ends[2] = {-1, -1};
-        require(::pipe(ends) == 0, "pipe");
-        ::fcntl(ends[0], F_SETFD, FD_CLOEXEC);
-        std::string program = "Xvfb", fd = std::to_string(ends[1]);
-        const std::string screen = std::to_string(places_across * place_width) + "x" +
-                                   std::to_string(places_down * place_height) + "x24";
-        std::vector<std::string> words{program,     "-displayfd", fd,        "-maxclients",
-                                       "64",        "-screen",    "0",       screen,
-                                       "-nolisten", "tcp",        "-noreset"};
-        std::vector<char*> arguments;
-        for (auto& word : words)
-            arguments.push_back(word.data());
-        arguments.push_back(nullptr);
-        // Without its keyboard compiler's warnings on the test's output.
-        posix_spawn_file_actions_t quiet;
-        require(::posix_spawn_file_actions_init(&quiet) == 0 &&
-                    ::posix_spawn_file_actions_addopen(&quiet, 2, "/dev/null", O_WRONLY, 0) == 0,
-                "file actions");
-        const int failed =
-            ::posix_spawnp(&pid_, "Xvfb", &quiet, nullptr, arguments.data(), environ);
-        ::posix_spawn_file_actions_destroy(&quiet);
-        ::close(ends[1]);
-        require(failed == 0, "this test needs Xvfb, which could not be started");
-        std::string number;
-        char c = 0;
-        while (::read(ends[0], &c, 1) == 1 && c != '\n')
-            number += c;
-        ::close(ends[0]);
-        require(!number.empty(), "Xvfb did not start");
-        ::setenv("DISPLAY", (":" + number).c_str(), 1);
-    }
-    ~Server() {
-        if (pid_ > 0) {
-            ::kill(pid_, SIGTERM);
-            ::waitpid(pid_, nullptr, 0);
-        }
-    }
-    Server(const Server&) = delete;
-    Server& operator=(const Server&) = delete;
-
-  private:
-    pid_t pid_ = -1;
-};
-
 // `place`: where on the shared screen the case's windows go.
 pid_t start_case(const char* program, const std::string& name, std::size_t place = 0) {
     ::setenv("CONVOLVER_TEST_PLACE", std::to_string(place).c_str(), 1);
@@ -1920,8 +2143,11 @@ int main(int argc, char** argv) {
         }
         while (!running.empty())
             collect();
-        // Whatever the cases did (crashes, refusals, windows destroyed
-        // first, views let go without being removed), no place is lost.
+        // Each case was a process of its own, and each has ended: what is
+        // counted here is that none left a window program holding a place
+        // (the cases crash programs, refuse them and destroy windows
+        // first). A place kept inside a host that lives on is what
+        // `slots` counts.
         places_back(free_before, "after the cases");
         for (const auto& [name, run] : alone) {
             if (name == "holds-open")

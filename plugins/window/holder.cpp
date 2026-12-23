@@ -117,6 +117,9 @@ struct Holder::Connection {
     xcb_window_t parent = 0;
     xcb_window_t holder = 0;         // 0 once the host's window has gone.
     std::vector<xcb_window_t> above; // The windows above `parent` that are watched.
+    // The watched windows that this connection has been told were hidden
+    // and not yet told were shown again.
+    std::vector<xcb_window_t> hidden;
     std::uint8_t depth = 0;
     std::uint32_t black = 0, white = 0xffffff;
     Note note = Note::none;
@@ -140,10 +143,14 @@ struct Holder::Connection {
     // hides its plug-in window may unmap only its outermost one. This
     // connection's own interest: the host's selection of events on its
     // windows is untouched.
+    //
+    // Called again when a watched window has been put somewhere else. A
+    // window that stays above the host's stays watched throughout, so that
+    // nothing a window manager does meanwhile (it shows a window as it
+    // takes it into a frame) is missed: the new ones are asked for first,
+    // and only then are those that are no longer above let go.
     void watch_above() {
-        for (const xcb_window_t window : above)
-            tell_of(window, XCB_EVENT_MASK_NO_EVENT);
-        above.clear();
+        std::vector<xcb_window_t> now;
         xcb_window_t at = parent;
         for (int level = 0; level < 64; ++level) {
             const Answer<xcb_query_tree_reply_t> tree(
@@ -151,9 +158,16 @@ struct Holder::Connection {
             if (!tree || tree->parent == 0 || tree->parent == tree->root)
                 break;
             at = tree->parent;
-            tell_of(at, XCB_EVENT_MASK_STRUCTURE_NOTIFY);
-            above.push_back(at);
+            if (std::find(above.begin(), above.end(), at) == above.end())
+                tell_of(at, XCB_EVENT_MASK_STRUCTURE_NOTIFY);
+            now.push_back(at);
         }
+        for (const xcb_window_t window : above)
+            if (std::find(now.begin(), now.end(), window) == now.end()) {
+                tell_of(window, XCB_EVENT_MASK_NO_EVENT);
+                std::erase(hidden, window);
+            }
+        above = std::move(now);
     }
     bool watched(xcb_window_t window) const {
         return window == parent || std::find(above.begin(), above.end(), window) != above.end();
@@ -307,9 +321,20 @@ Holder::Seen Holder::look() {
             }
             break;
         }
+        case XCB_UNMAP_NOTIFY: {
+            const auto* unmapped = reinterpret_cast<const xcb_unmap_notify_event_t*>(event.get());
+            if (unmapped->event == unmapped->window && x.watched(unmapped->window) &&
+                std::find(x.hidden.begin(), x.hidden.end(), unmapped->window) == x.hidden.end())
+                x.hidden.push_back(unmapped->window);
+            break;
+        }
         case XCB_MAP_NOTIFY: {
+            // Shown again: the last of the windows seen hidden is back. A
+            // host showing its window for the first time, after it has
+            // attached the view, is not that.
             const auto* mapped = reinterpret_cast<const xcb_map_notify_event_t*>(event.get());
-            if (mapped->event == mapped->window && x.watched(mapped->window))
+            if (mapped->event == mapped->window && std::erase(x.hidden, mapped->window) > 0 &&
+                x.hidden.empty())
                 seen.shown = true;
             break;
         }
@@ -336,7 +361,11 @@ Holder::Seen Holder::look() {
                 x.draw();
             break;
         }
-        default: // A request of ours that the server refused (a window that has just gone).
+        default:
+            // Nothing to do: an event that StructureNotify brings and the
+            // holder does not use (a window moved in the stack or given
+            // another gravity), or the X server's refusal of a request
+            // about a window that had just gone.
             break;
         }
         // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)

@@ -83,7 +83,7 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
             pollfd waiting{fd, POLLIN, 0};
             const bool still =
                 std::find(events.begin(), events.end(), std::pair{handler, fd}) != events.end();
-            if (still && ::poll(&waiting, 1, 0) > 0)
+            if (still && fd != unheard && ::poll(&waiting, 1, 0) > 0)
                 handler->onFDIsSet(fd);
         }
         const auto now = Clock::now();
@@ -105,6 +105,10 @@ class Host final : public IPlugFrame, public Linux::IRunLoop {
     bool refuses_socket = false; // A run loop that takes no descriptor to watch.
     // A run loop that takes only so many descriptors.
     std::size_t most_events = static_cast<std::size_t>(-1);
+    // A descriptor that the loop never says can be read: what a library
+    // does that has already read, while it waited for something else, what
+    // was to be read there.
+    Linux::FileDescriptor unheard = -1;
     // Called before a descriptor is taken: a host that is slow just then.
     std::function<void()> before_socket;
     bool refuses_timer = false;  // A run loop that takes no timer.

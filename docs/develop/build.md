@@ -627,7 +627,9 @@ has no window on Linux. With it, on Linux:
   real X11 windows: it starts an X server without a screen for itself
   (`xvfb`), limited to 64 clients, and fails if any of the server's places
   for clients has not come back after its cases, after 80 openings, or
-  after a host is killed with windows open;
+  after a host is killed with windows open. The test itself is an Xlib
+  program, so with the option on, a build with the VST3 tests needs
+  `libx11-dev` and stops at configuration without it;
 - CTest gains `window.headless`
   ([`tests/window/headless_module.py`](../../tests/window/headless_module.py)):
   the plug-in's library names no desktop library, and in a build without

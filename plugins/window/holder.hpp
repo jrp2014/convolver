@@ -63,8 +63,11 @@ class Holder {
     // holder the size of the host's window, draws the note again where it
     // was covered, and says what the owner acts on.
     struct Seen {
-        // The host has shown its window: the host's window or one above it
-        // was mapped.
+        // The host has shown its window again: the host's window or one
+        // above it was hidden while this holder was there, and every
+        // window seen hidden has now been shown. The first showing of a
+        // window that the host attached the view to before showing it is
+        // not this.
         bool shown = false;
         // The host destroyed its window, and the holder with it.
         bool gone = false;

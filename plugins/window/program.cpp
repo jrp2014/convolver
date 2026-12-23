@@ -72,8 +72,8 @@ class LeftList {
             leaving_ = true;
         }
         wake_.notify_all();
-        if (watcher_.joinable())
-            watcher_.join();
+        if (collector_.joinable())
+            collector_.join();
         for (const Left& one : list_)
             if (one.handle >= 0)
                 ::close(one.handle);
@@ -89,15 +89,15 @@ class LeftList {
             return;
         // An earlier thread that found nothing left has said so under this
         // lock and takes it no more: it ends without waiting for anything.
-        if (watcher_.joinable())
-            watcher_.join();
+        if (collector_.joinable())
+            collector_.join();
         // The thread takes none of the host's signals: it starts with all
         // of them blocked, and this thread's own are put back at once.
         sigset_t all, before;
         ::sigfillset(&all);
         const bool blocked = ::pthread_sigmask(SIG_BLOCK, &all, &before) == 0;
         try {
-            watcher_ = std::thread([this] { watch(); });
+            collector_ = std::thread([this] { watch(); });
             watching_ = true;
         } catch (const std::system_error&) {
             // No thread to be had: the next start() or stop() collects it.
@@ -143,7 +143,7 @@ class LeftList {
     std::mutex mutex_;
     std::condition_variable wake_;
     std::vector<Left> list_;
-    std::thread watcher_;
+    std::thread collector_;
     bool watching_ = false; // watch() runs and will look again.
     bool leaving_ = false;
 };
