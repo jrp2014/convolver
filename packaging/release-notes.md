@@ -48,7 +48,11 @@ pre-commit runs it whenever the file changes.
   move a control under the pointer: the filter's name, Bypass and the
   **Show** bar stay at the top, a problem appears under them, Gain, Mix
   and Latency stay at the bottom, and Response, Speakers or Details
-  scrolls between them. Where the host allows, drag its corner to make it
+  scrolls between them. On Windows, the mouse wheel over Gain, Mix, Gain
+  mode or Latency now scrolls the window unless that control has the
+  focus, so scrolling through the window no longer changes a setting.
+  Where the host allows,
+  drag its corner to make it
   larger (from 560 points wide): the plot and tables take the room while
   text stays easy to read, and it opens at the size you last gave it, or
   560 × 640 ([opening the
