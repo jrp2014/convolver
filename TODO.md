@@ -109,7 +109,8 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-116**, **PLUG-117**, **PLUG-118**, **TEST-8**, **AU-27**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58; PLUG-116 with PLUG-117, beside them; PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
@@ -334,8 +335,8 @@ done once for all three formats:
   [newcomer's walkthrough](docs/develop/host-testing.md#a-newcomers-walkthrough-of-the-window).
   The keyboard and screen reader faults found on 1.4.53 are VST3-33,
   VST3-47 and VST3-48. The
-  walkthrough waits for Response as the default in step 7 (jrp, 21
-  December 2026). **Done when** both
+  walkthrough runs on the first release with PLUG-119, so that the
+  newcomer meets the simpler first use (jrp, 23 December 2026). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
@@ -902,6 +903,91 @@ and the owner's decision its row names, and keeps its
   to hosts. **Done when** the neutral setting preserves existing renders, mono and hard-panned inputs verify the
   channel mapping, a four-path true-stereo test verifies the wet mix, and
   changing width during playback causes no clicks. Effort M.
+
+## Editor stabilisation of 23 December 2026
+
+jrp's [review of 1.4.70](docs/archive/reviews/2026-12-23-editor-review-1.4.70.md)
+found the window's fixes sensible but its responsibilities growing, and
+recommended consolidation and predictable behaviour before more features.
+On 23 December 2026 he chose to do this phase before EDGE-4 and EDGE-20,
+in his order: installation recovery and smoke evidence (REL-55, REL-57,
+REL-58); a predictable top line and layout (PLUG-116, PLUG-117) and
+controls that keep their names (PLUG-115, PLUG-118, PLUG-99); tests across
+sizes, scales and states (TEST-8, AU-27); simpler first use and Response
+(PLUG-119); then PLUG-102's newcomer's walkthrough. EDGE-4 starts once
+PLUG-119's design is agreed. The governing principle: changing what the
+window shows should change its geometry, focus and dealings with the host
+as little as possible. Native AppKit and Win32 controls stay.
+
+- [ ] **REL-55 — Keep the working version when a Windows upgrade fails.**
+  Setup runs the previous version's uninstaller before it knows the new
+  files can be installed, so an uninstaller held without delete sharing,
+  or a file in use, leaves no working Convolver. A design note comes
+  first for jrp: put the new files beside the old ones and check them,
+  rename the old installation aside, move the new one in, and move the old
+  one back if any step fails. **Done when** the clean machines (x64, Win32
+  and Arm) show that an uninstaller held without delete sharing and a
+  plug-in file in use each leave the previous version working, with a
+  plain message, and an ordinary upgrade still finishes.
+- [ ] **REL-57 — Smoke evidence names the candidate that played.**
+  `evidence.py` can draft a host test whose installed version was not
+  confirmed: GarageBand needs neither part C's "Audio Unit is X" nor G1.
+  **Done when** every host test requires the installed-version checks of
+  the files it plays and its version observation, every required
+  observation is ok, fail or skip, and a test shows a log with a failed
+  version check, a wrong G1 and a heard echo drafting nothing.
+- [ ] **REL-58 — One answer for each check in the walkthrough.** Some
+  `mac_smoke.sh` prompts ask several unrelated things for one answer (Q1/Q2
+  asks five). **Done when** each prompt records one check, and
+  [releasing](docs/develop/releasing.md) says which walkthrough each
+  candidate runs: `core` and the upgrade from the previous published
+  version always, `window` when the windows changed, a newcomer after
+  significant design changes.
+- [ ] **PLUG-116 — A top line that does not move.** The status is as wide
+  as its current word on both systems, so the name and status move when it
+  changes, and the Mac works out what fits only when the view is resized
+  (`fitTopLine:`). **Done when** the shared model keeps the status a slot
+  as wide as its longest ordinary word, measured by each system, the name
+  takes the rest, the fit is worked out again whenever a measured width
+  changes, and the window tests run Waiting for host, Active, Bypassed and
+  Active at 560 pt and narrower on macOS and Windows with Choose Filter and
+  Bypass unmoved.
+- [ ] **PLUG-117 — Four kinds of change, each with its own effect.** In
+  `portable/window_model`, a resize recalculates the space; a filter or
+  status change updates content within the frame; a meter or analysis
+  update refreshes its own display; a workspace change restores that
+  workspace's position and focus. Each system measures its controls and
+  applies the model's result. Not a new layout engine. **Done when** model
+  tests show that a filter, status, meter or analysis change never moves
+  Choose Filter, Bypass, the workspace bar or playback, and both windows
+  route their changes through it.
+- [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
+  copy button and Plot options turn into "Copied" for two seconds; only
+  the Windows Plot options keeps its accessible name. **Done when** each
+  keeps its name, the confirmation shows beside it and VoiceOver and
+  Narrator announce it, with tests in `vst3.editor` and `au.editor`.
+- [ ] **TEST-8 — Window tests that check usability, not only size.**
+  **Done when** the window tests check, at 560 x 640, 760 x 680,
+  1280 x 800, 3440 x 1440 and a size forced smaller, at 100, 150, 200 and
+  250% on Windows and 1x and 2x on macOS, that Choose Filter, Bypass, the
+  whole status word, the workspace and playback are visible through
+  status, filter, refusal and workspace changes, and the checks fail on
+  the 1.4.68 GarageBand collapse and the VST3-52 clipping.
+- [ ] **AU-27 — The out-of-process Audio Unit test checks the content.**
+  `tests/au/remote_view.swift` checks only the window's outside size when
+  the view is hosted out of process, as GarageBand hosts it. **Done when**
+  it also finds Choose Filter, the workspace and playback in that window,
+  through the accessibility tree or a capture of the window.
+- [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
+  an Example is a submenu of Choose Filter (behind the arrow on Windows),
+  and Response shows twelve kinds of thing at 560 x 640. A design pull
+  request with pictures at 560 x 640, Light and Dark, on both systems,
+  comes first: the no-filter state with Try an Example in plain view, and
+  Response's first level (the plot, its essential controls and the
+  principal finding) with the rest behind the existing disclosure;
+  problems never go behind it. A line cut at the workspace's edge shows
+  that there is more. **Done when** jrp has agreed the pictures and the
+  windows match them at the plan's sizes, with tests.
 
 ## Outside engineering review of 19 December 2026
 
