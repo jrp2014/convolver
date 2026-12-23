@@ -652,8 +652,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
     // As wide as the view itself, not the layout (fitTopLine:): wider, it
     // would pull a view the host set narrower back to the layout's width.
+    // AU-26: weaker than a window's own size and a drag of its edge, where
+    // Auto Layout sizes the window (GarageBand), or the width it had would
+    // hold the window that wide; stronger than the stack's hugging.
     topWide_ = [top_line.widthAnchor constraintEqualToConstant:inner];
-    topWide_.priority = NSLayoutPriorityDefaultHigh;
+    topWide_.priority = NSLayoutPriorityDragThatCannotResizeWindow;
     topWide_.active = YES;
     topLine_ = top_line;
     [self addSubview:top_line];
