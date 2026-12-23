@@ -533,7 +533,8 @@ full releases only. Its merge makes the tag.
    checks the plug-ins it describes against its `manifest.ttl` and
    `identities.json` ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)); on Windows the installer is also run silently and must install
    exactly the ZIP's files, byte for byte, plus its uninstaller, and again
-   over itself, as an upgrade does (REL-54), the
+   over itself, as an upgrade does, with the installed uninstaller held
+   open (REL-54), the
    installed CLI renders a first-use example and the installed library
    loads, and the uninstaller must remove every file and registry key. On
    macOS the `.pkg` is installed and checked as on the build machine

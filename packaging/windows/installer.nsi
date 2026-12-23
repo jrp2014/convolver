@@ -97,10 +97,10 @@ Section "Convolver" SecMain
   ${EndIf}
   ; REL-54: Windows can hold the uninstaller's file for a moment after it
   ; has exited (a virus scan, or x64 emulation on Arm), so try for 10 s.
-  ; The previous version is gone by now: stopping here would leave no
-  ; Convolver at all, so a file still held does not stop the installation.
-  ; In the same folder the new uninstaller replaces it; in another folder
-  ; Windows deletes it at the next restart.
+  ; A file held as a program can still be renamed: move it aside, for
+  ; Windows to delete at the next restart, so that the new uninstaller can
+  ; take its name. Whether that worked is checked where the new one is
+  ; written, before any other file is installed.
   StrCpy $1 0
   retry_uninstaller:
   ClearErrors
@@ -112,15 +112,27 @@ Section "Convolver" SecMain
       Goto retry_uninstaller
     ${EndIf}
     DetailPrint "The previous uninstaller is still in use: $PreviousInstallDir\Uninstall.exe"
-    ${If} $PreviousInstallDir != $INSTDIR
-      Delete /REBOOTOK "$PreviousInstallDir\Uninstall.exe"
+    Delete "$PreviousInstallDir\Uninstall-previous.exe"
+    ClearErrors
+    Rename "$PreviousInstallDir\Uninstall.exe" "$PreviousInstallDir\Uninstall-previous.exe"
+    ${IfNot} ${Errors}
+      Delete /REBOOTOK "$PreviousInstallDir\Uninstall-previous.exe"
     ${EndIf}
   ${EndIf}
-  RMDir "$PreviousInstallDir"
+  RMDir /REBOOTOK "$PreviousInstallDir"
   install:
+  ; REL-54: the uninstaller first, so that one which cannot be written (the
+  ; previous one still held in this folder and not renamed) stops the
+  ; installation before it installs files that uninstaller would not know.
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ${If} ${Errors}
+    SetErrorLevel 1
+    Abort "Windows is still using $INSTDIR\Uninstall.exe, the previous version's uninstaller, so the new one cannot be written. The previous version is already removed. Restart Windows and run this setup again."
+  ${EndIf}
   !include "${GENERATED}\install-files.nsh"
   SetOutPath "$INSTDIR"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "Software\Convolver" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayName" "${CONVOLVER_DISPLAY_NAME}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion" "${CONVOLVER_VERSION}"
@@ -319,6 +331,8 @@ Section "Uninstall"
   SetRegView ${CONVOLVER_REGISTRY_VIEW}
   !include "${GENERATED}\uninstall-files.nsh"
   Delete "$INSTDIR\Uninstall.exe"
+  ; REL-54: an earlier upgrade's held uninstaller, moved aside.
+  Delete "$INSTDIR\Uninstall-previous.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Convolver"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver"

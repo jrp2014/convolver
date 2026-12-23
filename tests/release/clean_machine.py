@@ -58,6 +58,7 @@ import platform
 import subprocess
 import sys
 import sysconfig
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -292,20 +293,32 @@ def check_windows_installer(setup, unpacked, architecture, validator=None):
     assert uninstaller.is_file() and not extra, f'installer added files the ZIP does not hold: {extra}'
     print(f'Installer put {len(installed)} files in place with the ZIP bytes', flush=True)
     # REL-54: an upgrade runs the installed uninstaller, then deletes it and
-    # installs; 1.4.68's walkthrough found that delete refused on Windows 11
-    # on Arm, which stopped the upgrade with no Convolver left. Installing
-    # again over this one takes the same path.
-    result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
+    # installs; in 1.4.68's walkthrough on Windows 11 on Arm Windows still
+    # held that file after it exited, and the upgrade stopped with no
+    # Convolver left. Installing again over this one takes the same path,
+    # with the uninstaller held for certain: started without /S, it waits on
+    # its first page with its file in use, which refuses a delete or an
+    # overwrite but allows a rename.
+    held = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)]) + f' _?={install_dir}')
+    try:
+        time.sleep(5)
+        assert held.poll() is None, f'the uninstaller held for the upgrade exited with {held.returncode}'
+        result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
+    finally:
+        held.kill()
+        held.wait(timeout=60)
     assert result.returncode == 0, f'installing over the installed version exited with {result.returncode}'
+    moved = install_dir / 'Uninstall-previous.exe'
+    assert moved.is_file(), 'the held uninstaller was not moved aside to Uninstall-previous.exe'
     for name, path in installed.items():
         assert path.is_file(), f'installing again did not leave {name} at {path}'
         assert path.read_bytes() == (unpacked / name).read_bytes(), (
             f'{path} differs from the ZIP after installing again'
         )
     present = {p for folder in (install_dir, bundle) for p in folder.rglob('*') if p.is_file()}
-    extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller})
+    extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller, moved})
     assert uninstaller.is_file() and not extra, f'installing again left files the ZIP does not hold: {extra}'
-    print('Installing again over the installed version replaced it with the same files', flush=True)
+    print('Installing again over a held uninstaller moved it aside and put the same files in place', flush=True)
     # REL-1: the installed licence materials (package_smoke.py says why an
     # older candidate is passed over).
     if 'licenses/Convolver-libsndfile.txt' in installed:
