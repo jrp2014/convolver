@@ -11,8 +11,12 @@ Unicode true
 !include "${GENERATED}\architecture.nsh"
 !if "${CONVOLVER_ARCHITECTURE}" == "x86"
   !define CONVOLVER_DISPLAY_NAME "Convolver (32-bit)"
+  !define CONVOLVER_HOSTS "32-bit"
+  !define CONVOLVER_OTHER_HOSTS "64-bit"
 !else
   !define CONVOLVER_DISPLAY_NAME "Convolver"
+  !define CONVOLVER_HOSTS "64-bit"
+  !define CONVOLVER_OTHER_HOSTS "32-bit"
 !endif
 Name "${CONVOLVER_DISPLAY_NAME} ${CONVOLVER_VERSION}"
 OutFile "${OUTPUT}"
@@ -28,7 +32,8 @@ Var UserCopy
 Var UserCopyVersion
 ; What to do or what was done with it: move, newer, shared (it also holds the
 ; other architecture's binary), unknown (no comparable version), linked (it or
-; a folder above it is a link), moved, failed.
+; a folder above it is a link), lacking (REL-56: it has no binary for this
+; architecture's hosts, which still look there first), moved, failed.
 Var UserCopyState
 Var UserCopyTarget
 !define MUI_ABORTWARNING
@@ -194,6 +199,8 @@ Section "-Report"
       ${Else}
         MessageBox MB_ICONEXCLAMATION "Hosts may keep using the Convolver in your account's VST3 folder, not ${CONVOLVER_VERSION}. It, or a folder above it, is a link, so it was left in place. Delete it, or what the link leads to, to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
       ${EndIf}
+    ${Case} "lacking"
+      MessageBox MB_ICONEXCLAMATION "Your account's VST3 folder holds a Convolver.vst3 with no plug-in for ${CONVOLVER_HOSTS} hosts. Hosts look there before the folder for all accounts, so a ${CONVOLVER_HOSTS} host may not find Convolver ${CONVOLVER_VERSION}, or may report it as damaged. It was left in place, as it may serve your ${CONVOLVER_OTHER_HOSTS} hosts. Delete it to use ${CONVOLVER_VERSION} in ${CONVOLVER_HOSTS} hosts; for ${CONVOLVER_OTHER_HOSTS} hosts, install the ${CONVOLVER_OTHER_HOSTS} package:$\r$\n$UserCopy" /SD IDOK
     ${Case2} "move" "failed"
       MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
   ${EndSelect}
@@ -282,6 +289,16 @@ Function DescribeUserCopy
     ${ElseIf} $1 != 1
       StrCpy $UserCopy $0
       StrCpy $UserCopyState "unknown"
+    ${EndIf}
+  ${ElseIf} ${FileExists} "$0\*.*"
+    ; REL-56: a bundle without this architecture's binary, such as the
+    ; other package's copied by hand. Another product's stays unmentioned.
+    nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$0\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
+    Pop $1
+    Pop $2
+    ${If} $1 != 1
+      StrCpy $UserCopy $0
+      StrCpy $UserCopyState "lacking"
     ${EndIf}
   ${EndIf}
   ${If} $UserCopyState == "move"

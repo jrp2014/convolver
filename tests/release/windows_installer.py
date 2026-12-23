@@ -185,7 +185,7 @@ def check(nsis, platform, build):
         assert (copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a newer per-user copy was moved'
         # An older copy stays when it is another product's (another class ID),
         # when it also holds the other architecture's binary for other hosts,
-        # or when the SDK's parser cannot read its file, as with a missing or
+        # when it holds only that binary, or when the SDK's parser cannot read its file, as with a missing or
         # malformed version (its classes' older version must not stand in for
         # it, in either order) or a file that is not module information.
         other_folder = 'x86_64-win' if architecture == 'x86' else 'x86-win'
@@ -196,11 +196,14 @@ def check(nsis, platform, build):
             ('unknown, classes first', None, cid, None),
             ('malformed', '0..1', cid, None),
             ('unreadable', '0.0.1', cid, None),
+            # REL-56: the other package's bundle alone, which the installer
+            # reports, since this architecture's hosts look there first.
+            ('lacking', '0.0.1', cid, None),
         ):
             shutil.rmtree(copy)
             seed_user_copy(
                 copy,
-                plugin_folder,
+                other_folder if kind == 'lacking' else plugin_folder,
                 version,
                 copy_cid,
                 also,
