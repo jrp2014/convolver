@@ -58,7 +58,6 @@ import platform
 import subprocess
 import sys
 import sysconfig
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -250,6 +249,72 @@ def registry_key_exists(winreg, key, view):
         return False
 
 
+class HeldAsImage:
+    """REL-54: holds a program file as Windows does while it runs, or as x64
+    emulation and virus scanners can for a moment after it has exited: the
+    file is mapped as an image, which refuses a delete or an overwrite but
+    allows a rename. (A running NSIS program also keeps its own file open
+    without sharing delete, which refuses the rename too.)"""
+
+    def __init__(self, path):
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        kernel32.CreateFileMappingW.restype = wintypes.HANDLE
+        kernel32.CreateFileMappingW.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.LPCWSTR,
+        ]
+        kernel32.MapViewOfFile.restype = ctypes.c_void_p
+        kernel32.MapViewOfFile.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_size_t,
+        ]
+        kernel32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.kernel32 = kernel32
+        generic_read, generic_execute = 0x80000000, 0x20000000
+        share_read, share_delete = 0x1, 0x4
+        open_existing, page_readonly, sec_image, file_map_read = 3, 0x02, 0x1000000, 0x4
+        handle = kernel32.CreateFileW(
+            str(path), generic_read | generic_execute, share_read | share_delete, None, open_existing, 0, None
+        )
+        if handle in (None, wintypes.HANDLE(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            self.mapping = kernel32.CreateFileMappingW(handle, None, page_readonly | sec_image, 0, 0, None)
+            if not self.mapping:
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel32.CloseHandle(handle)
+        self.view = kernel32.MapViewOfFile(self.mapping, file_map_read, 0, 0, 0)
+        if not self.view:
+            error = ctypes.get_last_error()
+            kernel32.CloseHandle(self.mapping)
+            raise ctypes.WinError(error)
+
+    def close(self):
+        self.kernel32.UnmapViewOfFile(self.view)
+        self.kernel32.CloseHandle(self.mapping)
+
+
 def check_windows_installer(setup, unpacked, architecture, validator=None, *, older_candidate=False):
     import winreg
 
@@ -297,9 +362,7 @@ def check_windows_installer(setup, unpacked, architecture, validator=None, *, ol
     # installs; in 1.4.68's walkthrough on Windows 11 on Arm Windows still
     # held that file after it exited, and the upgrade stopped with no
     # Convolver left. Installing again over this one takes the same path,
-    # with the uninstaller held for certain: started without /S, it waits on
-    # its first page with its file in use, which refuses a delete or an
-    # overwrite but allows a rename. A pull request's publishing dry run runs
+    # with the uninstaller held for certain (HeldAsImage). A pull request's publishing dry run runs
     # newer scripts on the last tag's candidate (--older-candidate); one from
     # before the fix (1.4.68 or older) is passed over, as on Arm it fails
     # even without the hold. A release run's own candidates always run it,
@@ -308,17 +371,16 @@ def check_windows_installer(setup, unpacked, architecture, validator=None, *, ol
     if older_candidate and as_numbers(version) <= (1, 4, 68):
         print(f'Installing again over a held uninstaller passed over: {version} predates REL-54', flush=True)
     else:
-        held = subprocess.Popen(subprocess.list2cmdline([str(uninstaller)]) + f' _?={install_dir}')
+        held = HeldAsImage(uninstaller)
         try:
-            time.sleep(5)
-            assert held.poll() is None, f'the uninstaller held for the upgrade exited with {held.returncode}'
             result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
         finally:
-            held.kill()
-            held.wait(timeout=60)
+            held.close()
         assert result.returncode == 0, f'installing over the installed version exited with {result.returncode}'
         moved = install_dir / 'Uninstall-previous.exe'
-        assert moved.is_file(), 'the held uninstaller was not moved aside to Uninstall-previous.exe'
+        assert moved.is_file(), (
+            'the held uninstaller was not moved aside to Uninstall-previous.exe (or holding it did not stop a delete)'
+        )
         for name, path in installed.items():
             assert path.is_file(), f'installing again did not leave {name} at {path}'
             assert path.read_bytes() == (unpacked / name).read_bytes(), (

@@ -20,8 +20,8 @@
 
 - Release tests (REL-54): the Windows clean machines install each
   candidate's setup a second time over itself, as an upgrade does, while
-  the installed uninstaller is held open (started without `/S`, it waits on
-  its first page), and check that it was moved aside, that the same files
+  the installed uninstaller is held (mapped as a program image, which
+  refuses a delete but allows a rename), and check that it was moved aside, that the same files
   are in place, and that the uninstall removes the moved copy too. A pull
   request's publishing dry run, which runs its scripts on the last tag's
   candidate, passes over a candidate from 1.4.68 or older
