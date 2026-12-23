@@ -2418,8 +2418,9 @@ void closed_window_lets_go() {
     const bool in_time = Heard::wait([&] { return read.load(); }, std::chrono::seconds(30));
     const bool removed = view->removed() == kResultOk;
     closed = true;
-    while (!Heard::wait([&] { return done.load(); })) {
-    }
+    while (!Heard::wait([&] { return done.load(); }, std::chrono::seconds(10)))
+        std::cout << "Still waiting for the reader's thread to finish with UI Automation"
+                  << std::endl;
     reader.join();
     std::ostringstream answers;
     answers << std::hex << "0x" << static_cast<unsigned long>(before) << " while it was open, 0x"
