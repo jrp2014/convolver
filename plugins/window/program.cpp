@@ -13,6 +13,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
+#include <string_view>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -225,10 +226,22 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     std::array<char*, 6> arguments{};
     for (std::size_t i = 0; i < words.size(); ++i)
         arguments[i] = words[i].data();
+    // The host's environment without what tells the dynamic linker which
+    // libraries to load: a host that brings its own copies of libraries
+    // (Ardour's bundle does, through LD_LIBRARY_PATH) means them for
+    // itself, and the window program is built for the system's. Whatever
+    // was preloaded into the host is the host's too.
+    std::vector<char*> environment;
+    for (char** entry = environ; entry && *entry; ++entry) {
+        const std::string_view text(*entry);
+        if (!text.starts_with("LD_LIBRARY_PATH=") && !text.starts_with("LD_PRELOAD="))
+            environment.push_back(*entry);
+    }
+    environment.push_back(nullptr);
     pid_t pid = -1;
     if (!failed)
-        failed =
-            ::posix_spawn(&pid, path.c_str(), &actions, &attributes, arguments.data(), environ);
+        failed = ::posix_spawn(&pid, path.c_str(), &actions, &attributes, arguments.data(),
+                               environment.data());
     if (have_actions)
         ::posix_spawn_file_actions_destroy(&actions);
     if (have_attributes)

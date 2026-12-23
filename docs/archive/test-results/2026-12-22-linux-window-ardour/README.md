@@ -95,7 +95,13 @@ These need a person at a Linux desktop:
 - Orca speaking the controls, not only the list it is given;
 - sound: that Bypass and a loaded filter are heard;
 - a host that ships its own libraries and sets `LD_LIBRARY_PATH` for
-  itself, as Ardour's own packages are said to: the window program
-  inherits the host's environment and must still find the system's Qt.
-  Both Ardours here used the system's libraries;
+  itself, as Ardour's own packages do (`tools/linux_packaging/ardour.sh.in`
+  in Ardour's source). Both Ardours here used the system's libraries. In
+  these trials the window program inherited the host's environment whole;
+  since 23 December 2026 it is started without `LD_LIBRARY_PATH` and
+  `LD_PRELOAD`
+  ([what the window program is given](../../../project/plans/2026-12-22-linux-plugin-window.md#what-the-window-program-is-given)),
+  which the tests check with broken copies of Qt's libraries in such a
+  folder. A real package's other settings for its own toolkit still reach
+  the program and are not tried;
 - REAPER, Qtractor, Carla and Bitwig, none of which was tried.

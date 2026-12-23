@@ -229,6 +229,16 @@ What is tested, against an X server limited to 64 clients: opening and closing m
 
 **Failures stay as small as their evidence.** A fault of one opening (the host's run loop refused the timer or the socket, the program crashed, hung or broke the protocol, the host's window had gone) is logged for that instance and holds nothing against other instances or the next opening. Only the evidence in the table above stops the window being offered in the host's run.
 
+### What the window program is given
+
+The plug-in starts the window program with the holder's window ID, its end of the socket as descriptor 3, none of the host's other open files, the host's signals put back to their defaults, and the host's environment without `LD_LIBRARY_PATH` and `LD_PRELOAD`.
+
+- **Why those two are left out.** They tell the dynamic linker which libraries to load, and a host sets them for itself. Ardour's own packages start Ardour with `LD_LIBRARY_PATH` naming the folder of libraries they bring, and Ardour itself puts the earlier environment back for programs it starts (`tools/linux_packaging/ardour.sh.in` in its source). The window program is built for the system's libraries; given the host's copies of what Qt uses, it could fail to start or crash. Whatever was preloaded into the host (a profiler, a sound wrapper) is the host's too.
+- **What that costs.** A system whose Qt is found only through `LD_LIBRARY_PATH` gets no window: the program ends before it shows one, the log says so and the host's own controls still work.
+- **Who chose.** Settled on 23 December 2026 without jrp, as the simplest of three options from a review of pull request 777, and his to change: passing the environment whole, or starting once more without the two after a program that ended before its first message, which adds a state to the lifecycle.
+- **What is tested.** The program is given neither setting and the rest of the environment (`window.program`), and the Qt 6 face opens and works in a host whose `LD_LIBRARY_PATH` names a folder where Qt's libraries are not libraries at all (`window.face.qt6.*`). Both fail with the environment passed whole.
+- **Not covered.** Other settings a host's package makes for its own toolkit still reach the program (`QT_PLUGIN_PATH` from a host that brings its own Qt, `FONTCONFIG_FILE`, `GTK_PATH`). None has been seen to break the window, and none has been tried: no host package that brings its own libraries was to hand.
+
 ### Requests have a number
 
 Each summary carries a request number. The plug-in changes the number when the opening starts, when the project is restored and when it has dealt with a file choice. The window program notes the number as a file dialog opens and sends it back with the chosen path, and sends the latest number with a Bypass change.

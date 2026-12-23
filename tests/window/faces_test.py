@@ -840,6 +840,17 @@ def main():
             # the toolkits leak by design at exit.
             ASAN_OPTIONS=os.environ.get('ASAN_OPTIONS', 'detect_leaks=0'),
         )
+        # A host that brings its own copies of libraries and names their
+        # folder to the dynamic linker, as Ardour's bundle does: one of the
+        # toolkit's libraries there is no library at all. The window
+        # program is started without the host's library settings, and so
+        # loads the system's.
+        (scratch / 'host-libraries').mkdir()
+        for name in ('libQt6Core.so.6', 'libQt6Gui.so.6', 'libQt6Widgets.so.6'):
+            (scratch / 'host-libraries' / name).write_text('Not a library.\n', encoding='utf-8')
+        env['LD_LIBRARY_PATH'] = os.pathsep.join(
+            part for part in (str(scratch / 'host-libraries'), env.get('LD_LIBRARY_PATH')) if part
+        )
         if args.scale != 1:
             # As a desktop sets a scale for the toolkit.
             env.update(QT_SCALE_FACTOR=f'{args.scale:g}')

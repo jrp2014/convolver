@@ -406,6 +406,34 @@ void holder_without_x11() {
 }
 
 // How the plug-in starts the program, and nothing else, is read.
+// The program gets the host's environment without the two settings that
+// tell the dynamic linker which libraries to load: they are for the host's
+// own libraries, and would have the program load those in place of the
+// system's.
+void program_environment() {
+    ::setenv("LD_LIBRARY_PATH", "/nonexistent/a-host's-own-libraries", 1);
+    ::setenv("LD_PRELOAD", "/nonexistent/a-host's-preload.so", 1);
+    ::setenv("CONVOLVER_TEST_KEPT", "kept", 1);
+    std::string error;
+    {
+        Scripted script("environment LD_LIBRARY_PATH\nenvironment LD_PRELOAD\n"
+                        "environment CONVOLVER_TEST_KEPT\nexit 0\n");
+        auto program = Program::start(program_path(), 1, error);
+        ::unsetenv("LD_LIBRARY_PATH");
+        ::unsetenv("LD_PRELOAD");
+        ::unsetenv("CONVOLVER_TEST_KEPT");
+        require(program != nullptr, "start: " + error);
+        script.wait_for("exit 0");
+        require(script.count("environment LD_LIBRARY_PATH is not set") == 1 &&
+                    script.count("environment LD_PRELOAD is not set") == 1,
+                "the program was given the host's library settings: " +
+                    script.last("environment LD_"));
+        require(script.count("environment CONVOLVER_TEST_KEPT=kept") == 1,
+                "the program was not given the rest of the host's environment");
+        program->stop();
+    }
+}
+
 void program_arguments() {
     const auto read = [](std::vector<const char*> words) {
         return arguments(static_cast<int>(words.size()), words.data());
@@ -495,6 +523,7 @@ int main() {
         session_socket();
         summaries();
         program_arguments();
+        program_environment();
         reads_past_a_reset();
         holder_without_x11();
         session_requests();

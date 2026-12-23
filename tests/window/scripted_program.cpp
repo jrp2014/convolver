@@ -194,6 +194,10 @@ int main(int argc, char** argv) {
             }
         } else if (command == "note") {
             note("noted " + rest);
+        } else if (command == "environment") {
+            // What this process was given under that name.
+            const char* value = std::getenv(rest.c_str());
+            note("environment " + rest + (value ? "=" + std::string(value) : " is not set"));
         } else if (command == "failed") {
             send(fd, Kind::failed, rest, Wait::for_room);
         } else if (command == "missed") {
