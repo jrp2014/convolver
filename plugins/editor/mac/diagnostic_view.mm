@@ -1065,7 +1065,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // (autoresizingMask), so its frame no longer fixes its size, and a host
     // that sizes its window to the view's fitting size (GarageBand, which
     // runs the view in another process) otherwise got the top line's
-    // alone, about 40 points high, with everything under it hidden. The
+    // alone, 46 points high in the window test, with everything under it
+    // hidden. The
     // constraints are weaker (NSLayoutPriorityDefaultLow) than a window's
     // own size and stronger than fitting's, so a size the host or the user
     // gives the window still wins, and nothing the view shows changes them

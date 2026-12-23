@@ -339,9 +339,10 @@ void window() {
     // as Apple's view hosting does for a unit in another process
     // (GarageBand), with the view in a view controller's view and resizing
     // with it (autoresizingMask). The fitting size is the opening size
-    // (1.4.68's was the top line's, about 40 points high, everything under
-    // it hidden), and a window made from the controller opens at it and
-    // keeps each size given to it afterwards, the view taking that size.
+    // (the 1.4.68 candidate's was the top line's, 560 by 46, everything
+    // under it hidden), and a window made from the controller opens at it
+    // and keeps each size given to it afterwards, the view taking that
+    // size (at 750, the top line's width held the window 800 wide).
     {
         const NSSize opening = offered.frame.size;
         NSViewController* controller = [[NSViewController alloc] init];
@@ -2301,6 +2302,13 @@ void response_workspace() {
                     response.routingTable.numberOfColumns == 3 &&
                     [response.routingTable.tableColumns[1].title isEqualToString:@"Out 1"],
                 "resizing: the Routing table at 900 points");
+        // AU-26: the top line still stretches across a wide view, its
+        // width constraint now weaker than a window's size: the status ends
+        // at the right margin (the Audio Unit's view has no Bypass).
+        [view layoutSubtreeIfNeeded];
+        const NSRect status = [view convertRect:view.statusField.bounds fromView:view.statusField];
+        require(std::abs(NSMaxX(status) - (900 - convolver::view::margin)) <= 1,
+                "resizing: at 900 points the status ends at " + std::to_string(NSMaxX(status)));
         [response chooseView:ResponseView::frequency];
         // Narrower than the least: laid out at 560 points; the frame stays
         // the host's.

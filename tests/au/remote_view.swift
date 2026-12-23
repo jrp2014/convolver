@@ -13,9 +13,8 @@
 // Prints the sizes it sees, in points, then checks them:
 //   opened   the window's content once it has settled: at least 560 wide
 //            and 400 high (Convolver opens at the user's last size, else
-//            560 by 640; the 1.4.68 candidate's view opened at its top
-//            line's height in GarageBand, about 40 points, everything
-//            under it hidden)
+//            560 by 640; in GarageBand the 1.4.68 candidate's view showed
+//            only its top line, everything under it hidden)
 //   resized  the content after the window is given 700 by 600, as a user
 //            drags its edge: in process, the window and the view take that
 //            size; out of process, Apple's remote view keeps the size the
