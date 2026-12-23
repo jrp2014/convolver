@@ -85,12 +85,7 @@ class ScriptText(unittest.TestCase):
 
     def test_first_use_files_it_names_exist(self):
         for relative in (
-            'first-use/stereo/filter.cfg',
-            'first-use/stereo/input.wav',
-            'first-use/stereo/expected.wav',
             'first-use/formats/formats.txt',
-            'first-use/formats/input.wav',
-            'first-use/formats/expected.wav',
             'host-audio/transients-48000-stereo.wav',
             'host-audio/generate.py',  # Makes the package's 44.1 kHz copy.
         ):
@@ -175,6 +170,19 @@ restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e
             calls = (pathlib.Path(folder) / 'calls').read_text(encoding='utf-8').splitlines()
             self.assertEqual(calls, ['installer -pkg arm.pkg -target CurrentUserHomeDirectory'])
 
+    def test_transient_log_failure_withholds_completion_even_when_writes_resume(self):
+        end = TEXT[TEXT.index('# Withhold even the legacy summary') :]
+        setup = 'LOG=log PASSED=0 FAILED=0 FAILURES="" DIR=. SAVED=old PREVIOUS=1 SHOTS=shots\n'
+        failure = 'tee() { cat >/dev/null; return 1; }\nsay "FAIL  missing"\nunset -f tee\n'
+        for lost in (False, True):
+            with self.subTest(lost=lost), tempfile.TemporaryDirectory() as folder:
+                script = self.functions() + setup + (failure if lost else '') + end
+                result = subprocess.run(['bash', '-uc', script], cwd=folder, capture_output=True, check=False)
+                self.assertEqual(result.returncode, int(lost))
+                log = result.stdout.decode()
+                self.assertEqual('Automatic checks:' in log, not lost)
+                self.assertEqual('EVIDENCE finished' in log, not lost)
+
     def test_installs_for_the_user_and_asks_for_a_password_only_to_uninstall(self):
         # HOST-19: every installer runs for the account alone, without sudo;
         # sudo appears once, with its own prompt, to clear /Library.
@@ -225,7 +233,7 @@ uninstall_for_all_users
         # plug-ins, so a copy for all users never sits beside the session's.
         part_b = TEXT[TEXT.index('say "== B.') : TEXT.index('say "== C.')]
         self.assertLess(part_b.index('uninstall_for_all_users || exit 1'), part_b.index('for bundle in'))
-        part_h = TEXT[TEXT.index('say "== H.') : TEXT.index('say "== I.')]
+        part_h = TEXT[TEXT.index('say "== H.') : TEXT.index('say "== J.')]
         self.assertLess(part_h.index('uninstall_for_all_users || exit 1'), part_h.index('run rm -rf'))
 
     def test_a_failed_password_stops_before_any_installation(self):
@@ -287,10 +295,79 @@ done
             self.assertIn('goes back in place of the session', log)
             self.assertIn('your own copy (1.2.19) is no newer. It stays in', log)
 
+    def test_observation_takes_one_answer_and_cannot_silently_skip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = (
+                self.functions('ask', 'observe')
+                + """
+LOG=log
+observe "Change rate" "F2. Heard it?" result
+ask "Q8. What happened?"
+"""
+            )
+            for answer in ('ok double hit', 'skip device busy', 'fail silent'):
+                result = subprocess.run(
+                    ['bash', '-uc', script],
+                    cwd=folder,
+                    text=True,
+                    capture_output=True,
+                    input=f'  \nmaybe\n{answer}\n\nno movement\n',
+                    check=True,
+                )
+                self.assertNotIn('Press Return when done', result.stdout)
+                self.assertIn(
+                    f'MANUAL: F2. Heard it?\n  -> {answer}\nMANUAL: Q8. What happened?\n  -> no movement',
+                    (pathlib.Path(folder) / 'log').read_text(encoding='utf-8'),
+                )
+            result = subprocess.run(
+                ['bash', '-uc', script], cwd=folder, text=True, capture_output=True, input='', check=False
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('MANUAL:', result.stdout)
+
+    def test_host_sessions_in_each_mode(self):
+        # Run the real prompts in a scratch folder, with no installers, hosts
+        # or screenshots. Fail on a missing variable, or a step out of order.
+        settings = TEXT[TEXT.index('MODE=') : TEXT.index('mkdir -p "$DIR"')]
+        functions = self.functions('pause', 'ask', 'observe', 'window_checks', 'window_reopen', 'rate_steps')
+        reservoir = TEXT[TEXT.index('RESERVOIR=') : TEXT.index('# Screenshots')]
+        steps = TEXT[TEXT.index('say "== E.') : TEXT.index('restore_arm() {')]
+        setup = """
+LOG=log WORK=. HOME=. SUPPORT=examples VERSION=2 PREVIOUS=1 SAVED=old.rpp
+LIST_DIR=list LIST=file INSTALLED_FORMATS=formats.txt
+shot() { echo "shot $1"; }
+run() { echo "run $*"; }
+echo "runs $RUNS"
+"""
+        for mode in ('core', 'window', 'extended'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(
+                    ['bash', '-uc', f'CONVOLVER_SMOKE={mode}\n' + settings + functions + reservoir + setup + steps],
+                    cwd=folder,
+                    text=True,
+                    capture_output=True,
+                    input='ok\n' * 60,
+                    check=True,
+                )
+                output = result.stdout
+                self.assertIn('runs 3' if mode == 'extended' else 'runs 1', output)
+                for key in ('F3.', 'F4.', 'run mv list'):
+                    self.assertEqual(key in output, mode == 'extended')
+                for host in ('REAPER', 'GarageBand'):
+                    for key in ('Q1/Q2', 'Q3', 'Q4', 'Q5', 'Q6/Q7', 'Q7 restart', 'Q8', 'M1'):
+                        self.assertEqual(output.count(f'MANUAL: {host} {key}.'), int(mode != 'core'))
+                self.assertEqual('REAPER M2.' in output, mode != 'core')
+                self.assertIn('G3 skipped', output)
+                ids = re.findall(r'MANUAL: ([A-Z]\d+)\.', output)
+                self.assertEqual(
+                    [key for key in ids if key not in ('F3', 'F4')],
+                    ['E1', 'E2', 'F1', 'F2', 'I1', 'I2', 'I3', 'F5', 'F6', 'G1', 'G2', 'G4'],
+                )
+
     def test_parts_run_in_the_order_the_header_gives(self):
         parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)
-        self.assertEqual(sorted(set(parts)), list('ABCDEFGHIJ'))
-        first = [parts.index(letter) for letter in 'ABCDEFGHIJ']
+        self.assertEqual(sorted(set(parts)), list('ABCDEFGHJ'))
+        first = [parts.index(letter) for letter in 'ABCDEFGHJ']
         self.assertEqual(first, sorted(first))
 
 
