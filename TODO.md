@@ -92,7 +92,6 @@ Check the open pull requests for an ID before starting anything.
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
 | **HOST-27** | Open the x64 build in the 64-bit VSTHost in CI | From a user's report of 23 December 2026 |
 | **REL-56** | Install both Windows packages on one computer in a release job | Same report; before any installer redesign |
-| **DIAG-50** | Name the loaded file and its architecture in the log's session line | Same report |
 
 ### Order after 1.0
 
@@ -292,12 +291,6 @@ Media Foundation items are parked by owner decision instead.
   the 32-bit VSTHost only (`tests/vst3/vsthost.ps1`). **Done when** the
   x64 Windows job opens the x64 build in the 64-bit VSTHost the same way,
   with the session and stereo start in its log.
-- [ ] **DIAG-50 — Which file and architecture a log session ran.** The
-  Convolver log's session line names the version and host program, but
-  not the file the host loaded or whether it is the 32-bit or 64-bit
-  build, so a log cannot show that a host loaded a stale or wrong copy.
-  **Done when** the session line, and so Copy Diagnostics' Software line,
-  names both on every platform, with a test.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.

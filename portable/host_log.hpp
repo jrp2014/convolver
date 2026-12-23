@@ -44,9 +44,11 @@ void host_log(const char* format, const std::string& message, bool problem = tru
 // file off on purpose: lines then go only to the macOS system log, and this
 // stays true.
 bool host_log_written() noexcept;
-// What ran, for support: Convolver's version, the FFT backend and its
-// version, the CPU kernels, the plug-in SDK it was built with (when the
-// adapter has said), the process ID and the host program.
+// What ran, for support: Convolver's version and the processor it was built
+// for (DIAG-50: "64-bit x86"), the FFT backend and its version, the CPU
+// kernels, the plug-in SDK it was built with (when the adapter has said), the
+// process ID, the host program and the file this code was loaded from (in a
+// plug-in, its own library).
 std::string execution_line();
 // The format SDK the adapter was built with, such as "VST3 SDK
 // 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5)" (CONVOLVER_SDK_DESCRIPTION from the

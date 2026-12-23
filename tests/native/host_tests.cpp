@@ -12,6 +12,7 @@
 #include "partitions.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -3154,6 +3155,19 @@ void status_lines() {
                 contains(session, cpu_kernels_name()) && contains(session, ", process "),
             "execution line");
     require(contains(text, session.c_str()), "execution line not logged first");
+    // DIAG-50: which build ran, and from which file: here this test program.
+    require(contains(session, sizeof(void*) == 8 ? " (64-bit " : " (32-bit "),
+            "architecture missing from the execution line: " + session);
+    {
+        const std::string from = ", loaded from ";
+        const auto at = session.find(from);
+        require(at != std::string::npos && session.ends_with("."),
+                "loaded file missing from the execution line: " + session);
+        const auto file = detail::utf8_path(
+            session.substr(at + from.size(), session.size() - at - from.size() - 1));
+        require(file.is_absolute() && std::filesystem::is_regular_file(file),
+                "the execution line's loaded file is not this program: " + session);
+    }
     // CI-6: an adapter names the SDK it was built with.
     require(!contains(session, "built with"), "SDK named before an adapter set it");
     set_host_log_sdk("Example SDK 1.2.3 (SDK commit 0123456789ab)");
