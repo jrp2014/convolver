@@ -90,6 +90,9 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 | **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
+| **HOST-27** | Open the x64 build in the 64-bit VSTHost in CI | From a user's report of 23 December 2026 |
+| **REL-56** | Install both Windows packages on one computer in a release job | Same report; before any installer redesign |
+| **DIAG-50** | Name the loaded file and its architecture in the log's session line | Same report |
 
 ### Order after 1.0
 
@@ -197,6 +200,19 @@ Media Foundation items are parked by owner decision instead.
   **Done when** jrp has chosen for each platform, recorded as a decision
   with any build work filed as its own item, or both are out of scope until
   users ask.
+- [ ] **REL-56 — Both Windows packages on one computer.** The x64 and
+  32-bit installers are built to live side by side, but each is tested
+  alone, and a user's report of 23 December 2026 (the plug-in failed in
+  the 64-bit VSTHost after trouble installing both) shows the pair needs
+  its own test. Both architectures' hosts also scan one per-user folder,
+  `%LOCALAPPDATA%\Programs\Common\VST3`, where each installer ignores a
+  copied `Convolver.vst3` that lacks its own binary. **Done when** a
+  release job installs both packages on one Windows runner in both orders,
+  upgrades each from the previous release and uninstalls each, checking
+  after every step that the other's files, registry keys and uninstaller
+  are untouched and that each installed plug-in opens in the VSTHost of its
+  own architecture; and the installer reports a copy in the per-user
+  folder that its hosts would find without their binary.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4), with REAPER step 9's check that a file chosen in the window adds no
@@ -272,6 +288,16 @@ Media Foundation items are parked by owner decision instead.
   until a user with such an installation asks; until then, PipeWire's
   `filter-chain` covers Linux desktops. **Done when** that user's
   installation plays a filter and the result is recorded.
+- [ ] **HOST-27 — The 64-bit VSTHost in CI.** CI opens the Win32 build in
+  the 32-bit VSTHost only (`tests/vst3/vsthost.ps1`). **Done when** the
+  x64 Windows job opens the x64 build in the 64-bit VSTHost the same way,
+  with the session and stereo start in its log.
+- [ ] **DIAG-50 — Which file and architecture a log session ran.** The
+  Convolver log's session line names the version and host program, but
+  not the file the host loaded or whether it is the 32-bit or 64-bit
+  build, so a log cannot show that a host loaded a stale or wrong copy.
+  **Done when** the session line, and so Copy Diagnostics' Software line,
+  names both on every platform, with a test.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
