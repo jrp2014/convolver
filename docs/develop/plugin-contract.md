@@ -1331,7 +1331,12 @@ How each adapter meets the contract where its format differs:
   view resizes with its host's window (`autoresizingMask`), taking every
   frame the host sets and remembering only one set during a live resize
   (the user dragging the window's edge); since the view never sets its own
-  frame, a host whose window follows the view gets nothing fed back.
+  frame, a host whose window follows the view gets nothing fed back. Where
+  Auto Layout sizes it instead (AU-26: Apple's view hosting, which runs
+  the view in another process for GarageBand, fits its window to the
+  view), the view asks for its opening size (`intrinsicContentSize`), at
+  a priority below a window's own size, so the window opens at that size
+  and keeps any size the host or the user gives it afterwards.
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
