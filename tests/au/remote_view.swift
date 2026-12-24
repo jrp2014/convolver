@@ -22,8 +22,9 @@
 //            view showed only its top line in GarageBand).
 //   content  AU-27: Choose Filter, the workspace bar (Show) and playback
 //            (Gain and Latency) in the window, found through accessibility
-//            (the view's own, or the system's), else through a capture of
-//            the window, whose lower half must not be blank
+//            (the view's own, or the system's), else read from a capture
+//            of the window (Vision's text recognition): each word must be
+//            found, however it is found
 //   resized  the content after the window is given 700 by 600, as a user
 //            drags its edge: in process, the window and the view take that
 //            size; out of process, Apple's remote view keeps the size the
@@ -39,6 +40,7 @@ import AudioToolbox
 import CoreAudioKit
 import Foundation
 import ScreenCaptureKit
+import Vision
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
     Preferences.restore()
@@ -230,27 +232,27 @@ final class Probe {
             }
             print("content: \(own.count) words through the view, \(system.count) through the "
                 + "system (Accessibility permission: \(AXIsProcessTrusted())); missing \(missing)")
-            captured(window, missing: missing, then)
+            captured(window, wanted: wanted, then)
         }
         poll()
     }
 
-    // The window captured: under its top line, content (playback, the
-    // workspace) draws more than one colour. Needs the Screen Recording
-    // permission.
-    func captured(_ shown: NSWindow, missing: [String], _ then: @escaping @MainActor () -> Void) {
+    // The window captured at twice its size and each wanted word read from
+    // it, so that a control missing from the window fails whatever else it
+    // draws. Needs the Screen Recording permission.
+    func captured(_ shown: NSWindow, wanted: [String], _ then: @escaping @MainActor () -> Void) {
         let number = CGWindowID(shown.windowNumber)
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { shareable, error in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let window = shareable?.windows.first(where: { $0.windowID == number }) else {
-                        self.check(false, "found none of \(missing) through accessibility, and cannot "
-                            + "capture the window: \(String(describing: error))")
+                        self.check(false, "found not all of \(wanted) through accessibility, and "
+                            + "cannot capture the window: \(String(describing: error))")
                         return then()
                     }
                     let configuration = SCStreamConfiguration()
-                    configuration.width = Int(window.frame.width)
-                    configuration.height = Int(window.frame.height)
+                    configuration.width = Int(window.frame.width) * 2
+                    configuration.height = Int(window.frame.height) * 2
                     SCScreenshotManager.captureImage(
                         contentFilter: SCContentFilter(desktopIndependentWindow: window),
                         configuration: configuration
@@ -261,9 +263,10 @@ final class Probe {
                                     self.check(false, "cannot capture the window: \(String(describing: error))")
                                     return then()
                                 }
-                                let colours = self.colours(image, from: 0.3, to: 0.95)
-                                print("content: the capture's lower part has \(colours) colours")
-                                self.check(colours > 8, "the window's capture is blank under its top line")
+                                let read = self.words(image)
+                                let missing = wanted.filter { word in !read.contains { $0.contains(word) } }
+                                print("content: the capture reads \(read)")
+                                self.check(missing.isEmpty, "the window's capture does not show \(missing)")
                                 then()
                             }
                         }
@@ -273,21 +276,18 @@ final class Probe {
         }
     }
 
-    // The distinct colours (coarsely) in rows `from` to `to` of `image`, as
-    // fractions of its height from the top.
-    func colours(_ image: CGImage, from: Double, to: Double) -> Int {
-        let rep = NSBitmapImageRep(cgImage: image)
-        var seen = Set<Int>()
-        let top = Int(Double(rep.pixelsHigh) * from), bottom = Int(Double(rep.pixelsHigh) * to)
-        for y in stride(from: top, to: bottom, by: 2) {
-            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) {
-                    seen.insert(Int(c.redComponent * 15) << 8 | Int(c.greenComponent * 15) << 4
-                        | Int(c.blueComponent * 15))
-                }
-            }
+    // The lines of text Vision reads in `image`.
+    func words(_ image: CGImage) -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        do {
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        } catch {
+            print("content: text recognition failed: \(error)")
+            return []
         }
-        return seen.count
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 
     func show(_ controller: NSViewController) {

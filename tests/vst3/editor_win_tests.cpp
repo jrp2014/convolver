@@ -2575,9 +2575,16 @@ void usable_everywhere() {
                                 own_rect(item(shown, win::workspace_pane)).top >=
                             std::lround(40 * scale),
                     at + ": the workspace bar or the workspace");
+            // Playback: each setting's control shown in the window (Gain,
+            // Gain mode, Mix and Latency), never hidden.
+            int rows = 0;
             for (int row = 0; row < 4; ++row)
-                if (HWND control = setting(shown, row, win::control); IsWindowVisible(control))
-                    require(in_window(control), at + ": playback row " + std::to_string(row));
+                if (HWND control = setting(shown, row, win::control)) {
+                    ++rows;
+                    require(in_window(control), at + ": playback row " + std::to_string(row) +
+                                                    " hidden or outside the window");
+                }
+            require(rows == 4, at + ": " + std::to_string(rows) + " playback rows");
             if (HWND crossing = outside(shown))
                 require(false, at + ": control " + std::to_string(GetDlgCtrlID(crossing)) +
                                    " crosses the window's side");

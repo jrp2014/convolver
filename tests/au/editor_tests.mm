@@ -2619,10 +2619,15 @@ void usable_everywhere() {
             require(!workspace.isHiddenOrHasHiddenAncestor && shown(pane) &&
                         NSHeight(in_view(pane)) >= 40,
                     at + ": the workspace at " + text(NSStringFromRect(in_view(pane))));
+            // Playback: Gain's and Mix's sliders and the Gain mode and
+            // Latency menus, each shown in the window, never hidden.
+            require(view.settingSliders.count == 2 && view.settingMenus.count == 2,
+                    at + ": " + std::to_string(view.settingSliders.count) + " sliders and " +
+                        std::to_string(view.settingMenus.count) + " menus in playback");
             for (NSView* v in [static_cast<NSArray<NSView*>*>(view.settingSliders)
                      arrayByAddingObjectsFromArray:view.settingMenus])
-                require(v.isHidden || shown(v),
-                        at + ": playback at " + text(NSStringFromRect(in_view(v))));
+                require(shown(v),
+                        at + ": playback hidden or at " + text(NSStringFromRect(in_view(v))));
             NSBox* box = view.problemsArea;
             if (box.isHiddenOrHasHiddenAncestor)
                 continue;

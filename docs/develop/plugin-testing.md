@@ -964,8 +964,9 @@ must open at 560 by 640 (AU-28) and keep that size when given another, in
 process at the remembered size and then the given one, never collapsed to
 the top line (AU-26). AU-27: it finds Choose Filter, Show, Gain and
 Latency through the window's accessibility, the view's own or the
-system's, or else checks a capture of the window for content under its
-top line, waiting for each step by polling up to a time limit. The same job then runs two Debug builds, each in a
+system's, or else reads each of those words from a capture of the window
+with Vision's text recognition (a missing control fails either way),
+waiting for each step by polling up to a time limit. The same job then runs two Debug builds, each in a
 folder of its own and even when a Release step failed (CI-51; they were two
 more macOS jobs): the AU tests again with ASan and UBSan, built with the fallbacks
 (`CONVOLVER_AU_FILE_READER=LIBSNDFILE`, `CONVOLVER_FFT_BACKEND=FFTW`) so that
