@@ -207,6 +207,29 @@ def check_smoke_list(cli, examples):
         )
 
 
+def check_doctor(root, *, current=False):
+    """DIAG-51: Windows packages hold Convolver Doctor, which writes its
+    report (status 0, or 1 when something needs attention: this machine has
+    no Convolver installed) to a file named on its command line; other
+    packages hold none. A package made before DIAG-51 has none either, which
+    passes here unless it was staged from this source; verify_artifact.py
+    holds every new candidate to it."""
+    doctor = root / 'bin/convolver-doctor.exe'
+    if platform.system() != 'Windows':
+        assert not list((root / 'bin').glob('convolver-doctor*')), 'Convolver Doctor outside a Windows package'
+        return
+    if not doctor.is_file():
+        assert not current, 'missing staged Convolver Doctor: bin/convolver-doctor.exe'
+        return
+    with temporary_directory(prefix='convolver-doctor-') as temporary:
+        report = Path(temporary) / 'report ü.txt'
+        result = subprocess.run([str(doctor), '--save', str(report)], capture_output=True, timeout=120, check=False)
+        assert result.returncode in (0, 1), f'convolver-doctor --save exited with {result.returncode}'
+        text = report.read_bytes()
+    assert text.startswith(b'\xef\xbb\xbfConvolver Doctor '), 'the report has no heading'
+    assert b'\r\nRead-only: Convolver Doctor changed nothing' in text, 'the report does not say it is read-only'
+
+
 def check(root, validator=None, probe=None, version=None, *, current=False):
     root = Path(root).resolve()
     for name in (
@@ -228,6 +251,7 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
     check_lv2(root)
     check_trademarks(root)
     check_licences(root, current=current)
+    check_doctor(root, current=current)
     cli, tool, exporter = (
         staged_tool(root, name) for name in ('convolver', 'convolver-preset', 'convolver-equalizer-apo')
     )

@@ -3,6 +3,7 @@
 
 import copy
 import importlib.util
+import json
 import sys
 import tempfile
 import unittest
@@ -122,6 +123,47 @@ class GateTests(Fixture):
         self.add_asset('unqualified-unsigned-setup.exe', 'installer')
         with self.assertRaisesRegex(ValueError, 'installer'):
             self.gate.check(self.candidate, self.policy, self.root, production=True)
+
+    def add_doctor(self, packaged_hash=None):
+        """DIAG-51: Convolver Doctor attached on its own, with the 32-bit
+        package's sealed manifest, which records the file it is."""
+        name = f'Convolver-Doctor-{self.version}-windows-x86-unsigned.exe'
+        digest = self.add_asset(name, 'tool')
+        manifest = self.root / 'windows-x86-artifact-manifest.json'
+        manifest.write_text(
+            json.dumps({'files': {'bin/convolver-doctor.exe': packaged_hash or digest}}), encoding='utf-8'
+        )
+        self.candidate['assets'].append({'name': manifest.name, 'sha256': sha256(manifest), 'kind': 'manifest'})
+        self.record('windows-x86')['tools'] = {name: 'bin/convolver-doctor.exe'}
+        return name
+
+    def test_a_tool_is_a_file_of_its_package(self):
+        self.add_doctor()
+        self.gate.check(self.candidate, self.policy, self.root, production=True)
+
+    def test_a_tool_that_differs_from_its_package(self):
+        name = self.add_doctor(packaged_hash='0' * 64)
+        with self.assertRaisesRegex(ValueError, f'{name} is not bin/convolver-doctor.exe of'):
+            self.gate.check(self.candidate, self.policy, self.root)
+
+    def test_a_tool_of_no_platform(self):
+        name = self.add_doctor()
+        del self.record('windows-x86')['tools']
+        with self.assertRaisesRegex(ValueError, f'tool asset of no platform: {name}'):
+            self.gate.check(self.candidate, self.policy, self.root)
+
+    def test_a_tool_whose_asset_is_another_kind(self):
+        self.record('windows-x86')['tools'] = {'source.tar.gz': 'bin/convolver-doctor.exe'}
+        with self.assertRaisesRegex(ValueError, 'invalid/duplicate tool association'):
+            self.gate.check(self.candidate, self.policy, self.root)
+
+    def test_a_tool_named_unsigned_where_its_platform_is_signed(self):
+        self.add_doctor()
+        for platform in self.policy['platforms']:
+            if platform['id'] == 'windows-x86':
+                platform.setdefault('production', {})['signed'] = True
+        problems = self.gate.production_problems(self.candidate, self.policy)
+        self.assertTrue(any('-unsigned.exe: the file name says unsigned' in p for p in problems), problems)
 
     def test_missing_installer(self):
         self.candidate['platforms'][0]['installers'] = []

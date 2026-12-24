@@ -347,6 +347,40 @@ class PrepareReleaseTests(Fixture):
             f'Convolver {version} (unsigned developer preview)\n',
         )
 
+    def test_attaches_convolver_doctor_after_the_installers(self):
+        # DIAG-51: the 32-bit package's Convolver Doctor, attached on its own,
+        # is that package's file byte for byte (its sealed manifest says so).
+        candidate = json.loads((self.root / 'candidate.json').read_text(encoding='utf-8'))
+        doctor = self.asset(f'Convolver-Doctor-{self.version}-windows-x86-unsigned.exe', 'tool')
+        manifest = self.root / 'windows-x86-artifact-manifest.json'
+        manifest.write_text(json.dumps({'files': {'bin/convolver-doctor.exe': doctor['sha256']}}), encoding='utf-8')
+        for asset in candidate['assets']:
+            if asset['name'] == manifest.name:
+                asset['sha256'] = sha256(manifest)
+        candidate['assets'].append(doctor)
+        next(r for r in candidate['platforms'] if r['id'] == 'windows-x86')['tools'] = {
+            doctor['name']: 'bin/convolver-doctor.exe'
+        }
+        (self.root / 'candidate.json').write_text(json.dumps(candidate), encoding='utf-8')
+        (self.root / 'SHA256SUMS').write_text(
+            ''.join(f'{a["sha256"]}  {a["name"]}\n' for a in sorted(candidate['assets'], key=lambda a: a['name'])),
+            encoding='utf-8',
+        )
+        names = self.prepare()
+        self.assertEqual(names[-2:], [doctor['name'], 'Convolver-source.tar.gz'])
+        notes = (self.output / 'notes.md').read_text(encoding='utf-8')
+        self.assertIn(f'| `{doctor["name"]}` | Windows, any processor | Convolver Doctor |', notes)
+        self.assertIn(
+            f'run [`{doctor["name"]}`](https://github.com/owner/convolver/releases/download/{self.tag}/{doctor["name"]})',
+            notes,
+        )
+        self.assertIn('also paste the report Convolver Doctor copies.', notes)
+        self.assertIn('`convolver-equalizer-apo`, on Windows Convolver Doctor, with example filters', notes)
+        # The picker still offers each system's installer.
+        self.assertIn(
+            f'- Windows, for nearly every host: [`Convolver-{self.version}-windows-x86_64-unsigned-setup.exe`]', notes
+        )
+
     def test_signed_preview_and_mixed_signing_use_each_attached_file(self):
         candidate_path = self.root / 'candidate.json'
         candidate = json.loads(candidate_path.read_text(encoding='utf-8'))
