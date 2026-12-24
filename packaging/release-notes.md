@@ -62,7 +62,10 @@ pre-commit runs it whenever the file changes.
   after removing that version, leaving no Convolver installed; it did on
   Windows 11 on Arm. Every earlier Windows installer could do this. If
   Windows still holds the old uninstaller, setup now moves it aside for
-  Windows to delete at the next restart and carries on ([upgrading on
+  Windows to delete at the next restart and carries on. If Windows will
+  not let it be moved either, setup stops before installing anything and
+  asks you to restart Windows and run it again; the earlier version is
+  already removed by then ([upgrading on
   Windows]({docs}/install.md#upgrading-on-windows)).
 - On Windows, the status word beside the dot at the top of the window
   shows whole after it changes. After a longer word, such as "Bypassed",
@@ -169,6 +172,11 @@ pre-commit runs it whenever the file changes.
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
   and choose it there, as the window advises ([GarageBand]({docs}/plugin-hosts.md#garageband)).
+- In GarageBand you cannot resize Convolver's window, and it opens at the
+  size you last gave it in another host, so a window made large in REAPER
+  can run off a smaller screen in GarageBand: drag it back by its title
+  bar, or make it smaller in REAPER, and GarageBand opens it at that size
+  too ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 
 ## Checks and earlier versions
 
