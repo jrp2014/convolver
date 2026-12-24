@@ -89,6 +89,13 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   (GarageBand 10.4.15). Up to 1.4.71 it opened at that other size, so a
   window made large in REAPER could run off a laptop's screen in
   GarageBand.
+- Its **Undo** straight after a Gain change removed Convolver from the
+  track instead of putting the old Gain back; **Redo** brought it back with
+  the new Gain (GarageBand 10.4.15, 24 December 2026). Set the old value
+  again in the window instead.
+- Escape in the Gain or Mix box does not cancel what you typed: type the
+  old value again before you close the window, which sets what the box
+  holds.
 - A Latency changed while playing reaches GarageBand's delay compensation
   only at the next playback: until you stop and start, the track plays
   out of time with the others by the change (512 frames, 11.6 ms at
@@ -108,8 +115,11 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   a shortcut. Convolver keeps a key that the control with the focus uses:
   Space presses a focused button, and on Windows Return sets and Escape
   cancels what you typed in the Gain or Mix box. Other keys still reach
-  REAPER: Space on a slider starts playback, and Escape in a box with
-  nothing typed in it closes the window. The Audio Unit's window is not offered keys this way, so there
+  REAPER: Space on a slider starts playback, and on Windows Escape in a
+  box with nothing typed in it closes the window. On macOS, Escape in the
+  Gain or Mix box neither cancels what you typed nor closes the window:
+  type the old value again before you leave the box or close the window,
+  which sets what the box holds (REAPER 7.86, 24 December 2026). The Audio Unit's window is not offered keys this way, so there
   Space can still start playback with a button focused.
 - With Convolver 1.4.53 and earlier, in
   [REAPER 7.86 on Windows](../project/host-compatibility.md#windows-hosts),

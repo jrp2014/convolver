@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "version": "1.4.80",
+  "evidence": [
+    {
+      "kind": "automated",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#automated-checks-on-the-tag",
+      "files": {
+        "Convolver-1.4.80-linux-x86_64.zip": "b937f05cd9165e75dcb9df4db18c0e42a03f4021c6fe9084d88dea037c0cb205",
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86.zip": "f382550f0824eb9e1c1760b0ab76e2e304ba2f04309b4bd2a7f67480bfbca45a",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64.zip": "4e12147c9466a41cbdc5bc8710c55fdaafce7230da45d3cb7c8ed1fd776f4227",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "sanitizers",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#automated-checks-on-the-tag",
+      "files": {
+        "Convolver-1.4.80-linux-x86_64.zip": "b937f05cd9165e75dcb9df4db18c0e42a03f4021c6fe9084d88dea037c0cb205",
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86.zip": "f382550f0824eb9e1c1760b0ab76e2e304ba2f04309b4bd2a7f67480bfbca45a",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64.zip": "4e12147c9466a41cbdc5bc8710c55fdaafce7230da45d3cb7c8ed1fd776f4227",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "source_rebuild",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#automated-checks-on-the-tag",
+      "files": {
+        "Convolver-1.4.80-linux-x86_64.zip": "b937f05cd9165e75dcb9df4db18c0e42a03f4021c6fe9084d88dea037c0cb205",
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86.zip": "f382550f0824eb9e1c1760b0ab76e2e304ba2f04309b4bd2a7f67480bfbca45a",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64.zip": "4e12147c9466a41cbdc5bc8710c55fdaafce7230da45d3cb7c8ed1fd776f4227",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "clean_install",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#installation-upgrade-uninstall-and-download",
+      "files": {
+        "Convolver-1.4.80-linux-x86_64.zip": "b937f05cd9165e75dcb9df4db18c0e42a03f4021c6fe9084d88dea037c0cb205",
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86.zip": "f382550f0824eb9e1c1760b0ab76e2e304ba2f04309b4bd2a7f67480bfbca45a",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64.zip": "4e12147c9466a41cbdc5bc8710c55fdaafce7230da45d3cb7c8ed1fd776f4227",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "download",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#installation-upgrade-uninstall-and-download",
+      "files": {
+        "Convolver-1.4.80-linux-x86_64.zip": "b937f05cd9165e75dcb9df4db18c0e42a03f4021c6fe9084d88dea037c0cb205",
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86.zip": "f382550f0824eb9e1c1760b0ab76e2e304ba2f04309b4bd2a7f67480bfbca45a",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64.zip": "4e12147c9466a41cbdc5bc8710c55fdaafce7230da45d3cb7c8ed1fd776f4227",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "uninstall",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#installation-upgrade-uninstall-and-download",
+      "files": {
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "upgrade",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#installation-upgrade-uninstall-and-download",
+      "files": {
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402"
+      }
+    },
+    {
+      "kind": "license_review",
+      "result": "pending",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#dependency-recheck",
+      "files": {
+        "Convolver-1.4.80-linux-x86_64.zip": "b937f05cd9165e75dcb9df4db18c0e42a03f4021c6fe9084d88dea037c0cb205",
+        "Convolver-1.4.80-macos-arm64.zip": "91f8835699f375a0857ccd65a8643147abb132a1dc17249c10a16d6b3bd40e5f",
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f",
+        "Convolver-1.4.80-macos-x86_64.zip": "ccb01bef560ebde80ab4d6d234f27beb24f6219a2c114be1a95cd15e157d9728",
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402",
+        "Convolver-1.4.80-windows-x86.zip": "f382550f0824eb9e1c1760b0ab76e2e304ba2f04309b4bd2a7f67480bfbca45a",
+        "Convolver-1.4.80-windows-x86-unsigned-setup.exe": "e5687b5bb1bf7ef3687c38dfb167815d0eb7222578626dd1e5e9c3c7cec4367f",
+        "Convolver-1.4.80-windows-x86_64.zip": "4e12147c9466a41cbdc5bc8710c55fdaafce7230da45d3cb7c8ed1fd776f4227",
+        "Convolver-1.4.80-windows-x86_64-unsigned-setup.exe": "209e09404efa8caf7143772def9396cc6d5fef21c7045563abc9b18d4c0990ca"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test",
+      "formats": [
+        "vst3"
+      ],
+      "host": "REAPER",
+      "host_version": "7.86",
+      "os_build": "26C91",
+      "architecture": "arm64",
+      "sample_rates": [
+        48000,
+        96000
+      ],
+      "channels": [
+        2
+      ],
+      "files": {
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test",
+      "formats": [
+        "au"
+      ],
+      "host": "GarageBand",
+      "host_version": "10.4.15",
+      "os_build": "26C91",
+      "architecture": "arm64",
+      "sample_rates": [
+        44100
+      ],
+      "channels": [
+        2
+      ],
+      "files": {
+        "Convolver-1.4.80-macos-arm64.pkg": "841e2659e94a4c2e1caa6aef96a866e436f34834eb6f0af20696ae4976c0454f"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test",
+      "formats": [
+        "vst3"
+      ],
+      "host": "REAPER",
+      "host_version": "7.86",
+      "os_build": "26C91",
+      "architecture": "x86_64",
+      "host_execution": "rosetta",
+      "sample_rates": [
+        48000
+      ],
+      "channels": [
+        2
+      ],
+      "files": {
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402"
+      }
+    },
+    {
+      "kind": "host",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test",
+      "formats": [
+        "au"
+      ],
+      "host": "REAPER",
+      "host_version": "7.86",
+      "os_build": "26C91",
+      "architecture": "x86_64",
+      "host_execution": "rosetta",
+      "sample_rates": [
+        48000
+      ],
+      "channels": [
+        2
+      ],
+      "files": {
+        "Convolver-1.4.80-macos-x86_64.pkg": "a93407caf18897f19fdea437c820c5d1396fae0b8ff82a1e73a795c9a90d9402"
+      }
+    }
+  ]
+}

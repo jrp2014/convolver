@@ -92,6 +92,7 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 | **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
+| **AU-29** | GarageBand's Undo after a Gain change | A comparison with one of Apple's Audio Units first |
 
 ### Order after 1.0
 
@@ -111,7 +112,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **PLUG-118**, **TEST-8**, **AU-28**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117 and AU-27 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x and AU-28's GarageBand check; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117, AU-27 and AU-28 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -396,8 +397,15 @@ done once for all three formats:
   windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
   put the setting back as it does on Windows: AppKit's field editor takes
   it as completion (`complete:`). Noticed during VST3-47 (22 December
-  2026). **Done when** Escape there shows the setting again and sets
-  nothing, with a test in `vst3.editor` and `au.editor`.
+  2026). In 1.4.80's smoke test
+  ([record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test))
+  closing the window then set the value meant to be cancelled, and a
+  second Escape did not close REAPER's FX window either: the box handles
+  every Escape, so `takeHostKey:` reports it as used. **Done when** the
+  first Escape there shows the setting again and sets nothing, a second
+  goes to the host, with a test in `vst3.editor` and `au.editor`, and the
+  [REAPER and GarageBand notes](docs/use/plugin-hosts.md#reaper) and the
+  smoke test's Q4 say so.
 - [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
   details.** Pressing Shift with Page Down in Technical details drops the
   text selection instead of extending it. Minor; noticed during #772
@@ -957,13 +965,6 @@ The next starts from `main` once the last has merged.
   check and `remote_view`'s least size (AU-26). **Remains:** macOS at 2x,
   which needs a 2x screen (CI's Macs have 1x ones). **Done when** that runs
   too.
-- [ ] **AU-28 — A window the host cannot resize opens on the screen.**
-  In Apple's out-of-process view hosting (AUHostingService, GarageBand's),
-  the window now opens at the first size whatever is remembered, checked
-  under that program name in `au.editor` and out of process in
-  `remote_view`. **Remains:** jrp's GarageBand check with a large
-  remembered size, in the next candidate's Mac smoke. **Done when** the
-  window opens wholly on the screen there.
 - [ ] **PLUG-121 — The Windows layout in parts.** `Editor::arrange()` in
   `plugins/vst3/editor_win.cpp` is one function of about 740 lines that measures
   every part, shares out the height and places the controls of all three
@@ -1034,6 +1035,16 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
+- [ ] **AU-29 — GarageBand's Undo after a Gain change.** In 1.4.80's smoke
+  test GarageBand 10.4.15's Undo, straight after a Gain typed in the
+  window, removed Convolver from the track, and Redo brought it back at the
+  new Gain, twice
+  ([record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test)).
+  The window sends the parameter's change gestures (PLUG-52), so GarageBand
+  may keep no undo for a plug-in's settings; that is not established.
+  **Done when** the same steps with one of Apple's Audio Units show whether
+  that is GarageBand's own behaviour, and either Convolver is fixed or the
+  [GarageBand notes](docs/use/plugin-hosts.md#garageband) and Q4 say so.
 - [ ] **AU-25 — Keys in the Audio Unit window in REAPER.** REAPER offers
   keys to a VST3 view first (`IPlugView::onKeyDown`, VST3-47) but has no
   such offer for an Audio Unit's view, so in REAPER on macOS Space on a
