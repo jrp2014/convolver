@@ -26,7 +26,10 @@ published either, as its VST3 tag run failed (VST3-42), nor were v1.4.68
 to v1.4.70, before 1.4.71: jrp's walkthrough of the 1.4.68 candidate found
 the Audio Unit window collapsed in GarageBand (AU-26), the Windows status
 word cut off (VST3-52) and a Windows upgrade that could stop half-way
-(REL-54), each fixed before v1.4.71. 1.4.71's Mac packages are
+(REL-54), each fixed before v1.4.71. After it, v1.4.80 was left unpublished
+so that Escape in the Mac's Gain and Mix boxes could be fixed first
+(PLUG-115, [record](../archive/reviews/2026-12-24-release-evidence-1.4.80.md)).
+1.4.71's Mac packages are
 signed and notarized; its Windows packages, a 32-bit one for 32-bit hosts
 among them, are unsigned and checked automatically, and jrp checked the
 x64 installer's upgrade over 1.4.53 and the status word at 250% scaling by

@@ -92,7 +92,6 @@ Check the open pull requests for an ID before starting anything.
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
 | **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
-| **AU-29** | GarageBand's Undo after a Gain change | A comparison with one of Apple's Audio Units first |
 
 ### Order after 1.0
 
@@ -397,15 +396,8 @@ done once for all three formats:
   windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
   put the setting back as it does on Windows: AppKit's field editor takes
   it as completion (`complete:`). Noticed during VST3-47 (22 December
-  2026). In 1.4.80's smoke test
-  ([record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test))
-  closing the window then set the value meant to be cancelled, and a
-  second Escape did not close REAPER's FX window either: the box handles
-  every Escape, so `takeHostKey:` reports it as used. **Done when** the
-  first Escape there shows the setting again and sets nothing, a second
-  goes to the host, with a test in `vst3.editor` and `au.editor`, and the
-  [REAPER and GarageBand notes](docs/use/plugin-hosts.md#reaper) and the
-  smoke test's Q4 say so.
+  2026). **Done when** Escape there shows the setting again and sets
+  nothing, with a test in `vst3.editor` and `au.editor`.
 - [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
   details.** Pressing Shift with Page Down in Technical details drops the
   text selection instead of extending it. Minor; noticed during #772
@@ -1035,16 +1027,6 @@ and weaker atomics without a measurement and a correctness argument.
   control-plane code by design ([implementation map](docs/develop/architecture.md#components-and-source-of-truth)).
   **Done when** a study says whether `HostInstance` can serve it while
   keeping its worker and lifecycle, and jrp decides.
-- [ ] **AU-29 — GarageBand's Undo after a Gain change.** In 1.4.80's smoke
-  test GarageBand 10.4.15's Undo, straight after a Gain typed in the
-  window, removed Convolver from the track, and Redo brought it back at the
-  new Gain, twice
-  ([record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test)).
-  The window sends the parameter's change gestures (PLUG-52), so GarageBand
-  may keep no undo for a plug-in's settings; that is not established.
-  **Done when** the same steps with one of Apple's Audio Units show whether
-  that is GarageBand's own behaviour, and either Convolver is fixed or the
-  [GarageBand notes](docs/use/plugin-hosts.md#garageband) and Q4 say so.
 - [ ] **AU-25 — Keys in the Audio Unit window in REAPER.** REAPER offers
   keys to a VST3 view first (`IPlugView::onKeyDown`, VST3-47) but has no
   such offer for an Audio Unit's view, so in REAPER on macOS Space on a

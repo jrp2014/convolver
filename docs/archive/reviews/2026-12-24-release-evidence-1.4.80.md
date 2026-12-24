@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Release evidence for 1.4.80, 24 December 2026
 
-What [`packaging/evidence/1.4.80.json`](../../../packaging/evidence/1.4.80.json)
-links to, drafted by `scripts/release/evidence.py` from the candidate [run 51636109924](https://github.com/jrp2014/convolver/actions/runs/51636109924)
-on `v1.4.80` (commit `325b02ef`), its tag CI and the smoke log.
-Entries marked `pending` in the file wait for a person to read what this
-page lists and write `passed`.
+**1.4.80 was not published.** On this evidence jrp decided on 24 December
+2026 to have the Mac's Escape key fixed first (PLUG-115), so the next tag
+is the release and needs evidence of its own: 1.4.80 has no file in
+`packaging/evidence/`, and nothing here counts for another version's files.
+
+Drafted by `scripts/release/evidence.py` from the candidate [run 51636109924](https://github.com/jrp2014/convolver/actions/runs/51636109924)
+on `v1.4.80` (commit `325b02ef`), its tag CI and the smoke log, with jrp's
+own investigation and Windows checks of the same evening added.
 
 ## Host smoke test
 
@@ -21,10 +24,9 @@ Walkthrough: window (finished).
 > 2026. jrp sent its results, transcript, Convolver log and the project
 > 1.4.71 saved. The hosts were driven by automation (REAPER's API and
 > Computer Use, as the notes in the answers say), levels were read from
-> meters and recorded output, and nobody listened. It is the
-> [production gate](../../develop/releasing.md#production-gates)'s host test
-> for the four rows marked `passed`, each of whose required checks and
-> answers is `ok`.
+> meters and recorded output, and nobody listened. Each check and answer
+> that the [production gate](../../develop/releasing.md#production-gates)
+> requires for its four host rows was `ok`.
 
 All 29 automatic checks passed. Of the 45 answers 36 were `ok`, 7 were
 skipped or partial and 2 failed.
@@ -50,20 +52,27 @@ skipped or partial and 2 failed.
   played in REAPER under Rosetta (H1, H2).
 
 **The two failures (Q4), each seen twice.** Neither is in a row the gate
-requires.
+requires. jrp then reproduced each on its own, on the signed 1.4.80
+installation: one is a fault of Convolver's, the other a wrong expectation
+in the smoke test.
 
-- **REAPER: Escape.** The first Escape left −3 in the Gain box with the
-  setting at −12 dB, as PLUG-115 already records. The second did not close
-  the FX window. In the code both have one cause: a box being typed in
-  handles every Escape itself, and `takeHostKey:` then tells REAPER that
-  the key was used. That code came with VST3-47 and is the same in the
-  published 1.4.71, so it is not new in 1.4.80. PLUG-115 now covers both.
-- **GarageBand: Escape, then Undo.** Escape left −3 in the box in the same
-  way, and closing the window then set it. GarageBand's Undo then removed
-  the whole insert, and Redo put it back at −3 dB; the Convolver log shows
-  a new instance starting. Audacity does the same after a choice of
-  filter. The cause is not established: AU-29 compares an Audio Unit of
-  Apple's first.
+- **REAPER: Escape, a fault.** The first Escape left −3 in the Gain box with
+  the setting at −12 dB, and closing the window then set −3. The second did
+  not close the FX window. jrp found that both presses are swallowed in the
+  Gain box, whether or not its text was changed, while Escape closes the
+  window from REAPER's own FX list and passes through the Gain slider (in an
+  isolated editor test). A box with the focus handles every Escape itself,
+  and `takeHostKey:` then tells REAPER that the key was used. That code came
+  with VST3-47 and is the same in the published 1.4.71. PLUG-115 covers both
+  presses, in the Gain and Mix boxes.
+- **GarageBand: Undo, the host's behaviour.** Escape left −3 in the box in
+  the same way, and closing the window set it. GarageBand's Undo then
+  removed the whole insert, and Redo put it back at −3 dB. jrp repeated it
+  with Apple's own AUPeakLimiter, its Pre-Gain at −3 dB and again at −6 dB,
+  and GarageBand did the same; with a Convolver inserted earlier it offered
+  only *Can't Undo*. He also traced the installed Audio Unit: each committed
+  Gain change sends its begin, value and end events. So GarageBand keeps no
+  undo for a plug-in's settings, and Q4 should not have expected one.
 
 **Skipped or partial, so not verified by this run:** a small window near the
 bottom of the screen and the end of its scrolling in REAPER (Q3); resizing
@@ -73,8 +82,26 @@ VoiceOver's full wording in both hosts (M1); and every colour in Dark, with
 its captures (M2). The accessibility tree also held some unnamed focus
 stops of the host's in REAPER (Q5).
 
-**Windows by hand:** not part of this run; no result had been recorded when
-this page was written.
+### Windows by hand
+
+jrp's five checks on the same evening, in x64 REAPER in a Windows 11 on Arm
+virtual machine, on the nine files he downloaded, each of which matched its
+candidate receipt. All five passed:
+
+- **Upgrade.** With 1.4.71's VST3 held open, setup named the locked file and
+  left 1.4.71 working; the retry then installed 1.4.80, silently (REL-55).
+- **Status.** The filter's name and the status word stayed whole and in
+  place through bypass changes.
+- **Response.** Both marks matched the finding and his own calculations
+  (PLUG-122).
+- **Size.** The window reopened at about 3315 × 2000 pixels with its title
+  bar and top line on the screen (PLUG-120).
+- **Convolver Doctor.** It read both versions, both copies of its report
+  reached the clipboard, and the account's name was absent (DIAG-51).
+
+Narrator, the keyboard and a second Windows host were left out, as agreed.
+
+### What the smoke test recorded
 
 Candidate 1.4.80 (`325b02efafe5`), upgrade from 1.4.71.
 
@@ -166,7 +193,7 @@ Against jrp's signed-off [licence review of 0.22.87](2026-12-05-licence-review.m
 as for every release since 1.2.7. The tag's release run resolved the same
 versions as 1.4.71's: no resolved dependency was added or changed.
 
-One thing is new, so `license_review` stays `pending` for jrp: Convolver
+One thing is new, and jrp approved it on 24 December 2026: Convolver
 Doctor (DIAG-51) links Microsoft's C++ runtime into the program (`/MT`),
 where every other Windows file uses the one installed on the computer. It
 contains none of Convolver's engine or its dependencies. It also imports

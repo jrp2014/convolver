@@ -170,10 +170,9 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
-- On macOS, Escape in the Gain or Mix box does not cancel what you typed:
-  leaving the box or closing the window still sets it, so type the old
-  value again first. In GarageBand, Undo straight after a Gain change can
-  remove Convolver from the track; Redo brings it back
+- GarageBand's Undo does not take back a change to a plug-in's settings,
+  Apple's included: straight after you insert Convolver, it removes it from
+  the track, and Redo brings it back
   ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
