@@ -390,17 +390,26 @@ What it takes care of, and what you do:
 
 The command above uses **window**. Use it for this release. It folds the
 [window questions](#the-window-in-a-host) into the two native host sessions.
-Allow roughly 55 minutes on the Mac, including VoiceOver, and 20 more on
+Allow roughly 38 minutes on the Mac, including VoiceOver, and 15 more on
 Windows. These are planning estimates until the first timed run.
 
-- For a release with no window changes or outstanding window checks,
+- With no window changes or outstanding window checks,
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out Q1–Q8,
-  M1–M2 and the live plot changes. It still checks the previous project,
-  both installers, both formats, playback, recovery and large project saves.
-- For changes to list selection, saved state, or a suspect reopened render,
-  `CONVOLVER_SMOKE=extended bash mac_smoke.sh . RUN_ID` adds two more
-  REAPER runs without concurrent `auval`, a project reopened without the list files (F3) and the
-  installed `formats.txt` in stereo at both rates (F4) to **window**.
+  M1–M2 and the two problem pictures. It still checks the previous project,
+  both installers, both formats, the audible list switch and Downloads.
+- For changes to lists, routing, project storage or window preferences,
+  or a suspect reopened render, use
+  `CONVOLVER_SMOKE=extended bash mac_smoke.sh . RUN_ID`. This adds two
+  plain REAPER runs, reopening without list files (F3), the installed
+  `formats.txt` at two stereo rates and on six outputs (F4–F5), and
+  explicit mismatch, recovery and refusal questions (I1–I3). Save and
+  reopen Reservoir (about 63 MiB) in both hosts (F6, G4) and check the
+  remembered window size after a host restart (Q7).
+
+[Adapter and editor tests](plugin-testing.md#plug-in-format-tests) cover
+the repeatable parts, including Reservoir state, refusal and recovery,
+plot data and window preferences. They cannot tell us whether a host
+saves a large project promptly or honours the plug-in's requested size.
 
 [Candidate CI](testing.md#plug-in-candidate-checks) checks the downloads,
 renders the examples, compares the audible list to each filter and runs
@@ -415,8 +424,8 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | B–C | Save the previous release's echo at −3 dB, then upgrade using **Install for me only**. |
 | D | Run [REAPER from one command](#reaper-from-one-command) once with `auval` running alongside it ([repeat runs](#repeat-runs-for-a-silent-reopened-render)). |
 | E | Reopen the previous project, try Auto (Estimated) and bypass, then stay in REAPER. |
-| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. At 44.1 kHz check Mismatch, recover at 48 kHz and refuse a wrong-rate file (I1–I3). Check the six outputs of `formats.txt` and save and reopen Reservoir (about 63 MiB). |
-| G | In GarageBand at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22), then save and reopen Reservoir. |
+| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. |
+| G | In GarageBand at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
 | H | Install the Intel package and check the VST3 and Audio Unit in REAPER under Rosetta. Restore the Apple silicon package. |
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
 
@@ -441,7 +450,7 @@ macOS build and the host versions), and
 [`evidence.py`](../../scripts/release/evidence.py) reads them, with the
 guided answers, when it drafts that file
 ([release evidence](releasing.md#drafting-the-release-evidence)).
-Four steps, in parts C and F, capture the installer's Destination
+In window and extended modes four steps in C and F capture the installer's Destination
 Select and Convolver's window playing, showing Mismatch and refusing a
 file into
 `screenshots/`, each named after the guides' Mac image it replaces (jrp, 13
@@ -1232,8 +1241,8 @@ It leaves out what is settled:
   each control's action and name, that the frame, the **Show** bar and
   playback stay put, every note at the smallest width, and the bypass
   messages: none for stereo, and silent outputs for a crossover.
-- The [smoke test](#smoke-test-for-a-release) checks the crossover's
-  outputs, the Audio Unit's bypass, a list's rates, Auto (Estimated), and
+- The [smoke test](#smoke-test-for-a-release) checks the
+  Audio Unit's bypass, a list's rates, Auto (Estimated), and
   the window near the bottom of the screen, and takes the Light pictures.
 - The [1.4.53 checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   covered the first-use message, one undo entry for a Gain drag, clicks on
@@ -1245,15 +1254,16 @@ once.** The steps below give the detail behind its questions and can also
 be used for a standalone retest. In F and G, use the playing stereo track
 for Q1–Q8 and M1. In REAPER the list and its refusal supply Q1–Q2.
 In GarageBand the wrong-rate file for Q2 is separate from the Downloads
-check. While Response is visible, switch Echo → Reservoir → Echo →
-Reservoir during playback. Reopen the editor during analysis if possible.
-Note stale curves, interruptions or a switch too fast to assess. Use the
-Reservoir restart for the second half of Q7 and for M2 in REAPER.
+check. In extended mode, on Response in each host, switch Echo →
+Reservoir → Echo → Reservoir during playback. Reopen the editor during
+analysis if possible. Note stale curves, interruptions or a switch too
+fast to assess. Use the Reservoir restart for the second half of Q7.
+In both window passes restart REAPER for M2.
 
 **On Windows use one REAPER project.** Take the two P2 pictures during
-Q1 and Q2, check scrolling and tooltips (P1) during Q3, then scaling
-(P2) during Q6. Check the keys with Narrator off first. Do Q8 and P3
-before quitting for Q7, then P4 in the second host.
+Q1 and Q2, check scrolling (P1) during Q3, then scaling (P2) during Q6.
+Check the keys with Narrator off first. Reopen the editor in the same
+project for Q7. Do Q8 and P3, then P4 in the second host.
 Answer each question in a line for each
 host, such as "Q3 GarageBand: yes", and send the answers and pictures to
 Claude, who writes the dated record with the details in
@@ -1292,11 +1302,10 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    stay where they were as it came and went? Could you recover without the mouse,
    and did the focus stay on Choose Filter?
 3. Choose **Details** and open **Technical details** (on Windows, tick
-   **Show technical details**). Scroll to the end, choose **Speakers**,
-   then **Details** again. In the Gain mode menu choose Auto (Estimated), then Manual. Drag Mix to 0% and back to 100%.
-   **Q3.** Could you tell, before scrolling, that more lay below? Was
-   Details where you left it? Did you hear the dry track alone at 0%, and
-   did every note show whole without moving a control?
+   **Show technical details**). With the window near the bottom of the
+   screen, scroll to the end.
+   **Q3.** Could you tell there was more to scroll? Did the window stay
+   on screen with Log reachable and the last line fully visible?
 4. Click the Gain box, type `-12` and press Return. Press **Clear Peaks**
    on **Speakers**, then type `-3` in the Gain box and press Escape, then
    Escape again. Open the window again, type `-3` in the Gain box, close
@@ -1325,32 +1334,18 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    Space on macOS, and Return and Escape on Windows: VST3-47.)
 6. On **Response**, drag the window's corner wider and taller, then as
    narrow and as short as the host allows (in GarageBand, if it lets you).
-   Do this on a laptop screen, a desktop screen and an ultrawide one, if you
-   have them.
    **Q6.** Wide, did the plot take the room while text and the settings'
    rows stayed easy to read? Small, was Bypass (VST3) still at the top right
    and everything else within reach by scrolling? Is the workspace at the
    opening size (560 × 640) comfortable to use, with and without a refusal
    showing?
 7. Drag the window to a size you will recognise, then close and open it.
-   Quit the host and do the same in a new project.
-   **Q7.** Did it open at your size both times?
-8. On **Response** with the echo playing, choose **View › Frequency**,
-   click **Plot options** and choose **Smoothing › 1/3 octave**; if **Show
-   Cursor** is ticked in that menu, choose it to turn it off. Tab to
-   Plot options (on macOS with Keyboard navigation on), open it with Space
-   and choose **Show Cursor** with the arrow keys and Return, then open it
-   with Return and choose **Copy Data**. Paste into a text editor. Choose **View › Routing** and open
-   Plot options once more, close it with Escape and choose **View ›
-   Frequency** again, as Routing hides the level bar beside **Speaker**.
-   Watch that bar for a few echoes, then stop the host, press **Clear
-   Peaks** on **Speakers** and come back to **Response**.
-   **Q8.** Did each key open the menu with the host's playback unchanged,
-   and did anything in the window move? Did the plot's note name the
-   smoothing, the cursor's line appear, the button read **Copied**, and
-   the paste hold the curves? Was all but Copy Data greyed in Routing? Did
-   the level bar beside **Speaker** follow the echo down as well as up, and
-   was it empty at the end?
+   In extended mode also quit the host and try a new project.
+   **Q7.** Did the host reopen the window at your size?
+8. On **Response** with the echo playing, choose **View › Frequency**.
+   Tab to **Plot options**, open with Space, toggle **Show Cursor** with
+   the arrows and Return, reopen with Return and dismiss with Escape.
+   **Q8.** Did the menu get the keys while playback and layout stayed steady?
 
 ### The macOS window with VoiceOver
 
@@ -1400,11 +1395,9 @@ as above. Only P4 needs a second host.
 
 1. In **Details**, tick **Show technical details** and scroll to its end.
    Click a line near the bottom: nothing should scroll under the pointer.
-   Return to the top. Hold the Down arrow, then Page Down to the end.
-   Hold the pointer for a second over a **Host and signal** line, **Copy
-   Diagnostics**, the Gain slider and the Latency list.
-   **P1.** Did it behave so, and did each show its tooltip whole and only
-   while the pointer was there?
+   **P1.** Did the text stay put when you clicked? Hover over **Copy
+   Diagnostics**. Did the tooltip appear whole and disappear as you left?
+
 2. Record the display scaling (*Settings › System › Display › Scale*) and
    take two pictures with Windows logo key + Shift + S: Response with the
    echo playing, and the refusal. If a second screen has another scale,
@@ -1442,10 +1435,10 @@ as above. Only P4 needs a second host.
 This shows whether someone who has never used Convolver can find their
 way round its window without help, which no test and no regular tester
 can. The tester should listen to music or make it, and must not have seen
-Convolver before; once they have, they are no longer new, so it waits
-until the Response view is the window's default (step 7 of the
-[filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery);
-jrp, 21 December 2026). About 30 minutes, on macOS in REAPER or
+Convolver before; once they have, they are no longer new, so it runs on
+the first release with the simpler first use of
+[PLUG-119](../../TODO.md#editor-stabilisation-of-23-december-2026)
+(jrp, 23 December 2026). About 30 minutes, on macOS in REAPER or
 GarageBand, in Light.
 
 Set up a track playing music (any of the tester's own, or the 48 kHz

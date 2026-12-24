@@ -141,7 +141,21 @@ The folder you chose at installation contains the following files.
 
 ### Upgrading on Windows
 
-The installer removes the previous version's files first. It replaces a
+Before it changes anything, the installer checks that Windows will let it
+remove the previous version's files and the plug-in bundle. If a plug-in
+host or another program has one of them open, the installer stops with a
+message naming the file or folder, and the previous version stays installed and
+works: close your plug-in hosts, or restart Windows, and run the
+installer again (a silent installation ends with exit code 1). It also
+stops, in the same way, when a drive has no room for the new files: it asks
+for all of their size, as if the previous version freed nothing.
+
+These checks cannot foresee everything: a program that opens one of the
+files in the seconds after the check, a virus scanner that blocks a new
+file, or a power cut part-way can still leave no working Convolver. Run the
+installer again once the cause is gone: it installs the new version whole.
+
+The installer then removes the previous version's files. It replaces a
 Convolver bundle copied by hand into the shared VST3 folder as a whole.
 If the `Convolver.vst3` there is another
 product's, cannot be identified, or also holds the plug-in for the other
@@ -153,7 +167,10 @@ behind is still replaced. If Windows keeps the previous version's
 uninstaller in use for a moment after removing that version, as it does
 for the x64 installer on Windows on Arm, the installer waits up to 10
 seconds, then moves it aside as `Uninstall-previous.exe` for Windows to
-delete at the next restart.
+delete at the next restart. If Windows will not let it be
+moved either, setup stops before installing anything and asks you to
+restart Windows and run it again; the previous version is already removed
+by then.
 
 Hosts look in your own account's plug-in folder before the all-users one.
 If your account's VST3 folder

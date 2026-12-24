@@ -40,7 +40,9 @@ view to choose a filter.
 
 The first window opens 560 points wide and 640 tall (on Windows, units of
 1/96 inch, larger at higher display scaling); later windows open at the
-size you last dragged one to, within the main screen. After that the window
+size you last dragged one to, within the main screen (a host's own frame
+around it can still take it past the edge, as in
+[GarageBand](plugin-hosts.md#garageband)). After that the window
 changes size only when you or the host resize it: nothing it shows makes
 it grow or shrink. The top line, with **Bypass**, stays at the top, and
 Gain, Gain mode, Mix and Latency stay at the bottom. Between them,
@@ -98,6 +100,10 @@ top, the window has:
   the same filter that already plays, which keeps its name. An empty instance
   reads "No filter loaded" and invites you to choose a filter.
 - **The status**, on the top line after the name, describes this instance.
+  It keeps the same place and width for each of its usual words
+  (Waiting for host, Active, Bypassed, Loaded and the rest), so a change
+  between them never moves the name or Bypass; only the rare "Status
+  unavailable" widens it while it shows.
   A ready filter shows **Active** in VST3 and **Loaded** in the Audio Unit.
   Check the host's power button to see whether you can hear the Audio Unit.
   A host can bypass it without telling it, so the badge can still say **Loaded**.

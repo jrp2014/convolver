@@ -1499,6 +1499,8 @@ void window(const fs::path& picture) {
     // PLUG-73: as on macOS, the name's tooltip has all of it, the
     // description's gives the taps, and each Audio fact's label and value
     // give its help.
+    for (HWND tool : {gain, latency, item(shown, win::diagnostics)})
+        require(!tip_text(shown, tool).empty(), "missing setting or Copy Diagnostics tooltip");
     const auto length_tip = tip_text(shown, item(shown, win::description));
     const auto fact_tip = tip_text(shown, item(shown, win::audio_rows));
     require(tip_text(shown, item(shown, win::filter_name)) == L"room.wav" &&
@@ -2422,12 +2424,12 @@ std::pair<int, int> ink(HWND control) {
     return last < 0 ? std::pair{0, 0} : std::pair{first, last + 1};
 }
 
-// VST3-52 (jrp's 1.4.68 walkthrough): the status word, right-aligned in a
-// label as wide as the word, shows whole after a longer word. The label
-// then narrows from the left; moved with its old pixels, it kept the
-// longer word's place, so REAPER showed "Acti" after Bypassed and Audacity
-// nothing after Waiting for host. What the screen shows must be what the
-// label paints.
+// VST3-52 (jrp's 1.4.68 walkthrough): the status word shows whole after a
+// longer word. Its label, right-aligned and as wide as the word, narrowed
+// from the left; moved with its old pixels, it kept the longer word's
+// place, so REAPER showed "Acti" after Bypassed and Audacity nothing after
+// Waiting for host. PLUG-116 gave it a slot that does not move. What the
+// screen shows must be what the label paints.
 void status_word() {
     SurroundCrossover session;
     Controller& c = session.c;
@@ -2455,9 +2457,48 @@ void status_word() {
     };
     shows_whole(L"Active");
     c.setParamNormalized(bypass_id, 1.0);
-    shows_whole(L"Bypassed"); // Wider, to the left.
+    shows_whole(L"Bypassed"); // Wider.
     c.setParamNormalized(bypass_id, 0.0);
     shows_whole(L"Active"); // Narrower again.
+    // PLUG-116 (jrp's review of 1.4.70): a change of status moves nothing
+    // on the top line. Choose Filter, the filter's name, the status's slot
+    // and Bypass keep their places, at the opening width and in a window a
+    // host keeps narrower than the least width.
+    // A named size: MSVC does not take top_line.size() in a lambda as a
+    // constant.
+    constexpr std::size_t parts = 4;
+    const std::array<HWND, parts> top_line{item(shown, win::choose), item(shown, win::filter_name),
+                                           status, item(shown, win::bypass)};
+    const auto places = [&] {
+        std::array<RECT, parts> r{};
+        for (std::size_t i = 0; i < parts; ++i)
+            r[i] = own_rect(top_line[i]);
+        return r;
+    };
+    const auto same = [](const auto& a, const auto& b) {
+        return std::ranges::equal(
+            a, b, [](const RECT& x, const RECT& y) { return EqualRect(&x, &y) != FALSE; });
+    };
+    for (const int width : {size.getWidth(), size.getWidth() * 5 / 7}) {
+        ViewRect given(0, 0, width, size.getHeight());
+        require(view->onSize(&given) == kResultTrue, "status word: onSize");
+        pump();
+        shows_whole(L"Active");
+        const auto active = places();
+        const auto unmoved = [&](const wchar_t* word) {
+            shows_whole(word);
+            require(same(places(), active), "status word: " + utf8(word) +
+                                                " moved the top line at " + std::to_string(width));
+        };
+        session.p.setActive(false);
+        unmoved(L"Waiting for host"); // The widest.
+        session.p.setActive(true);
+        unmoved(L"Active");
+        c.setParamNormalized(bypass_id, 1.0);
+        unmoved(L"Bypassed");
+        c.setParamNormalized(bypass_id, 0.0);
+        unmoved(L"Active");
+    }
     require(view->removed() == kResultOk, "status word: remove");
     view->release();
     DestroyWindow(host);
@@ -3151,6 +3192,27 @@ void window_resizing() {
                 height_of(own_rect(shown)) == units(700),
             "resizing: the host's size");
     require(frame.asked.empty(), "resizing asked the host for a size");
+    // HOST-28: the real controls and fonts, with the monitor DPI supplied
+    // by the test. The host grants each new size through resizeView.
+    show_workspace(shown, convolver::view::Workspace::details);
+    for (const unsigned dpi : {96U, 120U, 144U, 192U, 96U}) {
+        SendMessageW(shown, win::test_dpi, dpi, 0);
+        const auto at = " at " + std::to_string(dpi) + " dpi";
+        const auto expected_width = static_cast<int>(1000 * dpi / 96);
+        require(std::abs(width_of(own_rect(shown)) - expected_width) <= 2 && !outside(shown),
+                "wrong frame or clipped control" + at);
+        HWND status = item(shown, win::status);
+        require(IsWindowVisible(status) && !text(status).empty() && fits(status),
+                "clipped status" + at + ": " + utf8(text(status)));
+        const auto tips = tip_windows();
+        require(!tips.empty() && std::any_of(tips.begin(), tips.end(),
+                                             [&](HWND tip) {
+                                                 return SendMessageW(tip, TTM_GETMAXTIPWIDTH, 0,
+                                                                     0) ==
+                                                        static_cast<LRESULT>(360 * dpi / 96);
+                                             }),
+                "tooltip wrap width" + at);
+    }
     // Remembered even where the host destroys its window first.
     DestroyWindow(host);
     require(view->removed() == kResultOk, "resizing: remove");

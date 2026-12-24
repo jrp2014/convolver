@@ -165,6 +165,11 @@ it reads, before installing anything, with `convolver-moduleinfo-reader.exe`:
 the VST3 SDK's own parser, built for the installer's architecture with the
 plug-in and carried inside the installer (REL-31;
 [`moduleinfo_reader.cpp`](../../plugins/vst3/moduleinfo_reader.cpp)).
+Before an upgrade changes anything, it runs `install-probe.exe`, also built
+with the plug-in, on the bundle and the previous version's files, and stops
+with nothing changed if another program holds one, or if a drive lacks room
+for the new files (REL-55;
+[`install_probe.cpp`](../../plugins/vst3/install_probe.cpp)).
 
 The VST trademark wording jrp approved, and Steinberg's VST Compatible logo,
 are in the README, every packaged guide that mentions VST, the VST3 bundle's
@@ -533,9 +538,11 @@ full releases only. Its merge makes the tag.
    no audio); on Linux `package_smoke.py` also loads the LV2 library and
    checks the plug-ins it describes against its `manifest.ttl` and
    `identities.json` ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)); on Windows the installer is also run silently and must install
-   exactly the ZIP's files, byte for byte, plus its uninstaller, and again
-   over itself, as an upgrade does, with the installed uninstaller held
-   as a running program's file is (REL-54), the
+   exactly the ZIP's files, byte for byte, plus its uninstaller; installed
+   again over itself, as an upgrade does, with the installed uninstaller or
+   plug-in open in another program, it must stop and change nothing
+   (REL-55), and with the uninstaller held as a running program's file is
+   (REL-54) it must finish; the
    installed CLI renders a first-use example and the installed library
    loads, and the uninstaller must remove every file and registry key. On
    macOS the `.pkg` is installed and checked as on the build machine
@@ -656,7 +663,8 @@ full releases only. Its merge makes the tag.
    49155586999; 1.4.14's likewise at commit 941a105d, #711, run
    50423102626; 1.4.31's likewise at commit a5c28220, #734, run
    50661388049; 1.4.53's likewise at commit 314766b4, #774, run
-   50910179652). On a draft, start the workflow by hand ("Run workflow" on
+   50910179652; 1.4.71's likewise at commit dd1e057b, #796, run
+   51484547727). On a draft, start the workflow by hand ("Run workflow" on
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.
@@ -906,7 +914,10 @@ the candidate's hashes and linked to a section of that page:
   GarageBand needs G2. Intel REAPER needs the translated VST3 checker
   for VST3 and the translated `auval` check plus H1 for the Audio Unit.
   Each named answer must start with `ok`. Older logs also accept an
-  initial yes or pass. Review all answers, including failures and skips,
+  initial yes or pass. The report lists host questions left out of this
+  run from the log's `EVIDENCE omitted` line where present. Neither a
+  screenshot nor a CI result supplies a missing answer. Review all
+  answers, including failures and skips,
   before signing off. The licence review also stays pending.
   The gate refuses `pending`. Whoever
   reads the guided answers, which the page lists, and the dependency table
