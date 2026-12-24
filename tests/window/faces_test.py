@@ -51,14 +51,18 @@ def require(condition, message):
 
 
 def wait_for(done, what, limit=WAIT):
-    """Polls `done` until it returns something true, which it then returns."""
+    """Polls `done` until it returns something true, which it then returns.
+
+    `what`: what was waited for, or a function that says it when the wait
+    has failed, with what was there then.
+    """
     end = time.monotonic() + limit
     while True:
         result = done()
         if result:
             return result
         if time.monotonic() > end:
-            raise Failure(f'timed out waiting for {what}')
+            raise Failure(f'timed out waiting for {what() if callable(what) else what}')
         time.sleep(0.05)
 
 
@@ -431,9 +435,19 @@ def check(args, env, scratch, notes):
             return box[0] + box[2] // 2, box[1] + box[3] // 2
 
         def click(node, by=None):
+            """Clicks a control where it has come to rest; answers where."""
             x, y = centre(node, by)
+            end = time.monotonic() + WAIT
+            while True:
+                time.sleep(0.05)
+                again = centre(node, by)
+                if again == (x, y):
+                    break
+                require(time.monotonic() < end, f'a control kept moving: {(x, y)}, then {again}')
+                x, y = again
             xdo('mousemove', str(x), str(y), 'click', '1')
             xdo('mousemove', '5', '5')
+            return x, y
 
         # Bypass through the accessibility interface, as a screen reader's
         # user sets it.
@@ -666,8 +680,24 @@ def check(args, env, scratch, notes):
         require(
             screen.find(other, LABELS, 'No filter loaded') is not None, "the second window shows the first's filter"
         )
-        click(screen.find(other, CHECKS, 'Bypass'))
-        wait_for(lambda: two.state('bypass') == '1', "a click on the second window's Bypass")
+        # Its controls are offered before its window has its place and
+        # size in the host's (the view asks for room at a scale above 1):
+        # the pointer goes there once it has, as for the first window.
+        other_area = two.windows()[1]
+        wait_for(
+            lambda: fills(other_area) == size,
+            lambda: f"the second face's window to fill its area at {size}: it is {fills(other_area)}",
+        )
+        other_bypass = screen.find(other, CHECKS, 'Bypass')
+        clicked = click(other_bypass)
+        wait_for(
+            lambda: two.state('bypass') == '1',
+            lambda: (
+                f"a click at {clicked} on the second window's Bypass, which is now at {centre(other_bypass)} "
+                f'in an area of {fills(other_area)} at {place_of(other_area)}, '
+                f'{"checked" if screen.checked(other_bypass) else "not checked"}'
+            ),
+        )
         require(one.state('bypass') == '1' and screen.checked(bypass), "the second window's Bypass changed the first")
         # The second window's program crashes while the first is in use:
         # the log says so, the first goes on, and the second reopens.
