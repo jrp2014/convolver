@@ -394,8 +394,9 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             const auto& k = *labelled[i];
             const int x = r.right + round_px(6 * scale_), y = round_px(at[i]);
-            draw_swatch(dc, RECT{x, y, x + round_px(12 * scale_), y + text_line}, k.colour, k.dash,
-                        k.shade);
+            // draw_swatch() leaves a pixel each side: the line is 12 units.
+            draw_swatch(dc, RECT{x - 1, y, x + round_px(12 * scale_) + 1, y + text_line}, k.colour,
+                        k.dash, k.shade);
             label(wide(k.label), x + round_px(end_label_sample * scale_), y, text_colour, false);
         }
         // The landmarks: a dashed line with its words at the top for a

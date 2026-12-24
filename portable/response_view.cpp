@@ -993,7 +993,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         if (c.view == ResponseView::frequency && prefs.smoothing != Smoothing::sixth &&
             !selected.silent) {
             const auto index = static_cast<std::size_t>(&selected - shown.pairs.data());
-            c.finding.more.push_back(headed(response_summaries(shown).at(index).frequency, selected,
+            c.finding.more.push_back(headed(frequency_summary(shown, index), selected,
                                             label(c.output) + " at the standard smoothing"));
         }
         for (const auto* p : pairs)
@@ -1001,7 +1001,9 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 c.finding.more.push_back(
                     headed(view_summary(summary_of(*p), c.view), *p, label(p->output)));
         // The large bass boost, with the Frequency view's finding: the
-        // filter's own, whatever gain it plays at, and relative to its own
+        // filter's own, whatever gain it plays at, read at 1/6 octave
+        // whatever the plot's smoothing, so the warning does not come and go
+        // with a display setting, and relative to its own
         // middle (the median of 200 Hz to 2 kHz), so a filter that is louder
         // everywhere is not called a bass boost.
         const auto* own = find_pair(*source.response, c.input, c.output);

@@ -184,6 +184,9 @@ struct SummarySmoothing {
 };
 [[nodiscard]] std::vector<ResponseSummary> response_summaries(const FilterResponse&,
                                                               const SummarySmoothing& = {});
+// One pair's Frequency line, as response_summaries() gives it.
+[[nodiscard]] std::string frequency_summary(const FilterResponse&, std::size_t pair,
+                                            const SummarySmoothing& = {});
 [[nodiscard]] std::vector<std::string>
 routing_summary(const FilterResponse&, std::span<const std::string> path_names = {});
 // A decay time's issue as one word ("coverage"; "" when the time is given),

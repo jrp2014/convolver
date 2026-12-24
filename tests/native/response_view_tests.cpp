@@ -402,6 +402,8 @@ void finding_follows_smoothing() {
     auto rest = words.substr(words.find(": ") + 2);
     for (std::size_t at = 0; (at = rest.find('-', at)) != std::string::npos;)
         rest.replace(at, 1, "\u2212");
+    require(raw.finding.headline != standard.finding.headline,
+            "the crossover reads differently with no smoothing, so this case tests something");
     require(raw.finding.headline == "Out 2: " + rest &&
                 raw.finding.headline.ends_with("(no smoothing)."),
             "the finding at the plot's smoothing: " + raw.finding.headline);

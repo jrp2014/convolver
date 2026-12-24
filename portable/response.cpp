@@ -1137,6 +1137,17 @@ FilterResponse analyse_response(const Configuration& c, const ResponseOptions& o
     return result;
 }
 
+std::string frequency_summary(const FilterResponse& f, std::size_t pair,
+                              const SummarySmoothing& smoothing) {
+    const auto& p = f.pairs.at(pair);
+    if (p.silent)
+        return pair_name(p) + ": silent (every sample is zero).";
+    if (f.cell_edges_hz.empty())
+        return pair_name(p) + ": no frequencies above 10 Hz at " + std::to_string(f.sample_rate) +
+               " Hz.";
+    return frequency_words(p, f.cell_edges_hz, smoothing);
+}
+
 std::vector<ResponseSummary> response_summaries(const FilterResponse& f,
                                                 const SummarySmoothing& smoothing) {
     std::vector<ResponseSummary> out;
@@ -1149,15 +1160,16 @@ std::vector<ResponseSummary> response_summaries(const FilterResponse& f,
                 pair_name(p) + ": silent (every sample is zero).";
         } else if (f.cell_edges_hz.empty()) {
             s.impulse = impulse_words(p, f.sample_rate);
-            s.frequency = s.phase = pair_name(p) + ": no frequencies above 10 Hz at " +
-                                    std::to_string(f.sample_rate) + " Hz.";
+            s.phase = pair_name(p) + ": no frequencies above 10 Hz at " +
+                      std::to_string(f.sample_rate) + " Hz.";
             s.decay = decay_words(p, f.sample_rate);
         } else {
             s.impulse = impulse_words(p, f.sample_rate);
-            s.frequency = frequency_words(p, f.cell_edges_hz, smoothing);
             s.phase = phase_words(p, f.cell_edges_hz, f.sample_rate);
             s.decay = decay_words(p, f.sample_rate);
         }
+        if (!p.silent)
+            s.frequency = frequency_summary(f, i, smoothing);
         out.push_back(std::move(s));
     }
     return out;

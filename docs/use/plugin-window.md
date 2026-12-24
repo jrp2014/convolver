@@ -413,14 +413,15 @@ top, the window has:
     Home and End go to the ends.
   - Under the caption, the finding about the selected speaker, in bold,
     read at the smoothing the plot shows (it names it), so its levels are
-    the curve's and its labels'; at another smoothing than 1/6 octave,
-    **More about this filter** gives the 1/6-octave reading too, as
-    `--inspect --response` does. A suggestion follows after **Try:** where
-    there is one, and a warning
+    those of the curve and its Largest boost and cut marks; at another
+    smoothing than 1/6 octave, **More about this filter** gives the
+    1/6-octave reading too, the smoothing `--inspect --response` uses. A
+    suggestion follows after **Try:** where there is one, and a warning
     where the filter boosts the bass by more than 6 dB above its level
-    between 200 Hz and 2 kHz. **More about this filter** opens the rest
-    of what the analysis found, and **Decay times by band** the decay
-    times (EDT, T20, T30) for each octave band, or why one is not given.
+    between 200 Hz and 2 kHz, judged on the filter alone at 1/6 octave.
+    **More about this filter** opens the rest of what the analysis found,
+    and **Decay times by band** the decay times (EDT, T20, T30) for each
+    octave band, or why one is not given.
   - **Speaker:** at the bottom chooses the selected speaker too, with its
     level now as a bar and in words.
 
