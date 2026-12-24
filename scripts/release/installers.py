@@ -424,27 +424,28 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
     if system == 'Windows':
         common = windows_folders(architecture)['common']
         bundle = common + '\\VST3\\Convolver.vst3'
-        # REL-30: replace a copied bundle whole, so none of an older copy's
-        # files stay inside it. The previous installation's own uninstaller
-        # has already removed the files it owned. REL-34: the installer's
-        # CheckCommonCopy has stopped before any change unless the bundle is
-        # Convolver's, for this architecture alone.
-        install = [
-            f'${{If}} ${{FileExists}} "{bundle}\\*.*"',
-            'ClearErrors',
-            f'RMDir /r "{bundle}"',
-            '${If} ${Errors}',
-            f'${{OrIf}} ${{FileExists}} "{bundle}\\*.*"',
-            'SetErrorLevel 1',
-            f'Abort "Cannot replace {bundle}. Close plug-in hosts and retry."',
-            '${EndIf}',
-            '${EndIf}',
-        ]
-        uninstall, directories = [], set()
+        # REL-55: setup writes every file into a staging folder first, on the
+        # same drive as where it goes: the bundle into Common Files\Convolver
+        # setup, the rest into the install folder's own Convolver setup
+        # folder. installer.nsi then checks them and moves them into place
+        # (place-files.nsh), and moves them back (unplace-files.nsh) if any
+        # step fails, so the previous version stays installed. REL-30 and
+        # REL-34: the bundle moves in whole, so none of a copied bundle's
+        # files stay inside it; CheckCommonCopy has stopped before any change
+        # unless the bundle there is Convolver's, for this architecture alone.
+        stage_files, check, place, uninstall, directories = [], [], ['Uninstall.exe'], [], set()
         for name, target in mapping.items():
             parent, basename = target.rsplit('\\', 1)
+            if target.startswith(bundle + '\\'):
+                staged = '$StageBundle' + target[len(bundle) :]
+            else:
+                relative = target[len('$INSTDIR\\') :]
+                staged = '$StageInstall\\' + relative
+                place.append(relative)
+            staged_parent = staged.rsplit('\\', 1)[0]
             source = str((stage / name).resolve()).replace('$', '$$').replace('"', '$\\"')
-            install += [f'SetOutPath "{parent}"', f'File "/oname={basename}" "{source}"']
+            stage_files += [f'SetOutPath "{staged_parent}"', f'File "/oname={basename}" "{source}"']
+            check.append(f'!insertmacro CheckStaged "{staged}"')
             uninstall += [
                 'ClearErrors',
                 f'Delete "{target}"',
@@ -457,7 +458,14 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
                 directories.add(parent)
                 parent = parent.rsplit('\\', 1)[0]
         uninstall += [f'RMDir "{p}"' for p in sorted(directories, key=lambda p: (-p.count('\\'), p))]
-        (output / 'install-files.nsh').write_text('\n'.join(install) + '\n', encoding='utf-8')
+        (output / 'stage-files.nsh').write_text('\n'.join(stage_files) + '\n', encoding='utf-8')
+        (output / 'check-files.nsh').write_text('\n'.join(check) + '\n', encoding='utf-8')
+        (output / 'place-files.nsh').write_text(
+            '\n'.join(f'!insertmacro PlaceInstallFile "{p}"' for p in place) + '\n', encoding='utf-8'
+        )
+        (output / 'unplace-files.nsh').write_text(
+            '\n'.join(f'!insertmacro UnplaceInstallFile "{p}"' for p in reversed(place)) + '\n', encoding='utf-8'
+        )
         (output / 'uninstall-files.nsh').write_text('\n'.join(uninstall) + '\n', encoding='utf-8')
         (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n', encoding='utf-8')
         # REL-31: run on a per-user copy's moduleinfo.json before installing.
@@ -474,8 +482,11 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
                     f'!define CONVOLVER_REGISTRY_VIEW {folders["registry"]}',
                     f'!define CONVOLVER_OTHER_REGISTRY_VIEW {folders["other"]}',
                     f'!define CONVOLVER_VC_RUNTIME "{folders["runtime"]}"',
-                    # REL-34: the bundle install-files.nsh replaces whole.
+                    # REL-34: the bundle the installer replaces whole.
                     f'!define CONVOLVER_COMMON_BUNDLE "{bundle}"',
+                    # REL-55: where setup stages the bundle and keeps the
+                    # previous one until the new one is in place.
+                    f'!define CONVOLVER_SETUP_COMMON "{common}\\Convolver setup"',
                     # REL-30: the per-user VST3 folder hosts scan before Common
                     # Files, and the bundle folder of this architecture's binary.
                     '!define CONVOLVER_USER_VST3 "$LOCALAPPDATA\\Programs\\Common\\VST3"',
