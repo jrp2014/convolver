@@ -46,15 +46,16 @@ pre-commit runs it whenever the file changes.
   with your account's folders shown as `%USERPROFILE%` and
   `%LOCALAPPDATA%` ([Convolver
   Doctor]({docs}/report-a-problem.md#convolver-doctor)).
-- **A Windows upgrade keeps the version you have when it cannot
-  finish.** Before it changes anything, setup now checks that Windows
+- **A Windows upgrade no longer removes the version you have while a
+  host holds its files.** Before it changes anything, setup now checks that Windows
   will let it remove each file of the earlier version, and that each drive
   has room for the new files. If a plug-in host or another program still
   has one of them open, setup stops with a message naming the file, and
   the earlier version stays installed and works: close your hosts, or
   restart Windows, and run setup again. Before, an upgrade could start
   removing the earlier version and stop half-way, leaving no Convolver
-  installed ([upgrading on
+  installed. These checks cannot foresee everything, such as a file opened
+  just after them: run setup again once the cause is gone ([upgrading on
   Windows]({docs}/install.md#upgrading-on-windows)).
 - **The window opens on the screen.** In GarageBand, where the window
   cannot be resized, it now always opens at 560 × 640 points, instead of
@@ -73,7 +74,7 @@ pre-commit runs it whenever the file changes.
   --inspect --response` keeps. Each curve's label at the end of the plot is
   now in the text colour, after a short sample of the curve's colour and
   line, and easy to read; before, faded labels could be as faint as 2.3:1
-  against the plot ([Convolver's
+  against the plot on Windows ([Convolver's
   window]({docs}/plugin-window.md#what-the-window-shows)).
 - The status word at the top of the window keeps one place and width, so a
   change between Waiting for host, Active and Bypassed no longer moves the
@@ -86,7 +87,8 @@ pre-commit runs it whenever the file changes.
   the host loaded, so a log shows which copy a host chose ([the Convolver
   log]({docs}/plugin-status.md#the-convolver-log)).
 - On Windows, setup leaves alone a `Convolver.vst3` in your account's VST3
-  folder that has no plug-in for its kind of host (32-bit or 64-bit), such
+  folder that has no plug-in for the kind of host it installs for (32-bit
+  or 64-bit), such
   as the other package's copied there by hand, and now says at the end
   that those hosts may not find the version it installed, since they look
   in that folder first ([upgrading on
@@ -178,22 +180,23 @@ pre-commit runs it whenever the file changes.
 - Checks of the changes since 1.4.71 include automated tests, on GitHub's
   test machines for macOS, Windows and Linux: each Windows installer
   stopping, with every file left as it was, while the earlier version's
-  uninstaller, plug-in or a tool is held open, on Windows Server 2022 and
-  2025 and Windows 11 on Arm; both Windows packages installed on one
-  machine in both orders, each upgraded from the previous release and
-  opened in the VSTHost of its own architecture;
-  the 64-bit VSTHost 1.58 starting the x64 plug-in in stereo; the window's
+  uninstaller, plug-in or a tool is held open (on Windows Server 2022), and
+  installing again over itself with its uninstaller or plug-in held open,
+  on Windows Server 2022 and 2025 and Windows 11 on Arm; both Windows
+  packages installed on one machine in both orders, each upgraded from the
+  previous release and opened in the VSTHost of its own architecture; the
+  64-bit VSTHost 1.58 starting the x64 plug-in in stereo; the window's
   opening size, with a large remembered size, in the Audio Unit opened out
   of process as GarageBand opens it; at sizes from 560 × 640 to
-  3440 × 1440, and on Windows at 125% to 250% scaling, Choose Filter, the
-  whole status word, Bypass, the workspace bar and playback inside the
-  window and each problem shown whole or scrolling, through no filter, a
-  filter, Bypass, a refusal and each workspace; the top line's controls
-  staying put as the status changes; Convolver Doctor's report against
-  made-up installations, and each installed copy run with both Windows
-  packages installed, changing nothing; Response's finding read at the plot's
-  smoothing and at 1/6 octave; and the log's session line naming the word
-  size and file.
+  3440 × 1440, through no filter, a filter, Bypass, a refusal and each
+  workspace, Choose Filter, the whole status word, Bypass, the workspace
+  bar and playback inside the window and each problem shown whole or
+  scrolling, and on Windows a long refusal, Bypass and each workspace again
+  at 125% to 250% scaling; the top line's controls staying put as the
+  status changes; Convolver Doctor's report against made-up installations,
+  and each installed copy run with both Windows packages installed,
+  changing nothing; Response's finding read at the plot's smoothing and at
+  1/6 octave; and the log's session line naming the word size and file.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer

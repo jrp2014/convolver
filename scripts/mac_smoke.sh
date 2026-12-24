@@ -655,7 +655,7 @@ window_reopen REAPER
 # REAPER's frame, and GarageBand, which cannot resize the window, opens it
 # at the first size instead (G1.size).
 observe "Open Convolver's window. Drag its corner to make it as large as your screen allows, then close the window and open it again." \
-  REAPER.large "Reopened at that large size, with the FX window's title bar and Convolver's top line (Choose Filter, the status, Bypass) still on the screen?"
+  REAPER.large "Reopened at about that large size, with the FX window's title bar and Convolver's top line (Choose Filter, the status, Bypass) still on the screen?"
 pause "Quit REAPER (don't save)."
 
 say ""
@@ -663,7 +663,7 @@ say "== G. Audio Unit on Apple silicon: GarageBand"
 observe "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track. Choose Show > Details." \
   G1.version "Details says Convolver $VERSION?" \
   G1.window "Window says No filter loaded?" \
-  G1.size "Window at its first size (560 by 640 points, about the size of REAPER's first window), not the large size from REAPER, and whole on the screen?"
+  G1.size "Window at its first size (560 by 640 points, the size it had when first opened in REAPER), not the large size from REAPER, and whole on the screen?"
 # The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
 # refused filter.cfg itself, chosen in this script's folder in Downloads
 # (AU-22).

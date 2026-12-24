@@ -1436,7 +1436,7 @@ as above. Only P4 needs a second host, and P5 opens Convolver Doctor.
 5. Close the hosts. Open `bin\convolver-doctor.exe` in the folder the x64
    setup installed to (`C:\Program Files\Convolver`), then the release
    page's `Convolver-Doctor-X.Y.Z-windows-x86-unsigned.exe` from Downloads,
-   confirming Windows' warning about an unsigned program. In each, press
+   confirming Windows' warning about an unsigned program if it shows one. In each, press
    **Copy Report** and paste the report into the results.
    **P5.** Did each window open readable at your scaling, with Refresh,
    Copy Report, Save As and Close working? Does the report name the
