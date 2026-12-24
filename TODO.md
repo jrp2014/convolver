@@ -291,7 +291,7 @@ Media Foundation items are parked by owner decision instead.
   a binary hosts cannot load need attention. It loads no Convolver code and
   links its C++ runtime in, so it works when the plug-in cannot. Asked for
   by jrp on 24 December 2026, after a user's 64-bit VSTHost failure
-  (PR #789). The program, its report and its tests are in PR #NNN;
+  (PR #789). The program, its report and its tests are in PR #799;
   the installers (both architectures, beside the command-line tools) and a
   separate download on each release page wait for PRs #789 and #792.
   **Done when** both installers install it, each release page offers it on
