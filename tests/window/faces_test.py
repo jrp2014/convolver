@@ -15,15 +15,19 @@ second instance in the same host whose program is killed while the first
 goes on, the host closing its window first, reopening at once with another
 size, reopening on a desktop whose scale has changed, the program ended
 from outside, and the host killed with its window open. With --scale it
-starts on a scaled desktop.
+starts on a scaled desktop. With --dialog gtk3 the file dialog is GTK's,
+which Qt shows in place of its own on a GNOME desktop (through its GTK
+platform theme, qt6-gtk-platformtheme): the same journey, without the one
+step whose order of events a dialog on a connection of its own cannot be
+given.
 
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
 
 Needs Xvfb, openbox, xdotool, xwininfo and xprop (x11-utils), dbus-daemon,
 the AT-SPI bus launcher (at-spi2-core) and PyGObject with the Atspi
-introspection data (python3-gi, gir1.2-atspi-2.0); import (ImageMagick)
-for the picture.
+introspection data (python3-gi, gir1.2-atspi-2.0); import, identify and
+convert (ImageMagick) for the pictures and what is drawn.
 """
 
 import argparse
@@ -236,6 +240,20 @@ class Screen:
                     return node
         return None
 
+    def named(self, application, roles, name):
+        """The first node of one of `roles` whose name is `name`.
+
+        By its name alone: GTK's nodes (the desktop's own file dialog) do
+        not all have the text they say they have.
+        """
+        for node, _ in self.walk(application):
+            try:
+                if self.role(node) in roles and node.get_name() == name:
+                    return node
+            except Exception:  # noqa: BLE001, S112, PERF203
+                continue
+        return None
+
     def listing(self, application):
         lines = []
         for node, depth in self.walk(application):
@@ -305,6 +323,8 @@ LABELS = ('label', 'static', 'text')
 # The least that "<b>" adds to the width of a name as it is drawn, in the
 # pixels of a screen at 100%: each of its three letters is wider than 4.
 BRACKETS = 12
+# Programs that draw a window manager's frames, by the name in WM_CLASS.
+FRAMES = ('mutter-x11-frames',)
 REOPEN = "Close and reopen the plug-in's window to start it again."
 
 
@@ -371,9 +391,16 @@ def root_children(env):
     return found
 
 
+def kept_name(args):
+    """What this run's files in --keep are called."""
+    return f'{args.face}-scale-{args.scale:g}' + ('' if args.dialog == 'qt' else f'-{args.dialog}-dialog')
+
+
 def check(args, env, scratch, notes, own_libraries):
     screen = Screen()
     scale = args.scale
+    own_dialog = args.dialog != 'qt'  # The desktop's own file dialog, not Qt's.
+    kept_as = kept_name(args)
     least = (round(560 * scale), round(220 * scale))
     good, bad, third = scratch / 'room.wav', scratch / 'notes.wav', scratch / 'hall.wav'
     write_wav(good)
@@ -387,9 +414,21 @@ def check(args, env, scratch, notes, own_libraries):
         require(result.returncode == 0, f'xdotool {" ".join(words)}: {result.stderr.strip()}')
         return result.stdout.strip()
 
-    def shown(name):
-        """The windows shown whose title holds `name`; xdotool fails when there are none."""
-        return set(run(['xdotool', 'search', '--onlyvisible', '--name', name], env).stdout.split())
+    def shown(name, *, program=False):
+        """The windows shown whose title holds `name`; xdotool fails when there are none.
+
+        With `program`, only a program's own windows: a window manager that
+        draws its frames from a program of its own (Mutter does) gives each
+        frame its window's title.
+        """
+        found = set(run(['xdotool', 'search', '--onlyvisible', '--name', name], env).stdout.split())
+        if program:
+            found = {
+                window
+                for window in found
+                if not any(f'"{frames}"' in run(['xprop', '-id', window, 'WM_CLASS'], env).stdout for frames in FRAMES)
+            }
+        return found
 
     def logged(text):
         return log.exists() and text in log.read_text(encoding='utf-8', errors='replace')
@@ -620,7 +659,7 @@ def check(args, env, scratch, notes, own_libraries):
         # Choose Filter: the dialog belongs to the host's window and gets
         # the keyboard.
         def dialog_since(before):
-            for window in shown('Choose Filter') - before:
+            for window in shown('Choose Filter', program=True) - before:
                 return int(window)
             return None
 
@@ -638,24 +677,51 @@ def check(args, env, scratch, notes, own_libraries):
                 lambda: run(['xdotool', 'getwindowfocus'], env).stdout.strip() == str(window),
                 'the file dialog to get the keyboard',
             )
-            entry = wait_for(lambda: screen.focused_entry(face), "the file dialog's box for a name")
-            for attempt in range(3):
-                xdo('key', 'ctrl+a')
+            if own_dialog:
+                # GTK's dialog shows its box for a name at the first letter typed.
                 xdo('type', '--delay', '8', str(path))
-                try:
-                    wait_for(lambda: screen.typed(entry) == str(path), 'the typed path', limit=3)
-                    break
-                except Failure:
-                    require(attempt < 2, f'the file dialog shows "{screen.typed(entry)}", not the typed path')
+                entry = wait_for(lambda: screen.focused_entry(dialog()), "the file dialog's box for a name")
+                wait_for(lambda: screen.typed(entry) == str(path), 'the typed path')
+            else:
+                entry = wait_for(lambda: screen.focused_entry(face), "the file dialog's box for a name")
+                for attempt in range(3):
+                    xdo('key', 'ctrl+a')
+                    xdo('type', '--delay', '8', str(path))
+                    try:
+                        wait_for(lambda: screen.typed(entry) == str(path), 'the typed path', limit=3)
+                        break
+                    except Failure:
+                        require(attempt < 2, f'the file dialog shows "{screen.typed(entry)}", not the typed path')
             require(host.count('host-key') == 0, "the host got the file dialog's keys")
             return window
+
+        def dialog():
+            """What offers the file dialog to a screen reader.
+
+            Qt's own dialog is the face's. The desktop's own is shown by the
+            desktop's library in the same process, and is offered as a
+            second application.
+            """
+            if not own_dialog:
+                return face
+            return next(
+                (
+                    application
+                    for application in screen.applications()
+                    if application != face and screen.process(application) == screen.process(face)
+                ),
+                None,
+            )
+
+        def dialog_button(name):
+            return wait_for(lambda: screen.named(dialog(), BUTTONS, name), f"the file dialog's {name} button")
 
         def gone(window, why):
             wait_for(lambda: str(window) not in shown('.'), f'the file dialog to close {why}')
 
         def choose(path):
             window = dialog_for(path)
-            screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Open'), "the file dialog's Open button"))
+            screen.press(dialog_button('Open'))
             gone(window, 'after Open')
 
         choose(good)
@@ -719,10 +785,15 @@ def check(args, env, scratch, notes, own_libraries):
         plain_drawn = wait_for(lambda: drawn_width(named, units), "the first filter's name to be drawn")
         plain_tip = tooltip("for the first filter's name", named, "the name's")
         brackets = round(BRACKETS * scale)
-        require(
-            tagged_drawn >= plain_drawn + brackets,
-            f'"{tagged.name}" is drawn {tagged_drawn} wide and "room.wav" {plain_drawn}: its "<b>" is not drawn',
-        )
+        # A name that does not fit is shortened, and says nothing here: the
+        # desktop's own look may leave the name less room than Qt's.
+        room = round(screen.box(named)[2] * units) - plain_drawn
+        require(room >= 4 * brackets or own_dialog, f'"room.wav" has {room} pixels to spare: too few to compare names')
+        if room >= 4 * brackets:
+            require(
+                tagged_drawn >= plain_drawn + brackets,
+                f'"{tagged.name}" is drawn {tagged_drawn} wide and "room.wav" {plain_drawn}: its "<b>" is not drawn',
+            )
         require(
             tagged_tip >= plain_tip + brackets,
             f'the tooltip of "{tagged.name}" is {tagged_tip} wide and that of "room.wav" {plain_tip}: '
@@ -743,7 +814,7 @@ def check(args, env, scratch, notes, own_libraries):
             'the spaces are not shown',
         )
         notes.append(
-            f'"{tagged.name}" drawn {tagged_drawn} wide and "room.wav" {plain_drawn}; '
+            f'"{tagged.name}" drawn {tagged_drawn} wide and "room.wav" {plain_drawn}, with {room} to spare; '
             f'their tooltips {tagged_tip} and {plain_tip}. Tooltips of "a b.wav" with ten spaces and with one: '
             f'{widths[0]} and {widths[1]}.'
         )
@@ -770,7 +841,7 @@ def check(args, env, scratch, notes, own_libraries):
         require(kept('room.wav'), 'the window does not say which filter is kept')
         require(one.state('filter') == 'room.wav', 'the refused file replaced the filter')
         if args.keep and shutil.which('import'):
-            run(['import', '-window', 'root', str(Path(args.keep) / f'{args.face}-scale-{scale:g}.png')], env)
+            run(['import', '-window', 'root', str(Path(args.keep) / f'{kept_as}.png')], env)
 
         # After the dialog the keyboard is the window's again, without a
         # click, and with the control that had it: Space on Choose Filter
@@ -794,7 +865,7 @@ def check(args, env, scratch, notes, own_libraries):
         xdo('key', 'space')
         window = wait_for(lambda: dialog_since(before), 'Space after the dialog to reach Choose Filter')
         require(host.count('host-key') == 0, "the host got the window's keys after the dialog")
-        screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button"))
+        screen.press(dialog_button('Cancel'))
         gone(window, 'after Cancel')
 
         # The window takes the keyboard back a moment after its dialog
@@ -815,17 +886,23 @@ def check(args, env, scratch, notes, own_libraries):
         chooser = screen.find(face, BUTTONS, CHOOSE)
         window = open_dialog()
         xdo('mousemove', *(str(n) for n in centre(chooser)))
-        before = shown('.') - {str(window)}
-        # Escape closes the dialog and the click follows in the same
-        # breath: the X server hands the program the two in that order.
-        xdo('key', 'Escape', 'click', '1')
-        again = wait_for(lambda: dialog_since(before), 'the file dialog, opened again as soon as it closed')
-        wait_for(lambda: with_keyboard() == str(again), 'the dialog opened again to get the keyboard')
-        time.sleep(3 * KEYBOARD_BACK)
-        require(
-            with_keyboard() == str(again),
-            f'the keyboard was taken from a dialog opened again at once: it is with window {with_keyboard()}',
-        )
+        if own_dialog:
+            # The desktop's own dialog is on a connection of its own, and
+            # the X server orders a key for it and a click for the window
+            # only within each connection: "at once" cannot be had to order.
+            again = window
+        else:
+            before = shown('.') - {str(window)}
+            # Escape closes the dialog and the click follows in the same
+            # breath: the X server hands the program the two in that order.
+            xdo('key', 'Escape', 'click', '1')
+            again = wait_for(lambda: dialog_since(before), 'the file dialog, opened again as soon as it closed')
+            wait_for(lambda: with_keyboard() == str(again), 'the dialog opened again to get the keyboard')
+            time.sleep(3 * KEYBOARD_BACK)
+            require(
+                with_keyboard() == str(again),
+                f'the keyboard was taken from a dialog opened again at once: it is with window {with_keyboard()}',
+            )
         xdo('mousemove', '5', '5')
         # Going to another program's window as the dialog closes: the
         # keyboard stays there.
@@ -833,10 +910,12 @@ def check(args, env, scratch, notes, own_libraries):
             ['xev', '-geometry', '300x200+1900+100'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
         try:
-            another = int(wait_for(lambda: next(iter(shown('Event Tester')), None), "another program's window"))
+            another = int(
+                wait_for(lambda: next(iter(shown('Event Tester', program=True)), None), "another program's window")
+            )
             managed(another)
             xdo('windowmove', '--sync', str(again), '700', '800')
-            cancel = wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button")
+            cancel = dialog_button('Cancel')
             spot = geometry(env, another)[0]
             there = place_of(another)
             xdo('mousemove', str(there[0] + spot[0] // 2), str(there[1] + spot[1] // 2))
@@ -865,7 +944,7 @@ def check(args, env, scratch, notes, own_libraries):
         # A dialog the user cancels changes nothing (its Cancel button:
         # the first Escape only closes the list of names that typing opens).
         window = dialog_for(third)
-        screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button"))
+        screen.press(dialog_button('Cancel'))
         gone(window, 'after Cancel')
         time.sleep(0.3)
         require(one.state('filter') == 'room.wav' and kept('room.wav'), 'a cancelled dialog changed the filter')
@@ -1039,7 +1118,7 @@ def check(args, env, scratch, notes, own_libraries):
         wait_for(lambda: colours(stopped) > 1, 'the stopped window to say that it has stopped')
         if args.keep:
             run(
-                ['import', '-window', str(stopped), str(Path(args.keep) / f'{args.face}-scale-{scale:g}-stopped.png')],
+                ['import', '-window', str(stopped), str(Path(args.keep) / f'{kept_as}-stopped.png')],
                 env,
             )
         # The user closes and reopens the second plug-in window, in a host
@@ -1168,7 +1247,7 @@ def check(args, env, scratch, notes, own_libraries):
     finally:
         if sys.exc_info()[0] is not None and args.keep and shutil.which('import'):
             # What was on the screen when a check failed.
-            run(['import', '-window', 'root', str(Path(args.keep) / f'{args.face}-scale-{scale:g}-failed.png')], env)
+            run(['import', '-window', 'root', str(Path(args.keep) / f'{kept_as}-failed.png')], env)
         status = host.stop()
         if log.exists():
             notes.append('Convolver log:\n' + log.read_text(encoding='utf-8', errors='replace'))
@@ -1181,6 +1260,12 @@ def main():
     parser.add_argument('--host', required=True, help='the test host program (convolver_vst3_x11_host)')
     parser.add_argument('--face', required=True, choices=('qt6',))
     parser.add_argument('--scale', type=float, default=1.0, help='the desktop scale to imitate')
+    parser.add_argument(
+        '--dialog',
+        choices=('qt', 'gtk3'),
+        default='qt',
+        help="the file dialog: Qt's own, or GTK's, which Qt shows on a GNOME desktop (needs Qt's gtk3 platform theme)",
+    )
     parser.add_argument('--keep', help='a folder for the picture and the accessibility list')
     args = parser.parse_args()
     if args.keep:
@@ -1188,7 +1273,18 @@ def main():
     launcher = next((path for path in LAUNCHERS if Path(path).exists()), None)
     missing = [
         tool
-        for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'xev', 'dbus-daemon', 'import', 'identify')
+        for tool in (
+            'Xvfb',
+            'openbox',
+            'xdotool',
+            'xwininfo',
+            'xprop',
+            'xev',
+            'dbus-daemon',
+            'import',
+            'identify',
+            'convert',
+        )
         if not shutil.which(tool)
     ]
     if missing or not launcher:
@@ -1229,6 +1325,9 @@ def main():
         env['LD_LIBRARY_PATH'] = os.pathsep.join(
             part for part in (str(scratch / 'host-libraries'), env.get('LD_LIBRARY_PATH')) if part
         )
+        if args.dialog == 'gtk3':
+            # As on a GNOME desktop: Qt takes the desktop's look and its file dialog from GTK.
+            env.update(QT_QPA_PLATFORMTHEME='gtk3')
         if args.scale != 1:
             # As a desktop sets a scale for the toolkit.
             env.update(QT_SCALE_FACTOR=f'{args.scale:g}')
@@ -1275,13 +1374,14 @@ def main():
                 except subprocess.TimeoutExpired:  # noqa: PERF203
                     process.kill()
     record = '\n\n'.join(notes)
+    ran = f'{args.face}, scale {args.scale:g}' + ('' if args.dialog == 'qt' else f", {args.dialog}'s file dialog")
     if args.keep:
-        (Path(args.keep) / f'{args.face}-scale-{args.scale:g}.txt').write_text(record + '\n', encoding='utf-8')
+        (Path(args.keep) / f'{kept_name(args)}.txt').write_text(record + '\n', encoding='utf-8')
     if failure:
         print(record)
-        print(f'faces_test ({args.face}, scale {args.scale:g}) failed: {failure}')
+        print(f'faces_test ({ran}) failed: {failure}')
         return 1
-    print(f'faces_test ({args.face}, scale {args.scale:g}) passed')
+    print(f'faces_test ({ran}) passed')
     return 0
 
 

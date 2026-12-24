@@ -38,6 +38,13 @@
   plug-in's library still names no desktop library, and scans, loads and
   plays without a display.
 
+- The prototype's journey also passes under GNOME's and KDE's window
+  managers, and with GTK's file dialog, which Qt shows on a GNOME desktop
+  ([the record](../docs/archive/test-results/2026-12-24-linux-window-managers/README.md)).
+  With that dialog the keyboard went to the host when it closed; the
+  window now waits for the dialog to go, and `window.face.qt6.gtk-dialog`
+  runs the journey with it where Qt's GTK platform theme is installed.
+
 - A pull request that changes only the Linux window's folders
   (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
   ready one stays on the Linux jobs

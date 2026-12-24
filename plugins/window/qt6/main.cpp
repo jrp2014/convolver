@@ -43,7 +43,7 @@ convolver::window::XDisplay* display() {
     return x11 ? x11->display() : nullptr;
 }
 // The part of a window's number that its own program chooses
-// (keyboard_with_another()).
+// (keyboard_holder()).
 unsigned long id_mask() {
     const auto* x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
     return x11 && x11->connection() ? xcb_get_setup(x11->connection())->resource_id_mask : 0;
@@ -55,6 +55,9 @@ constexpr int least_width = 560;
 constexpr int least_height = 220;
 // How long after its file dialog closes the window takes the keyboard back.
 constexpr int keyboard_back = 100; // ms
+// How many times more it looks, that long apart, while the desktop's own
+// dialog is still on its way out (Keyboard::leaving).
+constexpr int keyboard_looks = 20;
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
@@ -289,7 +292,8 @@ class Window final : public QWidget {
         closed_for_user_ = false;
         connect(dialog_, &QDialog::finished, this, [this] {
             if (!closed_for_user_)
-                QTimer::singleShot(keyboard_back, this, [this] { keyboard_back_here(); });
+                QTimer::singleShot(keyboard_back, this,
+                                   [this] { keyboard_back_here(keyboard_looks); });
         });
         dialog_->open();
     }
@@ -299,13 +303,25 @@ class Window final : public QWidget {
     // another window of the host's within that tenth of a second cannot be
     // told from the window manager's own choice of one, and loses the
     // keyboard to this window.)
-    void keyboard_back_here() {
+    void keyboard_back_here(int more) {
+        using convolver::window::Keyboard;
         auto* x = display();
         if (!x || dialog_ || !isVisible())
             return;
-        if (convolver::window::keyboard_with_another(x, convolver::window::host_window(x, parent_),
-                                                     id_mask()))
+        switch (convolver::window::keyboard_holder(x, convolver::window::host_window(x, parent_),
+                                                   winId(), id_mask())) {
+        case Keyboard::another:
             return;
+        case Keyboard::leaving:
+            // The desktop's own dialog (GTK's, on GNOME) has answered and
+            // not gone yet: the window manager has not had its turn.
+            if (more > 0)
+                QTimer::singleShot(keyboard_back, this,
+                                   [this, more] { keyboard_back_here(more - 1); });
+            return;
+        case Keyboard::free:
+            break;
+        }
         convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
     }
 

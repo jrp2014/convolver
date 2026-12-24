@@ -390,6 +390,17 @@ if(CONVOLVER_BUILD_TESTS)
                         LABELS "vst3;window;real-libraries" TIMEOUT 240)
                 endforeach()
             endforeach()
+            # The Qt 6 face once more with GTK's file dialog, which Qt shows
+            # on a GNOME desktop: another library's dialog on a connection
+            # of its own to the X server, in the same process.
+            if(convolver_window_qt6_gtk3_dialog AND "convolver_window_qt6" IN_LIST convolver_window_faces)
+                add_test(NAME window.face.qt6.gtk-dialog
+                    COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face qt6 --dialog gtk3
+                        --keep "${Convolver_BINARY_DIR}/window/faces")
+                set_tests_properties(window.face.qt6.gtk-dialog PROPERTIES
+                    LABELS "vst3;window;real-libraries" TIMEOUT 240)
+            endif()
         endif()
     endif()
     if(CONVOLVER_VST3_RUNTIME_VALIDATION)

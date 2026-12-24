@@ -638,8 +638,8 @@ jobs:
             tsan: false
             window: true
             packages: >-
-              qt6-base-dev libx11-dev xvfb openbox xdotool x11-utils dbus at-spi2-core
-              python3-gi gir1.2-atspi-2.0 imagemagick
+              qt6-base-dev qt6-gtk-platformtheme libx11-dev xvfb openbox xdotool x11-utils dbus
+              at-spi2-core python3-gi gir1.2-atspi-2.0 imagemagick
     env:
       # Every race is reported, with both threads' stacks, and any report
       # fails the test when it exits.
@@ -707,6 +707,7 @@ jobs:
           grep -q 'window\.face\.qt6\.100' window-tests.txt
           grep -q 'window\.face\.qt6\.150' window-tests.txt
           grep -q 'window\.face\.qt6\.200' window-tests.txt
+          grep -q 'window\.face\.qt6\.gtk-dialog' window-tests.txt
           grep -q 'vst3\.editor' window-tests.txt
           grep -q 'window\.program' window-tests.txt
           grep -q 'window\.headless' window-tests.txt

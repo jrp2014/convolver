@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "embed_x11.hpp"
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <cstdlib>
+#include <unistd.h>
 
 namespace convolver::window {
 namespace {
@@ -53,13 +55,59 @@ void take_keyboard(Display* display, Window own, unsigned long time) {
              [&] { XSetInputFocus(display, own, RevertToParent, static_cast<Time>(time)); });
 }
 
-bool keyboard_with_another(Display* display, Window host, unsigned long id_mask) {
+namespace {
+// Whether `window` is in a top-level window that says this process made it
+// (`_NET_WM_PID`, which toolkits set on theirs).
+bool made_by_this_process(Display* display, Window window) {
+    const Atom pid = XInternAtom(display, "_NET_WM_PID", False);
+    Window current = window;
+    for (int depth = 0; depth < 64 && current; ++depth) {
+        Window root = 0, above = 0, *children = nullptr;
+        unsigned int count = 0;
+        Atom type = 0;
+        int format = 0;
+        unsigned long items = 0, left = 0;
+        unsigned char* data = nullptr;
+        bool said = false;
+        long process = 0;
+        const bool there = accepted(display, [&] {
+            if (XGetWindowProperty(display, current, pid, 0, 1, False, XA_CARDINAL, &type, &format,
+                                   &items, &left, &data) == Success &&
+                type == XA_CARDINAL && format == 32 && items == 1) {
+                said = true;
+                process =
+                    *reinterpret_cast<const long*>(data); // NOLINT: Xlib's 32-bit items are longs.
+            }
+            if (data)
+                XFree(data);
+            if (!XQueryTree(display, current, &root, &above, &children, &count))
+                above = 0;
+            if (children)
+                XFree(children);
+        });
+        if (!there)
+            return false;
+        if (said)
+            return process == static_cast<long>(::getpid());
+        if (above == root)
+            return false;
+        current = above;
+    }
+    return false;
+}
+} // namespace
+
+Keyboard keyboard_holder(Display* display, Window host, Window own, unsigned long id_mask) {
     Window with = 0; // None.
     int revert = 0;
     if (!accepted(display, [&] { XGetInputFocus(display, &with, &revert); }))
-        return false;
+        return Keyboard::free;
     // None and PointerRoot (1) are no window, and the root is no program's.
-    return with > 1 && with != DefaultRootWindow(display) && (with & ~id_mask) != (host & ~id_mask);
+    if (with <= 1 || with == DefaultRootWindow(display) || (with & ~id_mask) == (host & ~id_mask))
+        return Keyboard::free;
+    if ((with & ~id_mask) == (own & ~id_mask))
+        return Keyboard::another;
+    return made_by_this_process(display, with) ? Keyboard::leaving : Keyboard::another;
 }
 
 void resize_in_host(Display* display, Window own, unsigned width, unsigned height) {

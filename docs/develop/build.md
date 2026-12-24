@@ -643,7 +643,12 @@ has no window on Linux. With it, on Linux:
   accessibility bus of its own, so it needs `xvfb`, `openbox`, `xdotool`,
   `x11-utils`, `dbus`, `at-spi2-core`, `python3-gi` and
   `gir1.2-atspi-2.0`, and `imagemagick` for the picture it keeps in
-  `window/faces/` of the build folder.
+  `window/faces/` of the build folder and for measuring what is drawn;
+- where Qt's GTK platform theme is installed (`qt6-gtk-platformtheme`),
+  CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
+  GTK's file dialog, which Qt shows in place of its own on a GNOME
+  desktop. That dialog is another library's, on a connection of its own
+  to the X server in the window program's process.
 
 Who owns each piece of the window's state, the states of one opening and
 what the two processes send each other are in the plan's

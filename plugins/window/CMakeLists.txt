@@ -80,6 +80,25 @@ if(Qt6_FOUND AND X11_FOUND AND TARGET X11::xcb)
     # (Qt's X11 platform is built on libxcb and loads it in any case).
     target_link_libraries(convolver_window_qt6 PRIVATE Qt6::Widgets convolver_window_embed_x11 X11::xcb)
     convolver_window_face_program(qt6)
+    # Qt's GTK platform theme, with which Qt shows GTK's file dialog in
+    # place of its own, as it does on a GNOME desktop: where it is
+    # installed, a face test uses it. Qt's plug-ins are in `qt6/plugins`
+    # beside its libraries as distributions package it, and in `plugins`
+    # beside its `lib` folder as Qt installs itself.
+    set(convolver_window_qt6_gtk3_dialog OFF)
+    get_target_property(convolver_qt6_gui Qt6::Gui LOCATION)
+    if(convolver_qt6_gui)
+        get_filename_component(convolver_qt6_libraries "${convolver_qt6_gui}" DIRECTORY)
+        foreach(plugins IN ITEMS "${convolver_qt6_libraries}/qt6/plugins" "${convolver_qt6_libraries}/../plugins")
+            if(EXISTS "${plugins}/platformthemes/libqgtk3.so")
+                set(convolver_window_qt6_gtk3_dialog ON)
+            endif()
+        endforeach()
+    endif()
+    if(NOT convolver_window_qt6_gtk3_dialog)
+        message(STATUS "Linux window prototype: no test with GTK's file dialog (needs Qt 6's GTK platform theme)")
+    endif()
+    set(convolver_window_qt6_gtk3_dialog "${convolver_window_qt6_gtk3_dialog}" PARENT_SCOPE)
 else()
     message(STATUS "Linux window prototype: no Qt 6 face (needs Qt 6.2 Widgets, Xlib and libxcb development files)")
 endif()

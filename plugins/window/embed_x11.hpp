@@ -40,15 +40,31 @@ bool place_in_host(XDisplay* display, XWindow own, XWindow parent);
 // the click's time, which the server refuses as older than "now", and the
 // dialog would open without the keyboard.
 void take_keyboard(XDisplay* display, XWindow own, unsigned long time);
-// Whether the keyboard is now with a window of another program than the
-// host's: one that the program which made `host` (host_window()) did not
-// make. With no window at all, it is with no other program. `id_mask`: the
-// part of a window's number that its own program chooses, the same for
-// every program (the "resource-id-mask" the X server gives each connection
-// when it opens, which Xlib does not pass on: a face reads it from its
-// toolkit's connection). The rest of the number says which program made
-// the window.
-bool keyboard_with_another(XDisplay* display, XWindow host, unsigned long id_mask);
+// Who has the keyboard now, for a window that wants it back once its
+// dialog has closed.
+enum class Keyboard {
+    // No window, or one that the program which made `host` (host_window())
+    // made: where a window manager puts it when a dialog closes. The window
+    // may take it.
+    free,
+    // A window of another program's, or one of the face's own: it stays.
+    another,
+    // A window that this process made on another connection than the
+    // face's. The desktop's own file dialog is one: a toolkit shows it
+    // through the desktop's library (GTK's, for Qt on GNOME), which has a
+    // connection of its own, and it is still there for a moment after it
+    // has answered. Ask again shortly: where the keyboard goes next is not
+    // known yet.
+    leaving,
+};
+// `own`: the face's window. `id_mask`: the part of a window's number that
+// its own program chooses, the same for every program (the
+// "resource-id-mask" the X server gives each connection when it opens,
+// which Xlib does not pass on: a face reads it from its toolkit's
+// connection). The rest of the number says which connection made the
+// window. A window's process is the `_NET_WM_PID` of the top-level window
+// it is in.
+Keyboard keyboard_holder(XDisplay* display, XWindow host, XWindow own, unsigned long id_mask);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);
