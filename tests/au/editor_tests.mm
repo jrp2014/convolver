@@ -2495,7 +2495,8 @@ void usable_everywhere() {
             require(!workspace.isHiddenOrHasHiddenAncestor && shown(pane) &&
                         NSHeight(in_view(pane)) >= 40,
                     at + ": the workspace at " + text(NSStringFromRect(in_view(pane))));
-            for (NSView* v in [view.settingSliders arrayByAddingObjectsFromArray:view.settingMenus])
+            for (NSView* v in [static_cast<NSArray<NSView*>*>(view.settingSliders)
+                     arrayByAddingObjectsFromArray:view.settingMenus])
                 require(v.isHidden || shown(v),
                         at + ": playback at " + text(NSStringFromRect(in_view(v))));
             NSBox* box = view.problemsArea;
