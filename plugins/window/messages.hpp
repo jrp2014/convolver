@@ -48,16 +48,19 @@ enum class Kind : std::uint32_t {
     // newest request number the program has and flag().
     set_bypass = 18,
     // From the program: why no window can be shown in this host's run at
-    // all (no display), as text for the log. A toolkit that ends the
-    // program itself says nothing: the plug-in sees a program that ended.
+    // all (no display is named, or the toolkit gave no X11 connection), as
+    // text for the log. A toolkit that ends the program itself says
+    // nothing: the plug-in sees a program that ended.
     failed = 19,
     // From the program: the host closed its window with the program's
     // window in it, so the program is ending. No payload.
     closed = 20,
     // From the program: it could not put its window in the host's this
-    // time, because the host's window was no longer there (closed while the
-    // program was starting). Payload: text for the log. Unlike `failed`,
-    // nothing is held against the next opening.
+    // time. The host's window was no longer there (closed while the program
+    // was starting), or the display that is named did not answer, which it
+    // may the next time (an X server with every place for a client taken
+    // has one free again later). Payload: text for the log. Unlike
+    // `failed`, nothing is held against the next opening.
     missed = 21,
 };
 

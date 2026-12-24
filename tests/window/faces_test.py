@@ -302,6 +302,9 @@ CHOOSE = 'Choose Filter…'
 BUTTONS = ('push button', 'button')
 CHECKS = ('check box',)
 LABELS = ('label', 'static', 'text')
+# The least that "<b>" adds to the width of a name as it is drawn, in the
+# pixels of a screen at 100%: each of its three letters is wider than 4.
+BRACKETS = 12
 REOPEN = "Close and reopen the plug-in's window to start it again."
 
 
@@ -431,6 +434,31 @@ def check(args, env, scratch, notes, own_libraries):
         )
         return int(counted.stdout or 0)
 
+    def drawn_width(node, units):
+        """How wide what is drawn in a node's box is, in pixels: the box without the plain edges around it.
+
+        `units` is how many pixels one unit of the node's box is.
+        """
+        left, top, width, height = (round(n * units) for n in screen.box(node))
+        if width <= 0 or height <= 0:
+            return 0
+        picture = subprocess.run(
+            ['import', '-window', 'root', '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'png:-'],
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        trimmed = subprocess.run(
+            ['convert', 'png:-', '-trim', '-format', '%w %k', 'info:-'],
+            env=env,
+            input=picture.stdout,
+            capture_output=True,
+            check=False,
+        )
+        found = trimmed.stdout.split()
+        # One colour: nothing is drawn there, and trimming leaves the whole box.
+        return int(found[0]) if len(found) == 2 and int(found[1]) > 1 else 0
+
     def holder_alone(area):
         """The holder is in the plug-in's area, with nothing in it."""
         inside = geometry(env, area)[1]
@@ -538,8 +566,9 @@ def check(args, env, scratch, notes, own_libraries):
         xdo('mousemove', '5', '5')
 
         # A tooltip appears by the pointer, not elsewhere on the screen.
-        def tooltip(when):
-            px, py = centre(bypass)
+        # The answer is how wide it was.
+        def tooltip(when, of=None, whose="Bypass's"):
+            px, py = centre(of or bypass)
             before = root_children(env)
             for step in (6, 3, 0):
                 xdo('mousemove', str(px - step), str(py - step))
@@ -551,7 +580,7 @@ def check(args, env, scratch, notes, own_libraries):
                         return place
                 return None
 
-            tx, ty, tw, th = wait_for(tip, f"Bypass's tooltip {when}")
+            tx, ty, tw, th = wait_for(tip, f'{whose} tooltip {when}')
             apart = max(tx - px, px - (tx + tw), 0), max(ty - py, py - (ty + th), 0)
             require(
                 max(apart) <= 80 * scale, f'{when}, the tooltip is at {tx}, {ty}, away from the pointer at {px}, {py}'
@@ -576,6 +605,7 @@ def check(args, env, scratch, notes, own_libraries):
                 )
 
             wait_for(lambda: tip() is None, still_there)
+            return tw
 
         tooltip('on opening')
 
@@ -678,9 +708,48 @@ def check(args, env, scratch, notes, own_libraries):
         wait_for(lambda: one.state('filter') == tagged.name, 'the filter with angle brackets in its name to load')
         named = wait_for(lambda: screen.find(face, LABELS, tagged.name), 'the name with its angle brackets')
         require(named.get_description() == tagged.name, f'its tooltip is offered as "{named.get_description()}"')
+        # What is drawn, which a screen reader's texts do not say: read as
+        # HTML the name would be drawn as "room.wav", as wide as the first
+        # filter's name is. The tooltip the same.
+        tagged_drawn = wait_for(lambda: drawn_width(named, units), 'the name with its angle brackets to be drawn')
+        tagged_tip = tooltip('for a name with angle brackets', named, "the name's")
         choose(good)
         wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter to load again')
-        wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window again")
+        named = wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window again")
+        plain_drawn = wait_for(lambda: drawn_width(named, units), "the first filter's name to be drawn")
+        plain_tip = tooltip("for the first filter's name", named, "the name's")
+        brackets = round(BRACKETS * scale)
+        require(
+            tagged_drawn >= plain_drawn + brackets,
+            f'"{tagged.name}" is drawn {tagged_drawn} wide and "room.wav" {plain_drawn}: its "<b>" is not drawn',
+        )
+        require(
+            tagged_tip >= plain_tip + brackets,
+            f'the tooltip of "{tagged.name}" is {tagged_tip} wide and that of "room.wav" {plain_tip}: '
+            'its "<b>" is not shown',
+        )
+        # Spaces in a row are part of a name: the tooltip keeps them.
+        widths = []
+        for spaces in (10, 1):
+            spaced = scratch / f'a{" " * spaces}b.wav'
+            write_wav(spaced)
+            choose(spaced)
+            wait_for(lambda spaced=spaced: one.state('filter') == spaced.name, 'the filter with spaces to load')
+            named = wait_for(lambda spaced=spaced: screen.find(face, LABELS, spaced.name), 'the name with its spaces')
+            widths.append(tooltip(f'for a name with {spaces} spaces', named, "the name's"))
+        require(
+            widths[0] >= widths[1] + brackets,
+            f'the tooltip of a name with ten spaces is {widths[0]} wide and with one space {widths[1]}: '
+            'the spaces are not shown',
+        )
+        notes.append(
+            f'"{tagged.name}" drawn {tagged_drawn} wide and "room.wav" {plain_drawn}; '
+            f'their tooltips {tagged_tip} and {plain_tip}. Tooltips of "a b.wav" with ten spaces and with one: '
+            f'{widths[0]} and {widths[1]}.'
+        )
+        choose(good)
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter to load once more')
+        wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window once more")
         stays_in_host('with a short name again')
 
         # A refused file: what was refused, and what still plays.

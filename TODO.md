@@ -648,8 +648,10 @@ relevant to a convolver unless the product changes.
   playback settings, and its packaging. **Worth doing when** users need to
   open filter files directly in VST3. **Done when** the agreed window works
   in a Linux host, including refusal and project recall, and use without a
-  display still passes. A VSTGUI view on the host's `IRunLoop` is the
-  fallback.
+  display still passes. The
+  [fallbacks](docs/project/plans/2026-12-22-linux-plugin-window.md#risks-and-the-fallback)
+  are the same program as a window of its own, then a VSTGUI view on the
+  host's `IRunLoop`.
 
 ## FFT libraries and performance
 

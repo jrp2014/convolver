@@ -58,12 +58,13 @@ constexpr int keyboard_back = 100; // ms
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
-// as HTML that spells out its own characters, and a screen reader is told
-// the text itself.
+// as HTML that spells out its own characters and keeps its spaces (a name
+// may hold several in a row), and a screen reader is told the text itself.
 void tell(QWidget* widget, const QString& text) {
-    widget->setToolTip(text.isEmpty() ? QString()
-                                      : QStringLiteral("<qt>") + text.toHtmlEscaped() +
-                                            QStringLiteral("</qt>"));
+    widget->setToolTip(text.isEmpty()
+                           ? QString()
+                           : QStringLiteral("<qt><span style=\"white-space: pre-wrap\">") +
+                                 text.toHtmlEscaped() + QStringLiteral("</span></qt>"));
     widget->setAccessibleDescription(text);
 }
 
@@ -129,6 +130,7 @@ class Explanation final : public QTextEdit {
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
         // What a screen reader calls it; it reads the text itself from it.
         setAccessibleName(QStringLiteral("Details"));
+        hide(); // Until there is something to say (show_parts()).
     }
     void show_parts(const QString& description, const QString& headline, const QString& message) {
         const QStringList parts{description, headline, message};

@@ -183,10 +183,12 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // Ends the opening: stops the program, leaves the host's run loop.
     void detach();
     // Stops the program, if any, and no longer listens to it; says how it
-    // ended and whether it could be collected.
+    // ended, whether it could be collected and, if not, whether it will be
+    // once it has ended (window::Program::awaited()).
     struct Ending {
         std::string how;
         bool collected = true;
+        bool awaited = false;
     };
     Ending end_program();
     // end_program(), and leaves the host's run loop.
@@ -315,7 +317,7 @@ Editor::Ending Editor::end_program() {
     o.watched = false;
     if (!o.program)
         return {};
-    Ending ending{o.program->stop(), o.program->collected()};
+    Ending ending{o.program->stop(), o.program->collected(), o.program->awaited()};
     o.program.reset();
     return ending;
 }
@@ -423,9 +425,14 @@ void Editor::detach() {
     const Ending ending = halt();
     opening_.reset();
     state_ = State::detached;
+    // What becomes of a program that was not collected is said only as far
+    // as it is known: one the kernel would not wait for is no one's here.
     if (ran && !ending.collected)
-        controller_.log("Convolver's window closed, but the window program " + path + " " +
-                        ending.how + ". It is collected when it ends.");
+        controller_.log(
+            "Convolver's window closed, but the window program " + path + " " + ending.how +
+            (ending.awaited ? ". It is collected when it ends."
+                            : ". It stays in the process table until the host collects it or "
+                              "ends."));
 }
 
 tresult Editor::cannot_here(const std::string& why) {

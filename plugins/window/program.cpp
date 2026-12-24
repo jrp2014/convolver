@@ -400,7 +400,8 @@ const std::string& Program::stop() {
         try {
             left().add({handle_, pid_});
             handle_ = -1; // The list's now.
-        } catch (...) {   // No memory for the list: it stays uncollected.
+            awaited_ = true;
+        } catch (...) { // No memory for the list: it stays uncollected.
         }
     }
     if (handle_ >= 0)

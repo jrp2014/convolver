@@ -70,14 +70,22 @@ class Program {
     // by a number that may have passed to another process).
     // Never waits longer than `most_stop`: a program that has not ended by
     // then, or that could not be signalled, is left (collected() is false,
-    // and the answer says which) and collected once it has ended, without
-    // another call: a thread looks for as long as any is left.
+    // awaited() is true and the answer says which) and collected once it
+    // has ended, without another call: a thread looks for as long as any is
+    // left. One whose wait the kernel refuses can be collected by nothing
+    // here, so it is not left for the thread either (both are false, and
+    // the answer names the refusal).
     // The first call's answer is kept for later ones.
     const std::string& stop();
     // After stop(): whether the program has ended and been collected, by
     // this object or by the host.
     bool collected() const noexcept {
         return collected_;
+    }
+    // After stop(): whether the program was left for the thread, which
+    // collects it once it has ended.
+    bool awaited() const noexcept {
+        return awaited_;
     }
     // Collects the programs that stop() left and that have ended since, so
     // that none stays in the process table for the rest of the host's run.
@@ -96,6 +104,7 @@ class Program {
     int socket_ = -1;
     bool stopped_ = false;
     bool collected_ = false;
+    bool awaited_ = false;
     std::string ending_;
 };
 } // namespace convolver::window

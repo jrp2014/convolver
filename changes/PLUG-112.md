@@ -7,7 +7,9 @@
   compares the toolkits a Linux window could use and proposes a window
   program that the plug-in starts and the host shows inside its plug-in
   window; the [trial](../docs/archive/test-results/2026-12-22-linux-window-trial/README.md)
-  behind it is archived. PLUG-112 is its step 1, the prototype. The plan
+  behind it is archived, and so is the
+  [VSTGUI view tried beside the prototype](../docs/archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)
+  on 24 December 2026. PLUG-112 is its step 1, the prototype. The plan
   absorbs the filter chooser proposal of 21 December 2026 (pull request
   770): what hosts offer today, four convolution plug-ins' choosers, the
   file dialog and sandboxes, use without a display, the host journeys that
@@ -50,7 +52,8 @@
   PLUG-112. It ships nothing and runs ahead of the choice of 10 November
   2026 that the Linux window waits until Linux VST3 users ask. jrp picks
   the face, or the VSTGUI fallback, from its record; until then the choice
-  of 25 October 2026 (VSTGUI as a stop-gap on Linux) stands unreplaced.
+  of 25 October 2026 (VSTGUI as a stop-gap on Linux) stood unreplaced (it
+  was replaced on 24 December, below).
 - **22 December 2026.** After his reviews of the first prototype, jrp set
   its order: the lifecycle and the messages between the plug-in and the
   window program are designed first, with one owner for each piece of
@@ -84,3 +87,26 @@
   distinct from LV2's host-provided one; and VSTGUI as a fallback with the
   compact window as an option. VST3-13 and LV2-6 stay open for
   implementation.
+- **24 December 2026.** The Linux plug-in window stays a separate window
+  program drawn with Qt 6, and is not moved to a VSTGUI view inside the
+  host. jrp asked for the two to be compared first and chose with
+  [both tried side by side](../docs/archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)
+  in a plain X11 host and two Ardours: opening the VSTGUI view with the X
+  server's places for clients all taken ended the host, its file dialog
+  held the host's window thread until it closed, a screen reader was given
+  nothing, and the plug-in no longer loaded with one desktop library
+  absent; the window program passed each of those. In the plan's terms
+  this replaces the choice of 25 October 2026 (VSTGUI as a stop-gap on
+  Linux). VSTGUI stays the second fallback, after the same program as a
+  window of its own, and which face the program has (Qt 6, GTK 4 or the
+  web page) is still to pick.
+- **24 December 2026.** The window program always starts without the
+  host's `LD_LIBRARY_PATH` and `LD_PRELOAD`, in every host
+  ([what the window program is given](../docs/project/plans/2026-12-22-linux-plugin-window.md#what-the-window-program-is-given)).
+  jrp turned down an exception that would give it back the environment
+  Ardour's packages save before changing it: that is a detail of Ardour's
+  launcher and no public contract, one rule behaves the same in every
+  host and is what Carla does for the programs it starts, and the only
+  user it would help runs Ardour's package with a Qt found through
+  `LD_LIBRARY_PATH` alone. The log says what happened if anyone does, and
+  the rule can be looked at again then.

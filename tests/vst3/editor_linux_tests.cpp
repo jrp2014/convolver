@@ -21,6 +21,7 @@
 // X server to themselves.
 #include "editor.hpp"
 #include "host_report.hpp"
+#include "kernel_faults.hpp"
 #include "linux_host.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
@@ -982,7 +983,8 @@ void held() {
     require(took < convolver::window::most_stop + std::chrono::seconds(1),
             "closing the window took too long");
     require(logged(plug, "Convolver's window closed, but the window program ") &&
-                logged(plug, " was stopped, but cannot be collected yet"),
+                logged(plug, " was stopped, but cannot be collected yet") &&
+                logged(plug, ". It is collected when it ends."),
             plug.c.diagnostics());
     view->setFrame(nullptr);
     require(view->release() == 0, "release");
@@ -991,6 +993,44 @@ void held() {
         require(Clock::now() < until, "the held program was never collected");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
+}
+
+// A program whose wait the kernel refuses (Linux 5.3 does, by a handle):
+// closing the window still stops it, and the log says what was refused and
+// that it stays, not that it is collected when it ends, which nothing here
+// can do.
+void refused_wait() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nignore\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("ignore", 1, turn);
+    faults::wait_fails(EINVAL);
+    const tresult removed = view->removed();
+    faults::wait_fails(0, 0);
+    require(removed == kResultOk && host.events.empty() && host.timers.empty(), "removed");
+    require(logged(plug, "Convolver's window closed, but the window program ") &&
+                logged(plug, " was stopped, and could not be collected (Invalid argument). It "
+                             "stays in the process table until the host collects it or ends.") &&
+                !logged(plug, "It is collected when it ends."),
+            plug.c.diagnostics());
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    // Nothing of the plug-in's collects it: this test does, as the host.
+    const auto left = children();
+    require(left.size() == 1, std::to_string(left.size()) + " programs left, not one");
+    siginfo_t ended{};
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (::waitid(P_PID, static_cast<id_t>(std::stol(left.front())), &ended, WEXITED | WNOHANG) ==
+               0 &&
+           ended.si_pid == 0) {
+        require(Clock::now() < until, "the program was not stopped");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    require(ended.si_code == CLD_KILLED && ended.si_status == SIGKILL,
+            "the program was not stopped when its wait was refused");
 }
 
 // A program that sends many messages at once: each call from the host's
@@ -2034,6 +2074,7 @@ const std::map<std::string, void (*)()> cases{
     {"second-answer", second_answer},
     {"together", together},
     {"held", held},
+    {"refused-wait", refused_wait},
     {"bursts", bursts},
     {"slow-reader", slow_reader},
     {"hangs", hangs},

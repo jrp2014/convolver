@@ -1,0 +1,389 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5480aeb..1c90ca6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -40,6 +40,7 @@ endif()
+ option(CONVOLVER_PACKAGE_PLUGINS "Stage VST3/tools/examples for distribution" OFF)
+ option(CONVOLVER_BUILD_VST3 "Build the optional VST3 adapter (requires SDK)" OFF)
+ option(CONVOLVER_BUILD_LINUX_WINDOW "Build the prototype of the Linux plug-in window, a window program the VST3 plug-in starts (PLUG-112)" OFF)
++option(CONVOLVER_LINUX_VSTGUI_TRIAL "A trial, not for merging: the VST3 plug-in's Linux window drawn by VSTGUI inside the host, to compare with the window program (needs the SDK's vstgui4 folder)" OFF)
+ option(CONVOLVER_BUILD_LV2 "Build the optional LV2 adapter (requires the lv2 headers; tests need lilv)" OFF)
+ option(CONVOLVER_BUILD_AU "Build the optional Audio Unit adapter (macOS; requires AudioUnitSDK)" OFF)
+ option(CONVOLVER_BUILD_NATIVE "Build the portable FFT/libsndfile core and CLI" ON)
+diff --git a/plugins/vst3/CMakeLists.txt b/plugins/vst3/CMakeLists.txt
+index 48c9328..38d414f 100644
+--- a/plugins/vst3/CMakeLists.txt
++++ b/plugins/vst3/CMakeLists.txt
+@@ -101,6 +101,33 @@ elseif(WIN32)
+         list(APPEND vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.rc")
+     endif()
+     set(vst3_editor_libraries comctl32 oleacc oleaut32 shell32 ole32 uuid uiautomationcore shcore)
++elseif(CONVOLVER_LINUX_VSTGUI_TRIAL)
++    # A trial, not for merging: the same controls drawn by VSTGUI inside the
++    # host (editor_vstgui.cpp), with the texts of the window program's
++    # summary. VSTGUI's library alone, as the SDK publishes it: no
++    # UIDescription, standalone library, tools or OpenGL.
++    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CONVOLVER_BUILD_LINUX_WINDOW)
++        message(FATAL_ERROR "CONVOLVER_LINUX_VSTGUI_TRIAL is for Linux, in place of "
++            "CONVOLVER_BUILD_LINUX_WINDOW")
++    endif()
++    enable_language(C) # VSTGUI compiles the Wayland protocols it is built with.
++    set(VSTGUI_STANDALONE OFF)
++    set(VSTGUI_STANDALONE_EXAMPLES OFF)
++    set(VSTGUI_TOOLS OFF)
++    set(VSTGUI_UISCRIPTING OFF CACHE BOOL "" FORCE)
++    set(VSTGUI_ENABLE_OPENGL_SUPPORT OFF)
++    set(VSTGUI_ENABLE_XMLPARSER OFF)
++    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
++    add_subdirectory("${SDK_ROOT}/vstgui4/vstgui" vstgui EXCLUDE_FROM_ALL SYSTEM)
++    include_directories(SYSTEM "${SDK_ROOT}/vstgui4")
++    include_directories("${PROJECT_SOURCE_DIR}/plugins/window")
++    set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_vstgui.cpp"
++        "${PROJECT_SOURCE_DIR}/plugins/window/summary.cpp"
++        "${SDK_ROOT}/public.sdk/source/vst/vstgui_linux_runloop_support.cpp")
++    set_source_files_properties(
++        "${SDK_ROOT}/public.sdk/source/vst/vstgui_linux_runloop_support.cpp"
++        PROPERTIES COMPILE_OPTIONS "-w")
++    set(vst3_editor_libraries vstgui)
+ elseif(CONVOLVER_BUILD_LINUX_WINDOW)
+     # PLUG-112, a prototype: the view starts a window program (plugins/window).
+     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_linux.cpp")
+@@ -314,6 +341,13 @@ if(CONVOLVER_BUILD_TESTS)
+         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
+             "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.bmp")
+         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
++    elseif(CONVOLVER_LINUX_VSTGUI_TRIAL)
++        # The trial in the small host with a real X11 window that the
++        # window program's faces are tried in.
++        find_package(X11 REQUIRED)
++        convolver_vst3_test_program(convolver_vst3_x11_host
++            "${PROJECT_SOURCE_DIR}/tests/vst3/x11_host.cpp")
++        target_link_libraries(convolver_vst3_x11_host PRIVATE sdk_hosting X11::X11)
+     elseif(CONVOLVER_BUILD_LINUX_WINDOW)
+         # PLUG-112, a prototype: the view with this test as the host and
+         # the scripted window program, which is beside the test, where the
+diff --git a/plugins/vst3/editor_vstgui.cpp b/plugins/vst3/editor_vstgui.cpp
+new file mode 100644
+index 0000000..4559d9c
+--- /dev/null
++++ b/plugins/vst3/editor_vstgui.cpp
+@@ -0,0 +1,319 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// A TRIAL, not for merging (jrp, 24 December 2026: compare the window
++// program of PLUG-112 with a small VSTGUI window before choosing a route;
++// built only with CONVOLVER_LINUX_VSTGUI_TRIAL). The same controls as
++// plugins/window/qt6/main.cpp, with the same texts (window::summary_of),
++// drawn by VSTGUI inside the host's process: Choose Filter, the filter's
++// name, the status word, Bypass and the explanation.
++//
++// The view is what a VSTGUI plug-in's is (the SDK's VSTGUIEditor, without
++// its dependence on the SDK's plug-in factory, so that the test host, which
++// links the adapter, can make one too): one CFrame in the host's X11
++// window, VSTGUI's own X11 connection on the host's run loop, a timer that
++// reads the report, and VSTGUI's file selector, which starts zenity or
++// kdialog and waits for it.
++#include "editor.hpp"
++#include "pluginterfaces/gui/iplugview.h"
++#include "processor.hpp"
++#include "public.sdk/source/vst/vsteditcontroller.h"
++#include "public.sdk/source/vst/vstgui_linux_runloop_support.h"
++#include "summary.hpp"
++#include "vstgui/lib/cfileselector.h"
++#include "vstgui/lib/cframe.h"
++#include "vstgui/lib/controls/cbuttons.h"
++#include "vstgui/lib/controls/ctextlabel.h"
++#include "vstgui/lib/cscrollview.h"
++#include "vstgui/lib/cvstguitimer.h"
++#include "vstgui/lib/platform/linux/linuxfactory.h"
++#include "vstgui/lib/platform/platform_x11.h"
++#include "vstgui/lib/platform/platformfactory.h"
++#include "vstgui/lib/vstguiinit.h"
++#include "window_model.hpp"
++#include <algorithm>
++#include <cstdlib>
++#include <cstring>
++#include <dlfcn.h>
++#include <optional>
++#include <string>
++#include <unistd.h>
++
++namespace convolver::vst3 {
++namespace {
++using namespace Steinberg;
++using namespace Steinberg::Vst;
++using namespace VSTGUI;
++
++constexpr CCoord opening_width = view::layout::width;
++constexpr CCoord opening_height = 220;
++constexpr CCoord margin = 10;
++constexpr CCoord gap = 8;
++constexpr CCoord row = 28;
++constexpr CCoord choose_width = 120;
++constexpr CCoord status_width = 90;
++constexpr CCoord bypass_width = 80;
++constexpr CCoord bar = 14;
++enum Tag : int32_t { choose_tag = 1, bypass_tag };
++
++// VSTGUI draws everything itself and reads no desktop theme: these are the
++// trial's own colours.
++constexpr CColor paper(246, 245, 244);
++constexpr CColor ink(36, 36, 36);
++constexpr CColor line(150, 150, 150);
++constexpr CColor mark(53, 132, 228);
++
++// VSTGUI is made ready once for the process, with this library's handle
++// (it looks for resources beside it; the trial has none).
++void anchor() {}
++void ready() {
++    static const bool once = [] {
++        Dl_info info{};
++        void* handle = nullptr;
++        if (::dladdr(reinterpret_cast<const void*>(&anchor), &info) != 0 && info.dli_fname)
++            handle = ::dlopen(info.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
++        VSTGUI::init(handle ? handle : ::dlopen(nullptr, RTLD_LAZY));
++        return true;
++    }();
++    static_cast<void>(once);
++}
++
++class Editor final : public EditorView, public VSTGUIEditorInterface, public IControlListener {
++  public:
++    explicit Editor(Controller& owner) : EditorView(&owner), controller_(owner) {
++        rect =
++            ViewRect(0, 0, static_cast<int32>(opening_width), static_cast<int32>(opening_height));
++    }
++    ~Editor() override {
++        close();
++    }
++
++    tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override {
++        return type && std::strcmp(type, kPlatformTypeX11EmbedWindowID) == 0 ? kResultTrue
++                                                                             : kResultFalse;
++    }
++    tresult PLUGIN_API attached(void* parent, FIDString type) override {
++        if (isPlatformTypeSupported(type) != kResultTrue || !open(parent))
++            return kResultFalse;
++        return EditorView::attached(parent, type);
++    }
++    tresult PLUGIN_API removed() override {
++        close();
++        return EditorView::removed();
++    }
++
++    bool open(void* parent) {
++        ready();
++        // The host's run loop, from the frame it gave: VSTGUI keeps one for
++        // the whole process, and one X11 connection on it.
++        const auto* factory = getPlatformFactory().asLinuxFactory();
++        if (!factory)
++            return false;
++        if (!factory->getRunLoop())
++            Linux::setupVSTGUIRunloop(plugFrame);
++        X11::FrameConfig config;
++        config.runLoop = factory->getRunLoop();
++        if (!config.runLoop)
++            return false;
++        const CRect size(0, 0, rect.getWidth(), rect.getHeight());
++        frame = new CFrame(size, this);
++        frame->setBackgroundColor(paper);
++        build();
++        frame->open(parent, PlatformType::kDefaultNative, &config);
++        frame->enableTooltips(true);
++        frame->setFocusDrawingEnabled(true);
++        frame->setFocusColor(mark);
++        frame->setFocusWidth(2);
++        refresh();
++        timer_ = makeOwned<CVSTGUITimer>([this](CVSTGUITimer*) { tick(); }, view::refresh_ms);
++        return true;
++    }
++    void close() {
++        timer_ = nullptr;
++        shown_.reset();
++        choose_ = nullptr;
++        name_ = status_ = nullptr;
++        bypass_ = nullptr;
++        scroll_ = nullptr;
++        explanation_ = nullptr;
++        if (frame) {
++            frame->removeAll(true);
++            frame->close(); // Lets go of the frame.
++            frame = nullptr;
++        }
++    }
++    tresult PLUGIN_API canResize() override {
++        return kResultTrue;
++    }
++    tresult PLUGIN_API checkSizeConstraint(ViewRect* size) override {
++        if (!size)
++            return kInvalidArgument;
++        size->right = std::max(size->right, size->left + static_cast<int32>(opening_width));
++        size->bottom = std::max(size->bottom, size->top + static_cast<int32>(opening_height));
++        return kResultTrue;
++    }
++    tresult PLUGIN_API onSize(ViewRect* size) override {
++        if (!size)
++            return kInvalidArgument;
++        if (frame)
++            frame->setSize(size->getWidth(), size->getHeight());
++        const tresult result = EditorView::onSize(size);
++        arrange();
++        return result;
++    }
++    void valueChanged(CControl* control) override {
++        if (control->getTag() == bypass_tag) {
++            controller_.beginEdit(bypass_id);
++            controller_.edit_from_window(bypass_id, control->getValue() >= 0.5F ? 1.0 : 0.0);
++            controller_.endEdit(bypass_id);
++            refresh();
++        } else if (control->getTag() == choose_tag && control->getValue() >= 0.5F) {
++            choose();
++        }
++    }
++
++  private:
++    void tick() {
++        if (!frame)
++            return;
++        // The trial's way to see what a fault in the window's code does to
++        // the host: the file's presence stands for the fault.
++        if (const char* fault = std::getenv("CONVOLVER_TRIAL_FAULT");
++            fault && ::access(fault, F_OK) == 0)
++            std::abort();
++        refresh();
++        frame->idle();
++    }
++    void build() {
++        choose_ = new CTextButton(CRect(), this, choose_tag, "Choose Filter…");
++        choose_->setFont(kSystemFont);
++        choose_->setRoundRadius(4);
++        frame->addView(choose_);
++        const auto label = [this](CHoriTxtAlign align) {
++            auto* made = new CTextLabel(CRect());
++            made->setFont(kSystemFont);
++            made->setFontColor(ink);
++            made->setBackColor(kTransparentCColor);
++            made->setFrameColor(kTransparentCColor);
++            made->setStyle(CParamDisplay::kNoFrame);
++            made->setHoriAlign(align);
++            made->setTextTruncateMode(CTextLabel::kTruncateTail);
++            frame->addView(made);
++            return made;
++        };
++        name_ = label(kLeftText);
++        status_ = label(kCenterText);
++        bypass_ = new CCheckBox(CRect(), this, bypass_tag, "Bypass");
++        bypass_->setFont(kSystemFont);
++        bypass_->setFontColor(ink);
++        bypass_->setBoxFrameColor(line);
++        bypass_->setBoxFillColor(kWhiteCColor);
++        bypass_->setCheckMarkColor(mark);
++        frame->addView(bypass_);
++        scroll_ =
++            new CScrollView(CRect(), CRect(),
++                            CScrollView::kVerticalScrollbar | CScrollView::kAutoHideScrollbars |
++                                CScrollView::kDontDrawFrame,
++                            bar);
++        scroll_->setBackgroundColor(paper);
++        frame->addView(scroll_);
++        explanation_ = new CMultiLineTextLabel(CRect());
++        explanation_->setFont(kSystemFont);
++        explanation_->setFontColor(ink);
++        explanation_->setBackColor(kTransparentCColor);
++        explanation_->setFrameColor(kTransparentCColor);
++        explanation_->setStyle(CParamDisplay::kNoFrame);
++        explanation_->setHoriAlign(kLeftText);
++        explanation_->setLineLayout(CMultiLineTextLabel::LineLayout::wrap);
++        explanation_->setAutoHeight(true);
++        scroll_->addView(explanation_);
++        arrange();
++    }
++    // The controls for the frame's size: the top row, then the explanation,
++    // which scrolls when it is longer than the room under the row.
++    void arrange() {
++        if (!frame || !scroll_)
++            return;
++        const CCoord width = frame->getWidth();
++        const CCoord height = frame->getHeight();
++        CCoord right = width - margin;
++        bypass_->setViewSize(CRect(right - bypass_width, margin, right, margin + row));
++        bypass_->setMouseableArea(bypass_->getViewSize());
++        right -= bypass_width + gap;
++        status_->setViewSize(CRect(right - status_width, margin, right, margin + row));
++        right -= status_width + gap;
++        choose_->setViewSize(CRect(margin, margin, margin + choose_width, margin + row));
++        choose_->setMouseableArea(choose_->getViewSize());
++        const CCoord left = margin + choose_width + gap;
++        name_->setViewSize(CRect(left, margin, std::max(left, right), margin + row));
++        const CRect under(margin, margin + row + gap, width - margin, height - margin);
++        scroll_->setViewSize(under);
++        scroll_->setMouseableArea(under);
++        const CCoord text = std::max<CCoord>(under.getWidth() - bar, 1);
++        explanation_->setViewSize(CRect(0, 0, text, explanation_->getHeight()));
++        explanation_->setText(explanation_->getText()); // Wraps to the width again.
++        scroll_->setContainerSize(CRect(0, 0, text, explanation_->getHeight()), true);
++        frame->invalid();
++    }
++    void refresh() {
++        if (!frame || !name_)
++            return;
++        const auto report = controller_.report();
++        window::Summary now = window::summary_of(report ? &*report : nullptr);
++        now.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
++        if (shown_ && *shown_ == now)
++            return;
++        name_->setText(now.filter.c_str());
++        name_->setTooltipText(now.filter.c_str());
++        status_->setText(now.status.c_str());
++        status_->setTooltipText(now.status_help.c_str());
++        bypass_->setValue(now.bypass ? 1.0F : 0.0F);
++        bypass_->setTooltipText(now.bypass_help.c_str());
++        std::string text;
++        for (const std::string* part : {&now.description, &now.headline, &now.plays, &now.reason,
++                                        &now.fix, &now.cause, &now.note}) {
++            if (part->empty())
++                continue;
++            if (!text.empty())
++                text += "\n\n";
++            text += *part;
++        }
++        explanation_->setText(text.c_str());
++        shown_ = std::move(now);
++        arrange();
++    }
++    void choose() {
++        auto* selector = CNewFileSelector::create(frame, CNewFileSelector::kSelectFile);
++        if (!selector) {
++            controller_.log("Convolver's window (VSTGUI trial) has no file dialog here: VSTGUI "
++                            "found neither /usr/bin/zenity nor /usr/bin/kdialog.");
++            return;
++        }
++        selector->setTitle("Choose Filter");
++        // VSTGUI's selector on Linux returns when the dialog has closed.
++        selector->run([this](CNewFileSelector* done) {
++            if (done->getNumSelectedFiles() > 0)
++                controller_.load_file(std::string(done->getSelectedFile(0)));
++        });
++        selector->forget();
++        refresh();
++    }
++
++    Controller& controller_;
++    SharedPointer<CVSTGUITimer> timer_;
++    CTextButton* choose_ = nullptr;
++    CTextLabel* name_ = nullptr;
++    CTextLabel* status_ = nullptr;
++    CCheckBox* bypass_ = nullptr;
++    CScrollView* scroll_ = nullptr;
++    CMultiLineTextLabel* explanation_ = nullptr;
++    std::optional<window::Summary> shown_;
++};
++} // namespace
++
++IPlugView* create_editor(Controller& controller) {
++    return new Editor(controller);
++}
++
++bool has_editor() noexcept {
++    return true;
++}
++} // namespace convolver::vst3

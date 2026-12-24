@@ -80,10 +80,10 @@ class Session {
     // until the plug-in says what it has.
     void set_bypass(bool on);
     // Why no window can be shown in this session of the host at all (no
-    // display, a toolkit that will not start).
+    // display is named, or the toolkit gave no connection to it).
     void fail(const std::string& why);
     // Why the window could not be shown this time only: the host's window
-    // had already gone.
+    // had already gone, or the display that is named did not answer.
     void missed(const std::string& why);
 
   private:

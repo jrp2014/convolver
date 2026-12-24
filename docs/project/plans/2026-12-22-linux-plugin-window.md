@@ -69,7 +69,9 @@ VSTGUI is good enough to put a drawn window in an X11 host today. It is unlikely
 | Controls | All drawn. Text fields and menus on Linux are VSTGUI's generic ones, not the desktop's. |
 | File dialog | Runs `/usr/bin/zenity` or `/usr/bin/kdialog` and waits for it. With neither at that path there is no dialog. |
 | Wayland | Added in 4.15.0 behind a build switch, with the VST 3.8 Wayland interfaces. Tooltips, drag and drop, key text and mouse position are still marked to do. |
-| Libraries | Twelve, linked into the plug-in: X11, xcb and four xcb helpers, xkbcommon and xkbcommon-x11, GLib, cairo, Pango, fontconfig and FreeType. |
+| Libraries | Twelve by its build files, linked into the plug-in: X11, xcb and four xcb helpers, xkbcommon and xkbcommon-x11, GLib, cairo, Pango, fontconfig and FreeType. Built on 24 December 2026, the plug-in's library named twenty more than it does today. |
+
+A small VSTGUI view with the prototype's controls was built and run beside the Qt window program on 24 December 2026, at jrp's request, in a plain X11 host, Ardour 8.4 and an unreleased snapshot of Ardour ([the record](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)). It took 318 lines against about 3,200. Four things it did are properties of VSTGUI on Linux that a view could only work round: opening it with the X server's places for clients all taken ended the host, because VSTGUI does not check that its connection opened; its file dialog held the host's window thread, so Ardour's window stood still until the dialog closed; a screen reader was given nothing; and with one of its libraries absent, Ardour's scanner could not load the plug-in. The Qt window program passed each of those checks.
 
 Steinberg will keep it building, because the VST3 SDK's examples use it. But nine years after the Linux code began the README still calls it a preview, and the library has no accessibility even on the systems it supports. It will stay a toolkit for drawn windows on X11.
 
@@ -235,7 +237,7 @@ The plug-in starts the window program with the holder's window ID, its end of th
 
 - **Why those two are left out.** They tell the dynamic linker which libraries to load, and a host sets them for itself. Ardour's own packages start Ardour with `LD_LIBRARY_PATH` naming the folder of libraries they bring, and Ardour itself puts the earlier environment back for programs it starts (`tools/linux_packaging/ardour.sh.in` in its source). The window program is built for the system's libraries; given the host's copies of what Qt uses, it could fail to start or crash. Whatever was preloaded into the host (a profiler, a sound wrapper) is the host's too.
 - **What that costs.** A system whose Qt is found only through `LD_LIBRARY_PATH` gets no window: the program ends before it shows one, the log says so and the host's own controls still work.
-- **Who chose.** Settled on 23 December 2026 without jrp, as the simplest of three options from a review of pull request 777, and his to change: passing the environment whole, or starting once more without the two after a program that ended before its first message, which adds a state to the lifecycle.
+- **Who chose.** jrp, on 24 December 2026: the two are always left out, in every host, with no exception for one host. It had been settled on 23 December without him, as the simplest of three options from a review of pull request 777 (the others: passing the environment whole, or starting once more without the two after a program that ended before its first message, which adds a state to the lifecycle). A fourth was put to him: giving the program back the environment Ardour's packages save before they change it (`PREBUNDLE_ENV`), as Ardour does for the programs it starts. He turned it down. It would tie Convolver to a detail of Ardour's launcher that is no public contract and can differ between Ardour and Mixbus versions. One rule behaves the same in REAPER, Ardour, Qtractor and Carla, and is what Carla does for the plug-in bridges it starts. And it would help only someone who runs Ardour's package with a Qt that is found through `LD_LIBRARY_PATH` alone; the system's Qt 6 and GTK 4 are in the dynamic linker's own paths. If anyone meets that, the log already says what happened, and the rule can be looked at again then.
 - **What is tested.** The program is given neither setting and the rest of the environment (`window.program`), and the Qt 6 face opens and works in a host whose `LD_LIBRARY_PATH` names a folder where Qt's libraries are not libraries at all (`window.face.qt6.*`). Both fail with the environment passed whole.
 - **Not covered.** Other settings a host's package makes for its own toolkit still reach the program (`QT_PLUGIN_PATH` from a host that brings its own Qt, `FONTCONFIG_FILE`, `GTK_PATH`). None has been seen to break the window, and none has been tried: no host package that brings its own libraries was to hand.
 
@@ -243,11 +245,11 @@ The plug-in starts the window program with the holder's window ID, its end of th
 
 When a window closes, the plug-in closes the socket, gives the program a tenth of a second to end by itself, ends it if it still runs, and collects it, so that no ended program stays in the system's process table. jrp's review of 24 December 2026 found two ways this could reach the wrong process or leave the right one, and the rules since are:
 
-- **The program is known by a handle, not by its number.** The kernel gives a handle on the process as it starts (a pidfd), and waiting and stopping go through it. A number can pass to another process once its first owner has been collected, and a host may collect its children itself.
-- **Only "no such child" means that the host collected it.** A wait that is interrupted is asked again. Any other refusal is logged as it is, the program is still stopped through its handle, and it is not kept on the list of programs to collect later, since nothing could collect it. Before, any failed wait was read as "the host collected it" and the program was left running.
-- **A program the host had already collected when its handle was asked for is left alone.** Its number may be another process's by then, another child of the host's included, so it is neither waited for nor signalled.
+- **The program is known by a handle, not by its number.** The plug-in asks the kernel for a handle on the process (a pidfd) straight after starting it, and waiting and stopping go through it. A number can pass to another process once its first owner has been collected, and a host may collect its children itself.
+- **Only "no such child" means that the host collected it.** A wait that is interrupted is asked again. Any other refusal is logged as it is, the program is still stopped through its handle, and it is not kept on the list of programs to collect later, since nothing could collect it: the log says that it stays in the process table until the host collects it or ends. Before, any failed wait was read as "the host collected it" and the program was left running.
+- **A program the host had already collected when its handle was asked for is left alone.** Its number may be another process's by then, another child of the host's included, so it is neither waited for nor signalled. That leaves the moment between the start and the request for the handle: a program that ended, was collected by the host and whose number went to another process within it would be mistaken for that process. The C library's call that starts a process and gives its handle in one step (`pidfd_spawn`, glibc 2.39) would close that; Ubuntu 22.04 has glibc 2.35, so it is not used.
 - **Where the kernel gives no handle** (before Linux 5.3, in some sandboxes, with no file descriptor to spare), the number is all there is and is used. The risk above stays there, in a host that also collects its children.
-- **What is tested** (`window.program`): each of these, with the kernel's answers changed by the test (its own `waitid` and `syscall` stand before the C library's), and the host collecting the program for real. Each case fails with its rule taken out. Linux does not interrupt a wait that does not wait, so the interrupted wait was not seen in a host; the rule costs nothing.
+- **What is tested** (`window.program`): each of these, with the kernel's answers changed by the test (its own `waitid` and `syscall` stand before the C library's), and the host collecting the program for real; `vst3.editor` closes a window whose program's wait is refused and reads the log. Each case fails with its rule taken out. Linux does not interrupt a wait that does not wait, so the interrupted wait was not seen in a host; the rule costs nothing.
 
 ### The window's place and the keyboard
 
@@ -322,7 +324,7 @@ Eight routes, the recommended one first. Line counts are estimates from the macO
 | **1. Native window program, Qt 6 or GTK 4** | Own process, shown in the host's window | The desktop's own | Yes, in the trial | VST3, LV2, CLAP | A third native window to keep in step, about 3,500 to 4,500 lines. Keyboard focus needs testing host by host. |
 | 2. Web page in the window program | Own process, shown in the host's window through WebKitGTK | HTML | Yes, in the trial | VST3, LV2, CLAP, and the page could serve `convolver-stream` | About a second to open and 290 MB. WebKitGTK is not on every desktop, and brings three processes, its own sandbox and its own graphics path. |
 | 3. Web page in the user's browser | The browser, from a page served on 127.0.0.1 | HTML | The best supported on Linux | Anything, including boxes with no screen | Not in the host's window, so a VST3 host has nothing to open. A listening port for each instance. A browser cannot hand over a file's path, so the page needs its own file list. |
-| 4. VSTGUI view | Inside the host | Drawn | None | VST3 only | Twelve desktop libraries in the plug-in, a file dialog that needs Zenity or KDialog, Linux still a preview. |
+| 4. VSTGUI view | Inside the host | Drawn | None | VST3 only | Twenty desktop libraries named by the plug-in as built on 24 December 2026, a file dialog that needs Zenity or KDialog and holds the host's window thread, Linux still a preview. |
 | 5. GTK or Qt loaded into the host | Inside the host | The desktop's own | Yes | VST3, LV2 | Clashes with the host's own toolkit copy, a known crash cause. Set aside in October and November. |
 | 6. Keep the host's controls | The host | The host's | The host's | LV2 where the host shows a file chooser | No new code. VST3 on Linux still needs a prepared preset to load a filter. |
 | 7. A desktop program in front of `convolver-preset` | Own process, outside the host | The desktop's own | Yes | Any host that loads a preset | A second import step, and no view of what this instance plays. Useful for preparing libraries, not for choosing a filter while listening. |
@@ -350,7 +352,7 @@ Each step is its own pull request. Step 1 touches no macOS or Windows code and s
 | Step | Delivers | Checked by | When |
 | --- | --- | --- | --- |
 | 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its requests, to the [ownership rules](#who-owns-what). The Qt 6 face first, through one whole journey in a real host; the GTK 4 face and the web page after it (jrp, 22 December 2026). An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Started 22 December 2026 (PLUG-112) |
-| 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. | The record of step 1 | After step 1 |
+| 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. On 24 December 2026 he chose the window program over a VSTGUI view, from [both tried side by side](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md); the face is still to pick. | The record of step 1 | After step 1 |
 | 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. The program in the Linux package, the install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. A clean desktop, and a container with no display. The [journeys below](#what-counts-as-working-in-a-real-host) in a real host. | After step 2 |
 | 4. LV2 | The same program from an LV2 window, for hosts that embed one. | First [which hosts need it](#what-step-4-checks-first). Then Jalv, Carla, Qtractor and Ardour. The plug-in with no window, PipeWire included, unchanged. | After step 3 |
 | 5. The workspace | Response, Speakers and Details between the two bars, from the shared window model. | The window model's tests, pictures and the accessibility list in CI, the same host journeys as macOS and Windows. | Once the stable frame, filter banks and the Outputs panel have settled on macOS and Windows |
@@ -402,7 +404,7 @@ The design review of 22 December 2026 adds a reason. Response, Speakers and Deta
 There are two fallbacks, in this order, if step 1 cannot make the window behave inside REAPER's and Ardour's own windows.
 
 1. **The same program as a window of its own.** Almost every oddity step 1 met (telling the toolkit where its window is, taking the keyboard, the host's window going first, fractional sizes) comes from placing one program's window inside another's, not from running the window in a second process. The same Qt 6 program and messages can instead show an ordinary window that the desktop manages, kept in front of the host's and closed with the plug-in's. That also works where the host runs natively on Wayland. LV2 (`ui:showInterface`) and CLAP (floating windows) offer it outright. VST3 has no such offer, so its view in the host's window would hold only a line saying where the window is. From the design review of 22 December 2026.
-2. **Route 4, a small VSTGUI view.** Step 1's VST3 glue carries over to it.
+2. **Route 4, a small VSTGUI view.** Step 1's VST3 glue carries over to it. The [trial of 24 December 2026](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md#what-vstgui-would-have-needed) lists what it would need first: VSTGUI in a library of its own that is loaded only when a window opens, a file dialog that does not hold the host's window thread, a check on its X11 connection, and an answer for screen readers.
 
 - **Keyboard focus.** In the trial, typing followed the pointer until the window took the focus itself. Hosts differ, and REAPER is already known to take Space, Return and Escape from the macOS and Windows windows (VST3-47). This is the first thing step 1 tests.
 - **Hosts with no X11 window to give.** A host that runs natively on Wayland offers VST3's Wayland route, which only code inside the host can use. The window does not appear there and the host's controls remain. Studio One is the one such host known to this plan. REAPER, Ardour, Qtractor, Carla and Bitwig are expected to give an X11 window, and step 1 records what each offers.
@@ -431,13 +433,21 @@ is at commit `237b2dc` (`plugins/window/gtk4/main.cpp`), written for the
 first prototype's messages. It passed on Ubuntu 24.04 (GTK 4.14). CI's
 newer Ubuntu refused to compile it: its GTK marks the X11 calls the face
 places its window with as deprecated (since 4.18), and the build treats
-warnings as errors. The Qt 6 face compiled there unchanged. Still open, for step 2, with step 1's record
-in hand:
+warnings as errors. The Qt 6 face compiled there unchanged.
 
-1. **The route and the face.** Route 1 with Qt 6 or GTK 4, or route 2, the
-   web page in the same program; or the fallback, route 4. Whichever is
-   chosen replaces the choice of 25 October 2026, VSTGUI as a stop-gap,
-   which the plan of 10 November kept.
+On 24 December 2026 jrp asked for the Qt window program to be compared
+with a small VSTGUI view before going further, and with
+[both tried side by side](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)
+chose to keep the window program. That replaces the choice of 25 October
+2026, VSTGUI as a stop-gap, which the plan of 10 November kept; VSTGUI
+stays the [second fallback](#risks-and-the-fallback). The same day he
+settled [what the window program is given](#what-the-window-program-is-given):
+it always starts without the host's `LD_LIBRARY_PATH` and `LD_PRELOAD`.
+
+Still open, for step 2, with step 1's record in hand:
+
+1. **The face.** Route 1 with Qt 6 or GTK 4, or route 2, the web page in
+   the same program.
 2. **The toolkit as a requirement of the Linux window.** It is the
    desktop's copy, not shipped. Without it the plug-in still loads and
    plays, and the host's controls remain. The Linux package gains a second
