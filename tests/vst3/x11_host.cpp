@@ -227,6 +227,12 @@ struct Instance {
                 view->removed();
             window.destroy();
             attach();
+        } else if (command == "hold" || command == "go") {
+            // A host whose UI thread is busy for a while: its run loop
+            // does not turn, so nothing the window program sends is read
+            // until it goes on.
+            held = command == "hold";
+            std::cout << prefix << (held ? "held" : "going") << std::endl;
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;
@@ -241,6 +247,7 @@ struct Instance {
     std::string prefix;
     IPlugView* view = nullptr;
     bool attached = false;
+    bool held = false;
     std::size_t asked = 0, passed = 0;
     std::string shown;
     Project project;
@@ -278,7 +285,8 @@ int main() {
                         std::cout << each->prefix << "area-destroyed" << std::endl;
             }
             for (auto& [number, each] : instances)
-                each->turn();
+                if (!each->held)
+                    each->turn();
             if (waiting[0].revents & (POLLIN | POLLHUP)) {
                 char bytes[256];
                 const ssize_t got = ::read(STDIN_FILENO, bytes, sizeof bytes);

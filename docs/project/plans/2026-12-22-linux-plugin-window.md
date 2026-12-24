@@ -244,7 +244,7 @@ The plug-in starts the window program with the holder's window ID, its end of th
 Each summary carries a request number. The plug-in changes the number when the opening starts, when the project is restored and when it has dealt with a file choice. The window program notes the number as a file dialog opens and sends it back with the chosen path, and sends the latest number with a Bypass change.
 
 - A file choice is loaded only if its number is the current one. One that was made before a restore or before another choice is discarded, and the log names the file. It can no longer replace a restored project's filter.
-- A Bypass change is taken unless the project was restored after it was made.
+- A Bypass change is taken unless the project was restored after it was made. Either way the plug-in answers with what it then has, and the window shows that: its check box holds the user's own change until then, so an answer that repeats what the plug-in said before the change still puts the box back.
 - When the number changes while a dialog is open, the window program closes the dialog: the project it was opened for has been replaced.
 - Closing the window ends the program and its socket, so nothing it sent later is read.
 

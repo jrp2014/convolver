@@ -117,6 +117,12 @@ void Session::choose(const std::string& path) {
     asked_.reset();
 }
 void Session::set_bypass(bool on) {
+    // The window shows the user's change from now on. The plug-in answers
+    // every change with what it then has, and where it did not take this
+    // one (the project was restored after it was made) that differs from
+    // what the window shows, though not from what the plug-in last said:
+    // read() compares with this, so the face puts the plug-in's value back.
+    shown_.bypass = on;
     send(socket_, Kind::set_bypass, request(request_, flag(on)), Wait::for_room);
 }
 void Session::missed(const std::string& why) {

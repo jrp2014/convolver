@@ -51,7 +51,9 @@ class Session {
     explicit Session(int socket);
     // Reads everything the plug-in has sent. Never blocks.
     struct Update {
-        bool content = false; // shown() changed.
+        // shown() differs from what the window shows: from the last
+        // summary, with the user's own Bypass change since then.
+        bool content = false;
         // The project was restored, or another choice dealt with, while a
         // file dialog was open: its answer would be discarded, so the face
         // closes it.
@@ -74,6 +76,8 @@ class Session {
     void choosing();
     // The dialog's answer: the chosen path, or empty for none (cancelled).
     void choose(const std::string& path);
+    // The user changed Bypass in the window: shown() has the new value
+    // until the plug-in says what it has.
     void set_bypass(bool on);
     // Why no window can be shown in this session of the host at all (no
     // display, a toolkit that will not start).

@@ -204,8 +204,9 @@ int main(int argc, char** argv) {
             send(fd, Kind::missed, rest, Wait::for_room);
         } else if (command == "raw") {
             const std::string bytes = bytes_of(rest);
-            // NOLINTNEXTLINE(bugprone-unused-return-value): a test's deliberate bad packet.
-            static_cast<void>(::write(fd, bytes.data(), bytes.size()));
+            // A test's deliberate bad packet: whether it went is the test's to see.
+            const ssize_t wrote = ::write(fd, bytes.data(), bytes.size());
+            static_cast<void>(wrote);
         } else if (command == "expect") {
             do {
                 if (!read_one(message))
@@ -244,7 +245,9 @@ int main(int argc, char** argv) {
                 ::close(fd);
                 ::close(said[0]);
                 error = ::ptrace(PTRACE_SEIZE, self, nullptr, nullptr) == 0 ? 0 : errno;
-                static_cast<void>(::write(said[1], &error, sizeof error));
+                // The reader takes anything but a whole answer as a failure.
+                const ssize_t wrote = ::write(said[1], &error, sizeof error);
+                static_cast<void>(wrote);
                 for (;;)
                     ::pause();
             }

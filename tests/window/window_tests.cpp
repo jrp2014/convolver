@@ -455,10 +455,12 @@ void session_requests() {
     Session session(ends[1]);
     Message got;
     require(receive(ends[0], got) == Received::message && got.kind == Kind::hello, "hello");
-    const auto tell = [&](std::uint64_t request_number, const std::string& filter) {
+    const auto tell = [&](std::uint64_t request_number, const std::string& filter,
+                          bool bypass = false) {
         Summary s;
         s.request = request_number;
         s.filter = filter;
+        s.bypass = bypass;
         s.fix = "Do this";
         s.cause = "That";
         require(send(ends[0], Kind::summary, summary(s), Wait::never) == Sent::sent, "summary");
@@ -497,6 +499,35 @@ void session_requests() {
     require(receive(ends[0], got) == Received::message &&
                 got == Message{Kind::set_bypass, request(3, flag(true))},
             "Bypass does not carry the newest number");
+    // The plug-in did not take that change (the project was restored after
+    // it was made) and says what it has: the same as before the user's
+    // change. The window shows the user's change, so what it shows has
+    // changed, and the face is told to show the plug-in's value again.
+    tell(4, "restored.wav");
+    update = session.read();
+    require(update.content && !session.shown().bypass,
+            "a Bypass change the plug-in did not take stayed in the window (on)");
+    // The other way round, from Bypass on.
+    tell(5, "restored.wav", true);
+    require(session.read().content && session.shown().bypass, "Bypass on from the plug-in");
+    session.set_bypass(false);
+    require(receive(ends[0], got) == Received::message &&
+                got == Message{Kind::set_bypass, request(5, flag(false))},
+            "Bypass off from the window");
+    tell(6, "restored.wav", true);
+    update = session.read();
+    require(update.content && session.shown().bypass,
+            "a Bypass change the plug-in did not take stayed in the window (off)");
+    // A change the plug-in took leaves what the window shows as it is, and
+    // a summary that changes nothing is not a change.
+    session.set_bypass(false);
+    require(receive(ends[0], got) == Received::message, "Bypass off again");
+    tell(6, "restored.wav", false);
+    update = session.read();
+    require(!update.content && !session.shown().bypass,
+            "a Bypass change the plug-in took was shown as a change");
+    tell(6, "restored.wav", false);
+    require(!session.read().content, "a summary that changes nothing was shown as a change");
     // A message only the program sends ends the conversation.
     require(send(ends[0], Kind::shown, size({1, 1}), Wait::never) == Sent::sent, "send");
     require(session.read().ended, "the program accepted a message only it sends");

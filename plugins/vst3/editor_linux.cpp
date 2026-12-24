@@ -78,7 +78,7 @@ std::atomic<bool> shown_once{false};
 
 class Editor final : public EditorView, public Linux::IEventHandler, public Linux::ITimerHandler {
   public:
-    explicit Editor(Controller& controller) : EditorView(&controller), controller_(controller) {
+    explicit Editor(Controller& owner) : EditorView(&owner), controller_(owner) {
         rect = ViewRect(0, 0, opening_width, opening_height);
     }
     ~Editor() override {

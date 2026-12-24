@@ -603,6 +603,38 @@ def check(args, env, scratch, notes):
         one.done('restore', 'restored')
         wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the restored filter's name in the window, again")
 
+        # The user changes Bypass while the host is busy, and the host
+        # restores the project before it reads the change. The plug-in does
+        # not take a change made before the restore, and the check box
+        # shows what plays again: first with a project that has Bypass
+        # off, then with one that has it on.
+        not_applied = "A Bypass change made in Convolver's window before the project was restored was not applied."
+        for project_has in (False, True):
+            if screen.checked(bypass) != project_has:
+                click(bypass)
+            plays = '1' if project_has else '0'
+            wait_for(lambda plays=plays: one.state('bypass') == plays, f'Bypass {plays} for the project to save')
+            one.done('save', 'saved')
+            before = log.read_text(encoding='utf-8', errors='replace').count(not_applied) if log.exists() else 0
+            one.done('hold', 'held')
+            click(bypass)
+            wait_for(
+                lambda project_has=project_has: screen.checked(bypass) != project_has,
+                "the check box to show the user's change while the host is busy",
+            )
+            one.done('restore', 'restored')
+            one.done('go', 'going')
+            wait_for(
+                lambda before=before: log.read_text(encoding='utf-8', errors='replace').count(not_applied) > before,
+                'the log to say that the Bypass change was not applied',
+            )
+            wait_for(
+                lambda project_has=project_has: screen.checked(bypass) == project_has,
+                f'the check box to show Bypass {"on" if project_has else "off"} again '
+                'after the plug-in did not take a change made before a restore',
+            )
+            require(one.state('bypass') == plays, 'a Bypass change made before a restore was applied')
+
         # The user drags the host's window larger, then smaller than the
         # window's least size, which the view corrects.
         for wanted in ((least[0] + 240, least[1] + 80), (200, 100)):

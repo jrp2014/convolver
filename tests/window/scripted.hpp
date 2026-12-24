@@ -51,7 +51,7 @@ class Scripted {
     std::size_t count(const std::string& prefix) const {
         std::size_t found = 0;
         for (const auto& line : lines())
-            found += line.starts_with(prefix) ? 1 : 0;
+            found += line.starts_with(prefix) ? 1U : 0U;
         return found;
     }
     // The last line that starts with `prefix`; empty when none does.

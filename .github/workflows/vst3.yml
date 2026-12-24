@@ -720,14 +720,17 @@ jobs:
       # display named, and the dynamic linker loads nothing of the desktop
       # (tests/window/headless_module.py). The instrumented build above can
       # only check which libraries the plug-in's library names.
+      # Built with GCC, and the window's programs and tests with it, so
+      # that the prototype's code meets GCC's warnings as errors too: the
+      # job's other build is Clang's, and no other job builds this code.
       - name: Check that the plug-in scans and plays with no display and no desktop library
         if: matrix.window
         run: |
-          cmake -S . -B build-headless -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+          cmake -S . -B build-headless -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_VST3=ON \
             "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF \
             -DCONVOLVER_BUILD_LINUX_WINDOW=ON
-          cmake --build build-headless --parallel --target convolver_vst3
+          cmake --build build-headless --parallel --target convolver_window_suite
           ctest --test-dir build-headless -V -R '^window\.headless$' | tee headless.txt
           grep -q 'The SDK validator passed with no display' headless.txt
       # A test renamed away from the selection fails rather than passing unrun.

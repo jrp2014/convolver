@@ -108,6 +108,15 @@ template <class S, class Each> bool texts(S& s, Each&& each) {
            each(s.fix, most_text) && each(s.cause, most_text) && each(s.note, most_text) &&
            each(s.bypass_help, most_text);
 }
+// Whether a send or a read that does not wait had nothing to do. POSIX
+// lets the two numbers be one, as they are on Linux, or two.
+bool would_wait(int error) noexcept {
+#if EAGAIN == EWOULDBLOCK
+    return error == EAGAIN;
+#else
+    return error == EAGAIN || error == EWOULDBLOCK;
+#endif
+}
 } // namespace
 
 std::string summary(const Summary& s) {
@@ -174,7 +183,7 @@ Sent send(int fd, Kind kind, std::string_view payload, Wait wait) noexcept {
             const ssize_t sent = ::send(fd, bytes.data(), bytes.size(), flags);
             if (sent >= 0)
                 return static_cast<std::size_t>(sent) == bytes.size() ? Sent::sent : Sent::gone;
-            if (errno == EAGAIN || errno == EWOULDBLOCK)
+            if (would_wait(errno))
                 return Sent::no_room;
             if (errno != EINTR)
                 return Sent::gone;
@@ -201,7 +210,7 @@ Received receive(int fd, Message& out) {
                 reset = true;
                 continue;
             }
-            return errno == EAGAIN || errno == EWOULDBLOCK ? Received::nothing : Received::ended;
+            return would_wait(errno) ? Received::nothing : Received::ended;
         }
         if (got == 0)
             return Received::ended;
