@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -203,6 +204,10 @@ class Screen:
         else:
             return name
 
+    def content(self, node):
+        """All a node says: its text when it holds one (the window's details), else its name."""
+        return self.typed(node) or self.text(node)
+
     def role(self, node):
         try:
             return node.get_role_name()
@@ -218,12 +223,17 @@ class Screen:
         ]
 
     def find(self, application, roles, text=None, starts=None):
+        """The first node of one of `roles` that says `text`, or something that starts with `starts`.
+
+        A node says its name, and one that holds a text of several
+        paragraphs (the window's details) says each of them.
+        """
         for node, _ in self.walk(application):
             if self.role(node) not in roles:
                 continue
-            words = self.text(node)
-            if (text is None or words == text) and (starts is None or words.startswith(starts)):
-                return node
+            for words in (self.text(node), *self.typed(node).split('\n')):
+                if (text is None or words == text) and (starts is None or words.startswith(starts)):
+                    return node
         return None
 
     def listing(self, application):
@@ -240,6 +250,8 @@ class Screen:
                 if states.contains(state)
             ]
             lines.append(f'{"  " * depth}{self.role(node)}: "{self.text(node)}" [{", ".join(marks)}]')
+            if self.role(node) == 'text' and self.typed(node):
+                lines += [f'{"  " * (depth + 1)}| {line}' for line in self.typed(node).split('\n')]
         return '\n'.join(lines)
 
     def focused_entry(self, application):
@@ -306,6 +318,34 @@ def write_wav(path):
     Path(path).write_bytes(header + data)
 
 
+def first_words(program, env):
+    """Starts a face with no host and returns what it sends before it ends: (kind, text) pairs.
+
+    The kinds are plugins/window/messages.hpp's: hello 1, failed 19 (no
+    window in this host at all), missed 21 (not this time).
+    """
+    ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    with ours, theirs:
+        process = subprocess.Popen(
+            [program, '--parent', '1', '--socket', str(theirs.fileno())],
+            env=env,
+            pass_fds=(theirs.fileno(),),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        theirs.close()
+        ours.settimeout(WAIT)
+        sent = []
+        try:
+            while packet := ours.recv(1 << 17):
+                sent.append((int.from_bytes(packet[:4], 'little'), packet[4:].decode('utf-8', errors='replace')))
+        except TimeoutError:
+            process.kill()
+            sent.append((0, 'the program neither ended nor closed its socket'))
+        process.wait()
+    return sent
+
+
 def geometry(env, window):
     """A window's size, and its children's, as the X server has them."""
     out = run(['xwininfo', '-id', str(window), '-children'], env).stdout
@@ -328,7 +368,7 @@ def root_children(env):
     return found
 
 
-def check(args, env, scratch, notes):
+def check(args, env, scratch, notes, own_libraries):
     screen = Screen()
     scale = args.scale
     least = (round(560 * scale), round(220 * scale))
@@ -401,6 +441,27 @@ def check(args, env, scratch, notes):
 
     def programs():
         return sorted(children_of(host.process.pid))
+
+    # A display that is named and cannot be reached (an X server with no
+    # place free for one more client, for one) is this opening's fault,
+    # which the next opening may not meet: the face says "missed". With no
+    # display named at all it says "failed", which stops the window being
+    # offered in this host's run. (It said "failed" for both.)
+    program = str(Path(args.host).parent / f'convolver-window-{args.face}')
+    alone = {key: value for key, value in env.items() if key not in ('DISPLAY', 'LD_LIBRARY_PATH')}
+    if own_libraries:
+        alone['LD_LIBRARY_PATH'] = own_libraries
+    said = first_words(program, dict(alone, DISPLAY=':convolver-no-such-display'))
+    require(
+        [kind for kind, _ in said] == [1, 21]
+        and 'cannot open the X11 display ":convolver-no-such-display"' in said[1][1],
+        f'with a display it cannot reach, the face sent {said}',
+    )
+    said = first_words(program, alone)
+    require(
+        [kind for kind, _ in said] == [1, 19] and 'DISPLAY is not set' in said[1][1],
+        f'with no display named, the face sent {said}',
+    )
 
     host = Host(args.host, env, scratch / 'host.txt')
     one, two = Instance(host), Instance(host, 2)
@@ -572,18 +633,70 @@ def check(args, env, scratch, notes):
         wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the filter's name in the window")
         require(screen.find(face, LABELS, starts='2 in → 2 out') is not None, "no line of the filter's facts")
 
+        # Names far longer than the window is wide, loaded and refused: the
+        # window stays the size of the host's, with Bypass in it and in
+        # reach of the pointer, and the view asks the host for no more
+        # room. The whole name is still there for a screen reader. (The
+        # earlier window grew to the width of the name, to more than twice
+        # the host's, and stayed so.)
+        long_good, long_bad = scratch / ('M' * 90 + '.wav'), scratch / ('N' * 90 + '.wav')
+        write_wav(long_good)
+        long_bad.write_text('not a sound file', encoding='utf-8')
+        asked = one.count('asked ')
+
+        def stays_in_host(when):
+            require(fills(area) == size, f"{when}, the face's window is {fills(area)} in an area of {size}")
+            box = tuple(round(n * units) for n in screen.box(bypass))
+            require(within(box, *place_of(area)), f'{when}, Bypass is at {box}, outside the area at {place_of(area)}')
+            for _ in range(2):
+                wanted = '0' if one.state('bypass') == '1' else '1'
+                clicked = click(bypass)
+                wait_for(
+                    lambda wanted=wanted: one.state('bypass') == wanted,
+                    lambda clicked=clicked: f'a click on Bypass at {clicked} {when}',
+                )
+            require(one.count('asked ') == asked, f'{when}, the view asked the host for more room')
+
+        choose(long_good)
+        wait_for(lambda: one.state('filter') == long_good.name, 'the filter with a long name to load')
+        wait_for(lambda: screen.find(face, LABELS, long_good.name), "the long name's whole text for a screen reader")
+        stays_in_host('with a long name loaded')
+        choose(long_bad)
+        wait_for(lambda: long_bad.name in (one.state('refused') or ''), 'the refusal of a long name')
+        headline = wait_for(
+            lambda: screen.find(face, LABELS, starts='Problem: Could not load'),
+            'the refusal of a long name in the window',
+        )
+        require(long_bad.name in screen.content(headline), 'the refusal does not name the long file')
+        stays_in_host('with a long name refused')
+        # A name that would be bold text if it were read as HTML: it is
+        # shown and offered to a screen reader letter for letter, in the
+        # top line and in the tooltip.
+        tagged = scratch / '<b>room.wav'
+        write_wav(tagged)
+        choose(tagged)
+        wait_for(lambda: one.state('filter') == tagged.name, 'the filter with angle brackets in its name to load')
+        named = wait_for(lambda: screen.find(face, LABELS, tagged.name), 'the name with its angle brackets')
+        require(named.get_description() == tagged.name, f'its tooltip is offered as "{named.get_description()}"')
+        choose(good)
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter to load again')
+        wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window again")
+        stays_in_host('with a short name again')
+
         # A refused file: what was refused, and what still plays.
         choose(bad)
         wait_for(lambda: (one.state('refused') or '').startswith('Could not load'), 'the refusal')
         headline = wait_for(
             lambda: screen.find(face, LABELS, starts='Problem: Could not load'), 'the refusal in the window'
         )
-        require('notes.wav' in screen.text(headline), 'the refusal does not name the file')
+        require('notes.wav' in screen.content(headline), 'the refusal does not name the file')
         notes.append('Offered to a screen reader after a refusal:\n' + screen.listing(face))
 
         def kept(name):
             # Bypass is on here, so the filter is "still selected", not "still playing".
-            return any(f'The filter “{name}” is still selected' in screen.text(node) for node, _ in screen.walk(face))
+            return any(
+                f'The filter “{name}” is still selected' in screen.content(node) for node, _ in screen.walk(face)
+            )
 
         require(kept('room.wav'), 'the window does not say which filter is kept')
         require(one.state('filter') == 'room.wav', 'the refused file replaced the filter')
@@ -1043,6 +1156,7 @@ def main():
         (scratch / 'host-libraries').mkdir()
         for name in ('libQt6Core.so.6', 'libQt6Gui.so.6', 'libQt6Widgets.so.6'):
             (scratch / 'host-libraries' / name).write_text('Not a library.\n', encoding='utf-8')
+        own_libraries = env.get('LD_LIBRARY_PATH')  # What this test itself was started with.
         env['LD_LIBRARY_PATH'] = os.pathsep.join(
             part for part in (str(scratch / 'host-libraries'), env.get('LD_LIBRARY_PATH')) if part
         )
@@ -1080,7 +1194,7 @@ def main():
             os.environ.update(
                 {key: env[key] for key in ('DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'HOME')}
             )
-            check(args, env, scratch, notes)
+            check(args, env, scratch, notes, own_libraries)
         except Failure as error:
             failure = str(error)
         finally:

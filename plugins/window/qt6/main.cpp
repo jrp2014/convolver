@@ -20,8 +20,11 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
-#include <QScrollArea>
+#include <QResizeEvent>
 #include <QSocketNotifier>
+#include <QTextBlockFormat>
+#include <QTextCursor>
+#include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -53,6 +56,116 @@ constexpr int least_height = 220;
 // How long after its file dialog closes the window takes the keyboard back.
 constexpr int keyboard_back = 100; // ms
 
+// A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
+// HTML for HTML, and a file may be named "<b>room.wav": the text is given
+// as HTML that spells out its own characters, and a screen reader is told
+// the text itself.
+void tell(QWidget* widget, const QString& text) {
+    widget->setToolTip(text.isEmpty() ? QString()
+                                      : QStringLiteral("<qt>") + text.toHtmlEscaped() +
+                                            QStringLiteral("</qt>"));
+    widget->setAccessibleDescription(text);
+}
+
+// The filter's name on one line, as it is (a name is never read as HTML).
+// One that does not fit is shortened in its middle, since a file name's end
+// says what kind of file it is, and the label never asks for more room than
+// a few letters: a long name cannot make the window wider than the host's.
+// The whole name is the tooltip and what a screen reader is told.
+class Name final : public QLabel {
+  public:
+    Name() {
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+    void show_name(const QString& whole) {
+        whole_ = whole;
+        setAccessibleName(whole);
+        tell(this, whole);
+        fit();
+    }
+    QSize minimumSizeHint() const override {
+        const QFontMetrics metrics = fontMetrics();
+        return {metrics.averageCharWidth() * 8, metrics.height() + 2 * margin()};
+    }
+    QSize sizeHint() const override {
+        return minimumSizeHint();
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent* event) override {
+        QLabel::resizeEvent(event);
+        fit();
+    }
+
+  private:
+    void fit() {
+        const QString fitted =
+            fontMetrics().elidedText(whole_, Qt::ElideMiddle, contentsRect().width());
+        if (fitted != text())
+            setText(fitted);
+    }
+    QString whole_;
+};
+
+// What the window says under its top line: the filter's description, a
+// problem's headline in bold and its explanation, as one text. It wraps to
+// the window's width, breaking a long word or path where it must; it
+// scrolls when it is longer than the room; it can be selected and copied;
+// and it asks for no room of its own, so what it says never decides how
+// small the host may make the window or how large the window opens
+// (PLUG-110). The text is put in as it is, never read as HTML.
+class Explanation final : public QTextEdit {
+  public:
+    Explanation() {
+        setReadOnly(true);
+        setAcceptRichText(false);
+        setFrameShape(QFrame::NoFrame);
+        setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        viewport()->setAutoFillBackground(false);
+        document()->setDocumentMargin(0);
+        setTabChangesFocus(true); // Tab moves on: nothing is typed here.
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+        // What a screen reader calls it; it reads the text itself from it.
+        setAccessibleName(QStringLiteral("Details"));
+    }
+    void show_parts(const QString& description, const QString& headline, const QString& message) {
+        const QStringList parts{description, headline, message};
+        if (parts == parts_)
+            return;
+        parts_ = parts;
+        clear();
+        QTextCursor cursor(document());
+        QTextCharFormat plain;
+        QTextCharFormat bold;
+        bold.setFontWeight(QFont::Bold);
+        QTextBlockFormat apart; // A part is set a little below the one before it.
+        apart.setTopMargin(fontMetrics().height() / 3.0);
+        bool any = false;
+        for (int part = 0; part < parts.size(); ++part) {
+            if (parts[part].isEmpty())
+                continue;
+            if (any)
+                cursor.insertBlock(apart);
+            cursor.insertText(parts[part], part == 1 ? bold : plain);
+            cursor.setBlockFormat(any ? apart : QTextBlockFormat());
+            any = true;
+        }
+        moveCursor(QTextCursor::Start);
+        setVisible(any);
+    }
+    QSize minimumSizeHint() const override {
+        return {0, fontMetrics().lineSpacing()};
+    }
+    QSize sizeHint() const override {
+        return minimumSizeHint();
+    }
+
+  private:
+    QStringList parts_{QString(), QString(), QString()};
+};
+
 class Window final : public QWidget {
   public:
     Window(Session& session, unsigned long parent) : session_(session), parent_(parent) {
@@ -62,40 +175,22 @@ class Window final : public QWidget {
         choose_ = new QPushButton(QStringLiteral("Choose Filter…"));
         choose_->setToolTip(QStringLiteral(
             "Choose a filter file: a configuration, a configuration list or an impulse response"));
-        filter_ = new QLabel;
+        filter_ = new Name;
         QFont heading = filter_->font();
         heading.setBold(true);
         filter_->setFont(heading);
         filter_->setTextInteractionFlags(Qt::TextSelectableByMouse);
         status_ = new QLabel;
+        status_->setTextFormat(Qt::PlainText);
         bypass_ = new QCheckBox(QStringLiteral("Bypass"));
         top->addWidget(choose_);
         top->addWidget(filter_, 1);
         top->addWidget(status_);
         top->addWidget(bypass_);
-        description_ = new QLabel;
-        headline_ = new QLabel;
-        headline_->setFont(heading);
-        message_ = new QLabel;
-        for (QLabel* text : {description_, headline_, message_}) {
-            text->setWordWrap(true);
-            text->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        }
+        explanation_ = new Explanation;
         column->addLayout(top);
-        column->addWidget(description_);
-        column->addWidget(headline_);
-        // The explanation scrolls, so that what the window shows never
-        // decides how small the host may make it (PLUG-110).
-        message_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-        scroll_ = new QScrollArea;
-        scroll_->setWidget(message_);
-        scroll_->setWidgetResizable(true);
-        scroll_->setFrameShape(QFrame::NoFrame);
-        scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll_->viewport()->setAutoFillBackground(false);
-        message_->setAutoFillBackground(false);
-        column->addWidget(scroll_, 1);
-        column->addStretch(0); // Takes the room when there is no explanation.
+        column->addWidget(explanation_, 1);
+        column->addStretch(0); // Takes the room when there is nothing to explain.
         connect(choose_, &QPushButton::clicked, this, [this] { choose(); });
         // toggled(), not clicked(): a screen reader's toggle changes the box
         // without a click. refresh() shows the plug-in's value without
@@ -110,25 +205,21 @@ class Window final : public QWidget {
     void refresh() {
         const Shown& shown = session_.shown();
         const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
-        filter_->setText(text(shown.filter));
-        filter_->setToolTip(text(shown.filter));
+        filter_->show_name(text(shown.filter));
         status_->setText(text(shown.status));
-        status_->setToolTip(text(shown.status_help));
+        tell(status_, text(shown.status_help));
         showing_ = true;
         bypass_->setChecked(shown.bypass);
         showing_ = false;
-        bypass_->setToolTip(text(shown.bypass_help));
-        description_->setText(text(shown.description));
-        description_->setVisible(!shown.description.empty());
-        headline_->setText(text(shown.headline));
-        headline_->setVisible(!shown.headline.empty());
-        message_->setText(text(shown.message));
-        scroll_->setVisible(!shown.message.empty());
+        tell(bypass_, text(shown.bypass_help));
+        explanation_->show_parts(text(shown.description), text(shown.headline),
+                                 text(shown.message));
     }
 
-    // The size the window needs now, in the screen's pixels.
+    // The size the window needs, in the screen's pixels: what its controls
+    // need at the desktop's scale and text size, whatever the texts say.
     convolver::window::Size needs() const {
-        const QSize hint = sizeHint();
+        const QSize hint = minimumSizeHint();
         const qreal scale = devicePixelRatioF();
         return {
             static_cast<std::uint32_t>(std::lround(std::max(least_width, hint.width()) * scale)),
@@ -230,14 +321,11 @@ class Window final : public QWidget {
     Session& session_;
     unsigned long parent_;
     QPushButton* choose_ = nullptr;
-    QLabel* filter_ = nullptr;
+    Name* filter_ = nullptr;
     QLabel* status_ = nullptr;
     QCheckBox* bypass_ = nullptr;
-    QLabel* description_ = nullptr;
-    QLabel* headline_ = nullptr;
-    QLabel* message_ = nullptr;
-    QScrollArea* scroll_ = nullptr; // Around message_.
-    bool showing_ = false;          // refresh() is setting Bypass: not the user's change.
+    Explanation* explanation_ = nullptr; // The description, a problem and its explanation.
+    bool showing_ = false;               // refresh() is setting Bypass: not the user's change.
     QPointer<QFileDialog> dialog_;
     bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.
     QPointer<QWindow> host_;
@@ -375,7 +463,14 @@ int main(int argc, char** argv) {
     }
     Session session(arguments->socket);
     if (const std::string problem = convolver::window::display_problem(); !problem.empty()) {
-        session.fail(problem);
+        // No display named: none of this host's windows can be shown. A
+        // display that is named and does not answer may answer the next
+        // time (an X server with every place for a client taken has one
+        // free again later), so that is this opening's fault alone.
+        if (qEnvironmentVariableIsEmpty("DISPLAY"))
+            session.fail(problem);
+        else
+            session.missed(problem);
         return 1;
     }
     // The host's window is an X11 window, on a Wayland desktop too (XWayland).

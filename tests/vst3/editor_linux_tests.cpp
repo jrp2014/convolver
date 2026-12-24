@@ -1915,6 +1915,58 @@ void full_server() {
     shut(view, host);
 }
 
+// One place free on the X server: the plug-in's own window (the holder)
+// takes it, and the window program finds none for itself. That is this
+// opening's fault, and the program says so: the window is still offered,
+// and the same view opens once places are free. (jrp's review of 24
+// December 2026: the Qt 6 program reported it as "no window in this host",
+// which took the window from every instance until the host was restarted.
+// The scripted program says here what the Qt 6 one now says;
+// tests/window/faces_test.py checks that the Qt 6 one says it.)
+void last_place() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nmissed cannot open the X11 display\nexit 1\n");
+    IPlugView* view = open(plug, host);
+    const std::size_t free_before = free_clients();
+    std::vector<Display*> filling;
+    {
+        const int kept = ::dup(2), quiet = ::open("/dev/null", O_WRONLY);
+        ::dup2(quiet, 2); // Xlib's words about the refusal that ends the filling.
+        while (Display* one = XOpenDisplay(nullptr))
+            filling.push_back(one);
+        ::dup2(kept, 2);
+        ::close(kept);
+        ::close(quiet);
+    }
+    require(!filling.empty(), "the X server had no place to fill");
+    XCloseDisplay(filling.back());
+    filling.pop_back();
+    const tresult result = view->attached(window.handle(), kPlatformTypeX11EmbedWindowID);
+    if (result == kResultOk)
+        script.wait([&] { return logged(plug, "exited with status 1"); }, "the log line", turn);
+    for (Display* one : filling)
+        XCloseDisplay(one);
+    require(result == kResultOk,
+            "attached with one place free on the X server: " + plug.c.diagnostics());
+    require(logged(plug, "Convolver's window could not be shown this time: the window program ") &&
+                logged(plug, "exited with status 1 (cannot open the X11 display). Close and "
+                             "reopen the plug-in's window to try again"),
+            plug.c.diagnostics());
+    still_offered(plug, "an X server with one place free");
+    // The user closes the plug-in's window and opens it again, in a host
+    // that hides and shows its window: the same view, now with a program.
+    script.rewrite("hello\nshown\nexpect summary\nnote ready\n");
+    window.hide();
+    window.show();
+    script.wait_for("noted ready", 1, turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+    places_back(free_before, "after an opening with one place free");
+}
+
 // For main(), which kills this process as a host is killed: two instances'
 // windows open, then the programs' process numbers in the file the
 // environment names, then nothing.
@@ -1944,6 +1996,7 @@ void holds_open() {
 const std::map<std::string, void (*)()> alone{
     {"slots", slots},
     {"full-server", full_server},
+    {"last-place", last_place},
     {"holds-open", holds_open},
 };
 
