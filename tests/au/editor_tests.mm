@@ -2647,8 +2647,14 @@ void usable_everywhere() {
                 require(v.isHiddenOrHasHiddenAncestor || NSContainsRect(inside, r),
                         at + ": the notice's " + text(NSStringFromClass([v class])) + " at " +
                             text(NSStringFromRect(r)) + " reaches its box's edge, " +
-                            text(NSStringFromRect(box.bounds)) + ": " +
-                            text(view.problemHeadlineField.stringValue));
+                            text(NSStringFromRect(box.bounds)) + " (fitting " +
+                            text(NSStringFromSize(box.fittingSize)) + ", row " +
+                            text(NSStringFromRect(box.contentView.subviews.firstObject.frame)) +
+                            ", headline " +
+                            text(NSStringFromRect([box convertRect:view.problemHeadlineField.bounds
+                                                          fromView:view.problemHeadlineField])) +
+                            ", in the view " + text(NSStringFromRect(in_view(box))) +
+                            "): " + text(view.problemHeadlineField.stringValue));
             }
             const CGFloat headline =
                 [view.problemHeadlineField.cell
