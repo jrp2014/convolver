@@ -8,7 +8,9 @@
   build is running and the plug-in file the host loaded, for example
   `Session: Convolver 1.4.72 (64-bit x86), … loaded from C:\Program
   Files\Common Files\VST3\Convolver.vst3\Contents\x86_64-win\Convolver.vst3.`
-  A log now shows which installed copy a host chose. See
+  A log now shows which installed copy a host chose; when the system does
+  not name the file, the line says so rather than naming the host program.
+  See
   [the Convolver log](../docs/use/plugin-status.md#the-convolver-log).
 
 ## Fixed

@@ -13,6 +13,9 @@
 #include "require.hpp"
 #include "temp_path.hpp"
 #include "utf8.hpp"
+#ifdef __linux__
+#include <link.h> // dl_iterate_phdr, for DIAG-50
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -3168,6 +3171,48 @@ void status_lines() {
         require(file.is_absolute() && std::filesystem::is_regular_file(file),
                 "the execution line's loaded file is not this program: " + session);
     }
+#ifdef __linux__
+    {
+        // DIAG-50: a library known only by a relative name (the working
+        // folder may have changed) is named by the file mapped at its code,
+        // never by the host program; here each shared library this test uses.
+        struct Library {
+            std::string name;
+            std::uintptr_t address = 0;
+        };
+        std::vector<Library> libraries;
+        dl_iterate_phdr(
+            [](dl_phdr_info* info, std::size_t, void* data) {
+                const std::filesystem::path name(info->dlpi_name ? info->dlpi_name : "");
+                for (int i = 0; i < info->dlpi_phnum && name.is_absolute(); ++i)
+                    if (info->dlpi_phdr[i].p_type == PT_LOAD) {
+                        static_cast<std::vector<Library>*>(data)->push_back(
+                            {name.string(), info->dlpi_addr + info->dlpi_phdr[i].p_vaddr});
+                        break;
+                    }
+                return 0;
+            },
+            &libraries);
+        int checked = 0;
+        const auto program = std::filesystem::read_symlink("/proc/self/exe");
+        for (const auto& library : libraries) {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(library.name, ec))
+                continue;
+            const auto base = std::filesystem::path(library.name).filename().string();
+            const auto found =
+                detail::utf8_path(detail::module_file(base.c_str(), library.address));
+            require(std::filesystem::equivalent(found, library.name, ec) &&
+                        !std::filesystem::equivalent(found, program, ec),
+                    library.name + " opened as " + base + " was named " + found.string());
+            ++checked;
+        }
+        require(checked > 0, "no shared library to check DIAG-50's module_file with");
+        require(detail::module_file("./gone.so", 0).empty(), "an address in no file named a file");
+        require(detail::module_file("/plug-ins/./x/../Convolver.so", 0) == "/plug-ins/Convolver.so",
+                "an absolute name was not kept, tidied");
+    }
+#endif
     // CI-6: an adapter names the SDK it was built with.
     require(!contains(session, "built with"), "SDK named before an adapter set it");
     set_host_log_sdk("Example SDK 1.2.3 (SDK commit 0123456789ab)");

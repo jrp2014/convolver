@@ -3,6 +3,7 @@
 #include "advice.hpp"
 #include "convolver/host.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -50,6 +51,16 @@ bool host_log_written() noexcept;
 // process ID, the host program and the file this code was loaded from (in a
 // plug-in, its own library).
 std::string execution_line();
+#ifdef __linux__
+namespace detail {
+// DIAG-50: the file a module was loaded from, given the name dladdr gives
+// it and an address inside it. glibc's name may not be absolute: the
+// program's own, or a library's opened by a relative path, which the
+// working folder may since have left. Then the file the kernel maps at
+// that address is used. Empty when neither is known.
+std::string module_file(const char* name, std::uintptr_t address);
+} // namespace detail
+#endif
 // The format SDK the adapter was built with, such as "VST3 SDK
 // 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5)" (CONVOLVER_SDK_DESCRIPTION from the
 // build, CI-6), for execution_line(). Call it before the first host_log();

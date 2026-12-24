@@ -8,6 +8,7 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -144,27 +145,14 @@ std::string find_own_file() {
     }
 #else
     Dl_info info{};
-    if (!dladdr(&anchor, &info) || !info.dli_fname || !*info.dli_fname)
+    if (!dladdr(&anchor, &info) || !info.dli_fname)
         return {};
-    std::filesystem::path file(info.dli_fname);
 #ifdef __linux__
-    // For the program itself glibc gives the name it was started with,
-    // which may be relative or found on PATH; a library loaded by a
-    // relative path keeps that path, relative to the working folder.
-    std::error_code ec;
-    if (!file.is_absolute() && file.has_parent_path()) {
-        auto absolute = std::filesystem::absolute(file, ec);
-        if (!ec && std::filesystem::is_regular_file(absolute, ec))
-            file = std::move(absolute);
-    }
-    if (!file.is_absolute()) {
-        auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
-        if (ec)
-            return {};
-        file = std::move(self);
-    }
+    return detail::module_file(info.dli_fname, reinterpret_cast<std::uintptr_t>(&anchor));
+#else
+    return *info.dli_fname ? detail::utf8_string(std::filesystem::path(info.dli_fname))
+                           : std::string();
 #endif
-    return detail::utf8_string(file);
 #endif
 }
 // The file cannot change while this code is loaded, so it is looked up once.
@@ -258,6 +246,34 @@ std::string either(const std::vector<std::string>& parts) {
     return text;
 }
 
+#ifdef __linux__
+std::string detail::module_file(const char* name, std::uintptr_t address) {
+    std::filesystem::path file(name ? name : "");
+    if (file.is_absolute())
+        return detail::utf8_string(file.lexically_normal());
+    // /proc/self/maps: start-end perms offset device inode   path
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    while (std::getline(maps, line)) {
+        const auto dash = line.find('-');
+        const auto space = line.find(' ');
+        if (dash == std::string::npos || space == std::string::npos || dash > space)
+            continue;
+        std::uintptr_t start = 0, end = 0;
+        if (std::from_chars(line.data(), line.data() + dash, start, 16).ec != std::errc{} ||
+            std::from_chars(line.data() + dash + 1, line.data() + space, end, 16).ec !=
+                std::errc{} ||
+            address < start || address >= end)
+            continue;
+        const auto at = line.find('/', space);
+        return at == std::string::npos
+                   ? std::string()
+                   : detail::utf8_string(std::filesystem::path(line.substr(at)));
+    }
+    return {};
+}
+#endif
+
 std::string execution_line() {
     const auto host = program();
     const auto file = own_file();
@@ -267,7 +283,9 @@ std::string execution_line() {
            "), CPU kernels " + cpu_kernels_name() +
            (sdk ? std::string(", built with ") + sdk : std::string()) + ", process " +
            std::to_string(process_id()) + (host.empty() ? "" : ", host program " + host) +
-           (file.empty() ? "" : ", loaded from " + file) + ".";
+           (file.empty() ? ", loaded from a file the system did not name"
+                         : ", loaded from " + file) +
+           ".";
 }
 
 bool host_log_written() noexcept {
