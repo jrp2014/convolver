@@ -16,7 +16,8 @@
   the top line made for an earlier word; `vst3.editor` checks that
   Waiting for host, Active, Bypassed and Active again move none of Choose
   Filter, the name, the status and Bypass, at the opening width and
-  narrower, on both systems.
+  narrower, on both systems, and `au.editor` that Loaded, Bypassed and
+  Loaded again move none of them.
 
 ## Done
 

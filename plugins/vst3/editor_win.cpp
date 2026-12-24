@@ -473,6 +473,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     double scale_ = 1;
     std::optional<double> host_scale_; // From setContentScaleFactor, until attached.
     HFONT body_ = nullptr, small_ = nullptr, heading_ = nullptr, strong_ = nullptr;
+    int status_slot_ = 0; // PLUG-116: the widest status_slot_words() word in strong_.
     HBRUSH tint_ = nullptr;
     COLORREF tint_colour_ = 0;
     COLORREF grey_ =
@@ -1988,6 +1989,10 @@ void Editor::make_fonts() {
     font = base;
     font.lfWeight = FW_SEMIBOLD;
     strong_ = CreateFontIndirectW(&font);
+    // PLUG-116: the status's slot changes only with the font.
+    status_slot_ = 0;
+    for (const auto& word : status_slot_words())
+        status_slot_ = std::max(status_slot_, extent(strong_, wide(word)).cx);
 }
 
 void Editor::scale_to(double scale) {
@@ -2325,10 +2330,8 @@ int Editor::arrange(bool place_controls, bool defer) {
         // (status_slot_words()), the word written from its start: a change
         // of status moves neither it nor the name, and the label keeps its
         // size. A rarer, wider word widens it while it shows.
-        int status_wide = extent(strong_, wide(c.status_name)).cx;
-        for (const auto& word : status_slot_words())
-            status_wide = std::max(status_wide, static_cast<int>(extent(strong_, wide(word)).cx));
-        status_wide += px(2);
+        const int status_wide =
+            std::max(status_slot_, extent(strong_, wide(c.status_name)).cx) + px(2);
         const int status_left = before_bypass - status_wide;
         const int dot_size = px(dot);
         // What of it the room has (top_line_fit()), in units.
