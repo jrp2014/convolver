@@ -14,7 +14,8 @@ param(
     [Parameter(Mandatory)][string] $Module,
     [Parameter(Mandatory)][string] $WorkDirectory,
     [Parameter(Mandatory)][string] $Cache,
-    [ValidateSet('x86', 'x64')][string] $Architecture = 'x86'
+    [ValidateSet('x86', 'x64')][string] $Architecture = 'x86',
+    [string] $ExpectedVersion
 )
 $ErrorActionPreference = 'Stop'
 $modulePath = (Resolve-Path -LiteralPath $Module).Path
@@ -31,6 +32,9 @@ $cached = Join-Path $Cache $name
 
 function Skip([string] $reason) {
     Write-Output "::warning title=$Architecture VSTHost check skipped::$reason"
+    if ($env:GITHUB_STEP_SUMMARY) {
+        Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Skipped $Architecture VSTHost for $modulePath. $reason"
+    }
     exit 0
 }
 
@@ -78,20 +82,30 @@ $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.Director
 $null = $process.Handle
 try {
     $prefix = " in vsthost \(process $($process.Id)\): "
+    # REL-56: a host can find a different copy, or bridge one of the other
+    # architecture. Match the session and stereo start to this native process.
+    $session = $prefix + 'Session: Convolver '
+    if ($ExpectedVersion) {
+        $build = if ($Architecture -eq 'x86') { '32-bit x86' } else { '64-bit x86' }
+        $session += [regex]::Escape("$ExpectedVersion ($build),") + '.*' +
+            [regex]::Escape(", loaded from $modulePath.") + '$'
+    }
     $started = $prefix + 'Started at [1-9][0-9]* Hz, 2 in, 2 out, blocks of up to [1-9][0-9]* frames\.'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt 45) {
         if ($process.HasExited) { throw "VSTHost exited before stereo start (exit $($process.ExitCode))" }
         if (Test-Path -LiteralPath $log) {
             $lines = Get-Content -LiteralPath $log
-            if (($lines -match ($prefix + 'Session: Convolver ')) -and ($lines -match $started)) {
+            if (($lines -match $session) -and ($lines -match $started)) {
                 Write-Output $lines
                 return
             }
         }
         Start-Sleep -Milliseconds 250
     }
-    throw 'VSTHost did not report a Convolver session and stereo start within 45 seconds.'
+    $process.Refresh()
+    throw ("VSTHost $Architecture (PID $($process.Id), window '$($process.MainWindowTitle)') did not report " +
+        "a matching Convolver $ExpectedVersion session and stereo start for $modulePath within 45 seconds.")
 } finally {
     # VSTHost may exit by itself between the check and Kill().
     if (-not $process.HasExited) {

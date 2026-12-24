@@ -13,7 +13,8 @@ user who has both kinds of host would:
 3. each installed plug-in opened in the VSTHost of its own architecture
    (tests/vst3/vsthost.ps1), when --vsthost-cache is given;
 4. the first uninstalled, then installed again, now after the second, then
-   the second uninstalled, and last the first.
+   the second uninstalled, and last the first. Open the surviving plug-in
+   in a fresh host after the first uninstall, in both orders.
 
 Between 1 and 2, the second package's previous release is also uninstalled
 by its own, older uninstaller while the first is already the candidate,
@@ -139,9 +140,6 @@ class Package:
     def snapshot(self):
         return self.files(), self.registry()
 
-    def installed(self):
-        return bool(self.registry()[REGISTRY_KEY])
-
     def run(self, setup):
         """The installer silently, to its default folder, as a user who keeps its choices."""
         result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
@@ -173,7 +171,11 @@ class Package:
         )
         assert self.binary.is_file(), f'the {self} plug-in is missing: {self.binary}'
         assert not self.other_folder.exists(), f'the {self} bundle holds the other architecture: {self.other_folder}'
-        assert (self.folder / 'Uninstall.exe').is_file(), f'the {self} uninstaller is missing'
+        uninstaller = self.folder / 'Uninstall.exe'
+        assert registry[UNINSTALL_KEY].get('UninstallString') == f'"{uninstaller}"', (
+            f'the {self} uninstall entry does not point to {uninstaller}: {registry[UNINSTALL_KEY]}'
+        )
+        assert uninstaller.is_file(), f'the {self} uninstaller is missing'
         if unpacked is not None:
             names = sorted(p.relative_to(unpacked).as_posix() for p in unpacked.rglob('*') if p.is_file())
             expected = {}
@@ -218,7 +220,7 @@ def version_of(path, platform_id):
     return path.name[len('Convolver-') : -len(f'-{platform_id}-unsigned-setup.exe')]
 
 
-def open_in_vsthost(package, cache, work):
+def open_in_vsthost(package, version, cache, work):
     """tests/vst3/vsthost.ps1 with the installed binary: the session and a
     stereo start in that VSTHost's Convolver log, or a warning and a skip
     when no verified VSTHost archive can be had."""
@@ -230,6 +232,8 @@ def open_in_vsthost(package, cache, work):
             str(ROOT / 'tests/vst3/vsthost.ps1'),
             '-Architecture',
             VSTHOST[package.architecture],
+            '-ExpectedVersion',
+            version,
             '-Module',
             str(package.binary),
             '-WorkDirectory',
@@ -245,7 +249,7 @@ def open_in_vsthost(package, cache, work):
 def check(candidate, previous, first, work, vsthost_cache=None):
     packages = {architecture: Package(architecture) for architecture in PLATFORMS}
     for package in packages.values():
-        if package.installed():
+        if package.folder.exists() or package.bundle.exists() or any(package.registry().values()):
             raise RuntimeError(f'refusing to run over an existing {package} installation')
     order = [packages[first], packages['x86' if first == 'x86_64' else 'x86_64']]
     new_setup, old_setup, unpacked, new_version, old_version = {}, {}, {}, {}, {}
@@ -264,11 +268,10 @@ def check(candidate, previous, first, work, vsthost_cache=None):
 
     def step(name, package, action):
         other = b if package is a else a
-        before = other.snapshot() if other.installed() else None
+        before = other.snapshot()
         print(f'{name}', flush=True)
         action()
-        if before is not None:
-            unchanged(other, before, name)
+        unchanged(other, before, name)
         assert shared() == seeded, f"{name} changed the user's own folders: {shared()} instead of {seeded}"
 
     for package in order:
@@ -286,15 +289,24 @@ def check(candidate, previous, first, work, vsthost_cache=None):
     b.check_installed(old_version[b.architecture])
     step(f'Upgrading the {b}', b, lambda: b.run(new_setup[b.architecture]))
     b.check_installed(new_version[b.architecture], unpacked[b.architecture])
+
+    def open_installed(package, label):
+        nonlocal seeded
+        print(f'Opening the installed {package} plug-in in its VSTHost ({label})', flush=True)
+        open_in_vsthost(
+            package, new_version[package.architecture], vsthost_cache, work / f'vsthost {package.architecture} {label}'
+        )
+        # The plug-in itself may write preferences. The next installer
+        # must preserve what the host left in the account's folders.
+        seeded = shared()
+
     if vsthost_cache is not None:
         for package in order:
-            print(f'Opening the installed {package} plug-in in its VSTHost', flush=True)
-            open_in_vsthost(package, vsthost_cache, work / f'vsthost {package.architecture}')
-        # Only the installers are under test: a plug-in may keep its own
-        # files in the user's folder.
-        seeded = shared()
+            open_installed(package, 'together')
     step(f'Uninstalling the {a}', a, a.uninstall)
     a.check_removed()
+    if vsthost_cache is not None:
+        open_installed(b, 'alone')
     step(f'Installing the {a} after the {b}', a, lambda: a.run(new_setup[a.architecture]))
     a.check_installed(new_version[a.architecture], unpacked[a.architecture])
     step(f'Uninstalling the {b}', b, b.uninstall)

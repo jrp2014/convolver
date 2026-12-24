@@ -16,8 +16,9 @@
 - Release CI (REL-56): a `windows-side-by-side` job installs both Windows
   packages on one runner, in both orders: the previous published release of
   each, an upgrade of each to the candidate, each installed plug-in opened in
-  the VSTHost of its own architecture, then each uninstalled and installed
-  again while the other stays, which must be unchanged after every step
+  the VSTHost of its own architecture, then the first uninstalled and the
+  other opened again. The session must name the installed file, version
+  and architecture. Each installer must leave the other package unchanged
   (`tests/release/windows_side_by_side.py`). The second package's previous
   release is also removed by its own uninstaller once the first is the
   candidate, and what both share in the user's account (a per-user
