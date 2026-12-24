@@ -11,4 +11,4 @@
 ## Done
 
 - [x] **HOST-28 — Move repeatable walkthrough checks into CI.**
-  23 December 2026 ([host testing](../docs/develop/host-testing.md#smoke-test-for-a-release)).
+  23 December 2026 ([#790](https://github.com/jrp2014/convolver/pull/790), [host testing](../docs/develop/host-testing.md#smoke-test-for-a-release)).

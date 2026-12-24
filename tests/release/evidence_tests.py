@@ -360,6 +360,11 @@ class EvidenceTests(Fixture):
         self.assertTrue(any('GarageBand was not installed' in gap for gap in notes['missing']))
 
     def test_report_lists_what_a_person_writes(self):
+        self.assertFalse(evidence.smoke_facts(self.smoke_log)['omitted'])
+        self.smoke_log = self.smoke_log.replace(
+            'EVIDENCE walkthrough window',
+            'EVIDENCE walkthrough window\nEVIDENCE omitted F3-F6 G4 I1-I3 Q7-restart',
+        )
         self.smoke_log = self.smoke_log.replace(
             '== J.', 'FAIL  H2 REAPER under Rosetta (details above in /x/log)\n== J.'
         )
@@ -382,6 +387,7 @@ class EvidenceTests(Fixture):
             for heading in re.findall(r'^## (.+)$', text, re.MULTILINE)
         }
         self.assertLessEqual(set(evidence.SECTIONS.values()), anchors)
+        self.assertIn('Outside this host walkthrough: F3-F6 G4 I1-I3 Q7-restart.', text)
         self.assertIn('Failed automatic checks:\n\n- H2 REAPER under Rosetta', text)
         self.assertIn('- smoke test: "H2 REAPER under Rosetta" failed', text)
         self.assertIn('Did the echo fade three times?: ok three repeats', text)
@@ -460,6 +466,8 @@ class LogTests(unittest.TestCase):
         script = (ROOT / 'scripts/mac_smoke.sh').read_text(encoding='utf-8')
         for line in [
             'say "EVIDENCE walkthrough $MODE"',
+            'say "EVIDENCE omitted F3-F6 G4 I1-I3 Q7-restart"',
+            'say "EVIDENCE omitted F3-F6 G4 I1-I3 Q1-Q8 M1-M2"',
             'say "EVIDENCE finished"',
             'say "EVIDENCE os_build $(sw_vers -buildVersion) (macOS $(sw_vers -productVersion)), $(uname -m),',
             'say "EVIDENCE REAPER $(version_of "$REAPER_BUNDLE"), GarageBand $(version_of "$GARAGEBAND")"',

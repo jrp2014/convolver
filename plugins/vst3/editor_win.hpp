@@ -5,6 +5,9 @@
 #pragma once
 
 namespace convolver::vst3::win {
+#ifdef CONVOLVER_TEST_DPI
+inline constexpr unsigned test_dpi = 0x8000 + 28; // WM_APP + 28, in the test adapter only.
+#endif
 // The window the view puts in the host's (a child of the host's HWND).
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
 // EDGE-2 step 7: the Response workspace's plot (editor_win_plot.hpp).

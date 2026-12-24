@@ -905,7 +905,10 @@ the candidate's hashes and linked to a section of that page:
   GarageBand needs G2. Intel REAPER needs the translated VST3 checker
   for VST3 and the translated `auval` check plus H1 for the Audio Unit.
   Each named answer must start with `ok`. Older logs also accept an
-  initial yes or pass. Review all answers, including failures and skips,
+  initial yes or pass. The report lists host questions left out of this
+  run from the log's `EVIDENCE omitted` line where present. Neither a
+  screenshot nor a CI result supplies a missing answer. Review all
+  answers, including failures and skips,
   before signing off. The licence review also stays pending.
   The gate refuses `pending`. Whoever
   reads the guided answers, which the page lists, and the dependency table

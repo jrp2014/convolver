@@ -1137,7 +1137,10 @@ relocated copy, never replacing existing outputs), a render of each packaged
 first-use example by the packaged `convolver` that `--compare` must match with
 its `expected.wav`, the [host smoke test](host-testing.md#smoke-test-for-a-release)'s
 audible list validated and rendered at 48 and 96 kHz against separate
-renders of the echo and repeat filters respectively, the shipped first-use presets against the converter's
+renders of the echo and repeat filters respectively, and the six peaks from
+the 48 kHz transient clip through the crossover in `formats.txt` (within
+0.1 dB of the reference levels, including the two quieter tweeters).
+It also checks the shipped first-use presets against the converter's
 output, the VST trademark materials (Steinberg's logo file, the block in each
 packaged guide that mentions VST, the VST3 bundle's `NOTICE.txt`), and real
 SDK validation. The macOS candidates also build and package the Audio Unit:

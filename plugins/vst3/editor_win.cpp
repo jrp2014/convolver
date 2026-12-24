@@ -1306,6 +1306,11 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case WM_DROPFILES:
         dropped(reinterpret_cast<HDROP>(w));
         return 0;
+#ifdef CONVOLVER_TEST_DPI
+    case win::test_dpi:
+        scale_to(static_cast<double>(w) / 96.0);
+        return 0;
+#endif
     case WM_DPICHANGED_AFTERPARENT:
         scale_to(GetDpiForWindow(hwnd_) / 96.0);
         return 0;

@@ -2,8 +2,10 @@
 """Check a staged distribution after relocation; optionally run SDK tools."""
 
 import argparse
+import array
 import hashlib
 import json
+import math
 import platform
 import re
 import shutil
@@ -174,6 +176,35 @@ def check_smoke_list(cli, examples):
         for config, output in ((examples / entry, direct), (listing, selected)):
             subprocess.run([cli, '--filter', config, '--input', audio, '--output', output], check=True)
         subprocess.run([cli, '--compare', selected, direct], check=True)
+
+    # F5: compare all six peaks from the shipped 20-second clip, not a
+    # host meter's momentary reading. Channels 3 and 6 are the tweeters.
+    result = subprocess.run(
+        [
+            cli,
+            '--filter',
+            examples / 'first-use/formats/formats.txt',
+            '--input',
+            examples / 'host-audio/transients-48000-stereo.wav',
+            '--output-channels',
+            '6',
+            '--output-format',
+            'raw-float',
+            '--output',
+            '-',
+        ],
+        capture_output=True,
+        check=True,
+    )
+    samples = array.array('f', result.stdout)
+    if sys.byteorder != 'little':
+        samples.byteswap()
+    assert len(samples) >= 6 * 48000 * 20 and len(samples) % 6 == 0, 'incomplete six-channel render'
+    for index, expected in enumerate((-24.23, -23.54, -42.66, -24.79, -24.10, -43.22)):
+        peak = max(map(abs, samples[index::6]))
+        assert peak > 0 and abs(20 * math.log10(peak) - expected) < 0.1, (
+            f'crossover Out {index + 1}: peak {peak}, expected {expected} dBFS'
+        )
 
 
 def check(root, validator=None, probe=None, version=None, *, current=False):
