@@ -2409,6 +2409,9 @@ void response_workspace() {
     {
         require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
                 "the view does not resize with the host's window");
+        // From 560 by 640, as on a screen with room for it and the host's
+        // frame (CI's is shorter, so the view opened shorter: PLUG-120).
+        [view takeSize:NSMakeSize(560, convolver::view::opening_height) user:NO];
         const NSRect opened = view.frame;
         const NSRect plot_opened = response.plot.frame;
         require(NSWidth(opened) == 560, "resizing: at 560 points");
