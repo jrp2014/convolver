@@ -1709,7 +1709,22 @@ void files() {
                 NSHeight(view.frame) == active_height,
             "watch note back on");
     // Ordinary stereo bypass keeps the problems area closed and the height
-    // steady, while copied diagnostics still say what plays.
+    // steady, while copied diagnostics still say what plays. PLUG-116
+    // (jrp's review of 1.4.70): Loaded, Bypassed and Loaded again move
+    // nothing on the top line.
+    const NSRect bypass_then = in_view(view.bypassButton);
+    const auto top_line_unmoved = [&](NSString* word) {
+        [view layoutSubtreeIfNeeded];
+        require([view.statusField.stringValue isEqualToString:word] &&
+                    NSEqualRects(in_view(view.statusField), status_then) &&
+                    NSEqualRects(in_view(view.filterNameField), name_then) &&
+                    NSEqualRects(in_view(view.chooseButton), chooser_then) &&
+                    NSEqualRects(in_view(view.bypassButton), bypass_then),
+                "status " + text(view.statusField.stringValue) + " moved the top line: status " +
+                    text(NSStringFromRect(in_view(view.statusField))) + " vs " +
+                    text(NSStringFromRect(status_then)));
+    };
+    top_line_unmoved(@"Loaded");
     unit.set_bypass(true);
     [view refresh];
     require(report(unit).status_name == "Bypassed" &&
@@ -1718,8 +1733,10 @@ void files() {
                 contains(diagnostics(unit), "Bypassed: the input plays unfiltered."),
             "ordinary stereo bypass: height " + std::to_string(NSHeight(view.frame)) + " vs " +
                 std::to_string(active_height));
+    top_line_unmoved(@"Bypassed");
     unit.set_bypass(false);
     [view refresh];
+    top_line_unmoved(@"Loaded");
     stays_put("recovery, watching and bypass");
     // PLUG-110 (jrp, 21 December 2026): changing workspaces, opening the
     // disclosures and changing Gain mode move neither the frame nor any

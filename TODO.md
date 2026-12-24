@@ -109,7 +109,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-116**, **PLUG-117**, **PLUG-118**, **TEST-8**, **AU-27**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58; PLUG-116 with PLUG-117, beside them; PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-118**, **TEST-8**, **AU-27**, **AU-28**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58 (PLUG-116 and PLUG-117 are done); PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27 and AU-28; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -935,32 +935,20 @@ as little as possible. Native AppKit and Win32 controls stay.
   **Done when** every host test requires the installed-version checks of
   the files it plays and its version observation, every required
   observation is ok, fail or skip, and a test shows a log with a failed
-  version check, a wrong G1 and a heard echo drafting nothing.
+  version check, a wrong G1 and a heard echo drafting nothing. Do it with
+  REL-58 in one pass (jrp's review of 24 December 2026). That review
+  suggests the walkthrough's prompts move into Python and hand
+  `evidence.py` structured results, in place of `EVIDENCE` lines and tests
+  that slice the script's text: ask jrp at the start.
 - [ ] **REL-58 — One answer for each check in the walkthrough.** Some
   `mac_smoke.sh` prompts ask several unrelated things for one answer (Q1/Q2
-  asks five). **Done when** each prompt records one check, and
-  [releasing](docs/develop/releasing.md) says which walkthrough each
-  candidate runs: `core` and the upgrade from the previous published
+  asks five). Start from `main` once pull request 790 has merged: it
+  shortens Q3, Q6, Q7 and Q8 and says in host testing which mode to run;
+  link to that rather than repeat it. **Done when** each prompt records one
+  check, and [releasing](docs/develop/releasing.md) says which walkthrough
+  each candidate runs: `core` and the upgrade from the previous published
   version always, `window` when the windows changed, a newcomer after
   significant design changes.
-- [ ] **PLUG-116 — A top line that does not move.** The status is as wide
-  as its current word on both systems, so the name and status move when it
-  changes, and the Mac works out what fits only when the view is resized
-  (`fitTopLine:`). **Done when** the shared model keeps the status a slot
-  as wide as its longest ordinary word, measured by each system, the name
-  takes the rest, the fit is worked out again whenever a measured width
-  changes, and the window tests run Waiting for host, Active, Bypassed and
-  Active at 560 pt and narrower on macOS and Windows with Choose Filter and
-  Bypass unmoved.
-- [ ] **PLUG-117 — Four kinds of change, each with its own effect.** In
-  `portable/window_model`, a resize recalculates the space; a filter or
-  status change updates content within the frame; a meter or analysis
-  update refreshes its own display; a workspace change restores that
-  workspace's position and focus. Each system measures its controls and
-  applies the model's result. Not a new layout engine. **Done when** model
-  tests show that a filter, status, meter or analysis change never moves
-  Choose Filter, Bypass, the workspace bar or playback, and both windows
-  route their changes through it.
 - [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
   copy button and Plot options turn into "Copied" for two seconds; only
   the Windows Plot options keeps its accessible name. **Done when** each
@@ -971,13 +959,32 @@ as little as possible. Native AppKit and Win32 controls stay.
   1280 x 800, 3440 x 1440 and a size forced smaller, at 100, 150, 200 and
   250% on Windows and 1x and 2x on macOS, that Choose Filter, Bypass, the
   whole status word, the workspace and playback are visible through
-  status, filter, refusal and workspace changes, and the checks fail on
-  the 1.4.68 GarageBand collapse and the VST3-52 clipping.
+  status, filter, refusal and workspace changes, that no text touches or
+  crosses the edge of its box (in 1.4.71's GarageBand window the
+  no-filter box's two-line hint sat on the box's bottom border), and the
+  checks fail on the 1.4.68 GarageBand collapse and the VST3-52 clipping.
 - [ ] **AU-27 — The out-of-process Audio Unit test checks the content.**
   `tests/au/remote_view.swift` checks only the window's outside size when
   the view is hosted out of process, as GarageBand hosts it. **Done when**
   it also finds Choose Filter, the workspace and playback in that window,
-  through the accessibility tree or a capture of the window.
+  through the accessibility tree or a capture of the window, and waits for
+  each step by polling with a time limit instead of its fixed two- and
+  three-second waits (jrp's review of 24 December 2026).
+- [ ] **AU-28 — A window the host cannot resize opens on the screen.**
+  In 1.4.71 GarageBand opened the Audio Unit's window at the size another
+  host remembered (1469 x 982 from REAPER): `opening_size()` limits it to
+  the screen's visible area but allows nothing for the host's frame or
+  where the host puts the window, so a 1473 x 1098 window at (538, 278)
+  on a 1728 x 1117 screen ran off the right and bottom, and GarageBand
+  cannot resize it. jrp published 1.4.71 with this as a known limitation
+  (24 December 2026). The rule to start from: a window the host cannot
+  resize does not open at another host's remembered size, or its opening
+  size allows for the host's frame and position. **Done when** the
+  window opens wholly on the screen in GarageBand with a large remembered
+  size, without changing what opens in hosts that can resize, with a
+  test through the out-of-process view `tests/au/remote_view.swift`
+  uses, and the known limitation is gone from the user docs (the
+  GarageBand section of plug-in hosts, added by pull request 794).
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull
