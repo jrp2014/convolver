@@ -1283,7 +1283,8 @@ How each adapter meets the contract where its format differs:
   shared view's opening size (`getSize`), which `attached()` adds to the
   host's view and `removed()` takes away. PLUG-110 (the stable frame): the
   view opens at the size the user last gave a window, or 560 by 640 points,
-  within the screen and no shorter than its least height
+  within the screen less room for the host's frame (`host_frame`,
+  PLUG-120) and no shorter than its least height
   (`opening_size()` in `portable/window_model.hpp`), and never asks the
   host for another size after that (no `IPlugFrame::resizeView`): what it
   shows never changes its size. It lays itself out for the size it has
@@ -1383,7 +1384,10 @@ How each adapter meets the contract where its format differs:
   macOS window does (the same edits, one per click, key, typed value or
   Latency choice, a trackbar drag as one edit; the same report, load and
   bypass messages), and does not touch the processor or the audio thread.
-  Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
+  It opens as the macOS view does (`opening_size()`), within the work area
+  of the host window's monitor: the foreground window's when it is the
+  plug-in's process's, otherwise the monitor under the pointer, as a
+  bridged host's window is another process's (PLUG-120). Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
   attachment, `IPlugViewContentScaleSupport` gives the host's scale, and
   `attached()` asks the host once (`IPlugFrame::resizeView`) for the
   opening size at the window's own DPI if that scale gave another; after

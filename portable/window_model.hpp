@@ -320,13 +320,21 @@ constexpr bool keeps_layout(FrameChange change) {
 }
 
 // The size a window opens at: the size the user last gave one (0 or less:
-// none) or layout::width by opening_height, within the screen's visible
-// area (0 or less: not known) and no smaller than `least`.
+// none) or layout::width by opening_height, within the visible area of the
+// screen the host's window is on (0 or less: not known) less host_frame,
+// and no smaller than `least`.
 struct FrameSize {
     double width = 0;
     double height = 0;
     bool operator==(const FrameSize&) const = default;
 };
+// PLUG-120: room left on the screen for the host's own frame around the
+// view (its title bar, borders and plug-in header), so that a remembered
+// size never puts the host's window off the screen, whichever host it is.
+// An allowance, not a measurement: the view opens before the host's window
+// exists. Logic's header and title bar, and REAPER's caption and FX bar on
+// Windows, fit in it.
+inline constexpr FrameSize host_frame{16, 96};
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least);
 
 // AU-28 (1.4.71 in GarageBand): whether the program the window runs in

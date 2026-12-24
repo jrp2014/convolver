@@ -304,8 +304,11 @@ final class Probe {
                 "the window opened at \(self.size(opened)), not the view's own size (560 by 640, or the user's)")
             let screen = NSScreen.main?.visibleFrame.size ?? remembered
             if inProcess {
+                // view::host_frame (portable/window_model.hpp): room for the
+                // host's frame on the screen (PLUG-120).
                 let expected = NSSize(
-                    width: min(remembered.width, screen.width), height: min(remembered.height, screen.height))
+                    width: max(560, min(remembered.width, screen.width - 16)),
+                    height: min(remembered.height, screen.height - 96))
                 self.check(
                     abs(opened.width - expected.width) <= 1 && abs(opened.height - expected.height) <= 1,
                     "the window opened at \(self.size(opened)), not the remembered \(self.size(expected))")

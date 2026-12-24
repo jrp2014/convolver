@@ -510,7 +510,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                        loader:(ConvolverFileLoader)loader {
     // The view's own size: the frame gives only its position. PLUG-110: it
     // opens at the size the user last gave a window, where it is
-    // remembered, or 560 by 640, within the screen (opening_size()). AU-28:
+    // remembered, or 560 by 640, within the screen with room for the host's
+    // frame (opening_size(), PLUG-120). AU-28:
     // in a host that keeps the window at its opening size, always 560 by
     // 640.
     ResponsePreferences remembered;
@@ -1068,7 +1069,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self refresh];
     // PLUG-110: the opening size, now that the least height can be measured.
     // A size the screen or the least height limits is not the user's, so
-    // it is not remembered (userSize_ stays as read).
+    // it is not remembered (userSize_ stays as read). The view has no window
+    // yet: the main screen is the one with the key window, the host's.
     NSRect screen = NSScreen.mainScreen.visibleFrame;
     const auto opening = opening_size({static_cast<double>(remembered.window_width),
                                        static_cast<double>(remembered.window_height)},

@@ -3324,7 +3324,8 @@ void window_resizing() {
                 std::to_string(remembered.window_height));
     IPlugView* next = c.createView(ViewType::kEditor);
     ViewRect next_size;
-    // Within the main screen's work area, as the window opens.
+    // Within the work area less the host's frame, as the window opens (the
+    // test machine has one monitor, so the host window's is the primary).
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     const auto expected = convolver::view::opening_size(
