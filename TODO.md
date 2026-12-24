@@ -928,8 +928,8 @@ recommended consolidation and predictable behaviour before more features.
 On 23 December 2026 he chose to do this phase before EDGE-4 and EDGE-20,
 in his order: installation recovery (REL-55); a predictable top line and
 layout (PLUG-116, PLUG-117) and controls that keep their names (PLUG-115,
-PLUG-118, PLUG-99); tests across sizes, scales and states (TEST-8, AU-27); simpler first use and Response
-(PLUG-119); then PLUG-102's newcomer's walkthrough. EDGE-4 starts once
+PLUG-118, PLUG-99); tests across sizes, scales and states (TEST-8, AU-27);
+simpler first use and Response (PLUG-119); then PLUG-102's newcomer's walkthrough. EDGE-4 starts once
 PLUG-119's design is agreed. The governing principle: changing what the
 window shows should change its geometry, focus and dealings with the host
 as little as possible. Native AppKit and Win32 controls stay.

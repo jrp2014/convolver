@@ -44,6 +44,26 @@ def tag_run(identifier, conclusion='success'):
     }
 
 
+# What each host test rests on, written out apart from evidence.SMOKE_TESTS so
+# that dropping a requirement there fails here.
+INSTALLED = {'B.vst3', 'C.vst3', 'C.au', 'H.vst3', 'H.au'}
+REQUIRED = {
+    ('arm64', 'vst3'): (
+        'B.vst3 C.vst3 A.arm C.vst3-arch C.vst3-signature D.render1',
+        'B1 B1.window E1.version E1 E1.window F1 F1.rate F1.window',
+    ),
+    ('arm64', 'au'): ('C.au A.arm C.au-arch C.au-signature', 'G1.version G2 G2.rate G2.window'),
+    ('x86_64', 'vst3'): (
+        'H.vst3 A.intel H.vst3-arch H.vst3-signature H.render',
+        'H.intel H2.version H2 H2.rate',
+    ),
+    ('x86_64', 'au'): (
+        'H.au A.intel H.au-arch H.au-signature H.auval',
+        'H.intel H1.version H1 H1.rate H1.window',
+    ),
+}
+
+
 class EvidenceTests(Fixture):
     def setUp(self):
         super().setUp()
@@ -109,11 +129,14 @@ class EvidenceTests(Fixture):
             'E1.window',
             'F1',
             'F1.rate',
+            'F1.window',
             'F2',
             'F2.rate',
+            'F2.window',
             'G1.version',
             'G2',
             'G2.rate',
+            'G2.window',
             'H.intel',
             'H2.version',
             'H2',
@@ -121,6 +144,7 @@ class EvidenceTests(Fixture):
             'H1.version',
             'H1',
             'H1.rate',
+            'H1.window',
         ):
             self.session['answers'][key] = {'label': key, 'result': 'ok', 'note': ''}
         self.session['answers']['G2'].update(label='Did the echo fade three times?', note='three repeats')
@@ -201,31 +225,36 @@ class EvidenceTests(Fixture):
         self.assertTrue(any('C.au' in gap for gap in notes['missing']))
         self.assertTrue(notes['after_review'])
 
+    def hosts(self, drafted):
+        return {(e['architecture'], *e['formats']) for e in drafted['evidence'] if e['kind'] == 'host'}
+
     def test_each_format_needs_its_own_installation_and_observations(self):
-        for test in evidence.SMOKE_TESTS:
-            for section, keys in [
-                ('answers', test['observations']),
-                ('automatic', test['installed'] + test['requires']),
-            ]:
+        for host, (checks, answers) in REQUIRED.items():
+            for section, keys in (('automatic', checks.split()), ('answers', answers.split())):
                 for key in keys:
-                    for result in (None, 'fail', 'skip', 'wrong version'):
-                        if result == 'wrong version' and key not in test['installed']:
+                    # What two host tests share, such as the package's receipt, holds back both.
+                    sharing = {other for other, required in REQUIRED.items() if key in ' '.join(required).split()}
+                    for result in ('missing', 'fail', 'skip', 'wrong version'):
+                        if result == 'wrong version' and key not in INSTALLED:
                             continue
-                        with self.subTest(key=key, result=result):
+                        with self.subTest(host=host, key=key, result=result):
                             items = self.session[section]
                             saved = items.pop(key)
                             if result == 'wrong version':
                                 items[key] = dict(saved, note=self.version + '0')
-                            elif result:
+                            elif result != 'missing':
                                 items[key] = dict(saved, result=result)
                             draft, notes = self.draft()
                             items[key] = saved
-                            hosts = [
-                                (e['architecture'], e['formats']) for e in draft['evidence'] if e['kind'] == 'host'
-                            ]
-                            self.assertEqual(len(hosts), 2 if key in ('H.intel', 'A.arm', 'A.intel') else 3)
-                            self.assertNotIn((evidence.ARCHITECTURES[test['platform']], test['formats']), hosts)
+                            self.assertEqual(self.hosts(draft), set(REQUIRED) - sharing)
+                            self.assertTrue(any(key in gap for gap in notes['missing']), notes['missing'])
                             self.assertTrue(notes['after_review'])
+
+    def test_a_failed_answer_no_host_test_requires_is_still_listed(self):
+        self.session['answers']['G3'] = {'label': 'Refusal clear?', 'result': 'fail', 'note': 'no reason given'}
+        draft, notes = self.draft()
+        self.assertEqual(self.hosts(draft), set(REQUIRED))
+        self.assertIn('smoke test: G3 "Refusal clear?" failed (no reason given)', notes['missing'])
 
     def test_only_confirmed_rates_are_drafted(self):
         for mode in ('core', 'window', 'extended'):
@@ -233,7 +262,7 @@ class EvidenceTests(Fixture):
             if mode == 'extended':
                 for n in (2, 3):
                     self.session['automatic'][f'D.render{n}'] = {'label': 'render', 'result': 'pass', 'note': ''}
-            for key in ('F2', 'F2.rate'):
+            for key in ('F2', 'F2.rate', 'F2.window'):
                 for result in ('ok', 'skip', 'fail'):
                     with self.subTest(mode=mode, key=key, result=result):
                         self.session['answers'][key]['result'] = result

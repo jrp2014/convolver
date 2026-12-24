@@ -67,11 +67,11 @@ SMOKE_TESTS = (
         'host': 'REAPER',
         'formats': ['vst3'],
         'sample_rates': [48000],
-        'extra_rate': (('F2', 'F2.rate'), 96000),
+        'extra_rate': (('F2', 'F2.rate', 'F2.window'), 96000),
         'installed': ['B.vst3', 'C.vst3'],
         'requires': ['A.arm', 'C.vst3-arch', 'C.vst3-signature', 'D.render1'],
         'extended': ['D.render2', 'D.render3'],
-        'observations': ['B1', 'B1.window', 'E1.version', 'E1', 'E1.window', 'F1', 'F1.rate'],
+        'observations': ['B1', 'B1.window', 'E1.version', 'E1', 'E1.window', 'F1', 'F1.rate', 'F1.window'],
     },
     {
         'platform': 'macos-arm64',
@@ -80,7 +80,7 @@ SMOKE_TESTS = (
         'sample_rates': [44100],
         'installed': ['C.au'],
         'requires': ['A.arm', 'C.au-arch', 'C.au-signature'],
-        'observations': ['G1.version', 'G2', 'G2.rate'],
+        'observations': ['G1.version', 'G2', 'G2.rate', 'G2.window'],
     },
     {
         'platform': 'macos-x86_64',
@@ -100,7 +100,7 @@ SMOKE_TESTS = (
         'sample_rates': [48000],
         'installed': ['H.au'],
         'requires': ['A.intel', 'H.au-arch', 'H.au-signature', 'H.auval'],
-        'observations': ['H.intel', 'H1.version', 'H1', 'H1.rate'],
+        'observations': ['H.intel', 'H1.version', 'H1', 'H1.rate', 'H1.window'],
     },
 )
 ARCHITECTURES = {'macos-arm64': 'arm64', 'macos-x86_64': 'x86_64'}
@@ -225,6 +225,8 @@ def smoke_gap(smoke, test):
     for key in test['installed']:
         expected = smoke['previous'] if key.startswith('B.') else smoke['version']
         check = checks.get(key, {})
+        if check.get('result') == 'skip':
+            return f'{key} was skipped ({check["note"]})'
         if check.get('result') != 'pass' or check.get('note') != expected:
             return f'{key} did not confirm installed version {expected}'
     required = list(test['requires'])
@@ -418,6 +420,11 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
             }
             entries.append(entry('host', [installer], digests, links['host'], result=PENDING, **fields))
         missing += [f'smoke test: "{name}" failed' for name in smoke['failed']]
+        missing += [
+            f'smoke test: {key} "{answer["label"]}" failed ({answer["note"] or "no details"})'
+            for key, answer in smoke['answers'].items()
+            if answer['result'] == 'fail'
+        ]
     else:
         missing.append('host tests: no smoke log given (--smoke)')
 

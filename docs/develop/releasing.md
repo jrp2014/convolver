@@ -929,15 +929,15 @@ SHA-256s must match the candidate. The installed binary must match the
 expected version and the tester must confirm the version shown by the host.
 Each row also needs a verified package receipt and a binary with the
 right architecture and a valid signature. A missing, failed or skipped
-requirement leaves out the affected rows. The report lists all automatic
-failures for review, even when they concern a different format.
+requirement leaves out the affected rows. **Missing evidence** lists every
+failed check and answer, even one that no row requires.
 
 | Installed format | Automatic checks | Required host observations |
 | --- | --- | --- |
-| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz. Only a confirmed double hit and rate in F2 add 96 kHz. |
-| Apple silicon Audio Unit in GarageBand | Candidate Audio Unit version | G1 version and G2 echo at 44.1 kHz |
+| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz. |
+| Apple silicon Audio Unit in GarageBand | Candidate Audio Unit version | G1 version, G2 echo at 44.1 kHz and bypass |
 | Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
-| Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version and echo at 48 kHz |
+| Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version, echo at 48 kHz and bypass |
 
 The report lists the questions and answers in that file. Keep
 `smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines

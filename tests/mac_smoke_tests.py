@@ -308,7 +308,7 @@ done
     def test_each_question_takes_one_answer_and_cannot_silently_skip(self):
         with tempfile.TemporaryDirectory() as folder:
             script = 'observe "Play it." G2 "Echo?" G2.rate "44100 Hz?" G2.window "Loaded?"\nask H1 "Echo?"\n'
-            answers = '\nyes\nokay\n  o a "quoted" \\ note\nf wrong\trate\nskip\n'
+            answers = '\nyes\nokay\n  o a "quoted" \\ note\nFail, wrong\trate\nskip\n'
             result = self.ask(folder, script, answers)
             # The input ends before H1: no answer is recorded for it.
             self.assertNotEqual(result.returncode, 0)
@@ -537,9 +537,17 @@ class WholeSession(StandIns):
             record['platform'] = {'signed': True, 'notarized': True}
             receipt.write_text(json.dumps(record), encoding='utf-8')
 
-    def session(self, mode, answers='ok\n' * 200):
-        # Each session starts with no plug-ins of the user's own to park.
-        shutil.rmtree(self.home / 'Library/Audio', ignore_errors=True)
+    def plugin(self, name):
+        return self.home / 'Library/Audio/Plug-Ins' / name / 'Contents'
+
+    def session(self, mode, answers='ok\n' * 200, own=None):
+        # Each session starts with no plug-ins of the user's own to park and none
+        # parked in the same second, or with a VST3 of version `own`.
+        for old in (self.home / 'Library/Audio', *self.home.glob('convolver-parked-*')):
+            shutil.rmtree(old, ignore_errors=True)
+        if own:
+            self.plugin('VST3/Convolver.vst3').mkdir(parents=True)
+            (self.plugin('VST3/Convolver.vst3') / 'Info.plist').write_text(own + '\n', encoding='utf-8')
         result = subprocess.run(
             ['bash', str(self.script), str(self.folder)],
             check=False,
@@ -579,8 +587,43 @@ class WholeSession(StandIns):
                 self.assertEqual(result.stdout.count('SCREENSHOT skipped'), shots - 1)
                 self.assertEqual(list((self.home / 'Downloads').iterdir()), [])
                 self.assertTrue((self.folder / 'work/audible-list').is_dir())
-                version = self.home / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/MacOS/Convolver'
-                self.assertEqual(version.read_text(encoding='utf-8'), 'arm64\n')
+                self.assertEqual(self.installed('VST3/Convolver.vst3'), ('1.3.0', 'arm64'))
+
+    def installed(self, name):
+        contents = self.plugin(name)
+        return tuple(
+            (contents / part).read_text(encoding='utf-8').strip() for part in ('Info.plist', 'MacOS/Convolver')
+        )
+
+    def test_an_audio_unit_the_installer_left_behind_is_no_garageband_evidence(self):
+        # REL-57: the echo is heard and every answer is ok, from the old build.
+        installer = self.bin / 'open'
+        text = installer.read_text(encoding='utf-8')
+        self.stand_in('open', text.replace(' Components/Convolver.component', ''))
+        result, text = self.session('core')
+        self.assertNotEqual(result.returncode, 0)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['failed'], ['Audio Unit is 1.3.0'])
+        self.assertEqual(found['automatic']['C.au']['note'], '1.2.2')
+        gaps = {test['host'] + test['formats'][0]: evidence.smoke_gap(found, test) for test in evidence.SMOKE_TESTS}
+        self.assertEqual(gaps['GarageBandau'], 'C.au did not confirm installed version 1.3.0')
+
+    def test_stopping_in_the_intel_part_puts_the_plugins_back(self):
+        asked = len(CORE_QUESTIONS) - 4  # Stops in part H, among its questions.
+        for own, expected in (('1.2.0', ('1.3.0', 'arm64')), ('9.0.0', None)):
+            with self.subTest(own=own):
+                pauses = 4  # Two captures, then quitting REAPER and GarageBand.
+                result, text = self.session('core', 'ok\n' * (asked + pauses), own=own)
+                self.assertNotEqual(result.returncode, 0)
+                found = evidence.smoke_facts(text)
+                self.assertIn('H.intel', found['answers'])
+                self.assertNotIn('J1', found['answers'])
+                self.assertEqual(self.installed('Components/Convolver.component'), ('1.3.0', 'arm64'))
+                if expected:
+                    self.assertEqual(self.installed('VST3/Convolver.vst3'), expected)
+                else:
+                    plist = self.plugin('VST3/Convolver.vst3') / 'Info.plist'
+                    self.assertEqual(plist.read_text(encoding='utf-8').strip(), own)
 
     def test_a_session_that_stops_early_keeps_its_answers_and_is_no_evidence(self):
         # A finished session's record in the same folder must not survive.
@@ -600,6 +643,7 @@ class WholeSession(StandIns):
         found = evidence.smoke_facts(text)
         self.assertEqual(found['automatic']['H.vst3']['result'], 'skip')
         self.assertNotIn('H1', found['answers'])
+        self.assertEqual(evidence.smoke_gap(found, evidence.SMOKE_TESTS[2]), 'H.vst3 was skipped (Rosetta unavailable)')
         gaps = [evidence.smoke_gap(found, test) for test in evidence.SMOKE_TESTS]
         self.assertEqual([gap is None for gap in gaps], [True, True, False, False])
 

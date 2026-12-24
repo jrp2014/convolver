@@ -82,11 +82,11 @@ ask() {
     printf '    ok, fail or skip (o, f, s), then any details: '
     read -r answer || exit 1
     read -r result note <<<"$answer"
-    case "$result" in
-      o|ok) result=ok ;;
-      f|fail) result=fail ;;
-      s|skip) result=skip ;;
-      *) continue ;;
+    case "${result%[,.:;]}" in
+      [Oo]|[Oo][Kk]) result=ok ;;
+      [Ff]|[Ff][Aa][Ii][Ll]) result=fail ;;
+      [Ss]|[Ss][Kk][Ii][Pp]) result=skip ;;
+      *) echo "    Start with ok, fail or skip."; continue ;;
     esac
     break
   done
@@ -118,7 +118,7 @@ window_checks() {
     "$host.Q3" "Stayed on screen? Obvious there was more to scroll? Log reachable and About these figures complete?"
   if [ "$host" = REAPER ]; then printf 'Leave Send all keyboard input to plug-in off.\n'; fi
   observe "Type Gain -12, Return. On Speakers, Clear Peaks. Type -3, Escape twice. Reopen if needed. Type -3 again, close with the close button, reopen and try host Undo." \
-    "$host.Q4" "Quieter on Return? First Escape put -12 back (on macOS not yet: PLUG-115), and the second closed the window in REAPER? Gain -3 after close and -12 after Undo? Note any host shortcuts."
+    "$host.Q4" "Quieter on Return? In REAPER, did the second Escape close the window? Gain -3 after close and -12 after Undo? Note any host shortcuts, and what the first Escape did: it does not yet put -12 back on macOS (PLUG-115), so that alone is not a fail."
   observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off, then restore it to on. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
     "$host.Q5" "Focus visible, scrolled into view and never stuck, on and off? With navigation off, text and plot reachable? Buttons worked without starting playback, slider passed Space to host?"
   observe "On Response resize wide, then small. Close and reopen at a size you recognise. Skip if the host prevents resizing." \
