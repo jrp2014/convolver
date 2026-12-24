@@ -424,8 +424,8 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | B–C | Save the previous release's echo at −3 dB, then upgrade using **Install for me only**. |
 | D | Run [REAPER from one command](#reaper-from-one-command) once with `auval` running alongside it ([repeat runs](#repeat-runs-for-a-silent-reopened-render)). |
 | E | Reopen the previous project, try Auto (Estimated) and bypass, then stay in REAPER. |
-| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. |
-| G | In GarageBand at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
+| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. Last, make the window as large as the screen allows and reopen it: REAPER's frame and the top line stay on the screen (PLUG-120). |
+| G | In GarageBand check that the window opens at its first size, not REAPER's large one (AU-28); at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
 | H | Under Rosetta check REAPER's Kind, check the Intel VST3 version and echo, then remove it and check the Intel Audio Unit. Restore Apple silicon. |
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
 
@@ -1395,7 +1395,7 @@ In each Mac host. Step 2 is in REAPER only.
 A Windows 11 on Arm virtual machine will do: it runs the x64 REAPER and
 plug-in under emulation. Install the release with its x64 setup as the
 [install guide](../use/install.md) says. Pair P1–P3 with the [REAPER steps](#steps-in-every-host)
-as above. Only P4 needs a second host.
+as above. Only P4 needs a second host, and P5 opens Convolver Doctor.
 
 1. In **Details**, tick **Show technical details** and scroll to its end.
    Click a line near the bottom: nothing should scroll under the pointer.
@@ -1433,6 +1433,17 @@ as above. Only P4 needs a second host.
    and play.
    **P4.** Which host and version? Did the window open whole, and did the
    echo play with Speakers' lines moving?
+5. Close the hosts. Open `bin\convolver-doctor.exe` in the folder the x64
+   setup installed to (`C:\Program Files\Convolver`), then the release
+   page's `Convolver-Doctor-X.Y.Z-windows-x86-unsigned.exe` from Downloads,
+   confirming Windows' warning about an unsigned program if it shows one. In each, press
+   **Copy Report** and paste the report into the results.
+   **P5.** Did each window open readable at your scaling, with Refresh,
+   Copy Report, Save As and Close working? Does the report name the
+   installed version, the copy each kind of host finds and the log's
+   recent sessions, list nothing under what needs attention that you
+   cannot explain, and show `%USERPROFILE%` and `%LOCALAPPDATA%` rather
+   than your user name (DIAG-51)?
 
 ### A newcomer's walkthrough of the window
 

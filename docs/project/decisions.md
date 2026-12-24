@@ -615,9 +615,46 @@ Contents: [direction](#direction) · [releases](#releases) ·
   out of the packages until REAPER passes on macOS and Windows; Bitwig
   waits for a tester and does not gate it. See
   [jrp's decisions](plans/2026-12-21-clap-adapter.md#jrps-decisions).
+- **23 December 2026.** After his review of 1.4.70, jrp chose to do a short
+  editor stabilisation phase before EDGE-4 and EDGE-20, in his order:
+  installation recovery and smoke evidence; a predictable top line and
+  layout; tests across sizes, scales and states; simpler first use and
+  Response; then the newcomer's walkthrough, on the first release with the
+  simpler first use, replacing the 21 December 2026 entry that ran it once
+  Response was the default. EDGE-4 starts once the first-use design is
+  agreed. Native AppKit and Win32 controls stay. See
+  [editor stabilisation](../../TODO.md#editor-stabilisation-of-23-december-2026)
+  and the
+  [checked findings](../archive/reviews/2026-12-23-editor-review-1.4.70.md).
+- **24 December 2026.** After a review of the work since 1.4.53, jrp agreed
+  two things for the editor stabilisation phase: the Windows window's layout
+  function is split, with no change in behaviour and in a pull request of
+  its own, before the simpler first use changes Response; and the
+  installers, the smoke test, the Windows window and the macOS window each
+  have one open pull request at a time. See
+  [editor stabilisation](../../TODO.md#editor-stabilisation-of-23-december-2026).
 
 ## Releases
 
+- **24 December 2026.** The Mac smoke test's walkthrough stays in the shell
+  script rather than moving into Python (jrp: "I think that this would be
+  easier"). Version, sample rate and playback get separate answers, as the
+  release evidence needs them; the window checks share one answer for each
+  step. See
+  [smoke test for a release](../develop/host-testing.md#smoke-test-for-a-release).
+- **24 December 2026.** When rollback for failed Windows upgrades (REL-59)
+  is taken up, the new installer also removes the previous version's files
+  itself instead of running the previous uninstaller. It stays deferred. See
+  [REL-59](../../TODO.md#user-experience-and-distribution).
+- **24 December 2026.** For REL-55 jrp chose two checks before a Windows
+  upgrade removes anything: that no program holds a file or bundle folder
+  it has to remove, and that each drive has room for the new files. "It
+  covers the most likely upgrade failures with relatively little additional
+  complexity." He deferred a tested C++ helper that would put the previous
+  version back on any failure ("Full rollback remains desirable, but the
+  additional implementation and testing burden isn't justified at
+  present"); it is REL-59, and the residual risk is documented. See
+  [upgrading on Windows](../use/install.md#upgrading-on-windows).
 - **18 December 2026.** jrp left v1.4.12 unpublished, as it was tagged
   before #704 (DOC-98), #687 (REL-46) and #705 (ROBUST-23) merged, and
   chose new notes and the tag runs on the tag after them instead ("Skip
@@ -1830,6 +1867,10 @@ Contents: [direction](#direction) · [releases](#releases) ·
   with no key of its own; and PLUG-113's level bar fix goes in the same
   pull request, in its own commit. See the
   [design](../archive/plans/2026-12-22-plot-options-menu.md#choices).
+- **24 December 2026.** Besides AU-28's rule for hosts that keep the
+  window's size, every window leaves room for the host's frame on the
+  monitor the host's window is on, so that no host opens it off the screen,
+  named or not (jrp, agreeing the review of 24 December 2026).
 
 ## Identities and file formats
 
@@ -2348,6 +2389,15 @@ were recorded in the repository; this log is their first written record.
   until EDGE-27 settled. See
   [decay times](../use/command-line-checks.md#decay-times) and the
   [research record](../archive/test-results/2026-12-20-edge-27-decay-times/README.md).
+- **24 December 2026.** Convolver Doctor, a standalone read-only Windows
+  diagnostic program, is installed with every release, as the command-line
+  tools are. jrp: "Install it with every release (just like the command
+  line tools)." Each release page also offers it as a download of its
+  own, so that a computer whose installation is broken can still run it:
+  jrp chose that too, before the release after 1.4.71 ("Installers and own
+  download"), weighing one more unsigned file on every release page. It
+  follows the decision that Windows packages stay unsigned. See
+  [Convolver Doctor](../use/report-a-problem.md#convolver-doctor).
 
 ## Licences and dependencies
 
