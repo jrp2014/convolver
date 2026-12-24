@@ -209,8 +209,12 @@ Media Foundation items are parked by owner decision instead.
   power cut) still leaves none. A tested C++ helper could move the new
   version in and the previous one back on any failure; the
   [stage-and-swap design](https://github.com/jrp2014/convolver/pull/792)
-  in REL-55's pull request (commit 79b9073) is a starting point. Deferred
-  by jrp on 24 December 2026. **Done when** a Windows upgrade that fails at
+  in REL-55's pull request (commit 79b9073) is a starting point. Do with
+  it: the new installer removes the previous version's files itself, from
+  the list it already gives the check, instead of running the previous
+  uninstaller. REL-54's retry and rename and the check's `--movable` exist
+  only because that uninstaller runs from its own folder, so they should
+  then go. Deferred by jrp on 24 December 2026. **Done when** a Windows upgrade that fails at
   any step leaves the previous version installed and working, shown on the
   clean machines with a file refused after the previous version was moved
   aside.
@@ -946,22 +950,22 @@ evidence, the Windows window, and the macOS window. The next starts from
   the files it plays and its version observation, every required
   observation is ok, fail or skip, and a test shows a log with a failed
   version check, a wrong G1 and a heard echo drafting nothing. Do it with
-  REL-58 in one pass, from `main` once pull request 790 has merged. The
-  prompts stay in `mac_smoke.sh`, which hands `evidence.py` a structured
-  result for each check in place of `EVIDENCE` lines. Pull request 795
+  REL-58 in one pass. The prompts stay in `mac_smoke.sh`, which hands
+  `evidence.py` a structured result for each answer in place of `EVIDENCE`
+  lines. Pull request 795
   moved the prompts into Python and needs reworking to this; its table of
   what each host test requires can stay.
-- [ ] **REL-58 — One answer for each check in the walkthrough.** Some
-  `mac_smoke.sh` prompts ask several unrelated things for one answer (Q1/Q2
-  asks five). Start from `main` once pull request 790 has merged: it
-  shortens Q3, Q6, Q7 and Q8 and says in host testing which mode to run;
-  link to that rather than repeat it. Splitting every check made pull
-  request 795 ask about 130 questions in `window` mode and 170 in
-  `extended`, against 40 in `core`: settle with jrp first which checks need
-  an answer of their own and whether one key may pass the rest of a step.
-  **Done when** each prompt records one
-  check, and [releasing](docs/develop/releasing.md) says which walkthrough
-  each candidate runs: `core` and the upgrade from the previous published
+- [ ] **REL-58 — Separate answers for what the evidence needs.** Some
+  `mac_smoke.sh` prompts ask several unrelated things for one answer, so an
+  ok does not say which was seen. Version, sample rate and playback each
+  get an answer of their own in every host; the window checks share one
+  answer for each step, with a note for what is wrong. A separate answer
+  for every check, as pull request 795 has it, asks about 130 questions in
+  `window` mode and 170 in `extended`. [Host testing](docs/develop/host-testing.md)
+  says which mode to run: link to that rather than repeat it.
+  **Done when** the prompts ask this way, and
+  [releasing](docs/develop/releasing.md) says which walkthrough each
+  candidate runs: `core` and the upgrade from the previous published
   version always, `window` when the windows changed, a newcomer after
   significant design changes.
 - [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
