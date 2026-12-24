@@ -757,6 +757,19 @@ final file hashes:
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
 
+Choose the [Mac walkthrough](host-testing.md#choose-the-run) for each candidate.
+
+- Always run **core**, including the upgrade from the previous published
+  release. Use `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` for that alone.
+- When the plug-in windows change, run **window** (the default) and the
+  [Windows host checks](host-testing.md#the-windows-window-in-a-host).
+  Window includes core. Run it once.
+- For changes to lists, routing, saved projects or window preferences,
+  use **extended** to include those cases as well as window and core.
+- After significant design changes, also arrange a
+  [newcomer's walkthrough](host-testing.md#a-newcomers-walkthrough-of-the-window)
+  with someone who has never used Convolver. The next one follows PLUG-119.
+
 1.0 is treated as a beta (jrp, 5 December 2026,
 [decision](../project/decisions.md#releases)): the independent walkthrough
 (REL-3), the [responsiveness qualification](#responsiveness-qualification)
@@ -880,10 +893,10 @@ not yet met, with the production notes.
 [`evidence.py`](../../scripts/release/evidence.py) writes the evidence
 file and a skeleton of its record (REL-47) from the tag's candidate run,
 which prints its candidate record and `SHA256SUMS` in its `collect` job's
-log, the tag's full CI and the smoke log, so nobody copies a hash by hand:
+log, the tag's full CI and the smoke record, so nobody copies a hash by hand:
 
 ```sh
-python3 scripts/release/evidence.py RUN_ID --smoke smoke-log.txt
+python3 scripts/release/evidence.py RUN_ID --smoke smoke.json
 ```
 
 It writes `packaging/evidence/X.Y.Z.json` and
@@ -896,24 +909,32 @@ the candidate's hashes and linked to a section of that page:
   `download` and, for the installers, `uninstall` when every clean machine
   of the candidate run passed; `upgrade` on macOS when its `check-signed`
   jobs, which install the signed packages over older installations, passed.
-- **pending**, for a person: each host test from the smoke log (the
-  system build, host versions and the installers' hashes from its
-  `EVIDENCE` lines, and the formats, rates and channels the smoke test
-  covers), only when its part of the smoke test ran, was not skipped and
-  had no failed check. The log must reach its final summary. Apple silicon
-  REAPER needs the checker plus B1, E1 and F1. Only F2 adds 96 kHz.
-  GarageBand needs G2. Intel REAPER needs the translated VST3 checker
-  for VST3 and the translated `auval` check plus H1 for the Audio Unit.
-  Each named answer must start with `ok`. Older logs also accept an
-  initial yes or pass. The report lists host questions left out of this
-  run from the log's `EVIDENCE omitted` line where present. Neither a
-  screenshot nor a CI result supplies a missing answer. Review all
-  answers, including failures and skips,
-  before signing off. The licence review also stays pending.
-  The gate refuses `pending`. Whoever
-  reads the guided answers, which the page lists, and the dependency table
-  against the last licence review writes `passed`, and the page's
-  **To write** lines.
+- **pending** for each documented host test and the licence review.
+  The gate refuses pending entries. A person reviews the observations,
+  failures and skips, checks dependencies against the last licence review,
+  fills in **To write** and marks only the verified entries `passed`.
+
+Use the finished `smoke.json` from the [Mac walkthrough](host-testing.md#choose-the-run).
+It supplies the machine, host versions, installer hashes, automatic results,
+omitted steps and individual answers. The version, commit and both installer
+SHA-256s must match the candidate. The installed binary must match the
+expected version and the tester must confirm the version shown by the host.
+Each row also needs a verified package receipt and a binary with the
+right architecture and a valid signature. A missing, failed or skipped
+requirement leaves out the affected rows. The report lists all automatic
+failures for review, even when they concern a different format.
+
+| Installed format | Automatic checks | Required host observations |
+| --- | --- | --- |
+| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz. Only a confirmed double hit and rate in F2 add 96 kHz. |
+| Apple silicon Audio Unit in GarageBand | Candidate Audio Unit version | G1 version and G2 echo at 44.1 kHz |
+| Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
+| Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version and echo at 48 kHz |
+
+The report uses the questions and answers in the record. Keep
+`smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines
+can still populate the report, but cannot establish separate version
+confirmations. Neither screenshots nor CI results supply a missing answer.
 
 A check that did not run or did not pass is left out, so the gate refuses
 it too, and the page's **Missing evidence** section and the script's
