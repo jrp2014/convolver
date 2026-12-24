@@ -108,7 +108,11 @@ class InstallerTests(unittest.TestCase):
                 (stage / plugin).write_bytes(b'owned')
                 reader = Path(temporary) / (architecture + '-reader.exe')
                 reader.write_bytes(b'reader ' + architecture.encode())
-                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture, reader)
+                probe = Path(temporary) / (architecture + '-probe.exe')
+                probe.write_bytes(b'probe ' + architecture.encode())
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture, reader, probe)
+                # REL-55: and this architecture's check for files in use.
+                self.assertEqual((output / 'install-probe.exe').read_bytes(), probe.read_bytes())
                 # REL-31: the installer carries this architecture's reader.
                 self.assertEqual((output / 'moduleinfo-reader.exe').read_bytes(), reader.read_bytes())
                 defines = (output / 'architecture.nsh').read_text(encoding='utf-8').splitlines()
@@ -702,13 +706,19 @@ class InstallerTests(unittest.TestCase):
             stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
             (stage / plugin).parent.mkdir(parents=True)
             (stage / plugin).write_bytes(b'owned')
-            reader = Path(temporary) / 'reader.exe'
-            # REL-31: no Windows installer without its moduleinfo.json reader.
+            (stage / 'bin').mkdir()
+            (stage / 'bin/convolver.exe').write_bytes(bytes(3 * 2**20))
+            reader, probe = Path(temporary) / 'reader.exe', Path(temporary) / 'probe.exe'
+            # REL-31: no Windows installer without its moduleinfo.json reader,
+            # nor (REL-55) its check for files in use.
             with self.assertRaisesRegex(ValueError, 'moduleinfo.json reader'):
-                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
-            self.assertFalse(output.exists())
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader, probe=probe)
             reader.write_bytes(b'reader')
-            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
+            with self.assertRaisesRegex(ValueError, 'files in use'):
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader, probe=probe)
+            self.assertFalse(output.exists())
+            probe.write_bytes(b'probe')
+            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader, probe=probe)
             install = (output / 'install-files.nsh').read_text(encoding='utf-8')
             self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
             self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)
@@ -718,6 +728,28 @@ class InstallerTests(unittest.TestCase):
             nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
             on_init = nsis[nsis.index('Function .onInit') : nsis.index('FunctionEnd', nsis.index('Function .onInit'))]
             self.assertIn('Call CheckCommonCopy', on_init)
+            # REL-55: before the previous uninstaller runs or the bundle is
+            # replaced, the check covers the bundle and everything the
+            # previous version installed in its folder (presets/ in packages
+            # before REL-32); its uninstaller need only be movable (REL-54).
+            main = nsis[nsis.index('Section "Convolver" SecMain') :]
+            check = main.index('nsExec::ExecToStack \'"$PLUGINSDIR\\install-probe.exe"')
+            self.assertLess(check, main.index('ExecWait'))
+            self.assertLess(check, main.index('!include "${GENERATED}\\install-files.nsh"'))
+            # The bundle is removed whole, so its folders are checked too.
+            self.assertIn('--whole "${CONVOLVER_COMMON_BUNDLE}"', main[: main.index('ExecWait')])
+            self.assertIn('--movable "Uninstall.exe"', main)
+            # REL-55: and that each drive has room for the new files, with a
+            # tenth more, rounded up, and 1 MB besides.
+            self.assertLess(main.index('${DriveSpace}'), main.index('ExecWait'))
+            self.assertEqual(
+                (output / 'space.nsh').read_text(encoding='utf-8'),
+                '!define CONVOLVER_BUNDLE_MB 2\n!define CONVOLVER_INSTALL_MB 5\n',
+            )
+            self.assertIn('!include "${GENERATED}\\space.nsh"', nsis)
+            previous = (output / 'previous-files.nsh').read_text(encoding='utf-8')
+            for name in ('bin', 'docs', 'examples', 'licenses', 'VERSION.txt', 'artifact-manifest.json', 'presets'):
+                self.assertIn(f'"{name}"', previous)
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):

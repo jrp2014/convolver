@@ -389,6 +389,8 @@ CANDIDATES = (
     # seeds its per-user copies with the fixture.
     'plugins/vst3/moduleinfo_reader.cpp',
     'tests/vst3/moduleinfo_fixture.py',
+    # REL-55: and the check for files in use, which they run first.
+    'plugins/vst3/install_probe.cpp',
     '.gitattributes',  # git archive writes the source archive with it.
     'scripts/apt_install.sh',  # Installs the Linux candidate's packages (CI-99).
     '.github/actions/newest-compiler/',  # Chooses the compiler that builds them (CI-43).

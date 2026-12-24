@@ -5,7 +5,7 @@
 > 2026, when 1.2.7's replaced them, 1.2.7's on 12 December 2026, when
 > 1.2.19's replaced them, 1.2.19's on 13 December 2026, when 1.3.22's
 > replaced them, 1.3.22's on 19 December 2026, when 1.4.14's replaced
-> them, 1.4.14's on 20 December 2026, when 1.4.31's replaced them, and 1.4.31's on 21 December 2026, when 1.4.53's replaced them. The [status page](../../project/status.md)
+> them, 1.4.14's on 20 December 2026, when 1.4.31's replaced them, 1.4.31's on 21 December 2026, when 1.4.53's replaced them, and 1.4.53's on 24 December 2026, when 1.4.71's replaced them. The [status page](../../project/status.md)
 > listed every package's result in its feature table, its checks left and its
 > performance notes. It now keeps the newest result for each, those of the
 > newest published release's files, and the older results moved here unchanged apart
@@ -15,8 +15,10 @@
 ## VST3 in a named host
 
 From the "Named host" column of the status page's VST3 row, after the
-1.4.53 result (1.4.31's moved 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December 2026,
+1.4.71 result (1.4.53's moved 24 December 2026, 1.4.31's 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December 2026,
 1.0.0's 10 December 2026):
+
+In REAPER 7.86 on Apple silicon, the signed 1.4.53, installed from its installers, rendered, saved and reopened the stereo example as its `expected.wav` has it, three times natively, the first under `auval`'s load, and once under Rosetta; after upgrading the published 1.4.31 it reopened a project saved with it with its echo and Gain, played a configuration list's entry for each rate with the window closed, also after reopening without its files, and `formats.txt`'s entries at both rates and on a six-channel track, where the window named the outputs Out 1 to Out 6, and saved and reopened a project holding the Reservoir example ([record](../reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)).
 
 In REAPER 7.86 on Apple silicon, the signed 1.4.31, installed from its installers, rendered, saved and reopened the stereo example as its `expected.wav` has it, three times natively, the first under `auval`'s load, and once under Rosetta; after upgrading the published 1.4.14 it reopened a project saved with it with its echo and Gain, played a configuration list's entry for each rate with the window closed, also after reopening without its files, and `formats.txt`'s entries at both rates and on a six-channel track, and saved and reopened a project holding the Reservoir example ([record](../reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)).
 
@@ -42,8 +44,10 @@ frame (measured, not listened to), as the signed 0.22.68 did; the signed
 ## The Audio Unit in a named host
 
 From the "Named host" column of the status page's Audio Unit row, after
-the 1.4.53 result (1.4.31's moved 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December
+the 1.4.71 result (1.4.53's moved 24 December 2026, 1.4.31's 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December
 2026, 1.0.0's 10 December 2026):
+
+In GarageBand 10.4.15, the signed 1.4.53, installed for the user only, played the 44.1 kHz echo from the installed examples, and none when bypassed, in exports and on the meter, the window showing Loaded, refused a copy chosen in Downloads with its cause and the advice to copy it into Music while the installed example played on (AU-22), and saved and reopened a project holding the Reservoir example, its exports before and after identical; its Intel package played the echo at 48 kHz in REAPER 7.86 under Rosetta and passed `auval` there ([record](../reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)).
 
 In GarageBand 10.4.15, the signed 1.4.31, installed for the user only, played the 44.1 kHz echo from the installed examples, and none when bypassed, in a capture of the Mac's output, refused a copy chosen in Downloads with its cause and the advice to copy it into Music while the installed example played on (AU-22), and saved and reopened a project holding the Reservoir example; its Intel package played the echo at 48 kHz in REAPER 7.86 under Rosetta and passed `auval` there ([record](../reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)).
 
@@ -89,8 +93,10 @@ jobs verified the signed downloads and exercised each installer.
 
 ## Check 2: REAPER render, save and reopen
 
-From the "Latest result" column of check 2, after the 1.4.53 result (1.4.31's moved 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December 2026, 1.0.0's
+From the "Latest result" column of check 2, after the 1.4.71 result (1.4.53's moved 24 December 2026, 1.4.31's 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December 2026, 1.0.0's
 10 December 2026). Step 9 is the wrong host rate.
+
+With the signed 1.4.53 installers, 21 December 2026 ([record](../reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)): `reaper_check.py` passed 8 of 8 at 48 kHz natively three times, the first while `auval` ran in another process, and with the Intel VST3 under Rosetta, every render within −135.52 dB of `expected.wav`; after the upgrade, a project saved with the published 1.4.31 reopened at −3 dB with its echo; with the audible list, the wrong host rate (44.1 kHz) showed Mismatch and silence, naming the usable rates first, and recovered at 48 kHz without choosing the list again, and a refused 44.1 kHz file left the list playing; a project holding Reservoir saved and reopened.
 
 With the signed 1.4.31 installers, 20 December 2026 ([record](../reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)): `reaper_check.py` passed 8 of 8 at 48 kHz natively three times, the first while `auval` ran in another process, and with the Intel VST3 under Rosetta, every render within −135.52 dB of `expected.wav`; after the upgrade, a project saved with the published 1.4.14 reopened at −3 dB with its echo; with the audible list, the wrong host rate (44.1 kHz) showed Mismatch and silence and recovered at 48 kHz without choosing the list again, and a refused 44.1 kHz file left the list playing; a project holding Reservoir saved and reopened.
 
@@ -149,8 +155,10 @@ passed
 
 ## Check 5: GarageBand
 
-From the "Latest result" column of check 5, after the 1.4.53 result (1.4.31's moved 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December 2026, 1.0.0's
+From the "Latest result" column of check 5, after the 1.4.71 result (1.4.53's moved 24 December 2026, 1.4.31's 21 December 2026, 1.4.14's 20 December 2026, 1.3.22's 19 December 2026, 1.2.19's 13 December 2026, 1.2.7's 12 December 2026, 1.0.0's
 10 December 2026):
+
+On the signed 1.4.53 installer, installed for the user only, 21 December 2026 ([record](../reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test)): a fresh window read "No filter loaded", and its Details 1.4.53; with the 44.1 kHz echo from the installed examples, exports and the meter held three fading repeats, and none with the header's bypass, the window's badge reading Loaded throughout; a copy chosen in Downloads was refused, Could not load naming the copy and Still playing the installed example, the red box giving the cause and the advice to copy it into Music, and the echo played on, its export identical to the one before (AU-22); a project holding Reservoir saved in about 0.8 s and reopened from a cold start in about 2 s, its complete exports before and after identical; listening, Latency and the recent files not checked.
 
 On the signed 1.4.31 installer, installed for the user only, 20 December 2026 ([record](../reviews/2026-12-20-release-evidence-1.4.31.md#host-smoke-test)): a fresh window read "No filter loaded", and its Details 1.4.31; with the 44.1 kHz echo from the installed examples, a recording of the Mac's output held three fading repeats, and none with the header's bypass, although the window's badge stayed Active; a copy chosen in Downloads was refused, Could not load naming the copy and Still playing the installed example, the red box giving the cause and the advice to copy it into Music, and the echo played on (AU-22); a project holding Reservoir saved in about 0.8 s and reopened from a cold start in about 1 s; listening, Latency and the recent files not checked.
 

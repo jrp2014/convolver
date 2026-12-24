@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import shlex
 import shutil
 from pathlib import Path, PurePosixPath
@@ -32,6 +33,12 @@ WINDOWS_FOLDERS = {
 }
 
 
+# What a package installs in the install folder (Windows) or Application
+# Support (macOS): presets/ only in packages built before REL-32.
+INSTALL_FOLDER_NAMES = ('bin', 'docs', 'examples', 'licenses', 'VERSION.txt', 'artifact-manifest.json')
+OLDER_INSTALL_FOLDER_NAMES = ('presets',)
+
+
 def windows_folders(architecture):
     try:
         return WINDOWS_FOLDERS[architecture]
@@ -55,17 +62,7 @@ def destinations(files, system, prefix='/', architecture='x86_64', *, older=Fals
             or any(c in name for c in '\\$"\r\n:')
             or not path.parts
             or path.parts[0]
-            not in (
-                *(('presets',) if older else ()),
-                'VST3',
-                'Components',
-                'bin',
-                'docs',
-                'examples',
-                'licenses',
-                'VERSION.txt',
-                'artifact-manifest.json',
-            )
+            not in (*(OLDER_INSTALL_FOLDER_NAMES if older else ()), 'VST3', 'Components', *INSTALL_FOLDER_NAMES)
         ):
             raise ValueError('path outside installer ownership: ' + name)
         if path.parts[0] == 'VST3' and (len(path.parts) < 3 or path.parts[1] != 'Convolver.vst3'):
@@ -408,13 +405,25 @@ def moduleinfo_reader(build_dir):
     return found[0]
 
 
-def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
+def install_probe(build_dir):
+    """REL-55: the Windows installer's check for files in use in a build
+    folder (convolver_vst3_install_probe, plugins/vst3/CMakeLists.txt)."""
+    found = list(Path(build_dir).glob('plugins/vst3/**/convolver-install-probe.exe'))
+    if len(found) != 1:
+        raise ValueError(f'expected one convolver-install-probe.exe in {build_dir}, found {len(found)}')
+    return found[0]
+
+
+def prepare(stage, output, system, policy, architecture='x86_64', reader=None, probe=None):
     """The installer's generated sources in output. A Windows installer needs
-    reader, from moduleinfo_reader(), built for its architecture."""
+    reader, from moduleinfo_reader(), and probe, from install_probe(), both
+    built for its architecture."""
     if output.exists():
         raise ValueError('installer output directory must be new')
     if system == 'Windows' and (reader is None or not Path(reader).is_file()):
         raise ValueError(f'a Windows installer needs the moduleinfo.json reader; {reader} is not a file')
+    if system == 'Windows' and (probe is None or not Path(probe).is_file()):
+        raise ValueError(f'a Windows installer needs the check for files in use; {probe} is not a file')
     files = sorted(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
     if any(p.is_symlink() for p in stage.rglob('*')):
         raise ValueError('installer stage must not contain symlinks')
@@ -462,6 +471,24 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None):
         (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n', encoding='utf-8')
         # REL-31: run on a per-user copy's moduleinfo.json before installing.
         shutil.copyfile(reader, output / 'moduleinfo-reader.exe')
+        # REL-55: run on the previous version's files before removing any.
+        shutil.copyfile(probe, output / 'install-probe.exe')
+        previous = ' '.join(f'"{name}"' for name in (*INSTALL_FOLDER_NAMES, *OLDER_INSTALL_FOLDER_NAMES))
+        (output / 'previous-files.nsh').write_text(
+            f"; REL-55: what the previous version installed in its install folder.\nStrCpy $0 '{previous}'\n",
+            encoding='utf-8',
+        )
+        # REL-55: the room the new files take on each drive, checked before
+        # the previous version is removed. Rounded up, with a tenth more for
+        # the file system's own rounding and the uninstaller it writes.
+        sizes = {'bundle': 0, 'install': 0}
+        for name, target in mapping.items():
+            sizes['bundle' if target.startswith(common + '\\') else 'install'] += (stage / name).stat().st_size
+        megabytes = {part: math.ceil(size * 1.1 / 2**20) + 1 for part, size in sizes.items()}
+        (output / 'space.nsh').write_text(
+            f'!define CONVOLVER_BUNDLE_MB {megabytes["bundle"]}\n!define CONVOLVER_INSTALL_MB {megabytes["install"]}\n',
+            encoding='utf-8',
+        )
         # REL-28: the installer's architecture (packaging/windows/installer.nsi).
         folders = windows_folders(architecture)
         other = windows_folders('x86' if architecture == 'x86_64' else 'x86_64')
@@ -561,6 +588,7 @@ if __name__ == '__main__':
     parser.add_argument('--system', choices=['Windows', 'Darwin'], required=True)
     parser.add_argument('--architecture', choices=sorted(WINDOWS_FOLDERS), default='x86_64', help='Windows only')
     parser.add_argument('--reader', type=Path, help='Windows only: convolver-moduleinfo-reader.exe')
+    parser.add_argument('--probe', type=Path, help='Windows only: convolver-install-probe.exe')
     parser.add_argument(
         '--policy', type=Path, default=Path(__file__).resolve().parents[2] / 'packaging/release-policy.json'
     )
@@ -572,4 +600,5 @@ if __name__ == '__main__':
         load_policy(args.policy),
         args.architecture,
         args.reader.resolve() if args.reader else None,
+        args.probe.resolve() if args.probe else None,
     )

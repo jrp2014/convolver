@@ -473,6 +473,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     double scale_ = 1;
     std::optional<double> host_scale_; // From setContentScaleFactor, until attached.
     HFONT body_ = nullptr, small_ = nullptr, heading_ = nullptr, strong_ = nullptr;
+    int status_slot_ = 0; // PLUG-116: the widest status_slot_words() word in strong_.
     HBRUSH tint_ = nullptr;
     COLORREF tint_colour_ = 0;
     COLORREF grey_ =
@@ -544,16 +545,12 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // sheet, as an NSScrollView moves its document, and lays nothing out.
     HWND body_view_ = nullptr, workspace_view_ = nullptr;
     HWND body_sheet_ = nullptr, workspace_sheet_ = nullptr;
-    // The layout arrange() last gave and what it was given (the client
-    // size, the scale, the rest of the top and whether Response has drawn
-    // its analysis), held while only the workspace's own content changes
-    // (FrameNeeds::held); shared out again when the size, the message, the
-    // workspace or the first answer of an analysis changes it.
+    // The layout arrange() last gave and what it was laid out for, kept
+    // or shared out again as the kind of change since says (PLUG-117,
+    // frame_change()); message_count_ changes with each problem shown.
     std::optional<FrameLayout> laid_;
-    std::array<double, 5> laid_for_{};
-    // Response's view and input then: another one fills the plot's room again.
-    std::pair<ResponseView, std::size_t> laid_choice_{};
-    bool reshare_ = true;
+    std::optional<FrameKey> laid_key_;
+    std::uint64_t message_count_ = 0;
     int body_scroll_ = 0, workspace_scroll_ = 0, body_hscroll_ = 0;
     int body_content_ = 0, workspace_content_ = 0;
     // Each workspace's place and the control it had focused, kept while
@@ -940,7 +937,7 @@ void Editor::forget_controls() {
     body_view_ = workspace_view_ = nullptr; // Destroyed with the window.
     body_sheet_ = workspace_sheet_ = nullptr;
     laid_.reset();
-    reshare_ = true;
+    laid_key_.reset();
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
     scrolled_ = {};
     focused_ = {};
@@ -1657,7 +1654,7 @@ void Editor::create_controls() {
                    win::choose);
     screen_readers_.name(choose_, wide(words::choose_filter));
     name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
-    status_ = make(L"STATIC", L"", shown | SS_RIGHT | SS_NOPREFIX | SS_NOTIFY, win::status);
+    status_ = make(L"STATIC", L"", shown | SS_LEFT | SS_NOPREFIX | SS_NOTIFY, win::status);
     bypass_ =
         make(L"BUTTON", wide(words::bypass), shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::bypass);
     // PLUG-110: everything under the top line is in the body, and the
@@ -1997,6 +1994,10 @@ void Editor::make_fonts() {
     font = base;
     font.lfWeight = FW_SEMIBOLD;
     strong_ = CreateFontIndirectW(&font);
+    // PLUG-116: the status's slot changes only with the font.
+    status_slot_ = 0;
+    for (const auto& word : status_slot_words())
+        status_slot_ = std::max(status_slot_, extent(strong_, wide(word)).cx);
 }
 
 void Editor::scale_to(double scale) {
@@ -2330,8 +2331,12 @@ int Editor::arrange(bool place_controls, bool defer) {
             px(check_height), bypassable);
         const int before_bypass =
             bypassable ? bypass_left - px(layout::before_bypass) : left + full;
-        const std::wstring status = wide(c.status_name);
-        const int status_wide = extent(strong_, status).cx + px(2);
+        // PLUG-116: the status's slot, as wide as its widest ordinary word
+        // (status_slot_words()), the word written from its start: a change
+        // of status moves neither it nor the name, and the label keeps its
+        // size. A rarer, wider word widens it while it shows.
+        const int status_wide =
+            std::max(status_slot_, extent(strong_, wide(c.status_name)).cx) + px(2);
         const int status_left = before_bypass - status_wide;
         const int dot_size = px(dot);
         // What of it the room has (top_line_fit()), in units.
@@ -2785,13 +2790,20 @@ int Editor::arrange(bool place_controls, bool defer) {
     // layout, its scroll bar taking from the height.
     const bool sideways = client_w < px(width_);
     const int height_given = client_h - (sideways ? bar_high : 0);
-    const std::array<double, 5> laid_for{static_cast<double>(client_w),
-                                         static_cast<double>(client_h), scale_,
-                                         static_cast<double>(top_end - keep_needs),
-                                         on_response && response_.message.empty() ? 1.0 : 0.0};
-    const bool held = !reshare_ && laid_ && laid_for == laid_for_;
-    const std::pair choice{response_.view, response_.input};
-    const bool refill = held && choice != laid_choice_;
+    // PLUG-117: what changed since the last layout decides whether it is
+    // kept.
+    const FrameKey key{.width = static_cast<double>(client_w),
+                       .height = static_cast<double>(client_h),
+                       .scale = scale_,
+                       .top = static_cast<double>(top_end - keep_needs),
+                       .message = message_count_,
+                       .workspace = static_cast<std::size_t>(workspace_),
+                       .drawn = on_response && response_.message.empty(),
+                       .view = static_cast<int>(response_.view),
+                       .input = response_.input};
+    const FrameChange change = frame_change(laid_key_, key);
+    const bool held = laid_ && keeps_layout(change);
+    const bool refill = held && change == FrameChange::choice;
     const auto f = frame_layout({.height = height_given / scale_,
                                  .top_line = top_line_end / scale_,
                                  .top = (top_end - keep_needs) / scale_,
@@ -2840,14 +2852,11 @@ int Editor::arrange(bool place_controls, bool defer) {
     body_hscroll_ = std::clamp(body_hscroll_, 0, std::max(wide_content - client_w, 0));
     placing = true;
     lay();
-    // What is in view now, held until the size, the message or the
-    // workspace changes.
+    // What is in view now, kept until a change other than a display update.
     laid_ = f;
     laid_->explanation = explanation_h / scale_;
     laid_->plot = plot_h / scale_;
-    laid_for_ = laid_for;
-    laid_choice_ = choice;
-    reshare_ = false;
+    laid_key_ = key;
     // The panes: the body under the top line, the workspace in its sheet;
     // each sheet as tall as what it holds, where its pane is scrolled to.
     const int sheet_w = std::max(wide_content, client_w);
@@ -3722,7 +3731,7 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
         return;
     const auto before = message_shown_;
     message_shown_ = m;
-    reshare_ = true; // PLUG-110: the height is shared out again.
+    ++message_count_; // PLUG-110, PLUG-117: the height is shared out again.
     if (!m)
         return;
     const std::wstring headline = crlf(wide(m->headline));
@@ -3757,7 +3766,6 @@ void Editor::select_workspace(Workspace workspace) {
     };
     const std::size_t leaving = index(workspace_), coming = index(workspace);
     const bool changed = leaving != coming;
-    reshare_ = reshare_ || changed;
     if (changed && leaving < workspaces.size()) {
         scrolled_[leaving] = workspace_scroll_;
         const HWND now = GetFocus();
