@@ -53,6 +53,15 @@ void take_keyboard(Display* display, Window own, unsigned long time) {
              [&] { XSetInputFocus(display, own, RevertToParent, static_cast<Time>(time)); });
 }
 
+bool keyboard_with_another(Display* display, Window host, unsigned long id_mask) {
+    Window with = 0; // None.
+    int revert = 0;
+    if (!accepted(display, [&] { XGetInputFocus(display, &with, &revert); }))
+        return false;
+    // None and PointerRoot (1) are no window, and the root is no program's.
+    return with > 1 && with != DefaultRootWindow(display) && (with & ~id_mask) != (host & ~id_mask);
+}
+
 void resize_in_host(Display* display, Window own, unsigned width, unsigned height) {
     if (width && height)
         accepted(display, [&] { XMoveResizeWindow(display, own, 0, 0, width, height); });
@@ -82,10 +91,35 @@ void tell_place(Display* display, Window own) {
     });
 }
 
-void watch_place(Display* display, Window host) {
-    // This program's own interest in the host's window: the host's own
-    // selection of events on it is untouched.
-    accepted(display, [&] { XSelectInput(display, host, StructureNotifyMask); });
+std::vector<Window> windows_above(Display* display, Window parent) {
+    std::vector<Window> found;
+    Window current = parent;
+    for (int depth = 0; depth < 64; ++depth) {
+        Window root = 0, above = 0, *children = nullptr;
+        unsigned int count = 0;
+        const bool there = accepted(display, [&] {
+            if (!XQueryTree(display, current, &root, &above, &children, &count))
+                above = 0;
+            if (children)
+                XFree(children);
+        });
+        if (!there || above == 0 || above == root)
+            break;
+        found.push_back(above);
+        current = above;
+    }
+    return found;
+}
+
+void watch_place(Display* display, Window above) {
+    // This program's own interest in the window: the host's and the window
+    // manager's own selections of events on it are untouched.
+    accepted(display, [&] { XSelectInput(display, above, StructureNotifyMask); });
+}
+
+void forget_place(Display* display, Window above) {
+    // It may be gone already: the server's refusal is not an error here.
+    accepted(display, [&] { XSelectInput(display, above, NoEventMask); });
 }
 
 void make_transient(Display* display, Window dialog, Window host) {

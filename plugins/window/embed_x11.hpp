@@ -13,6 +13,7 @@
 #pragma once
 #include <optional>
 #include <string>
+#include <vector>
 
 // Xlib's own names for its connection and for a window's number, declared
 // here so that a face need not include Xlib's headers, whose macros (None,
@@ -39,6 +40,15 @@ bool place_in_host(XDisplay* display, XWindow own, XWindow parent);
 // the click's time, which the server refuses as older than "now", and the
 // dialog would open without the keyboard.
 void take_keyboard(XDisplay* display, XWindow own, unsigned long time);
+// Whether the keyboard is now with a window of another program than the
+// host's: one that the program which made `host` (host_window()) did not
+// make. With no window at all, it is with no other program. `id_mask`: the
+// part of a window's number that its own program chooses, the same for
+// every program (the "resource-id-mask" the X server gives each connection
+// when it opens, which Xlib does not pass on: a face reads it from its
+// toolkit's connection). The rest of the number says which program made
+// the window.
+bool keyboard_with_another(XDisplay* display, XWindow host, unsigned long id_mask);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);
@@ -52,10 +62,20 @@ void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned hei
 // has moved (see watch_place() for a toolkit that can read the X server's
 // events itself).
 void tell_place(XDisplay* display, XWindow own);
-// Asks the X server to tell this program when `host` (host_window()) is
-// moved or resized: the program then calls tell_place(), so that the
-// toolkit knows where its window is without waiting for the pointer.
-void watch_place(XDisplay* display, XWindow host);
+// The windows that `parent` is in, the nearest first and the screen's root
+// left out: the host's own, and around them a window manager's frame when
+// there is one. They change while the window is open: a window manager
+// that starts or takes the host's window later puts a frame around it, and
+// a host may move the window it gave into another of its windows.
+std::vector<XWindow> windows_above(XDisplay* display, XWindow parent);
+// Asks the X server to tell this program when `above`, one of
+// windows_above(), is moved, resized or put into another window: the
+// program then calls tell_place(), so that the toolkit knows where its
+// window is without waiting for the pointer, and reads windows_above()
+// again when one was put into another window. forget_place() takes the
+// request back for a window that is no longer above.
+void watch_place(XDisplay* display, XWindow above);
+void forget_place(XDisplay* display, XWindow above);
 // The host's window is the one source of this window's size and lifetime
 // (the plan's "Who owns what"). area_of(): the size of `parent` now, in the
 // screen's pixels; nothing when it is not there (any more). follow():

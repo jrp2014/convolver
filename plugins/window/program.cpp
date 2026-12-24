@@ -50,6 +50,35 @@ std::string described(const siginfo_t& info) {
            (name ? " (" + std::string(name) + ")" : std::string());
 }
 
+// What the kernel says of a started program when asked without waiting.
+enum class State {
+    running,   // Or ended and not to be collected yet; or the kernel was interrupted: ask again.
+    collected, // It has ended and this call collected it: `info` says how.
+    hosts,     // No longer this process's to collect: the host collected it.
+    unknown,   // The kernel would not say, and `error` is why.
+};
+// By the handle when there is one, else by the number. Only "no such child"
+// means that the host collected it (a host may wait for all of its children,
+// or ignore their ending). Linux does not interrupt a wait that does not
+// wait, and collects by a handle wherever it gives one (but for Linux 5.3,
+// which gives the handle only): an interrupted call is asked again by the
+// caller, and any other refusal is reported as it is and never taken for an
+// ending.
+State look(int handle, pid_t pid, siginfo_t& info, int& error) noexcept {
+    info = {};
+    const int waited = handle >= 0
+                           ? ::waitid(P_PIDFD, static_cast<id_t>(handle), &info, WEXITED | WNOHANG)
+                           : ::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG);
+    if (waited == 0)
+        return info.si_pid != 0 ? State::collected : State::running;
+    if (errno == EINTR)
+        return State::running;
+    if (errno == ECHILD)
+        return State::hosts;
+    error = errno;
+    return State::unknown;
+}
+
 // The programs stop() left running or uncollected. No view may be open
 // again in this host's run to collect them (the last window has closed), and
 // the host's run loop is only there while a view is, so while any is left a
@@ -115,12 +144,11 @@ class LeftList {
     std::size_t collect_locked() noexcept {
         std::erase_if(list_, [](const Left& one) {
             siginfo_t info{};
-            const int waited =
-                one.handle >= 0
-                    ? ::waitid(P_PIDFD, static_cast<id_t>(one.handle), &info, WEXITED | WNOHANG)
-                    : ::waitid(P_PID, static_cast<id_t>(one.pid), &info, WEXITED | WNOHANG);
-            // Collected now, or no longer this process's to collect.
-            const bool gone = waited != 0 || info.si_pid != 0;
+            int error = 0;
+            // Collected now, or never this process's to collect (the host
+            // has, or the kernel refuses for good). One that still runs, or
+            // a call that was interrupted, is looked at again.
+            const bool gone = look(one.handle, one.pid, info, error) != State::running;
             if (gone && one.handle >= 0)
                 ::close(one.handle);
             return gone;
@@ -257,9 +285,17 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     program->socket_ = ends[0];
     // A handle on the process itself, so that stopping it can never reach
     // another process that has since been given its number (a host may
-    // collect its children's exits itself). Without one, the number is used.
-    // (The kernel opens it close-on-exec.)
+    // collect its children's exits itself). (The kernel opens it
+    // close-on-exec.)
     program->handle_ = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+    // "No such process" already: the program ended and the host collected
+    // it between the two calls (a host that ignores its children's ending
+    // has the kernel do that at once). Its number may be another process's
+    // from now on, one of the host's own included, so it is never waited
+    // for or signalled. Where the kernel gives no handle at all (before
+    // Linux 5.3, in some sandboxes, or with no descriptor to spare) the
+    // number is all there is, and is used.
+    program->hosts_ = program->handle_ < 0 && errno == ESRCH;
     return program;
 }
 
@@ -283,18 +319,25 @@ const std::string& Program::stop() {
     if (socket_ >= 0)
         ::close(socket_);
     socket_ = -1;
-    const idtype_t type = handle_ >= 0 ? P_PIDFD : P_PID;
-    const auto id = static_cast<id_t>(handle_ >= 0 ? handle_ : pid_);
+    if (hosts_) {
+        ending_ = "ended, and the host collected it";
+        collected_ = true;
+        return ending_;
+    }
     siginfo_t info{};
+    State state = State::running;
+    int refused = 0; // Why the kernel would not say (State::unknown).
     const auto began = std::chrono::steady_clock::now();
     // Waits until `until` for the program to end; true once it has ended
-    // and been collected, or the host has collected it.
-    bool ended = false; // The kernel said it ended, though it cannot be collected yet.
-    int waited = 0;
+    // and been collected, the host has collected it, or there is nothing
+    // more to learn by waiting.
+    bool ended = false; // The kernel said it ended, though it is not collected.
     const auto wait_until = [&](std::chrono::steady_clock::time_point until) {
         for (;;) {
-            waited = ::waitid(type, id, &info, WEXITED | WNOHANG);
-            if (waited != 0 || info.si_pid != 0)
+            state = look(handle_, pid_, info, refused);
+            if (state == State::collected || state == State::hosts)
+                return true;
+            if (state == State::unknown && (handle_ < 0 || ended))
                 return true;
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
                 until - std::chrono::steady_clock::now());
@@ -326,10 +369,10 @@ const std::string& Program::stop() {
             unsignalled = errno;
         wait_until(unsignalled ? began : began + most_stop);
     }
-    if (waited != 0) {
-        ending_ = "ended, and the host collected it"; // ECHILD: the host waits for every child.
+    if (state == State::hosts) {
+        ending_ = "ended, and the host collected it";
         collected_ = true;
-    } else if (info.si_pid != 0) {
+    } else if (state == State::collected) {
         // A program that was already on its way out keeps its own ending
         // (its socket closes a moment before it can be collected), also
         // when something else killed it: the system, short of memory.
@@ -337,6 +380,13 @@ const std::string& Program::stop() {
                       ? "was stopped"
                       : described(info);
         collected_ = true;
+    } else if (state == State::unknown) {
+        // Nothing can collect it by this handle or number, so it is not
+        // left for the thread either. Without a handle it was not
+        // signalled: the number could not be checked.
+        ending_ = std::string(ended ? (killed ? "was stopped" : "ended")
+                                    : "was not stopped and may still be running") +
+                  ", and could not be collected (" + std::strerror(refused) + ")";
     } else {
         if (unsignalled)
             ending_ = std::string("could not be stopped (") + std::strerror(unsignalled) +

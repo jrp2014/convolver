@@ -63,8 +63,11 @@ class Program {
     Received receive(Message& out);
     // Closes the socket, gives the program `stop_grace` to end by itself,
     // ends it if it still runs, collects it and says how it ended: "exited
-    // with status 0", "was ended by signal 11 (Segmentation fault)", or
-    // "was stopped" when this call had to end it.
+    // with status 0", "was ended by signal 11 (Segmentation fault)",
+    // "was stopped" when this call had to end it, or "ended, and the host
+    // collected it" when the host did (then, or before a handle on the
+    // program could be opened: a program is never waited for or signalled
+    // by a number that may have passed to another process).
     // Never waits longer than `most_stop`: a program that has not ended by
     // then, or that could not be signalled, is left (collected() is false,
     // and the answer says which) and collected once it has ended, without
@@ -87,6 +90,9 @@ class Program {
     Program() = default;
     pid_t pid_ = -1;
     int handle_ = -1; // A pidfd for pid_, where the kernel gives one.
+    // The host had collected the program before a handle could be opened:
+    // pid_ may be another process's, and is not used.
+    bool hosts_ = false;
     int socket_ = -1;
     bool stopped_ = false;
     bool collected_ = false;

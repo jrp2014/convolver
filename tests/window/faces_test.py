@@ -39,6 +39,9 @@ from pathlib import Path
 
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
+# How long after its file dialog closes the window takes the keyboard back
+# (keyboard_back in plugins/window/qt6/main.cpp), in seconds.
+KEYBOARD_BACK = 0.1
 
 
 class Failure(Exception):  # noqa: N818
@@ -362,10 +365,14 @@ def check(args, env, scratch, notes):
         then the window's place can still change, and the frame is one more
         window on the screen that was not there before.
         """
-        wait_for(
-            lambda: 'window state: Normal' in run(['xprop', '-id', str(top), 'WM_STATE'], env).stdout,
-            f"the window manager to take the host's window {top}",
-        )
+
+        def said():
+            found = run(['xprop', '-id', str(top), 'WM_NAME', 'WM_STATE'], env)
+            return f'the window manager to take the window {top}: xprop says ' + ' '.join(
+                (found.stdout + found.stderr).split()
+            )
+
+        wait_for(lambda: 'window state: Normal' in run(['xprop', '-id', str(top), 'WM_STATE'], env).stdout, said)
 
     def fills(area):
         """The size of the plug-in's area, once it holds one window (the
@@ -607,6 +614,64 @@ def check(args, env, scratch, notes):
         require(host.count('host-key') == 0, "the host got the window's keys after the dialog")
         screen.press(wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button"))
         gone(window, 'after Cancel')
+
+        # The window takes the keyboard back a moment after its dialog
+        # closes, and by then the user may have gone on. Opening the dialog
+        # again at once: the keyboard stays with the new dialog. (The first
+        # is moved from over the button, so that the click reaches it.)
+        def with_keyboard():
+            return run(['xdotool', 'getwindowfocus'], env).stdout.strip()
+
+        def open_dialog():
+            before = shown('.')
+            click(chooser)
+            window = wait_for(lambda: dialog_since(before), 'the file dialog')
+            wait_for(lambda: with_keyboard() == str(window), 'the file dialog to get the keyboard')
+            xdo('windowmove', '--sync', str(window), '700', '800')
+            return window
+
+        chooser = screen.find(face, BUTTONS, CHOOSE)
+        window = open_dialog()
+        xdo('mousemove', *(str(n) for n in centre(chooser)))
+        before = shown('.') - {str(window)}
+        # Escape closes the dialog and the click follows in the same
+        # breath: the X server hands the program the two in that order.
+        xdo('key', 'Escape', 'click', '1')
+        again = wait_for(lambda: dialog_since(before), 'the file dialog, opened again as soon as it closed')
+        wait_for(lambda: with_keyboard() == str(again), 'the dialog opened again to get the keyboard')
+        time.sleep(3 * KEYBOARD_BACK)
+        require(
+            with_keyboard() == str(again),
+            f'the keyboard was taken from a dialog opened again at once: it is with window {with_keyboard()}',
+        )
+        xdo('mousemove', '5', '5')
+        # Going to another program's window as the dialog closes: the
+        # keyboard stays there.
+        elsewhere = subprocess.Popen(
+            ['xev', '-geometry', '300x200+1900+100'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        try:
+            another = int(wait_for(lambda: next(iter(shown('Event Tester')), None), "another program's window"))
+            managed(another)
+            xdo('windowmove', '--sync', str(again), '700', '800')
+            cancel = wait_for(lambda: screen.find(face, BUTTONS, 'Cancel'), "the file dialog's Cancel button")
+            spot = geometry(env, another)[0]
+            there = place_of(another)
+            xdo('mousemove', str(there[0] + spot[0] // 2), str(there[1] + spot[1] // 2))
+            screen.press(cancel)
+            xdo('click', '1')
+            gone(again, 'after Cancel')
+            wait_for(lambda: with_keyboard() == str(another), "another program's window to get the keyboard")
+            time.sleep(3 * KEYBOARD_BACK)
+            require(
+                with_keyboard() == str(another),
+                "the keyboard was taken from another program's window that the user went to as the dialog "
+                f'closed: it is with window {with_keyboard()}',
+            )
+        finally:
+            elsewhere.terminate()
+            elsewhere.wait()
+        xdo('mousemove', '5', '5')
         click(bypass)
         wait_for(lambda: one.state('bypass') == '0', 'a click on Bypass after the dialog')
         xdo('key', 'space')
@@ -700,6 +765,39 @@ def check(args, env, scratch, notes):
         xdo('windowmove', '--sync', str(top), '300', '200')
         time.sleep(0.3)
         tooltip('after the host window moved')
+
+        # The host moves the plug-in's area into another of its windows (a
+        # host that docks its plug-in windows does), the window manager
+        # frames that one, and the user moves it. None of the windows that
+        # were above the plug-in's when it opened is above it now, and the
+        # pointer is elsewhere: the face still knows where on the screen
+        # its controls are.
+        one.done('dock', 'docked')
+        top, area = one.windows()
+        managed(top)
+        xdo('windowmove', '--sync', str(top), '700', '500')
+
+        def bypass_in_area():
+            now = fills(area)
+            if not now:
+                return False
+            left, upper = place_of(area)
+            box = tuple(round(n * units) for n in screen.box(bypass))
+            return (
+                left <= box[0]
+                and box[0] + box[2] <= left + now[0]
+                and upper <= box[1]
+                and box[1] + box[3] <= upper + now[1]
+            )
+
+        wait_for(
+            bypass_in_area,
+            lambda: (
+                'the face to say where Bypass is after the host moved its area to another window and the user '
+                f'moved that: it says {screen.box(bypass)}, and the area is at {place_of(area)}'
+            ),
+        )
+        tooltip("after the host moved the plug-in's area to another window")
 
         # A second instance in the same host, with a window of its own.
         (first,) = programs()
@@ -908,7 +1006,7 @@ def main():
     launcher = next((path for path in LAUNCHERS if Path(path).exists()), None)
     missing = [
         tool
-        for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'dbus-daemon', 'import', 'identify')
+        for tool in ('Xvfb', 'openbox', 'xdotool', 'xwininfo', 'xprop', 'xev', 'dbus-daemon', 'import', 'identify')
         if not shutil.which(tool)
     ]
     if missing or not launcher:

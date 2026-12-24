@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 #include <xcb/xcb.h>
 
 namespace {
@@ -37,6 +38,12 @@ using convolver::window::Shown;
 convolver::window::XDisplay* display() {
     const auto* x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
     return x11 ? x11->display() : nullptr;
+}
+// The part of a window's number that its own program chooses
+// (keyboard_with_another()).
+unsigned long id_mask() {
+    const auto* x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+    return x11 && x11->connection() ? xcb_get_setup(x11->connection())->resource_id_mask : 0;
 }
 
 // The prototype's least size before the desktop's scale, as the other
@@ -188,14 +195,25 @@ class Window final : public QWidget {
         // them (end_choice): they may be anywhere.
         closed_for_user_ = false;
         connect(dialog_, &QDialog::finished, this, [this] {
-            if (closed_for_user_)
-                return;
-            QTimer::singleShot(keyboard_back, this, [this] {
-                if (auto* x = display())
-                    convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
-            });
+            if (!closed_for_user_)
+                QTimer::singleShot(keyboard_back, this, [this] { keyboard_back_here(); });
         });
         dialog_->open();
+    }
+    // By the time the window manager has had its turn the user may have
+    // gone on: with the dialog open again the keyboard is the dialog's,
+    // and with a window of another program's it stays there. (A click in
+    // another window of the host's within that tenth of a second cannot be
+    // told from the window manager's own choice of one, and loses the
+    // keyboard to this window.)
+    void keyboard_back_here() {
+        auto* x = display();
+        if (!x || dialog_ || !isVisible())
+            return;
+        if (convolver::window::keyboard_with_another(x, convolver::window::host_window(x, parent_),
+                                                     id_mask()))
+            return;
+        convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
     }
 
   public:
@@ -260,8 +278,14 @@ class Clicks final : public QObject {
 // window is moved, Qt is told where its window now is (tell_place()).
 class Notices final : public QAbstractNativeEventFilter {
   public:
-    Notices(Session& session, Window& window, WId parent, WId host)
-        : session_(session), window_(window), own_(window.winId()), parent_(parent), host_(host) {}
+    Notices(Session& session, Window& window, WId parent)
+        : session_(session), window_(window), parent_(parent) {}
+    // Once the window is in the host's: the windows above are watched from
+    // here on.
+    void placed(WId own) {
+        own_ = own;
+        watch_above();
+    }
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr* /*result*/) override {
         if (type != "xcb_generic_event_t")
             return false;
@@ -270,7 +294,7 @@ class Notices final : public QAbstractNativeEventFilter {
         // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): xcb's own way to read an event.
         if (kind == XCB_DESTROY_NOTIFY) {
             const auto gone = reinterpret_cast<const xcb_destroy_notify_event_t*>(event)->window;
-            if (gone == own_ || gone == parent_) {
+            if ((own_ && gone == own_) || gone == parent_) {
                 session_.closed_by_host();
                 QApplication::quit();
             }
@@ -278,20 +302,68 @@ class Notices final : public QAbstractNativeEventFilter {
             const auto* changed = reinterpret_cast<const xcb_configure_notify_event_t*>(event);
             if (changed->window == parent_ && changed->width > 0 && changed->height > 0)
                 window_.take({changed->width, changed->height});
-            else if (changed->window == host_)
-                if (auto* x = display())
-                    convolver::window::tell_place(x, own_);
+            else if (is_above(changed->window))
+                tell_place();
+        } else if (kind == XCB_GRAVITY_NOTIFY) {
+            // Moved by a resize of the window it is in.
+            if (is_above(reinterpret_cast<const xcb_gravity_notify_event_t*>(event)->window))
+                tell_place();
+        } else if (kind == XCB_REPARENT_NOTIFY) {
+            // A window manager put a frame around the host's window, or
+            // took it away; or the host moved its window into another.
+            const auto moved = reinterpret_cast<const xcb_reparent_notify_event_t*>(event)->window;
+            if (moved == parent_ || is_above(moved)) {
+                watch_above();
+                tell_place();
+            }
         }
         // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
         return false;
     }
 
   private:
+    bool is_above(WId window) const {
+        return std::find(above_.begin(), above_.end(), window) != above_.end();
+    }
+    void tell_place() {
+        if (auto* x = display(); x && own_)
+            convolver::window::tell_place(x, own_);
+    }
+    // Asks to be told of the windows now above, then reads them again
+    // until the reading finds none it has not asked about (one put around
+    // the host's window between a reading and its asking is told of only
+    // from the asking on), and only then lets go of those no longer above.
+    void watch_above() {
+        auto* x = display();
+        if (!x)
+            return;
+        std::vector<WId> asked = above_;
+        std::vector<WId> now;
+        for (int readings = 0; readings < 8; ++readings) {
+            bool more = false;
+            now.clear();
+            for (const auto one : convolver::window::windows_above(x, parent_)) {
+                now.push_back(one);
+                if (std::find(asked.begin(), asked.end(), one) == asked.end()) {
+                    convolver::window::watch_place(x, one);
+                    asked.push_back(one);
+                    more = true;
+                }
+            }
+            if (!more)
+                break;
+        }
+        for (const auto one : asked)
+            if (std::find(now.begin(), now.end(), one) == now.end())
+                convolver::window::forget_place(x, one);
+        above_ = std::move(now);
+    }
+
     Session& session_;
     Window& window_;
-    WId own_;
-    WId parent_; // The host's window that this one fills.
-    WId host_;   // The host's outer window, which the user moves.
+    WId own_ = 0;
+    WId parent_;             // The host's window that this one fills.
+    std::vector<WId> above_; // The windows that one is in, which the user or the host moves.
 };
 } // namespace
 
@@ -323,8 +395,13 @@ int main(int argc, char** argv) {
         return 0;
     window.refresh();
     // The host's window says how large this one is, now and whenever the
-    // host resizes it: asked to tell first, then read, so that no change
-    // between the two is missed.
+    // host resizes it, and ends this program when the host destroys it:
+    // what the X server tells of it is listened for first, then asked for,
+    // then the size is read, so that no change between them is missed.
+    // (Qt hands on what the server told only once its event loop runs,
+    // below; that this comes first does not depend on it.)
+    Notices notices(session, window, arguments->parent);
+    application.installNativeEventFilter(&notices);
     convolver::window::follow(x, arguments->parent);
     const auto size = convolver::window::area_of(x, arguments->parent);
     if (size)
@@ -340,10 +417,7 @@ int main(int argc, char** argv) {
     window.setAttribute(Qt::WA_AlwaysShowToolTips);
     window.show();
     convolver::window::tell_place(x, window.winId());
-    const WId host = convolver::window::host_window(x, arguments->parent);
-    convolver::window::watch_place(x, host);
-    Notices notices(session, window, arguments->parent, host);
-    application.installNativeEventFilter(&notices);
+    notices.placed(window.winId());
     Clicks clicks(window);
     application.installEventFilter(&clicks);
     QSocketNotifier readable(arguments->socket, QSocketNotifier::Read);

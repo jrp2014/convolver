@@ -20,6 +20,9 @@
 //   adopt      from now on, destroy the plug-in's area when a window put
 //              straight into it is destroyed, telling the view nothing: what
 //              a GTK socket does, and so Ardour's plug-in window
+//   dock       move the plug-in's area into a new window of the host's
+//              and destroy the old one, telling the view nothing: what a
+//              host does that docks and undocks its plug-in windows
 //   destroy    destroy the host's window without telling the view first
 //   remove     tell the view its window is going, then destroy the window
 //   release    tell the view its window is going, and keep the window
@@ -32,7 +35,8 @@
 //   quit
 // and writes a line to standard output for each thing a test waits for,
 // with the instance's number in front for any but the first:
-//   window TOP AREA        the X11 window IDs, after attaching
+//   window TOP AREA        the X11 window IDs, after attaching and after
+//                          "dock"
 //   asked W H              the view asked for this size (and got it)
 //   state bypass=0 status=Active filter=room.wav refused=...
 //                          whenever the plug-in's own state changes
@@ -92,6 +96,25 @@ struct HostWindow {
             if (area)
                 XUnmapWindow(x, area);
         }
+        XSync(x, False);
+    }
+    // The plug-in's area goes into a new top-level window, elsewhere on
+    // the screen, and the old one is destroyed.
+    void dock() {
+        if (!top || !area)
+            return;
+        XWindowAttributes was{};
+        XGetWindowAttributes(x, top, &was);
+        const int screen = DefaultScreen(x);
+        const Window old = top;
+        top = XCreateSimpleWindow(
+            x, RootWindow(x, screen), 420, 260, static_cast<unsigned>(was.width),
+            static_cast<unsigned>(was.height), 0, BlackPixel(x, screen), 0x30363d);
+        XStoreName(x, top, "Convolver test host, docked");
+        XSelectInput(x, top, StructureNotifyMask | KeyPressMask);
+        XReparentWindow(x, area, top, 0, strip);
+        XMapWindow(x, top);
+        XDestroyWindow(x, old);
         XSync(x, False);
     }
     // As a GTK socket does (Ardour's plug-in window): from now on the area
@@ -207,6 +230,10 @@ struct Instance {
         } else if (command == "hide" || command == "show") {
             window.show(command == "show");
             std::cout << prefix << (command == "show" ? "unhidden" : "hidden") << std::endl;
+        } else if (command == "dock") {
+            window.dock();
+            std::cout << prefix << "window " << window.top << ' ' << window.area << std::endl;
+            std::cout << prefix << "docked" << std::endl;
         } else if (command == "destroy") {
             window.destroy();
             std::cout << prefix << "destroyed" << std::endl;

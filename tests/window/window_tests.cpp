@@ -9,16 +9,67 @@
 #include "program.hpp"
 #include "scripted.hpp"
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <csignal>
+#include <cstdarg>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <iostream>
 #include <string>
 #include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
+
+// The kernel's answers about a started program that cannot be had to order
+// (a wait that is interrupted or refused, a program the host has already
+// collected when its handle is asked for): this test program's own waitid()
+// and syscall() stand before the C library's for everything linked into it,
+// the plug-in's side included, and give the answer a case asks for.
+namespace faults {
+std::atomic<int> waitid_error{0}; // What waitid() fails with,
+std::atomic<int> waitid_calls{0}; // for this many calls more.
+std::atomic<int> handle_error{0}; // What the next pidfd_open fails with.
+void wait_fails(int error, int calls = INT_MAX) {
+    waitid_error = error;
+    waitid_calls = calls;
+}
+} // namespace faults
+
+extern "C" {
+// NOLINTBEGIN(cert-dcl37-c,cert-dcl51-cpp,bugprone-reserved-identifier,cppcoreguidelines-pro-type-vararg,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-reinterpret-cast)
+// A call with fewer arguments than six passes on what happens to be in the
+// rest, which the kernel does not read; the address sanitizer is kept from
+// checking those reads.
+__attribute__((no_sanitize("address"))) long syscall(long number, ...) noexcept {
+    static const auto real = reinterpret_cast<long (*)(long, ...)>(::dlsym(RTLD_NEXT, "syscall"));
+    std::array<long, 6> given{};
+    va_list list;
+    va_start(list, number);
+    for (long& one : given)
+        one = va_arg(list, long);
+    va_end(list);
+    if (number == SYS_pidfd_open)
+        if (const int error = faults::handle_error.exchange(0)) {
+            errno = error;
+            return -1;
+        }
+    return real(number, given[0], given[1], given[2], given[3], given[4], given[5]);
+}
+int waitid(idtype_t type, id_t id, siginfo_t* info, int options) {
+    if (faults::waitid_calls.load() > 0 && faults::waitid_calls.fetch_sub(1) > 0) {
+        errno = faults::waitid_error;
+        return -1;
+    }
+    return static_cast<int>(::syscall(SYS_waitid, type, id, info, options, nullptr));
+}
+// NOLINTEND(cert-dcl37-c,cert-dcl51-cpp,bugprone-reserved-identifier,cppcoreguidelines-pro-type-vararg,cppcoreguidelines-pro-bounds-array-to-pointer-decay,cppcoreguidelines-pro-type-reinterpret-cast)
+}
 
 namespace {
 using namespace convolver::window;
@@ -280,6 +331,139 @@ void held_by_another() {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     require(Program::collect() == 0, "a collected program is still listed");
+}
+
+// What the kernel says of a program is taken for an ending only when it is
+// one. (jrp's review of 24 December 2026: an interrupted wait was taken for
+// "the host collected it", and the program was left running; a program the
+// host had already collected was later waited for and signalled by its
+// number, which may be another process's by then.)
+void kernel_answers() {
+    std::string error;
+    const auto stay = [&](const char* commands) {
+        auto script = std::make_unique<Scripted>(commands);
+        auto program = Program::start(program_path(), 1, error);
+        require(program != nullptr, error);
+        script->wait_for(std::string(commands).find("ignore") != std::string::npos ? "ignore"
+                                                                                   : "leave");
+        return std::pair(std::move(script), std::move(program));
+    };
+    // This process's one child now, collected here: how it ended.
+    const auto collect_one = [] {
+        const auto left = children();
+        require(left.size() == 1, std::to_string(left.size()) + " children, not one");
+        siginfo_t info{};
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (::waitid(P_PID, static_cast<id_t>(std::stol(left.front())), &info,
+                        WEXITED | WNOHANG) == 0 &&
+               info.si_pid == 0) {
+            require(std::chrono::steady_clock::now() < until, "the child never ended");
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return info;
+    };
+
+    // Interrupted waits are asked again: a program that ends by itself is
+    // collected, and one that does not is still stopped.
+    {
+        auto [script, program] = stay("hello\nleave\n");
+        faults::wait_fails(EINTR, 3);
+        const std::string how = program->stop();
+        require((how == "exited with status 0" || how == "was stopped") && program->collected(),
+                "a program that ends by itself, with waits interrupted: " + how);
+        require(children().empty(), "it was left uncollected after interrupted waits");
+    }
+    {
+        auto [script, program] = stay("ignore\n");
+        faults::wait_fails(EINTR, 5);
+        const std::string how = program->stop();
+        require(how == "was stopped" && program->collected(),
+                "a stuck program, with waits interrupted: " + how);
+        require(children().empty(), "it was left running after interrupted waits");
+    }
+    // Waits interrupted for longer than a stop may take: the program is
+    // stopped and left to be collected, and looking again while the waits
+    // are still interrupted keeps it listed until it has been.
+    {
+        auto [script, program] = stay("ignore\n");
+        faults::wait_fails(EINTR);
+        const std::string how = program->stop();
+        require(!program->collected() && how.starts_with("was stopped, but cannot be collected"),
+                "a stuck program, with every wait interrupted: " + how);
+        require(Program::collect() == 1 && children().size() == 1,
+                "an uncollected program was dropped at an interrupted wait");
+        faults::wait_fails(0, 0);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!children().empty()) {
+            require(std::chrono::steady_clock::now() < until, "it was never collected");
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        require(Program::collect() == 0, "a collected program is still listed");
+    }
+    // A wait the kernel refuses for another reason is no ending either: the
+    // program is stopped by its handle, and the answer says what was
+    // refused. Nothing could collect it by that handle, so it is not kept.
+    {
+        auto [script, program] = stay("ignore\n");
+        faults::wait_fails(EINVAL);
+        const std::string how = program->stop();
+        faults::wait_fails(0, 0);
+        require(!program->collected() &&
+                    how == "was stopped, and could not be collected (Invalid argument)",
+                "a stuck program, with every wait refused: " + how);
+        require(Program::collect() == 0, "a program that cannot be collected was listed");
+        const siginfo_t ended = collect_one();
+        require(ended.si_code == CLD_KILLED && ended.si_status == SIGKILL,
+                "it was not stopped when its waits were refused");
+    }
+    // The host collected the program (here the test does, as a host that
+    // waits for all of its children would).
+    {
+        auto [script, program] = stay("hello\nleave\n");
+        ::shutdown(program->socket(), SHUT_RDWR); // It ends as when its socket closes.
+        require(collect_one().si_code == CLD_EXITED, "the program did not end by itself");
+        const std::string how = program->stop();
+        require(how == "ended, and the host collected it" && program->collected(), how);
+    }
+    // The host had collected it before a handle on it could be opened: its
+    // number is not used again. The program stands in for whatever has the
+    // number by then, another child of the host's included: it is neither
+    // waited for nor stopped.
+    {
+        faults::handle_error = ESRCH;
+        auto [script, program] = stay("ignore\n");
+        const auto before = std::chrono::steady_clock::now();
+        const std::string how = program->stop();
+        require(how == "ended, and the host collected it" && program->collected(), how);
+        require(std::chrono::steady_clock::now() - before < stop_grace,
+                "a stop with nothing to wait for waited");
+        std::this_thread::sleep_for(stop_grace * 2);
+        const auto left = children();
+        siginfo_t info{};
+        require(left.size() == 1 &&
+                    ::waitid(P_PID, static_cast<id_t>(std::stol(left.front())), &info,
+                             WEXITED | WNOHANG | WNOWAIT) == 0 &&
+                    info.si_pid == 0,
+                "a process that only has the program's old number was stopped or collected");
+        ::kill(static_cast<pid_t>(std::stol(left.front())), SIGKILL);
+        collect_one();
+    }
+    // Where the kernel gives no handle at all, the number is used.
+    {
+        faults::handle_error = ENOSYS;
+        auto [script, program] = stay("ignore\n");
+        const std::string how = program->stop();
+        require(how == "was stopped" && program->collected(), "stopped by its number: " + how);
+        require(children().empty(), "stopped by its number, it was left");
+    }
+    {
+        faults::handle_error = EMFILE;
+        auto [script, program] = stay("hello\nleave\n");
+        const std::string how = program->stop();
+        require((how == "exited with status 0" || how == "was stopped") && program->collected(),
+                "collected by its number: " + how);
+        require(children().empty(), "collected by its number, it was left");
+    }
 }
 
 // A face's end of the socket does not pass to the processes its toolkit
@@ -551,6 +735,7 @@ int main() {
         faces();
         starts_and_stops();
         held_by_another();
+        kernel_answers();
         session_socket();
         summaries();
         program_arguments();

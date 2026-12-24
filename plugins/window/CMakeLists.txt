@@ -74,12 +74,14 @@ if(X11_FOUND)
 endif()
 
 find_package(Qt6 6.2 QUIET COMPONENTS Widgets)
-if(Qt6_FOUND AND X11_FOUND)
+if(Qt6_FOUND AND X11_FOUND AND TARGET X11::xcb)
     add_executable(convolver_window_qt6 qt6/main.cpp)
-    target_link_libraries(convolver_window_qt6 PRIVATE Qt6::Widgets convolver_window_embed_x11)
+    # libxcb for what Qt's own connection to the X server says of itself
+    # (Qt's X11 platform is built on libxcb and loads it in any case).
+    target_link_libraries(convolver_window_qt6 PRIVATE Qt6::Widgets convolver_window_embed_x11 X11::xcb)
     convolver_window_face_program(qt6)
 else()
-    message(STATUS "Linux window prototype: no Qt 6 face (needs Qt 6.2 Widgets and Xlib development files)")
+    message(STATUS "Linux window prototype: no Qt 6 face (needs Qt 6.2 Widgets, Xlib and libxcb development files)")
 endif()
 set(convolver_window_faces "${convolver_window_faces}" PARENT_SCOPE)
 set(convolver_window_face_dir "${convolver_window_face_dir}" PARENT_SCOPE)
