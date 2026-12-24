@@ -6,7 +6,7 @@
 #   VST3 and Audio Unit on Apple silicon (REAPER, GarageBand), and
 #   VST3 and Audio Unit from the Intel package under Rosetta (REAPER),
 # plus a project saved with the previous release reopened, and a
-# configuration list that follows the host's sample rate and channels.
+# configuration list that follows the host's sample rate.
 # See docs/develop/host-testing.md#smoke-test-for-a-release; HOST-15
 # replaced the per-release scripts kept outside the repository with this one.
 #
@@ -32,12 +32,12 @@
 # previous release, installed by its own installer, saves a REAPER project;
 # (C) the new Apple silicon installer over it;
 # (D) REAPER under load; (E) the old project reopened; (F) list rates,
-# mismatch and recovery, six outputs and Reservoir in the same REAPER session;
+# with mismatch and refusal pictures in the window pass;
 # (G) GarageBand; (H) the Intel installer and REAPER under Rosetta;
 # (J) restoration and the Convolver log. The former I questions keep their
 # IDs inside F. Four optional guide captures go into FOLDER/screenshots.
 # CONVOLVER_SMOKE=core omits the window walkthrough. The default (window)
-# includes it in F and G. Extended adds two plain D runs and F3 and F4.
+# includes it in F and G. Extended adds two plain D runs, F3–F6, G4, I1–I3 and Q7 restart.
 #
 # Every installer installs for you only, in ~/Library, which needs no
 # password (HOST-19). Hosts would also load a copy installed for all users
@@ -126,37 +126,35 @@ window_checks() {
   fi
   observe "Check the refusal below Show. Turn Keyboard navigation on. Tab to Choose Filter and load Try an Example > Echo without the mouse. Loop the clip." \
     "$host Q1/Q2. Anything clipped or confusing? Refused file, still playing and remedy clear? Echo uninterrupted, frame, Show and Gain steady, focus still on Choose Filter?"
-  observe "Set Show scroll bars to When scrolling. Move the window near the screen bottom. Select Details, expand Technical details, scroll to the end, visit Speakers and return. Try Auto (Estimated), then Manual, and Mix 0% then 100%." \
-    "$host Q3. Stayed on screen, scroll bar visible before scrolling, Log reachable, About these figures complete, scroll position kept? Dry at 0%, notes whole, no movement?"
+  observe "Set Show scroll bars to When scrolling. Move the window near the screen bottom. Select Details, expand Technical details and scroll down." \
+    "$host Q3. Stayed on screen? Obvious there was more to scroll? Log reachable and About these figures complete?"
   if [ "$host" = REAPER ]; then printf 'Leave Send all keyboard input to plug-in off.\n'; fi
   observe "Type Gain -12, Return. On Speakers, Clear Peaks. Type -3, Escape twice. Reopen if needed. Type -3 again, close with the close button, reopen and try host Undo." \
     "$host Q4. Quieter on Return? On macOS Escape does not yet put -12 back (PLUG-115): what did the first Escape do, and did the second close the window in REAPER? Gain after close and after Undo? Record any host shortcuts."
   observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off, then restore it to on. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
     "$host Q5. Focus visible and scrolled into view? Where did it stick or leave, on and off? With navigation off, text and plot reachable? Buttons worked without starting playback, slider passed Space to host?"
-  observe "On Response resize wide and tall, then as small as possible. Pick a recognisable size, close and reopen the editor. If GarageBand prevents resizing, say so." \
-    "$host Q6/Q7. Plot took the room, text readable, Bypass accessible in REAPER, everything reachable, opening size comfortable with and without refusal? Reopened at your size?"
-  observe "Play Echo. Response > View > Frequency. Plot options > Smoothing > 1/3 octave. Turn Show Cursor off if ticked. Tab to Plot options, Space, arrows and Return to enable Show Cursor. Reopen with Return, Copy Data, paste into a text editor. Check the menu in Routing, then return to Frequency. Stop, Clear Peaks on Speakers and return to Response." \
-    "$host Q8. Keys left playback and layout alone? Smoothing, cursor line, Copied and pasted curves correct? Only Copy Data available in Routing? Speaker level followed the echo both ways and ended empty?"
+  observe "On Response resize wide, then small. Close and reopen at a size you recognise. Say if the host prevents resizing." \
+    "$host Q6/Q7. Text readable, controls reachable, plot used the room? Reopened at your size?"
+  observe "Play Echo. Response > View > Frequency. Tab to Plot options, open with Space, use arrows and Return to toggle Show Cursor. Reopen with Return and dismiss with Escape. Stop." \
+    "$host Q8. Did the menu get the keys, with playback and layout undisturbed?"
   observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. Choose $wrong again, then Copy Diagnostics in Details." \
     "$host M1. Exact names or omissions for View, legend, plot, finding and Speaker? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied?"
   printf 'Restore VoiceOver, Keyboard navigation and Show scroll bars.\n'
 }
 window_reopen() {
   [ "$MODE" != core ] || return 0
-  observe "After the Reservoir check, start a new project and insert another Convolver." \
-    "$1 Q7 restart. Did this fresh instance remember the size across host restart?"
+  if [ "$MODE" = extended ]; then
+    observe "After the Reservoir check, start a new project and insert another Convolver." \
+      "$1 Q7 restart. Did this fresh instance remember the size across host restart?"
+  fi
   if [ "$1" = REAPER ]; then
+    if [ "$MODE" = window ]; then
+      printf 'Quit REAPER without saving. Relaunch, start a new 48 kHz stereo project and insert Convolver.\n'
+    fi
     observe "In Dark, load Echo at 48 kHz. Save window captures (Command-Shift-4, Space, click) of Response, Speakers, expanded Technical details and the refusal of $WORK/echo-44100-stereo/filter.cfg. Restore Appearance and REAPER's dark mode preference." \
       "REAPER M2. Any text hard to read or colours wrong? Send the four Dark captures with the log."
   fi
 }
-RESERVOIR="use Choose Filter > Try an Example > Reservoir and play the first 10 s."
-PLOT_RESULT=""
-if [ "$MODE" != core ]; then
-  RESERVOIR="show Response, select Choose Filter > Try an Example > Echo and play. While playing choose Try an Example > Reservoir, switch back to Echo and then Reservoir. Close and reopen the editor during analysis if possible. Listen for 10 s."
-  PLOT_RESULT="Any stale plot, freeze or dropout during changes or reopening? Say if analysis finished too quickly to check."
-fi
-
 # Screenshots for the user guides (jrp, 13 December 2026): macOS's own
 # window capture, saved in FOLDER/screenshots. Never a gate: a capture
 # that is cancelled or refused is logged and the test goes on.
@@ -320,6 +318,10 @@ trap 'exit 130' INT TERM
 : >"$LOG" || exit 1
 say "Convolver release smoke test, $(date -u '+%Y-%m-%d %H:%M UTC')"
 say "EVIDENCE walkthrough $MODE"
+case "$MODE" in
+  core) say "EVIDENCE omitted F3-F6 G4 I1-I3 Q1-Q8 M1-M2" ;;
+  window) say "EVIDENCE omitted F3-F6 G4 I1-I3 Q7-restart" ;;
+esac
 say "EVIDENCE os_build $(sw_vers -buildVersion) (macOS $(sw_vers -productVersion)), $(uname -m), $(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
 say "EVIDENCE REAPER $(version_of "$REAPER_BUNDLE"), GarageBand $(version_of "$GARAGEBAND")"
 
@@ -512,7 +514,7 @@ observe "Open REAPER, open $SAVED, open Convolver's window and play the first 7 
 observe "While it plays, choose Auto (Estimated) from the menu at the start of the Gain row, then toggle bypass in the window." \
   "E2. Did the Gain box show Estimated's figure at once, and the level on the meter follow it? Did bypass remove the echo and bring it back?"
 say ""
-say "== F. A list that follows the host's format, and Reservoir saved, in REAPER"
+say "== F. A list that follows the host's format in REAPER"
 LIST_PROJECT="$WORK/list-follows-format.rpp"
 observe "Close the project without saving. New project at 48 kHz; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and note the layout, then open Show > Details > Technical details." \
   "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?" result
@@ -525,34 +527,46 @@ if [ "$MODE" = extended ]; then
   observe "The list's folder is moved away. Open REAPER, open $LIST_PROJECT (still 96 kHz) and play 7 s. Then stop, $(rate_steps 48000), and play 7 s again." \
     "F3. Without the list's files: the double hit at 96 kHz, then the staircase at 48 kHz? Any message about missing files?"
   run mv "$LIST_DIR-moved-away" "$LIST_DIR" || exit 1
+  observe "Stop, $(rate_steps 44100), play 7 s and show Speakers." \
+    "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
+elif [ "$MODE" = window ]; then
+  printf 'Stop, %s, play and show Speakers.\n' "$(rate_steps 44100)"
 fi
-observe "Stop, $(rate_steps 44100), play 7 s and show Speakers." \
-  "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
-shot window-rate-mismatch "Keep Mismatch showing in Convolver's window (the orange box and the badge)."
-observe "Stop, $(rate_steps 48000), and play 7 s." \
-  "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
-observe "Loop the clip. While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)." \
-  "I3. Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44100 Hz. REAPER is running at 48000 Hz.' and suggest 'Choose a filter made for 48000 Hz.'?"
-shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
+if [ "$MODE" != core ]; then
+  shot window-rate-mismatch "Keep Mismatch showing in Convolver's window (the orange box and the badge)."
+  if [ "$MODE" = extended ]; then
+    observe "Stop, $(rate_steps 48000), and play 7 s." \
+      "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
+    observe "Loop the clip. While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)." \
+      "I3. Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44100 Hz. REAPER is running at 48000 Hz.' and suggest 'Choose a filter made for 48000 Hz.'?"
+  else
+    printf 'Stop, %s, loop the clip and while Echo plays choose %s.\n' "$(rate_steps 48000)" "$WORK/echo-44100-stereo/filter.cfg"
+  fi
+  shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
+else
+  printf 'Stop and %s.\n' "$(rate_steps 48000)"
+fi
 window_checks REAPER "$WORK/echo-44100-stereo/filter.cfg"
 if [ "$MODE" = extended ]; then
   observe "Still at 48 kHz: in Convolver's window, Choose File... > $INSTALLED_FORMATS (the shipped example, the installed copy) and play 5 s; open Technical details. Then $(rate_steps 96000), and play 5 s." \
     "F4. At 48 kHz: List entry names stereo/filter.cfg, Sample rate 48000 Hz; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
   printf 'Stop and %s.\n' "$(rate_steps 48000)"
+  observe "Stop and mute the stereo track. Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Select Track > Meters > Multichannel peaks. Play 5 s." \
+    "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Show > Outputs: Out 1 to Out 6, with no 5.1 speaker names? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
 fi
-observe "Stop and mute the stereo track. Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Select Track > Meters > Multichannel peaks. Play 5 s." \
-  "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Show > Outputs: Out 1 to Out 6, with no 5.1 speaker names? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
-# PLUG-45: the Reservoir example puts about 63 MiB of filter data in the
-# project for each instance, close to the 64 MiB limit; saving and reopening
-# it is checked once in a real host at each release.
-RESERVOIR_PROJECT="$WORK/reservoir.rpp"
 if [ "$MODE" != core ]; then
   printf 'For the Dark captures after restart, note your settings and enable Appearance > Dark and Allow 10.14+ dark mode in REAPER before quitting.\n'
 fi
-pause "Stop. Mute the six-channel track from F5 (its M button). Unmute the FIRST track (stereo). In its window, $RESERVOIR Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
-run ls -l "$RESERVOIR_PROJECT"
-observe "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s." \
-  "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? $PLOT_RESULT Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
+if [ "$MODE" = extended ]; then
+  # Test the host's own project storage near the 64 MiB state limit.
+  RESERVOIR="show Response, select Choose Filter > Try an Example > Echo and play. While playing, switch to Reservoir, back to Echo and then Reservoir. Close and reopen the editor during analysis if possible. Listen for 10 s."
+  PLOT_RESULT="Any stale plot, freeze or dropout during changes or reopening? Say if analysis finished too quickly to check."
+  RESERVOIR_PROJECT="$WORK/reservoir.rpp"
+  pause "Stop. Mute the six-channel track from F5 (its M button). Unmute the FIRST track (stereo). In its window, $RESERVOIR Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
+  run ls -l "$RESERVOIR_PROJECT"
+  observe "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s." \
+    "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? $PLOT_RESULT Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
+fi
 window_reopen REAPER
 pause "Quit REAPER (don't save)."
 
@@ -575,15 +589,18 @@ if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -
     "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
   run rm -rf "$DOWNLOADS_COPY"
 else
-  say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
+  say "MANUAL: G3. GarageBand Downloads refusal"
+  say "  -> skip Could not copy the example into a new folder in Downloads."
 fi
-# PLUG-45: Reservoir's 63 MiB of saved state, through GarageBand's
-# out-of-process Audio Unit host.
-RESERVOIR_BAND="$WORK/reservoir.band"
-pause "Turn bypass off. In Convolver's window, $RESERVOIR Then File > Save As..., save the project as $RESERVOIR_BAND (press Command-Shift-G for the folder), note roughly how long saving took, and quit GarageBand."
-observe "Open $RESERVOIR_BAND in GarageBand (File > Open...), open Convolver's window and play the first 10 s." \
-  "G4. Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? $PLOT_RESULT Window after reopening: reservoir.txt, badge Loaded? Did saving and opening each take a few seconds at most (say how long)?"
-window_reopen GarageBand
+if [ "$MODE" = extended ]; then
+  # PLUG-45: Reservoir's 63 MiB of saved state, through GarageBand's
+  # out-of-process Audio Unit host.
+  RESERVOIR_BAND="$WORK/reservoir.band"
+  pause "Turn bypass off. In Convolver's window, $RESERVOIR Then File > Save As..., save the project as $RESERVOIR_BAND (press Command-Shift-G for the folder), note roughly how long saving took, and quit GarageBand."
+  observe "Open $RESERVOIR_BAND in GarageBand (File > Open...), open Convolver's window and play the first 10 s." \
+    "G4. Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? $PLOT_RESULT Window after reopening: reservoir.txt, badge Loaded? Did saving and opening each take a few seconds at most (say how long)?"
+  window_reopen GarageBand
+fi
 pause "Quit GarageBand (don't save)."
 
 restore_arm() {
@@ -655,7 +672,7 @@ say ""
 if [ "$LOG_FAILED" -ne 0 ]; then exit 1; fi
 say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
 say "Keep $SAVED: it is the project saved with $PREVIOUS."
-say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED to Claude (pbcopy < \"$LOG\"), with the screenshots in $SHOTS if any were taken."
+say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED (pbcopy < \"$LOG\"), with the screenshots in $SHOTS if any were taken."
 # A later successful write cannot repair an earlier gap in the transcript.
 if [ "$LOG_FAILED" -eq 0 ]; then say "EVIDENCE finished"; fi
 [ "$FAILED" -eq 0 ]

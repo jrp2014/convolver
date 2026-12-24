@@ -4820,6 +4820,50 @@ void larger_blocks_while_active() {
     std::filesystem::remove_all(folder);
 }
 
+// HOST-28: save the full four-rate Reservoir list, then play it through
+// another processor with no file choice. Compare both channels of the tail.
+void reservoir_reopen() {
+    MemoryStream component, controller;
+    const auto play = [&](bool reopen) {
+        HostApplication context;
+        Handler handler;
+        Processor p;
+        Controller c;
+        prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "Reservoir");
+        if (reopen) {
+            require(p.setState(rewound(component)) == kResultOk &&
+                        c.setComponentState(rewound(component)) == kResultOk &&
+                        c.setState(rewound(controller)) == kResultOk,
+                    "restore Reservoir");
+        } else {
+            require(c.load_file(CONVOLVER_TRY_EXAMPLES_DIR "/reservoir.txt"), "load Reservoir");
+        }
+        ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+        start_processing(p, setup, "Reservoir start");
+        Block block(2, 2, 512);
+        block.in[0][0] = block.in[1][0] = 1;
+        std::vector<float> audio;
+        for (int n = 0; n < 48; ++n) {
+            require(p.process(block.data) == kResultOk, "Reservoir render");
+            block.in[0][0] = block.in[1][0] = 0;
+            for (const auto& channel : block.out)
+                audio.insert(audio.end(), channel.begin(), channel.end());
+        }
+        for (const auto& channel : block.out)
+            require(std::any_of(channel.begin(), channel.end(),
+                                [](float v) { return std::abs(v) > 1e-8f; }),
+                    "Reservoir has no tail");
+        if (!reopen)
+            require(p.getState(&component) == kResultOk && c.getState(&controller) == kResultOk,
+                    "save Reservoir");
+        deactivate(p);
+        disconnect_and_terminate(p, c);
+        return audio;
+    };
+    const auto before = play(false);
+    require(before == play(true), "reopened Reservoir audio changed");
+}
+
 // HOST-17 (2), in REAPER's order: the window's List entry line and name
 // for a list chosen while the host plays, after a rate change and after
 // reopening the project, without the list's files, on other channels. Each
@@ -4876,6 +4920,39 @@ void list_window_entry() {
         names(c, "stereo-96000.wav (entry 1", "at 96 kHz");
         require(p.getState(&component) == kResultOk && c.getState(&controller) == kResultOk,
                 "list entry: save the project");
+        // HOST-28: the same instance goes silent at the missing rate,
+        // recovers without a reload, then refuses another file while playing.
+        require(p.setActive(false) == kResultOk, "list: stop at 96 kHz");
+        ProcessSetup at44{kRealtime, kSample32, 512, 44100};
+        activate_processing(p, at44, "list: start at the missing rate");
+        const auto probe = [&](bool silent) {
+            Block b(2, 2, 512);
+            b.in[0][0] = b.in[1][0] = 1;
+            require(p.process(b.data) == kResultOk, "list: render stereo impulse");
+            for (const auto& channel : b.out)
+                for (std::size_t i = 0; i < channel.size(); ++i)
+                    require(std::abs(channel[i] - (!silent && i == 0 ? .5f : 0.f)) < 1e-5f,
+                            silent ? "mismatch leaked audio" : "list lost its impulse");
+        };
+        probe(true);
+        const auto mismatch = shown(c.report());
+        require(mismatch.status_name == "Mismatch" &&
+                    mismatch.status.text.find("48000") != std::string::npos &&
+                    mismatch.status.text.find("96000") != std::string::npos,
+                "list mismatch: " + mismatch.status.text);
+        require(p.setActive(false) == kResultOk, "list: stop on mismatch");
+        activate_processing(p, at48, "list: back to 48 kHz");
+        probe(false);
+        names(c, "stereo-48000.wav (entry 2", "back at 48 kHz");
+        write_impulse_wav(folder / "wrong.wav", 44100, 2, 8);
+        require(!c.load_file((folder / "wrong.wav").string()), "list accepted a wrong rate");
+        probe(false);
+        const auto refusal = shown(c.report());
+        require(refusal.filter_refused.find("wrong.wav") != std::string::npos &&
+                    refusal.filter_playing.find("stereo-48000.wav") != std::string::npos &&
+                    refusal.explanation.find("48000") != std::string::npos,
+                "list refusal: " + refusal.filter_refused + " " + refusal.filter_playing + " " +
+                    refusal.explanation);
         p.setActive(false);
         disconnect_and_terminate(p, c);
     }
@@ -4903,6 +4980,11 @@ void list_window_entry() {
     require(!p.failure() && p.status().text.find("Filter loaded: 48000 Hz, 2 in, 6 out") == 0,
             ("list entry: reopened, status " + p.status().text).c_str());
     names(c, "crossover.cfg (entry 3", "reopened on six outputs");
+    const auto outputs = shown(c.report()).outputs;
+    require(outputs.size() == 6, "list: six crossover outputs");
+    for (std::size_t i = 0; i < outputs.size(); ++i)
+        require(outputs[i].name == "Out " + std::to_string(i + 1) && outputs[i].speaker.empty(),
+                "host speaker label on crossover output " + std::to_string(i + 1));
     p.setActive(false);
     disconnect_and_terminate(p, c);
 }
@@ -7477,6 +7559,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"rate_changed_while_active", rate_changed_while_active},
         {"larger_blocks_while_active", larger_blocks_while_active},
         {"list_window_entry", list_window_entry},
+        {"reservoir_reopen", reservoir_reopen},
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
