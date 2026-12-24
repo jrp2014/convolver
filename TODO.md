@@ -293,12 +293,13 @@ Media Foundation items are parked by owner decision instead.
   by jrp on 24 December 2026, after a user's 64-bit VSTHost failure
   (PR #789). The program, its report and its tests are in PR #799;
   installing it with both installers, beside the command-line tools, waits
-  for PRs #789 and #792. Whether each release page also offers it on its
-  own, for a computer whose installation is broken, waits for jrp. Not yet
+  for PRs #789 and #792, and so does offering it on each release page as a
+  download of its own, for a computer whose installation is broken. Not yet
   checked: whether the recorded Visual C++ runtime is new enough for the
   plug-in (only that its libraries are present). **Done when** both
-  installers install it, the user guide's problem-report page names it, and
-  CI runs the 32-bit build on Windows after installing both architectures.
+  installers install it, each release page offers it on its own, the user
+  guide's problem-report page names it, and CI runs the 32-bit build on
+  Windows after installing both architectures.
 
 ## Plug-ins: VST3, LV2 and AU
 
