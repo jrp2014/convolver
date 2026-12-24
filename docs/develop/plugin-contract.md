@@ -1294,7 +1294,10 @@ How each adapter meets the contract where its format differs:
   and none moves a control; under the top line come the filter's
   description (one line, its room kept with no filter), the workspace bar,
   then the problem with a separator under it, so neither a filter nor a
-  problem coming or going moves the bar; which
+  problem coming or going moves the bar; the status has a slot as wide as
+  its widest ordinary word (`status_slot_words()`, PLUG-116), its symbol at
+  the slot's start, so a change of status moves neither it nor the name
+  and leaves what of the line fits as it was; which
   parts of the top line give way, the least height and what of a message
   stays in view come from `top_line_fit()`, `least_height()` and
   `kept_message()`; the problem's explanation gives up height

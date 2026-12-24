@@ -272,6 +272,16 @@ struct TopLineFit {
 };
 TopLineFit top_line_fit(double room, double choose, double status, double bypass);
 
+// PLUG-116 (jrp's review of 1.4.70, 23 December 2026): every word the top
+// line's status shows in ordinary use: the Status parameter's names and the
+// Audio Unit's "Loaded" (words::loaded). Each window gives the status a slot
+// as wide as the widest of these in its own font, its symbol at the slot's
+// start and the word after it, so a change of status moves neither the
+// filter's name nor the status, and top_line_fit() gets the same width
+// whatever the word. A rarer, wider word (words::status_unavailable)
+// widens the slot while it shows.
+std::vector<std::string> status_slot_words();
+
 // PLUG-117: the four kinds of change a window sees, and what each may
 // touch. A host or user resize, or a new scale, recalculates the space;
 // a workspace chosen shares the height out again, and that workspace gets
@@ -522,6 +532,10 @@ inline constexpr const char* data_not_copied = "Could not copy the data. Try aga
 inline constexpr const char* host_and_signal = "Host and signal";
 inline constexpr const char* technical_details = "Technical details";
 inline constexpr const char* status_details = "Filter status details"; // The message, spoken.
+// The Audio Unit's status for Active: its host can bypass it unseen (show:).
+inline constexpr const char* loaded = "Loaded";
+// DIAG-28: the status when the plug-in gave no report.
+inline constexpr const char* status_unavailable = "Status unavailable";
 } // namespace words
 
 // One recent file in the Choose Filter menu: "room.cfg — Filters" (the file's name and

@@ -2389,12 +2389,12 @@ std::pair<int, int> ink(HWND control) {
     return last < 0 ? std::pair{0, 0} : std::pair{first, last + 1};
 }
 
-// VST3-52 (jrp's 1.4.68 walkthrough): the status word, right-aligned in a
-// label as wide as the word, shows whole after a longer word. The label
-// then narrows from the left; moved with its old pixels, it kept the
-// longer word's place, so REAPER showed "Acti" after Bypassed and Audacity
-// nothing after Waiting for host. What the screen shows must be what the
-// label paints.
+// VST3-52 (jrp's 1.4.68 walkthrough): the status word shows whole after a
+// longer word. Its label, right-aligned and as wide as the word, narrowed
+// from the left; moved with its old pixels, it kept the longer word's
+// place, so REAPER showed "Acti" after Bypassed and Audacity nothing after
+// Waiting for host. PLUG-116 gave it a slot that does not move. What the
+// screen shows must be what the label paints.
 void status_word() {
     SurroundCrossover session;
     Controller& c = session.c;
@@ -2422,9 +2422,45 @@ void status_word() {
     };
     shows_whole(L"Active");
     c.setParamNormalized(bypass_id, 1.0);
-    shows_whole(L"Bypassed"); // Wider, to the left.
+    shows_whole(L"Bypassed"); // Wider.
     c.setParamNormalized(bypass_id, 0.0);
     shows_whole(L"Active"); // Narrower again.
+    // PLUG-116 (jrp's review of 1.4.70): a change of status moves nothing
+    // on the top line. Choose Filter, the filter's name, the status's slot
+    // and Bypass keep their places, at the opening width and in a window a
+    // host keeps narrower than the least width.
+    const std::array top_line{item(shown, win::choose), item(shown, win::filter_name), status,
+                              item(shown, win::bypass)};
+    const auto places = [&] {
+        std::array<RECT, top_line.size()> r{};
+        for (std::size_t i = 0; i < top_line.size(); ++i)
+            r[i] = own_rect(top_line[i]);
+        return r;
+    };
+    const auto same = [](const auto& a, const auto& b) {
+        return std::ranges::equal(
+            a, b, [](const RECT& x, const RECT& y) { return EqualRect(&x, &y) != FALSE; });
+    };
+    for (const int width : {size.getWidth(), size.getWidth() * 5 / 7}) {
+        ViewRect given(0, 0, width, size.getHeight());
+        require(view->onSize(&given) == kResultTrue, "status word: onSize");
+        pump();
+        shows_whole(L"Active");
+        const auto active = places();
+        const auto unmoved = [&](const wchar_t* word) {
+            shows_whole(word);
+            require(same(places(), active), "status word: " + utf8(word) +
+                                                " moved the top line at " + std::to_string(width));
+        };
+        session.p.setActive(false);
+        unmoved(L"Waiting for host"); // The widest.
+        session.p.setActive(true);
+        unmoved(L"Active");
+        c.setParamNormalized(bypass_id, 1.0);
+        unmoved(L"Bypassed");
+        c.setParamNormalized(bypass_id, 0.0);
+        unmoved(L"Active");
+    }
     require(view->removed() == kResultOk, "status word: remove");
     view->release();
     DestroyWindow(host);

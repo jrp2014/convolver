@@ -130,7 +130,7 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
     WindowContent c;
     if (!report) {
         c.title = "Convolver";
-        c.status_name = "Status unavailable"; // DIAG-28
+        c.status_name = words::status_unavailable; // DIAG-28
         c.problem = "Could not read the plug-in's current status.";
         // DIAG-17: nothing is known about what bypass plays.
         c.bypass_help = "Turns the filter off; the host records the change like any other.";
@@ -435,6 +435,12 @@ TopLineFit top_line_fit(double room, double choose, double status, double bypass
     const double start = f.choose ? choose + layout::after_choose : 0;
     f.status = status > 0 && (f.choose || !(choose > 0)) && start + status + end <= room;
     return f;
+}
+
+std::vector<std::string> status_slot_words() {
+    std::vector<std::string> out(host_status_names.begin(), host_status_names.end());
+    out.emplace_back(words::loaded);
+    return out;
 }
 
 FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& now) {

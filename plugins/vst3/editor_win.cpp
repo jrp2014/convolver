@@ -1648,7 +1648,7 @@ void Editor::create_controls() {
                    win::choose);
     screen_readers_.name(choose_, wide(words::choose_filter));
     name_ = make(L"STATIC", L"", shown | label | SS_PATHELLIPSIS | SS_NOTIFY, win::filter_name);
-    status_ = make(L"STATIC", L"", shown | SS_RIGHT | SS_NOPREFIX | SS_NOTIFY, win::status);
+    status_ = make(L"STATIC", L"", shown | SS_LEFT | SS_NOPREFIX | SS_NOTIFY, win::status);
     bypass_ =
         make(L"BUTTON", wide(words::bypass), shown | WS_TABSTOP | BS_AUTOCHECKBOX, win::bypass);
     // PLUG-110: everything under the top line is in the body, and the
@@ -2321,8 +2321,14 @@ int Editor::arrange(bool place_controls, bool defer) {
             px(check_height), bypassable);
         const int before_bypass =
             bypassable ? bypass_left - px(layout::before_bypass) : left + full;
-        const std::wstring status = wide(c.status_name);
-        const int status_wide = extent(strong_, status).cx + px(2);
+        // PLUG-116: the status's slot, as wide as its widest ordinary word
+        // (status_slot_words()), the word written from its start: a change
+        // of status moves neither it nor the name, and the label keeps its
+        // size. A rarer, wider word widens it while it shows.
+        int status_wide = extent(strong_, wide(c.status_name)).cx;
+        for (const auto& word : status_slot_words())
+            status_wide = std::max(status_wide, static_cast<int>(extent(strong_, wide(word)).cx));
+        status_wide += px(2);
         const int status_left = before_bypass - status_wide;
         const int dot_size = px(dot);
         // What of it the room has (top_line_fit()), in units.

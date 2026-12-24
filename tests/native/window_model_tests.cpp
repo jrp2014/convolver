@@ -558,6 +558,20 @@ void frame_tests() {
     require(top_line_fit(120 + layout::after_choose + 90, 120, 90, 0) == TopLineFit{true, true},
             "no Bypass parameter");
 
+    // PLUG-116: the status's slot holds every ordinary word, so a change
+    // of status changes neither the slot nor what of the line fits.
+    const auto statuses = status_slot_words();
+    require(std::ranges::all_of(host_status_names,
+                                [&](const char* name) {
+                                    return std::ranges::find(statuses, name) != statuses.end();
+                                }) &&
+                std::ranges::find(statuses, words::loaded) != statuses.end() &&
+                std::ranges::find(statuses, words::status_unavailable) == statuses.end(),
+            "the status slot's words: the Status names and Loaded, not the rare Status "
+            "unavailable");
+    require(std::ranges::find(statuses, std::string("Waiting for host")) != statuses.end(),
+            "the longest Status name is in the slot");
+
     // PLUG-117: the four kinds of change, the largest one counting.
     const FrameKey key{.width = 560,
                        .height = 640,

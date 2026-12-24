@@ -618,8 +618,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                            weight:NSFontWeightSemibold],
                          [NSColor labelColor]);
     _statusField.accessibilityLabel = @"Status";
+    _statusField.alignment = NSTextAlignmentLeft;
     [_statusField setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                            forOrientation:NSLayoutConstraintOrientationHorizontal];
+    // PLUG-116: a slot as wide as the widest ordinary word
+    // (status_slot_words()), the word written from its start, so a change
+    // of status moves neither it nor the name, and what of the line fits
+    // (fitTopLine:) does not depend on the word. A rarer, wider word
+    // widens it while it shows.
+    CGFloat status_slot = 0;
+    for (const auto& word : status_slot_words()) {
+        _statusField.stringValue = ns(word);
+        status_slot = std::max(status_slot, ceil(_statusField.fittingSize.width));
+    }
+    _statusField.stringValue = @"";
+    [_statusField.widthAnchor constraintGreaterThanOrEqualToConstant:status_slot].active = YES;
     NSStackView* badge =
         stack(@[ _statusSymbol, _statusField ], NSUserInterfaceLayoutOrientationHorizontal, 4);
     _bypassButton = [NSButton checkboxWithTitle:@(words::bypass)
@@ -1993,7 +2006,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // property) cannot say Active: the host may be bypassing the plug-in.
     // A bypass the plug-in does receive still reads Bypassed.
     const bool loaded = !bypass_ && c.status == static_cast<int>(convolver::HostStatus::active);
-    _statusField.stringValue = loaded ? @"Loaded" : ns(c.status_name);
+    NSString* status = loaded ? @(words::loaded) : ns(c.status_name);
+    const BOOL reworded = ![_statusField.stringValue isEqualToString:status];
+    _statusField.stringValue = status;
+    // PLUG-116: the slot keeps the fit for every ordinary word; a rarer,
+    // wider one (or its going) is fitted again here, not only on a resize.
+    if (reworded && !building_)
+        [self fitTopLine:NSWidth(self.frame)];
     // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
