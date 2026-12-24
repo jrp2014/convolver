@@ -18,7 +18,11 @@
   each, an upgrade of each to the candidate, each installed plug-in opened in
   the VSTHost of its own architecture, then each uninstalled and installed
   again while the other stays, which must be unchanged after every step
-  (`tests/release/windows_side_by_side.py`). On 23 December 2026, from
+  (`tests/release/windows_side_by_side.py`). The second package's previous
+  release is also removed by its own uninstaller once the first is the
+  candidate, and what both share in the user's account (a per-user
+  `Convolver.vst3` holding both binaries, the log and Older copies) must
+  not change at any step. On 23 December 2026, from
   1.4.53 to 1.4.71, neither installer touched the other's files or
   registry values. Once, on 24 December 2026, the job also opened the
   installed 32-bit 1.4.71 in the 64-bit VSTHost 1.58 with both packages

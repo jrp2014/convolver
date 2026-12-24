@@ -15,15 +15,25 @@ user who has both kinds of host would:
 4. the first uninstalled, then installed again, now after the second, then
    the second uninstalled, and last the first.
 
+Between 1 and 2, the second package's previous release is also uninstalled
+by its own, older uninstaller while the first is already the candidate,
+and installed again.
+
 After every step it checks that the package not acted on kept every file,
 byte for byte, and its registry values, and that each bundle holds only its
-own architecture's binary. The candidate's files must match its ZIP.
+own architecture's binary. The candidate's files must match its ZIP. What
+the two share in the user's own folders must not change at any step: a
+Convolver.vst3 in the account's VST3 folder holding both architectures'
+binaries (which both installers leave in place), the Convolver log and the
+folder of older copies, all seeded before the first step.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import winreg
@@ -40,6 +50,39 @@ VSTHOST = {'x86': 'x86', 'x86_64': 'x64'}
 IDENTITIES = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['windows_installer']
 REGISTRY_KEY = IDENTITIES['registry_key']
 UNINSTALL_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + IDENTITIES['uninstall_key']
+PROCESSOR_CID = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))['vst3']['processor_class_id']
+# The folders both installations share, in the account that runs them: the
+# installers name them $LOCALAPPDATA\Programs\Common\VST3 and
+# $LOCALAPPDATA\Convolver (the log, and Older copies).
+LOCAL = Path(os.environ.get('LOCALAPPDATA', ''))
+USER_COPY = LOCAL / 'Programs/Common/VST3/Convolver.vst3'
+USER_DATA = LOCAL / 'Convolver'
+# windows_installer.py's bundle fixture, loaded by its path alone.
+_spec = importlib.util.spec_from_file_location('windows_installer', ROOT / 'tests/release/windows_installer.py')
+_installer_tests = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_installer_tests)
+
+
+def seed_shared():
+    """What a user of both packages may have in their own folders."""
+    for path in (USER_COPY, USER_DATA):
+        if path.exists():
+            raise RuntimeError(f'refusing to run over an existing {path}')
+    _installer_tests.seed_user_copy(USER_COPY, PLUGIN_FOLDERS['x86_64'], '0.0.1', PROCESSOR_CID, PLUGIN_FOLDERS['x86'])
+    (USER_DATA / 'Older copies/Convolver 0.0.1.vst3').mkdir(parents=True)
+    (USER_DATA / 'Older copies/Convolver 0.0.1.vst3/marker.txt').write_text('an older copy\n', encoding='utf-8')
+    (USER_DATA / 'Convolver.log').write_text('a log line from an earlier session\n', encoding='utf-8')
+
+
+def shared():
+    """{path: SHA-256} of every file in the folders both installations share."""
+    return {
+        str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+        for folder in (USER_COPY, USER_DATA)
+        if folder.exists()
+        for p in sorted(folder.rglob('*'))
+        if p.is_file()
+    }
 
 
 class Package:
@@ -216,6 +259,9 @@ def check(candidate, previous, first, work, vsthost_cache=None):
     a, b = order
     print(f'Previous release {old_version[a.architecture]}, then this candidate {new_version[a.architecture]}')
 
+    seed_shared()
+    seeded = shared()
+
     def step(name, package, action):
         other = b if package is a else a
         before = other.snapshot() if other.installed() else None
@@ -223,6 +269,7 @@ def check(candidate, previous, first, work, vsthost_cache=None):
         action()
         if before is not None:
             unchanged(other, before, name)
+        assert shared() == seeded, f"{name} changed the user's own folders: {shared()} instead of {seeded}"
 
     for package in order:
         step(
@@ -231,13 +278,21 @@ def check(candidate, previous, first, work, vsthost_cache=None):
             lambda p=package: p.run(old_setup[p.architecture]),
         )
         package.check_installed(old_version[package.architecture])
-    for package in order:
-        step(f'Upgrading the {package}', package, lambda p=package: p.run(new_setup[p.architecture]))
-        package.check_installed(new_version[package.architecture], unpacked[package.architecture])
+    step(f'Upgrading the {a}', a, lambda: a.run(new_setup[a.architecture]))
+    a.check_installed(new_version[a.architecture], unpacked[a.architecture])
+    step(f'Uninstalling the previous {b} with its own uninstaller', b, b.uninstall)
+    b.check_removed()
+    step(f'Installing the previous {b} again', b, lambda: b.run(old_setup[b.architecture]))
+    b.check_installed(old_version[b.architecture])
+    step(f'Upgrading the {b}', b, lambda: b.run(new_setup[b.architecture]))
+    b.check_installed(new_version[b.architecture], unpacked[b.architecture])
     if vsthost_cache is not None:
         for package in order:
             print(f'Opening the installed {package} plug-in in its VSTHost', flush=True)
             open_in_vsthost(package, vsthost_cache, work / f'vsthost {package.architecture}')
+        # Only the installers are under test: a plug-in may keep its own
+        # files in the user's folder.
+        seeded = shared()
     step(f'Uninstalling the {a}', a, a.uninstall)
     a.check_removed()
     step(f'Installing the {a} after the {b}', a, lambda: a.run(new_setup[a.architecture]))
@@ -245,8 +300,10 @@ def check(candidate, previous, first, work, vsthost_cache=None):
     step(f'Uninstalling the {b}', b, b.uninstall)
     b.check_removed()
     a.check_installed(new_version[a.architecture], unpacked[a.architecture])
-    a.uninstall()
+    step(f'Uninstalling the {a}', a, a.uninstall)
     a.check_removed()
+    shutil.rmtree(USER_COPY)
+    shutil.rmtree(USER_DATA)
     print(f'Both Windows packages lived side by side ({a} first)')
 
 
