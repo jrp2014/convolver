@@ -1499,6 +1499,8 @@ void window(const fs::path& picture) {
     // PLUG-73: as on macOS, the name's tooltip has all of it, the
     // description's gives the taps, and each Audio fact's label and value
     // give its help.
+    for (HWND tool : {gain, latency, item(shown, win::diagnostics)})
+        require(!tip_text(shown, tool).empty(), "missing setting or Copy Diagnostics tooltip");
     const auto length_tip = tip_text(shown, item(shown, win::description));
     const auto fact_tip = tip_text(shown, item(shown, win::audio_rows));
     require(tip_text(shown, item(shown, win::filter_name)) == L"room.wav" &&
@@ -3157,6 +3159,27 @@ void window_resizing() {
                 height_of(own_rect(shown)) == units(700),
             "resizing: the host's size");
     require(frame.asked.empty(), "resizing asked the host for a size");
+    // HOST-28: the real controls and fonts, with the monitor DPI supplied
+    // by the test. The host grants each new size through resizeView.
+    show_workspace(shown, convolver::view::Workspace::details);
+    for (const unsigned dpi : {96U, 120U, 144U, 192U, 96U}) {
+        SendMessageW(shown, win::test_dpi, dpi, 0);
+        const auto at = " at " + std::to_string(dpi) + " dpi";
+        const auto expected_width = static_cast<int>(1000 * dpi / 96);
+        require(std::abs(width_of(own_rect(shown)) - expected_width) <= 2 && !outside(shown),
+                "wrong frame or clipped control" + at);
+        HWND status = item(shown, win::status);
+        require(IsWindowVisible(status) && !text(status).empty() && fits(status),
+                "clipped status" + at + ": " + utf8(text(status)));
+        const auto tips = tip_windows();
+        require(!tips.empty() && std::any_of(tips.begin(), tips.end(),
+                                             [&](HWND tip) {
+                                                 return SendMessageW(tip, TTM_GETMAXTIPWIDTH, 0,
+                                                                     0) ==
+                                                        static_cast<LRESULT>(360 * dpi / 96);
+                                             }),
+                "tooltip wrap width" + at);
+    }
     // Remembered even where the host destroys its window first.
     DestroyWindow(host);
     require(view->removed() == kResultOk, "resizing: remove");
