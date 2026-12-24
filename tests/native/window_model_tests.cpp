@@ -558,6 +558,131 @@ void frame_tests() {
     require(top_line_fit(120 + layout::after_choose + 90, 120, 90, 0) == TopLineFit{true, true},
             "no Bypass parameter");
 
+    // PLUG-116: the status's slot holds every ordinary word, so a change
+    // of status changes neither the slot nor what of the line fits.
+    const auto statuses = status_slot_words();
+    require(std::ranges::all_of(host_status_names,
+                                [&](const char* name) {
+                                    return std::ranges::find(statuses, name) != statuses.end();
+                                }) &&
+                std::ranges::find(statuses, words::loaded) != statuses.end() &&
+                std::ranges::find(statuses, words::status_unavailable) == statuses.end(),
+            "the status slot's words: the Status names and Loaded, not the rare Status "
+            "unavailable");
+    require(std::ranges::find(statuses, std::string("Waiting for host")) != statuses.end(),
+            "the longest Status name is in the slot");
+
+    // PLUG-117: the four kinds of change, the largest one counting.
+    const FrameKey key{.width = 560,
+                       .height = 640,
+                       .scale = 1,
+                       .top = 120,
+                       .message = 1,
+                       .workspace = 0,
+                       .drawn = true,
+                       .view = 0,
+                       .input = 0};
+    const auto changed = [&](auto edit) {
+        FrameKey now = key;
+        edit(now);
+        return frame_change(key, now);
+    };
+    require(frame_change(std::nullopt, key) == FrameChange::resize, "the first layout");
+    require(frame_change(key, key) == FrameChange::display, "a refresh with nothing else changed");
+    require(changed([](FrameKey& k) { k.width = 700; }) == FrameChange::resize, "a wider window");
+    require(changed([](FrameKey& k) { k.height = 500; }) == FrameChange::resize,
+            "a shorter window");
+    require(changed([](FrameKey& k) { k.scale = 2; }) == FrameChange::resize, "a new scale");
+    require(changed([](FrameKey& k) { k.workspace = 2; }) == FrameChange::workspace,
+            "another workspace");
+    require(changed([](FrameKey& k) { k.message = 2; }) == FrameChange::content, "another problem");
+    require(changed([](FrameKey& k) { k.top = 140; }) == FrameChange::content,
+            "the rest of the top grew");
+    require(changed([](FrameKey& k) { k.drawn = false; }) == FrameChange::content,
+            "an analysis's first answer, or its going");
+    require(changed([](FrameKey& k) { k.view = 1; }) == FrameChange::choice, "another View");
+    require(changed([](FrameKey& k) { k.input = 1; }) == FrameChange::choice, "another Input");
+    require(changed([](FrameKey& k) {
+                k.width = 700;
+                k.workspace = 1;
+                k.message = 3;
+            }) == FrameChange::resize,
+            "a resize counts over everything else");
+    require(changed([](FrameKey& k) {
+                k.workspace = 1;
+                k.message = 3;
+                k.view = 2;
+            }) == FrameChange::workspace,
+            "a workspace counts over content and a choice");
+    require(keeps_layout(FrameChange::display) && keeps_layout(FrameChange::choice) &&
+                !keeps_layout(FrameChange::content) && !keeps_layout(FrameChange::workspace) &&
+                !keeps_layout(FrameChange::resize),
+            "only a display update or a choice keeps the layout");
+    // PLUG-117's Done when: changes routed through frame_change() and
+    // keeps_layout() into frame_layout(), as both windows route them, never
+    // move playback from the bottom edge, nor the top line or the workspace
+    // bar from the top (they sit above everything frame_layout() shares).
+    {
+        FrameNeeds needs{.height = 640,
+                         .top_line = 40,
+                         .top = 60,
+                         .workspace = 300,
+                         .plot = 180,
+                         .playback = 150};
+        FrameKey laid_for = key;
+        laid_for.top = needs.top;
+        FrameLayout laid = frame_layout(needs);
+        const auto apply = [&](const char* what, auto edit) {
+            FrameKey now = laid_for;
+            edit(now, needs);
+            const FrameChange change = frame_change(laid_for, now);
+            needs.held = keeps_layout(change) ? &laid : nullptr;
+            needs.refill = change == FrameChange::choice;
+            const FrameLayout next = frame_layout(needs);
+            const double above_playback =
+                needs.top_line + needs.top + next.explanation + next.workspace;
+            require(!next.forced && std::abs(above_playback + needs.playback - needs.height) < 0.5,
+                    std::string(what) + ": playback moved, " + std::to_string(above_playback));
+            // A display update or a choice moves nothing in view either:
+            // the explanation, and but for a choice the plot, keep their
+            // heights.
+            require(!keeps_layout(change) ||
+                        (next.explanation == laid.explanation &&
+                         (change == FrameChange::choice || next.plot == laid.plot)),
+                    std::string(what) + ": the layout was not kept");
+            laid = next;
+            laid_for = now;
+            needs.held = nullptr;
+        };
+        apply("a filter loaded", [](FrameKey&, FrameNeeds&) {});
+        apply("another status", [](FrameKey&, FrameNeeds&) {});
+        apply("meters", [](FrameKey&, FrameNeeds&) {});
+        apply("an analysis's first answer", [](FrameKey& k, FrameNeeds&) { k.drawn = !k.drawn; });
+        apply("a disclosure opened", [](FrameKey&, FrameNeeds& w) { w.workspace = 380; });
+        apply("another View", [](FrameKey& k, FrameNeeds& w) {
+            k.view = 1;
+            w.workspace = 260;
+        });
+        apply("a problem", [](FrameKey& k, FrameNeeds& w) {
+            k.message = 9;
+            w.top = 110;
+            k.top = w.top;
+            w.explanation = 150;
+            w.keep = 70;
+        });
+        apply("another workspace", [](FrameKey& k, FrameNeeds& w) {
+            k.workspace = 2;
+            w.workspace = 500;
+            w.plot = 0;
+        });
+        apply("the problem gone", [](FrameKey& k, FrameNeeds& w) {
+            k.message = 10;
+            w.top = 60;
+            k.top = w.top;
+            w.explanation = w.keep = 0;
+        });
+    }
+
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
     require(gains.size() == 4 && std::ranges::any_of(gains,
@@ -590,11 +715,20 @@ void frame_tests() {
             "the Latency note's texts");
 
     // The opening size: the user's last, or 560 by 640, within the screen.
+    // AU-28: GarageBand's plug-ins run in AUHostingService (its log names
+    // AUHostingServiceXPC_arrow), whose windows keep their opening size.
+    require(host_keeps_window_size("AUHostingServiceXPC_arrow") &&
+                host_keeps_window_size("AUHostingService") && !host_keeps_window_size("REAPER") &&
+                !host_keeps_window_size("auval") && !host_keeps_window_size(""),
+            "the hosts that keep the window's size");
     require(opening_size({}, {}, 500) == FrameSize{layout::width, opening_height},
             "the first window");
     require(opening_size({900, 800}, {}, 500) == FrameSize{900, 800}, "the user's size");
-    require(opening_size({2400, 1300}, {1440, 860}, 500) == FrameSize{1440, 860},
-            "within the screen");
+    require(opening_size({2400, 1300}, {1440, 860}, 500) ==
+                FrameSize{1440 - host_frame.width, 860 - host_frame.height},
+            "within the screen, with room for the host's frame (PLUG-120)");
+    require(opening_size({1440, 860}, {1440, 900}, 500) == FrameSize{1440 - host_frame.width, 804},
+            "a remembered size as large as the screen leaves the host's frame on it");
     require(opening_size({400, 300}, {1440, 860}, 500) == FrameSize{layout::width, 500},
             "no smaller than the least");
     require(opening_size({}, {1000, 400}, 500).height == 500,

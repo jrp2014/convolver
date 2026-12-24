@@ -22,6 +22,7 @@
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -365,9 +366,14 @@ void window(const std::filesystem::path& picture) {
             "platform types");
     require(view->canResize() == kResultTrue, "the view says it cannot be resized");
     ViewRect size;
-    // PLUG-110: it opens at 560 by 640 points with no size remembered.
+    // PLUG-110: it opens at 560 by 640 points with no size remembered;
+    // shorter only on a screen with no room for 640 and the host's frame
+    // (PLUG-120), as CI's Macs have.
+    const double screen_room =
+        NSHeight(NSScreen.mainScreen.visibleFrame) - convolver::view::host_frame.height;
     require(view->getSize(&size) == kResultTrue && size.getWidth() == 560 &&
-                size.getHeight() == convolver::view::opening_height,
+                size.getHeight() <= convolver::view::opening_height &&
+                size.getHeight() >= std::min(convolver::view::opening_height, screen_room) - 1,
             "view size " + std::to_string(size.getWidth()) + " x " +
                 std::to_string(size.getHeight()));
     require(view->setFrame(&frame) == kResultTrue, "set frame");
@@ -611,6 +617,49 @@ void window(const std::filesystem::path& picture) {
                             " moved Response: " + text(response.captionField.stringValue));
             }
         }
+    }
+    // PLUG-116 (jrp's review of 1.4.70): a change of status moves nothing
+    // on the top line. Choose Filter, the filter's name, the status and
+    // Bypass keep their places, at the opening width and in a window a host
+    // keeps narrower than the least width, the width kept between words.
+    {
+        const auto place = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+        const auto places = [&] {
+            return std::array{place(shown.chooseButton), place(shown.filterNameField),
+                              place(shown.statusField), place(shown.bypassButton)};
+        };
+        const auto same = [](const auto& a, const auto& b) {
+            return std::ranges::equal(a, b, [](NSRect x, NSRect y) { return NSEqualRects(x, y); });
+        };
+        const NSSize opened = shown.frame.size;
+        for (const CGFloat width : {opened.width, std::round(opened.width * 5 / 7)}) {
+            [shown setFrameSize:NSMakeSize(width, opened.height)];
+            c.setParamNormalized(bypass_id, 0.0);
+            [shown refresh];
+            [shown layoutSubtreeIfNeeded];
+            const auto active = places();
+            require(!shown.statusField.isHiddenOrHasHiddenAncestor && !shown.chooseButton.hidden,
+                    "the top line at " + std::to_string(width) +
+                        " hid the status or Choose Filter");
+            const auto unmoved = [&](NSString* word) {
+                [shown refresh];
+                [shown layoutSubtreeIfNeeded];
+                require([shown.statusField.stringValue isEqualToString:word] &&
+                            same(places(), active),
+                        "status " + text(shown.statusField.stringValue) +
+                            " moved the top line at " + std::to_string(width));
+            };
+            require(p.setActive(false) == kResultOk, "inactive");
+            unmoved(@"Waiting for host"); // The widest.
+            require(p.setActive(true) == kResultOk, "active again");
+            unmoved(@"Active");
+            c.setParamNormalized(bypass_id, 1.0);
+            unmoved(@"Bypassed");
+            c.setParamNormalized(bypass_id, 0.0);
+            unmoved(@"Active");
+        }
+        [shown setFrameSize:opened];
+        [shown layoutSubtreeIfNeeded];
     }
     // PERF-33: a refresh with the report unchanged sets no control the
     // report fills (text put in the title and Status stays), and one with
@@ -908,6 +957,10 @@ void window(const std::filesystem::path& picture) {
     // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
+        // From 560 by 640, as on a screen with room for it and the host's
+        // frame (CI's is shorter, so the view opened shorter: PLUG-120).
+        ViewRect full_height(0, 0, 560, static_cast<int32>(convolver::view::opening_height));
+        require(view->onSize(&full_height) == kResultTrue, "resizing: 560 by 640");
         const NSRect opened_frame = shown.frame;
         const NSRect plot_opened = response.plot.frame;
         // PLUG-110: the plot as tall as the opening size leaves it, no

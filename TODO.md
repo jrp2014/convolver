@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53) on
-21 December 2026, after
+[1.4.71](https://github.com/jrp2014/convolver/releases/tag/v1.4.71) on
+24 December 2026, after
+[1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53)
+(21 December),
 [1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31)
 (20 December),
 [1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)
@@ -109,7 +111,8 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then EDGE-4 with VST3-2 (filter banks); EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **AU-28**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117 and AU-27 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x and AU-28's GarageBand check; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
@@ -139,6 +142,8 @@ goes first whenever one is found.
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
+| **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
+| **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -172,6 +177,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-80** | Compare partition choices at different routing densities |
 | **PLUG-114** | Shift+Page Down drops the selection in Technical details; minor |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
+| **REL-59** | Put the previous version back when a Windows upgrade fails; deferred by jrp, 24 December 2026 |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -197,6 +203,22 @@ Media Foundation items are parked by owner decision instead.
   **Done when** jrp has chosen for each platform, recorded as a decision
   with any build work filed as its own item, or both are out of scope until
   users ask.
+- [ ] **REL-59 — Put the previous version back when a Windows upgrade
+  fails.** REL-55's checks stop an upgrade before anything changes while a
+  file is in use or a drive lacks room, but a failure after the previous
+  version is removed (a file opened after the check, a virus scanner, a
+  power cut) still leaves none. A tested C++ helper could move the new
+  version in and the previous one back on any failure; the
+  [stage-and-swap design](https://github.com/jrp2014/convolver/pull/792)
+  in REL-55's pull request (commit 79b9073) is a starting point. Do with
+  it: the new installer removes the previous version's files itself, from
+  the list it already gives the check, instead of running the previous
+  uninstaller. REL-54's retry and rename and the check's `--movable` exist
+  only because that uninstaller runs from its own folder, so they should
+  then go. Deferred by jrp on 24 December 2026. **Done when** a Windows upgrade that fails at
+  any step leaves the previous version installed and working, shown on the
+  clean machines with a file refused after the previous version was moved
+  aside.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4), with REAPER step 9's check that a file chosen in the window adds no
@@ -352,8 +374,8 @@ done once for all three formats:
   [newcomer's walkthrough](docs/develop/host-testing.md#a-newcomers-walkthrough-of-the-window).
   The keyboard and screen reader faults found on 1.4.53 are VST3-33,
   VST3-47 and VST3-48. The
-  walkthrough waits for Response as the default in step 7 (jrp, 21
-  December 2026). **Done when** both
+  walkthrough runs on the first release with PLUG-119, so that the
+  newcomer meets the simpler first use (jrp, 23 December 2026). **Done when** both
   windows follow the agreed layout at its sizes, with their tests,
   accessible names, the keyboard order, Light and Dark screenshots checked against
   [the agreed design](docs/archive/test-results/2026-12-19-option-e-design/README.md),
@@ -931,6 +953,66 @@ and the owner's decision its row names, and keeps its
   channel mapping, a four-path true-stereo test verifies the wet mix, and
   changing width during playback causes no clicks. Effort M.
 
+## Editor stabilisation of 23 December 2026
+
+jrp's [review of 1.4.70](docs/archive/reviews/2026-12-23-editor-review-1.4.70.md)
+found the window's fixes sensible but its responsibilities growing, and
+recommended consolidation and predictable behaviour before more features.
+On 23 December 2026 he chose to do this phase before EDGE-4 and EDGE-20,
+in his order: installation recovery (REL-55); a predictable top line and
+layout (PLUG-116, PLUG-117) and controls that keep their names (PLUG-115,
+PLUG-118, PLUG-99); tests across sizes, scales and states (TEST-8, AU-27);
+the Windows layout in parts (PLUG-121); simpler first use and Response
+(PLUG-119); then PLUG-102's newcomer's walkthrough. EDGE-4 starts once
+PLUG-119's design is agreed. The governing principle: changing what the
+window shows should change its geometry, focus and dealings with the host
+as little as possible. Native AppKit and Win32 controls stay. During the
+phase, each of these has one open pull request at a time: the installers,
+the smoke test and its evidence, the Windows window, and the macOS window.
+The next starts from `main` once the last has merged.
+
+- [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
+  copy button and Plot options turn into "Copied" for two seconds; only
+  the Windows Plot options keeps its accessible name. **Done when** each
+  keeps its name, the confirmation shows beside it and VoiceOver and
+  Narrator announce it, with tests in `vst3.editor` and `au.editor`.
+- [ ] **TEST-8 — Window tests that check usability, not only size.**
+  `usable_everywhere` in `au.editor` and `vst3.editor` checks the sizes,
+  states and boxes at the test machine's scale, and on Windows at 125, 150,
+  200 and 250% too, through the test adapter's DPI. A hidden playback
+  control fails it (shown under Wine); the VST3-52 clipping fails its
+  screen-ink comparison, the check that failed without pull request 787's
+  fix, and the 1.4.68 GarageBand collapse fails `au.editor`'s fitting-size
+  check and `remote_view`'s least size (AU-26). **Remains:** macOS at 2x,
+  which needs a 2x screen (CI's Macs have 1x ones). **Done when** that runs
+  too.
+- [ ] **AU-28 — A window the host cannot resize opens on the screen.**
+  In Apple's out-of-process view hosting (AUHostingService, GarageBand's),
+  the window now opens at the first size whatever is remembered, checked
+  under that program name in `au.editor` and out of process in
+  `remote_view`. **Remains:** jrp's GarageBand check with a large
+  remembered size, in the next candidate's Mac smoke. **Done when** the
+  window opens wholly on the screen there.
+- [ ] **PLUG-121 — The Windows layout in parts.** `Editor::arrange()` in
+  `plugins/vst3/editor_win.cpp` is one function of about 740 lines that measures
+  every part, shares out the height and places the controls of all three
+  workspaces. Split it before PLUG-119 changes Response: measuring, the
+  shared `frame_layout()`, then placing, with a part for each workspace, in
+  the same file and in a pull request of its own. **Done when** no one
+  function does all three, `vst3.editor` passes with its expected results
+  unchanged, and pictures of each workspace at 560 x 640 and at a wide size
+  match those from before.
+- [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
+  an Example is a submenu of Choose Filter (behind the arrow on Windows),
+  and Response shows twelve kinds of thing at 560 x 640. A design pull
+  request with pictures at 560 x 640, Light and Dark, on both systems,
+  comes first: the no-filter state with Try an Example in plain view, and
+  Response's first level (the plot, its essential controls and the
+  principal finding) with the rest behind the existing disclosure;
+  problems never go behind it. A line cut at the workspace's edge shows
+  that there is more. **Done when** jrp has agreed the pictures and the
+  windows match them at the plan's sizes, with tests.
+
 ## Outside engineering review of 19 December 2026
 
 An outside refactoring and hardening review of 1.4.10, checked against
@@ -1025,6 +1107,33 @@ A smaller note from jrp's outside review of the 1.4.31 release
 
 ## Developer tooling
 
+- [ ] **TEST-7 — Explain the window test's end on 32-bit Windows.**
+  `vst3.editor` ended once on `main` at 1301e0d with exit code 0xc0000409,
+  after 20.45 s and with no message
+  ([run 51155198390](https://github.com/jrp2014/convolver/actions/runs/51155198390),
+  job `vst3 (windows-latest, AUTO, Win32)`). A listener too slow to start
+  gave the same end on loaded runners, which TEST-6 fixed, but that is not
+  shown for this one: it left no dump, and those came after about
+  5 s, where this one came after longer than a whole run usually takes there
+  (14.6 s). The test now names the step it is in, how long the
+  listener took to start and an end by `std::terminate`. **Done when** the
+  same exit code comes again and its log explains it, or it has not come
+  back in CI by the end of March 2027.
+- [ ] **TEST-9 — Explain the VSTHost check that never loaded the plug-in.**
+  On the v1.4.71 tag, the 32-bit Windows job's VSTHost 1.58 check failed
+  once: "VSTHost did not report a Convolver session and stereo start
+  within 45 seconds", and no Convolver log was written, so the plug-in
+  never loaded or never logged
+  ([run 51398999476](https://github.com/jrp2014/convolver/actions/runs/51398999476),
+  job `vst3 (windows-latest, AUTO, Win32)`, 23 December 2026). It was the
+  first such failure in 60 vst3 runs; the overnight run an hour earlier
+  and the run started again on the tag passed on the same code. The check
+  keeps only Convolver's log, so nothing shows what VSTHost, still
+  running at 45 s, was doing. **Done when** the check also keeps that when
+  it gives up (its window title, a screenshot) and the next
+  such failure is explained, or it has not come back in CI by the end of
+  March 2027.
+
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
   workloads' everyday budget (PERF-21), loading responsiveness on macOS
   (REL-44) and the small-block timings (HOST-17) run only on release tags
@@ -1112,6 +1221,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
 | Output formats are limited; speaker labels in WAV and RF64 only; no FLAC or Ogg in the packages | IO-1 | [Output formats](docs/use/command-line-formats.md#output-formats) |
+| A Windows upgrade that fails after the previous version is removed leaves no working Convolver | REL-59 | [Upgrading on Windows](docs/use/install.md#upgrading-on-windows) |
 | Output writes are not transactional | None | [Output safety](docs/use/command-line.md#output-safety) |
 | Gain estimation is not a limiter | EDGE-15 | [Gain](docs/use/command-line.md#gain-and-attenuation) |
 | Dither, shaping and valid bits apply to integer file output only | None | [Integer output](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping) |
@@ -1138,3 +1248,55 @@ move to the archive. Each line arrives in the **Done** section of its pull
 request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
+
+- [x] **AU-26 — Audio Unit window at its own size in GarageBand.** 23
+  December 2026, PR #785. The 1.4.68 Mac smoke found GarageBand opening
+  the window at 1123 by 162 points, only the top line showing; the next
+  candidate's Mac smoke confirms the fix in GarageBand
+  ([plug-in contract](docs/develop/plugin-contract.md)).
+- [x] **REL-54 — Finish a Windows upgrade when the old uninstaller is held.**
+  23 December 2026, PR #786 ([upgrading on Windows](docs/use/install.md#upgrading-on-windows)).
+- [x] **VST3-52 — Show the Windows status word whole after it changes.**
+  23 December 2026, PR #787
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **VST3-51 — Let go of the UI Automation elements of a closed window.**
+  23 December 2026, PR #783
+  ([screen readers](plugins/vst3/editor_win_access.cpp)).
+- [x] **VST3-50 — Count the UI Automation elements' references atomically.**
+  22 December 2026, PR #783
+  ([screen readers](plugins/vst3/editor_win_access.cpp)).
+- [x] **TEST-6 — Report a slow start of the Windows window test's listener.**
+  22 December 2026, PR #783: the listener's thread is stopped and joined
+  when the start fails, and the message names the operation and the elapsed
+  time ([window test](tests/vst3/editor_win_tests.cpp)).
+- [x] **HOST-26 — Streamline the release smoke and host walkthrough.**
+  22 December 2026, PR #784 ([host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **PLUG-113 — A speaker's level bar empty with "no audio yet".**
+  22 December 2026, PR #781 ([window](docs/use/plugin-window.md)).
+- [x] **PLUG-111 — Make Plot options a pull-down menu.** 22 December 2026,
+  PR #781 ([window](docs/use/plugin-window.md)).
+- [x] **HOST-25 — Test the newest Ardour, without old releases' workarounds.**
+  22 December 2026, PR #778 ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)).
+- [x] **ROBUST-26 — End the stream player however soon its input ends.**
+  22 December 2026, PR #779: the control thread waits on a stop pipe as
+  well as the socket, as a missed `shutdown()` left it blocked on macOS
+  ([stream pump](portable/stream_main.cpp)).
+- [x] **PLUG-108 — Open the Windows window at the height it then shows
+  (low priority).** 21 December 2026, PR #772, by PLUG-110: every window
+  opens at the size the user last gave one, or 560 × 640, whatever it
+  shows, and never asks the host for another height
+  ([window](docs/use/plugin-window.md#opening-the-window)).
+- [x] **PLUG-109 — Make Technical details scrolling visible and keep the
+  expanded window on screen.** 21 December 2026, PR #768
+  ([window](docs/use/plugin-window.md#opening-the-window)).
+- [x] **DOC-104 — Document VST3 project saves in Carla 2.5.10.**
+  21 December 2026
+  ([host and JUCE comparisons](docs/archive/test-results/2026-12-19-carla-vst3-save/README.md)).
+- [x] **VST3-43 — Log a refused block size while active.** 21 December
+  2026, PR #776 ([plug-in contract](docs/develop/plugin-contract.md#vst3-setup-and-transport-host-24)).
+- [x] **DIAG-49 — Say whose commit the Software line names.** 21 December
+  2026, PR #776 ([supporting libraries](docs/develop/build.md#supporting-libraries)).
+- [x] **VST3-45 — PreSonus gain reduction for the VST3 plug-in.**
+  21 December 2026, PR #765 ([plug-in contract](docs/develop/plugin-contract.md#settings)).
+- [x] **DOC-103 — Tidy the repository for newcomers.** 21 December 2026
+  ([repository layout](CONTRIBUTING.md#repository-layout)).

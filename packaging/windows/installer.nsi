@@ -9,10 +9,15 @@ Unicode true
 ; REL-28: x86_64, or x86 for the 32-bit package, which installs to the 32-bit
 ; folders and registry view, so both can be installed side by side.
 !include "${GENERATED}\architecture.nsh"
+!include "${GENERATED}\space.nsh"
 !if "${CONVOLVER_ARCHITECTURE}" == "x86"
   !define CONVOLVER_DISPLAY_NAME "Convolver (32-bit)"
+  !define CONVOLVER_HOSTS "32-bit"
+  !define CONVOLVER_OTHER_HOSTS "64-bit"
 !else
   !define CONVOLVER_DISPLAY_NAME "Convolver"
+  !define CONVOLVER_HOSTS "64-bit"
+  !define CONVOLVER_OTHER_HOSTS "32-bit"
 !endif
 Name "${CONVOLVER_DISPLAY_NAME} ${CONVOLVER_VERSION}"
 OutFile "${OUTPUT}"
@@ -22,13 +27,16 @@ InstallDir "${CONVOLVER_PROGRAM_FILES}\Convolver"
 ; package's folder. An upgrade removes the previous version wherever it is.
 RequestExecutionLevel admin
 Var PreviousInstallDir
+; REL-55: the version the registry records, which a stopped upgrade keeps.
+Var PreviousVersion
 ; REL-30: a Convolver.vst3 for this architecture in the account's own VST3
 ; folder, which hosts scan before Common Files, so they would load it instead.
 Var UserCopy
 Var UserCopyVersion
 ; What to do or what was done with it: move, newer, shared (it also holds the
 ; other architecture's binary), unknown (no comparable version), linked (it or
-; a folder above it is a link), moved, failed.
+; a folder above it is a link), lacking (REL-56: it has no binary for this
+; architecture's hosts, which still look there first), moved, failed.
 Var UserCopyState
 Var UserCopyTarget
 !define MUI_ABORTWARNING
@@ -59,6 +67,7 @@ Function .onInit
   !endif
   SetRegView ${CONVOLVER_REGISTRY_VIEW}
   ReadRegStr $PreviousInstallDir HKLM "Software\Convolver" "InstallDir"
+  ReadRegStr $PreviousVersion HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion"
   ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\${CONVOLVER_VC_RUNTIME}" "Installed"
   ${If} $0 != 1
     MessageBox MB_ICONSTOP "Install the Microsoft Visual C++ v14 ${CONVOLVER_VC_RUNTIME} Redistributable first. See the installation guide."
@@ -72,6 +81,9 @@ Function .onInit
   ; be read.
   InitPluginsDir
   File "/oname=$PLUGINSDIR\moduleinfo-reader.exe" "${GENERATED}\moduleinfo-reader.exe"
+  ; REL-55: the check for files in use (install_probe.cpp in the VST3
+  ; plug-in's folder).
+  File "/oname=$PLUGINSDIR\install-probe.exe" "${GENERATED}\install-probe.exe"
   Call CheckCommonCopy
   Call DescribeUserCopy
 FunctionEnd
@@ -88,6 +100,77 @@ Section "Convolver" SecMain
     SetErrorLevel 1
     Abort "The other Convolver installation (32-bit or x64) uses this folder. Choose another."
   ${EndIf}
+  ; REL-55: the previous version's uninstaller deletes file by file and
+  ; stops at the first that Windows will not let go, and the installation
+  ; replaces the bundle whole (install-files.nsh), so a file a host or
+  ; another program has open would leave neither version whole. Before
+  ; either starts, every one of those files must be free to delete: the
+  ; bundle's, with its folders (a program working in one holds it), and
+  ; what the previous version installed in its folder. Its uninstaller need
+  ; only be free to move (REL-54, below). Otherwise stop, with the previous
+  ; version as it was.
+  ; Names in the previous folder are given from inside it, so the command
+  ; stays short whatever the folder's name.
+  StrCpy $0 ""
+  ${If} $PreviousInstallDir != ""
+  ${AndIf} ${FileExists} "$PreviousInstallDir\*.*"
+    !include "${GENERATED}\previous-files.nsh"
+    StrCpy $0 '$0 --movable "Uninstall.exe"'
+    SetOutPath "$PreviousInstallDir"
+  ${EndIf}
+  nsExec::ExecToStack '"$PLUGINSDIR\install-probe.exe" --whole "${CONVOLVER_COMMON_BUNDLE}" $0'
+  Pop $1
+  Pop $2
+  ; Out of the folder the previous uninstaller removes.
+  SetOutPath "$PLUGINSDIR"
+  ${If} $1 != 0
+    ${If} $PreviousVersion != ""
+      StrCpy $3 " Convolver $PreviousVersion is still installed and works."
+    ${Else}
+      StrCpy $3 ""
+    ${EndIf}
+    ${If} $1 == 1
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 A program is using this file or folder, in a place the installation has to change:$\r$\n$2$\r$\nClose your plug-in hosts and any program using it, or restart Windows, and run this setup again." /SD IDOK
+    ${Else}
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not finish checking whether a program is using the files it has to replace (the check ended with $1): it could not open one of the folders, or could not run the check at all. Make sure your account can open the Convolver folders and ${CONVOLVER_COMMON_BUNDLE}, and run this setup again." /SD IDOK
+    ${EndIf}
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  ; REL-55: the previous version is removed before the new files are
+  ; written, so a drive without room for them would leave neither. Ask for
+  ; the room the new files take, on each drive, as if nothing were freed. A
+  ; drive whose free space cannot be read is not held against the upgrade.
+  ${GetRoot} "$INSTDIR" $R1
+  ${GetRoot} "${CONVOLVER_COMMON_BUNDLE}" $R2
+  ${If} $R1 == $R2
+    IntOp $R3 ${CONVOLVER_INSTALL_MB} + ${CONVOLVER_BUNDLE_MB}
+    StrCpy $R2 ""
+  ${Else}
+    StrCpy $R3 ${CONVOLVER_INSTALL_MB}
+  ${EndIf}
+  StrCpy $R4 ${CONVOLVER_BUNDLE_MB}
+  ${Do}
+    ClearErrors
+    ${DriveSpace} "$R1\" "/D=F /S=M" $R5
+    ${IfNot} ${Errors}
+    ${AndIf} $R5 < $R3
+      ${If} $PreviousVersion != ""
+        StrCpy $3 " Convolver $PreviousVersion is still installed and works."
+      ${Else}
+        StrCpy $3 ""
+      ${EndIf}
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installation needs $R3 MB free on $R1, and $R5 MB is free there. Make room on that drive, and run this setup again." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    ${If} $R2 == ""
+      ${Break}
+    ${EndIf}
+    StrCpy $R1 $R2
+    StrCpy $R3 $R4
+    StrCpy $R2 ""
+  ${Loop}
   StrCmp $PreviousInstallDir "" install
   IfFileExists "$PreviousInstallDir\Uninstall.exe" 0 install
   ExecWait '"$PreviousInstallDir\Uninstall.exe" /S _?=$PreviousInstallDir' $0
@@ -95,17 +178,44 @@ Section "Convolver" SecMain
     SetErrorLevel 1
     Abort "Previous version could not be uninstalled. Close all plug-in hosts and retry."
   ${EndIf}
+  ; REL-54: Windows can hold the uninstaller's file for a moment after it
+  ; has exited (a virus scan, or x64 emulation on Arm), so try for 10 s.
+  ; A file held as a program can still be renamed: move it aside, for
+  ; Windows to delete at the next restart, so that the new uninstaller can
+  ; take its name. Whether that worked is checked where the new one is
+  ; written, before any other file is installed.
+  StrCpy $1 0
+  retry_uninstaller:
   ClearErrors
   Delete "$PreviousInstallDir\Uninstall.exe"
   ${If} ${Errors}
-    SetErrorLevel 1
-    Abort "Cannot remove the previous uninstaller. Close hosts and retry."
+    IntOp $1 $1 + 1
+    ${If} $1 < 20
+      Sleep 500
+      Goto retry_uninstaller
+    ${EndIf}
+    DetailPrint "The previous uninstaller is still in use: $PreviousInstallDir\Uninstall.exe"
+    Delete "$PreviousInstallDir\Uninstall-previous.exe"
+    ClearErrors
+    Rename "$PreviousInstallDir\Uninstall.exe" "$PreviousInstallDir\Uninstall-previous.exe"
+    ${IfNot} ${Errors}
+      Delete /REBOOTOK "$PreviousInstallDir\Uninstall-previous.exe"
+    ${EndIf}
   ${EndIf}
-  RMDir "$PreviousInstallDir"
+  RMDir /REBOOTOK "$PreviousInstallDir"
   install:
+  ; REL-54: the uninstaller first, so that one which cannot be written (the
+  ; previous one still held in this folder and not renamed) stops the
+  ; installation before it installs files that uninstaller would not know.
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ${If} ${Errors}
+    SetErrorLevel 1
+    Abort "Windows is still using $INSTDIR\Uninstall.exe, the previous version's uninstaller, so the new one cannot be written. The previous version is already removed. Restart Windows and run this setup again."
+  ${EndIf}
   !include "${GENERATED}\install-files.nsh"
   SetOutPath "$INSTDIR"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "Software\Convolver" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayName" "${CONVOLVER_DISPLAY_NAME}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion" "${CONVOLVER_VERSION}"
@@ -167,6 +277,8 @@ Section "-Report"
       ${Else}
         MessageBox MB_ICONEXCLAMATION "Hosts may keep using the Convolver in your account's VST3 folder, not ${CONVOLVER_VERSION}. It, or a folder above it, is a link, so it was left in place. Delete it, or what the link leads to, to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
       ${EndIf}
+    ${Case} "lacking"
+      MessageBox MB_ICONEXCLAMATION "Your account's VST3 folder holds a Convolver.vst3 with no plug-in for ${CONVOLVER_HOSTS} hosts. Hosts look there before the folder for all accounts, so a ${CONVOLVER_HOSTS} host may not find Convolver ${CONVOLVER_VERSION}, or may report it as damaged. It was left in place, as it may serve your ${CONVOLVER_OTHER_HOSTS} hosts. Delete it to use ${CONVOLVER_VERSION} in ${CONVOLVER_HOSTS} hosts; for ${CONVOLVER_OTHER_HOSTS} hosts, install the ${CONVOLVER_OTHER_HOSTS} package:$\r$\n$UserCopy" /SD IDOK
     ${Case2} "move" "failed"
       MessageBox MB_ICONEXCLAMATION "Hosts will keep using Convolver $UserCopyVersion in your account's VST3 folder, not ${CONVOLVER_VERSION}. Close your hosts and delete it to use ${CONVOLVER_VERSION}:$\r$\n$UserCopy" /SD IDOK
   ${EndSelect}
@@ -256,6 +368,21 @@ Function DescribeUserCopy
       StrCpy $UserCopy $0
       StrCpy $UserCopyState "unknown"
     ${EndIf}
+  ${ElseIf} ${FileExists} "$0\*.*"
+    ; REL-56: a bundle without this architecture's binary, such as the
+    ; other package's copied by hand. Another product's stays unmentioned;
+    ; one whose file cannot be read gets the warning above, as it may not
+    ; be Convolver's other package at all.
+    nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$0\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
+    Pop $1
+    Pop $2
+    ${If} $1 == 0
+      StrCpy $UserCopy $0
+      StrCpy $UserCopyState "lacking"
+    ${ElseIf} $1 != 1
+      StrCpy $UserCopy $0
+      StrCpy $UserCopyState "unknown"
+    ${EndIf}
   ${EndIf}
   ${If} $UserCopyState == "move"
     SectionSetText ${SecTidy} "Move Convolver $UserCopyVersion in your account out of the hosts' way"
@@ -304,6 +431,8 @@ Section "Uninstall"
   SetRegView ${CONVOLVER_REGISTRY_VIEW}
   !include "${GENERATED}\uninstall-files.nsh"
   Delete "$INSTDIR\Uninstall.exe"
+  ; REL-54: an earlier upgrade's held uninstaller, moved aside.
+  Delete "$INSTDIR\Uninstall-previous.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Convolver"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver"

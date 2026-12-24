@@ -1283,7 +1283,8 @@ How each adapter meets the contract where its format differs:
   shared view's opening size (`getSize`), which `attached()` adds to the
   host's view and `removed()` takes away. PLUG-110 (the stable frame): the
   view opens at the size the user last gave a window, or 560 by 640 points,
-  within the screen and no shorter than its least height
+  within the screen less room for the host's frame (`host_frame`,
+  PLUG-120) and no shorter than its least height
   (`opening_size()` in `portable/window_model.hpp`), and never asks the
   host for another size after that (no `IPlugFrame::resizeView`): what it
   shows never changes its size. It lays itself out for the size it has
@@ -1294,7 +1295,10 @@ How each adapter meets the contract where its format differs:
   and none moves a control; under the top line come the filter's
   description (one line, its room kept with no filter), the workspace bar,
   then the problem with a separator under it, so neither a filter nor a
-  problem coming or going moves the bar; which
+  problem coming or going moves the bar; the status has a slot as wide as
+  its widest ordinary word (`status_slot_words()`, PLUG-116), its symbol
+  before the word, so a change of status moves neither it nor the name
+  and leaves what of the line fits as it was; which
   parts of the top line give way, the least height and what of a message
   stays in view come from `top_line_fit()`, `least_height()` and
   `kept_message()`; the problem's explanation gives up height
@@ -1305,7 +1309,8 @@ How each adapter meets the contract where its format differs:
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response first draws an analysis, and any other change
   inside the workspace keeps those heights and scrolls it
-  (`FrameNeeds::held`), so a disclosure never moves, except that another
+  (`FrameNeeds::held`; `frame_change()` names the kind of change,
+  PLUG-117), so a disclosure never moves, except that another
   View or Input, chosen above the plot, lets the plot fill its room again;
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;
@@ -1331,7 +1336,22 @@ How each adapter meets the contract where its format differs:
   view resizes with its host's window (`autoresizingMask`), taking every
   frame the host sets and remembering only one set during a live resize
   (the user dragging the window's edge); since the view never sets its own
-  frame, a host whose window follows the view gets nothing fed back.
+  frame, a host whose window follows the view gets nothing fed back. Where
+  Auto Layout sizes it instead (AU-26: Apple's view hosting, which runs
+  the view in another process for GarageBand, fits its window to the
+  view), constraints ask for its opening size, at a priority below a
+  window's own size and above fitting's, so the window opens at that size.
+  In the host's own process such a window then keeps any size the host or
+  the user gives it, the top line's width giving way to the window's too.
+  Out of process, Apple's remote view controller
+  (`RemoteAUv2ContainerViewController`) takes the opening size as its
+  preferred size and stays at it when its window is given another, so
+  there the window cannot be resized (`tests/au/remote_view.swift`,
+  macOS 26 on CI, 23 December 2026). So in AUHostingService, the process
+  that view hosting runs such a view in (`host_keeps_window_size()`), the
+  window opens at 560 by 640 whatever size is remembered: a size the user
+  gave a window in another host could run off the screen there, where it
+  cannot be made smaller (AU-28).
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
@@ -1364,7 +1384,11 @@ How each adapter meets the contract where its format differs:
   macOS window does (the same edits, one per click, key, typed value or
   Latency choice, a trackbar drag as one edit; the same report, load and
   bypass messages), and does not touch the processor or the audio thread.
-  Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
+  It opens as the macOS view does (`opening_size()`), within the work area
+  of the host window's monitor: the foreground window's when it is the
+  plug-in's process's, otherwise the monitor under the pointer, as a
+  bridged host's window is another process's, in units at that monitor's
+  own DPI (PLUG-120). Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
   attachment, `IPlugViewContentScaleSupport` gives the host's scale, and
   `attached()` asks the host once (`IPlugFrame::resizeView`) for the
   opening size at the window's own DPI if that scale gave another; after

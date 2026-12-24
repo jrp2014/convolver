@@ -11,6 +11,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stdlib.h> // getprogname
 #include <string>
 
 using namespace convolver::view;
@@ -476,15 +477,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // While show: changes several parts at once, the fit waits for its end.
     BOOL fitHeld_;
     BOOL fitWanted_;
-    // PLUG-110: the layout fit last gave, with the top it had, held while
-    // only the workspace's own content changes (FrameNeeds::held); shared
-    // out again when the size, the message or the workspace changes.
+    // PLUG-110: the layout fit last gave and what it was laid out for, kept
+    // or shared out again as the kind of change since says (PLUG-117,
+    // frame_change()); messageCount_ changes with each problem shown.
     std::optional<FrameLayout> laid_;
-    CGFloat laidTop_;
-    BOOL laidDrawn_; // Whether Response had drawn its analysis: its first answer shares again.
-    ResponseView laidView_; // And its view and input: another one fills the plot's room again.
-    std::size_t laidInput_;
-    BOOL reshare_;
+    std::optional<FrameKey> laidKey_;
+    std::uint64_t messageCount_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
     NSStackView* mixNoteRow_; // The mix note's row, its slot kept while Mix applies.
     NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
@@ -512,10 +510,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                        loader:(ConvolverFileLoader)loader {
     // The view's own size: the frame gives only its position. PLUG-110: it
     // opens at the size the user last gave a window, where it is
-    // remembered, or 560 by 640, within the screen (opening_size()).
+    // remembered, or 560 by 640, within the screen with room for the host's
+    // frame (opening_size(), PLUG-120). AU-28:
+    // in a host that keeps the window at its opening size, always 560 by
+    // 640.
     ResponsePreferences remembered;
     if (const auto file = response_preferences_path(); !file.empty())
         remembered = read_response_preferences(file);
+    if (const char* program = getprogname(); program && host_keeps_window_size(program))
+        remembered.window_width = remembered.window_height = 0;
     const CGFloat opening_width = window_width(remembered.window_width);
     self = [super
         initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), opening_width, opening_height)];
@@ -621,8 +624,21 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                            weight:NSFontWeightSemibold],
                          [NSColor labelColor]);
     _statusField.accessibilityLabel = @"Status";
+    _statusField.alignment = NSTextAlignmentLeft;
     [_statusField setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                            forOrientation:NSLayoutConstraintOrientationHorizontal];
+    // PLUG-116: a slot as wide as the widest ordinary word
+    // (status_slot_words()), the word written from its start, so a change
+    // of status moves neither it nor the name, and what of the line fits
+    // (fitTopLine:) does not depend on the word. A rarer, wider word
+    // widens it while it shows.
+    CGFloat status_slot = 0;
+    for (const auto& word : status_slot_words()) {
+        _statusField.stringValue = ns(word);
+        status_slot = std::max(status_slot, ceil(_statusField.fittingSize.width));
+    }
+    _statusField.stringValue = @"";
+    [_statusField.widthAnchor constraintGreaterThanOrEqualToConstant:status_slot].active = YES;
     NSStackView* badge =
         stack(@[ _statusSymbol, _statusField ], NSUserInterfaceLayoutOrientationHorizontal, 4);
     _bypassButton = [NSButton checkboxWithTitle:@(words::bypass)
@@ -652,8 +668,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     top_line.translatesAutoresizingMaskIntoConstraints = NO;
     // As wide as the view itself, not the layout (fitTopLine:): wider, it
     // would pull a view the host set narrower back to the layout's width.
+    // AU-26: weaker than a window's own size and a drag of its edge, where
+    // Auto Layout sizes the window (GarageBand), or the width it had would
+    // hold the window that wide; stronger than the stack's hugging.
     topWide_ = [top_line.widthAnchor constraintEqualToConstant:inner];
-    topWide_.priority = NSLayoutPriorityDefaultHigh;
+    topWide_.priority = NSLayoutPriorityDragThatCannotResizeWindow;
     topWide_.active = YES;
     topLine_ = top_line;
     [self addSubview:top_line];
@@ -760,6 +779,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [problem_row.trailingAnchor
             constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
+    // TEST-8: a row aligned to the top holds its views off the bottom only
+    // weakly, so the explanation ran to the box's bottom border (1 point
+    // from it at 560 by 640 with a refused file): the padding below the
+    // words, the row's tallest part, is required. (The symbol and the fix
+    // are shorter; the fix, which the row detaches when hidden, could not
+    // keep a constraint of its own.)
+    [problem_row.bottomAnchor constraintGreaterThanOrEqualToAnchor:words_column.bottomAnchor
+                                                          constant:padding]
+        .active = YES;
     widths_.prose(_problemsArea, inner); // The fix stays by the words.
     [self add:_problemsArea after:layout::under_problem];
     // A line across the window sets the problem, which is the whole
@@ -1050,13 +1078,30 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self refresh];
     // PLUG-110: the opening size, now that the least height can be measured.
     // A size the screen or the least height limits is not the user's, so
-    // it is not remembered (userSize_ stays as read).
+    // it is not remembered (userSize_ stays as read). The view has no window
+    // yet: the main screen is the one with the key window, the host's.
     NSRect screen = NSScreen.mainScreen.visibleFrame;
     const auto opening = opening_size({static_cast<double>(remembered.window_width),
                                        static_cast<double>(remembered.window_height)},
                                       {NSWidth(screen), NSHeight(screen)}, [self leastHeight]);
     building_ = NO;
     [self setFrameSize:NSMakeSize(opening.width, opening.height)];
+    // AU-26: where Auto Layout decides the view's size, it is the opening
+    // size. The Audio Unit's view resizes with its host's window
+    // (autoresizingMask), so its frame no longer fixes its size, and a host
+    // that sizes its window to the view's fitting size (GarageBand, which
+    // runs the view in another process) otherwise got the top line's
+    // alone, 46 points high in the window test, with everything under it
+    // hidden. The
+    // constraints are weaker (NSLayoutPriorityDefaultLow) than a window's
+    // own size and stronger than fitting's, so a size the host or the user
+    // gives the window still wins, and nothing the view shows changes them
+    // (PLUG-110). An intrinsic content size did not do it: the window
+    // test's fitting size stayed the top line's.
+    NSLayoutConstraint* wide = [self.widthAnchor constraintEqualToConstant:opening.width];
+    NSLayoutConstraint* high = [self.heightAnchor constraintEqualToConstant:opening.height];
+    wide.priority = high.priority = NSLayoutPriorityDefaultLow;
+    [NSLayoutConstraint activateConstraints:@[ wide, high ]];
     return self;
 }
 
@@ -1116,8 +1161,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
-    const BOOL held = !reshare_ && laid_ && top == laidTop_ && drawn == laidDrawn_;
-    const BOOL refill = held && (response.view != laidView_ || response.input != laidInput_);
+    // PLUG-117: what changed since the last layout decides whether it is
+    // kept.
+    const FrameKey key{.width = size.width,
+                       .height = size.height,
+                       .scale = 1,
+                       .top = top,
+                       .message = messageCount_,
+                       .workspace = static_cast<std::size_t>(_workspaceBar.selectedSegment),
+                       .drawn = drawn == YES,
+                       .view = static_cast<int>(response.view),
+                       .input = response.input};
+    const FrameChange change = frame_change(laidKey_, key);
+    const BOOL held = laid_ && keeps_layout(change);
+    const BOOL refill = held && change == FrameChange::choice;
     // Narrower than the layout, the body scrolls sideways, its scroller
     // taking from the height.
     const CGFloat layout_width = std::max(size.width, window_width(size.width));
@@ -1174,11 +1231,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     laid_ = f;
     laid_->explanation = scrollHeight_.constant;
     laid_->plot = plot ? _responseWorkspace.plotHeight : 0;
-    laidTop_ = top;
-    laidDrawn_ = drawn;
-    laidView_ = response.view;
-    laidInput_ = response.input;
-    reshare_ = NO;
+    laidKey_ = key;
 }
 
 // The workspace's document as tall as the workspace shown, at the place
@@ -1332,7 +1385,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [super setFrameSize:size];
     if (building_)
         return;
-    reshare_ = reshare_ || !same;
     if (dragged_ && self.window) {
         userSize_ = size;
         sized_ = YES;
@@ -1426,7 +1478,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         _workspaceBar.selectedSegment != segment || [self workspaceView:workspaces[index]].hidden;
     chosen_workspace() = workspaces[index];
     [self selectWorkspace:chosen_workspace()];
-    reshare_ = reshare_ || changed;
     [self fit];
     if (!changed)
         return;
@@ -1971,7 +2022,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // property) cannot say Active: the host may be bypassing the plug-in.
     // A bypass the plug-in does receive still reads Bypassed.
     const bool loaded = !bypass_ && c.status == static_cast<int>(convolver::HostStatus::active);
-    _statusField.stringValue = loaded ? @"Loaded" : ns(c.status_name);
+    NSString* status = loaded ? @(words::loaded) : ns(c.status_name);
+    const BOOL reworded = ![_statusField.stringValue isEqualToString:status];
+    _statusField.stringValue = status;
+    // PLUG-116: the slot keeps the fit for every ordinary word; a rarer,
+    // wider one (or its going) is fitted again here, not only on a resize.
+    if (reworded && !building_)
+        [self fitTopLine:NSWidth(self.frame)];
     // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
     // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField.textColor = [NSColor labelColor];
@@ -2032,7 +2089,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     const auto before = messageShown_;
     messageShown_ = m;
-    reshare_ = YES;
+    ++messageCount_; // PLUG-110, PLUG-117: the height is shared out again.
     _problemsArea.hidden = problemLine_.hidden = !m;
     if (!m)
         return;

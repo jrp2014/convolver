@@ -24,6 +24,339 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.4.71] - 2026-12-24
+
+### Added
+
+- Plug-in windows (EDGE-2): the window can be made wider and taller where
+  the host lets a plug-in window be resized, from 560 points wide with no
+  widest. The plot, the Routing table and file names take the extra
+  width; messages, notes and Technical details stay as wide as in the
+  smallest window (lines of about 75 characters), and the Gain, Mix and
+  Latency rows keep their controls together, so a wider window is never
+  harder to read. The window opens at the size it was last given. See [the
+  plug-in window](docs/use/plugin-window.md#opening-the-window).
+- VST3 plug-in (VST3-45): hosts that show a plug-in's gain reduction, such
+  as Studio One, are now told how far the Gain that plays (Manual's, or
+  Estimated's or Clip-safe's) turns the filtered sound down, through
+  PreSonus's gain reduction interface. A boost, bypass and Mix at 0%
+  report none, and nothing changes in other hosts. See
+  [plug-in settings](docs/use/plugin-settings.md).
+- Plug-in windows (EDGE-2): **Show: Response**, the window's new default
+  workspace, draws what the playing filter does from each input to each
+  output: its impulse, frequency, phase and decay, and its routing, with
+  a written summary of each view. See
+  [the plug-in window](docs/use/plugin-window.md).
+
+### Changed
+
+- Plug-ins (PLUG-111): in the macOS and Windows windows, **Plot options**
+  in Response is a pull-down menu at the end of the Plot shows line, at
+  every window width and in every view. It holds **Smoothing** (a submenu,
+  named with the smoothing chosen), **Show Cursor**, **Show Paths** and
+  **Copy Data**, greyed where they do not apply to the view, and opens
+  over the window, so nothing moves and nothing needs scrolling to find.
+  The Frequency view now says its smoothing under the plot, such as
+  "Smoothing: 1/6 octave.", and after Copy Data the button reads Copied
+  for two seconds. Space or Return opens it, in REAPER too, and the window
+  offers it to VoiceOver and UI Automation as a menu button and tells them
+  whether the data was copied (checked by automated tests; not yet heard
+  in VoiceOver or Narrator). See [Convolver's window](docs/use/plugin-window.md).
+- Plug-in window (PLUG-110): the window keeps its size once it opens: only
+  you or the host resize it, and nothing it shows makes it grow, shrink or
+  move a control under the pointer. The top line and Bypass, the filter's
+  description and the Show bar stay at the top, a problem appears under
+  them with a line to set it apart, Gain, Gain mode, Mix and Latency stay
+  at the bottom, and Response, Speakers or Details scrolls between them,
+  each keeping its place. The notes under Gain and Mix and beside Latency
+  always show whole, in room kept for them, as the cursor's readout under
+  the plot has. On Windows, the mouse wheel over Gain, Mix, Gain mode or
+  Latency scrolls the window unless that control has the focus. It opens
+  at the size you last gave it, or 560 × 640. On macOS a control you
+  reach with Tab scrolls into view and a problem too long for its box
+  keeps a scroll bar in sight, as on Windows, and the cursor's
+  readout goes when the focus leaves the plot, unless **Show Cursor** is
+  on. The frequencies under the plot no longer run into one another at the
+  smallest width. See
+  [opening the window](docs/use/plugin-window.md#opening-the-window).
+- The [Carla guide](docs/use/plugin-hosts.md#carla) (DOC-104) warns
+  that Carla 2.5.10 on Linux can lose VST3 Latency and Gain mode edits
+  made with the rack slot off. Switch it back on and let audio run before
+  saving the project.
+- Plug-ins (DIAG-49): the Software line in Technical details, Copy
+  Diagnostics and the log now says that the commit it names is the plug-in
+  SDK's, as in `built with VST3 SDK 3.8.1_build_84 (SDK commit
+  3cdf9ca5d1f5)`, so that it is not read as Convolver's own. The Audio
+  Unit's AudioUnitSDK line reads the same way. See
+  [supporting libraries](docs/develop/build.md#supporting-libraries).
+- Documentation (PLUG-102): [Troubleshooting](docs/use/troubleshooting.md#a-plug-in-plays-silence)
+  shows how to read the Mismatch warning for a list with two usable rates
+  in REAPER.
+- Documentation (PLUG-102): the README's and guides' pictures of the
+  plug-in window, and of the macOS installer, show 1.4.53's rearranged
+  window, taken in its release smoke test. See
+  [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+
+### Fixed
+
+- Windows installer (REL-54): an upgrade no longer stops half-way with
+  "Cannot remove the previous uninstaller. Close hosts and retry." after
+  removing the previous version, which left no Convolver installed. In
+  1.4.68's walkthrough on Windows 11 on Arm, the 1.4.53 uninstaller had
+  run and exited, but Windows still held its file. The installer now tries
+  to delete it for 10 seconds, then moves it aside as
+  `Uninstall-previous.exe`, which Windows deletes at the next restart (and
+  an uninstall removes), and writes the new uninstaller before any other
+  file. Should even that fail, it stops before installing anything and
+  says to restart Windows and run it again. Every published Windows
+  installer had the abort. See
+  [upgrading on Windows](docs/use/install.md#upgrading-on-windows).
+- VST3 on Windows (VST3-52): the status word beside the dot shows whole after
+  it changes. After a longer word, such as "No filter" or "Bypassed", it was
+  cut ("Acti" in REAPER) or left out (Audacity, after "Waiting for host")
+  until something else made the window draw it again. Found in jrp's
+  walkthrough of 1.4.68 at 250% scaling; it happens at 100% too.
+- Plug-ins (PLUG-113): in Response on macOS and Windows, a speaker's level
+  bar is empty while its line says "no audio yet", instead of showing the
+  level from before Clear Peaks, and on Windows it shrinks as the level
+  falls. See
+  [Convolver's window](docs/use/plugin-window.md).
+- Plug-ins (VST3-48): on Windows, a file the VST3 window refuses is
+  announced to Narrator once, as a UI Automation notification, when it
+  appears. Convolver 1.4.53 announced nothing for a file opened in the
+  window: it took the new report for the window's first, which is shown
+  without an announcement. Where it did announce, it marked a live region
+  through MSAA, which Narrator did not take up in REAPER. See
+  [the plug-in window](docs/use/plugin-window.md#on-windows).
+- Plug-ins (VST3-47): in REAPER, a key the focused control in Convolver's
+  VST3 window uses now stays with it. Space presses a focused button, such
+  as Technical details or Copy Diagnostics on macOS, instead of starting
+  playback, and on Windows Return sets and Escape cancels what you typed in
+  the Gain or Mix box without closing the window. Keys the control does
+  not use, such as Space on a slider, still reach REAPER. On Windows, a
+  value typed and not set is still set when you leave the box, as before,
+  and dropped if the host closes the window while the box still has the
+  focus, as on macOS. See [REAPER](docs/use/plugin-hosts.md#reaper).
+- Plug-ins (VST3-33): on Windows, the VST3 window gives screen readers
+  its Gain and Mix sliders' settings, such as "−12 dB" and "100% wet",
+  instead of a percentage of the slider's travel; a UI Automation client
+  reads them so in automated tests, and Narrator has not been checked
+  yet. Each slider gives UI
+  Automation its own element with that value, so the Windows plug-in now
+  also loads Windows' own `UIAutomationCore.dll`, which the release
+  policy allows. See
+  [the plug-in window](docs/use/plugin-window.md#on-windows).
+- Stream (ROBUST-26): `convolver-stream` no longer hangs on macOS when its
+  input ends soon after it starts. The pump stopped the control thread by
+  shutting the control socket down, which macOS can miss while the thread
+  is entering `recv()`, and then waited for that thread for ever. On a
+  loaded GitHub macOS runner 25 of 3,600 early exits hung that way;
+  `native.stream` `test_partial_frame` did once in CI on 22 December 2026.
+  The control thread now waits in `poll()` for the socket and for a pipe
+  the pump closes, so it never blocks in `recv()` or `send()`, and the
+  same 3,600 exits all ended. A controller that sends requests without
+  reading the replies no longer delays the exit either. As before, the
+  controller sees the channel close as soon as the stream ends, even while
+  a `load` waits on file I/O; the player then exits once that read
+  returns. Audio is unchanged.
+- Plug-in window on macOS (PLUG-109): show when there is more to read in
+  **Technical details** and keep the expanded view on screen.
+
+### For contributors
+
+- Plug-ins (AU-26): the Audio Unit window opens at its own size where
+  Auto Layout sizes it. Since the window became resizable (EDGE-2), the
+  view resizes with its host's window and its frame no longer fixed its
+  size, so in GarageBand, whose view hosting fits the window to the
+  view, the 1.4.68 candidate's window showed only the top line,
+  everything under it hidden. Constraints now ask for the view's opening
+  size, below a window's own size
+  ([plug-in contract](docs/develop/plugin-contract.md)). Apple's
+  out-of-process view hosting, which GarageBand uses, keeps the window at
+  the size it opened at, so it cannot be resized there. Released versions
+  are not affected.
+- Tests (AU-26): the window test holds the view as a view controller's
+  view and checks the fitting size, the opening size of a window made from
+  the controller and that sizes given later stay; the Audio Unit workflow
+  opens the installed unit's window through `AUAudioUnit`'s
+  `requestViewController`, in process and out of process as GarageBand
+  does (`tests/au/remote_view.swift`).
+- Release tests (REL-54): the Windows clean machines install each
+  candidate's setup a second time over itself, as an upgrade does, while
+  the installed uninstaller is held (mapped as a program image, which
+  refuses a delete but allows a rename), and check that it was moved aside, that the same files
+  are in place, and that the uninstall removes the moved copy too. A pull
+  request's publishing dry run, which runs its scripts on the last tag's
+  candidate, passes over a candidate from 1.4.68 or older
+  (`--older-candidate`); release runs always run the check. Clean
+  machines only ever installed fresh, so nothing tested that path
+  ([clean machines](docs/develop/releasing.md#publishing-a-preview)).
+- VST3 (VST3-52): the Windows window's layout moves its controls with
+  `SWP_NOCOPYBITS`, so each one moved or resized paints itself again rather
+  than keeping its old pixels from its old top left. `vst3.editor` compares
+  the status word's pixels on the screen with what the label paints, after
+  Bypassed and after Active again; under Wine it failed without the fix
+  ("the screen shows columns 0 to 53, the label paints 3 to 53").
+- VST3 (VST3-51): when Convolver's window closes on Windows, UI Automation
+  lets go of its Gain, Mix, Plot options and announcement elements. The call
+  that asks for this (`UiaDisconnectProvider`) was refused every time, as the
+  element had already forgotten its window. With a program reading the window
+  as a screen reader does, six or seven elements were still held when the
+  test ended, which could have crashed a host that unloads the plug-in. From
+  VST3-33 and VST3-48, so in no release. `vst3.editor` checks it.
+- VST3 (VST3-50): the reference count of the Windows window's own UI
+  Automation elements is atomic, from jrp's review. It guards against a
+  thread other than the window's holding an element. None was seen: in eight
+  runs of `vst3.editor`, six with a second program reading the window, every
+  call on an element, `AddRef` and `Release` included, came on the window's
+  thread, as `ProviderOptions_UseComThreading` asks.
+- Tests (TEST-6): on Windows `vst3.editor` ended with exit code 0xc0000409
+  and no message when its UI Automation listener took more than two seconds
+  to start on a busy machine: its thread was still running when the failure
+  was thrown. On a loaded 32-bit Windows runner this ended 36 of 108 runs,
+  each stopped in the listener's start, and none with the listener's thread
+  joined. The listener and each announcement now have 30 seconds, the test
+  prints how long they took, and a slow or failed start names the operation
+  and the elapsed time; a listener started late on purpose checks this. That
+  the same exit code on `main` at 1301e0d (22 December 2026) was this is
+  not shown (TEST-7). See
+  [plug-in tests](docs/develop/plugin-testing.md#plug-in-format-tests).
+- Tests (HOST-26) combine the Mac release smoke and window checks in the
+  same host sessions. Candidate CI compares the audible list at both rates.
+  The [guided test](docs/develop/host-testing.md#smoke-test-for-a-release)
+  offers core, window and extended runs. Release evidence needs recorded
+  observations and lists 96 kHz only when confirmed.
+- Plug-in windows (PLUG-111): `plot_menu()`, `plot_options_shown()` and
+  `smoothing_title()` in `portable/response_view.hpp` decide the menu's
+  items for both windows; `layout::options_beside_width` and
+  `ResponsePreferences::options` are gone (a saved `options=` line is
+  read as an unknown one). The Windows menu's commands are
+  `win::PlotCommand`, also taken as `WM_COMMAND`. `vst3.editor` opens
+  the menu itself on both systems. The macOS Routing table no longer adds
+  columns to a table that has shown rows, which made AppKit raise an
+  exception when Routing was shown a second time or resized; no release
+  had that table. The design is archived
+  as [Plot options as a pull-down menu](docs/archive/plans/2026-12-22-plot-options-menu.md).
+- Tests (HOST-25): the headless Ardour jobs test Ardour's newest release,
+  9.11, instead of Ubuntu 26.04's 9.0. `tests/plugins/ardour_build.py`
+  builds the release that ardour.org's release page announces, not the
+  newest tag (Ardour tagged 9.12 on 20 December 2026 and withdrew it; on
+  22 December the tag was still listed), from its tag in Ardour's
+  repository, and the jobs cache it (`.github/actions/ardour`). The test
+  drops what only older Ardour needed: Ardour 8's tools, the export retry
+  for Ardour 8.4's heap corruption (none of 100 exports failed on 9.11) and
+  the VST3 mono cases that set the plug-in's channels by hand, as Ardour
+  9.11 gives a mono track 1 in, 1 out by itself. Every Ardour process skips
+  Ardour's MIDI patch files: on 9.11, 24 to 27 of 30 session creations and
+  4 to 12 of 20 reopenings failed with them. Cloud sessions no longer install
+  Ubuntu's Ardour. See [Ardour, headless](docs/develop/plugin-testing.md#ardour-headless).
+- Tests (VST3-47): `vst3.editor` offers the window keys as REAPER does
+  (`IPlugView::onKeyDown`) on macOS and Windows, including a host that
+  also dispatches them, and checks the Windows boxes' dialog codes. See
+  [plug-in contract](docs/develop/plugin-contract.md).
+- Plug-in windows (PLUG-110): `frame_layout()`, `least_height()`,
+  `opening_size()`, `top_line_fit()`, `explanation_heights()` and
+  `kept_message()` in `portable/window_model.hpp` replace `fit_height()`
+  and the layout decisions each window made for itself; the Windows panes
+  scroll by moving a sheet that holds their controls, as macOS scroll
+  views do, instead of laying the window out again; neither VST3 view
+  calls `IPlugFrame::resizeView` after opening for anything it shows. On
+  Windows a change of display scale (the system's or the host's, never the
+  content's) still asks once for the same size in units at the new scale,
+  as the VST3 SDK asks of a view that takes `setContentScaleFactor`. The macOS and Windows
+  editor tests check that the frame, the bar and every playback control stay put
+  through loads, refusals, workspaces, disclosures and Gain modes, and that
+  a forced short window keeps everything reachable. On macOS a filter name
+  the window has no room for is hidden from VoiceOver too, as on Windows,
+  and `vst3.editor` checks that Tab brings each control into view and keeps
+  pictures of the window.
+- Host testing (PLUG-110, PLUG-102, PLUG-76): one set of window steps for
+  REAPER, GarageBand and Windows replaces three, and leaves out what the
+  editor tests, the smoke test and the 1.4.53 checks settle. See
+  [the window in a host](docs/develop/host-testing.md#the-window-in-a-host).
+- Window model (EDGE-2): `fit_height()` shares out the height a window is
+  given between the plot and the parts that scroll; `window_width()`
+  keeps a width no less than 560; `reading_width()` keeps prose and the
+  settings' rows to about `layout::line_characters` (75) a line; and
+  `layout::options_beside_width` is the width from which the controls may
+  stand beside Plot shows. Both windows use them, and
+  `native.window_model` checks them. `vst3.editor` (macOS and Windows)
+  resizes the window and checks the plot, the options' places, the least
+  size, the size remembered, and at laptop, desktop and ultrawide widths
+  (1,280, 1,920 and 3,440) that prose, the Gain row and the buttons keep
+  a readable size and nothing leaves the window; `au.editor` checks the view following its
+  host's window.
+- VST3 adapter (VST3-43): a new largest block size that a host sets while
+  the plug-in is active, and that the processor playing cannot hold, is
+  now logged with the size and the reason, as every other refused setting
+  is, instead of being refused silently. `HostProcessor::max_block_samples`
+  names the limit `set_max_frames()` checks, and the refusal goes through
+  `setupProcessing()`'s other refusals, so the log is written. Through
+  VST3 the limit is out of reach today (16 channels of the largest block,
+  2^20 frames, is exactly 2^24 samples), so `vst3.adapter`'s
+  `refused_resize_logged` forces the refusal with
+  `refusing_max_frames_for_tests` and checks the line, that the old limit
+  stays in force and that a later resize is taken. See the
+  [plug-in contract](docs/develop/plugin-contract.md#vst3-setup-and-transport-host-24).
+- Host testing (PLUG-102): the [1.4.53 window checks](docs/archive/reviews/2026-12-21-window-check-1.4.53.md)
+  record how REAPER handled the keyboard on macOS and Windows, what
+  VoiceOver and Narrator reported and what worked in GarageBand and
+  Audacity. The [REAPER notes](docs/use/plugin-hosts.md#reaper) give
+  the Windows workaround.
+- VST3 adapter (VST3-45): the controller implements
+  `Presonus::IGainReductionInfo`, declared in `plugins/vst3/presonus.hpp`
+  from PreSonus's public-domain header, so the build needs nothing new; the
+  processor answers through `ProcessorLink::gain_reduction_db()`.
+  `vst3.adapter`'s `gain_reduction_meter` checks the cases the
+  [contract](docs/develop/plugin-contract.md#settings) lists but a
+  failed first load and Mix 0 without a dry signal; six deliberate faults
+  (bypass, a Manual cut, a boost, an inactive plug-in, a filter kept
+  unsuited, Mix 0) each fail it. Studio One has
+  not shown it yet (VST3-46).
+- Releases (REL-3): 1.4.53 was published on 21 December 2026. The
+  changelog has its heading, and the README, the status page, TODO, the
+  signing guide, the features page and the
+  [host compatibility](docs/project/host-compatibility.md) page name it;
+  the status page keeps 1.4.53's results, and
+  1.4.31's results and candidate runs moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  PLUG-102 records that the smoke test found the window fixes since 1.4.31
+  working in REAPER and GarageBand. The 20 December 2026 decision that
+  withheld decay times until EDGE-27 moved to the
+  [superseded decisions](docs/archive/releases/2026-11-20-superseded-decisions.md#diagnostics),
+  since EDGE-27's decision replaces it.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.4.53, its LV2 and Audio Unit state included, which match 1.4.31's byte
+  for byte, their records apart, and the REAPER project jrp saved with the
+  published 1.4.31 in the 1.4.53 smoke test
+  ([files from released builds](tests/upgrade/README.md)).
+- Host testing (PLUG-102): steps for the rearranged window in a host, on
+  macOS with VoiceOver, the keyboard order and Dark, on Windows with
+  Narrator and a second host, and a newcomer's walkthrough without
+  coaching; the release smoke test also takes the guides' Mismatch
+  picture. See [the window in a host](docs/develop/host-testing.md#the-window-in-a-host).
+- Releases (REL-3): 1.4.53's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 50815470187, its full CI and jrp's
+  run of the guided Mac smoke test, is in `packaging/evidence/1.4.53.json`
+  and its [record](docs/archive/reviews/2026-12-21-release-evidence-1.4.53.md):
+  40 of 40 automatic checks and 19 of 19 guided answers, the published
+  1.4.31 upgraded and its project reopened, and the window fixes since
+  1.4.31 (Outputs, Loaded, the usable rates, the Gain box) seen in a host.
+  The candidate run's own clean machines (REL-50) supplied the
+  installation, download and uninstall entries.
+- Documentation (DOC-103): the repository's top-level folders are described
+  again, in a [repository layout](CONTRIBUTING.md#repository-layout)
+  table that the README, the documentation index and the repository check's
+  message point to; the table left the README with DOC-99. TODO's 134
+  finished items from 12 to 21 December 2026 moved to the
+  [archive](docs/archive/todo/2026-12-21-done-items.md), so TODO holds
+  open work only. The [scripts index](scripts/README.md) gains the three
+  scripts it lacked (`check_false_warnings.py`, `fuzz_keep_corpus.sh`,
+  `stream_player.py`), and the
+  [repository checks](docs/develop/workflow.md#automated-checks) now
+  require a line there, or in the maintenance scripts' index, for each script.
+
 ## [1.4.53] - 2026-12-21
 
 ### Added
@@ -9883,7 +10216,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.53...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.71...HEAD
+[1.4.71]: https://github.com/jrp2014/convolver/compare/v1.4.53...v1.4.71
 [1.4.53]: https://github.com/jrp2014/convolver/compare/v1.4.31...v1.4.53
 [1.4.31]: https://github.com/jrp2014/convolver/compare/v1.4.14...v1.4.31
 [1.4.14]: https://github.com/jrp2014/convolver/compare/v1.3.32...v1.4.14

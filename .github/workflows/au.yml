@@ -210,6 +210,18 @@ jobs:
       - name: AVAudioEngine renders the first-use examples in the hosts' orders
         if: env.FULL == 'true'
         run: python tests/au/avaudioengine_tests.py build-au/convolver-preset
+      # AU-26: the window as GarageBand opens it, through AUAudioUnit's
+      # requestViewController with the unit in another process (and in
+      # this one, as a contrast): it opens at the view's own size and keeps
+      # the size a user gives it.
+      - name: The window opens at its own size through Apple's view hosting
+        if: env.FULL == 'true'
+        run: |
+          xcrun swiftc -O -o "$RUNNER_TEMP/remote_view" tests/au/remote_view.swift
+          status=0
+          "$RUNNER_TEMP/remote_view" aufx,Conv,CONV --in-process || status=1
+          "$RUNNER_TEMP/remote_view" aufx,Conv,CONV || status=1
+          exit "$status"
       # COMPAT-1: the ClassInfo each published preview's Audio Unit saved
       # (tests/upgrade/*/au.json), restored in this build's installed unit
       # through AVAudioEngine; the same latency, and the expected audio

@@ -83,7 +83,12 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   settings when the plug-in starts and again when they are restored
   ([settings](plugin-settings.md#settings)).
 - Its plug-in button opens Convolver's window, which replaces the generic
-  controls.
+  controls. You cannot resize that window: it keeps the size it opens at,
+  560 by 640 points (shorter on a screen with no room for that and the
+  window's frame), whatever size you gave the window in another host
+  (GarageBand 10.4.15). Up to 1.4.71 it opened at that other size, so a
+  window made large in REAPER could run off a laptop's screen in
+  GarageBand.
 - A Latency changed while playing reaches GarageBand's delay compensation
   only at the next playback: until you stop and start, the track plays
   out of time with the others by the change (512 frames, 11.6 ms at

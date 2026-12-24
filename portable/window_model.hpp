@@ -272,15 +272,78 @@ struct TopLineFit {
 };
 TopLineFit top_line_fit(double room, double choose, double status, double bypass);
 
+// PLUG-116 (jrp's review of 1.4.70, 23 December 2026): every word the top
+// line's status shows in ordinary use: the Status parameter's names and the
+// Audio Unit's "Loaded" (words::loaded). Each window gives the status a slot
+// as wide as the widest of these in its own font, its symbol before the
+// slot and the word from the slot's start, so a change of status moves
+// neither the filter's name nor the status, and top_line_fit() gets the
+// same width whatever the word. A rarer, wider word (words::status_unavailable)
+// widens the slot while it shows.
+std::vector<std::string> status_slot_words();
+
+// PLUG-117: the four kinds of change a window sees, and what each may
+// touch. A host or user resize, or a new scale, recalculates the space;
+// a workspace chosen shares the height out again, and that workspace gets
+// its own scroll position and focus back; the content (a new problem, a
+// change in the rest of the top's height, Response's first answer or its
+// going; a filter or status counts only through these) shares the height
+// out again within the same frame; and a display update
+// (meters, an analysis redrawn, a disclosure or rows inside the workspace)
+// keeps the layout as it is (FrameNeeds::held), the workspace scrolling or
+// leaving room at its foot. A choice above the plot (Response's View or
+// Input) is a display update in which the plot takes the room left again
+// (FrameNeeds::refill). No kind ever changes the window's size.
+enum class FrameChange { display, choice, content, workspace, resize };
+// What a window lays out for: its size, its scale, the rest of the top's
+// height, which problem it shows (a number the window changes with each
+// new message), the workspace shown, whether Response has drawn an answer,
+// and the View and Input chosen.
+struct FrameKey {
+    double width = 0;
+    double height = 0;
+    double scale = 1;
+    double top = 0;
+    std::uint64_t message = 0;
+    std::size_t workspace = 0;
+    bool drawn = false;
+    int view = 0;
+    std::size_t input = 0;
+    bool operator==(const FrameKey&) const = default;
+};
+// The kind of change from the layout made for `laid` (none yet: a resize)
+// to `now`: the largest kind whose part changed.
+FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& now);
+// Whether the layout is kept (FrameNeeds::held) for a change of this kind.
+constexpr bool keeps_layout(FrameChange change) {
+    return change == FrameChange::display || change == FrameChange::choice;
+}
+
 // The size a window opens at: the size the user last gave one (0 or less:
-// none) or layout::width by opening_height, within the screen's visible
-// area (0 or less: not known) and no smaller than `least`.
+// none) or layout::width by opening_height, within the visible area of the
+// screen the host's window is on (0 or less: not known) less host_frame,
+// and no smaller than `least`.
 struct FrameSize {
     double width = 0;
     double height = 0;
     bool operator==(const FrameSize&) const = default;
 };
+// PLUG-120: room left on the screen for the host's own frame around the
+// view (its title bar, borders and plug-in header), so that a remembered
+// size never puts the host's window off the screen, whichever host it is.
+// An allowance, not a measurement: the view opens before the host's window
+// exists. Logic's header and title bar, and REAPER's caption and FX bar on
+// Windows, fit in it.
+inline constexpr FrameSize host_frame{16, 96};
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least);
+
+// AU-28 (1.4.71 in GarageBand): whether the program the window runs in
+// keeps the window at the size it opens at. AUHostingService, where
+// Apple's view hosting runs GarageBand's plug-ins out of process, does:
+// the user cannot resize the window there, so a size they gave a window in
+// another host is not theirs for this one, and could run off the screen.
+// Such a window opens at the first size, whatever is remembered.
+bool host_keeps_window_size(std::string_view program);
 
 // PLUG-110: every text the note under Gain (gain_note()), under Mix
 // (mix_note()) or beside Latency (latency_note()) can show, with the
@@ -486,6 +549,10 @@ inline constexpr const char* data_not_copied = "Could not copy the data. Try aga
 inline constexpr const char* host_and_signal = "Host and signal";
 inline constexpr const char* technical_details = "Technical details";
 inline constexpr const char* status_details = "Filter status details"; // The message, spoken.
+// The Audio Unit's status for Active: its host can bypass it unseen (show:).
+inline constexpr const char* loaded = "Loaded";
+// DIAG-28: the status when the plug-in gave no report.
+inline constexpr const char* status_unavailable = "Status unavailable";
 } // namespace words
 
 // One recent file in the Choose Filter menu: "room.cfg — Filters" (the file's name and

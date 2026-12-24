@@ -294,6 +294,25 @@ compares the render with the audio that release rendered, by the rule
 `upgrade.cli` uses; it does the same with the Convolver state in each REAPER
 project kept from a release. It runs where `vst3.validator` runs.
 
+The [release walkthrough](host-testing.md#choose-the-run) leaves several
+repeatable checks to CI (HOST-28).
+
+- `vst3.adapter` and `au.editor` load the full Reservoir example, save
+  its state and restore it in a fresh instance. Both channels must still
+  ring after 48 blocks of 512 frames and the rendered samples must match
+  exactly. Only the extended host run tests the DAW's own project storage.
+- `vst3.adapter` checks silence and the rates offered at a list mismatch,
+  recovery at 48 kHz, continued playback and both names after refusing a
+  file, and six numbered outputs after restoring the list without its files.
+- `au.editor` reopens the editor after switching filters, checks the final
+  plot against a flat response, compares five views' Copy Data with a private
+  pasteboard and checks the saved size in a new process.
+- Windows `vst3.editor` supplies 96, 120, 144 and 192 dpi to the test
+  editor and checks the layout, status and tooltip wrap width;
+  `usable_everywhere` (TEST-8) checks the usable sizes with the long
+  refusal, Bypass and each workspace at 120, 144, 192 and 240 dpi. A real
+  monitor move still depends on the host forwarding the change.
+
 In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller
 and processor. The test host can accept an edit and withhold it from
 `process()`, deliver it later or reject it. A half-level impulse with a
@@ -520,6 +539,19 @@ check as on macOS. The opening-size test compares two unattached views
 in Manual and Clip-safe, then checks that the note fits after attachment.
 This keeps the host's initial size request separate from later updates to
 the Gain row.
+TEST-6: the listener has 30 seconds to start, and each announcement 30
+seconds to arrive; the test prints how long both took. When the start is too
+slow or an operation in it fails, the test names the operation and the
+elapsed time, and the listener's thread is stopped and joined first; a
+listener started late on purpose checks that message. The test names each
+step as it begins and says when `std::terminate` ends it, so a crash shows
+the step it was in.
+VST3-51: Gain's Value, held by a reader on another thread, is
+refused once the window has closed, as UI Automation has let go of the
+element.
+VST3-52: the status word's pixels on the screen match what its label
+paints after Bypassed and after Active again, so a word shorter than the
+last shows whole.
 PLUG-52: the Gain trackbar follows the taper, a key moves it one step of
 it, Ctrl-click puts the default back as one edit, the window keeps its
 height and Choose Filter its place after a shorter message, and the reload
@@ -601,12 +633,14 @@ pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
 without pluginval, whose Windows release is a 64-bit program that cannot
 load a 32-bit plug-in. The Win32 job also opens the module it just built in
 [VSTHost 1.58 x86](https://www.hermannseib.com/english/vsthost.htm)
-(CI-83). It requires a fresh Convolver log from that VSTHost process showing
+(CI-83), and the x64 job opens its own in the 64-bit VSTHost (HOST-27). Each
+requires a fresh Convolver log from that VSTHost process showing
 stereo input and output, a positive sample rate and a positive block size.
 The job retains the log for 14 days. This check covers loading and audio
 setup. VSTHost comes from an Actions cache of the archive whose SHA-256
-`tests/vst3/vsthost.sha256` records, and is downloaded only when the cache
-holds no copy with that digest. If that download fails, or the publisher's
+`tests/vst3/vsthost.sha256` (x86) or `tests/vst3/vsthost-x64.sha256`
+records, and is downloaded only when the cache holds no copy with that
+digest. If that download fails, or the publisher's
 archive has a different SHA-256, the step warns, names the new digest and
 skips the check rather than fail a change it does not concern; after
 checking the new release, record its digest in that file
@@ -906,7 +940,17 @@ Five CTest tests run when the adapter is built (label `au`):
   the main thread, so this does not cover it. Then faults: invalid input rendered, the
   report says Audio fault and keeps Render's fault value, and repeated reads, as an
   open window makes, log the faults once. The AU workflow's `auval -strict`
-  step also requires `Cocoa Views Available: 1`.
+  step also requires `Cocoa Views Available: 1`. TEST-8: `usable_everywhere`
+  opens the window from a view controller, as GarageBand's view hosting
+  does, at each of `tests/native/usable_sizes.hpp`'s sizes (560 by 640 to
+  3440 by 1440 points, and 420 by 360 forced) through no filter, a filter,
+  Bypass, a refusal and each workspace, and checks that Choose Filter, the
+  whole status word, Bypass, the workspace bar, the workspace and playback
+  are in view, and that nothing in the problem's notice reaches its box's
+  edge; forced smaller, only Bypass. It runs at 1x: AppKit lays out in
+  points, and CI's Macs have a 1x screen. AU-28: `hosting_service_size`
+  names the program AUHostingService (`setprogname`) and checks that a
+  remembered 1200 by 900 is not used there, and is in this program.
 - `au.bundle`: the bundle's codes and version against the
   [identity registry](plugin-identities.md), a single exported symbol
   (`ConvolverAUFactory`), only macOS's own libraries linked (`otool -L`; a
@@ -917,7 +961,17 @@ The tests register the unit inside the test process with
 `AudioComponentRegister`, so they need no installation. The
 [Audio Unit workflow](../../.github/workflows/au.yml) runs them on macOS, then
 installs the component for the runner's user and runs `auval -strict` and
-[pluginval](#pluginval). The same job then runs two Debug builds, each in a
+[pluginval](#pluginval). Its `tests/au/remote_view.swift` opens the installed
+unit's window as GarageBand does, out of process through Apple's view
+hosting, and in process, with 1200 by 900 remembered: out of process it
+must open at 560 by 640 (AU-28) and keep that size when given another, in
+process at the remembered size and then the given one, never collapsed to
+the top line (AU-26). AU-27: it finds Choose Filter, Show, Gain and
+Latency as labels (not words in prose) on elements wholly inside the
+window, through its accessibility, the view's own or the system's, or
+else reads each label from a capture of the window with Vision's text
+recognition, waiting for each step by polling up to a time limit; a
+resized window must then keep its size for 2 seconds. The same job then runs two Debug builds, each in a
 folder of its own and even when a Release step failed (CI-51; they were two
 more macOS jobs): the AU tests again with ASan and UBSan, built with the fallbacks
 (`CONVOLVER_AU_FILE_READER=LIBSNDFILE`, `CONVOLVER_FFT_BACKEND=FFTW`) so that

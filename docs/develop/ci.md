@@ -115,6 +115,12 @@ These still apply to new work:
   work's locked part. A failure forced in AudioToolbox, which the work then
   calls and which allocates now and then, most likely ended `au.adapter`
   once with an uncaught `std::bad_alloc` (FFT-7).
+- A test that starts a `std::thread` must join it however it leaves, a
+  thrown failure included: destroying a running thread ends the program
+  without a message (exit code 0xc0000409 on Windows). In a class, start it
+  from a constructor that delegates to another, so that the destructor runs
+  if the start throws, as `Heard` in `tests/vst3/editor_win_tests.cpp` does
+  (TEST-6).
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
@@ -496,7 +502,8 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
   Windows installers' `moduleinfo.json` reader,
   `plugins/vst3/moduleinfo_reader.cpp`, with the fixture
   `tests/vst3/moduleinfo_fixture.py` that `windows_installer.py` seeds
-  copies with (REL-31; the VST3 workflow tests both too);
+  copies with (REL-31; the VST3 workflow tests both too), and their check
+  for files in use, `plugins/vst3/install_probe.cpp` (REL-55);
 - the macOS window, `plugins/editor/`;
 - the build configuration: the top-level `CMakeLists.txt`, `cmake/`, the
   VST3, Audio Unit and LV2 `CMakeLists.txt`, the LV2 bundle's
@@ -875,12 +882,13 @@ the install log for restored packages rather than relying only on the Actions
 cache hit. Branch caches are scoped by GitHub, so the first run on `main` may be
 cold after testing a feature branch. Bump a cache key prefix to discard a cache
 generation if needed; an unavailable cache must only affect build time, with
-one exception. The Win32 VST3 job caches Hermann Seib's x86 VSTHost archive
-under a key made from `tests/vst3/vsthost.sha256`, the digest it must have
-(CI-83). Unlike ccache, pull requests save it too, as a copy only later runs
+one exception. The Windows VST3 jobs cache Hermann Seib's VSTHost archive
+for their architecture under a key made from `tests/vst3/vsthost.sha256`
+(x86, CI-83) or `tests/vst3/vsthost-x64.sha256` (HOST-27), the digest it
+must have. Unlike ccache, pull requests save it too, as a copy only later runs
 of the same pull request can read; `main` saves the one every pull request
 reads. When no copy with that digest is cached and the publisher's download
 fails or has changed, the VSTHost check is skipped with a warning
 ([VST3 tests](plugin-testing.md#vst3-tests)). GitHub removes a cache unused
-for seven days, so after a week with no Win32 VST3 run the next one
+for seven days, so after a week with no Windows VST3 run the next one
 downloads the archive again.

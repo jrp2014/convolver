@@ -607,6 +607,14 @@ Contents: [direction](#direction) · [releases](#releases) ·
   and browser client. Use the existing host controls and apply changes
   together at a block boundary. Leave audio devices to other programs,
   prepared slots to EDGE-4 and per-output controls to EDGE-20.
+- **21 December 2026.** After reading the CLAP plan, jrp deferred CLAP:
+  it is built and merged only after EDGE-2 and EDGE-4, so a fourth format
+  does not multiply the window and saved-state work in between, and only
+  when it is to be carried through the windows, the packages and the
+  REAPER checks, with no unshipped fourth adapter left on `main`. It stays
+  out of the packages until REAPER passes on macOS and Windows; Bitwig
+  waits for a tester and does not gate it. See
+  [jrp's decisions](plans/2026-12-21-clap-adapter.md#jrps-decisions).
 
 ## Releases
 
@@ -1701,6 +1709,127 @@ Contents: [direction](#direction) · [releases](#releases) ·
   are. The planned Outputs panel's reset uses the same name, replacing it
   in the 12 December 2026 Outputs panel entry. See
   [Convolver's window](../use/plugin-window.md#what-the-window-shows).
+- **21 December 2026.** PLUG-102's walkthrough with a listener new to
+  Convolver runs once step 7 of the filter banks plan has made Response the
+  window's default view, not on today's window: a tester is new only once,
+  and should meet the window most users will get. The host checks go ahead
+  now. See [the window in a host](../develop/host-testing.md#a-newcomers-walkthrough-of-the-window).
+- **21 December 2026.** A new CLAP Latency waits until the host restarts
+  the plug-in, the old Latency playing meanwhile and Status saying so.
+  Ambisonics are ACN order with SN3D or N3D; FuMa is refused. Bitwig's
+  remote-control page (Gain, Mix, Gain mode, Bypass) and offline renders
+  skipping the real-time timing are kept. See
+  [latency and restarts](plans/2026-12-21-clap-adapter.md#latency-and-restarts).
+- **21 December 2026.** jrp asked for "optional" support of PreSonus's
+  `IGainReductionInfo` in the VST3 plug-in. Read as an optional host
+  extension: offered to every host, used only by hosts that know it, with
+  no build switch and no new dependency.
+- **21 December 2026.** jrp chose that the meter shows any cut the Gain
+  makes, Manual's included, not only Estimated's and Clip-safe's. See the
+  [plug-in contract](../develop/plugin-contract.md#settings).
+- **21 December 2026.** jrp: the meter reads 0 at Mix 0%, where only the
+  dry signal plays, as under bypass, and keeps the cut for any Mix above
+  0%; and it shows the steady cut, since Convolver has no dynamic gain
+  reduction and showing the cut that plays is the meter's point.
+- **21 December 2026.** The plug-in window has no widest width: "readability
+  the constraint on the contents, and available screen space the
+  constraint on the window". The Response plot uses all the width; the
+  Routing and speaker tables widen their columns where useful; Technical
+  details and error messages keep to about 70 to 80 characters a line;
+  file names and paths use the width to cut less; Gain, Mix and Latency
+  keep their labels, controls and values together; buttons keep their
+  natural size. The 560-point least width stays, and the 1,600 points of
+  the plan's test range is not a limit. Acceptance: making the window
+  wider never makes it harder to read or operate, tested at laptop,
+  desktop and ultrawide sizes on macOS and Windows. See [the plug-in
+  window](../use/plugin-window.md#opening-the-window).
+- **22 December 2026.** After the independent review of #772, jrp agreed
+  to its four design improvements ("yes, please go for the design
+  improvements"): the workspace bar stays still when a problem appears or
+  clears; the notes under Gain and Mix (and beside Latency) take one line
+  (undone the same day, below); the Windows panes scroll by moving a content window, as macOS
+  does; and which parts of the top line give way, how the least height is
+  composed and what of a message stays in view are decided once, in the
+  shared model. Where the bar goes was not jrp's choice (see the order
+  below). Giving the
+  explanation's height up first made it follow the workspace's content,
+  so opening a disclosure moved it under the pointer: the height is now
+  shared out only when the size, the problem or the workspace changes,
+  and a change inside the workspace scrolls it instead. The problem's
+  explanation still gives up height before the plot, as the plan says;
+  jrp approved that order on 22 December 2026 (below).
+- **22 December 2026.** The notes under Gain and Mix and beside Latency
+  keep slots as tall as the longest note, and wrap in full: one line each
+  cut "bypass plays silence" from every Mix note at 560 wide.
+  "Readability and stability justify the extra 25–30 points. A warning
+  that bypass plays silence is important enough to warrant permanent
+  space whenever applicable" (jrp). Every note is tested at the least
+  width on macOS and Windows.
+- **22 December 2026.** jrp confirmed the full-height slots after an
+  outside review of #772 suggested shorter or shared notes: "Keep the
+  full-height Playback notes. Readability and stable controls outweigh the
+  occasional blank space. Measure the cost at 560 × 640 on both platforms.
+  I'd reconsider only if the remaining workspace becomes genuinely
+  difficult to use."
+- **22 December 2026.** From the
+  top: the top line, the filter's description, the workspace bar, the
+  problem with a line across the window under it, the workspace, playback.
+  The outside review pointed out that the problem, between the bar and the
+  workspace, read as part of the workspace, and that the description
+  belongs with the filter's name. The description keeps its one line's
+  room with no filter, so the bar never moves. The alternative was the
+  problem above the bar, which would move the bar each time one appears.
+  jrp approved this order, and the explanation giving up height before
+  the plot, as #772 merged (22 December 2026, 17:07Z): "Keeping the Show
+  bar stationary makes switching views predictable. Scrolling a longer
+  explanation first preserves useful plot space while keeping the
+  essential problem and fix visible."
+- **22 December 2026 (a proposal, settled without jrp, who can change
+  it).** Plot options becomes a pull-down menu later, as PLUG-111 in
+  [TODO](../../TODO.md), not in this change: when the plot fills its room,
+  the row Plot options opens lies below what the window shows, and a menu
+  opens nothing in the window. The alternatives were to leave it, or to
+  put the options above the plot.
+- **21 December 2026.** The plug-in window's frame is stable: "Once
+  opened, the plug-in window changes size only when the user or host
+  resizes it. Changes to its contents never change its external
+  dimensions." The top and playback stay where they are, the workspace
+  takes the height between them and scrolls inside it, errors stay
+  salient (the explanation may collapse, but what was refused and what
+  still plays stay in view), readability governs the layout, and space a
+  warning or a disclosure gives back goes to the workspace. The window's
+  size becomes an input to its layout. Refinements the same evening: the
+  window opens at the size the user last chose, or 560 × 640; the least
+  height is measured from the native controls and never from what is
+  showing; playback reserves its notes' slots ("a little whitespace is
+  preferable to moving controls"); no button to collapse the
+  explanation, which keeps the refused file, what still plays and the
+  fix in view; the workspace bar stays put and the workspace scrolls,
+  avoiding nested scrolling and keeping each workspace's scroll position
+  and focus; a host that forces the window smaller keeps everything
+  reachable and Bypass in view. "Nothing moves under the user's pointer
+  unless the user deliberately moves or resizes it." See the
+  [layout policy](plans/2026-12-12-filter-banks-outputs-and-display.md#layout-policy).
+- **21 December 2026.** The windows keep native AppKit and Win32 controls
+  with a layout policy in shared C++, a separate decision from the stable
+  frame: first remove the decisions the two windows duplicate, each system
+  measuring and drawing its own controls. A custom vector interface is too
+  much accessibility work; a WebView is worth a prototype only if demand
+  for a Linux window justifies it; a separate inspector may suit advanced
+  offline analysis.
+- **22 December 2026.** Plot options becomes a pull-down menu: "Keep all
+  four controls in the menu at every width, remove the 760-wide special
+  case and remembered open row, and keep Technical details foldable.
+  Consistent placement across window sizes makes the controls easier to
+  find and simplifies the layout." The four are Smoothing, Show Cursor,
+  Show Paths and Copy Data. The alternative was to keep some of them on the
+  Plot shows line from 760 wide. jrp then agreed to the design's five
+  recommendations: an item that does not apply to the view is greyed, not
+  left out; Smoothing is a submenu named with its choice; the Frequency
+  view names its smoothing under the plot; Show Cursor stays two clicks,
+  with no key of its own; and PLUG-113's level bar fix goes in the same
+  pull request, in its own commit. See the
+  [design](../archive/plans/2026-12-22-plot-options-menu.md#choices).
 
 ## Identities and file formats
 
@@ -1889,6 +2018,15 @@ Contents: [direction](#direction) · [releases](#releases) ·
   package has the receipt `….pkg.examples`, beside
   `….pkg.vst3`, `….pkg.au` and `….pkg.tools` (approved on the decision card,
   REL-46). See [Plug-in identities](../develop/plugin-identities.md).
+- **21 December 2026.** CLAP identities: plug-in ID
+  `io.github.jrp2014.convolver`, name "Convolver" and the registry's vendor,
+  features `audio-effect`, `reverb`, `stereo`, `surround` and `ambisonic`,
+  macOS bundle identifier `io.github.jrp2014.convolver.clap`, installer
+  package identifier `io.github.jrp2014.convolver.pkg.clap`, and VST3's
+  parameter IDs. The CLAP state is a little-endian 32-bit CNVS length, the
+  CNVS state with settings and bypass, then CVCS v1 with the filter's name
+  and identity. See
+  [parameters and state](plans/2026-12-21-clap-adapter.md#parameters-and-state).
 
 ## Configuration and sound
 
@@ -2387,6 +2525,12 @@ were recorded in the repository; this log is their first written record.
   real-time audio processing unchanged. The additional licence notice is
   a negligible packaging cost"). See
   [what a filter does](../use/command-line-checks.md#what-a-filter-does).
+- **21 December 2026.** The MIT-licensed CLAP 1.2.11 headers are compiled
+  into the CLAP plug-in, with their licence in the packages. Windows CLAP
+  builds are x64 and arm64 only. No Linux `.clap` is packaged until Linux
+  users have a verified way to load a filter in real CLAP hosts; CI still
+  builds and tests it on Linux. See
+  [build and packages](plans/2026-12-21-clap-adapter.md#build-and-packages).
 
 ## Documentation
 

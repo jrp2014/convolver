@@ -19,6 +19,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "../native/usable_sizes.hpp"
 #include "editor_win.hpp"
 #include "host_log.hpp"
 #include "pluginterfaces/base/keycodes.h"
@@ -43,7 +44,9 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -51,9 +54,11 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Steinberg;
@@ -301,6 +306,26 @@ bool fits(HWND control) {
     const SIZE need = needs(control);
     return !(GetWindowLongPtrW(control, GWL_STYLE) & SS_ELLIPSISMASK) && need.cx <= client.right &&
            need.cy <= client.bottom - client.top;
+}
+
+// Whether a read-only multi-line box shows the last line of its text whole,
+// as the box itself wraps it (DrawText can wrap a hyphenated name
+// differently).
+bool shows_last_line(HWND box) {
+    const int length = GetWindowTextLengthW(box);
+    if (length == 0)
+        return true;
+    const LRESULT at = SendMessageW(box, EM_POSFROMCHAR, static_cast<WPARAM>(length - 1), 0);
+    HDC dc = GetDC(box);
+    const auto old = SelectObject(dc, font_of(box));
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, old);
+    ReleaseDC(box, dc);
+    RECT client{};
+    GetClientRect(box, &client);
+    return at != -1 && SendMessageW(box, EM_GETFIRSTVISIBLELINE, 0, 0) == 0 &&
+           static_cast<short>(HIWORD(at)) + metrics.tmHeight <= client.bottom;
 }
 
 // PLUG-110: what of the window's height each part takes, in the test's log
@@ -595,25 +620,78 @@ class OpenMenu {
     bool opened_ = false;
 };
 
+// TEST-6: a program that std::terminate ends says so first; Windows gives
+// 0xc0000409 for that and for a corrupted stack or a bad call alike. The
+// handler belongs to the thread that sets it.
+[[noreturn]] void say_terminated() {
+    std::cerr << "the test was ended by std::terminate";
+    if (const auto thrown = std::current_exception()) {
+        try {
+            std::rethrow_exception(thrown);
+        } catch (const std::exception& e) {
+            std::cerr << ": " << e.what();
+        } catch (...) {
+            std::cerr << ": an exception of another type";
+        }
+    }
+    std::cerr << std::endl;
+    std::abort();
+}
+
 // VST3-48: the UI Automation notifications the window raises, as Narrator
 // hears them. The handler runs on a thread of its own, as a screen
 // reader's would: UI Automation's client asks the window's thread for its
 // elements, which the test keeps pumping meanwhile (wait()).
+//
+// TEST-6: a listener that is slow to start, or cannot, says which
+// operation it was in and for how long. The thread is always stopped and
+// joined: a running std::thread that is destroyed ends the program without
+// a message (std::terminate).
 class Heard final : public IUIAutomationNotificationEventHandler {
   public:
-    explicit Heard(HWND window) {
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::milliseconds;
+
+    // UI Automation may start slowly on a busy machine, so `limit` is long.
+    // `late` delays the first operation: slow_listener() only. As it
+    // delegates to Heard(), the destructor runs when this throws.
+    explicit Heard(HWND window, Milliseconds limit = std::chrono::seconds(30),
+                   Milliseconds late = Milliseconds(0))
+        : Heard() {
+        late_ = late;
         worker_ = std::thread([this, window] { listen(window); });
-        wait([&] { return started_.load(); }, "the notification listener did not start");
+        ++running_;
+        // The limit starts with the operation held up, which the thread may
+        // itself be slow to reach.
+        if (late.count() > 0)
+            wait([&] { return held_.load(); }, std::chrono::seconds(30));
+        if (!wait([&] { return started_.load(); }, limit)) {
+            const std::string why = "the notification listener did not start within " +
+                                    std::to_string(limit.count()) + " ms: after " + elapsed() +
+                                    " it was still in " + doing_.load();
+            std::cerr << why << '\n'; // Now, in case the thread never ends.
+            throw std::runtime_error(why);
+        }
+        std::cout << "the notification listener started after " << elapsed() << '\n';
     }
     ~Heard() {
+        if (!worker_.joinable())
+            return;
         {
             std::lock_guard lock(mutex_);
             stopping_ = true;
         }
         stop_.notify_one();
-        while (!stopped_.load()) // It asks the window's thread to let go.
-            pump();
+        // It asks the window's thread to let go. If it never ends, the log
+        // says where it is before CTest's time limit ends the test.
+        if (!wait([&] { return stopped_.load(); }, std::chrono::seconds(10)))
+            std::cerr << "the notification listener has not stopped 10 s after it was asked to: "
+                         "after "
+                      << elapsed() << " it is still in " << doing_.load() << '\n';
+        while (!wait([&] { return stopped_.load(); })) {
+        }
         worker_.join();
+        --running_;
     }
     Heard(const Heard&) = delete;
     Heard& operator=(const Heard&) = delete;
@@ -626,18 +704,36 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     bool listening() const {
         return listening_;
     }
-    // Pumps the window's messages until `done` or two seconds pass.
-    template <typename Done> static bool wait(Done done, const char* what = nullptr) {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    // Why it is not listening: the operation that failed, its result and
+    // how long after the start.
+    const std::string& problem() const {
+        return problem_;
+    }
+    // How many listeners' threads were started and not yet joined.
+    static int running() {
+        return running_;
+    }
+    // Pumps the window's messages until `done` or `limit` passes.
+    template <typename Done>
+    static bool wait(Done done, Milliseconds limit = std::chrono::seconds(2)) {
+        const auto until = Clock::now() + limit;
         while (!done()) {
-            if (std::chrono::steady_clock::now() > until) {
-                require(what == nullptr, what ? what : "");
+            if (Clock::now() > until)
                 return false;
-            }
             pump();
             Sleep(10);
         }
         return true;
+    }
+
+    // Waits for words the test expects, however late a busy machine brings
+    // them, and says how long they took. The caller checks what was said.
+    template <typename Done> static void wait_for_words(Done done) {
+        const auto from = Clock::now();
+        const bool came = wait(done, std::chrono::seconds(30));
+        std::cout << "the notification " << (came ? "was heard" : "had not been heard") << " after "
+                  << std::chrono::duration_cast<Milliseconds>(Clock::now() - from).count()
+                  << " ms\n";
     }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
@@ -665,7 +761,36 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     }
 
   private:
+    Heard() = default;
+
+    std::string elapsed() const {
+        return std::to_string(
+                   std::chrono::duration_cast<Milliseconds>(Clock::now() - began_).count()) +
+               " ms";
+    }
+    // One operation of the start, on the listener's thread: false when it
+    // failed, with why in problem_, or when the test no longer waits.
+    template <typename Call> bool start(const char* operation, Call call) {
+        doing_ = operation;
+        {
+            std::unique_lock lock(mutex_);
+            held_ = true;
+            if (stop_.wait_for(lock, std::exchange(late_, Milliseconds(0)),
+                               [&] { return stopping_; }))
+                return false;
+        }
+        const HRESULT result = call();
+        if (SUCCEEDED(result))
+            return true;
+        std::ostringstream why;
+        why << operation << " failed with 0x" << std::hex << static_cast<unsigned long>(result)
+            << " after " << elapsed();
+        problem_ = why.str();
+        return false;
+    }
     void listen(HWND window) {
+        std::set_terminate(say_terminated);
+        doing_ = "CoInitializeEx";
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IUIAutomation5* automation = nullptr;
         IUIAutomationElement* element = nullptr;
@@ -673,23 +798,38 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         IUIAutomationCondition* raw = nullptr;
         // In the raw view: the default (the control view) leaves out an
         // element that only announces.
-        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
-                                       __uuidof(IUIAutomation5),
-                                       reinterpret_cast<void**>(&automation))) &&
-            SUCCEEDED(automation->CreateCacheRequest(&cache)) &&
-            SUCCEEDED(automation->get_RawViewCondition(&raw)) &&
-            SUCCEEDED(cache->put_TreeFilter(raw)) &&
-            SUCCEEDED(automation->ElementFromHandle(window, &element)) && element)
-            listening_ = SUCCEEDED(automation->AddNotificationEventHandler(
-                element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
-                this));
+        listening_ =
+            start("CoCreateInstance(CUIAutomation8)",
+                  [&] {
+                      return CoCreateInstance(__uuidof(CUIAutomation8), nullptr,
+                                              CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation5),
+                                              reinterpret_cast<void**>(&automation));
+                  }) &&
+            start("CreateCacheRequest", [&] { return automation->CreateCacheRequest(&cache); }) &&
+            start("get_RawViewCondition", [&] { return automation->get_RawViewCondition(&raw); }) &&
+            start("put_TreeFilter", [&] { return cache->put_TreeFilter(raw); }) &&
+            start("ElementFromHandle",
+                  [&] {
+                      const HRESULT found = automation->ElementFromHandle(window, &element);
+                      return SUCCEEDED(found) && !element ? E_POINTER : found;
+                  }) &&
+            start("AddNotificationEventHandler", [&] {
+                return automation->AddNotificationEventHandler(
+                    element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants),
+                    cache, this);
+            });
+        if (listening_)
+            doing_ = "listening";
         started_ = true;
         {
             std::unique_lock lock(mutex_);
             stop_.wait(lock, [&] { return stopping_; });
         }
-        if (listening_)
+        if (listening_) {
+            doing_ = "RemoveNotificationEventHandler";
             automation->RemoveNotificationEventHandler(element, this);
+        }
+        doing_ = "letting go of UI Automation";
         if (element)
             element->Release();
         if (raw)
@@ -703,14 +843,39 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         stopped_ = true;
     }
 
-    std::thread worker_;
+    const Clock::time_point began_ = Clock::now();
+    Milliseconds late_{0};
+    std::atomic<const char*> doing_ = "starting its thread"; // What it does now.
     std::mutex mutex_;
     std::condition_variable stop_;
     bool stopping_ = false;
-    std::atomic<bool> started_ = false, stopped_ = false;
-    bool listening_ = false; // Set before started_.
+    std::atomic<bool> held_ = false, started_ = false, stopped_ = false;
+    bool listening_ = false; // Set before started_, as problem_ is.
+    std::string problem_;
     std::vector<std::wstring> said_;
+    inline static int running_ = 0; // Only the test's own thread counts.
+    std::thread worker_;            // Last: it uses the rest.
 };
+
+// TEST-6: a listener made to start late, on purpose, is reported with what
+// it was doing and for how long, and its thread has been joined by then. It
+// would wait for ten minutes, but ends when the test gives up, before it
+// asks UI Automation for anything, so Wine runs this too.
+void slow_listener() {
+    std::string said = "nothing";
+    std::cerr << "expected next, as a listener is held up on purpose:\n";
+    try {
+        const Heard late(GetDesktopWindow(), Heard::Milliseconds(100), std::chrono::minutes(10));
+    } catch (const std::runtime_error& e) {
+        said = e.what();
+    }
+    const std::string start = "the notification listener did not start within 100 ms: after ";
+    const std::string end = " ms it was still in CoCreateInstance(CUIAutomation8)";
+    require(said.starts_with(start) && said.ends_with(end) &&
+                std::stoi(said.substr(start.size())) >= 100,
+            "a late notification listener was reported as: " + said);
+    require(Heard::running() == 0, "a late notification listener's thread was not joined");
+}
 
 bool under_wine() {
     const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
@@ -1355,6 +1520,8 @@ void window(const fs::path& picture) {
     // PLUG-73: as on macOS, the name's tooltip has all of it, the
     // description's gives the taps, and each Audio fact's label and value
     // give its help.
+    for (HWND tool : {gain, latency, item(shown, win::diagnostics)})
+        require(!tip_text(shown, tool).empty(), "missing setting or Copy Diagnostics tooltip");
     const auto length_tip = tip_text(shown, item(shown, win::description));
     const auto fact_tip = tip_text(shown, item(shown, win::audio_rows));
     require(tip_text(shown, item(shown, win::filter_name)) == L"room.wav" &&
@@ -1594,6 +1761,33 @@ void window(const fs::path& picture) {
             ", " + workspace_text() + ", details " +
             (IsWindowVisible(item(shown, win::reference)) ? "shown" : "hidden") +
             (scrolls(body) ? ", the body scrolls" : ""));
+    {
+        // Technical details are as tall as the lines the box shows, with no
+        // empty line under them (a long path once measured a line too many).
+        HWND box = item(shown, win::reference);
+        const HDC dc = GetDC(box);
+        const auto old =
+            SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(box, WM_GETFONT, 0, 0)));
+        TEXTMETRICW metrics{};
+        GetTextMetricsW(dc, &metrics);
+        SelectObject(dc, old);
+        ReleaseDC(box, dc);
+        // The last line with text: where its last character is drawn.
+        std::wstring text(static_cast<std::size_t>(GetWindowTextLengthW(box)) + 1, L'\0');
+        text.resize(static_cast<std::size_t>(
+            GetWindowTextW(box, text.data(), static_cast<int>(text.size()))));
+        const auto last = text.find_last_not_of(L"\r\n");
+        require(last != std::wstring::npos, "Technical details are empty");
+        const auto at = SendMessageW(box, EM_POSFROMCHAR, last, 0);
+        const int text_bottom = static_cast<short>(HIWORD(at)) + metrics.tmHeight;
+        RECT client{};
+        GetClientRect(box, &client);
+        const int spare = client.bottom - text_bottom;
+        require(spare >= 0 && spare < metrics.tmHeight,
+                "Technical details' last line ends at " + std::to_string(text_bottom) +
+                    " in a box " + std::to_string(client.bottom) + " high, with lines of " +
+                    std::to_string(metrics.tmHeight));
+    }
     // A host size a little above the least height, so Details is longer
     // than the workspace whatever the runner's fonts: it scrolls, with its
     // scroll bar in sight (PLUG-109).
@@ -1637,10 +1831,16 @@ void window(const fs::path& picture) {
     require(scroll_of(workspace).nPos == place,
             "Details lost its place: " + std::to_string(scroll_of(workspace).nPos));
     // A control out of sight that takes the focus (Tab) comes into view.
+    // The toggle can still hold the focus from its click above (a click on
+    // a workspace button gives it back), and a control that already has it
+    // gets no WM_SETFOCUS: move the focus away first, as Tab would.
     if (!in_view(item(shown, win::reference_toggle), workspace)) {
+        SetFocus(shown);
+        pump();
         SetFocus(item(shown, win::reference_toggle));
         pump();
-        require(in_view(item(shown, win::reference_toggle), workspace),
+        require(GetFocus() == item(shown, win::reference_toggle) &&
+                    in_view(item(shown, win::reference_toggle), workspace),
                 "the focused control is out of sight");
     }
     // A click in Technical details, its top out of sight, scrolls nothing
@@ -1827,7 +2027,8 @@ void window(const fs::path& picture) {
     std::optional<Heard> heard;
     if (!under_wine()) {
         heard.emplace(host);
-        require(heard->listening(), "could not listen for UI Automation's notifications");
+        require(heard->listening(),
+                "could not listen for UI Automation's notifications: " + heard->problem());
     }
     // How many times the refusal was said, and all that was said.
     const auto refusals = [&] {
@@ -1862,7 +2063,7 @@ void window(const fs::path& picture) {
     // The new refusal is said once, as it is shown, and the focus stays
     // where it was; refreshing the same message says nothing more.
     if (heard) {
-        Heard::wait([&] { return refusals() > 0; });
+        Heard::wait_for_words([&] { return refusals() > 0; });
         tick(shown, win::refresh_timer);
         Heard::wait([] { return false; }); // Two seconds for any second one.
         require(refusals() == 1 && GetFocus() == focus,
@@ -2017,7 +2218,7 @@ void window(const fs::path& picture) {
     // VST3-48: once the filter loaded again (Reload, above), the same file
     // refused again is new, and said once more, without moving the focus.
     if (heard) {
-        Heard::wait([&] { return refusals() > 1; });
+        Heard::wait_for_words([&] { return refusals() > 1; });
         require(refusals() == 2 && GetFocus() == focus,
                 "after a recovery Narrator heard the refusal " + std::to_string(refusals()) +
                     " times in all, or the focus moved; all it heard:" + all_heard());
@@ -2211,6 +2412,348 @@ void mix_note() {
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
+// VST3-52: the columns of `control` that hold text as the screen shows it
+// now, read from its window (not painted for the test): the first and one
+// past the last column with a dark pixel, or {0, 0}.
+std::pair<int, int> ink(HWND control) {
+    RECT r{};
+    GetClientRect(control, &r);
+    const HDC screen = GetDC(control);
+    const HDC memory = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, r.right, r.bottom);
+    const auto old = SelectObject(memory, bitmap);
+    BitBlt(memory, 0, 0, r.right, r.bottom, screen, 0, 0, SRCCOPY);
+    int first = r.right, last = -1;
+    for (int x = 0; x < r.right; ++x)
+        for (int y = 0; y < r.bottom; ++y) {
+            const COLORREF c = GetPixel(memory, x, y);
+            if (GetRValue(c) + GetGValue(c) + GetBValue(c) < 3 * 128) {
+                first = std::min(first, x);
+                last = std::max(last, x);
+                break;
+            }
+        }
+    SelectObject(memory, old);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+    ReleaseDC(control, screen);
+    return last < 0 ? std::pair{0, 0} : std::pair{first, last + 1};
+}
+
+// VST3-52 (jrp's 1.4.68 walkthrough): the status word shows whole after a
+// longer word. Its label, right-aligned and as wide as the word, narrowed
+// from the left; moved with its old pixels, it kept the longer word's
+// place, so REAPER showed "Acti" after Bypassed and Audacity nothing after
+// Waiting for host. PLUG-116 gave it a slot that does not move. What the
+// screen shows must be what the label paints.
+void status_word() {
+    SurroundCrossover session;
+    Controller& c = session.c;
+    Frame& frame = session.frame;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "status word: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "status word: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "status word: no window");
+    HWND status = item(shown, win::status);
+    const auto shows_whole = [&](const wchar_t* word) {
+        tick(shown, win::refresh_timer);
+        pump();
+        const auto seen = ink(status);
+        RedrawWindow(status, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+        const auto painted = ink(status);
+        require(text(status) == word && painted.second > painted.first && seen == painted,
+                "status word " + utf8(text(status)) + ": the screen shows columns " +
+                    std::to_string(seen.first) + " to " + std::to_string(seen.second) +
+                    ", the label paints " + std::to_string(painted.first) + " to " +
+                    std::to_string(painted.second));
+    };
+    shows_whole(L"Active");
+    c.setParamNormalized(bypass_id, 1.0);
+    shows_whole(L"Bypassed"); // Wider.
+    c.setParamNormalized(bypass_id, 0.0);
+    shows_whole(L"Active"); // Narrower again.
+    // PLUG-116 (jrp's review of 1.4.70): a change of status moves nothing
+    // on the top line. Choose Filter, the filter's name, the status's slot
+    // and Bypass keep their places, at the opening width and in a window a
+    // host keeps narrower than the least width.
+    // A named size: MSVC does not take top_line.size() in a lambda as a
+    // constant.
+    constexpr std::size_t parts = 4;
+    const std::array<HWND, parts> top_line{item(shown, win::choose), item(shown, win::filter_name),
+                                           status, item(shown, win::bypass)};
+    const auto places = [&] {
+        std::array<RECT, parts> r{};
+        for (std::size_t i = 0; i < parts; ++i)
+            r[i] = own_rect(top_line[i]);
+        return r;
+    };
+    const auto same = [](const auto& a, const auto& b) {
+        return std::ranges::equal(
+            a, b, [](const RECT& x, const RECT& y) { return EqualRect(&x, &y) != FALSE; });
+    };
+    for (const int width : {size.getWidth(), size.getWidth() * 5 / 7}) {
+        ViewRect given(0, 0, width, size.getHeight());
+        require(view->onSize(&given) == kResultTrue, "status word: onSize");
+        pump();
+        shows_whole(L"Active");
+        const auto active = places();
+        const auto unmoved = [&](const wchar_t* word) {
+            shows_whole(word);
+            require(same(places(), active), "status word: " + utf8(word) +
+                                                " moved the top line at " + std::to_string(width));
+        };
+        session.p.setActive(false);
+        unmoved(L"Waiting for host"); // The widest.
+        session.p.setActive(true);
+        unmoved(L"Active");
+        c.setParamNormalized(bypass_id, 1.0);
+        unmoved(L"Bypassed");
+        c.setParamNormalized(bypass_id, 0.0);
+        unmoved(L"Active");
+    }
+    require(view->removed() == kResultOk, "status word: remove");
+    view->release();
+    DestroyWindow(host);
+    session.close();
+}
+
+// TEST-8 (jrp's review of 1.4.70): the window is usable, not only the right
+// size, at 560 by 640, 760 by 680, 1280 by 800 and 3440 by 1440 units and
+// in a window a host forces smaller (420 by 360), through no filter, Waiting
+// for host, Bypass, a filter, a refusal and each workspace: Choose Filter,
+// the whole status word (as the screen shows it, VST3-52), Bypass, the
+// workspace bar, the workspace and playback are in the window, nothing
+// shown crosses its sides, and the problem's notice shows whole or scrolls.
+// Forced smaller, Bypass stays in view; the rest scrolls (PLUG-110). At the
+// test machine's display scaling: the window follows its monitor's DPI once
+// attached (PLUG-93), and CI's machines have one at 100%.
+void usable_everywhere() {
+    HostApplication context;
+    Handler handler;
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "usable: initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "usable: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "usable: activate");
+    const auto folder = fs::temp_directory_path() /
+                        ("convolver-vst3-usable-" + std::to_string(std::random_device{}()));
+    fs::create_directories(folder);
+    const auto room = folder / "room.wav", broken = folder / "broken.wav";
+    // A long hyphenated name, which the message box and DrawText can wrap
+    // differently.
+    const auto hyphenated =
+        folder / "listening-room-correction-left-right-minimum-phase-44100-hz-v2-final.wav";
+    write_impulse_wav(room, 48000, 1, 64);
+    std::ofstream(broken) << "not a sound file";
+    std::ofstream(hyphenated) << "not a sound file";
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "usable: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "usable: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "usable: no window");
+    double scale = (own_rect(shown).right - own_rect(shown).left) / 560.0;
+    HWND status = item(shown, win::status);
+    const auto usable = [&](const std::string& state) {
+        for (const auto& s : convolver::test::usable_sizes) {
+            ViewRect given(0, 0, static_cast<int32>(std::lround(s.width * scale)),
+                           static_cast<int32>(std::lround(s.height * scale)));
+            require(view->onSize(&given) == kResultTrue, "usable: onSize");
+            tick(shown, win::refresh_timer);
+            pump();
+            const std::string at = "usable: " + state + " at " + std::to_string(s.width) + " x " +
+                                   std::to_string(s.height);
+            const RECT bounds = own_rect(shown);
+            require(bounds.right - bounds.left == given.getWidth() &&
+                        bounds.bottom - bounds.top == given.getHeight(),
+                    at + ": the window is " + std::to_string(bounds.right - bounds.left) + " x " +
+                        std::to_string(bounds.bottom - bounds.top));
+            const auto in_window = [&](HWND control) {
+                const RECT r = own_rect(control);
+                return IsWindowVisible(control) && r.left >= bounds.left &&
+                       r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom;
+            };
+            require(in_window(item(shown, win::bypass)), at + ": Bypass");
+            if (s.forced)
+                continue;
+            require(in_window(item(shown, win::choose)) && in_window(status) && fits(status),
+                    at + ": Choose Filter or the whole status word, " + utf8(text(status)));
+            const auto seen = ink(status);
+            RedrawWindow(status, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+            require(seen == ink(status), at + ": the screen does not show the status word " +
+                                             utf8(text(status)) + " as it paints it");
+            require(in_window(item(shown, win::workspace_first)) &&
+                        in_window(item(shown, win::workspace_pane)) &&
+                        own_rect(item(shown, win::workspace_pane)).bottom -
+                                own_rect(item(shown, win::workspace_pane)).top >=
+                            std::lround(40 * scale),
+                    at + ": the workspace bar or the workspace");
+            // Playback: each setting's control shown in the window (Gain,
+            // Gain mode, Mix and Latency), never hidden.
+            int rows = 0;
+            for (int row = 0; row < 4; ++row)
+                if (HWND control = setting(shown, row, win::control)) {
+                    ++rows;
+                    require(in_window(control), at + ": playback row " + std::to_string(row) +
+                                                    " hidden or outside the window");
+                }
+            require(rows == 4, at + ": " + std::to_string(rows) + " playback rows");
+            if (HWND crossing = outside(shown))
+                require(false, at + ": control " + std::to_string(GetDlgCtrlID(crossing)) +
+                                   " crosses the window's side");
+            if (HWND headline = item(shown, win::problem_headline); IsWindowVisible(headline)) {
+                HWND message = item(shown, win::message);
+                SCROLLBARINFO bar{};
+                bar.cbSize = sizeof bar;
+                const bool scrolling =
+                    GetScrollBarInfo(message, OBJID_VSCROLL, &bar) &&
+                    !(bar.rgstate[0] & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_UNAVAILABLE));
+                require(fits(headline) && in_window(headline) &&
+                            (!IsWindowVisible(message) ||
+                             (in_window(message) && (scrolling || shows_last_line(message)))),
+                        at + ": the notice is cut: " + utf8(text(headline)));
+            }
+        }
+    };
+    usable("no filter");
+    p.setActive(false);
+    usable("Waiting for host");
+    p.setActive(true);
+    c.setParamNormalized(bypass_id, 1.0);
+    usable("Bypass");
+    c.setParamNormalized(bypass_id, 0.0);
+    drop(shown, room);
+    require(text(item(shown, win::filter_name)) == L"room.wav", "usable: room.wav not loaded");
+    usable("a filter");
+    drop(shown, broken);
+    require(IsWindowVisible(item(shown, win::problem_headline)), "usable: no refusal");
+    usable("a refusal");
+    drop(shown, hyphenated);
+    usable("a refusal naming a long hyphenated file");
+    for (const auto workspace :
+         {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
+          convolver::view::Workspace::response}) {
+        show_workspace(shown, workspace);
+        usable("workspace " + std::to_string(static_cast<int>(workspace)));
+    }
+    // At 125 to 250% display scaling, through the test adapter's DPI
+    // (HOST-28): the states with the most text, the long refusal with
+    // Bypass on and off, and the other workspaces.
+    for (const unsigned dpi : {120U, 144U, 192U, 240U}) {
+        SendMessageW(shown, win::test_dpi, dpi, 0);
+        pump();
+        scale = dpi / 96.0;
+        const auto at = " at " + std::to_string(dpi) + " dpi";
+        usable("a refusal naming a long hyphenated file" + at);
+        c.setParamNormalized(bypass_id, 1.0);
+        usable("Bypass" + at);
+        c.setParamNormalized(bypass_id, 0.0);
+        for (const auto workspace :
+             {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
+              convolver::view::Workspace::response}) {
+            show_workspace(shown, workspace);
+            usable("workspace " + std::to_string(static_cast<int>(workspace)) + at);
+        }
+    }
+    require(view->removed() == kResultOk, "usable: remove");
+    view->release();
+    DestroyWindow(host);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+}
+
+// VST3-51: a screen reader that still holds an element of the window when
+// it closes is told that it is gone; UI Automation has let go of it, so
+// nothing calls it once the host unloads the plug-in.
+void closed_window_lets_go() {
+    if (under_wine()) // Its UI Automation has none of this.
+        return;
+    SurroundCrossover session;
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue, "letting go: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "letting go: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "letting go: no window");
+    tick(shown, win::refresh_timer);
+
+    // On a thread of its own, as a screen reader is in its own process: one
+    // on the window's thread would hold the element itself, not through UI
+    // Automation. Nothing here throws until that thread is joined (TEST-6).
+    HRESULT before = E_FAIL, after = E_FAIL;
+    std::atomic<bool> read = false, closed = false, done = false;
+    HWND gain = setting(shown, 0, win::control);
+    std::thread reader([&] {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        IUIAutomation* automation = nullptr;
+        IUIAutomationElement* element = nullptr;
+        IUIAutomationValuePattern* value = nullptr;
+        const auto read_value = [&] {
+            BSTR text = nullptr;
+            const HRESULT got = value ? value->get_CurrentValue(&text) : E_POINTER;
+            SysFreeString(text);
+            return got;
+        };
+        if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                                       __uuidof(IUIAutomation),
+                                       reinterpret_cast<void**>(&automation))) &&
+            SUCCEEDED(automation->ElementFromHandle(gain, &element)) && element)
+            element->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern),
+                                         reinterpret_cast<void**>(&value));
+        before = read_value();
+        read = true;
+        while (!closed)
+            Sleep(10);
+        after = read_value();
+        if (value)
+            value->Release();
+        if (element)
+            element->Release();
+        if (automation)
+            automation->Release();
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        done = true;
+    });
+    const bool in_time = Heard::wait([&] { return read.load(); }, std::chrono::seconds(30));
+    const bool removed = view->removed() == kResultOk;
+    closed = true;
+    while (!Heard::wait([&] { return done.load(); }, std::chrono::seconds(10)))
+        std::cout << "Still waiting for the reader's thread to finish with UI Automation"
+                  << std::endl;
+    reader.join();
+    std::ostringstream answers;
+    answers << std::hex << "0x" << static_cast<unsigned long>(before) << " while it was open, 0x"
+            << static_cast<unsigned long>(after) << " once it had closed";
+    std::cout << "UI Automation's answers for the Gain of a window: " << answers.str() << '\n';
+    require(in_time && removed && SUCCEEDED(before) && FAILED(after),
+            "UI Automation did not let go of a closed window's Gain: " + answers.str());
     view->release();
     DestroyWindow(host);
     session.close();
@@ -2491,7 +3034,8 @@ void plot_options(const fs::path& picture) {
     std::optional<Heard> heard;
     if (!under_wine()) {
         heard.emplace(host);
-        require(heard->listening(), "options: could not listen for notifications");
+        require(heard->listening(),
+                "options: could not listen for notifications: " + heard->problem());
     }
     {
         OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu, unavailable\n"
@@ -2508,7 +3052,7 @@ void plot_options(const fs::path& picture) {
     if (heard) {
         const std::wstring answer =
             copied ? L"Data copied" : L"Could not copy the data. Try again.";
-        Heard::wait([&] { return !heard->said().empty(); });
+        Heard::wait_for_words([&] { return !heard->said().empty(); });
         const auto said = heard->said();
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
@@ -2830,6 +3374,27 @@ void window_resizing() {
                 height_of(own_rect(shown)) == units(700),
             "resizing: the host's size");
     require(frame.asked.empty(), "resizing asked the host for a size");
+    // HOST-28: the real controls and fonts, with the monitor DPI supplied
+    // by the test. The host grants each new size through resizeView.
+    show_workspace(shown, convolver::view::Workspace::details);
+    for (const unsigned dpi : {96U, 120U, 144U, 192U, 96U}) {
+        SendMessageW(shown, win::test_dpi, dpi, 0);
+        const auto at = " at " + std::to_string(dpi) + " dpi";
+        const auto expected_width = static_cast<int>(1000 * dpi / 96);
+        require(std::abs(width_of(own_rect(shown)) - expected_width) <= 2 && !outside(shown),
+                "wrong frame or clipped control" + at);
+        HWND status = item(shown, win::status);
+        require(IsWindowVisible(status) && !text(status).empty() && fits(status),
+                "clipped status" + at + ": " + utf8(text(status)));
+        const auto tips = tip_windows();
+        require(!tips.empty() && std::any_of(tips.begin(), tips.end(),
+                                             [&](HWND tip) {
+                                                 return SendMessageW(tip, TTM_GETMAXTIPWIDTH, 0,
+                                                                     0) ==
+                                                        static_cast<LRESULT>(360 * dpi / 96);
+                                             }),
+                "tooltip wrap width" + at);
+    }
     // Remembered even where the host destroys its window first.
     DestroyWindow(host);
     require(view->removed() == kResultOk, "resizing: remove");
@@ -2841,7 +3406,8 @@ void window_resizing() {
                 std::to_string(remembered.window_height));
     IPlugView* next = c.createView(ViewType::kEditor);
     ViewRect next_size;
-    // Within the main screen's work area, as the window opens.
+    // Within the work area less the host's frame, as the window opens (the
+    // test machine has one monitor, so the host window's is the primary).
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     const auto expected = convolver::view::opening_size(
@@ -2860,13 +3426,25 @@ void window_resizing() {
 int main(int argc, char** argv) {
     const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int status = 0;
+    const fs::path picture = argc > 1 ? fs::path(argv[1]) : fs::path();
+    std::set_terminate(say_terminated);
+    // TEST-6: written at once, so that a crash leaves the step it was in.
+    std::cout << std::unitbuf;
+    const auto step = [](const char* name, const auto& check) {
+        std::cout << "step: " << name << '\n';
+        check();
+    };
     try {
-        window(argc > 1 ? fs::path(argv[1]) : fs::path());
-        mix_note();
-        host_keys();
-        plot_options(argc > 1 ? fs::path(argv[1]) : fs::path());
-        gain_note_in_opening_size();
-        window_resizing();
+        step("slow_listener", slow_listener);
+        step("window", [&] { window(picture); });
+        step("mix_note", mix_note);
+        step("status_word", status_word);
+        step("usable_everywhere", usable_everywhere);
+        step("closed_window_lets_go", closed_window_lets_go);
+        step("host_keys", host_keys);
+        step("plot_options", [&] { plot_options(picture); });
+        step("gain_note_in_opening_size", gain_note_in_opening_size);
+        step("window_resizing", window_resizing);
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

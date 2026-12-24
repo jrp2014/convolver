@@ -245,37 +245,44 @@ jobs:
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
           ${{ matrix.tests }}
       # CI-83: a copy of the VSTHost archive whose SHA-256 vsthost.sha256
-      # records, so a new upstream build or an unreachable site does not empty
-      # the cache; with no verified copy the check warns and is skipped
-      # (docs/develop/ci.md#action-versions-and-dependency-caches).
-      - name: Restore the x86 VSTHost archive
+      # (x86) or vsthost-x64.sha256 records, so a new upstream build or an
+      # unreachable site does not empty the cache; with no verified copy the
+      # check warns and is skipped
+      # (docs/develop/ci.md#action-versions-and-dependency-caches). HOST-27:
+      # the x64 job opens its build in the 64-bit VSTHost the same way.
+      - name: Restore the VSTHost archive
         id: vsthost-cache
-        if: matrix.arch == 'Win32'
+        if: runner.os == 'Windows'
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/vsthost-cache
-          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
-      - name: Start the current Win32 build in x86 VSTHost
+          key: >-
+            vsthost-${{ matrix.arch == 'Win32' && 'x86' || 'x64' }}-${{ hashFiles(matrix.arch == 'Win32' &&
+            'tests/vst3/vsthost.sha256' || 'tests/vst3/vsthost-x64.sha256') }}
+      - name: Start the current build in VSTHost of its architecture
         id: vsthost
-        if: matrix.arch == 'Win32'
+        if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          VSTHOST_ARCH: ${{ matrix.arch == 'Win32' && 'x86' || 'x64' }}
+          PLUGIN_FOLDER: ${{ matrix.arch == 'Win32' && 'x86-win' || 'x86_64-win' }}
         run: >-
-          ./tests/vst3/vsthost.ps1
-          -Module build-vst3/VST3/Release/Convolver.vst3/Contents/x86-win/Convolver.vst3
-          -WorkDirectory "$env:RUNNER_TEMP/vsthost-x86"
+          ./tests/vst3/vsthost.ps1 -Architecture $env:VSTHOST_ARCH
+          -Module "build-vst3/VST3/Release/Convolver.vst3/Contents/$env:PLUGIN_FOLDER/Convolver.vst3"
+          -WorkDirectory "$env:RUNNER_TEMP/vsthost-$env:VSTHOST_ARCH"
           -Cache "$env:RUNNER_TEMP/vsthost-cache"
-      - name: Keep the x86 VSTHost archive
+      - name: Keep the VSTHost archive
         if: always() && steps.vsthost.outputs.stored == 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/vsthost-cache
-          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
+          key: ${{ steps.vsthost-cache.outputs.cache-primary-key }}
       - name: Keep the VSTHost session log
-        if: always() && matrix.arch == 'Win32'
+        if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
-          name: vsthost-x86-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/vsthost-x86/Convolver.log
+          name: vsthost-${{ matrix.arch == 'Win32' && 'x86' || 'x64' }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vsthost-${{ matrix.arch == 'Win32' && 'x86' || 'x64' }}/Convolver.log
           retention-days: 14
           if-no-files-found: ignore
       # HOST-17: deadlines while a full-history 30 s filter plays at the

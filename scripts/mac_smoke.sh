@@ -1,16 +1,16 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Guided smoke test of a signed release candidate on a Mac, about 55
-# minutes: the host test a release needs (docs/develop/releasing.md#production-gates),
+# Guided smoke test of a signed release candidate on a Mac, including the window checks
+# (docs/develop/releasing.md#production-gates),
 # on the files each installer installed:
 #   VST3 and Audio Unit on Apple silicon (REAPER, GarageBand), and
 #   VST3 and Audio Unit from the Intel package under Rosetta (REAPER),
 # plus a project saved with the previous release reopened, and a
-# configuration list that follows the host's sample rate and channels.
+# configuration list that follows the host's sample rate.
 # See docs/develop/host-testing.md#smoke-test-for-a-release; HOST-15
 # replaced the per-release scripts kept outside the repository with this one.
 #
-# Common journeys come first and corner cases last. The test filters are
+# Finish each host before changing installer. The test filters are
 # the packaged echo (each sound back 3 times, 0.3 s apart: a falling
 # staircase on the meter) and repeat (each sound back once, 0.25 s later:
 # a double hit), so a switch between them is clear by ear and on the meter.
@@ -18,8 +18,12 @@
 # saw, in Convolver's window: the badge beside the filter's name (Active,
 # Mismatch, Load failed), the facts under it, and Technical details; the
 # host's Status parameter line is the Status: line of Copy Diagnostics.
-# Everything goes to smoke-log.txt in FOLDER, with the session's Convolver
-# log beside it.
+# smoke-results.tsv records each check and answer for evidence.py, which drafts
+# the release evidence from it; the transcript, smoke-log.txt, and the
+# session's Convolver log go beside it.
+#
+# Version, sample rate and playback have an answer of their own, since a host's
+# release evidence rests on each. What else a step shows shares one answer.
 #
 # Usage:  bash mac_smoke.sh FOLDER RUN_ID [PREVIOUS]
 # RUN_ID is the "Plug-in distribution candidates" run (release.yml) on the
@@ -28,53 +32,22 @@
 # -n candidate-macos-x86_64` would). PREVIOUS is the published release whose
 # project part B saves; by default the latest published release.
 #
-# Order: (A) automatic signing, Gatekeeper and command-line checks; (B) the
+# Order: (A) automatic receipt and Gatekeeper checks; (B) the
 # previous release, installed by its own installer, saves a REAPER project;
 # (C) the new Apple silicon installer over it;
-# (D) REAPER from one command, three times, the first under load
-# (ROBUST-16); (E) the old project reopened, and Auto
-# (Estimated); (F) a list that follows the host's format in REAPER: 48 and
-# 96 kHz, reopened without its files, the shipped formats.txt, a
-# six-channel track and the Reservoir example saved and reopened; (G)
-# GarageBand, with Reservoir saved and reopened; (H) the Intel installer and REAPER
-# under Rosetta; (I) corner cases: no entry for 44.1 kHz shows Mismatch, and
-# a file that does not fit is refused while the list plays; (J) your own
-# copies back and the session's Convolver log saved. Four steps (in C, F
-# and twice in I) capture a window for the user guides into FOLDER/screenshots.
+# (D) REAPER under load; (E) the old project reopened; (F) list rates,
+# with mismatch and refusal pictures in the window pass;
+# (G) GarageBand; (H) the Intel installer and REAPER under Rosetta;
+# (J) restoration and the Convolver log. The former I questions keep their
+# IDs inside F. Four optional guide captures go into FOLDER/screenshots.
+# CONVOLVER_SMOKE=core omits the window walkthrough. The default (window)
+# includes it in F and G. Extended adds two plain D runs, F3–F6, G4, I1–I3 and Q7 restart.
 #
 # Every installer installs for you only, in ~/Library, which needs no
 # password (HOST-19). Hosts would also load a copy installed for all users
 # in /Library, so before parts B and H the script looks there too and
 # removes any copy with its uninstaller: the one step that asks for your
 # password, after a line naming what it removes.
-set -u
-
-REPO=jrp2014/convolver
-DIR=${1:?usage: mac_smoke.sh FOLDER RUN_ID [PREVIOUS]}
-RUN_ID=${2:-}
-PREVIOUS=${3:-}
-mkdir -p "$DIR" || exit 1
-DIR=$(cd "$DIR" && pwd) || exit 1
-LOG="$DIR/smoke-log.txt"
-WORK="$DIR/work"
-SYS_SUPPORT="/Library/Application Support/Convolver"
-SYS_VST3=/Library/Audio/Plug-Ins/VST3/Convolver.vst3
-SYS_AU=/Library/Audio/Plug-Ins/Components/Convolver.component
-SUPPORT="$HOME/Library/Application Support/Convolver"
-USER_VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
-USER_AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
-USER_VST3="$USER_VST3_DIR/Convolver.vst3"
-USER_AU="$USER_AU_DIR/Convolver.component"
-CONVOLVER_LOG="$HOME/Library/Logs/Convolver/Convolver.log"
-REAPER_BUNDLE=/Applications/REAPER.app
-[ -d "$REAPER_BUNDLE" ] || REAPER_BUNDLE=/Applications/REAPER64.app
-REAPER_APP="$REAPER_BUNDLE/Contents/MacOS/REAPER"
-GARAGEBAND=/Applications/GarageBand.app
-PARKED="$HOME/convolver-parked-$(date +%Y%m%d-%H%M%S)"
-PASSED=0
-FAILED=0
-FAILURES=""
-
 LOG_FAILED=0
 say() { printf '%s\n' "$*" | tee -a "$LOG" || LOG_FAILED=1; }
 run() {
@@ -87,41 +60,125 @@ run() {
 }
 pause() {
   printf '\n>>> %s\n    Press Return when done. ' "$1"
-  read -r _
+  read -r _ || exit 1
+}
+# One tab-separated line of smoke-results.tsv: a kind (fact, file, check or
+# answer), its key, and what was found. Lines are only added, so an
+# interrupted session keeps its answers and lacks only the last line,
+# "finished". A line that cannot be written stops the session, with
+# restoration still handled by the exit trap.
+record() {
+  local tab=$'\t' field line=""
+  for field in "$@"; do
+    field=${field//[$'\t\r\n']/ }
+    line="$line${line:+$tab}$field"
+  done
+  printf '%s\n' "$line" >>"$RESULTS" || exit 1
 }
 ask() {
-  printf '\n??? %s\n    Type what you saw, then Return: ' "$1"
-  local answer
-  read -r answer
-  say "MANUAL: $1"
-  say "  -> $answer"
+  local key=$1 question=$2 answer result note
+  printf '\n??? %s. %s\n' "$key" "$question"
+  while :; do
+    printf '    ok, fail or skip (o, f, s), then any details: '
+    read -r answer || exit 1
+    read -r result note <<<"$answer"
+    case "${result%[,.:;]}" in
+      [Oo]|[Oo][Kk]) result=ok ;;
+      [Ff]|[Ff][Aa][Ii][Ll]) result=fail ;;
+      [Ss]|[Ss][Kk][Ii][Pp]) result=skip ;;
+      *) echo "    Start with ok, fail or skip."; continue ;;
+    esac
+    break
+  done
+  printf 'MANUAL: %s. %s\n' "$key" "$question" >>"$LOG" || LOG_FAILED=1
+  say "  -> $result${note:+ $note}"
+  record answer "$key" "$result" "$question" "$note"
+}
+# One step: what to do, then each KEY and question it answers.
+observe() {
+  printf '\n>>> %s\n' "$1"
+  shift
+  while [ "$#" -gt 0 ]; do
+    ask "$1" "$2"
+    shift 2
+  done
+}
+# Use the stereo track and the refusal already on screen in REAPER.
+# GarageBand needs a wrong-rate file as well as the separate Downloads test.
+window_checks() {
+  local host=$1 wrong=$2
+  [ "$MODE" != core ] || return 0
+  say "Window check: $host. Note your Keyboard navigation and Show scroll bars settings before changing them."
+  if [ "$host" = GarageBand ]; then
+    printf 'Turn bypass off, play, check the layout, then choose %s while the echo plays.\n' "$wrong"
+  fi
+  observe "Check the refusal below Show. Turn Keyboard navigation on. Tab to Choose Filter and load Try an Example > Echo without the mouse. Loop the clip." \
+    "$host.Q1/Q2" "Nothing clipped or confusing? Refused file, still playing and remedy clear? Echo uninterrupted, frame, Show and Gain steady, focus still on Choose Filter?"
+  observe "Set Show scroll bars to When scrolling. Move the window near the screen bottom. Select Details, expand Technical details and scroll down." \
+    "$host.Q3" "Stayed on screen? Obvious there was more to scroll? Log reachable and About these figures complete?"
+  if [ "$host" = REAPER ]; then printf 'Leave Send all keyboard input to plug-in off.\n'; fi
+  observe "Type Gain -12, Return. On Speakers, Clear Peaks. Type -3, Escape twice. Reopen if needed. Type -3 again, close with the close button, reopen and try host Undo." \
+    "$host.Q4" "Quieter on Return? In REAPER, did the second Escape close the window? Gain -3 after close and -12 after Undo? Note any host shortcuts, and what the first Escape did: it does not yet put -12 back on macOS (PLUG-115), so that alone is not a fail."
+  observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off, then restore it to on. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
+    "$host.Q5" "Focus visible, scrolled into view and never stuck, on and off? With navigation off, text and plot reachable? Buttons worked without starting playback, slider passed Space to host?"
+  observe "On Response resize wide, then small. Close and reopen at a size you recognise. Skip if the host prevents resizing." \
+    "$host.Q6/Q7" "Text readable, controls reachable, plot used the room? Reopened at your size?"
+  observe "Play Echo. Response > View > Frequency. Tab to Plot options, open with Space, use arrows and Return to toggle Show Cursor. Reopen with Return and dismiss with Escape. Stop." \
+    "$host.Q8" "Did the menu get the keys, with playback and layout undisturbed?"
+  observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. Choose $wrong again, then Copy Diagnostics in Details." \
+    "$host.M1" "Every control named, with View, legend, plot, finding and Speaker? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
+  printf 'Restore VoiceOver, Keyboard navigation and Show scroll bars.\n'
+}
+window_reopen() {
+  [ "$MODE" != core ] || return 0
+  if [ "$MODE" = extended ]; then
+    observe "After the Reservoir check, start a new project and insert another Convolver." \
+      "$1.Q7.restart" "Did this fresh instance remember the size across host restart?"
+  fi
+  if [ "$1" = REAPER ]; then
+    if [ "$MODE" = window ]; then
+      printf 'Quit REAPER without saving. Relaunch, start a new 48 kHz stereo project and insert Convolver.\n'
+    fi
+    observe "In Dark, load Echo at 48 kHz. Save window captures (Command-Shift-4, Space, click) of Response, Speakers, expanded Technical details and the refusal of $WORK/echo-44100-stereo/filter.cfg, and send them with the log. Restore Appearance and REAPER's dark mode preference." \
+      "REAPER.M2" "All text easy to read and every colour right?"
+  fi
 }
 # Screenshots for the user guides (jrp, 13 December 2026): macOS's own
 # window capture, saved in FOLDER/screenshots. Never a gate: a capture
 # that is cancelled or refused is logged and the test goes on.
-SHOTS="$DIR/screenshots"
 shot() {
   local file="$SHOTS/$1.png"
   pause "Screenshot for the guides ($1): $2 Then press Return here, and click that window (Esc skips). If macOS asks to let Terminal record the screen, allow it and take this one again by hand with Command-Shift-4, Space and a click, and send it with the log."
   mkdir -p "$SHOTS" && rm -f "$file" && screencapture -i -W -o "$file" 2>>"$LOG"
   if [ -s "$file" ]; then say "SCREENSHOT: $file"; else say "SCREENSHOT skipped: $1"; fi
 }
+rate_steps() {
+  printf 'set REAPER to %s Hz (File > Project settings: tick Project sample rate and choose %s; Preferences > Audio > Device: Request sample rate %s, then Apply)' "$1" "$1" "$1"
+}
 check() {
-  local name=$1
-  shift
+  local key=$1 name=$2 result=pass
+  shift 2
   say "\$ $*"
   if "$@" >>"$LOG" 2>&1; then
     PASSED=$((PASSED + 1))
     say "PASS  $name"
   else
+    result=fail
     FAILED=$((FAILED + 1))
     FAILURES="$FAILURES
   $name"
     say "FAIL  $name (details above in $LOG)"
   fi
+  record check "$key" "$result" "$name" "${ACTUAL_VERSION:-}"
 }
-rate_steps() {
-  printf 'set REAPER to %s Hz (File > Project settings: tick Project sample rate and choose %s; Preferences > Audio > Device: Request sample rate %s, then Apply)' "$1" "$1" "$1"
+skipped() {
+  say "SKIP  $1: $2 ($3)"
+  record check "$1" skip "$2" "$3"
+}
+installed() {
+  local ACTUAL_VERSION
+  ACTUAL_VERSION=$(version_of "$3")
+  check "$1" "$2" test "$ACTUAL_VERSION" = "$4"
 }
 version_of() { defaults read "$1/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || echo none; }
 find_one() { find "$DIR" -maxdepth 2 -name "$1" | head -n 1; }
@@ -253,13 +310,73 @@ on_exit() {
   fi
   exit "$status"
 }
+restore_arm() {
+  say "Putting the Apple silicon $VERSION back in ~/Library with its installer (no password)."
+  if ! run rm -rf "$USER_VST3" "$USER_AU" || ! run installer -pkg "$ARM_PKG" -target CurrentUserHomeDirectory; then
+    INTEL_INSTALLED=""
+    say "Restore failed. Reinstall $ARM_PKG before starting a host."
+    return 1
+  fi
+  INTEL_INSTALLED=""
+  reset_au_cache
+}
+
+finish() {
+  [ "$LOG_FAILED" -eq 0 ] || return 1
+  say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
+  say "Keep $SAVED: it is the project saved with $PREVIOUS."
+  say "Send $RESULTS, $LOG, $DIR/convolver-log.txt and $SAVED, plus any screenshots in $DIR/screenshots."
+  [ "$LOG_FAILED" -eq 0 ] || return 1
+  record finished
+  [ "$FAILED" -eq 0 ]
+}
+
+# Source the real functions in tests without starting an installation.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+set -u
+
+REPO=jrp2014/convolver
+DIR=${1:?usage: mac_smoke.sh FOLDER RUN_ID [PREVIOUS]}
+RUN_ID=${2:-}
+PREVIOUS=${3:-}
+MODE=${CONVOLVER_SMOKE:-window}
+case "$MODE" in
+  core|window) RUNS=1 ;;
+  extended) RUNS=3 ;;
+  *) echo "CONVOLVER_SMOKE must be core, window or extended." >&2; exit 1 ;;
+esac
+mkdir -p "$DIR" || exit 1
+DIR=$(cd "$DIR" && pwd) || exit 1
+LOG="$DIR/smoke-log.txt"
+RESULTS="$DIR/smoke-results.tsv"
+SHOTS="$DIR/screenshots"
+WORK="$DIR/work"
+SYS_SUPPORT="/Library/Application Support/Convolver"
+SYS_VST3=/Library/Audio/Plug-Ins/VST3/Convolver.vst3
+SYS_AU=/Library/Audio/Plug-Ins/Components/Convolver.component
+SUPPORT="$HOME/Library/Application Support/Convolver"
+USER_VST3_DIR="$HOME/Library/Audio/Plug-Ins/VST3"
+USER_AU_DIR="$HOME/Library/Audio/Plug-Ins/Components"
+USER_VST3="$USER_VST3_DIR/Convolver.vst3"
+USER_AU="$USER_AU_DIR/Convolver.component"
+CONVOLVER_LOG="$HOME/Library/Logs/Convolver/Convolver.log"
+REAPER_BUNDLE=/Applications/REAPER.app
+[ -d "$REAPER_BUNDLE" ] || REAPER_BUNDLE=/Applications/REAPER64.app
+REAPER_APP="$REAPER_BUNDLE/Contents/MacOS/REAPER"
+GARAGEBAND=/Applications/GarageBand.app
+PARKED="$HOME/convolver-parked-$(date +%Y%m%d-%H%M%S)"
+PASSED=0
+FAILED=0
+FAILURES=""
+
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
 : >"$LOG" || exit 1
 say "Convolver release smoke test, $(date -u '+%Y-%m-%d %H:%M UTC')"
-say "EVIDENCE os_build $(sw_vers -buildVersion) (macOS $(sw_vers -productVersion)), $(uname -m), $(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
-say "EVIDENCE REAPER $(version_of "$REAPER_BUNDLE"), GarageBand $(version_of "$GARAGEBAND")"
+say "Walkthrough: $MODE"
+# Never leave a finished record from a previous attempt next to a new log.
+: >"$RESULTS" || exit 1
 
 if [ -n "$RUN_ID" ] && [ -z "$(find_one 'macos-arm64-candidate.json')" ]; then
   say ""
@@ -282,6 +399,10 @@ done
 receipt_field() { /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
 VERSION=$(receipt_field "$ARM_RECEIPT" version)
 COMMIT=$(receipt_field "$ARM_RECEIPT" source_commit)
+if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+  say "The candidate receipt does not identify a source commit."
+  exit 1
+fi
 if [ -z "$PREVIOUS" ]; then
   PREVIOUS=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null)
 fi
@@ -292,16 +413,31 @@ if [ -z "$PREVIOUS" ] || [ "$PREVIOUS" = "$VERSION" ]; then
   exit 1
 fi
 say "Candidate $VERSION, commit $COMMIT; previous release $PREVIOUS"
-say "EVIDENCE file $(basename "$ARM_PKG") $(sha_of "$ARM_PKG")"
-say "EVIDENCE file $(basename "$X86_PKG") $(sha_of "$X86_PKG")"
+record fact format 1
+record fact mode "$MODE"
+case "$MODE" in
+  core) record fact omitted "F3-F6 G4 I1-I3 Q1-Q8 M1-M2" ;;
+  window) record fact omitted "F3-F6 G4 I1-I3 Q7-restart" ;;
+esac
+record fact version "$VERSION"
+record fact source_commit "$COMMIT"
+record fact previous "$PREVIOUS"
+record fact os_build "$(sw_vers -buildVersion)"
+record fact macos "$(sw_vers -productVersion)"
+record fact architecture "$(uname -m)"
+record fact cpu "$(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
+record fact REAPER "$(version_of "$REAPER_BUNDLE")"
+record fact GarageBand "$(version_of "$GARAGEBAND")"
+record file "$(basename "$ARM_PKG")" "$(sha_of "$ARM_PKG")"
+record file "$(basename "$X86_PKG")" "$(sha_of "$X86_PKG")"
 
 say ""
-say "== A1. Checksums, signatures, notarization and Gatekeeper"
+say "== A1. Local receipt checks and Gatekeeper"
 verify_receipt() {
   /usr/bin/python3 - "$1" <<'PY'
 import hashlib, json, pathlib, sys
 receipt_path = pathlib.Path(sys.argv[1])
-receipt = json.loads(receipt_path.read_text())
+receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
 folder = receipt_path.parent
 bad = 0
 for asset in receipt['assets']:
@@ -321,20 +457,18 @@ signed = platform.get('signed') and platform.get('notarized')
 sys.exit(1 if bad or not signed else 0)
 PY
 }
-check "arm64 files match their receipt, signed and notarized" verify_receipt "$ARM_RECEIPT"
-check "x86_64 files match their receipt, signed and notarized" verify_receipt "$X86_RECEIPT"
+check A.arm "arm64 files match their receipt, signed and notarized" verify_receipt "$ARM_RECEIPT"
+check A.intel "x86_64 files match their receipt, signed and notarized" verify_receipt "$X86_RECEIPT"
 for pkg in "$ARM_PKG" "$X86_PKG"; do
-  check "$(basename "$pkg") signature" pkgutil --check-signature "$pkg"
-  check "$(basename "$pkg") notarization ticket" xcrun stapler validate "$pkg"
-  xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$pkg"
-  check "Gatekeeper accepts $(basename "$pkg") as a Safari download" spctl --assess --type install -vv "$pkg"
+  check "A.quarantine.$(basename "$pkg")" "quarantine $(basename "$pkg") for Gatekeeper" xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$pkg"
+  check "A.gatekeeper.$(basename "$pkg")" "Gatekeeper accepts $(basename "$pkg") as a Safari download" spctl --assess --type install -vv "$pkg"
 done
 
 say ""
 say "== A2. The ZIPs (unzipped into $WORK, for the tools, examples and checker)"
 # Only this run's own work folder, inside FOLDER: earlier runs keep theirs.
 rm -rf "$WORK"
-mkdir -p "$WORK"
+mkdir -p "$WORK" || exit 1
 unzip -q "$ARM_ZIP" -d "$WORK/arm64"
 unzip -q "$X86_ZIP" -d "$WORK/x86_64"
 ARM="$WORK/arm64"
@@ -351,21 +485,11 @@ mkdir -p "$LIST_DIR"
 cp -R "$ARM/examples/echo-48000-stereo" "$ARM/examples/repeat-96000-stereo" "$LIST_DIR/"
 LIST="$LIST_DIR/echo-48k-repeat-96k.txt"
 printf '%s\n' echo-48000-stereo/filter.cfg repeat-96000-stereo/filter.cfg >"$LIST"
-check "VERSION.txt says Release" grep -qx 'Release.' "$ARM/VERSION.txt"
-run "$ARM/bin/convolver" --version
-FIRST="$ARM/examples/first-use/stereo"
-check "CLI renders the first-use example" "$ARM/bin/convolver" --filter "$FIRST/filter.cfg" --input "$FIRST/input.wav" --output "$WORK/cli-arm64.wav"
-check "CLI render matches expected.wav" "$ARM/bin/convolver" --compare "$WORK/cli-arm64.wav" "$FIRST/expected.wav"
+# Candidate CI renders the examples and compares this list with its entries.
 FORMATS="$ARM/examples/first-use/formats"
-check "CLI plays formats.txt's 96 kHz entry for its 96 kHz input" "$ARM/bin/convolver" --filter "$FORMATS/formats.txt" --input "$FORMATS/input.wav" --output "$WORK/cli-formats.wav"
-check "formats.txt render matches its expected.wav" "$ARM/bin/convolver" --compare "$WORK/cli-formats.wav" "$FORMATS/expected.wav"
-check "the audible list is valid" "$ARM/bin/convolver" --validate "$LIST"
 ROSETTA=yes
-arch -x86_64 /usr/bin/true 2>/dev/null || ROSETTA=""
-if [ -n "$ROSETTA" ]; then
-  check "Intel CLI renders under Rosetta" arch -x86_64 "$X86/bin/convolver" --filter "$FIRST/filter.cfg" --input "$FIRST/input.wav" --output "$WORK/cli-x86_64.wav"
-  check "Intel render matches expected.wav" "$ARM/bin/convolver" --compare "$WORK/cli-x86_64.wav" "$FIRST/expected.wav"
-else
+if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+  ROSETTA=""
   say "Rosetta is not installed (softwareupdate --install-rosetta): part H will be skipped."
 fi
 CHECKER="$WORK/reaper_check.py"
@@ -408,38 +532,39 @@ run curl -fsSL -o "$OLD_PKG" "https://github.com/$REPO/releases/download/v$PREVI
 say "Installing $PREVIOUS for you only, in ~/Library (no password)."
 run installer -pkg "$OLD_PKG" -target CurrentUserHomeDirectory || exit 1
 reset_au_cache
-check "VST3 is $PREVIOUS before the upgrade" test "$(version_of "$USER_VST3")" = "$PREVIOUS"
-check "Audio Unit is $PREVIOUS before the upgrade" test "$(version_of "$USER_AU")" = "$PREVIOUS"
+installed B.vst3 "VST3 is $PREVIOUS before the upgrade" "$USER_VST3" "$PREVIOUS"
+installed B.au "Audio Unit is $PREVIOUS before the upgrade" "$USER_AU" "$PREVIOUS"
 SAVED="$WORK/saved-with-$PREVIOUS.rpp"
-pause "Open REAPER; dismiss anything it or macOS asks first (microphone, audio device, evaluation screen), and set the audio device to 48 kHz. New project at 48 kHz: put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), load $WORK/echo-48000-stereo/echo-48000-stereo.vstpreset from the preset menu, set Gain to -3 dB, save as $SAVED and quit REAPER."
-ask "B1. Echo on the meter (each click back 3 times, 0.3 s apart)? Gain -3 dB? Saved?"
+observe "Open REAPER; dismiss anything it or macOS asks first (microphone, audio device, evaluation screen), and choose this Mac's input and output at 48 kHz. New project at 48 kHz: put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), load $WORK/echo-48000-stereo/echo-48000-stereo.vstpreset from the preset menu, set Gain to -3 dB, play 7 s, save as $SAVED and quit REAPER." \
+  B1 "Echo on the meter (each click back 3 times, 0.3 s apart)?" \
+  B1.window "Gain -3 dB, and the project saved?"
 
 say ""
 say "== C. The new Apple silicon installer over it, as a user would run it"
 run open "$ARM_PKG"
 shot mac-installer-destination "Click through the installer to Destination Select and choose Install for me only, but do not continue yet."
-pause "Click through the installer. In Destination Select choose Install for me only (not the default, all users): it needs no password. Keep the selected items. If macOS shows any warning, note its exact words first."
-ask "C1. Installer warnings (exact text), or none"
-check "installed for you only: nothing in /Library" no_copies_for_all_users
-check "VST3 is $VERSION" test "$(version_of "$USER_VST3")" = "$VERSION"
-check "Audio Unit is $VERSION" test "$(version_of "$USER_AU")" = "$VERSION"
-check "installed VST3 is arm64" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = arm64
-check "installed VST3 signature holds" codesign --verify --strict "$USER_VST3"
-check "installed Audio Unit signature holds" codesign --verify --strict "$USER_AU"
+observe "Continue through the installer. In Destination Select choose Install for me only (not the default, all users): it needs no password. Keep the selected items. If macOS shows any warning, note its exact words first." \
+  C1 "Installed without a warning? If not, fail with its exact words."
+check C.location "installed for you only: nothing in /Library" no_copies_for_all_users
+installed C.vst3 "VST3 is $VERSION" "$USER_VST3" "$VERSION"
+installed C.au "Audio Unit is $VERSION" "$USER_AU" "$VERSION"
+check C.vst3-arch "installed VST3 is arm64" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = arm64
+check C.au-arch "installed Audio Unit is arm64" test "$(lipo -archs "$USER_AU/Contents/MacOS/Convolver")" = arm64
+check C.vst3-signature "installed VST3 signature holds" codesign --verify --strict "$USER_VST3"
+check C.au-signature "installed Audio Unit signature holds" codesign --verify --strict "$USER_AU"
 reset_au_cache
-check "auval passes" auval -v aufx Conv CONV
-check "examples/ installed" test -d "$SUPPORT/examples"
+check C.examples "examples/ installed" test -d "$SUPPORT/examples"
 INSTALLED_FORMATS="$SUPPORT/examples/first-use/formats/formats.txt"
-check "the formats list is installed" test -f "$INSTALLED_FORMATS"
+check C.formats "the formats list is installed" test -f "$INSTALLED_FORMATS"
 [ -f "$INSTALLED_FORMATS" ] || INSTALLED_FORMATS="$FORMATS/formats.txt"
 
 say ""
-say "== D. VST3 on Apple silicon: REAPER from one command, three times (about 6 minutes)"
+say "== D. VST3 on Apple silicon: REAPER from one command, $RUNS run(s)"
 if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
   say "REAPER must be closed and its audio device at 48 kHz. Answer any dialog REAPER shows."
   say "The first run has auval working in another process, the load under which 1.0.0's"
-  say "first run rendered the reopened project silent (ROBUST-16); the other two run alone."
-  for attempt in 1 2 3; do
+  say "first run rendered the reopened project silent (ROBUST-16); only extended repeats it twice without load."
+  for ((attempt=1; attempt<=RUNS; attempt++)); do
     if [ "$attempt" = 1 ]; then
       (
         end=$((SECONDS + 600))
@@ -447,105 +572,123 @@ if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
       ) &
       AUVAL_PID=$!
     fi
-    check "HOST vst3 arm64 run $attempt of 3: REAPER render, save and reopen match the CLI (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$ARM" --zip "$ARM_PKG"
+    check "D.render$attempt" "HOST vst3 arm64 run $attempt of $RUNS: REAPER render, save and reopen match the CLI (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$ARM" --zip "$ARM_PKG"
     stop_auval
     result=$(find "$ARM" -maxdepth 2 -name result.md -path '*reaper-check-*' | sort | tail -n 1)
-    [ -n "$result" ] && cat "$result" >>"$LOG"
+    if [ -n "$result" ]; then cat "$result" >>"$LOG" || LOG_FAILED=1; fi
   done
 else
   say "Skipped (no checker or no REAPER)."
+  for ((attempt=1; attempt<=RUNS; attempt++)); do
+    skipped "D.render$attempt" "Native REAPER render" "Checker or REAPER unavailable"
+  done
 fi
 
 say ""
 say "== E. The $PREVIOUS project in $VERSION, and Auto (Estimated) (about 3 minutes)"
-pause "Open REAPER, open $SAVED, open Convolver's window and play the first 7 s."
-ask "E1. Echo still there (falling staircase on the meter)? Gain still -3 dB? Window says $VERSION?"
-pause "While it plays, choose Auto (Estimated) from the menu at the start of the Gain row, then toggle bypass in the window."
-ask "E2. Did the Gain box show Estimated's figure at once, and the level on the meter follow it? Did bypass remove the echo and bring it back?"
+observe "Open REAPER, open $SAVED, open Convolver's window, play the first 7 s and choose Show > Details." \
+  E1.version "Details says Convolver $VERSION?" \
+  E1 "Echo still there (falling staircase on the meter)?" \
+  E1.window "Gain still -3 dB?"
+observe "While it plays, choose Auto (Estimated) from the menu at the start of the Gain row, then toggle bypass in the window." \
+  E2 "Did the Gain box show Estimated's figure at once, and the level on the meter follow it? Did bypass remove the echo and bring it back?"
+say ""
+say "== F. A list that follows the host's format in REAPER"
+LIST_PROJECT="$WORK/list-follows-format.rpp"
+observe "Close the project without saving. New project at 48 kHz; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and note the layout, then open Show > Details > Technical details." \
+  F1 "Each click back 3 times, a falling staircase on the meter?" \
+  F1.rate "Sample rate 48000 Hz?" \
+  F1.window "Badge Active, Channels 2 in -> 2 out, List entry names echo-48000-stereo?"
+shot window-reaper-stereo "Choose Show > Speakers and play so the meters move, and make Convolver's window fully visible."
+observe "Close Convolver's window. Stop, $(rate_steps 96000), and play the first 7 s again (REAPER resamples the clip). Then open the window and Show > Details > Technical details." \
+  F2 "With the window closed, each click back only ONCE, a quarter of a second later (a double hit on the meter)?" \
+  F2.rate "Sample rate 96000 Hz?" \
+  F2.window "Badge Active, List entry names repeat-96000-stereo?"
+if [ "$MODE" = extended ]; then
+  pause "Save the project as $LIST_PROJECT and quit REAPER."
+  run mv "$LIST_DIR" "$LIST_DIR-moved-away" || exit 1
+  observe "The list's folder is moved away. Open REAPER, open $LIST_PROJECT (still 96 kHz) and play 7 s. Then stop, $(rate_steps 48000), and play 7 s again." \
+    F3 "Without the list's files: the double hit at 96 kHz, then the staircase at 48 kHz, and no message about missing files?"
+  run mv "$LIST_DIR-moved-away" "$LIST_DIR" || exit 1
+  observe "Stop, $(rate_steps 44100), play 7 s and show Speakers." \
+    I1 "At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
+elif [ "$MODE" = window ]; then
+  printf 'Stop, %s, play and show Speakers.\n' "$(rate_steps 44100)"
+fi
+if [ "$MODE" != core ]; then
+  shot window-rate-mismatch "Keep Mismatch showing in Convolver's window (the orange box and the badge)."
+  if [ "$MODE" = extended ]; then
+    observe "Stop, $(rate_steps 48000), and play 7 s." \
+      I2 "Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
+    observe "Loop the clip. While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)." \
+      I3 "Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44100 Hz. REAPER is running at 48000 Hz.' and suggest 'Choose a filter made for 48000 Hz.'?"
+  else
+    printf 'Stop, %s, loop the clip and while Echo plays choose %s.\n' "$(rate_steps 48000)" "$WORK/echo-44100-stereo/filter.cfg"
+  fi
+  shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
+else
+  printf 'Stop and %s.\n' "$(rate_steps 48000)"
+fi
+window_checks REAPER "$WORK/echo-44100-stereo/filter.cfg"
+if [ "$MODE" = extended ]; then
+  observe "Still at 48 kHz: in Convolver's window, Choose File... > $INSTALLED_FORMATS (the shipped example, the installed copy) and play 5 s; open Technical details. Then $(rate_steps 96000), and play 5 s." \
+    F4 "At 48 kHz: List entry names stereo/filter.cfg, Sample rate 48000 Hz; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
+  printf 'Stop and %s.\n' "$(rate_steps 48000)"
+  observe "Stop and mute the stereo track. Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Select Track > Meters > Multichannel peaks. Play 5 s." \
+    F5 "Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Show > Outputs: Out 1 to Out 6, with no 5.1 speaker names? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
+fi
+if [ "$MODE" != core ]; then
+  printf 'For the Dark captures after restart, note your settings and enable Appearance > Dark and Allow 10.14+ dark mode in REAPER before quitting.\n'
+fi
+if [ "$MODE" = extended ]; then
+  # Test the host's own project storage near the 64 MiB state limit.
+  RESERVOIR="show Response, select Choose Filter > Try an Example > Echo and play. While playing, switch to Reservoir, back to Echo and then Reservoir. Close and reopen the editor during analysis if possible. Listen for 10 s."
+  PLOT_RESULT="No stale plot, freeze or dropout during changes or reopening (note if analysis finished too quickly to check)?"
+  RESERVOIR_PROJECT="$WORK/reservoir.rpp"
+  pause "Stop. Mute the six-channel track from F5 (its M button). Unmute the FIRST track (stereo). In its window, $RESERVOIR Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
+  run ls -l "$RESERVOIR_PROJECT"
+  observe "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s." \
+    F6 "Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? $PLOT_RESULT Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
+fi
+window_reopen REAPER
 pause "Quit REAPER (don't save)."
 
 say ""
-say "== F. A list that follows the host's format, and Reservoir saved, in REAPER (about 14 minutes)"
-LIST_PROJECT="$WORK/list-follows-format.rpp"
-pause "Open REAPER and $(rate_steps 48000). New project; put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose Filter > Choose File... > $LIST. Play the first 7 s, and open Technical details in the window."
-ask "F1. Each click back 3 times, a falling staircase on the meter? Window: badge Active, Sample rate 48000 Hz, Channels 2 in -> 2 out? List entry names echo-48000-stereo?"
-shot window-reaper-stereo "Close Technical details, turn on REAPER's repeat (R) and play, so that the Output section's meters move, and make Convolver's window fully visible."
-pause "Stop, and turn REAPER's repeat off (R)."
-pause "Close Convolver's window. Stop, $(rate_steps 96000), and play the first 7 s again (REAPER resamples the clip)."
-ask "F2. With the window closed, now each click back only ONCE, a quarter of a second later (a double hit on the meter)? Then open the window: badge Active, Sample rate 96000 Hz? List entry names repeat-96000-stereo?"
-pause "Save the project as $LIST_PROJECT and quit REAPER."
-run mv "$LIST_DIR" "$LIST_DIR-moved-away"
-pause "The list's folder is moved away. Open REAPER, open $LIST_PROJECT (still 96 kHz) and play 7 s. Then stop, $(rate_steps 48000), and play 7 s again."
-ask "F3. Without the list's files: the double hit at 96 kHz, then the staircase at 48 kHz? Any message about missing files?"
-run mv "$LIST_DIR-moved-away" "$LIST_DIR"
-pause "Still at 48 kHz: in Convolver's window, Choose File... > $INSTALLED_FORMATS (the shipped example, the installed copy) and play 5 s; open Technical details. Then $(rate_steps 96000), and play 5 s."
-ask "F4. At 48 kHz: List entry names stereo/filter.cfg, Sample rate 48000 Hz; at 96 kHz: stereo-96000.cfg and 96000 Hz? (This filter is a short room, so read the window rather than listen.)"
-pause "Now $(rate_steps 48000). Insert a NEW track, give it six channels (its Route button, then Track channels: 6), put $WORK/transients-48000-stereo.wav on it, insert Convolver (VST3) and Choose File... > $INSTALLED_FORMATS. Play 5 s and watch the track's meter."
-ask "F5. Window: badge Active, Channels 2 in -> 6 out? List entry names crossover/filter.cfg? Button labelled Outputs, with no 5.1 speaker names? Six meter bars moving, with bars 3 and 6 (the tweeters) clearly lower, about 19 dB?"
-# PLUG-45: the Reservoir example puts about 63 MiB of filter data in the
-# project for each instance, close to the 64 MiB limit; saving and reopening
-# it is checked once in a real host at each release.
-RESERVOIR_PROJECT="$WORK/reservoir.rpp"
-pause "Stop. Mute the six-channel track from F5 (its M button). On the FIRST track (the stereo one), in Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then save the project as $RESERVOIR_PROJECT, note roughly how long saving took, and quit REAPER."
-run ls -l "$RESERVOIR_PROJECT"
-pause "Open REAPER, open $RESERVOIR_PROJECT, note roughly how long opening took, open Convolver's window on the first track and play the first 10 s."
-ask "F6. Reservoir (Try an Example): after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Active? Did saving and opening each take a few seconds at most (say how long)?"
-# PLUG-109, PLUG-110 and EDGE-2 (21 December 2026): Details shows that it
-# scrolls even where macOS hides scroll bars, and the window resizes.
-pause "Set System Settings > Appearance > Show scroll bars to When scrolling. In Convolver's window open Technical details, without scrolling it yet."
-ask "F7. Did the window keep its size, with a scroll bar beside Details before you scroll? Scrolling, do you reach the Log line, with About these figures ending in a full sentence?"
-pause "Close Technical details. Drag the corner of REAPER's window holding Convolver to make it wider and taller, then close Convolver's window and open it again."
-ask "F8. Did Convolver's window follow the drag, with the plot taking the extra room and nothing cut off? Did it reopen at the size you gave it?"
-# PLUG-110: macOS 27 acts on Tab only in the active window, which the editor
-# test's is not, so a host has to show Tab at work there.
-pause "Turn System Settings > Keyboard > Keyboard navigation on. In Convolver's window choose Show: Response, click in the Gain box and press Tab until the focus is back in the Gain box. Then turn Keyboard navigation off and do the same again."
-ask "F9. With Keyboard navigation on, did Tab reach the menus, buttons and sliders too, each scrolled into view? With it off, did it still go between the Gain box, the plot and the Mix box? Did it stick anywhere, or leave Convolver's window for REAPER's?"
-pause "Set Keyboard navigation and Show scroll bars back as you had them, and quit REAPER (don't save)."
-
-say ""
-say "== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)"
-pause "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track."
-ask "G1. Does the window say No filter loaded and Show > Details say $VERSION?"
+say "== G. Audio Unit on Apple silicon: GarageBand"
+observe "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track. Choose Show > Details." \
+  G1.version "Details says Convolver $VERSION?" \
+  G1.window "Window says No filter loaded?"
 # The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
 # refused filter.cfg itself, chosen in this script's folder in Downloads
 # (AU-22).
-pause "In the window, Choose File..., press Command-Shift-G and open $SUPPORT/examples/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again."
-ask "G2. Window: badge Loaded, Sample rate 44100 Hz? Each click back 3 times, a falling staircase on the meter, and none when bypassed?"
+observe "In the window, Choose File..., press Command-Shift-G and open $SUPPORT/examples/echo-44100-stereo/filter.cfg, then play the first 7 s. Then bypass it in the plug-in's header and play again." \
+  G2 "Each click back 3 times, a falling staircase on the meter?" \
+  G2.rate "Sample rate 44100 Hz?" \
+  G2.window "Badge Loaded, and no echo when bypassed?"
+window_checks GarageBand "$SUPPORT/examples/echo-48000-stereo/filter.cfg"
 # AU-22, about a minute: GarageBand's Audio Unit hosting process never reads
 # the Downloads folder, and Convolver should say so and keep playing. The
 # copy goes in a new folder of its own there, whatever FOLDER is, and only
 # that folder is removed.
 if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -R "$WORK/echo-44100-stereo" "$DOWNLOADS_COPY/"; then
-  pause "Turn the plug-in's bypass off. In the window, Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again."
-  ask "G3. Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter? Open Technical details and record the reason under Failed load details."
-  # PLUG-109, PLUG-110: opening the details never grows the window, so near
-  # the bottom of the screen it stays on it.
-  pause "Close Technical details. Move GarageBand's Convolver window down until its bottom edge is near the bottom of the screen, then open Technical details again."
-  ask "G3a. Does the window keep its size and stay on the screen, playback at its foot included, with a scroll bar beside Details?"
-  pause "Close Technical details and try to drag the corner of GarageBand's Convolver window wider."
-  ask "G3b. Could you resize it? If so, did Convolver's window follow, the plot taking the room, with nothing cut off?"
+  observe "Turn bypass off. Reload the installed $SUPPORT/examples/echo-44100-stereo/filter.cfg, then Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again. Open Technical details and note the reason under Failed load details." \
+    G3 "Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter?"
   run rm -rf "$DOWNLOADS_COPY"
 else
-  say "Could not copy the example into a new folder in $HOME/Downloads: G3 skipped."
+  say "MANUAL: G3. GarageBand Downloads refusal"
+  say "  -> skip Could not copy the example into a new folder in Downloads."
+  record answer G3 skip "GarageBand Downloads refusal" "Could not copy the example into a new folder in Downloads."
 fi
-# PLUG-45: Reservoir's 63 MiB of saved state, through GarageBand's
-# out-of-process Audio Unit host.
-RESERVOIR_BAND="$WORK/reservoir.band"
-pause "Turn the plug-in's bypass off. In Convolver's window Choose Filter > Try an Example > Reservoir, and play the first 10 s. Then File > Save As..., save the project as $RESERVOIR_BAND (press Command-Shift-G for the folder), note roughly how long saving took, and quit GarageBand."
-pause "Open $RESERVOIR_BAND in GarageBand (File > Open...), open Convolver's window and play the first 10 s."
-ask "G4. Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? Window after reopening: reservoir.txt, badge Loaded? Did saving and opening each take a few seconds at most (say how long)?"
+if [ "$MODE" = extended ]; then
+  # PLUG-45: Reservoir's 63 MiB of saved state, through GarageBand's
+  # out-of-process Audio Unit host.
+  RESERVOIR_BAND="$WORK/reservoir.band"
+  pause "Turn bypass off. In Convolver's window, $RESERVOIR Then File > Save As..., save the project as $RESERVOIR_BAND (press Command-Shift-G for the folder), note roughly how long saving took, and quit GarageBand."
+  observe "Open $RESERVOIR_BAND in GarageBand (File > Open...), open Convolver's window and play the first 10 s." \
+    G4 "Reservoir: after each click a long, dark wash that keeps ringing, before and after reopening? $PLOT_RESULT Window after reopening: reservoir.txt, badge Loaded? Did saving and opening each take a few seconds at most (say how long)?"
+  window_reopen GarageBand
+fi
 pause "Quit GarageBand (don't save)."
-
-restore_arm() {
-  say "Putting the Apple silicon $VERSION back in ~/Library with its installer (no password)."
-  if ! run rm -rf "$USER_VST3" "$USER_AU" || ! run installer -pkg "$ARM_PKG" -target CurrentUserHomeDirectory; then
-    INTEL_INSTALLED=""
-    say "Restore failed. Reinstall $ARM_PKG before starting a host."
-    return 1
-  fi
-  INTEL_INSTALLED=""
-  reset_au_cache
-}
 
 if [ -n "$ROSETTA" ]; then
   say ""
@@ -557,44 +700,48 @@ if [ -n "$ROSETTA" ]; then
   run rm -rf "$USER_VST3" "$USER_AU" || exit 1
   run installer -pkg "$X86_PKG" -target CurrentUserHomeDirectory || exit 1
   reset_au_cache
-  check "Intel VST3 is $VERSION" test "$(version_of "$USER_VST3")" = "$VERSION"
-  check "installed Intel VST3 is x86_64 only" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = x86_64
-  check "installed Intel Audio Unit is x86_64 only" test "$(lipo -archs "$USER_AU/Contents/MacOS/Convolver")" = x86_64
-  check "installed Intel VST3 signature holds" codesign --verify --strict "$USER_VST3"
-  check "installed Intel Audio Unit signature holds" codesign --verify --strict "$USER_AU"
-  check "auval passes the Intel Audio Unit under Rosetta" arch -x86_64 auval -v aufx Conv CONV
+  installed H.vst3 "Intel VST3 is $VERSION" "$USER_VST3" "$VERSION"
+  installed H.au "Intel Audio Unit is $VERSION" "$USER_AU" "$VERSION"
+  check H.vst3-arch "installed Intel VST3 is x86_64 only" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = x86_64
+  check H.au-arch "installed Intel Audio Unit is x86_64 only" test "$(lipo -archs "$USER_AU/Contents/MacOS/Convolver")" = x86_64
+  check H.vst3-signature "installed Intel VST3 signature holds" codesign --verify --strict "$USER_VST3"
+  check H.au-signature "installed Intel Audio Unit signature holds" codesign --verify --strict "$USER_AU"
+  check H.auval "auval passes the Intel Audio Unit under Rosetta" arch -x86_64 auval -v aufx Conv CONV
   WRAPPER="$WORK/reaper-under-rosetta.sh"
   printf '#!/bin/bash\nexec arch -x86_64 "%s" "$@"\n' "$REAPER_APP" >"$WRAPPER"
   chmod +x "$WRAPPER"
   if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
     say "REAPER now starts under Rosetta; set it back to 48 kHz if asked, and answer any rescan dialog."
-    check "HOST vst3 x86_64 rosetta: REAPER render, save and reopen match (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$X86" --zip "$X86_PKG" --reaper "$WRAPPER"
+    check H.render "HOST vst3 x86_64 rosetta: REAPER render, save and reopen match (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$X86" --zip "$X86_PKG" --reaper "$WRAPPER"
     result=$(find "$X86" -maxdepth 2 -name result.md -path '*reaper-check-*' | tail -n 1)
-    [ -n "$result" ] && cat "$result" >>"$LOG"
+    if [ -n "$result" ]; then cat "$result" >>"$LOG" || LOG_FAILED=1; fi
+  else
+    skipped H.render "Intel REAPER render" "Checker or REAPER unavailable"
   fi
-  say "Starting REAPER under Rosetta for the Audio Unit."
+  say "Starting REAPER under Rosetta for the VST3 and Audio Unit."
   "$WRAPPER" >/dev/null 2>&1 &
-  pause "In Activity Monitor's CPU view, find REAPER and read its Kind column. Then in REAPER: new project at 48 kHz, put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver from the AU list (AU: Convolver), and in its window Choose File... > $WORK/echo-48000-stereo/filter.cfg. Play the first 7 s, then toggle bypass."
-  ask "H1. REAPER's Kind is Intel? Details says $VERSION, badge Loaded, Sample rate 48000 Hz? Echo staircase on the meter, gone when bypassed?"
+  observe "In Activity Monitor's CPU view, find REAPER and read its Kind column." \
+    H.intel "REAPER's Kind is Intel?"
+  observe "In REAPER: new project at 48 kHz, put $WORK/transients-48000-stereo.wav on a stereo track, insert Convolver (VST3), and in its window Choose File... > $WORK/echo-48000-stereo/filter.cfg. Play the first 7 s, then choose Show > Details > Technical details." \
+    H2.version "Details says Convolver $VERSION?" \
+    H2.rate "Sample rate 48000 Hz?" \
+    H2 "Echo staircase on the meter through the VST3?"
+  observe "Stop. Remove the VST3 and insert Convolver from the AU list (AU: Convolver). Choose File... > $WORK/echo-48000-stereo/filter.cfg, play the first 7 s, then toggle bypass and choose Show > Details > Technical details." \
+    H1.version "Details says Convolver $VERSION?" \
+    H1.rate "Sample rate 48000 Hz?" \
+    H1 "Echo staircase on the meter through the Audio Unit?" \
+    H1.window "Badge Loaded, and no echo when bypassed?"
   pause "Quit REAPER (don't save)."
   restore_arm || exit 1
-  check "Apple silicon VST3 $VERSION in place" test "$(version_of "$USER_VST3")" = "$VERSION"
-  check "Apple silicon VST3 is arm64 again" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = arm64
+  check H.restore "Apple silicon VST3 $VERSION in place" test "$(version_of "$USER_VST3")" = "$VERSION"
+  check H.restored-arch "Apple silicon VST3 is arm64 again" test "$(lipo -archs "$USER_VST3/Contents/MacOS/Convolver")" = arm64
 else
+  say ""
   say "Part H skipped: no Rosetta."
+  for key in H.vst3 H.au H.vst3-arch H.au-arch H.vst3-signature H.au-signature H.auval H.render H.restore H.restored-arch; do
+    skipped "$key" "Intel session" "Rosetta unavailable"
+  done
 fi
-
-say ""
-say "== I. Corner cases: a rate the list has no entry for, and a file that does not fit (about 5 minutes)"
-pause "Open REAPER (Apple silicon), open $LIST_PROJECT (saved at 96 kHz), then $(rate_steps 48000). Play 5 s: the staircase. Stop, $(rate_steps 44100), and play 7 s."
-ask "I1. At 44.1 kHz: silence on the meter, the badge Mismatch (orange), and usable rates visible before the entry names, without scrolling?"
-shot window-rate-mismatch "Keep Mismatch showing in Convolver's window (the orange box and the badge)."
-pause "Stop, $(rate_steps 48000), and play 7 s."
-ask "I2. Back at 48 kHz: the staircase again and the badge Active, without choosing the list again?"
-pause "While the staircase plays, Choose File... > $WORK/echo-44100-stereo/filter.cfg in Convolver's window (a 44.1 kHz filter)."
-ask "I3. Staircase still playing and badge Active? Does Could not load name echo-44100-stereo/filter.cfg and Still playing name echo-48000-stereo/filter.cfg from echo-48k-repeat-96k.txt? Does the red box say 'The new filter is for 44100 Hz. REAPER is running at 48000 Hz.' and suggest 'Choose a filter made for 48000 Hz.'?"
-shot window-refused-rate "Keep the refusal showing in Convolver's window (the red box and the note)."
-pause "Quit REAPER (don't save)."
 
 say ""
 say "== J. Your own copies back"
@@ -603,17 +750,14 @@ if [ -d "$PARKED" ]; then
 else
   say "Nothing was parked."
 fi
-ask "J1. Did Convolver's window or Status show Audio fault (orange) at any point? If so, in which part."
+ask J1 "Did every Convolver window and Status stay free of Audio fault (orange)? If not, fail and say in which part."
 if collect_log >"$DIR/convolver-log.txt" 2>>"$LOG"; then
-  check "the Convolver log reports no Audio fault (the hosts' lines; auval's are left out)" no_audio_fault "$DIR/convolver-log.txt"
+  check J.log "the Convolver log reports no Audio fault (the hosts' lines; auval's are left out)" no_audio_fault "$DIR/convolver-log.txt"
   say "The session's Convolver log is $DIR/convolver-log.txt; last 40 lines:"
-  tail -n 40 "$CONVOLVER_LOG" | tee -a "$LOG"
+  tail -n 40 "$CONVOLVER_LOG" | tee -a "$LOG" || LOG_FAILED=1
 else
-  check "could not collect the Convolver log" false
+  check J.log "could not collect the Convolver log" false
 fi
 
 say ""
-say "Automatic checks: $PASSED passed, $FAILED failed.$FAILURES"
-say "Keep $SAVED: it is the project saved with $PREVIOUS."
-say "Done. Send $LOG, $DIR/convolver-log.txt and $SAVED to Claude (pbcopy < \"$LOG\"), with the screenshots in $SHOTS if any were taken."
-[ "$FAILED" -eq 0 ]
+finish
