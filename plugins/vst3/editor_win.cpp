@@ -402,7 +402,25 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // pointer passes over it (nullptr: the control takes it).
     HWND wheel_pane(HWND control) const;
     int wrapped_height(HFONT font, const std::wstring& text, int wide) const;
+    // PLUG-110 and PLUG-121: lays the window out, in parts. arrange() is
+    // the frame: it shares the height out between passes (frame_layout())
+    // and places the panes. measure_layout() measures what every pass
+    // shares; lay() is one pass, a part at a time, each part placing its
+    // controls from its top and returning where it ends.
     int arrange(bool place, bool defer = true);
+    struct Measures;
+    struct Pass;
+    Measures measure_layout();
+    void lay(Pass& p, const Measures& m);
+    int lay_top_line(Pass& p, const Measures& m);
+    int lay_body_top(Pass& p, const Measures& m);
+    int lay_response(Pass& p, const Measures& m, int y);
+    int lay_speakers(Pass& p, const Measures& m, int y);
+    int lay_details(Pass& p, const Measures& m, int y);
+    int lay_playback(Pass& p, const Measures& m);
+    int button_wide(const std::wstring& text) const;
+    int check_wide(const std::wstring& text) const;
+    int tallest(HFONT font, const std::vector<std::string>& texts, int at) const;
     void relayout(); // arrange(true), and everything the window paints painted again.
     void repaint();
     // PLUG-110: the panes' scrolling: to `to` pixels from the top of what
@@ -2205,25 +2223,52 @@ int Editor::wrapped_height(HFONT font, const std::wstring& text, int wide) const
     return r.bottom - r.top;
 }
 
-// PLUG-110 (the stable frame): lays the controls out for content_ in the
-// size the window has, which only the user or the host changes, as the
-// macOS window does, and returns the window's least height in pixels.
-// Without `place` it only measures. The top line keeps the top edge, in
-// the window; everything under it is in the body pane, playback (the
-// settings) keeping its bottom edge; between them the workspace pane
-// shows Response, Speakers or Details, scrolling as one when taller than
-// its room. frame_layout() shares the height out: the problem's
-// explanation gives up height down to what it keeps (what still plays,
-// why, the Fix), then the plot down to its least, then the workspace
-// scrolls; below the least height the body scrolls under the top line.
-// Narrower than the least width, the top line keeps Bypass in the window
-// and the body scrolls sideways.
-int Editor::arrange(bool place_controls, bool defer) {
+// What every pass of the layout shares (PLUG-121), measured once by
+// measure_layout(), in pixels.
+struct Editor::Measures {
+    int client_w = 0, client_h = 0; // The window's own size.
+    int left = 0;                   // The margin.
+    // The width inside the margins: the layout's, the workspace's and the
+    // top line's.
+    int body_full = 0, workspace_full = 0, top_full = 0;
+    // About line_characters a line (reading_width()): in the body, and in
+    // the workspace.
+    int body_prose = 0, prose = 0;
+    int line = 0, small_line = 0, heading_line = 0; // The fonts' lines.
+    int button = 0;
+    // Playback's rows: the label, the gap and the controls after them.
+    int form = 0, gap = 0, content_left = 0, content_wide = 0;
+    int bar_high = 0; // A sideways scroll bar's height.
+    bool on_speakers = false, on_details = false, on_response = false;
+    // The problems area: what it says, and its box's parts.
+    std::optional<TopMessage> top;
+    int inset = 0, symbol = 0, fix_wide = 0, words_left = 0, words_wide = 0;
+    int headline_h = 0, explanation_needs = 0;
+    // What of the explanation stays in view however short the window.
+    int keep_needs = 0, least_keep = 0;
+    int rows_h = 0, slot = 0; // Speakers' rows and the slot under them.
+    bool details_shown = false;
+    int details_h = 0;
+    int gain_slot = 0, mix_slot = 0; // Playback's notes' slots.
+};
+
+// One pass of the layout (PLUG-121): the heights frame_layout() set, where
+// each part ends, and in the last pass the controls moved.
+struct Editor::Pass {
+    bool place_controls = false;
+    bool defer = true;
+    bool placing = false; // Only the last pass moves anything.
     // DeferWindowPos moves only siblings together: a batch for each parent.
     std::vector<std::pair<HWND, HDWP>> batches;
     bool batch_failed = false;
-    bool placing = false; // Only the last of the passes below moves anything.
-    const auto move = [&](HWND control, int x, int y, int w, int h, UINT flags) {
+    int explanation_h = 0, plot_h = 0;
+    int playback_top = 0; // In the body.
+    // Where each part ends: the top line in the window; the top of the
+    // body (the description, the bar, the problem), the workspace's content
+    // and playback, each from its own top.
+    int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
+
+    void move(HWND control, int x, int y, int w, int h, UINT flags) {
         if (!control)
             return;
         const HWND parent = GetParent(control);
@@ -2240,20 +2285,20 @@ int Editor::arrange(bool place_controls, bool defer) {
         }
         if (!batch_failed)
             SetWindowPos(control, nullptr, x, y, w, h, flags);
-    };
+    }
     // VST3-52: a control moved or resized paints itself again. Windows
     // would keep its old pixels instead, from its old top left, which a
     // label whose words are not at its left (the status word, right-aligned)
     // shows in the wrong place, cut at its edge or not at all.
-    const auto put = [&](HWND control, int x, int y, int w, int h, bool shown = true) {
+    void put(HWND control, int x, int y, int w, int h, bool shown = true) {
         if (!placing || !control)
             return;
         move(control, x, y, std::max(w, 0), std::max(h, 0),
              SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS |
                  (shown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-    };
+    }
     // A box's scroll bar only while its text is longer than it shows.
-    const auto scroll_bar = [&](HWND box, bool wanted) {
+    void scroll_bar(HWND box, bool wanted) const {
         if (!placing || !box)
             return;
         const LONG_PTR style = GetWindowLongPtrW(box, GWL_STYLE);
@@ -2263,588 +2308,68 @@ int Editor::arrange(bool place_controls, bool defer) {
         SetWindowLongPtrW(box, GWL_STYLE, now);
         SetWindowPos(box, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-    };
-    const WindowContent& c = content_;
-    // The window's own size, in pixels: the host's, or before it is
-    // attached the opening size.
-    int client_w = px(width_), client_h = px(height_);
-    if (hwnd_) {
-        RECT client;
-        GetClientRect(hwnd_, &client);
-        client_w = client.right;
-        client_h = client.bottom;
     }
-    const int left = px(margin);
-    // The width inside the margins: the layout's, the workspace's (less
-    // what its scroll bar takes from the margin) and the top line's (no
-    // wider than the window, so Bypass stays in it).
-    int full = full_width();
-    const int body_full = full;
-    const int workspace_full = workspace_width();
-    const int top_full = std::clamp(client_w - 2 * left, 0, full);
-    // EDGE-2 (jrp, 21 December 2026): the plot, the tables and the file
-    // names take a wider window's width; prose and the settings' rows keep
-    // to about line_characters a line (reading_width()): in the body, and
-    // in the workspace beside its scroll bar.
-    const double character = extent(body_, L"abcdefghijklmnopqrstuvwxyz").cx / 26.0;
-    const auto reading = [&, extra = body_full - px(inner)](int wide) {
-        return static_cast<int>(std::floor(reading_width(wide, extra, character)));
-    };
-    const int body_prose = reading(body_full);
-    const int prose = reading(workspace_full);
-    const int line = extent(body_, L"Xg").cy;
-    const int small_line = extent(small_, L"Xg").cy;
-    const int heading_line = extent(heading_, L"Xg").cy;
-    const int button = std::max(px(button_height), line + px(8));
-    const int form = px(form_label), gap = px(form_gap);
-    const int content_left = left + form + gap, content_wide = body_prose - form - gap;
-    const auto button_wide = [&](const std::wstring& text) {
-        return std::max(extent(body_, text).cx + px(24), px(75));
-    };
-    const auto check_wide = [&](const std::wstring& text) {
-        return extent(body_, text).cx + px(24);
-    };
-    const auto dpi = static_cast<UINT>(px(96));
-    const int bar_high = GetSystemMetricsForDpi(SM_CYHSCROLL, dpi);
-    const bool on_speakers = workspace_ == Workspace::speakers;
-    const bool on_details = workspace_ == Workspace::details;
-    const bool on_response = workspace_ == Workspace::response;
+};
 
-    // What each part needs. The problems area: the symbol, the words and
-    // the widest fix, inside the box's border.
-    const auto top = top_message(c);
-    const int inset = px(padding), symbol = px(icon);
-    const int fix_wide =
-        std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
-    const int words_left = left + 1 + inset + symbol + px(8);
-    // The box, its words and its fix keep to the readable width together.
-    const int words_wide = body_prose - 2 - 2 * inset - symbol - px(8) - fix_wide - px(8);
-    const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
-    const std::wstring explanation = top ? message_text(*top) : std::wstring();
-    const int headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
-    const int explanation_needs =
-        explanation.empty() ? 0 : wrapped_height(body_, explanation, words_wide - px(4)) + px(4);
-    // What of it stays in view however short the window
-    // (explanation_heights()): what still plays, why, and the Fix
-    // (kept_message(), before Cause and the note), and at least three
-    // lines; three, when a long reason leaves no room for the rest.
-    int keep_needs = 0;
-    int least_keep = 0;
-    if (top && !explanation.empty()) {
-        const auto e = explanation_heights(
-            explanation_needs,
-            wrapped_height(body_, message_text(kept_message(*top)), words_wide - px(4)) + px(4),
-            3 * line + px(4));
-        keep_needs = static_cast<int>(e.keep);
-        least_keep = static_cast<int>(e.least_keep);
-    }
-    // Speakers' rows, one line each (they do not wrap), whole: the
-    // workspace scrolls. The slot under them: the height of the longer of
-    // its two texts.
-    const auto speakers = speakers_view();
-    const int rows_h =
-        on_speakers && !speakers.rows.empty()
-            ? static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * line + px(4)
-            : 0;
-    const int slot = std::max(wrapped_height(small_, wide(meter_note()), prose),
-                              wrapped_height(small_, L"\u26A0 " + wide(clip_note()), prose));
-    // Technical details, when shown, whole, measured by a box like theirs.
-    const bool details_shown = on_details && reference_shown_;
-    const int details_h = details_shown ? box_text_height(details_text(), prose) + px(4) : 0;
+int Editor::button_wide(const std::wstring& text) const {
+    return std::max(extent(body_, text).cx + px(24), px(75));
+}
+
+int Editor::check_wide(const std::wstring& text) const {
+    return extent(body_, text).cx + px(24);
+}
+
+// The height of the tallest of `texts` in `font`, `at` pixels wide.
+int Editor::tallest(HFONT font, const std::vector<std::string>& texts, int at) const {
+    int most = 0;
+    for (const auto& t : texts)
+        most = std::max(most, wrapped_height(font, crlf(wide(t)), at));
+    return most;
+}
+
+// PLUG-110 (the stable frame): lays the controls out for content_ in the
+// size the window has, which only the user or the host changes, as the
+// macOS window does, and returns the window's least height in pixels.
+// Without `place` it only measures. The top line keeps the top edge, in
+// the window; everything under it is in the body pane, playback (the
+// settings) keeping its bottom edge; between them the workspace pane
+// shows Response, Speakers or Details, scrolling as one when taller than
+// its room. frame_layout() shares the height out: the problem's
+// explanation gives up height down to what it keeps (what still plays,
+// why, the Fix), then the plot down to its least, then the workspace
+// scrolls; below the least height the body scrolls under the top line.
+// Narrower than the least width, the top line keeps Bypass in the window
+// and the body scrolls sideways.
+//
+// PLUG-121: in parts. measure_layout() measures what every pass shares;
+// lay() is one pass, a part at a time; this, the frame, shares out the
+// height between passes and places the panes.
+int Editor::arrange(bool place_controls, bool defer) {
+    const Measures m = measure_layout();
+    Pass p;
+    p.place_controls = place_controls;
+    p.defer = defer;
     // The explanation's and the plot's (or the Routing table's) heights,
     // which frame_layout() sets.
-    int explanation_h = keep_needs;
-    int plot_h = on_response ? px(plot_height) : 0;
-    // PLUG-110: the slots the notes in playback keep, the height of their
-    // longest texts (jrp, 22 December 2026: every note whole), so a change
-    // of Gain mode, of the dry signal or of Latency moves no control.
-    const auto tallest = [&](HFONT font, const std::vector<std::string>& texts, int at) {
-        int most = 0;
-        for (const auto& t : texts)
-            most = std::max(most, wrapped_height(font, crlf(wide(t)), at));
-        return most;
-    };
-    const int gain_slot = tallest(small_, gain_note_texts(), content_wide);
-    const int mix_slot = tallest(small_, mix_note_texts(), content_wide);
-    // Where each part ends, from each pass: the top line in the window;
-    // the top of the body (the description, the bar, the problem), the workspace's content and
-    // playback, each from its own top.
-    int top_line_end = 0, top_end = 0, content_end = 0, playback_end = 0;
-    int playback_top = 0; // In the body.
-
-    const auto lay = [&] {
-        if (placing) {
-            separators_.clear();
-            dot_ = box_ = icon_rect_ = RECT{};
-        }
-        full = top_full;
-        int y = px(14);
-
-        // The top line: Choose Filter, the filter's name, the status's dot
-        // and word, and Bypass at the end.
-        // PLUG-110: in a window the host keeps narrower than the least
-        // width, Bypass stays at the end: the name gives way first, then
-        // the status (the problems area says it too), then Choose Filter,
-        // each back as the window widens, as on macOS.
-        const int top_line = std::max(button, heading_line);
-        const int choose_wide = button_wide(wide(words::choose_filter)) + px(16);
-        const bool bypassable = parameter(bypass_id) != nullptr;
-        const int bypass_wide = check_wide(wide(words::bypass));
-        const int bypass_left = left + full - bypass_wide;
-        put(bypass_, bypass_left, y + (top_line - px(check_height)) / 2, bypass_wide,
-            px(check_height), bypassable);
-        const int before_bypass =
-            bypassable ? bypass_left - px(layout::before_bypass) : left + full;
-        // PLUG-116: the status's slot, as wide as its widest ordinary word
-        // (status_slot_words()), the word written from its start: a change
-        // of status moves neither it nor the name, and the label keeps its
-        // size. A rarer, wider word widens it while it shows.
-        const int status_wide =
-            std::max(status_slot_, extent(strong_, wide(c.status_name)).cx) + px(2);
-        const int status_left = before_bypass - status_wide;
-        const int dot_size = px(dot);
-        // What of it the room has (top_line_fit()), in units.
-        const auto fits = top_line_fit(full / scale_, choose_wide / scale_,
-                                       (dot_size + px(5) + status_wide) / scale_,
-                                       bypassable ? bypass_wide / scale_ : 0);
-        const bool status_fits = fits.status;
-        const bool choose_fits = fits.choose;
-        put(choose_, left, y + (top_line - button) / 2, choose_wide, button, choose_fits);
-        put(status_, status_left, y + (top_line - line) / 2, status_wide, line, status_fits);
-        const int dot_top = y + (top_line - dot_size) / 2;
-        if (placing && status_fits && c.symbol != StatusSymbol::none)
-            dot_ = RECT{status_left - dot_size - px(5), dot_top, status_left - px(5),
-                        dot_top + dot_size};
-        const int name_left = left + choose_wide + px(layout::after_choose);
-        put(name_, name_left, y + (top_line - heading_line) / 2,
-            std::max(status_left - dot_size - px(16) - name_left, 0), heading_line, status_fits);
-        y += top_line + px(8);
-        top_line_end = y;
-
-        // The body, in its sheet, from its top.
-        full = body_full;
-        y = 0;
-
-        // The filter described, and the watch note at the end of its line.
-        // PLUG-110: its line keeps its room with nothing to say, so the bar
-        // under it never moves.
-        {
-            const std::wstring description = wide(filter_description(c));
-            const std::wstring watched = watch_note_text();
-            const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
-            const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 3) + px(10);
-            const int description_wide =
-                std::min(extent(body_, description).cx + px(2), full - keep);
-            const int watch_wide =
-                watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
-            put(description_, left, y, description_wide, line, !description.empty());
-            put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide,
-                small_line, !watched.empty());
-            y += line + px(layout::under_description);
-        }
-
-        // The bar, centred: "Show:" and the workspaces' buttons, each as
-        // wide as the widest with the warning sign. PLUG-110: above the
-        // problem, so one coming or going moves it not at all.
-        {
-            const std::wstring show = wide(words::show);
-            const int show_wide = extent(body_, show).cx + px(2);
-            int segment = 0;
-            for (const auto workspace : workspaces)
-                for (const bool named : {true, false})
-                    segment = std::max(
-                        segment,
-                        extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
-            segment += px(24);
-            const int bar =
-                show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
-            int x = left + (full - bar) / 2;
-            put(show_label_, x, y + (button - line) / 2, show_wide, line);
-            x += show_wide + px(8);
-            for (HWND b : workspace_buttons_) {
-                put(b, x, y, segment, button);
-                x += segment;
-            }
-            y += button;
-        }
-
-        // The problems area, hidden with nothing to say.
-        if (top) {
-            y += px(layout::under_bar);
-            const int box_top = y;
-            const int inside = y + 1 + inset;
-            if (placing)
-                icon_rect_ =
-                    RECT{left + 1 + inset, inside, left + 1 + inset + symbol, inside + symbol};
-            put(headline_, words_left, inside, words_wide, headline_h);
-            int words_end = inside + headline_h;
-            if (explanation_h > 0) {
-                scroll_bar(message_, explanation_needs > explanation_h + 1);
-                put(message_, words_left, words_end + px(4), words_wide, explanation_h);
-                words_end += px(4) + explanation_h;
-            } else {
-                put(message_, 0, 0, 0, 0, false);
-            }
-            const bool fixable = top->action != WindowAction::none;
-            put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
-                fixable);
-            const int bottom =
-                std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
-            if (placing)
-                box_ = RECT{left, box_top, left + body_prose, bottom};
-            // A line across the window sets the problem, which is the whole
-            // plug-in's, apart from the workspace.
-            y = bottom + px(layout::under_problem);
-            if (placing)
-                separators_.push_back(y);
-            y += std::max(px(layout::problem_line), 1);
-        } else {
-            for (HWND control : {headline_, message_, problem_fix_})
-                put(control, 0, 0, 0, 0, false);
-        }
-
-        top_end = y + px(layout::above_workspace);
-
-        // The workspace, in its sheet, from its top.
-        full = workspace_full;
-        y = 0;
-
-        // Response (EDGE-2 step 7), from what its controls show.
-        {
-            const bool on = on_response;
-            const auto& rc = response_;
-            const bool drawn = rc.message.empty();
-            const bool routing = drawn && rc.view == ResponseView::routing;
-            const auto combo_wide = [&](const std::vector<std::wstring>& items) {
-                int w = px(60);
-                for (const auto& item : items)
-                    w = std::max(w, extent(body_, item).cx + px(36));
-                return w;
-            };
-            const auto small_check = [&](const std::wstring& text) {
-                return extent(small_, text).cx + px(24);
-            };
-            const auto small_button = [&](const std::wstring& text) {
-                return std::max(extent(small_, text).cx + px(20), px(60));
-            };
-            const int small_button_h = std::max(small_line + px(8), px(21));
-            // View and Input, with Scale or Show Bands at the line's end.
-            std::vector<std::wstring> names;
-            for (const auto v : response_views)
-                names.push_back(wide(response_view_name(v)));
-            const int view_label_wide = extent(body_, wide(words::view)).cx + px(2);
-            const int view_wide = combo_wide(names);
-            put(r_.view_label, left, y + (button - line) / 2, view_label_wide, line, on);
-            put(r_.view, left + view_label_wide + px(6), y, view_wide,
-                button + line * static_cast<int>(names.size() + 1), on);
-            int x = left + view_label_wide + px(6) + view_wide + px(14);
-            std::vector<std::wstring> inputs;
-            for (const auto& i : rc.inputs)
-                inputs.push_back(wide(i));
-            const bool choose_input = on && drawn && inputs.size() > 1;
-            const int input_label_wide = extent(body_, wide(words::input)).cx + px(2);
-            const int input_wide = combo_wide(inputs);
-            put(r_.input_label, x, y + (button - line) / 2, input_label_wide, line, choose_input);
-            put(r_.input, x + input_label_wide + px(6), y, input_wide,
-                button + line * static_cast<int>(std::min<std::size_t>(inputs.size(), 8) + 1),
-                choose_input);
-            const bool scale = on && drawn && rc.view == ResponseView::impulse;
-            const int whole_wide = small_button(wide(words::whole));
-            const int start_wide = small_button(wide(words::start));
-            put(r_.whole, left + full - whole_wide, y + (button - small_button_h) / 2, whole_wide,
-                small_button_h, scale);
-            put(r_.start, left + full - whole_wide - start_wide, y + (button - small_button_h) / 2,
-                start_wide, small_button_h, scale);
-            const bool bands = on && drawn && rc.view == ResponseView::decay && rc.bands_available;
-            const int bands_wide = check_wide(wide(words::show_bands));
-            put(r_.bands, left + full - bands_wide, y + (button - px(check_height)) / 2, bands_wide,
-                px(check_height), bands);
-            if (on)
-                y += button + px(6);
-            // The legend: a swatch and a radio button for each output.
-            if (placing)
-                swatches_.clear();
-            const bool legend = on && drawn && !routing && rc.legend.size() > 1;
-            int lx = left;
-            const int swatch = px(22), row_h = std::max(px(check_height), small_line);
-            for (std::size_t k = 0; k < r_.legend.size(); ++k) {
-                if (!legend || k >= rc.legend.size()) {
-                    put(r_.legend[k], 0, 0, 0, 0, false);
-                    continue;
-                }
-                const int bw = small_check(legend_title(rc.legend[k]));
-                if (lx > left && lx + swatch + px(3) + bw > left + full) {
-                    lx = left;
-                    y += row_h + px(2);
-                }
-                if (placing)
-                    swatches_.push_back(
-                        {RECT{lx, y + row_h / 2 - px(4), lx + swatch, y + row_h / 2 + px(4)},
-                         rc.legend[k]});
-                put(r_.legend[k], lx + swatch + px(3), y, bw, row_h);
-                lx += swatch + px(3) + bw + px(14);
-            }
-            if (legend)
-                y += row_h + px(6);
-            // The plot, or the Routing table in its place.
-            put(r_.plot, left, y, full, plot_h, on && !routing);
-            put(r_.routing, left, y, full, plot_h, on && routing);
-            if (on)
-                y += plot_h + px(4);
-            // The cursor's line keeps its room while the cursor is hidden, so
-            // showing it moves nothing under it, Show Cursor included (PLUG-110).
-            const bool has_cursor = on && drawn && !routing;
-            put(r_.cursor, left, y, full, small_line, has_cursor && plot_.cursor_shown());
-            if (has_cursor)
-                y += small_line + px(6);
-            // Plot shows, and Plot options' button at the line's end, at
-            // every width (PLUG-111), as wide as the widest of its titles
-            // (Copy Data's answer stands in it), so a title moves nothing.
-            const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
-            const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
-                                            extent(small_, wide(filter_only)).cx) +
-                                   px(36);
-            int options_wide = 0;
-            for (const std::wstring& title :
-                 {std::wstring(options_title), wide(words::copied), wide(words::copy_failed)})
-                options_wide = std::max(options_wide, small_button(title));
-            put(r_.shows_label, left, y + (small_button_h - small_line) / 2, shows_label_wide,
-                small_line, on);
-            put(r_.shows, left + shows_label_wide + px(6), y, shows_wide,
-                small_button_h + small_line * 3, on);
-            put(r_.options, left + full - options_wide, y, options_wide, small_button_h,
-                on && plot_options_shown(rc));
-            if (on)
-                y += small_button_h + px(4);
-            // The caption, then the finding about the selected speaker.
-            const auto measured = [&](HWND control, HFONT font, const std::wstring& text,
-                                      bool wanted, int after) {
-                const int across = control == r_.decay ? full : prose; // A table, or prose.
-                const int h = wanted && !text.empty() ? wrapped_height(font, text, across) : 0;
-                put(control, left, y, across, h, on && h > 0);
-                if (on && h > 0)
-                    y += h + after;
-            };
-            // The caption keeps the room its longest Mix or Bypass sentence
-            // needs, so a change of either moves nothing under it.
-            {
-                const std::wstring caption = response_caption(rc);
-                const int h =
-                    caption.empty()
-                        ? 0
-                        : std::max(wrapped_height(small_, caption, prose),
-                                   wrapped_height(small_, crlf(wide(rc.caption_room)), prose));
-                put(r_.caption, left, y, prose, h, on && h > 0);
-                if (on && h > 0)
-                    y += h + px(10);
-            }
-            measured(r_.headline, strong_, crlf(wide(routing ? rc.summary : rc.finding.headline)),
-                     true, px(3));
-            measured(r_.try_line, body_,
-                     rc.finding.try_line.empty()
-                         ? std::wstring()
-                         : wide(std::string(words::try_label) + " " + rc.finding.try_line),
-                     !routing, px(4));
-            measured(r_.advisory, body_,
-                     rc.finding.advisory.empty() ? std::wstring()
-                                                 : L"\u26A0 " + wide(rc.finding.advisory),
-                     !routing, px(4));
-            const std::wstring more = response_more(rc);
-            const bool more_toggle = on && !routing && !more.empty();
-            put(r_.more_toggle, left, y, small_check(wide(words::more_about_filter)),
-                px(check_height), more_toggle);
-            if (more_toggle)
-                y += px(check_height) + px(2);
-            measured(r_.more, small_, more, more_toggle && more_open_, px(4));
-            const std::wstring decay = response_decay(rc);
-            const bool decay_toggle = on && drawn && !decay.empty();
-            put(r_.decay_toggle, left, y, small_check(wide(words::decay_times_by_band)),
-                px(check_height), decay_toggle);
-            if (decay_toggle)
-                y += px(check_height) + px(2);
-            measured(r_.decay, small_, decay, decay_toggle && preferences_.decay_times, px(8));
-            // The selected speaker, with its level as a bar and in words.
-            const bool speaker = on && drawn && !routing && !rc.legend.empty();
-            std::vector<std::wstring> speaker_names;
-            for (const auto& e : rc.legend)
-                speaker_names.push_back(legend_title(e));
-            const int speaker_label_wide = extent(body_, wide(words::speaker)).cx + px(2);
-            const int speaker_wide = std::min(combo_wide(speaker_names), px(200));
-            put(r_.speaker_label, left, y + (button - line) / 2, speaker_label_wide, line, speaker);
-            const int menu_left = left + speaker_label_wide + px(6);
-            put(r_.speaker, menu_left, y, speaker_wide,
-                button +
-                    line * static_cast<int>(std::min<std::size_t>(speaker_names.size(), 8) + 1),
-                speaker);
-            const int bar_left = menu_left + speaker_wide + px(8);
-            if (placing)
-                level_bar_ = speaker ? RECT{bar_left, y + button / 2 - px(5), bar_left + px(100),
-                                            y + button / 2 + px(5)}
-                                     : RECT{};
-            const int level_left = bar_left + px(108);
-            put(r_.level, level_left, y + (button - small_line) / 2,
-                std::max(left + full - level_left, 0), small_line, speaker);
-            if (speaker)
-                y += button;
-        }
-
-        // Speakers.
-        {
-            const int reset_wide = button_wide(wide(words::clear_peaks));
-            put(output_summary_, left, y + (button - line) / 2, full - reset_wide - px(8), line,
-                on_speakers);
-            put(clear_peaks_, left + full - reset_wide, y, reset_wide, button, on_speakers);
-            if (on_speakers)
-                y += button + px(6);
-            if (rows_h > 0) {
-                put(output_rows_, left, y, full, rows_h);
-                y += rows_h + px(8);
-            } else {
-                put(output_rows_, 0, 0, 0, 0, false);
-            }
-            put(output_advice_, left, y, prose, slot, on_speakers);
-            if (on_speakers)
-                y += slot;
-        }
-
-        // Details: which instance this is, Host and signal, and Technical
-        // details.
-        {
-            const bool d = on_details;
-            put(title_, left, y, full, small_line, d);
-            if (d)
-                y += small_line + px(8);
-            put(audio_heading_, left, y, full, line, d);
-            if (d)
-                y += line + px(4);
-            const int facts = px(fact_label);
-            for (std::size_t i = 0; i < audio_.size(); ++i) {
-                const auto& row = audio_[i];
-                if (!d || i >= c.audio.size()) {
-                    for (HWND control : {row.label, row.value, row.note})
-                        put(control, 0, 0, 0, 0, false);
-                    continue;
-                }
-                const auto& fact = c.audio[i];
-                const int value_left = left + facts + gap, value_wide = prose - facts - gap;
-                const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
-                const std::wstring note_text = window_text(row.note);
-                const int note_left = value_left + value + px(6);
-                const int note_wide = std::max(left + prose - note_left, 0);
-                const int note_h = wrapped_height(body_, note_text, note_wide);
-                put(row.label, left, y, facts, line);
-                put(row.value, value_left, y, value, line);
-                put(row.note, note_left, y, note_wide, note_h, note_h > 0);
-                y += std::max(line, note_h) + px(3);
-            }
-            if (d)
-                y += px(9);
-            const int log_wide = button_wide(L"Show Log in Explorer");
-            const int copy_wide = button_wide(wide(words::copy_diagnostics));
-            const std::wstring toggle = L"Show technical details";
-            put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
-                px(check_height), d);
-            put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button,
-                d);
-            put(log_, left + prose - log_wide, y, log_wide, button, d);
-            if (d)
-                y += button + px(8);
-            put(reference_, left, y, prose, details_h, details_shown);
-            if (details_shown)
-                y += details_h;
-        }
-        content_end = y;
-
-        // Playback, under the workspace: the separator, then the settings.
-        full = body_full;
-        y = playback_top + px(12);
-        if (placing)
-            separators_.push_back(y);
-        y += px(12);
-
-        // The settings.
-        const auto menu_wide = [&](const Setting& s) {
-            int menu = px(110);
-            for (const auto& item : s.choices)
-                menu = std::max(menu, extent(body_, item).cx + px(40));
-            return menu;
-        };
-        for (std::size_t i = 0; i < settings_.size(); ++i) {
-            const Setting& s = settings_[i];
-            if (i == gain_mode_)
-                continue; // In the Gain row, below.
-            if (s.list) {
-                const int menu = menu_wide(s);
-                put(s.label, left, y + (button - line) / 2, form, line);
-                // A drop-down list's height includes its open list.
-                put(s.control, content_left, y, menu,
-                    button + line * static_cast<int>(s.choices.size() + 1));
-                // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
-                // host next starts the plug-in") wraps rather than being cut.
-                // PLUG-110: in a slot as tall as its longest text.
-                const int note_wide = content_wide - menu - px(12);
-                const int note_h = std::max(line, tallest(body_, latency_note_texts(), note_wide));
-                put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide,
-                    note_h);
-                y += std::max(button, (button - line) / 2 + note_h) + px(12);
-                continue;
-            }
-            // PLUG-50: Gain mode's list leads the Gain row.
-            const Setting* mode = i + 1 == gain_mode_ ? &settings_[gain_mode_] : nullptr;
-            const int lead = mode ? menu_wide(*mode) + px(8) : 0;
-            const int row_h = std::max({px(trackbar_height), px(box_height), mode ? button : 0});
-            const int track = content_wide - lead - px(value_box) - px(unit_width) - px(16);
-            const int track_left = content_left + lead;
-            put(s.label, left, y + (row_h - line) / 2, form, line);
-            if (mode) {
-                put(mode->label, 0, 0, 0, 0, false);
-                put(mode->control, content_left, y + (row_h - button) / 2, lead - px(8),
-                    button + line * static_cast<int>(mode->choices.size() + 1));
-            }
-            put(s.control, track_left, y + (row_h - px(trackbar_height)) / 2, track,
-                px(trackbar_height));
-            put(s.value, track_left + track + px(8), y + (row_h - px(box_height)) / 2,
-                px(value_box), px(box_height));
-            put(s.unit_label, track_left + track + px(8) + px(value_box) + px(8),
-                y + (row_h - line) / 2, px(unit_width), line);
-            y += row_h;
-            if (mode) {
-                // What the box cannot say in Estimated or Clip-safe, none
-                // while the mode is pending, in its slot.
-                put(mode->value, content_left, y + px(4), content_wide, gain_slot);
-                y += gain_slot + px(4);
-            }
-            if (s.low_label) {
-                const int end = extent(small_, s.high).cx + px(2);
-                put(s.low_label, track_left + px(4), y, track / 2, small_line);
-                put(s.high_label, track_left + track - end - px(4), y, end, small_line);
-                y += small_line;
-            }
-            if (i == mix_) {
-                put(mix_note_, content_left, y + px(4), content_wide, mix_slot);
-                y += mix_slot + px(4);
-            }
-            y += px(12);
-        }
-        playback_end = y; // 12 under the last setting, as on macOS.
-    };
+    p.explanation_h = m.keep_needs;
+    p.plot_h = m.on_response ? px(plot_height) : 0;
 
     // The parts' heights with the explanation at what it keeps and the plot
     // at its own height.
-    lay();
-    const int playback_h = playback_end - playback_top;
+    lay(p, m);
+    const int playback_h = p.playback_end - p.playback_top;
     // PLUG-110: the least height, from the controls' sizes at this DPI and
     // text size, never from what they show (least_height()): the box's
     // border, padding and the gap under its headline; lines of the
     // headline's, the explanation's and the description's fonts; playback,
     // whose notes have slots of their own.
     const int least =
-        static_cast<int>(std::ceil(least_height({.top_line = top_line_end / scale_,
-                                                 .bar = button / scale_,
+        static_cast<int>(std::ceil(least_height({.top_line = p.top_line_end / scale_,
+                                                 .bar = m.button / scale_,
                                                  .headline = extent(strong_, L"Xg").cy / scale_,
-                                                 .box = (2 + 2 * inset + px(4)) / scale_,
-                                                 .three_lines = (3 * line + px(4)) / scale_,
-                                                 .description = line / scale_,
+                                                 .box = (2 + 2 * m.inset + px(4)) / scale_,
+                                                 .three_lines = (3 * m.line + px(4)) / scale_,
+                                                 .description = m.line / scale_,
                                                  .playback = playback_h / scale_}) *
                                        scale_ -
                                    1e-6));
@@ -2852,30 +2377,30 @@ int Editor::arrange(bool place_controls, bool defer) {
         return least;
     // Sideways, the body scrolls while the window is narrower than the
     // layout, its scroll bar taking from the height.
-    const bool sideways = client_w < px(width_);
-    const int height_given = client_h - (sideways ? bar_high : 0);
+    const bool sideways = m.client_w < px(width_);
+    const int height_given = m.client_h - (sideways ? m.bar_high : 0);
     // PLUG-117: what changed since the last layout decides whether it is
     // kept.
-    const FrameKey key{.width = static_cast<double>(client_w),
-                       .height = static_cast<double>(client_h),
+    const FrameKey key{.width = static_cast<double>(m.client_w),
+                       .height = static_cast<double>(m.client_h),
                        .scale = scale_,
-                       .top = static_cast<double>(top_end - keep_needs),
+                       .top = static_cast<double>(p.top_end - m.keep_needs),
                        .message = message_count_,
                        .workspace = static_cast<std::size_t>(workspace_),
-                       .drawn = on_response && response_.message.empty(),
+                       .drawn = m.on_response && response_.message.empty(),
                        .view = static_cast<int>(response_.view),
                        .input = response_.input};
     const FrameChange change = frame_change(laid_key_, key);
     const bool held = laid_ && keeps_layout(change);
     const bool refill = held && change == FrameChange::choice;
     const auto f = frame_layout({.height = height_given / scale_,
-                                 .top_line = top_line_end / scale_,
-                                 .top = (top_end - keep_needs) / scale_,
-                                 .explanation = explanation_needs / scale_,
-                                 .keep = keep_needs / scale_,
-                                 .least_keep = least_keep / scale_,
-                                 .workspace = content_end / scale_,
-                                 .plot = plot_h / scale_,
+                                 .top_line = p.top_line_end / scale_,
+                                 .top = (p.top_end - m.keep_needs) / scale_,
+                                 .explanation = m.explanation_needs / scale_,
+                                 .keep = m.keep_needs / scale_,
+                                 .least_keep = m.least_keep / scale_,
+                                 .workspace = p.content_end / scale_,
+                                 .plot = p.plot_h / scale_,
                                  .playback = playback_h / scale_,
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill});
@@ -2884,59 +2409,60 @@ int Editor::arrange(bool place_controls, bool defer) {
     const auto down = [&](double units) {
         return static_cast<int>(std::floor(units * scale_ + 1e-6));
     };
-    if (keep_needs > 0)
-        explanation_h = std::clamp(down(f.explanation), least_keep, explanation_needs);
-    if (plot_h > 0)
-        plot_h = std::max(down(f.plot), down(least_plot));
-    lay();
-    const int body_h = std::max(height_given - top_line_end, 0);
+    if (m.keep_needs > 0)
+        p.explanation_h = std::clamp(down(f.explanation), m.least_keep, m.explanation_needs);
+    if (p.plot_h > 0)
+        p.plot_h = std::max(down(f.plot), down(least_plot));
+    lay(p, m);
+    const int body_h = std::max(height_given - p.top_line_end, 0);
     int workspace_h = 0;
     if (!f.forced) {
         // Playback keeps the bottom edge; what rounding left goes to the
         // plot while the workspace does not scroll.
-        playback_top = body_h - playback_h;
-        workspace_h = std::max(playback_top - top_end, 0);
-        if (plot_h > 0 && (!held || refill) && content_end < workspace_h) {
-            plot_h += workspace_h - content_end;
-            lay();
+        p.playback_top = body_h - playback_h;
+        workspace_h = std::max(p.playback_top - p.top_end, 0);
+        if (p.plot_h > 0 && (!held || refill) && p.content_end < workspace_h) {
+            p.plot_h += workspace_h - p.content_end;
+            lay(p, m);
         }
         body_content_ = body_h;
     } else {
         // Below the least height: the workspace whole, the body scrolling.
-        workspace_h = content_end;
-        playback_top = top_end + workspace_h;
-        body_content_ = playback_top + playback_h;
+        workspace_h = p.content_end;
+        p.playback_top = p.top_end + workspace_h;
+        body_content_ = p.playback_top + playback_h;
     }
-    workspace_content_ = content_end;
+    workspace_content_ = p.content_end;
     // Each pane keeps its place, within what it now holds.
     const int wide_content = px(width_);
     workspace_scroll_ =
         std::clamp(workspace_scroll_, 0, std::max(workspace_content_ - workspace_h, 0));
     body_scroll_ = std::clamp(body_scroll_, 0, std::max(body_content_ - body_h, 0));
-    body_hscroll_ = std::clamp(body_hscroll_, 0, std::max(wide_content - client_w, 0));
-    placing = true;
-    lay();
+    body_hscroll_ = std::clamp(body_hscroll_, 0, std::max(wide_content - m.client_w, 0));
+    p.placing = true;
+    lay(p, m);
     // What is in view now, kept until a change other than a display update.
     laid_ = f;
-    laid_->explanation = explanation_h / scale_;
-    laid_->plot = plot_h / scale_;
+    laid_->explanation = p.explanation_h / scale_;
+    laid_->plot = p.plot_h / scale_;
     laid_key_ = key;
     // The panes: the body under the top line, the workspace in its sheet;
     // each sheet as tall as what it holds, where its pane is scrolled to.
+    const int client_w = m.client_w, client_h = m.client_h;
     const int sheet_w = std::max(wide_content, client_w);
-    move(body_view_, 0, top_line_end, client_w, client_h - top_line_end,
-         SWP_NOZORDER | SWP_NOACTIVATE);
-    move(body_sheet_, -body_hscroll_, -body_scroll_, sheet_w, std::max(body_content_, body_h),
-         SWP_NOZORDER | SWP_NOACTIVATE);
-    move(workspace_view_, 0, top_end, sheet_w, workspace_h, SWP_NOZORDER | SWP_NOACTIVATE);
-    move(workspace_sheet_, 0, -workspace_scroll_, sheet_w,
-         std::max(workspace_content_, workspace_h), SWP_NOZORDER | SWP_NOACTIVATE);
+    p.move(body_view_, 0, p.top_line_end, client_w, client_h - p.top_line_end,
+           SWP_NOZORDER | SWP_NOACTIVATE);
+    p.move(body_sheet_, -body_hscroll_, -body_scroll_, sheet_w, std::max(body_content_, body_h),
+           SWP_NOZORDER | SWP_NOACTIVATE);
+    p.move(workspace_view_, 0, p.top_end, sheet_w, workspace_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    p.move(workspace_sheet_, 0, -workspace_scroll_, sheet_w,
+           std::max(workspace_content_, workspace_h), SWP_NOZORDER | SWP_NOACTIVATE);
     // A failed DeferWindowPos discards every queued move. Repeat the layout
     // with immediate positioning so every child still gets its intended bounds.
-    for (auto& [parent, batch] : batches)
+    for (auto& [parent, batch] : p.batches)
         if (batch && !EndDeferWindowPos(batch))
-            batch_failed = true;
-    if (batch_failed)
+            p.batch_failed = true;
+    if (p.batch_failed)
         return arrange(true, false);
     // The scroll bars, shown only while there is more than the pane shows.
     const auto bar = [](HWND scrolled, int kind, int content, int shown, int at) {
@@ -2954,6 +2480,623 @@ int Editor::arrange(bool place_controls, bool defer) {
     bar(body_view_, SB_VERT, body_content_, body_h, body_scroll_);
     bar(body_view_, SB_HORZ, wide_content, client_w, body_hscroll_);
     return least;
+}
+
+// One pass of the layout, a part at a time; only the last pass, `placing`,
+// moves anything.
+void Editor::lay(Pass& p, const Measures& m) {
+    if (p.placing) {
+        separators_.clear();
+        dot_ = box_ = icon_rect_ = RECT{};
+    }
+    p.top_line_end = lay_top_line(p, m);
+    p.top_end = lay_body_top(p, m);
+    // The workspace, in its sheet, from its top.
+    int y = lay_response(p, m, 0);
+    y = lay_speakers(p, m, y);
+    p.content_end = lay_details(p, m, y);
+    p.playback_end = lay_playback(p, m);
+}
+
+// What every pass of the layout shares (PLUG-121): measured once, from the
+// fonts, the DPI and what the window shows.
+Editor::Measures Editor::measure_layout() {
+    Measures m;
+    const WindowContent& c = content_;
+    // The window's own size, in pixels: the host's, or before it is
+    // attached the opening size.
+    m.client_w = px(width_);
+    m.client_h = px(height_);
+    if (hwnd_) {
+        RECT client;
+        GetClientRect(hwnd_, &client);
+        m.client_w = client.right;
+        m.client_h = client.bottom;
+    }
+    const int left = px(margin);
+    m.left = left;
+    // The width inside the margins: the layout's, the workspace's (less
+    // what its scroll bar takes from the margin) and the top line's (no
+    // wider than the window, so Bypass stays in it).
+    const int body_full = full_width();
+    m.body_full = body_full;
+    m.workspace_full = workspace_width();
+    m.top_full = std::clamp(m.client_w - 2 * left, 0, body_full);
+    // EDGE-2 (jrp, 21 December 2026): the plot, the tables and the file
+    // names take a wider window's width; prose and the settings' rows keep
+    // to about line_characters a line (reading_width()): in the body, and
+    // in the workspace beside its scroll bar.
+    const double character = extent(body_, L"abcdefghijklmnopqrstuvwxyz").cx / 26.0;
+    const auto reading = [&, extra = body_full - px(inner)](int wide) {
+        return static_cast<int>(std::floor(reading_width(wide, extra, character)));
+    };
+    const int body_prose = reading(body_full);
+    m.body_prose = body_prose;
+    const int prose = reading(m.workspace_full);
+    m.prose = prose;
+    const int line = extent(body_, L"Xg").cy;
+    m.line = line;
+    m.small_line = extent(small_, L"Xg").cy;
+    m.heading_line = extent(heading_, L"Xg").cy;
+    m.button = std::max(px(button_height), line + px(8));
+    m.form = px(form_label);
+    m.gap = px(form_gap);
+    m.content_left = left + m.form + m.gap;
+    m.content_wide = body_prose - m.form - m.gap;
+    const auto dpi = static_cast<UINT>(px(96));
+    m.bar_high = GetSystemMetricsForDpi(SM_CYHSCROLL, dpi);
+    m.on_speakers = workspace_ == Workspace::speakers;
+    m.on_details = workspace_ == Workspace::details;
+    m.on_response = workspace_ == Workspace::response;
+
+    // What each part needs. The problems area: the symbol, the words and
+    // the widest fix, inside the box's border.
+    m.top = top_message(c);
+    const auto& top = m.top;
+    m.inset = px(padding);
+    m.symbol = px(icon);
+    m.fix_wide =
+        std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
+    m.words_left = left + 1 + m.inset + m.symbol + px(8);
+    // The box, its words and its fix keep to the readable width together.
+    const int words_wide = body_prose - 2 - 2 * m.inset - m.symbol - px(8) - m.fix_wide - px(8);
+    m.words_wide = words_wide;
+    const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
+    const std::wstring explanation = top ? message_text(*top) : std::wstring();
+    m.headline_h = top ? std::max(line, wrapped_height(strong_, headline, words_wide)) : 0;
+    m.explanation_needs =
+        explanation.empty() ? 0 : wrapped_height(body_, explanation, words_wide - px(4)) + px(4);
+    // What of it stays in view however short the window
+    // (explanation_heights()): what still plays, why, and the Fix
+    // (kept_message(), before Cause and the note), and at least three
+    // lines; three, when a long reason leaves no room for the rest.
+    if (top && !explanation.empty()) {
+        const auto e = explanation_heights(
+            m.explanation_needs,
+            wrapped_height(body_, message_text(kept_message(*top)), words_wide - px(4)) + px(4),
+            3 * line + px(4));
+        m.keep_needs = static_cast<int>(e.keep);
+        m.least_keep = static_cast<int>(e.least_keep);
+    }
+    // Speakers' rows, one line each (they do not wrap), whole: the
+    // workspace scrolls. The slot under them: the height of the longer of
+    // its two texts.
+    const auto speakers = speakers_view();
+    m.rows_h = m.on_speakers && !speakers.rows.empty()
+                   ? static_cast<int>(text_lines(speaker_rows_text(speakers.rows))) * line + px(4)
+                   : 0;
+    m.slot = std::max(wrapped_height(small_, wide(meter_note()), prose),
+                      wrapped_height(small_, L"\u26A0 " + wide(clip_note()), prose));
+    // Technical details, when shown, whole, measured by a box like theirs.
+    m.details_shown = m.on_details && reference_shown_;
+    m.details_h = m.details_shown ? box_text_height(details_text(), prose) + px(4) : 0;
+    // PLUG-110: the slots the notes in playback keep, the height of their
+    // longest texts (jrp, 22 December 2026: every note whole), so a change
+    // of Gain mode, of the dry signal or of Latency moves no control.
+    m.gain_slot = tallest(small_, gain_note_texts(), m.content_wide);
+    m.mix_slot = tallest(small_, mix_note_texts(), m.content_wide);
+    return m;
+}
+
+// The top line, in the window, to its end (PLUG-121: a part of lay()).
+int Editor::lay_top_line(Pass& p, const Measures& m) {
+    const WindowContent& c = content_;
+    const int left = m.left;
+    const int line = m.line;
+    const int heading_line = m.heading_line;
+    const int button = m.button;
+    const int full = m.top_full;
+    int y = px(14);
+
+    // The top line: Choose Filter, the filter's name, the status's dot
+    // and word, and Bypass at the end.
+    // PLUG-110: in a window the host keeps narrower than the least
+    // width, Bypass stays at the end: the name gives way first, then
+    // the status (the problems area says it too), then Choose Filter,
+    // each back as the window widens, as on macOS.
+    const int top_line = std::max(button, heading_line);
+    const int choose_wide = button_wide(wide(words::choose_filter)) + px(16);
+    const bool bypassable = parameter(bypass_id) != nullptr;
+    const int bypass_wide = check_wide(wide(words::bypass));
+    const int bypass_left = left + full - bypass_wide;
+    p.put(bypass_, bypass_left, y + (top_line - px(check_height)) / 2, bypass_wide,
+          px(check_height), bypassable);
+    const int before_bypass = bypassable ? bypass_left - px(layout::before_bypass) : left + full;
+    // PLUG-116: the status's slot, as wide as its widest ordinary word
+    // (status_slot_words()), the word written from its start: a change
+    // of status moves neither it nor the name, and the label keeps its
+    // size. A rarer, wider word widens it while it shows.
+    const int status_wide = std::max(status_slot_, extent(strong_, wide(c.status_name)).cx) + px(2);
+    const int status_left = before_bypass - status_wide;
+    const int dot_size = px(dot);
+    // What of it the room has (top_line_fit()), in units.
+    const auto fits =
+        top_line_fit(full / scale_, choose_wide / scale_, (dot_size + px(5) + status_wide) / scale_,
+                     bypassable ? bypass_wide / scale_ : 0);
+    const bool status_fits = fits.status;
+    const bool choose_fits = fits.choose;
+    p.put(choose_, left, y + (top_line - button) / 2, choose_wide, button, choose_fits);
+    p.put(status_, status_left, y + (top_line - line) / 2, status_wide, line, status_fits);
+    const int dot_top = y + (top_line - dot_size) / 2;
+    if (p.placing && status_fits && c.symbol != StatusSymbol::none)
+        dot_ =
+            RECT{status_left - dot_size - px(5), dot_top, status_left - px(5), dot_top + dot_size};
+    const int name_left = left + choose_wide + px(layout::after_choose);
+    p.put(name_, name_left, y + (top_line - heading_line) / 2,
+          std::max(status_left - dot_size - px(16) - name_left, 0), heading_line, status_fits);
+    y += top_line + px(8);
+    return y;
+}
+
+// The top of the body, in its sheet: the description, the bar and the
+// problem, to the workspace's top.
+int Editor::lay_body_top(Pass& p, const Measures& m) {
+    const WindowContent& c = content_;
+    const int left = m.left;
+    const int body_prose = m.body_prose;
+    const int line = m.line;
+    const int small_line = m.small_line;
+    const int button = m.button;
+    const auto& top = m.top;
+    const int inset = m.inset;
+    const int symbol = m.symbol;
+    const int fix_wide = m.fix_wide;
+    const int words_left = m.words_left;
+    const int words_wide = m.words_wide;
+    const int headline_h = m.headline_h;
+    const int explanation_needs = m.explanation_needs;
+    const int full = m.body_full;
+    int y = 0;
+
+    // The filter described, and the watch note at the end of its line.
+    // PLUG-110: its line keeps its room with nothing to say, so the bar
+    // under it never moves.
+    {
+        const std::wstring description = wide(filter_description(c));
+        const std::wstring watched = watch_note_text();
+        const int watch_needs = watched.empty() ? 0 : extent(small_, watched).cx + px(2);
+        const int keep = watched.empty() ? 0 : std::min(watch_needs, full / 3) + px(10);
+        const int description_wide = std::min(extent(body_, description).cx + px(2), full - keep);
+        const int watch_wide =
+            watched.empty() ? 0 : std::min(watch_needs, full - description_wide - px(10));
+        p.put(description_, left, y, description_wide, line, !description.empty());
+        p.put(watch_note_, left + full - watch_wide, y + line - small_line, watch_wide, small_line,
+              !watched.empty());
+        y += line + px(layout::under_description);
+    }
+
+    // The bar, centred: "Show:" and the workspaces' buttons, each as
+    // wide as the widest with the warning sign. PLUG-110: above the
+    // problem, so one coming or going moves it not at all.
+    {
+        const std::wstring show = wide(words::show);
+        const int show_wide = extent(body_, show).cx + px(2);
+        int segment = 0;
+        for (const auto workspace : workspaces)
+            for (const bool named : {true, false})
+                segment = std::max(
+                    segment, extent(body_, L"\u26A0 " + wide(workspace_name(workspace, named))).cx);
+        segment += px(24);
+        const int bar = show_wide + px(8) + segment * static_cast<int>(workspace_buttons_.size());
+        int x = left + (full - bar) / 2;
+        p.put(show_label_, x, y + (button - line) / 2, show_wide, line);
+        x += show_wide + px(8);
+        for (HWND b : workspace_buttons_) {
+            p.put(b, x, y, segment, button);
+            x += segment;
+        }
+        y += button;
+    }
+
+    // The problems area, hidden with nothing to say.
+    if (top) {
+        y += px(layout::under_bar);
+        const int box_top = y;
+        const int inside = y + 1 + inset;
+        if (p.placing)
+            icon_rect_ = RECT{left + 1 + inset, inside, left + 1 + inset + symbol, inside + symbol};
+        p.put(headline_, words_left, inside, words_wide, headline_h);
+        int words_end = inside + headline_h;
+        if (p.explanation_h > 0) {
+            p.scroll_bar(message_, explanation_needs > p.explanation_h + 1);
+            p.put(message_, words_left, words_end + px(4), words_wide, p.explanation_h);
+            words_end += px(4) + p.explanation_h;
+        } else {
+            p.put(message_, 0, 0, 0, 0, false);
+        }
+        const bool fixable = top->action != WindowAction::none;
+        p.put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
+              fixable);
+        const int bottom =
+            std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
+        if (p.placing)
+            box_ = RECT{left, box_top, left + body_prose, bottom};
+        // A line across the window sets the problem, which is the whole
+        // plug-in's, apart from the workspace.
+        y = bottom + px(layout::under_problem);
+        if (p.placing)
+            separators_.push_back(y);
+        y += std::max(px(layout::problem_line), 1);
+    } else {
+        for (HWND control : {headline_, message_, problem_fix_})
+            p.put(control, 0, 0, 0, 0, false);
+    }
+    return y + px(layout::above_workspace);
+}
+
+// Response (EDGE-2 step 7), in the workspace's sheet from `y`, from what
+// its controls show.
+int Editor::lay_response(Pass& p, const Measures& m, int y) {
+    const int left = m.left;
+    const int prose = m.prose;
+    const int line = m.line;
+    const int small_line = m.small_line;
+    const int button = m.button;
+    const bool on_response = m.on_response;
+    const int full = m.workspace_full;
+    const bool on = on_response;
+    const auto& rc = response_;
+    const bool drawn = rc.message.empty();
+    const bool routing = drawn && rc.view == ResponseView::routing;
+    const auto combo_wide = [&](const std::vector<std::wstring>& items) {
+        int w = px(60);
+        for (const auto& item : items)
+            w = std::max(w, extent(body_, item).cx + px(36));
+        return w;
+    };
+    const auto small_check = [&](const std::wstring& text) {
+        return extent(small_, text).cx + px(24);
+    };
+    const auto small_button = [&](const std::wstring& text) {
+        return std::max(extent(small_, text).cx + px(20), px(60));
+    };
+    const int small_button_h = std::max(small_line + px(8), px(21));
+    // View and Input, with Scale or Show Bands at the line's end.
+    std::vector<std::wstring> names;
+    for (const auto v : response_views)
+        names.push_back(wide(response_view_name(v)));
+    const int view_label_wide = extent(body_, wide(words::view)).cx + px(2);
+    const int view_wide = combo_wide(names);
+    p.put(r_.view_label, left, y + (button - line) / 2, view_label_wide, line, on);
+    p.put(r_.view, left + view_label_wide + px(6), y, view_wide,
+          button + line * static_cast<int>(names.size() + 1), on);
+    int x = left + view_label_wide + px(6) + view_wide + px(14);
+    std::vector<std::wstring> inputs;
+    for (const auto& i : rc.inputs)
+        inputs.push_back(wide(i));
+    const bool choose_input = on && drawn && inputs.size() > 1;
+    const int input_label_wide = extent(body_, wide(words::input)).cx + px(2);
+    const int input_wide = combo_wide(inputs);
+    p.put(r_.input_label, x, y + (button - line) / 2, input_label_wide, line, choose_input);
+    p.put(r_.input, x + input_label_wide + px(6), y, input_wide,
+          button + line * static_cast<int>(std::min<std::size_t>(inputs.size(), 8) + 1),
+          choose_input);
+    const bool scale = on && drawn && rc.view == ResponseView::impulse;
+    const int whole_wide = small_button(wide(words::whole));
+    const int start_wide = small_button(wide(words::start));
+    p.put(r_.whole, left + full - whole_wide, y + (button - small_button_h) / 2, whole_wide,
+          small_button_h, scale);
+    p.put(r_.start, left + full - whole_wide - start_wide, y + (button - small_button_h) / 2,
+          start_wide, small_button_h, scale);
+    const bool bands = on && drawn && rc.view == ResponseView::decay && rc.bands_available;
+    const int bands_wide = check_wide(wide(words::show_bands));
+    p.put(r_.bands, left + full - bands_wide, y + (button - px(check_height)) / 2, bands_wide,
+          px(check_height), bands);
+    if (on)
+        y += button + px(6);
+    // The legend: a swatch and a radio button for each output.
+    if (p.placing)
+        swatches_.clear();
+    const bool legend = on && drawn && !routing && rc.legend.size() > 1;
+    int lx = left;
+    const int swatch = px(22), row_h = std::max(px(check_height), small_line);
+    for (std::size_t k = 0; k < r_.legend.size(); ++k) {
+        if (!legend || k >= rc.legend.size()) {
+            p.put(r_.legend[k], 0, 0, 0, 0, false);
+            continue;
+        }
+        const int bw = small_check(legend_title(rc.legend[k]));
+        if (lx > left && lx + swatch + px(3) + bw > left + full) {
+            lx = left;
+            y += row_h + px(2);
+        }
+        if (p.placing)
+            swatches_.push_back(
+                {RECT{lx, y + row_h / 2 - px(4), lx + swatch, y + row_h / 2 + px(4)},
+                 rc.legend[k]});
+        p.put(r_.legend[k], lx + swatch + px(3), y, bw, row_h);
+        lx += swatch + px(3) + bw + px(14);
+    }
+    if (legend)
+        y += row_h + px(6);
+    // The plot, or the Routing table in its place.
+    p.put(r_.plot, left, y, full, p.plot_h, on && !routing);
+    p.put(r_.routing, left, y, full, p.plot_h, on && routing);
+    if (on)
+        y += p.plot_h + px(4);
+    // The cursor's line keeps its room while the cursor is hidden, so
+    // showing it moves nothing under it, Show Cursor included (PLUG-110).
+    const bool has_cursor = on && drawn && !routing;
+    p.put(r_.cursor, left, y, full, small_line, has_cursor && plot_.cursor_shown());
+    if (has_cursor)
+        y += small_line + px(6);
+    // Plot shows, and Plot options' button at the line's end, at
+    // every width (PLUG-111), as wide as the widest of its titles
+    // (Copy Data's answer stands in it), so a title moves nothing.
+    const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
+    const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
+                                    extent(small_, wide(filter_only)).cx) +
+                           px(36);
+    int options_wide = 0;
+    for (const std::wstring& title :
+         {std::wstring(options_title), wide(words::copied), wide(words::copy_failed)})
+        options_wide = std::max(options_wide, small_button(title));
+    p.put(r_.shows_label, left, y + (small_button_h - small_line) / 2, shows_label_wide, small_line,
+          on);
+    p.put(r_.shows, left + shows_label_wide + px(6), y, shows_wide, small_button_h + small_line * 3,
+          on);
+    p.put(r_.options, left + full - options_wide, y, options_wide, small_button_h,
+          on && plot_options_shown(rc));
+    if (on)
+        y += small_button_h + px(4);
+    // The caption, then the finding about the selected speaker.
+    const auto measured = [&](HWND control, HFONT font, const std::wstring& text, bool wanted,
+                              int after) {
+        const int across = control == r_.decay ? full : prose; // A table, or prose.
+        const int h = wanted && !text.empty() ? wrapped_height(font, text, across) : 0;
+        p.put(control, left, y, across, h, on && h > 0);
+        if (on && h > 0)
+            y += h + after;
+    };
+    // The caption keeps the room its longest Mix or Bypass sentence
+    // needs, so a change of either moves nothing under it.
+    {
+        const std::wstring caption = response_caption(rc);
+        const int h = caption.empty()
+                          ? 0
+                          : std::max(wrapped_height(small_, caption, prose),
+                                     wrapped_height(small_, crlf(wide(rc.caption_room)), prose));
+        p.put(r_.caption, left, y, prose, h, on && h > 0);
+        if (on && h > 0)
+            y += h + px(10);
+    }
+    measured(r_.headline, strong_, crlf(wide(routing ? rc.summary : rc.finding.headline)), true,
+             px(3));
+    measured(r_.try_line, body_,
+             rc.finding.try_line.empty()
+                 ? std::wstring()
+                 : wide(std::string(words::try_label) + " " + rc.finding.try_line),
+             !routing, px(4));
+    measured(r_.advisory, body_,
+             rc.finding.advisory.empty() ? std::wstring() : L"\u26A0 " + wide(rc.finding.advisory),
+             !routing, px(4));
+    const std::wstring more = response_more(rc);
+    const bool more_toggle = on && !routing && !more.empty();
+    p.put(r_.more_toggle, left, y, small_check(wide(words::more_about_filter)), px(check_height),
+          more_toggle);
+    if (more_toggle)
+        y += px(check_height) + px(2);
+    measured(r_.more, small_, more, more_toggle && more_open_, px(4));
+    const std::wstring decay = response_decay(rc);
+    const bool decay_toggle = on && drawn && !decay.empty();
+    p.put(r_.decay_toggle, left, y, small_check(wide(words::decay_times_by_band)), px(check_height),
+          decay_toggle);
+    if (decay_toggle)
+        y += px(check_height) + px(2);
+    measured(r_.decay, small_, decay, decay_toggle && preferences_.decay_times, px(8));
+    // The selected speaker, with its level as a bar and in words.
+    const bool speaker = on && drawn && !routing && !rc.legend.empty();
+    std::vector<std::wstring> speaker_names;
+    for (const auto& e : rc.legend)
+        speaker_names.push_back(legend_title(e));
+    const int speaker_label_wide = extent(body_, wide(words::speaker)).cx + px(2);
+    const int speaker_wide = std::min(combo_wide(speaker_names), px(200));
+    p.put(r_.speaker_label, left, y + (button - line) / 2, speaker_label_wide, line, speaker);
+    const int menu_left = left + speaker_label_wide + px(6);
+    p.put(r_.speaker, menu_left, y, speaker_wide,
+          button + line * static_cast<int>(std::min<std::size_t>(speaker_names.size(), 8) + 1),
+          speaker);
+    const int bar_left = menu_left + speaker_wide + px(8);
+    if (p.placing)
+        level_bar_ = speaker ? RECT{bar_left, y + button / 2 - px(5), bar_left + px(100),
+                                    y + button / 2 + px(5)}
+                             : RECT{};
+    const int level_left = bar_left + px(108);
+    p.put(r_.level, level_left, y + (button - small_line) / 2,
+          std::max(left + full - level_left, 0), small_line, speaker);
+    if (speaker)
+        y += button;
+    return y;
+}
+
+// Speakers, in the workspace's sheet from `y`.
+int Editor::lay_speakers(Pass& p, const Measures& m, int y) {
+    const int left = m.left;
+    const int prose = m.prose;
+    const int line = m.line;
+    const int button = m.button;
+    const bool on_speakers = m.on_speakers;
+    const int rows_h = m.rows_h;
+    const int slot = m.slot;
+    const int full = m.workspace_full;
+    const int reset_wide = button_wide(wide(words::clear_peaks));
+    p.put(output_summary_, left, y + (button - line) / 2, full - reset_wide - px(8), line,
+          on_speakers);
+    p.put(clear_peaks_, left + full - reset_wide, y, reset_wide, button, on_speakers);
+    if (on_speakers)
+        y += button + px(6);
+    if (rows_h > 0) {
+        p.put(output_rows_, left, y, full, rows_h);
+        y += rows_h + px(8);
+    } else {
+        p.put(output_rows_, 0, 0, 0, 0, false);
+    }
+    p.put(output_advice_, left, y, prose, slot, on_speakers);
+    if (on_speakers)
+        y += slot;
+    return y;
+}
+
+// Details, in the workspace's sheet from `y`: which instance this is,
+// Host and signal, and Technical details.
+int Editor::lay_details(Pass& p, const Measures& m, int y) {
+    const WindowContent& c = content_;
+    const int left = m.left;
+    const int prose = m.prose;
+    const int line = m.line;
+    const int small_line = m.small_line;
+    const int button = m.button;
+    const int gap = m.gap;
+    const bool on_details = m.on_details;
+    const bool details_shown = m.details_shown;
+    const int details_h = m.details_h;
+    const int full = m.workspace_full;
+    const bool d = on_details;
+    p.put(title_, left, y, full, small_line, d);
+    if (d)
+        y += small_line + px(8);
+    p.put(audio_heading_, left, y, full, line, d);
+    if (d)
+        y += line + px(4);
+    const int facts = px(fact_label);
+    for (std::size_t i = 0; i < audio_.size(); ++i) {
+        const auto& row = audio_[i];
+        if (!d || i >= c.audio.size()) {
+            for (HWND control : {row.label, row.value, row.note})
+                p.put(control, 0, 0, 0, 0, false);
+            continue;
+        }
+        const auto& fact = c.audio[i];
+        const int value_left = left + facts + gap, value_wide = prose - facts - gap;
+        const int value = std::min(extent(body_, wide(fact.value)).cx + px(2), value_wide);
+        const std::wstring note_text = window_text(row.note);
+        const int note_left = value_left + value + px(6);
+        const int note_wide = std::max(left + prose - note_left, 0);
+        const int note_h = wrapped_height(body_, note_text, note_wide);
+        p.put(row.label, left, y, facts, line);
+        p.put(row.value, value_left, y, value, line);
+        p.put(row.note, note_left, y, note_wide, note_h, note_h > 0);
+        y += std::max(line, note_h) + px(3);
+    }
+    if (d)
+        y += px(9);
+    const int log_wide = button_wide(L"Show Log in Explorer");
+    const int copy_wide = button_wide(wide(words::copy_diagnostics));
+    const std::wstring toggle = L"Show technical details";
+    p.put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
+          px(check_height), d);
+    p.put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
+    p.put(log_, left + prose - log_wide, y, log_wide, button, d);
+    if (d)
+        y += button + px(8);
+    p.put(reference_, left, y, prose, details_h, details_shown);
+    if (details_shown)
+        y += details_h;
+    return y;
+}
+
+// Playback, in the body under the workspace: the separator, then the
+// settings, to 12 under the last setting, as on macOS.
+int Editor::lay_playback(Pass& p, const Measures& m) {
+    const int left = m.left;
+    const int line = m.line;
+    const int small_line = m.small_line;
+    const int button = m.button;
+    const int form = m.form;
+    const int content_left = m.content_left;
+    const int content_wide = m.content_wide;
+    const int gain_slot = m.gain_slot;
+    const int mix_slot = m.mix_slot;
+    int y = p.playback_top + px(12);
+    if (p.placing)
+        separators_.push_back(y);
+    y += px(12);
+
+    // The settings.
+    const auto menu_wide = [&](const Setting& s) {
+        int menu = px(110);
+        for (const auto& item : s.choices)
+            menu = std::max(menu, extent(body_, item).cx + px(40));
+        return menu;
+    };
+    for (std::size_t i = 0; i < settings_.size(); ++i) {
+        const Setting& s = settings_[i];
+        if (i == gain_mode_)
+            continue; // In the Gain row, below.
+        if (s.list) {
+            const int menu = menu_wide(s);
+            p.put(s.label, left, y + (button - line) / 2, form, line);
+            // A drop-down list's height includes its open list.
+            p.put(s.control, content_left, y, menu,
+                  button + line * static_cast<int>(s.choices.size() + 1));
+            // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
+            // host next starts the plug-in") wraps rather than being cut.
+            // PLUG-110: in a slot as tall as its longest text.
+            const int note_wide = content_wide - menu - px(12);
+            const int note_h = std::max(line, tallest(body_, latency_note_texts(), note_wide));
+            p.put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide,
+                  note_h);
+            y += std::max(button, (button - line) / 2 + note_h) + px(12);
+            continue;
+        }
+        // PLUG-50: Gain mode's list leads the Gain row.
+        const Setting* mode = i + 1 == gain_mode_ ? &settings_[gain_mode_] : nullptr;
+        const int lead = mode ? menu_wide(*mode) + px(8) : 0;
+        const int row_h = std::max({px(trackbar_height), px(box_height), mode ? button : 0});
+        const int track = content_wide - lead - px(value_box) - px(unit_width) - px(16);
+        const int track_left = content_left + lead;
+        p.put(s.label, left, y + (row_h - line) / 2, form, line);
+        if (mode) {
+            p.put(mode->label, 0, 0, 0, 0, false);
+            p.put(mode->control, content_left, y + (row_h - button) / 2, lead - px(8),
+                  button + line * static_cast<int>(mode->choices.size() + 1));
+        }
+        p.put(s.control, track_left, y + (row_h - px(trackbar_height)) / 2, track,
+              px(trackbar_height));
+        p.put(s.value, track_left + track + px(8), y + (row_h - px(box_height)) / 2, px(value_box),
+              px(box_height));
+        p.put(s.unit_label, track_left + track + px(8) + px(value_box) + px(8),
+              y + (row_h - line) / 2, px(unit_width), line);
+        y += row_h;
+        if (mode) {
+            // What the box cannot say in Estimated or Clip-safe, none
+            // while the mode is pending, in its slot.
+            p.put(mode->value, content_left, y + px(4), content_wide, gain_slot);
+            y += gain_slot + px(4);
+        }
+        if (s.low_label) {
+            const int end = extent(small_, s.high).cx + px(2);
+            p.put(s.low_label, track_left + px(4), y, track / 2, small_line);
+            p.put(s.high_label, track_left + track - end - px(4), y, end, small_line);
+            y += small_line;
+        }
+        if (i == mix_) {
+            p.put(mix_note_, content_left, y + px(4), content_wide, mix_slot);
+            y += mix_slot + px(4);
+        }
+        y += px(12);
+    }
+    return y;
 }
 
 void Editor::repaint() {

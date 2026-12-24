@@ -1400,7 +1400,10 @@ How each adapter meets the contract where its format differs:
   window, everything under it in a body pane, and the workspace in a pane
   in the body that scrolls as one. Each pane holds a sheet with its
   controls, laid out once for what they show; scrolling moves the sheet,
-  as an `NSScrollView` moves its document, and lays nothing out. A control that takes the focus from the
+  as an `NSScrollView` moves its document, and lays nothing out.
+  `Editor::arrange()` is the frame: `measure_layout()` measures, then each
+  pass lays out the top line, the top of the body, the three workspaces
+  and playback, each from its top (PLUG-121). A control that takes the focus from the
   keyboard is scrolled into view, never one clicked (nothing moves under
   the pointer); in Technical details and Speakers' rows the pane follows
   the caret, and Page Up and Page Down scroll it. The wheel over a list or
