@@ -11,9 +11,7 @@ user who has both kinds of host would:
    second (--first chooses the order);
 2. an upgrade of the first to the candidate, then of the second;
 3. each installed plug-in opened in the VSTHost of its own architecture
-   (tests/vst3/vsthost.ps1), when --vsthost-cache is given, and with
-   --bridge-evidence the 32-bit plug-in in the 64-bit VSTHost, through its
-   bridge: kept as evidence (tests/vst3/vsthost_bridge.ps1), not checked;
+   (tests/vst3/vsthost.ps1), when --vsthost-cache is given;
 4. the first uninstalled, then installed again, now after the second, then
    the second uninstalled, and last the first.
 
@@ -201,29 +199,7 @@ def open_in_vsthost(package, cache, work):
     )
 
 
-def bridge_evidence(package, cache, evidence):
-    """What the 64-bit VSTHost shows for the installed 32-bit plug-in, with
-    both packages installed as a user's were (tests/vst3/vsthost_bridge.ps1
-    always succeeds; it keeps a screenshot, window text and the log)."""
-    subprocess.run(
-        [
-            'pwsh',
-            '-NoProfile',
-            '-File',
-            str(ROOT / 'tests/vst3/vsthost_bridge.ps1'),
-            '-Module',
-            str(package.binary),
-            '-Cache',
-            str(cache),
-            '-Evidence',
-            str(evidence),
-        ],
-        check=False,
-        timeout=300,
-    )
-
-
-def check(candidate, previous, first, work, vsthost_cache=None, bridge=None):
+def check(candidate, previous, first, work, vsthost_cache=None):
     packages = {architecture: Package(architecture) for architecture in PLATFORMS}
     for package in packages.values():
         if package.installed():
@@ -262,9 +238,6 @@ def check(candidate, previous, first, work, vsthost_cache=None, bridge=None):
         for package in order:
             print(f'Opening the installed {package} plug-in in its VSTHost', flush=True)
             open_in_vsthost(package, vsthost_cache, work / f'vsthost {package.architecture}')
-        if bridge is not None:
-            print('Opening the installed 32-bit plug-in in the 64-bit VSTHost (evidence only)', flush=True)
-            bridge_evidence(packages['x86'], vsthost_cache, bridge)
     step(f'Uninstalling the {a}', a, a.uninstall)
     a.check_removed()
     step(f'Installing the {a} after the {b}', a, lambda: a.run(new_setup[a.architecture]))
@@ -284,18 +257,6 @@ if __name__ == '__main__':
     parser.add_argument('--first', choices=sorted(PLATFORMS), required=True, help='the package installed first')
     parser.add_argument('--work', type=Path, required=True, help='a new folder for unpacked files and VSTHost')
     parser.add_argument('--vsthost-cache', type=Path, help='also open each plug-in in its VSTHost (vsthost.ps1)')
-    parser.add_argument(
-        '--bridge-evidence',
-        type=Path,
-        help='with --vsthost-cache, keep what the 64-bit VSTHost shows for the x86 one',
-    )
     args = parser.parse_args()
     args.work.mkdir(parents=True)
-    check(
-        args.candidate.resolve(),
-        args.previous.resolve(),
-        args.first,
-        args.work.resolve(),
-        args.vsthost_cache,
-        args.bridge_evidence,
-    )
+    check(args.candidate.resolve(), args.previous.resolve(), args.first, args.work.resolve(), args.vsthost_cache)

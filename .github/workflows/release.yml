@@ -576,16 +576,12 @@ jobs:
           python tests/release/windows_side_by_side.py --candidate build/candidate --previous build/previous
           --first ${{ matrix.first }} --work "$env:RUNNER_TEMP/side-by-side"
           --vsthost-cache "$env:RUNNER_TEMP/vsthost-cache"
-          --bridge-evidence "$env:RUNNER_TEMP/side-by-side/bridge"
       - name: Keep the VSTHost session logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: side-by-side-${{ matrix.first }}-vsthost-logs
-          path: |
-            ${{ runner.temp }}/side-by-side/vsthost */Convolver.log
-            ${{ runner.temp }}/side-by-side/bridge/Convolver.log
-            ${{ runner.temp }}/side-by-side/bridge/screen.png
+          path: ${{ runner.temp }}/side-by-side/vsthost */Convolver.log
           retention-days: 14
           if-no-files-found: ignore
 
