@@ -658,28 +658,28 @@ void frame_tests() {
         apply("another status", [](FrameKey&, FrameNeeds&) {});
         apply("meters", [](FrameKey&, FrameNeeds&) {});
         apply("an analysis's first answer", [](FrameKey& k, FrameNeeds&) { k.drawn = !k.drawn; });
-        apply("a disclosure opened", [](FrameKey&, FrameNeeds& n) { n.workspace = 380; });
-        apply("another View", [](FrameKey& k, FrameNeeds& n) {
+        apply("a disclosure opened", [](FrameKey&, FrameNeeds& w) { w.workspace = 380; });
+        apply("another View", [](FrameKey& k, FrameNeeds& w) {
             k.view = 1;
-            n.workspace = 260;
+            w.workspace = 260;
         });
-        apply("a problem", [](FrameKey& k, FrameNeeds& n) {
+        apply("a problem", [](FrameKey& k, FrameNeeds& w) {
             k.message = 9;
-            n.top = 110;
-            k.top = n.top;
-            n.explanation = 150;
-            n.keep = 70;
+            w.top = 110;
+            k.top = w.top;
+            w.explanation = 150;
+            w.keep = 70;
         });
-        apply("another workspace", [](FrameKey& k, FrameNeeds& n) {
+        apply("another workspace", [](FrameKey& k, FrameNeeds& w) {
             k.workspace = 2;
-            n.workspace = 500;
-            n.plot = 0;
+            w.workspace = 500;
+            w.plot = 0;
         });
-        apply("the problem gone", [](FrameKey& k, FrameNeeds& n) {
+        apply("the problem gone", [](FrameKey& k, FrameNeeds& w) {
             k.message = 10;
-            n.top = 60;
-            k.top = n.top;
-            n.explanation = n.keep = 0;
+            w.top = 60;
+            k.top = w.top;
+            w.explanation = w.keep = 0;
         });
     }
 
