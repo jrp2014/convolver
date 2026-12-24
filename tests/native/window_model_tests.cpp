@@ -618,6 +618,70 @@ void frame_tests() {
                 !keeps_layout(FrameChange::content) && !keeps_layout(FrameChange::workspace) &&
                 !keeps_layout(FrameChange::resize),
             "only a display update or a choice keeps the layout");
+    // PLUG-117's Done when: changes routed through frame_change() and
+    // keeps_layout() into frame_layout(), as both windows route them, never
+    // move playback from the bottom edge, nor the top line or the workspace
+    // bar from the top (they sit above everything frame_layout() shares).
+    {
+        FrameNeeds needs{.height = 640,
+                         .top_line = 40,
+                         .top = 60,
+                         .workspace = 300,
+                         .plot = 180,
+                         .playback = 150};
+        FrameKey laid_for = key;
+        laid_for.top = needs.top;
+        FrameLayout laid = frame_layout(needs);
+        const auto apply = [&](const char* what, auto edit) {
+            FrameKey now = laid_for;
+            edit(now, needs);
+            const FrameChange change = frame_change(laid_for, now);
+            needs.held = keeps_layout(change) ? &laid : nullptr;
+            needs.refill = change == FrameChange::choice;
+            const FrameLayout next = frame_layout(needs);
+            const double above_playback =
+                needs.top_line + needs.top + next.explanation + next.workspace;
+            require(!next.forced && std::abs(above_playback + needs.playback - needs.height) < 0.5,
+                    std::string(what) + ": playback moved, " + std::to_string(above_playback));
+            // A display update or a choice moves nothing in view either:
+            // the explanation, and but for a choice the plot, keep their
+            // heights.
+            require(!keeps_layout(change) ||
+                        (next.explanation == laid.explanation &&
+                         (change == FrameChange::choice || next.plot == laid.plot)),
+                    std::string(what) + ": the layout was not kept");
+            laid = next;
+            laid_for = now;
+            needs.held = nullptr;
+        };
+        apply("a filter loaded", [](FrameKey&, FrameNeeds&) {});
+        apply("another status", [](FrameKey&, FrameNeeds&) {});
+        apply("meters", [](FrameKey&, FrameNeeds&) {});
+        apply("an analysis's first answer", [](FrameKey& k, FrameNeeds&) { k.drawn = !k.drawn; });
+        apply("a disclosure opened", [](FrameKey&, FrameNeeds& n) { n.workspace = 380; });
+        apply("another View", [](FrameKey& k, FrameNeeds& n) {
+            k.view = 1;
+            n.workspace = 260;
+        });
+        apply("a problem", [](FrameKey& k, FrameNeeds& n) {
+            k.message = 9;
+            n.top = 110;
+            k.top = n.top;
+            n.explanation = 150;
+            n.keep = 70;
+        });
+        apply("another workspace", [](FrameKey& k, FrameNeeds& n) {
+            k.workspace = 2;
+            n.workspace = 500;
+            n.plot = 0;
+        });
+        apply("the problem gone", [](FrameKey& k, FrameNeeds& n) {
+            k.message = 10;
+            n.top = 60;
+            k.top = n.top;
+            n.explanation = n.keep = 0;
+        });
+    }
 
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();

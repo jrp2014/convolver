@@ -1295,8 +1295,8 @@ How each adapter meets the contract where its format differs:
   description (one line, its room kept with no filter), the workspace bar,
   then the problem with a separator under it, so neither a filter nor a
   problem coming or going moves the bar; the status has a slot as wide as
-  its widest ordinary word (`status_slot_words()`, PLUG-116), its symbol at
-  the slot's start, so a change of status moves neither it nor the name
+  its widest ordinary word (`status_slot_words()`, PLUG-116), its symbol
+  before the word, so a change of status moves neither it nor the name
   and leaves what of the line fits as it was; which
   parts of the top line give way, the least height and what of a message
   stays in view come from `top_line_fit()`, `least_height()` and
@@ -1308,7 +1308,8 @@ How each adapter meets the contract where its format differs:
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response first draws an analysis, and any other change
   inside the workspace keeps those heights and scrolls it
-  (`FrameNeeds::held`; `frame_change()` names the kind of change, PLUG-117), so a disclosure never moves, except that another
+  (`FrameNeeds::held`; `frame_change()` names the kind of change,
+  PLUG-117), so a disclosure never moves, except that another
   View or Input, chosen above the plot, lets the plot fill its room again;
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;

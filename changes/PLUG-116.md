@@ -4,9 +4,9 @@
 ## Changed
 
 - Plug-ins (PLUG-116): the status on the window's top line keeps one
-  place and width whichever word it shows, so a change between Waiting for
-  host, Active and Bypassed no longer moves the filter's name or the
-  status itself, on macOS and Windows. See
+  place and width for each of its usual words, so a change between
+  Waiting for host, Active and Bypassed no longer moves the filter's name
+  or the status itself, on macOS and Windows. See
   [Convolver's window](../docs/use/plugin-window.md#what-the-window-shows).
 
 ## For contributors
@@ -21,5 +21,5 @@
 
 ## Done
 
-- [x] **PLUG-116 — A top line that does not move.** 24 December 2026
+- [x] **PLUG-116 — A top line that does not move.** 24 December 2026, PR #793
   ([plug-in contract](../docs/develop/plugin-contract.md#format-notes)).

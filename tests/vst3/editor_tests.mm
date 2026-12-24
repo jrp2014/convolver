@@ -616,7 +616,7 @@ void window(const std::filesystem::path& picture) {
     // PLUG-116 (jrp's review of 1.4.70): a change of status moves nothing
     // on the top line. Choose Filter, the filter's name, the status and
     // Bypass keep their places, at the opening width and in a window a host
-    // keeps narrower than the least width (fitTopLine: is not run again).
+    // keeps narrower than the least width, the width kept between words.
     {
         const auto place = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
         const auto places = [&] {

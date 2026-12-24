@@ -275,19 +275,20 @@ TopLineFit top_line_fit(double room, double choose, double status, double bypass
 // PLUG-116 (jrp's review of 1.4.70, 23 December 2026): every word the top
 // line's status shows in ordinary use: the Status parameter's names and the
 // Audio Unit's "Loaded" (words::loaded). Each window gives the status a slot
-// as wide as the widest of these in its own font, its symbol at the slot's
-// start and the word after it, so a change of status moves neither the
-// filter's name nor the status, and top_line_fit() gets the same width
-// whatever the word. A rarer, wider word (words::status_unavailable)
+// as wide as the widest of these in its own font, its symbol before the
+// slot and the word from the slot's start, so a change of status moves
+// neither the filter's name nor the status, and top_line_fit() gets the
+// same width whatever the word. A rarer, wider word (words::status_unavailable)
 // widens the slot while it shows.
 std::vector<std::string> status_slot_words();
 
 // PLUG-117: the four kinds of change a window sees, and what each may
 // touch. A host or user resize, or a new scale, recalculates the space;
 // a workspace chosen shares the height out again, and that workspace gets
-// its own scroll position and focus back; the content (the filter, the
-// status, the problem, the rest of the top, an analysis's first answer)
-// shares the height out again within the same frame; and a display update
+// its own scroll position and focus back; the content (a new problem, a
+// change in the rest of the top's height, Response's first answer or its
+// going; a filter or status counts only through these) shares the height
+// out again within the same frame; and a display update
 // (meters, an analysis redrawn, a disclosure or rows inside the workspace)
 // keeps the layout as it is (FrameNeeds::held), the workspace scrolling or
 // leaving room at its foot. A choice above the plot (Response's View or

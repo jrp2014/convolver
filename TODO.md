@@ -983,7 +983,8 @@ as little as possible. Native AppKit and Win32 controls stay.
   window opens wholly on the screen in GarageBand with a large remembered
   size, without changing what opens in hosts that can resize, with a
   test through the out-of-process view `tests/au/remote_view.swift`
-  uses, and the known limitation is gone from the user docs.
+  uses, and the known limitation is gone from the user docs (the
+  GarageBand section of plug-in hosts, added by pull request 794).
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull
