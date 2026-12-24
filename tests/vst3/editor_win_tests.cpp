@@ -2429,11 +2429,14 @@ void status_word() {
     // on the top line. Choose Filter, the filter's name, the status's slot
     // and Bypass keep their places, at the opening width and in a window a
     // host keeps narrower than the least width.
-    const std::array top_line{item(shown, win::choose), item(shown, win::filter_name), status,
-                              item(shown, win::bypass)};
+    // A named size: MSVC does not take top_line.size() in a lambda as a
+    // constant.
+    constexpr std::size_t parts = 4;
+    const std::array<HWND, parts> top_line{item(shown, win::choose), item(shown, win::filter_name),
+                                           status, item(shown, win::bypass)};
     const auto places = [&] {
-        std::array<RECT, top_line.size()> r{};
-        for (std::size_t i = 0; i < top_line.size(); ++i)
+        std::array<RECT, parts> r{};
+        for (std::size_t i = 0; i < parts; ++i)
             r[i] = own_rect(top_line[i]);
         return r;
     };
