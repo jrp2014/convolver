@@ -369,11 +369,11 @@ void window(const std::filesystem::path& picture) {
     // PLUG-110: it opens at 560 by 640 points with no size remembered;
     // shorter only on a screen with no room for 640 and the host's frame
     // (PLUG-120), as CI's Macs have.
-    const double room =
+    const double screen_room =
         NSHeight(NSScreen.mainScreen.visibleFrame) - convolver::view::host_frame.height;
     require(view->getSize(&size) == kResultTrue && size.getWidth() == 560 &&
                 size.getHeight() <= convolver::view::opening_height &&
-                size.getHeight() >= std::min(convolver::view::opening_height, room) - 1,
+                size.getHeight() >= std::min(convolver::view::opening_height, screen_room) - 1,
             "view size " + std::to_string(size.getWidth()) + " x " +
                 std::to_string(size.getHeight()));
     require(view->setFrame(&frame) == kResultTrue, "set frame");
