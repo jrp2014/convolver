@@ -11,8 +11,10 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53) on
-21 December 2026, after
+[1.4.71](https://github.com/jrp2014/convolver/releases/tag/v1.4.71) on
+24 December 2026, after
+[1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53)
+(21 December),
 [1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31)
 (20 December),
 [1.4.14](https://github.com/jrp2014/convolver/releases/tag/v1.4.14)
@@ -140,6 +142,7 @@ goes first whenever one is found.
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
+| **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -1102,6 +1105,20 @@ A smaller note from jrp's outside review of the 1.4.31 release
   listener took to start and an end by `std::terminate`. **Done when** the
   same exit code comes again and its log explains it, or it has not come
   back in CI by the end of March 2027.
+- [ ] **TEST-9 — Explain the VSTHost check that never loaded the plug-in.**
+  On the v1.4.71 tag, the 32-bit Windows job's VSTHost 1.58 check failed
+  once: "VSTHost did not report a Convolver session and stereo start
+  within 45 seconds", and no Convolver log was written, so the plug-in
+  never loaded or never logged
+  ([run 51398999476](https://github.com/jrp2014/convolver/actions/runs/51398999476),
+  job `vst3 (windows-latest, AUTO, Win32)`, 23 December 2026). It was the
+  first such failure in 60 vst3 runs; the overnight run an hour earlier
+  and the run started again on the tag passed on the same code. The check
+  keeps only Convolver's log, so nothing shows what VSTHost, still
+  running at 45 s, was doing. **Done when** the check also keeps that when
+  it gives up (its window title, a screenshot) and the next
+  such failure is explained, or it has not come back in CI by the end of
+  March 2027.
 
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
   workloads' everyday budget (PERF-21), loading responsiveness on macOS
