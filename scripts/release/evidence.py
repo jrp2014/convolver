@@ -14,11 +14,10 @@ the tag:
   runs: clean installation, download (each file's sum checked) and, for the
   installers, uninstall. Its check-signed jobs, which install the signed Mac
   packages over seeded older installations: upgrade on macOS.
-- The guided smoke test's log (scripts/mac_smoke.sh, `--smoke`): the host
+- The guided smoke test's results (scripts/mac_smoke.sh, `--smoke`): the host
   tests' system build, host versions and the installers' hashes. A host
-  test is drafted only when its part of the smoke test ran, was not
-  skipped and had no failed check, and its automatic checks and required observations are present; every
-  failed check in the log is listed as missing evidence.
+  test requires its own installed binary, version and playback observations.
+  Every failed automatic check is listed as missing evidence.
 
 A check that did not run, or did not pass, is left out and listed in the
 report, so the production gate refuses it too. What only a person can judge
@@ -60,32 +59,28 @@ SECTIONS = {
     'upgrade': 'installation-upgrade-uninstall-and-download',
 }
 
-# What scripts/mac_smoke.sh tests, as docs/develop/host-testing.md's parts D
-# to H describe it: each host and format on the files an installer
-# installed, on Apple silicon, with the Intel package under Rosetta. Each
-# test is drafted only when its part ran, was not skipped and had no failed
-# check, and the automatic checks it names (by the start of their names)
-# passed. A change to the smoke test's coverage changes this table in the
-# same pull request.
+# The four distinct installed copies. Keys are stable across wording changes.
+# The manual version check is separate from both installation and playback.
 SMOKE_TESTS = (
     {
         'platform': 'macos-arm64',
         'host': 'REAPER',
         'formats': ['vst3'],
         'sample_rates': [48000],
-        'observations': ['B1', 'E1', 'F1'],
-        'extra_rate': ('F2', 96000),
-        'part': 'D',
-        'requires': ['HOST vst3 arm64 run'],
+        'extra_rate': (('F2', 'F2.rate', 'F2.window'), 96000),
+        'installed': ['B.vst3', 'C.vst3'],
+        'requires': ['A.arm', 'C.vst3-arch', 'C.vst3-signature', 'D.render1'],
+        'extended': ['D.render2', 'D.render3'],
+        'observations': ['B1', 'B1.window', 'E1.version', 'E1', 'E1.window', 'F1', 'F1.rate', 'F1.window'],
     },
     {
         'platform': 'macos-arm64',
         'host': 'GarageBand',
         'formats': ['au'],
         'sample_rates': [44100],
-        'part': 'G',
-        'observations': ['G2'],
-        'requires': [],
+        'installed': ['C.au'],
+        'requires': ['A.arm', 'C.au-arch', 'C.au-signature'],
+        'observations': ['G1.version', 'G2', 'G2.rate', 'G2.window'],
     },
     {
         'platform': 'macos-x86_64',
@@ -93,8 +88,9 @@ SMOKE_TESTS = (
         'formats': ['vst3'],
         'host_execution': 'rosetta',
         'sample_rates': [48000],
-        'part': 'H',
-        'requires': ['HOST vst3 x86_64 rosetta'],
+        'installed': ['H.vst3'],
+        'requires': ['A.intel', 'H.vst3-arch', 'H.vst3-signature', 'H.render'],
+        'observations': ['H.intel', 'H2.version', 'H2', 'H2.rate'],
     },
     {
         'platform': 'macos-x86_64',
@@ -102,9 +98,9 @@ SMOKE_TESTS = (
         'formats': ['au'],
         'host_execution': 'rosetta',
         'sample_rates': [48000],
-        'part': 'H',
-        'observations': ['H1'],
-        'requires': ['auval passes the Intel Audio Unit under Rosetta'],
+        'installed': ['H.au'],
+        'requires': ['A.intel', 'H.au-arch', 'H.au-signature', 'H.auval'],
+        'observations': ['H.intel', 'H1.version', 'H1', 'H1.rate', 'H1.window'],
     },
 )
 ARCHITECTURES = {'macos-arm64': 'arm64', 'macos-x86_64': 'x86_64'}
@@ -130,80 +126,119 @@ def candidate_from_log(text):
     return found[0]
 
 
+# What mac_smoke.sh writes at the start of its results, whatever happens next.
+RESULTS_START = 'fact\tformat\t1\n'
+SMOKE_FACTS = ('mode', 'version', 'source_commit', 'previous', 'os_build', 'macos', 'architecture', 'cpu')
+
+
+def smoke_results(text):
+    """smoke-results.tsv from mac_smoke.sh, whose `record` adds one line for
+    each fact, installer file, automatic check and answer, and "finished"
+    last. A line it could not have written is refused: a damaged file must
+    not pass for a session."""
+    if not text.endswith('\n'):
+        raise ValueError('the smoke results stop in the middle of a line')
+    facts, files, found = {}, {}, {'check': {}, 'answer': {}}
+    finished = False
+    for number, line in enumerate(text[:-1].split('\n'), 1):
+        kind, *fields = line.split('\t')
+        if finished:
+            raise ValueError(f'smoke results line {number} follows the end of the session')
+        if kind == 'finished' and not fields:
+            finished = True
+            continue
+        if kind in ('fact', 'file') and len(fields) == 2:
+            section, value = (facts if kind == 'fact' else files), fields[1]
+        elif kind in found and len(fields) == 4 and fields[1] in ('pass' if kind == 'check' else 'ok', 'fail', 'skip'):
+            section, value = found[kind], {'result': fields[1], 'label': fields[2], 'note': fields[3]}
+        else:
+            raise ValueError(f'smoke results line {number} is not a fact, file, check or answer: {line!r}')
+        if fields[0] in section:
+            raise ValueError(f'smoke results line {number} repeats {fields[0]}')
+        section[fields[0]] = value
+    for name in (*SMOKE_FACTS, 'REAPER', 'GarageBand'):
+        if name not in facts:
+            raise ValueError(f'the smoke results do not give {name}')
+    checks = found['check']
+    return {
+        **{name: facts[name] for name in SMOKE_FACTS},
+        'structured': True,
+        'omitted': facts.get('omitted', ''),
+        'versions': {host: facts[host] for host in ('REAPER', 'GarageBand')},
+        'files': files,
+        'automatic': checks,
+        'passed': [check['label'] for check in checks.values() if check['result'] == 'pass'],
+        'failed': [check['label'] for check in checks.values() if check['result'] == 'fail'],
+        'answers': found['answer'],
+        'finished': finished,
+    }
+
+
 def smoke_facts(text):
-    """What a smoke-log.txt says: the system, the host versions, the
-    installers' SHA-256, and the automatic checks and guided answers."""
-    facts = {'files': {}, 'passed': [], 'failed': [], 'answers': [], 'parts': {}, 'skipped': set()}
-    facts.update(mode='legacy', omitted='', finished=False, observations={})
+    """What the smoke test found, from its results or an older transcript."""
+    if text.startswith(RESULTS_START):
+        return smoke_results(text)
+
+    # Archived transcripts group several answers together. Show them in the
+    # report, but never infer version confirmation from a free-text response.
+    facts = {'files': {}, 'passed': [], 'failed': [], 'answers': {}, 'mode': 'legacy', 'finished': False}
     question = None
-    part = None
     for line in text.splitlines():
-        if m := re.fullmatch(r'== ([A-J])\d*\. .*', line):
-            question = None
-            part = m[1]
-            facts['parts'].setdefault(part, {'passed': [], 'failed': []})
-        if m := re.search(r'\b[Pp]art ([A-J])(?: will be)? skipped', line):
-            facts['skipped'].add(m[1])
-        elif line == 'Skipped (no checker or no REAPER).' and part:
-            facts['skipped'].add(part)
         if m := re.fullmatch(r'EVIDENCE os_build (\S+) \(macOS ([^)]*)\), (\S+), ?(.*)', line):
             facts.update(os_build=m[1], macos=m[2], architecture=m[3], cpu=m[4].strip())
         elif m := re.fullmatch(r'EVIDENCE walkthrough (core|window|extended)', line):
             facts['mode'] = m[1]
-        elif m := re.fullmatch(r'EVIDENCE omitted ([A-Z0-9a-z -]+)', line):
-            facts['omitted'] = m[1]
+        elif line.startswith('EVIDENCE omitted '):
+            facts['omitted'] = line[len('EVIDENCE omitted ') :]
         elif line == 'EVIDENCE finished' or (facts['mode'] == 'legacy' and line.startswith('Automatic checks: ')):
             facts['finished'] = True
         elif m := re.fullmatch(r'EVIDENCE REAPER (\S+), GarageBand (\S+)', line):
             facts['versions'] = {'REAPER': m[1], 'GarageBand': m[2]}
         elif m := re.fullmatch(r'EVIDENCE file (\S+) ([0-9a-f]{64})', line):
             facts['files'][m[1]] = m[2]
-        elif m := re.fullmatch(r'PASS  (.+)', line):
-            facts['passed'].append(m[1])
-            if part:
-                facts['parts'][part]['passed'].append(m[1])
-        elif m := re.fullmatch(r'FAIL  (.+?)(?: \(details above in .*\))?', line):
-            facts['failed'].append(m[1])
-            if part:
-                facts['parts'][part]['failed'].append(m[1])
-        elif m := re.fullmatch(r'MANUAL: (.+)', line):
-            question = m[1]
-        elif (m := re.fullmatch(r'  -> (.*)', line)) and question is not None:
-            facts['answers'].append((question, m[1]))
-            if (key := re.match(r'([A-J]\d+)\. ', question)) and key[1][0] == part:
-                facts['observations'][key[1]] = m[1].strip()
+        elif line.startswith('PASS  '):
+            facts['passed'].append(line[6:])
+        elif line.startswith('FAIL  '):
+            facts['failed'].append(line[6:].split(' (details above')[0])
+        elif line.startswith('MANUAL: '):
+            question = line[8:]
+        elif line.startswith('  -> ') and question:
+            facts['answers'][str(len(facts['answers']) + 1)] = {'label': question, 'result': 'legacy', 'note': line[5:]}
             question = None
     for key, what in [('os_build', 'EVIDENCE os_build'), ('versions', 'EVIDENCE REAPER')]:
         if key not in facts:
-            raise ValueError(f'the smoke log has no "{what}" line: is it smoke-log.txt from scripts/mac_smoke.sh?')
+            raise ValueError(f'the smoke log has no "{what}" line: supply smoke-results.tsv from scripts/mac_smoke.sh')
     return facts
 
 
 def confirmed(smoke, key):
-    """Only explicit observations count. Older scripts asked for free text."""
-    answer = smoke['observations'].get(key, '')
-    if smoke['mode'] == 'legacy':
-        return bool(re.match(r'(?i)(yes|ok|pass|passed)\b', answer))
-    return answer.split(maxsplit=1)[:1] == ['ok']
+    return smoke['answers'].get(key, {}).get('result') == 'ok'
 
 
 def smoke_gap(smoke, test):
-    """Why the smoke log holds no host test for `test`, or None."""
+    """Why there is no host evidence for this installed format, or None."""
+    if 'structured' not in smoke:
+        return 'older transcript lacks separate version confirmations (supply smoke-results.tsv)'
     if not smoke['finished']:
-        return 'the smoke log ends before the final summary'
-    part = test['part']
-    if part in smoke['skipped']:
-        return f'part {part} was skipped'
-    if part not in smoke['parts']:
-        return f'part {part} did not run'
-    if failed := smoke['parts'][part]['failed']:
-        return f'part {part} had a failed check ({"; ".join(failed)})'
-    for check in test['requires']:
-        if not any(name.startswith(check) for name in smoke['parts'][part]['passed']):
-            return f'part {part} has no passed check "{check}"'
-    for key in test.get('observations', []):
+        return 'the smoke session is incomplete'
+    checks = smoke['automatic']
+    for key in test['installed']:
+        expected = smoke['previous'] if key.startswith('B.') else smoke['version']
+        check = checks.get(key, {})
+        if check.get('result') == 'skip':
+            return f'{key} was skipped ({check["note"]})'
+        if check.get('result') != 'pass' or check.get('note') != expected:
+            return f'{key} did not confirm installed version {expected}'
+    required = list(test['requires'])
+    if smoke['mode'] == 'extended':
+        required.extend(test.get('extended', []))
+    for key in required:
+        if checks.get(key, {}).get('result') != 'pass':
+            status = checks.get(key, {}).get('result', 'missing')
+            return f'{key} did not pass ({status})'
+    for key in test['observations']:
         if not confirmed(smoke, key):
-            return f'{key} was not confirmed'
+            return f'{key} was not confirmed ({smoke["answers"].get(key, {}).get("result", "missing")})'
     return None
 
 
@@ -348,6 +383,8 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
             raise ValueError(
                 f'the smoke test ran on {smoke["architecture"]}; this script knows its coverage on Apple silicon only'
             )
+        if 'structured' in smoke and any(smoke[k] != candidate[k] for k in ('version', 'source_commit')):
+            raise ValueError('the smoke version or commit differs from the candidate')
         for test in SMOKE_TESTS:
             installer = next(n for n in by_platform[test['platform']] if n.endswith('.pkg'))
             given = smoke['files'].get(installer)
@@ -365,11 +402,12 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
                 continue
             rates = list(test['sample_rates'])
             if extra := test.get('extra_rate'):
-                key, rate = extra
-                if confirmed(smoke, key):
+                keys, rate = extra
+                if all(confirmed(smoke, key) for key in keys):
                     rates.append(rate)
                 else:
-                    missing.append(f'{label}: {key} was not confirmed, leaving out {rate} Hz')
+                    absent = ', '.join(key for key in keys if not confirmed(smoke, key))
+                    missing.append(f'{label}: {absent} unconfirmed, leaving out {rate} Hz')
             fields = {
                 'formats': test['formats'],
                 'host': test['host'],
@@ -382,6 +420,11 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
             }
             entries.append(entry('host', [installer], digests, links['host'], result=PENDING, **fields))
         missing += [f'smoke test: "{name}" failed' for name in smoke['failed']]
+        missing += [
+            f'smoke test: {key} "{answer["label"]}" failed ({answer["note"] or "no details"})'
+            for key, answer in smoke['answers'].items()
+            if answer['result'] == 'fail'
+        ]
     else:
         missing.append('host tests: no smoke log given (--smoke)')
 
@@ -429,7 +472,18 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
             '**To write:** who ran it, when, and what the guided answers below show.',
             '',
         ]
-        if smoke['omitted']:
+        if 'structured' in smoke:
+            lines += [
+                f'Candidate {smoke["version"]} (`{smoke["source_commit"][:12]}`), upgrade from {smoke["previous"]}.',
+                '',
+                '### Installed versions',
+                '',
+            ]
+            for key in dict.fromkeys(k for t in SMOKE_TESTS for k in t['installed']):
+                check = smoke['automatic'].get(key, {})
+                lines.append(f'- {key}: {check.get("note", "not recorded")} ({check.get("result", "missing")})')
+            lines.append('')
+        if smoke.get('omitted'):
             lines += [
                 f'Outside this host walkthrough: {smoke["omitted"]}.',
                 'Guide pictures and automated tests do not count as host answers.',
@@ -437,9 +491,17 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
             ]
         if smoke['failed']:
             lines += ['Failed automatic checks:', ''] + [f'- {name}' for name in smoke['failed']] + ['']
+        skipped = [
+            f'- {key}: {check["label"]} ({check["note"]})'
+            for key, check in smoke.get('automatic', {}).items()
+            if check['result'] == 'skip'
+        ]
+        if skipped:
+            lines += ['Skipped automatic checks:', '', *skipped, '']
         if smoke['answers']:
             lines += ['<details><summary>Guided answers</summary>', '']
-            lines += [f'- {question}: {answer or "(no answer)"}' for question, answer in smoke['answers']]
+            for key, answer in smoke['answers'].items():
+                lines.append(f'- {key}. {answer["label"]} **{answer["result"]}** {answer["note"]}'.rstrip())
             lines += ['', '</details>', '']
     lines += ['### Files', '', '| File | SHA-256 |', '| --- | --- |']
     lines += [f'| `{name}` | `{digest}` |' for name, digest in sorted(digests.items())]
@@ -494,7 +556,9 @@ def gh_api(endpoint):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('run_id', help='the candidate run on the vX.Y.Z tag (the number in its address)')
-    parser.add_argument('--smoke', type=Path, help="the guided smoke test's smoke-log.txt")
+    parser.add_argument(
+        '--smoke', type=Path, help="the guided smoke test's smoke-results.tsv (old transcripts are report-only)"
+    )
     parser.add_argument('--repository', default='jrp2014/convolver')
     parser.add_argument('--date', type=dt.date.fromisoformat, default=dt.datetime.now(dt.timezone.utc).date())
     parser.add_argument('--force', action='store_true', help='replace files that exist')
@@ -536,7 +600,10 @@ def main(argv=None):
     policy = load_policy(ROOT / 'packaging/release-policy.json')
     machines = json.loads((ROOT / 'tests/release/clean_machines.json').read_text(encoding='utf-8'))
     tag_runs = latest_tag_runs(args.repository, tag, run['head_sha'], REQUIRED_WORKFLOWS + REPORTED_WORKFLOWS)
-    smoke = smoke_facts(args.smoke.read_text(encoding='utf-8', errors='replace')) if args.smoke else None
+    try:
+        smoke = smoke_facts(args.smoke.read_text(encoding='utf-8')) if args.smoke else None
+    except (OSError, TypeError, ValueError) as error:
+        parser.error(f'cannot read {args.smoke}: {error}')
     page = f'docs/archive/reviews/{args.date:%Y-%m-%d}-release-evidence-{candidate["version"]}.md'
     record = f'https://github.com/{args.repository}/blob/main/{page}'
     evidence, notes = draft(

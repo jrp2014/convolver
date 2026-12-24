@@ -285,7 +285,7 @@ repos:
           (?x)^(
             scripts/mac_smoke\.sh|
             tests/mac_smoke_tests\.py|
-            scripts/release/generate_examples\.py|
+            scripts/release/(generate_examples|evidence)\.py|
             examples/first-use/|
             examples/host-audio/|
             portable/|

@@ -325,10 +325,11 @@ and its macOS files are signed, run
 [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) on an Apple silicon Mac
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
 itself, pauses at each step in a host and asks what you saw, and leaves
-`smoke-log.txt` and the session's Convolver log to send back. It is the host
-test that the [production gates](releasing.md#production-gates) ask of each
-installer. The rest of this section says what it needs, what it covers and
-how to do the same by hand.
+`smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
+back. It is the host test that the
+[production gates](releasing.md#production-gates) ask of each installer. The
+rest of this section says what it needs, what it covers and how to do the
+same by hand.
 
 Give it a new folder, the candidate run's ID (the number in the run's
 address) and, if the previous release is not the latest one published, that
@@ -388,10 +389,9 @@ What it takes care of, and what you do:
 
 ### Choose the run
 
-The command above uses **window**. Use it for this release. It folds the
-[window questions](#the-window-in-a-host) into the two native host sessions.
-Allow roughly 38 minutes on the Mac, including VoiceOver, and 15 more on
-Windows. These are planning estimates until the first timed run.
+The command above uses **window**. It includes the core run and the
+[window questions](#the-window-in-a-host) in the two native host sessions.
+Choose the run using [the release guide](releasing.md#production-gates).
 
 - With no window changes or outstanding window checks,
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out Q1–Q8,
@@ -426,30 +426,34 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | E | Reopen the previous project, try Auto (Estimated) and bypass, then stay in REAPER. |
 | F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. |
 | G | In GarageBand at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
-| H | Install the Intel package and check the VST3 and Audio Unit in REAPER under Rosetta. Restore the Apple silicon package. |
+| H | Under Rosetta check REAPER's Kind, check the Intel VST3 version and echo, then remove it and check the Intel Audio Unit. Restore Apple silicon. |
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
 
 I1–I3 keep their old numbers so earlier reports are easy to compare.
-Answer each prompt once. At B1, E1, F1, F2, G2 and H1 start with `ok`,
-`fail` or `skip` in lower case, then add details, for example
-`ok double hit and 96000 Hz`. Elsewhere describe what happened, including
-any skipped step and why. A blank line asks again. A lost input stream
-stops the script and runs the same restoration as Ctrl-C.
+The version, the sample rate and what you hear each have an answer of
+their own; what else a step shows in the window shares one answer. Type
+`ok`, `fail` or `skip`, or `o`, `f` or `s`, then any details after a space,
+for example `f Details showed the previous version`. When one of several
+things in a question is wrong, answer `fail` and name it. Say why you
+skipped a check. A blank answer asks again. Pressing Return for a guide
+capture or a pause records no result. Lost input stops the session and
+runs the same restoration as Ctrl-C.
+
+Compare the number in the plug-in window with the candidate **each time**
+the script asks. A successful echo cannot confirm which build played.
 
 Part J fails if it cannot collect the log or finds no host lines for the candidate. A log
 with only auval probes gives no evidence about the host. The script exits
 with a nonzero status if an automatic check or restoration fails.
 
-Send back `smoke-log.txt` (`pbcopy < smoke-log.txt`) and
-`convolver-log.txt` from the folder, with the project saved in part B
-(`work/saved-with-PREVIOUS.rpp`), which the upgrade tests keep as a project
-saved with the previous release
-([files from released builds](../../tests/upgrade/README.md)). The `EVIDENCE`
-lines give what the release's evidence file needs (the files' SHA-256, the
-macOS build and the host versions), and
-[`evidence.py`](../../scripts/release/evidence.py) reads them, with the
-guided answers, when it drafts that file
-([release evidence](releasing.md#drafting-the-release-evidence)).
+Send back `smoke-results.tsv`, `smoke-log.txt`, `convolver-log.txt` and the project
+saved in part B (`work/saved-with-PREVIOUS.rpp`, kept by the
+[upgrade tests](../../tests/upgrade/README.md)). The results file has one
+line for the system, each host, installer hash, automatic check and answer,
+written as it happens, and ends with `finished` only when the session does.
+The [evidence generator](releasing.md#drafting-the-release-evidence) reads
+that file. Keep the transcript for diagnosis.
+
 In window and extended modes four steps in C and F capture the installer's Destination
 Select and Convolver's window playing, showing Mismatch and refusing a
 file into
