@@ -165,6 +165,11 @@ it reads, before installing anything, with `convolver-moduleinfo-reader.exe`:
 the VST3 SDK's own parser, built for the installer's architecture with the
 plug-in and carried inside the installer (REL-31;
 [`moduleinfo_reader.cpp`](../../plugins/vst3/moduleinfo_reader.cpp)).
+Before an upgrade changes anything, it runs `install-probe.exe`, also built
+with the plug-in, on the bundle and the previous version's files, and stops
+with nothing changed if another program holds one, or if a drive lacks room
+for the new files (REL-55;
+[`install_probe.cpp`](../../plugins/vst3/install_probe.cpp)).
 
 The VST trademark wording jrp approved, and Steinberg's VST Compatible logo,
 are in the README, every packaged guide that mentions VST, the VST3 bundle's
@@ -532,9 +537,11 @@ full releases only. Its merge makes the tag.
    no audio); on Linux `package_smoke.py` also loads the LV2 library and
    checks the plug-ins it describes against its `manifest.ttl` and
    `identities.json` ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)); on Windows the installer is also run silently and must install
-   exactly the ZIP's files, byte for byte, plus its uninstaller, and again
-   over itself, as an upgrade does, with the installed uninstaller held
-   as a running program's file is (REL-54), the
+   exactly the ZIP's files, byte for byte, plus its uninstaller; installed
+   again over itself, as an upgrade does, with the installed uninstaller or
+   plug-in open in another program, it must stop and change nothing
+   (REL-55), and with the uninstaller held as a running program's file is
+   (REL-54) it must finish; the
    installed CLI renders a first-use example and the installed library
    loads, and the uninstaller must remove every file and registry key. On
    macOS the `.pkg` is installed and checked as on the build machine

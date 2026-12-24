@@ -172,6 +172,21 @@ if(CONVOLVER_SANITIZERS)
     # runtimes from Convolver::host, which it does not link.
     target_link_options(convolver_vst3_moduleinfo_reader PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
 endif()
+# REL-55: the Windows installer's check that no program holds a file an
+# upgrade is about to remove (install_probe.cpp). Built with every VST3
+# build, as the reader is, so vst3.install_probe runs everywhere, though only
+# Windows refuses to remove a file in use and only its installers carry it.
+add_executable(convolver_vst3_install_probe "${CMAKE_CURRENT_SOURCE_DIR}/install_probe.cpp")
+set_target_properties(convolver_vst3_install_probe PROPERTIES OUTPUT_NAME convolver-install-probe)
+target_compile_features(convolver_vst3_install_probe PRIVATE cxx_std_20)
+if(MINGW)
+    target_link_options(convolver_vst3_install_probe PRIVATE -municode)
+endif()
+if(CONVOLVER_SANITIZERS)
+    # Instrumented by convolver_sanitize (below), and like the reader it
+    # links nothing that brings the runtimes.
+    target_link_options(convolver_vst3_install_probe PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
+endif()
 # CI-61: the adapter, its window and the SDK's memory stream, compiled once
 # for every program that tests, probes or measures them, as the Audio Unit's
 # convolver_au_adapter is, rather than once for each. It takes the warnings
@@ -352,7 +367,13 @@ if(CONVOLVER_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/tests/vst3/moduleinfo_reader_tests.py"
         "$<TARGET_FILE:convolver_vst3_moduleinfo_reader>" ${reader_options})
     set_tests_properties(vst3.moduleinfo_reader PROPERTIES LABELS "vst3")
-    add_dependencies(check convolver_vst3 convolver_vst3_tests validator convolver_vst3_moduleinfo_reader)
+    # REL-55: the installer's check for files in use, on files held the ways
+    # a host, a reader and a running program hold them (on Windows).
+    add_test(NAME vst3.install_probe COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tests/vst3/install_probe_tests.py" "$<TARGET_FILE:convolver_vst3_install_probe>")
+    set_tests_properties(vst3.install_probe PROPERTIES LABELS "vst3")
+    add_dependencies(check convolver_vst3 convolver_vst3_tests validator convolver_vst3_moduleinfo_reader
+        convolver_vst3_install_probe)
 endif()
 
 if(CONVOLVER_BUILD_IO)
@@ -437,7 +458,7 @@ endif()
 if(CONVOLVER_BUILD_TESTS)
     add_custom_target(convolver_vst3_suite)
     add_dependencies(convolver_vst3_suite convolver_vst3 validator convolver_vst3_tests
-        convolver_vst3_moduleinfo_reader)
+        convolver_vst3_moduleinfo_reader convolver_vst3_install_probe)
     foreach(target IN ITEMS convolver_vst3_preset_format convolver_vst3_harness
             convolver_vst3_sync convolver_vst3_lifecycle convolver_vst3_render convolver_vst3_editor_tests
             convolver_preset_tool convolver_cli)
@@ -527,7 +548,8 @@ cmake_language(DEFER CALL convolver_test_logs)
 foreach(target IN ITEMS convolver_vst3 convolver_vst3_test_adapter convolver_vst3_tests
         convolver_vst3_sync convolver_vst3_preset_format convolver_vst3_harness
         convolver_vst3_lifecycle convolver_vst3_render convolver_vst3_package_probe
-        convolver_vst3_editor_tests convolver_vst3_restore_benchmark convolver_vst3_moduleinfo_reader)
+        convolver_vst3_editor_tests convolver_vst3_restore_benchmark convolver_vst3_moduleinfo_reader
+        convolver_vst3_install_probe)
     if(TARGET ${target})
         target_include_directories(${target} SYSTEM PRIVATE "${SDK_ROOT}")
         convolver_warnings(${target})
@@ -541,4 +563,4 @@ endforeach()
 convolver_sanitize(convolver_vst3_test_adapter convolver_vst3_tests convolver_vst3_sync
     convolver_vst3_preset_format convolver_vst3_harness convolver_vst3_lifecycle
     convolver_vst3_package_probe convolver_vst3_editor_tests convolver_vst3_moduleinfo_reader
-    convolver_vst3_moduleinfo_parser)
+    convolver_vst3_moduleinfo_parser convolver_vst3_install_probe)
