@@ -177,6 +177,7 @@ Media Foundation items are parked by owner decision instead.
 | **PERF-80** | Compare partition choices at different routing densities |
 | **PLUG-114** | Shift+Page Down drops the selection in Technical details; minor |
 | **VST3-33** | The Windows window's remaining differences from macOS; what a person must check waits for a Windows tester, as VST3-12 does |
+| **REL-59** | Put the previous version back when a Windows upgrade fails; deferred by jrp, 24 December 2026 |
 | **FFMPEG-2** to **FFMPEG-5**, **HOST-3** | A C API and FFmpeg filter; a Windows Media Foundation transform. Revisit only by jrp's decision |
 
 ## User experience and distribution
@@ -202,6 +203,18 @@ Media Foundation items are parked by owner decision instead.
   **Done when** jrp has chosen for each platform, recorded as a decision
   with any build work filed as its own item, or both are out of scope until
   users ask.
+- [ ] **REL-59 — Put the previous version back when a Windows upgrade
+  fails.** REL-55's checks stop an upgrade before anything changes while a
+  file is in use or a drive lacks room, but a failure after the previous
+  version is removed (a file opened after the check, a virus scanner, a
+  power cut) still leaves none. A tested C++ helper could move the new
+  version in and the previous one back on any failure; the
+  [stage-and-swap design](https://github.com/jrp2014/convolver/pull/792)
+  in REL-55's pull request (commit 79b9073) is a starting point. Deferred
+  by jrp on 24 December 2026. **Done when** a Windows upgrade that fails at
+  any step leaves the previous version installed and working, shown on the
+  clean machines with a file refused after the previous version was moved
+  aside.
 - [ ] **HOST-1 — Named host matrix.** REAPER and Audacity on jrp's Mac
   ([checks left](docs/project/status.md#checks-left-before-publication) 1 to
   4), with REAPER step 9's check that a file chosen in the window adds no
@@ -943,16 +956,6 @@ PLUG-119's design is agreed. The governing principle: changing what the
 window shows should change its geometry, focus and dealings with the host
 as little as possible. Native AppKit and Win32 controls stay.
 
-- [ ] **REL-55 — Keep the working version when a Windows upgrade fails.**
-  Setup runs the previous version's uninstaller before it knows the new
-  files can be installed, so an uninstaller held without delete sharing,
-  or a file in use, leaves no working Convolver. A design note comes
-  first for jrp: put the new files beside the old ones and check them,
-  rename the old installation aside, move the new one in, and move the old
-  one back if any step fails. **Done when** the clean machines (x64, Win32
-  and Arm) show that an uninstaller held without delete sharing and a
-  plug-in file in use each leave the previous version working, with a
-  plain message, and an ordinary upgrade still finishes.
 - [ ] **REL-57 — Smoke evidence names the candidate that played.**
   `evidence.py` can draft a host test whose installed version was not
   confirmed: GarageBand needs neither part C's "Audio Unit is X" nor G1.
@@ -1228,6 +1231,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
 | Output formats are limited; speaker labels in WAV and RF64 only; no FLAC or Ogg in the packages | IO-1 | [Output formats](docs/use/command-line-formats.md#output-formats) |
+| A Windows upgrade that fails after the previous version is removed leaves no working Convolver | REL-59 | [Upgrading on Windows](docs/use/install.md#upgrading-on-windows) |
 | Output writes are not transactional | None | [Output safety](docs/use/command-line.md#output-safety) |
 | Gain estimation is not a limiter | EDGE-15 | [Gain](docs/use/command-line.md#gain-and-attenuation) |
 | Dither, shaping and valid bits apply to integer file output only | None | [Integer output](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping) |

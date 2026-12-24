@@ -387,10 +387,16 @@ CANDIDATES = (
     'tests/au/bundle_tests.py',  # package_smoke.py and macos_installer.py
     'tests/vst3/package_probe.cpp',  # Built only with CONVOLVER_PACKAGE_PLUGINS.
     'tests/vst3/validate_bundle.py',  # clean_machine.py on other Windows images (CI-88)
+    # REL-56: windows_side_by_side.py opens the installed plug-ins in VSTHost.
+    'tests/vst3/vsthost.ps1',
+    'tests/vst3/vsthost.sha256',
+    'tests/vst3/vsthost-x64.sha256',
     # REL-31: the Windows installers carry the reader; windows_installer.py
     # seeds its per-user copies with the fixture.
     'plugins/vst3/moduleinfo_reader.cpp',
     'tests/vst3/moduleinfo_fixture.py',
+    # REL-55: and the check for files in use, which they run first.
+    'plugins/vst3/install_probe.cpp',
     '.gitattributes',  # git archive writes the source archive with it.
     'scripts/apt_install.sh',  # Installs the Linux candidate's packages (CI-99).
     '.github/actions/newest-compiler/',  # Chooses the compiler that builds them (CI-43).

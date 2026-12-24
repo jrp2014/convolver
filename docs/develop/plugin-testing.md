@@ -294,6 +294,23 @@ compares the render with the audio that release rendered, by the rule
 `upgrade.cli` uses; it does the same with the Convolver state in each REAPER
 project kept from a release. It runs where `vst3.validator` runs.
 
+The [release walkthrough](host-testing.md#choose-the-run) leaves several
+repeatable checks to CI (HOST-28).
+
+- `vst3.adapter` and `au.editor` load the full Reservoir example, save
+  its state and restore it in a fresh instance. Both channels must still
+  ring after 48 blocks of 512 frames and the rendered samples must match
+  exactly. Only the extended host run tests the DAW's own project storage.
+- `vst3.adapter` checks silence and the rates offered at a list mismatch,
+  recovery at 48 kHz, continued playback and both names after refusing a
+  file, and six numbered outputs after restoring the list without its files.
+- `au.editor` reopens the editor after switching filters, checks the final
+  plot against a flat response, compares five views' Copy Data with a private
+  pasteboard and checks the saved size in a new process.
+- Windows `vst3.editor` supplies 96, 120, 144 and 192 dpi to the test
+  editor and checks the layout, status and tooltip wrap width. A real
+  monitor move still depends on the host forwarding the change.
+
 In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller
 and processor. The test host can accept an edit and withhold it from
 `process()`, deliver it later or reject it. A half-level impulse with a
@@ -614,12 +631,14 @@ pluginval. A second Windows job (CI-71) builds everything for 32-bit x86
 without pluginval, whose Windows release is a 64-bit program that cannot
 load a 32-bit plug-in. The Win32 job also opens the module it just built in
 [VSTHost 1.58 x86](https://www.hermannseib.com/english/vsthost.htm)
-(CI-83). It requires a fresh Convolver log from that VSTHost process showing
+(CI-83), and the x64 job opens its own in the 64-bit VSTHost (HOST-27). Each
+requires a fresh Convolver log from that VSTHost process showing
 stereo input and output, a positive sample rate and a positive block size.
 The job retains the log for 14 days. This check covers loading and audio
 setup. VSTHost comes from an Actions cache of the archive whose SHA-256
-`tests/vst3/vsthost.sha256` records, and is downloaded only when the cache
-holds no copy with that digest. If that download fails, or the publisher's
+`tests/vst3/vsthost.sha256` (x86) or `tests/vst3/vsthost-x64.sha256`
+records, and is downloaded only when the cache holds no copy with that
+digest. If that download fails, or the publisher's
 archive has a different SHA-256, the step warns, names the new digest and
 skips the check rather than fail a change it does not concern; after
 checking the new release, record its digest in that file

@@ -329,9 +329,8 @@ ask "Q8. What happened?"
         # Run the real prompts in a scratch folder, with no installers, hosts
         # or screenshots. Fail on a missing variable, or a step out of order.
         settings = TEXT[TEXT.index('MODE=') : TEXT.index('mkdir -p "$DIR"')]
-        functions = self.functions('pause', 'ask', 'observe', 'window_checks', 'window_reopen', 'rate_steps')
-        reservoir = TEXT[TEXT.index('RESERVOIR=') : TEXT.index('# Screenshots')]
         steps = TEXT[TEXT.index('say "== E.') : TEXT.index('restore_arm() {')]
+        functions = self.functions('pause', 'ask', 'observe', 'window_checks', 'window_reopen', 'rate_steps')
         setup = """
 LOG=log WORK=. HOME=. SUPPORT=examples VERSION=2 PREVIOUS=1 SAVED=old.rpp
 LIST_DIR=list LIST=file INSTALLED_FORMATS=formats.txt
@@ -342,7 +341,7 @@ echo "runs $RUNS"
         for mode in ('core', 'window', 'extended'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
                 result = subprocess.run(
-                    ['bash', '-uc', f'CONVOLVER_SMOKE={mode}\n' + settings + functions + reservoir + setup + steps],
+                    ['bash', '-uc', f'CONVOLVER_SMOKE={mode}\n' + settings + functions + setup + steps],
                     cwd=folder,
                     text=True,
                     capture_output=True,
@@ -354,15 +353,26 @@ echo "runs $RUNS"
                 for key in ('F3.', 'F4.', 'run mv list'):
                     self.assertEqual(key in output, mode == 'extended')
                 for host in ('REAPER', 'GarageBand'):
-                    for key in ('Q1/Q2', 'Q3', 'Q4', 'Q5', 'Q6/Q7', 'Q7 restart', 'Q8', 'M1'):
+                    for key in ('Q1/Q2', 'Q3', 'Q4', 'Q5', 'Q6/Q7', 'Q8', 'M1'):
                         self.assertEqual(output.count(f'MANUAL: {host} {key}.'), int(mode != 'core'))
+                    self.assertEqual(f'{host} Q7 restart.' in output, mode == 'extended')
                 self.assertEqual('REAPER M2.' in output, mode != 'core')
-                self.assertIn('G3 skipped', output)
+                self.assertIn('skip Could not copy', output)
+                self.assertEqual('shot window-rate-mismatch' in output, mode != 'core')
+                self.assertEqual('shot window-refused-rate' in output, mode != 'core')
+                self.assertEqual('reservoir.' in output, mode == 'extended')
+                switches = output.count('back to Echo and then Reservoir')
+                self.assertEqual(switches, 2 if mode == 'extended' else 0)
+                live = re.findall(r'MANUAL: (F6|G4)\..*stale plot, freeze or dropout', output)
+                self.assertEqual(live, ['F6', 'G4'] if mode == 'extended' else [])
                 ids = re.findall(r'MANUAL: ([A-Z]\d+)\.', output)
-                self.assertEqual(
-                    [key for key in ids if key not in ('F3', 'F4')],
-                    ['E1', 'E2', 'F1', 'F2', 'I1', 'I2', 'I3', 'F5', 'F6', 'G1', 'G2', 'G4'],
-                )
+                expected = ['E1', 'E2', 'F1', 'F2']
+                if mode == 'extended':
+                    expected += ['F3', 'I1', 'I2', 'I3', 'F4', 'F5', 'F6']
+                expected += ['G1', 'G2', 'G3']
+                if mode == 'extended':
+                    expected.append('G4')
+                self.assertEqual(ids, expected)
 
     def test_parts_run_in_the_order_the_header_gives(self):
         parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)

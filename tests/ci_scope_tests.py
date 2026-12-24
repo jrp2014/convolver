@@ -572,6 +572,7 @@ class Classification(unittest.TestCase):
             ['portable/third_party/pffft/pffft.c'],  # Shipped and packaged.
             ['tests/plugins/fixtures.py'],
             ['plugins/vst3/moduleinfo_reader.cpp'],
+            ['plugins/vst3/install_probe.cpp'],
             ['tests/vst3/fft_symbols.py'],  # The LV2 tests run it too.
             ['tests/upgrade/README.md'],  # Files kept from releases.
             ['scripts/release/candidate.py'],
@@ -1003,6 +1004,8 @@ FORMAT_REFERENCES = {
         'scripts/release/installers.py': "finds the VST3 build's moduleinfo.json reader, in the candidates (REL-31)",
         'tests/release/windows_installer.py': 'imports moduleinfo_fixture.py, which builds the candidates (REL-31)',
         'tests/release/clean_machine.py': 'runs the VST3 validator on installed Windows packages (CI-88)',
+        'tests/release/windows_side_by_side.py': 'opens installed packages in VSTHost, in the candidates (REL-56)',
+        '.github/workflows/release.yml': "restores the VSTHost archives the VST3 jobs cache, for REL-56's job",
         'scripts/release/responsiveness.py': "times the candidate source's VST3 build, on manual tag runs (REL-44)",
     },
     'au': {

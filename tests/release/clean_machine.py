@@ -20,7 +20,9 @@ for the platform named:
   installs exactly the ZIP's files, with their bytes, where it owns them,
   plus its uninstaller; renders a first-use example with the installed CLI,
   loads the installed plug-in's library, and runs the uninstaller silently,
-  which must remove every file it installed and its registry keys;
+  which must remove every file it installed and its registry keys; before
+  that it installs again over itself with the uninstaller or the plug-in
+  held open, which must stop and change nothing (REL-55);
 - on macOS, with --install, installs the .pkg and checks it as the candidate
   run does on its build machine (macos_installer.py: exactly the ZIP's files
   in place, signatures, the installed Audio Unit through `auval -strict`,
@@ -315,6 +317,39 @@ class HeldAsImage:
         self.kernel32.CloseHandle(self.mapping)
 
 
+class HeldOpen:
+    """REL-55: holds a file open as another program can, sharing only
+    reading, so Windows refuses to delete or rename it."""
+
+    def __init__(self, path):
+        from ctypes import wintypes
+
+        self.kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.kernel32.CreateFileW.restype = wintypes.HANDLE
+        self.kernel32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        self.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.path = path
+        self.invalid = wintypes.HANDLE(-1).value
+
+    def __enter__(self):
+        generic_read, share_read, open_existing = 0x80000000, 0x1, 3
+        self.handle = self.kernel32.CreateFileW(str(self.path), generic_read, share_read, None, open_existing, 0, None)
+        if self.handle in (None, self.invalid):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return self
+
+    def __exit__(self, *exc):
+        self.kernel32.CloseHandle(self.handle)
+
+
 def check_windows_installer(setup, unpacked, architecture, validator=None, *, older_candidate=False):
     import winreg
 
@@ -358,6 +393,27 @@ def check_windows_installer(setup, unpacked, architecture, validator=None, *, ol
     extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller})
     assert uninstaller.is_file() and not extra, f'installer added files the ZIP does not hold: {extra}'
     print(f'Installer put {len(installed)} files in place with the ZIP bytes', flush=True)
+    # REL-55: installing again over this one while its uninstaller or its
+    # plug-in is open in another program, sharing only reading, must stop
+    # before it changes anything. An earlier tag's candidate in a pull
+    # request's publishing dry run (--older-candidate) may predate the check,
+    # so it is passed over there; a release run's own candidates always run it.
+    if older_candidate:
+        print(
+            f'Installing again over files in use passed over: {package_version(unpacked)} may predate REL-55',
+            flush=True,
+        )
+    else:
+        before = {p: p.read_bytes() for p in present}
+        for what, path in (('uninstaller', uninstaller), ('plug-in', bundle / PLUGIN_BINARIES['Windows'])):
+            with HeldOpen(path):
+                result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
+            assert result.returncode != 0, f'installing again over the {what} in use did not stop'
+            after = {p for folder in (install_dir, bundle) for p in folder.rglob('*') if p.is_file()}
+            assert after == set(before) and all(p.read_bytes() == before[p] for p in after), (
+                f'installing again over the {what} in use changed the installation'
+            )
+            print(f'Installing again over the {what} in use stopped before changing anything', flush=True)
     # REL-54: an upgrade runs the installed uninstaller, then deletes it and
     # installs; in 1.4.68's walkthrough on Windows 11 on Arm Windows still
     # held that file after it exited, and the upgrade stopped with no

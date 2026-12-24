@@ -21,7 +21,7 @@ import resolve
 from build_dependencies import add_jobs_option, parallel, windows_platform
 from build_dependencies import build as build_dependencies
 from contract import load_policy, platform_policy, sha256, with_records
-from installers import moduleinfo_reader
+from installers import install_probe, moduleinfo_reader
 from sources import extract
 from symbols import check as check_symbols
 from verify_artifact import request_compile_options
@@ -225,7 +225,7 @@ def build(archive, identifier, work, cmake, jobs=None):
     )
 
 
-def installer_sources(source, stage, generated, system, architecture='x86_64', reader=None):
+def installer_sources(source, stage, generated, system, architecture='x86_64', reader=None, probe=None):
     """REL-51: the installer's generated sources (installers.prepare()), made
     by the source archive's own installers.py, so the identities, scripts
     and policy they read are the archive's, as every other file of the
@@ -244,7 +244,7 @@ def installer_sources(source, stage, generated, system, architecture='x86_64', r
         '--policy',
         source / 'packaging/release-policy.json',
     ]
-    run(command + (['--reader', reader] if reader else []))
+    run(command + (['--reader', reader] if reader else []) + (['--probe', probe] if probe else []))
 
 
 def macos_installer(stage, generated, source, policy, formats, installer):
@@ -449,7 +449,15 @@ def package(archive, identifier, work, output, nsis=None):
     installer = None
     if nsis:
         generated = work / 'installer'
-        installer_sources(source, stage, generated, 'Windows', candidate['architecture'], moduleinfo_reader(build_dir))
+        installer_sources(
+            source,
+            stage,
+            generated,
+            'Windows',
+            candidate['architecture'],
+            moduleinfo_reader(build_dir),
+            install_probe(build_dir),
+        )
         installer = output / filename.replace('.zip', '-unsigned-setup.exe')
         run(
             [

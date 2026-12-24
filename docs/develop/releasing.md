@@ -165,6 +165,11 @@ it reads, before installing anything, with `convolver-moduleinfo-reader.exe`:
 the VST3 SDK's own parser, built for the installer's architecture with the
 plug-in and carried inside the installer (REL-31;
 [`moduleinfo_reader.cpp`](../../plugins/vst3/moduleinfo_reader.cpp)).
+Before an upgrade changes anything, it runs `install-probe.exe`, also built
+with the plug-in, on the bundle and the previous version's files, and stops
+with nothing changed if another program holds one, or if a drive lacks room
+for the new files (REL-55;
+[`install_probe.cpp`](../../plugins/vst3/install_probe.cpp)).
 
 The VST trademark wording jrp approved, and Steinberg's VST Compatible logo,
 are in the README, every packaged guide that mentions VST, the VST3 bundle's
@@ -180,7 +185,8 @@ What the candidates check automatically, on the runner that built each one unles
 | `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
 | `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with four receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
-| `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
+| `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, one that serves only the other architecture (REL-56), or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
+| `windows_side_by_side.py` (Windows only, in its own job once every platform is built, once with each package installed first) | Both Windows packages on one runner: the previous published release of each, then an upgrade of each to the candidate (with the second's previous release uninstalled by its own uninstaller, and installed again, once the first is the candidate), both installed plug-ins started in their matching VSTHost, then the first removed and the survivor started again before reinstalling the first. The host's own session must name the candidate version, architecture and installed file, and start in stereo. An unavailable verified host is recorded as a skip. After every step the other package's files and registry values are unchanged, so are the folders both share in the user's account (a per-user `Convolver.vst3` with both binaries, the log, Older copies), each bundle holds only its own architecture's binary, and the candidate's files match its ZIP (REL-56) |
 | `clean_machine.py --install --validator --summary` (Windows only, in its own job once every platform is built, on the newest Windows image and on Windows Server 2022) | Each Windows package installs silently with exactly the ZIP's files; its installed CLI renders a first-use example; the installed plug-in loads, and the VST3 SDK validator built for the package's architecture processes audio through it, as a host of that architecture does; the uninstaller removes it all. Each case's job summary records the image, the Microsoft C++ runtime installed, the files' SHA-256 and the result (CI-88) |
 
 The native upgrade checks cover installations with and without Try an
@@ -532,9 +538,11 @@ full releases only. Its merge makes the tag.
    no audio); on Linux `package_smoke.py` also loads the LV2 library and
    checks the plug-ins it describes against its `manifest.ttl` and
    `identities.json` ([`lv2_bundle.py`](../../tests/release/lv2_bundle.py)); on Windows the installer is also run silently and must install
-   exactly the ZIP's files, byte for byte, plus its uninstaller, and again
-   over itself, as an upgrade does, with the installed uninstaller held
-   as a running program's file is (REL-54), the
+   exactly the ZIP's files, byte for byte, plus its uninstaller; installed
+   again over itself, as an upgrade does, with the installed uninstaller or
+   plug-in open in another program, it must stop and change nothing
+   (REL-55), and with the uninstaller held as a running program's file is
+   (REL-54) it must finish; the
    installed CLI renders a first-use example and the installed library
    loads, and the uninstaller must remove every file and registry key. On
    macOS the `.pkg` is installed and checked as on the build machine
@@ -906,7 +914,10 @@ the candidate's hashes and linked to a section of that page:
   GarageBand needs G2. Intel REAPER needs the translated VST3 checker
   for VST3 and the translated `auval` check plus H1 for the Audio Unit.
   Each named answer must start with `ok`. Older logs also accept an
-  initial yes or pass. Review all answers, including failures and skips,
+  initial yes or pass. The report lists host questions left out of this
+  run from the log's `EVIDENCE omitted` line where present. Neither a
+  screenshot nor a CI result supplies a missing answer. Review all
+  answers, including failures and skips,
   before signing off. The licence review also stays pending.
   The gate refuses `pending`. Whoever
   reads the guided answers, which the page lists, and the dependency table
