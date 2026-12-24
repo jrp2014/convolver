@@ -65,6 +65,11 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Mac plug-ins (PLUG-115): Escape cancels an unfinished Gain or Mix
+  edit. With no edit to cancel, the VST3 leaves Escape to the host.
+- Host notes (REL-3): the [GarageBand notes](docs/use/plugin-hosts.md#garageband)
+  say that its Undo does not take back a change to a plug-in's settings,
+  Apple's own effects included, and can remove a newly inserted plug-in.
 - Plug-in window (PLUG-123): each curve's label at the end of Response's
   plot is in the text colour, after a short sample of the curve's colour
   and line pattern. Up to 1.4.71 the labels were in the curve's colour,
@@ -108,6 +113,15 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- The Mac smoke test and its report separate Q4's Gain checks. Only
+  REAPER gets the second Escape and Undo questions. Test Undo on a
+  fresh Gain edit before closing the FX chain. GarageBand's Undo can
+  remove the plug-in.
+- Releases (REL-3): v1.4.80 stays unpublished. Its
+  [record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md)
+  has the first run of the reworked Mac smoke test (29 of 29 automatic
+  checks and 36 of 45 answers passed), jrp's diagnosis of the two Q4
+  failures and his five Windows checks, all passed.
 - Convolver Doctor (DIAG-51): `convolver-doctor.exe`, built on Windows from
   `portable/doctor*.cpp`, writes a read-only report of Convolver on the
   computer it runs on: Windows and its Visual C++ runtimes, both installers'

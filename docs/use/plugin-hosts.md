@@ -64,6 +64,13 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 
 ## GarageBand
 
+- To discard a number you are typing in Gain or Mix, press Escape
+  before leaving the box. GarageBand's **Undo** does not take back a change
+  to a plug-in's settings: straight after you insert Convolver, it removes
+  Convolver from the track, whatever you have set since, and **Redo** brings
+  it back with those settings; later, it may offer only *Can't Undo*. It
+  treats Apple's own effects the same way (GarageBand 10.4.15, 24 December
+  2026). To go back, set the old value again in the window.
 - GarageBand runs an effect on a mono track with one channel: put a stereo
   filter on a stereo track; the window's refusal note says so
   ([Convolver's window](plugin-window.md)).
@@ -89,12 +96,6 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   (GarageBand 10.4.15). Up to 1.4.71 it opened at that other size, so a
   window made large in REAPER could run off a laptop's screen in
   GarageBand.
-- GarageBand's **Undo** does not take back a change to a plug-in's
-  settings. Straight after you insert Convolver, Undo removes it from the
-  track, whatever you have set since, and **Redo** brings it back with
-  those settings; later, it may offer only *Can't Undo*. It treats Apple's
-  own effects the same way (GarageBand 10.4.15, 24 December 2026). Set the
-  old value again in the window instead.
 - A Latency changed while playing reaches GarageBand's delay compensation
   only at the next playback: until you stop and start, the track plays
   out of time with the others by the change (512 frames, 11.6 ms at
@@ -112,7 +113,7 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   ([status and the Convolver log](plugin-status.md)).
 - REAPER offers each key to the VST3 plug-in's window before using it as
   a shortcut. Convolver keeps a key that the control with the focus uses:
-  Space presses a focused button, and on Windows Return sets and Escape
+  Space presses a focused button. On Mac and Windows Return sets and Escape
   cancels what you typed in the Gain or Mix box. Other keys still reach
   REAPER: Space on a slider starts playback, and Escape in a box with
   nothing typed in it closes the window. The Audio Unit's window is not offered keys this way, so there

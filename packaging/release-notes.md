@@ -76,6 +76,13 @@ pre-commit runs it whenever the file changes.
   line, and easy to read; before, faded labels could be as faint as 2.3:1
   against the plot on Windows ([Convolver's
   window]({docs}/plugin-window.md#what-the-window-shows)).
+- **Escape cancels a value you are typing, on macOS too.** In the Gain or
+  Mix box, Escape now puts the current setting back and sets nothing, in
+  the VST3 plug-in and the Audio Unit, as on Windows. Before, the number
+  stayed in the box, and closing the window or leaving the box could still
+  set it and change the sound. With nothing typed, the VST3 plug-in leaves
+  Escape to the host, so in REAPER a second Escape closes the FX window
+  ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
 - The status word at the top of the window keeps one place and width, so a
   change between Waiting for host, Active and Bypassed no longer moves the
   filter's name or the status, on macOS and Windows.

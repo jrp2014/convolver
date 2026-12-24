@@ -636,6 +636,11 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **24 December 2026.** 1.4.80 is not published: the Mac's Escape key is
+  fixed first (PLUG-115), "particularly because a supposedly cancelled edit
+  can still change the sound" (jrp). GarageBand's Undo is no blocker: it
+  treats Apple's own Audio Unit the same way
+  ([record](../archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test)).
 - **24 December 2026.** The Mac smoke test's walkthrough stays in the shell
   script rather than moving into Python (jrp: "I think that this would be
   easier"). Version, sample rate and playback get separate answers, as the
@@ -2581,6 +2586,9 @@ were recorded in the repository; this log is their first written record.
   users have a verified way to load a filter in real CLAP hosts; CI still
   builds and tests it on Linux. See
   [build and packages](plans/2026-12-21-clap-adapter.md#build-and-packages).
+- **24 December 2026.** Convolver Doctor may ship with Microsoft's C++
+  runtime linked in (`/MT`), so that it runs where that runtime is missing;
+  every other Windows file goes on using the one installed on the computer.
 
 ## Documentation
 

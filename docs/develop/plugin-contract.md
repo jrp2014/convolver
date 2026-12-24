@@ -1461,10 +1461,14 @@ How each adapter meets the contract where its format differs:
   focus goes, as before; Escape puts the setting back. A host that
   removes the view while the box still has the focus drops what was
   typed, as on macOS; one that takes the focus from the box first (as
-  REAPER appears to, from 1.4.53's record) sets it as the focus leaves. On macOS Escape in
-  a box does not yet put the setting back (PLUG-115), and the Audio Unit
-  in REAPER is offered no keys (AU-25). Tested by `vst3.editor`
-  (`host_keys()`, and `plot_options()` on Windows) on both systems.
+  REAPER appears to, from 1.4.53's record) sets it as the focus leaves.
+  On macOS both formats intercept plain Escape in the field editor
+  (PLUG-115), leaving input method composition alone. Cancelling restores
+  the current host value without an edit. With nothing to cancel, VST3
+  returns Escape to the host before AppKit can use it for completion; the
+  Audio Unit has no such offer to answer, so there AppKit keeps it.
+  REAPER offers no keys to the Audio Unit (AU-25). Tested by `vst3.editor`
+  (`host_keys()`, and `plot_options()` on Windows) and `au.editor`.
 - **Plot options for screen readers (PLUG-111).** The button is a menu
   button named Plot options, whatever its text shows: on macOS the
   pull-down button's own role, on Windows an element of its own
@@ -1495,8 +1499,9 @@ How each adapter meets the contract where its format differs:
     gestures (`kAudioUnitEvent_BeginParameterChangeGesture` and `End…`,
     sent with `AUEventListenerNotify`), as Apple's generic view does: a
     slider drag from mouse down to mouse up, and a typed value, a menu
-    choice or a reset as one each (PLUG-52), so a host's automation and
-    undo record one change, as VST3's edits do.
+    choice or a reset as one each (PLUG-52). The host decides whether
+    to record an Undo entry for that gesture. GarageBand's project Undo
+    can remove the insert instead.
   - Choose Filter stays a pull-down (`NSPopUpButton`), not an
     `NSComboButton` with Choose File… as its main part: the window
     highlights the button that carries out a fix with `bezelColor`, which

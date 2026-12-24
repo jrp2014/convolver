@@ -90,7 +90,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
-| **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
 
 ### Order after 1.0
@@ -111,7 +110,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117, AU-27 and AU-28 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-115 to PLUG-117, AU-27 and AU-28 are done): PLUG-118 with PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -392,12 +391,6 @@ done once for all three formats:
   changes workspaces, opens the disclosures and changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
-- [ ] **PLUG-115 — Escape puts a Mac setting back.** In the macOS
-  windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
-  put the setting back as it does on Windows: AppKit's field editor takes
-  it as completion (`complete:`). Noticed during VST3-47 (22 December
-  2026). **Done when** Escape there shows the setting again and sets
-  nothing, with a test in `vst3.editor` and `au.editor`.
 - [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
   details.** Pressing Shift with Page Down in Technical details drops the
   text selection instead of extending it. Minor; noticed during #772
@@ -1214,6 +1207,12 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-115 — Escape puts a Mac setting back.** 24 December 2026,
+  PR #804 ([window tests](docs/develop/plugin-testing.md)).
+- [x] **AU-28 — A window the host cannot resize opens on the screen.**
+  24 December 2026: GarageBand 10.4.15 opened 1.4.80's window at its first
+  size, wholly on the screen, after a window as large as the screen in REAPER
+  ([record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test)).
 - [x] **DIAG-51 — Convolver Doctor.** 24 December 2026, PR #799
   ([Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor)).
 - [x] **PLUG-123 — Response's curve labels are readable.**

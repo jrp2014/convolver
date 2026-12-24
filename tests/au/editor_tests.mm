@@ -744,6 +744,67 @@ void window() {
     check(AudioUnitGetParameter(unit.get(), au::gain_parameter, kAudioUnitScope_Global, 0, &now),
           "reset Gain");
     require(now == 0 && gain.doubleValue == at(0), "reset Gain: " + std::to_string(now));
+    // PLUG-115: the AU gets native field-editor events, without the
+    // VST3 host's key offer. Escape must not apply text on later focus loss.
+    const auto escapeKey = [&](NSTextField* field) {
+        auto* edit = static_cast<NSTextView*>(field.currentEditor);
+        require(edit != nil, "Escape: lost the field editor");
+        NSEvent* escape = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                           location:NSZeroPoint
+                                      modifierFlags:0
+                                          timestamp:NSProcessInfo.processInfo.systemUptime
+                                       windowNumber:host.windowNumber
+                                            context:nil
+                                         characters:@"\033"
+                        charactersIgnoringModifiers:@"\033"
+                                          isARepeat:NO
+                                            keyCode:53];
+        [NSApp postEvent:escape atStart:YES];
+        [edit keyDown:[NSApp nextEventMatchingMask:NSEventMaskKeyDown
+                                         untilDate:NSDate.distantPast
+                                            inMode:NSDefaultRunLoopMode
+                                           dequeue:YES]];
+    };
+    const auto cancel = [&](NSTextField* field, NSString* typed, NSString* restored) {
+        require([host makeFirstResponder:field] && field.currentEditor, "Escape: no field editor");
+        auto* edit = static_cast<NSTextView*>(field.currentEditor);
+        [edit selectAll:nil];
+        [edit insertText:typed replacementRange:edit.selectedRange];
+        require([edit.string isEqualToString:typed], "Escape: no pending text");
+        // A host change between refreshes must survive cancellation,
+        // including the precision not shown in the Gain box.
+        if (field == typing)
+            check(AudioUnitSetParameter(unit.get(), au::gain_parameter, kAudioUnitScope_Global, 0,
+                                        -6.46f, 0),
+                  "automated Gain during typing");
+        escapeKey(field);
+        require([field.stringValue isEqualToString:restored] &&
+                    [field.currentEditor.string isEqualToString:restored],
+                "Escape left the unfinished text in " + text(field.accessibilityLabel));
+    };
+    cancel(typing, @"17", @"-6.5");
+    require(close_to(gain.doubleValue, at(-6.46f)), "Escape left the Gain slider behind");
+    [host makeFirstResponder:nil];
+    check(AudioUnitGetParameter(unit.get(), au::gain_parameter, kAudioUnitScope_Global, 0, &now),
+          "Gain after Escape");
+    require(now == -6.46f, "leaving the box after Escape changed Gain");
+    [view resetSetting:0];
+    NSTextField* wet = view.settingValues[2];
+    cancel(wet, @"abc", @"100");
+    auto* again = static_cast<NSTextView*>(wet.currentEditor);
+    require(host.firstResponder == again && mix.doubleValue == 100,
+            "Escape moved focus or changed Mix");
+    [again insertText:@"45" replacementRange:again.selectedRange];
+    [again insertNewline:nil];
+    check(AudioUnitGetParameter(unit.get(), au::mix_parameter, kAudioUnitScope_Global, 0, &now),
+          "Mix after typing again");
+    require(now == 45, "typing after Escape did not set Mix on Return");
+    cancel(wet, @"27", @"45");
+    escapeKey(wet);
+    require([wet.currentEditor.string isEqualToString:@"45"] && mix.doubleValue == 45,
+            "a second Escape disturbed Mix");
+    [host makeFirstResponder:nil];
+    [view resetSetting:2];
     // jrp's GarageBand run (1 November 2026): with a value half typed in the
     // field, Option-click reset the slider, and leaving the field then put
     // the typed value back. A reset or a slider move drops the typing.
@@ -991,7 +1052,11 @@ void window() {
 
     // A host may close the window and keep the view in it: the twice-a-second
     // read stops, so the unit can be disposed of (the independent review).
+    cancel(mixField, @"17", @"65");
     [host close];
+    check(AudioUnitGetParameter(unit.get(), au::mix_parameter, kAudioUnitScope_Global, 0, &now),
+          "Mix after closing");
+    require(now == 65, "closing after Escape changed Mix");
     require(![view refreshIfShown], "a closed window still reads the unit");
     [view removeFromSuperview];
     unit.uninitialize();

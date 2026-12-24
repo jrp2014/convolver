@@ -11,6 +11,13 @@ namespace {
 // PLUG-73: the sizes the Windows window shares (layout in window_model.hpp).
 constexpr CGFloat value_field = layout::value_box; // A setting's typed value.
 constexpr CGFloat unit_field = layout::unit_width;
+
+bool plain_escape(NSEvent* event) {
+    return event.type == NSEventTypeKeyDown &&
+           !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                                    NSEventModifierFlagOption | NSEventModifierFlagShift)) &&
+           [event.charactersIgnoringModifiers isEqualToString:@"\033"];
+}
 } // namespace
 
 @implementation CONVOLVER_SETTING
@@ -178,7 +185,7 @@ constexpr CGFloat unit_field = layout::unit_width;
             value.target = self;
             value.action = @selector(valueTyped:);
             value.cell.sendsActionOnEndEditing = YES;
-            value.delegate = self; // For controlTextDidBeginEditing:.
+            value.delegate = self; // Track typing and handle Escape.
             value.tag = static_cast<NSInteger>(i);
             // DIAG-30: not the slider's name alone, and with its unit, which
             // the field leaves to the label after it ("Gain (dB)").
@@ -396,6 +403,39 @@ constexpr CGFloat unit_field = layout::unit_width;
     const NSInteger tag = static_cast<NSControl*>(note.object).tag;
     if (tag >= 0)
         edits_->typing(static_cast<NSUInteger>(tag));
+}
+
+// PLUG-115: a field editor treats Escape as completion even when there
+// is no typing left to cancel. REAPER needs that key to close the chain.
+- (BOOL)leavesEscapeToHost:(NSEvent*)event focus:(NSView*)focus {
+    if (!plain_escape(event) || ![focus isKindOfClass:[NSTextField class]])
+        return NO;
+    auto* field = static_cast<NSTextField*>(focus);
+    auto* editor = static_cast<NSTextView*>(field.currentEditor);
+    const auto i = static_cast<NSUInteger>(field.tag);
+    return field.delegate == self && i < settings_.count && editor && !editor.hasMarkedText &&
+           !edits_->typed(i);
+}
+
+// Both native AU events and keys offered by a VST3 host reach this delegate.
+// Abort the edit before restoring the number so focus loss cannot set it.
+// Re-enter the field for a fresh edit, as after Return.
+- (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
+    if ((command != @selector(complete:) && command != @selector(cancelOperation:)) ||
+        !plain_escape(NSApp.currentEvent) || editor.hasMarkedText)
+        return NO;
+    const auto i = static_cast<NSUInteger>(control.tag);
+    if (i >= settings_.count || !edits_->typed(i))
+        return NO;
+    [self dropTyping:i];
+    // Automation may have moved the setting since the last refresh.
+    ConvolverSettingGetter get = settings_[i].readValue;
+    const double value = get ? get() : NAN;
+    if (std::isfinite(value))
+        controls_[i].doubleValue = [self position:value at:i];
+    [self show:[self sliderValue:i] at:i];
+    [_values[i] selectText:nil];
+    return YES;
 }
 
 // Return or leaving a box: text the user changed sets the setting, within

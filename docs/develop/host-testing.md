@@ -431,7 +431,9 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 
 I1–I3 keep their old numbers so earlier reports are easy to compare.
 The version, the sample rate and what you hear each have an answer of
-their own; what else a step shows in the window shares one answer. Type
+their own. The [Gain check](#steps-in-every-host) (Q4) also separates
+Return, Escape, closing and the REAPER-only steps. Other observations
+in a window step share one answer. Type
 `ok`, `fail` or `skip`, or `o`, `f` or `s`, then any details after a space,
 for example `f Details showed the previous version`. When one of several
 things in a question is wrong, answer `fail` and name it. Say why you
@@ -1310,17 +1312,31 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    screen, scroll to the end.
    **Q3.** Could you tell there was more to scroll? Did the window stay
    on screen with Log reachable and the last line fully visible?
-4. Click the Gain box, type `-12` and press Return. Press **Clear Peaks**
-   on **Speakers**, then type `-3` in the Gain box and press Escape, then
-   Escape again. Open the window again, type `-3` in the Gain box, close
-   the window with its close button and open it again. Choose the host's
-   Undo, where it has one for plug-in settings. In REAPER, leave *Send all
-   keyboard input to plug-in* off.
-   **Q4.** Was the echo clearly quieter on Return, did the first Escape
-   put −12 back and leave the window open (on macOS it may not yet:
-   PLUG-115), and did the second close the window in REAPER? After the
-   close button, did Gain show −3 or −12? Did you hear the level return
-   on Undo?
+4. **Q4. Gain and Escape.** Leave *Send all keyboard input to plug-in*
+   off in REAPER. Record each answer separately.
+
+   - **Return.** With Echo playing, type `-12` in Gain and press Return.
+     Before moving focus, did the slider move to −12 and the echo get
+     quieter immediately? Then Clear Peaks on **Speakers** or **Outputs**.
+   - **Escape.** Replace the number with `-3` and press Escape once. Did
+     the box return to −12 with the slider still at −12 and the window open?
+   - **Second Escape (REAPER VST3).** Before moving focus or answering,
+     press Escape again. Did the FX chain close? Is Gain still −12 on
+     reopening?
+   - **Undo (REAPER).** Keep the FX chain open. Confirm Gain is −12,
+     setting it with Return if necessary. Note the latest entry and its
+     time in REAPER's Undo history. Type `-3` in Gain and press Return.
+     Undo once only if the slider moved to −3 and the latest entry is a
+     new *Edit FX parameter* for this Convolver. Otherwise skip Undo.
+     Record the entry name.
+     Did Undo restore both the box and slider to −12?
+     A *Close FX chain* entry can undo the closure without restoring Gain.
+   - **Close and reopen.** Set −12 with Return again if necessary. Type
+     `-3` and click the window's close button without pressing Return.
+     Reopen it. Do the box and slider agree? Record the value. A host
+     that moves focus first commits −3. Removing the view first leaves −12.
+     Leave GarageBand's project Undo alone. It can remove the entire insert.
+
 5. Click in the Gain box and press Tab until the focus is back there, then
    Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left
    it, then off (Tab then reaches only the plot and the text), then turn it
