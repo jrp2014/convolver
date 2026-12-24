@@ -779,6 +779,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [problem_row.trailingAnchor
             constraintEqualToAnchor:_problemsArea.contentView.trailingAnchor]
     ]];
+    // TEST-8: a row aligned to the top holds its views off the bottom only
+    // weakly, so the explanation ran to the box's bottom border (1 point
+    // from it at 560 by 640 with a refused file): the padding below the
+    // words, the row's tallest part, is required. (The symbol and the fix
+    // are shorter; the fix, which the row detaches when hidden, could not
+    // keep a constraint of its own.)
+    [problem_row.bottomAnchor constraintGreaterThanOrEqualToAnchor:words_column.bottomAnchor
+                                                          constant:padding]
+        .active = YES;
     widths_.prose(_problemsArea, inner); // The fix stays by the words.
     [self add:_problemsArea after:layout::under_problem];
     // A line across the window sets the problem, which is the whole
