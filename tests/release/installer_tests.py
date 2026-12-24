@@ -81,6 +81,7 @@ class InstallerTests(unittest.TestCase):
                         ' 32',
                         '"x64"',
                         '"$COMMONFILES64\\VST3\\Convolver.vst3"',
+                        '"$COMMONFILES64\\Convolver setup"',
                         'VST3"',
                         'copies"',
                         '"x86_64-win"',
@@ -96,6 +97,7 @@ class InstallerTests(unittest.TestCase):
                         ' 64',
                         '"x86"',
                         '"$COMMONFILES32\\VST3\\Convolver.vst3"',
+                        '"$COMMONFILES32\\Convolver setup"',
                         'VST3"',
                         'copies"',
                         '"x86-win"',
@@ -121,6 +123,7 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
                         'CONVOLVER_COMMON_BUNDLE',
+                        'CONVOLVER_SETUP_COMMON',
                         'CONVOLVER_USER_VST3',
                         'CONVOLVER_USER_OLD_COPIES',
                         'CONVOLVER_PLUGIN_FOLDER',
@@ -709,15 +712,74 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(output.exists())
             reader.write_bytes(b'reader')
             self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
-            install = (output / 'install-files.nsh').read_text(encoding='utf-8')
-            self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
-            self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)
+            # REL-55: every file is written into staging first, never into
+            # its place, and checked there; the bundle then moves in whole.
+            staged = (output / 'stage-files.nsh').read_text(encoding='utf-8')
+            self.assertIn('SetOutPath "$StageBundle\\Contents\\x86_64-win"', staged)
+            self.assertNotIn('$COMMONFILES64', staged)
+            self.assertNotIn('$INSTDIR', staged)
+            self.assertNotIn('RMDir', staged)
+            self.assertEqual(
+                (output / 'check-files.nsh').read_text(encoding='utf-8'),
+                '!insertmacro CheckStaged "$StageBundle\\Contents\\x86_64-win\\Convolver.vst3"\n',
+            )
+            self.assertFalse((output / 'install-files.nsh').exists())
             # REL-34: the installer checks that bundle before it changes anything.
             architecture = (output / 'architecture.nsh').read_text(encoding='utf-8')
             self.assertIn('!define CONVOLVER_COMMON_BUNDLE "$COMMONFILES64\\VST3\\Convolver.vst3"', architecture)
             nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
             on_init = nsis[nsis.index('Function .onInit') : nsis.index('FunctionEnd', nsis.index('Function .onInit'))]
             self.assertIn('Call CheckCommonCopy', on_init)
+
+    def test_windows_upgrade_moves_the_install_folders_files_one_by_one(self):
+        # REL-55: the install folder's files move into place one by one, the
+        # new uninstaller first, and back in the reverse order; files of the
+        # user's own there are never in either list.
+        with tempfile.TemporaryDirectory() as temporary:
+            stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
+            for name in (
+                'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3',
+                'bin/convolver.exe',
+                'docs/use/a.md',
+            ):
+                (stage / name).parent.mkdir(parents=True, exist_ok=True)
+                (stage / name).write_bytes(b'owned')
+            reader = Path(temporary) / 'reader.exe'
+            reader.write_bytes(b'reader')
+            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
+            place = (output / 'place-files.nsh').read_text(encoding='utf-8').splitlines()
+            unplace = (output / 'unplace-files.nsh').read_text(encoding='utf-8').splitlines()
+            files = ['Uninstall.exe', 'bin\\convolver.exe', 'docs\\use\\a.md']
+            self.assertEqual(place, [f'!insertmacro PlaceInstallFile "{name}"' for name in files])
+            self.assertEqual(unplace, [f'!insertmacro UnplaceInstallFile "{name}"' for name in reversed(files)])
+            staged = (output / 'stage-files.nsh').read_text(encoding='utf-8')
+            self.assertIn('SetOutPath "$StageInstall\\docs\\use"', staged)
+        nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+        main = nsis[
+            nsis.index('Section "Convolver" SecMain') : nsis.index(
+                'SectionEnd', nsis.index('Section "Convolver" SecMain')
+            )
+        ]
+        # The previous version's uninstaller never runs during an upgrade.
+        self.assertNotIn('ExecWait', main)
+        # The registry names the new version only once every file is in place.
+        self.assertLess(main.index('place-files.nsh'), main.index('WriteRegStr'))
+        self.assertLess(main.index('WriteRegStr'), main.index('Delete "${CONVOLVER_UPGRADE_RECORD}"'))
+
+    def test_windows_upgrade_reads_the_previous_versions_file_list(self):
+        # REL-55: installer.nsi (ForEachPreviousFile) reads the installed
+        # artifact-manifest.json one file a line, below a line '  "files": {',
+        # as verify_artifact.py and sign_candidate.py write it.
+        manifest = {'platform': 'windows-x86_64', 'files': {'bin/convolver.exe': 'a' * 64, 'VERSION.txt': 'b' * 64}}
+        lines = (json.dumps(manifest, indent=2) + '\n').splitlines()
+        start = lines.index('  "files": {')
+        self.assertEqual(lines[start + 1], f'    "bin/convolver.exe": "{"a" * 64}",')
+        self.assertEqual(lines[start + 3], '  }')
+        for writer in ('scripts/release/verify_artifact.py', 'scripts/release/sign_candidate.py'):
+            text = (ROOT / writer).read_text(encoding='utf-8')
+            self.assertIn('json.dumps(manifest, indent=2)', text, writer)
+        nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+        self.assertIn("""${If} $R6 == '  "files": {'""", nsis)
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):

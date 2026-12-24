@@ -919,16 +919,6 @@ PLUG-119's design is agreed. The governing principle: changing what the
 window shows should change its geometry, focus and dealings with the host
 as little as possible. Native AppKit and Win32 controls stay.
 
-- [ ] **REL-55 — Keep the working version when a Windows upgrade fails.**
-  Setup runs the previous version's uninstaller before it knows the new
-  files can be installed, so an uninstaller held without delete sharing,
-  or a file in use, leaves no working Convolver. A design note comes
-  first for jrp: put the new files beside the old ones and check them,
-  rename the old installation aside, move the new one in, and move the old
-  one back if any step fails. **Done when** the clean machines (x64, Win32
-  and Arm) show that an uninstaller held without delete sharing and a
-  plug-in file in use each leave the previous version working, with a
-  plain message, and an ordinary upgrade still finishes.
 - [ ] **REL-57 — Smoke evidence names the candidate that played.**
   `evidence.py` can draft a host test whose installed version was not
   confirmed: GarageBand needs neither part C's "Audio Unit is X" nor G1.

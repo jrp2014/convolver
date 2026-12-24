@@ -141,19 +141,28 @@ The folder you chose at installation contains the following files.
 
 ### Upgrading on Windows
 
-The installer removes the previous version's files first. It replaces a
-Convolver bundle copied by hand into the shared VST3 folder as a whole.
-If the `Convolver.vst3` there is another
+The installer writes the new version beside the installed one first, in
+two `Convolver setup` folders (one in Common Files, beside the VST3
+folder, and one in the installation folder), and checks it. Only then does it move the previous version's files aside and
+the new ones into place, and it removes the previous version once every
+file is in place. Files of your own in the installation folder, such as
+presets you saved there, stay. If Windows will not let a file move,
+because a plug-in host or another program still has it open, the
+installer waits up to 10 seconds, then puts everything back and stops
+with a message naming the file: the previous version is still installed
+and works. Close your plug-in hosts, or restart Windows, and run the
+installer again (a silent installation ends with exit code 1). If an
+installation is interrupted, for example by a power cut, the next run of
+the installer puts the previous version back before it starts.
+
+The installer replaces a Convolver bundle copied by hand into the shared
+VST3 folder as a whole. If the `Convolver.vst3` there is another
 product's, cannot be identified, or also holds the plug-in for the other
 kind of Windows host (32-bit or 64-bit), the installer leaves it alone
 and stops before changing anything, naming the bundle (a silent
 installation ends with exit code 1): move it out of that folder and run
-the installer again. What an upgrade interrupted by an open host leaves
-behind is still replaced. If Windows keeps the previous version's
-uninstaller in use for a moment after removing that version, as it does
-for the x64 installer on Windows on Arm, the installer waits up to 10
-seconds, then moves it aside as `Uninstall-previous.exe` for Windows to
-delete at the next restart.
+the installer again. What an upgrade by an older installer, interrupted
+by an open host, left behind is still replaced.
 
 Hosts look in your own account's plug-in folder before the all-users one.
 If your account's VST3 folder

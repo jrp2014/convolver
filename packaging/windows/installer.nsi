@@ -20,7 +20,7 @@ OutFile "${OUTPUT}"
 InstallDir "${CONVOLVER_PROGRAM_FILES}\Convolver"
 ; No InstallDirRegKey: NSIS reads it in the 32-bit registry view before
 ; .onInit can choose one, so the x64 installer would offer the 32-bit
-; package's folder. An upgrade removes the previous version wherever it is.
+; package's folder. An upgrade replaces the previous version wherever it is.
 RequestExecutionLevel admin
 Var PreviousInstallDir
 ; REL-55: the version the registry records, which an upgrade that stops
@@ -553,8 +553,8 @@ Section "Convolver" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion" "${CONVOLVER_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   Delete "${CONVOLVER_UPGRADE_RECORD}"
-  ; What Windows still holds, such as the previous uninstaller for a moment
-  ; after it ran (REL-54), goes at the next restart.
+  ; What Windows still holds, such as an uninstaller x64 emulation keeps
+  ; mapped (REL-54), goes at the next restart.
   RMDir /r /REBOOTOK "${CONVOLVER_SETUP_COMMON}"
   RMDir /r /REBOOTOK "$INSTDIR\${CONVOLVER_SETUP}"
   ${If} $PreviousInstallDir != ""
