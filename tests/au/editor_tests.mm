@@ -2679,6 +2679,7 @@ void usable_everywhere() {
     [view refresh];
     usable("Bypass");
     unit.set_bypass(false);
+    render_block(unit, 2, 2); // PLUG-27: refused only while the host renders.
     require(![view loadFile:@(three.c_str())], "usable: the three-channel file was accepted");
     [view refresh];
     usable("a refusal");
