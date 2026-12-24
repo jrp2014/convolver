@@ -1107,9 +1107,9 @@ A smaller note from jrp's outside review of the 1.4.31 release
   job `vst3 (windows-latest, AUTO, Win32)`, 23 December 2026). It was the
   first such failure in 60 vst3 runs; the overnight run an hour earlier
   and the run started again on the tag passed on the same code. The check
-  keeps only Convolver's log, so nothing shows what VSTHost did. **Done
-  when** the check also keeps what VSTHost was doing when it gives up (its
-  window title, whether the process is alive, a screenshot) and the next
+  keeps only Convolver's log, so nothing shows what VSTHost, still
+  running at 45 s, was doing. **Done when** the check also keeps that when
+  it gives up (its window title, a screenshot) and the next
   such failure is explained, or it has not come back in CI by the end of
   March 2027.
 
