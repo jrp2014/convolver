@@ -12,9 +12,21 @@ execute_process(COMMAND "${DOCTOR}" --save "${REPORT}" RESULT_VARIABLE status TI
 if(NOT status MATCHES "^[01]$")
     message(FATAL_ERROR "convolver-doctor --save exited with ${status}, not 0 or 1")
 endif()
+# On Windows, file(READ) turns CRLF into LF, so the saved bytes are checked
+# in hexadecimal: a UTF-8 byte order mark, then Windows line ends.
+file(READ "${REPORT}" bytes HEX)
+string(FIND "${bytes}" "efbbbf" at)
+if(NOT at EQUAL 0)
+    message(FATAL_ERROR "The saved report does not start with a UTF-8 byte order mark")
+endif()
+string(FIND "${bytes}" "0d0a436f6d70757465720d0a" at)
+if(at EQUAL -1)
+    message(FATAL_ERROR "The saved report lacks \"Computer\" on a line of its own ending in CRLF")
+endif()
 file(READ "${REPORT}" report)
+string(REPLACE "\r\n" "\n" report "${report}")
 message(STATUS "The report (status ${status}):\n${report}")
-foreach(part "Convolver Doctor " "Read-only: Convolver Doctor changed nothing" "\r\nComputer\r\n"
+foreach(part "Convolver Doctor " "Read-only: Convolver Doctor changed nothing" "\nComputer\n"
         "  Windows: " "  Processor: " "Installed apps" "Plug-ins in the folders hosts scan"
         "Which copy each kind of host finds")
     string(FIND "${report}" "${part}" at)
@@ -25,7 +37,7 @@ endforeach()
 if(status EQUAL 0)
     string(FIND "${report}" "Nothing needs attention." at)
 else()
-    string(FIND "${report}" "attention:\r\n- " at)
+    string(FIND "${report}" "attention:\n- " at)
 endif()
 if(at EQUAL -1)
     message(FATAL_ERROR "Status ${status} does not match the report's summary")
