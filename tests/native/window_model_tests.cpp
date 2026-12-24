@@ -715,11 +715,20 @@ void frame_tests() {
             "the Latency note's texts");
 
     // The opening size: the user's last, or 560 by 640, within the screen.
+    // AU-28: GarageBand's plug-ins run in AUHostingService (its log names
+    // AUHostingServiceXPC_arrow), whose windows keep their opening size.
+    require(host_keeps_window_size("AUHostingServiceXPC_arrow") &&
+                host_keeps_window_size("AUHostingService") && !host_keeps_window_size("REAPER") &&
+                !host_keeps_window_size("auval") && !host_keeps_window_size(""),
+            "the hosts that keep the window's size");
     require(opening_size({}, {}, 500) == FrameSize{layout::width, opening_height},
             "the first window");
     require(opening_size({900, 800}, {}, 500) == FrameSize{900, 800}, "the user's size");
-    require(opening_size({2400, 1300}, {1440, 860}, 500) == FrameSize{1440, 860},
-            "within the screen");
+    require(opening_size({2400, 1300}, {1440, 860}, 500) ==
+                FrameSize{1440 - host_frame.width, 860 - host_frame.height},
+            "within the screen, with room for the host's frame (PLUG-120)");
+    require(opening_size({1440, 860}, {1440, 900}, 500) == FrameSize{1440 - host_frame.width, 804},
+            "a remembered size as large as the screen leaves the host's frame on it");
     require(opening_size({400, 300}, {1440, 860}, 500) == FrameSize{layout::width, 500},
             "no smaller than the least");
     require(opening_size({}, {1000, 400}, 500).height == 500,

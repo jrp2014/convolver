@@ -455,13 +455,17 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
     return FrameChange::display;
 }
 
+bool host_keeps_window_size(std::string_view program) {
+    return program.starts_with("AUHostingService");
+}
+
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
     FrameSize s{window_width(remembered.width),
                 remembered.height > 0 ? remembered.height : opening_height};
     if (screen.width > 0)
-        s.width = std::max(layout::width, std::min(s.width, screen.width));
+        s.width = std::max(layout::width, std::min(s.width, screen.width - host_frame.width));
     if (screen.height > 0)
-        s.height = std::min(s.height, screen.height);
+        s.height = std::min(s.height, screen.height - host_frame.height);
     s.height = std::max(s.height, least);
     return s;
 }

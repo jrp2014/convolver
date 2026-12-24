@@ -172,11 +172,6 @@ pre-commit runs it whenever the file changes.
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
   and choose it there, as the window advises ([GarageBand]({docs}/plugin-hosts.md#garageband)).
-- In GarageBand you cannot resize Convolver's window, and it opens at the
-  size you last gave it in another host, so a window made large in REAPER
-  can run off a smaller screen in GarageBand: drag it back by its title
-  bar, or make it smaller in REAPER, and GarageBand opens it at that size
-  too ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 
 ## Checks and earlier versions
 

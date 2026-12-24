@@ -18,6 +18,7 @@
 #include "../native/require.hpp"
 #include "../native/riff_wave.hpp"
 #include "../native/temp_path.hpp"
+#include "../native/usable_sizes.hpp"
 #include "au/au_host.hpp"
 #import "diagnostic_view.h"
 #include "filter_file.hpp"
@@ -25,6 +26,7 @@
 #include "host_report.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -329,8 +331,14 @@ void window() {
     CONVOLVER_DIAGNOSTIC_VIEW* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>(made);
     // PLUG-110: the opening size, 560 by 640 with no size remembered,
     // whatever size the host offers (jrp's GarageBand run: the first version
-    // filled a large window and left it mostly blank).
-    require(NSWidth(view.frame) == 560 && NSHeight(view.frame) == convolver::view::opening_height,
+    // filled a large window and left it mostly blank); shorter only on a
+    // screen with no room for 640 and the host's frame (PLUG-120), as CI's
+    // Macs have.
+    const double screen_room =
+        NSHeight(NSScreen.mainScreen.visibleFrame) - convolver::view::host_frame.height;
+    require(NSWidth(view.frame) == 560 && NSHeight(view.frame) <= convolver::view::opening_height &&
+                NSHeight(view.frame) >=
+                    std::min(convolver::view::opening_height, screen_room) - 0.5,
             "empty window size " + std::to_string(NSWidth(view.frame)) + " x " +
                 std::to_string(NSHeight(view.frame)));
     NSView* offered = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(1270, 1120)];
@@ -2402,6 +2410,9 @@ void response_workspace() {
     {
         require(view.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable),
                 "the view does not resize with the host's window");
+        // From 560 by 640, as on a screen with room for it and the host's
+        // frame (CI's is shorter, so the view opened shorter: PLUG-120).
+        [view takeSize:NSMakeSize(560, convolver::view::opening_height) user:NO];
         const NSRect opened = view.frame;
         const NSRect plot_opened = response.plot.frame;
         require(NSWidth(opened) == 560, "resizing: at 560 points");
@@ -2539,6 +2550,194 @@ AudioUnitParameterValue status_value(Unit& unit) {
 }
 // Faults Render counts: the report explains them and keeps Render's Fault,
 // and an open window polling it logs them once, not on every read.
+// TEST-8 (jrp's review of 1.4.70): the window is usable, not only the
+// right size, at 560 by 640, 760 by 680, 1280 by 800 and 3440 by 1440 and
+// in a window a host forces smaller (420 by 360), through no filter, a
+// filter, Bypass, a refusal and each workspace. In a window made from a view
+// controller, as GarageBand's view hosting makes it (the 1.4.68 candidate's
+// showed only its top line there): Choose Filter, the whole status word,
+// Bypass, the workspace bar, the workspace and playback are in view, and
+// no part of the problem's notice reaches its box's edge (1.4.71's no-filter
+// hint sat on the border). Forced smaller, Bypass stays in view; the rest
+// scrolls (PLUG-110). AppKit lays the window out in points, the same at 1x
+// and 2x, and CI's Macs have a 1x screen, so this runs at 1x.
+void usable_everywhere() {
+    TemporaryFolder folder;
+    const auto stereo = folder / "stereo.wav", three = folder / "three.wav";
+    write_impulse_wav(stereo, 44100, 2, 64);
+    write_impulse_wav(three, 44100, 3, 64);
+    Unit unit;
+    check(unit.configure(44100, 2, 2, 512), "usable: formats");
+    check(unit.initialize(), "usable: initialization");
+    Class cls = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[cls alloc] init];
+    auto* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                            withSize:NSZeroSize]);
+    require(view != nil, "usable: no view");
+    NSViewController* controller = [[NSViewController alloc] init];
+    controller.view = [[NSView alloc] initWithFrame:view.frame];
+    [controller.view addSubview:view];
+    NSWindow* window = [NSWindow windowWithContentViewController:controller];
+    window.styleMask |= NSWindowStyleMaskResizable;
+    window.releasedWhenClosed = NO;
+    [window layoutIfNeeded];
+    const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
+    const auto usable = [&](const std::string& state) {
+        for (const auto& s : convolver::test::usable_sizes) {
+            [window setContentSize:NSMakeSize(s.width, s.height)];
+            [window layoutIfNeeded];
+            [view layoutSubtreeIfNeeded];
+            const std::string at = "usable: " + state + " at " +
+                                   std::to_string(static_cast<int>(s.width)) + " x " +
+                                   std::to_string(static_cast<int>(s.height));
+            require(std::abs(NSWidth(view.frame) - s.width) <= 0.5 &&
+                        std::abs(NSHeight(view.frame) - s.height) <= 0.5,
+                    at + ": the view is " + text(NSStringFromRect(view.frame)));
+            const NSRect bounds = NSInsetRect(view.bounds, -0.5, -0.5);
+            // In the view and not clipped by any scroll view on the way
+            // (visibleRect), so that a control scrolled under the top line
+            // fails.
+            const auto shown = [&](NSView* v) {
+                return v != nil && !v.isHiddenOrHasHiddenAncestor &&
+                       NSContainsRect(bounds, in_view(v)) &&
+                       NSWidth(v.visibleRect) >= NSWidth(v.bounds) - 0.5 &&
+                       NSHeight(v.visibleRect) >= NSHeight(v.bounds) - 0.5;
+            };
+            // The Audio Unit has no Bypass of its own: hosts bypass it.
+            require(view.bypassButton.hidden || shown(view.bypassButton),
+                    at + ": Bypass at " + text(NSStringFromRect(in_view(view.bypassButton))));
+            if (s.forced)
+                continue;
+            require(shown(view.chooseButton) && shown(view.statusField),
+                    at + ": Choose Filter at " +
+                        text(NSStringFromRect(in_view(view.chooseButton))) + ", the status at " +
+                        text(NSStringFromRect(in_view(view.statusField))));
+            require(view.statusField.fittingSize.width <= NSWidth(view.statusField.frame) + 0.5,
+                    at + ": the status word is cut: " + text(view.statusField.stringValue));
+            require(shown(view.workspaceBar),
+                    at + ": the workspace bar at " +
+                        text(NSStringFromRect(in_view(view.workspaceBar))));
+            NSArray<NSView*>* workspaces =
+                @[ view.responseWorkspace, view.speakersWorkspace, view.detailsWorkspace ];
+            const NSInteger chosen = view.workspaceBar.selectedSegment;
+            require(chosen >= 0 && chosen < static_cast<NSInteger>(workspaces.count),
+                    at + ": no workspace chosen");
+            NSView* workspace = workspaces[static_cast<NSUInteger>(chosen)];
+            NSView* pane =
+                workspace.enclosingScrollView ? workspace.enclosingScrollView : workspace;
+            require(!workspace.isHiddenOrHasHiddenAncestor && shown(pane) &&
+                        NSHeight(in_view(pane)) >= 40,
+                    at + ": the workspace at " + text(NSStringFromRect(in_view(pane))));
+            // Playback: Gain's and Mix's sliders and the Gain mode and
+            // Latency menus, each shown in the window, never hidden.
+            require(view.settingSliders.count == 2 && view.settingMenus.count == 2,
+                    at + ": " + std::to_string(view.settingSliders.count) + " sliders and " +
+                        std::to_string(view.settingMenus.count) + " menus in playback");
+            for (NSView* v in [static_cast<NSArray<NSView*>*>(view.settingSliders)
+                     arrayByAddingObjectsFromArray:view.settingMenus])
+                require(shown(v),
+                        at + ": playback hidden or at " + text(NSStringFromRect(in_view(v))));
+            NSBox* box = view.problemsArea;
+            if (box.isHiddenOrHasHiddenAncestor)
+                continue;
+            const NSRect inside = NSInsetRect(box.bounds, box.borderWidth + 1, box.borderWidth + 1);
+            NSScrollView* scroll = view.explanationView.enclosingScrollView;
+            for (NSView* v in @[ view.problemHeadlineField, scroll, view.problemFixButton ]) {
+                const NSRect r = [box convertRect:v.bounds fromView:v];
+                require(v.isHiddenOrHasHiddenAncestor || NSContainsRect(inside, r),
+                        at + ": the notice's " + text(NSStringFromClass([v class])) + " at " +
+                            text(NSStringFromRect(r)) + " reaches its box's edge, " +
+                            text(NSStringFromRect(box.bounds)) + " (fitting " +
+                            text(NSStringFromSize(box.fittingSize)) + ", row " +
+                            text(NSStringFromRect(box.contentView.subviews.firstObject.frame)) +
+                            ", headline " +
+                            text(NSStringFromRect([box convertRect:view.problemHeadlineField.bounds
+                                                          fromView:view.problemHeadlineField])) +
+                            ", in the view " + text(NSStringFromRect(in_view(box))) +
+                            "): " + text(view.problemHeadlineField.stringValue));
+            }
+            const CGFloat headline =
+                [view.problemHeadlineField.cell
+                    cellSizeForBounds:NSMakeRect(0, 0, NSWidth(view.problemHeadlineField.frame),
+                                                 CGFLOAT_MAX)]
+                    .height;
+            require(headline <= NSHeight(view.problemHeadlineField.frame) + 0.5,
+                    at + ": the headline is cut: " + text(view.problemHeadlineField.stringValue));
+            if (!scroll.isHiddenOrHasHiddenAncestor) {
+                NSLayoutManager* layout = view.explanationView.layoutManager;
+                [layout ensureLayoutForTextContainer:view.explanationView.textContainer];
+                const CGFloat used =
+                    NSHeight([layout usedRectForTextContainer:view.explanationView.textContainer]);
+                const bool scrolls = scroll.hasVerticalScroller && !scroll.verticalScroller.hidden;
+                require(used <= NSHeight(scroll.contentView.bounds) + 0.5 || scrolls,
+                        at + ": the notice's text needs " + std::to_string(used) + " points, has " +
+                            std::to_string(NSHeight(scroll.contentView.bounds)) +
+                            " and does not scroll: " + text(view.explanationView.string));
+            }
+        }
+    };
+    [view refresh];
+    usable("no filter");
+    require([view loadFile:@(stereo.c_str())], "usable: the stereo file was refused");
+    [view refresh];
+    usable("a filter");
+    unit.set_bypass(true);
+    [view refresh];
+    usable("Bypass");
+    unit.set_bypass(false);
+    render_block(unit, 2, 2); // PLUG-27: refused only while the host renders.
+    require(![view loadFile:@(three.c_str())], "usable: the three-channel file was accepted");
+    [view refresh];
+    usable("a refusal");
+    for (NSInteger segment : {1, 2, 0}) {
+        [view showWorkspace:segment];
+        [view refresh];
+        usable("workspace " + std::to_string(segment));
+    }
+    [window close];
+    unit.uninitialize();
+}
+
+// AU-28 (1.4.71 in GarageBand): in AUHostingService, where Apple's view
+// hosting runs GarageBand's plug-ins and keeps the window at the size it
+// opens at, the window opens at the first size, not at the size the user
+// last gave a window in another host (REAPER's 1469 by 982 ran off a
+// laptop's screen); in this program it opens at the remembered size.
+void hosting_service_size() {
+    namespace view = convolver::view;
+    const auto file = view::response_preferences_path();
+    require(!file.empty(), "no Response preferences file");
+    auto p = view::read_response_preferences(file);
+    p.window_width = 1200;
+    p.window_height = 900;
+    require(view::write_response_preferences(file, p), "remember 1200 by 900");
+    Unit unit;
+    Class cls = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[cls alloc] init];
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    // setprogname() keeps the pointer it is given, not a copy, so the
+    // original stays the one getprogname() gave (argv[0]'s, for the life of
+    // the process).
+    const char* const program = getprogname();
+    for (const bool service : {true, false}) {
+        setprogname(service ? "AUHostingServiceXPC_arrow" : program);
+        auto* opened =
+            static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                       withSize:NSZeroSize]);
+        require(opened != nil, "no view in the hosting service's test");
+        const auto expected = view::opening_size(
+            service ? view::FrameSize{} : view::FrameSize{1200, 900},
+            {NSWidth(screen), NSHeight(screen)}, [opened sizeWithin:NSMakeSize(560, 0)].height);
+        require(std::abs(NSWidth(opened.frame) - expected.width) <= 1 &&
+                    std::abs(NSHeight(opened.frame) - expected.height) <= 1,
+                std::string(service ? "in AUHostingService" : "in this program") +
+                    ", the window opened at " + text(NSStringFromRect(opened.frame)));
+    }
+    setprogname(program);
+    p.window_width = p.window_height = 0;
+    require(view::write_response_preferences(file, p), "forget the size");
+}
+
 void faults(const au_test::LogSince& log) {
     Unit unit;
     check(unit.load(state_of(identity(44100, 2))), "stereo preset");
@@ -2623,6 +2822,8 @@ int main() {
             responsive();
             response_workspace();
             replace_analysis();
+            usable_everywhere();
+            hosting_service_size();
             faults(log);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

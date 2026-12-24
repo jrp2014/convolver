@@ -62,6 +62,7 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <array>
@@ -80,6 +81,7 @@
 
 #ifdef _MSC_VER
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "shcore.lib") // GetDpiForMonitor
 #endif
 
 namespace convolver::vst3 {
@@ -2116,19 +2118,44 @@ void Editor::scale_to(double scale) {
 
 // PLUG-110: the size the window opens at, which getSize() gives the host
 // before it attaches the view: the size the user last gave a window, or
-// 560 by 640 units, within the main screen's work area and no shorter
-// than the least height. A size the screen limits is not the user's, so
-// it is not remembered.
+// 560 by 640 units, within the work area of the host window's monitor
+// less the host's frame (PLUG-120), and no shorter than the least height.
+// A size the screen limits is not the user's, so it is not remembered.
 void Editor::open_at_size() {
+    // The view has no window yet, so the host's is the foreground window
+    // when it is this process's (the host just asked for the view), or else
+    // the one under the pointer (a bridged host's window is another
+    // process's). SPI_GETWORKAREA gave the primary monitor's.
+    HWND front = GetForegroundWindow();
+    DWORD process = 0;
+    if (front)
+        GetWindowThreadProcessId(front, &process);
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    const HMONITOR monitor = front && process == GetCurrentProcessId()
+                                 ? MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY)
+                                 : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof info;
     RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    if (GetMonitorInfoW(monitor, &info))
+        work = info.rcWork;
+    else
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    // The work area is in that monitor's pixels, which may be at another
+    // scale than the system's or the host's (scale_): in units at its own.
+    UINT dpi_x = 0, dpi_y = 0;
+    const double monitor_scale =
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0
+            ? dpi_x / 96.0
+            : scale_;
     const double remembered_width = preferences_.window_width;
     const double remembered_height = preferences_.window_height;
     width_ = window_width(remembered_width);
-    const auto opening =
-        opening_size({remembered_width, remembered_height},
-                     {(work.right - work.left) / scale_, (work.bottom - work.top) / scale_},
-                     least_pixels(width_) / scale_);
+    const auto opening = opening_size(
+        {remembered_width, remembered_height},
+        {(work.right - work.left) / monitor_scale, (work.bottom - work.top) / monitor_scale},
+        least_pixels(width_) / scale_);
     width_ = window_width(opening.width);
     height_ = opening.height;
     rect = ViewRect(0, 0, px(opening.width), px(opening.height));

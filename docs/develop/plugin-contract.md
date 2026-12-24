@@ -1283,7 +1283,8 @@ How each adapter meets the contract where its format differs:
   shared view's opening size (`getSize`), which `attached()` adds to the
   host's view and `removed()` takes away. PLUG-110 (the stable frame): the
   view opens at the size the user last gave a window, or 560 by 640 points,
-  within the screen and no shorter than its least height
+  within the screen less room for the host's frame (`host_frame`,
+  PLUG-120) and no shorter than its least height
   (`opening_size()` in `portable/window_model.hpp`), and never asks the
   host for another size after that (no `IPlugFrame::resizeView`): what it
   shows never changes its size. It lays itself out for the size it has
@@ -1346,7 +1347,11 @@ How each adapter meets the contract where its format differs:
   (`RemoteAUv2ContainerViewController`) takes the opening size as its
   preferred size and stays at it when its window is given another, so
   there the window cannot be resized (`tests/au/remote_view.swift`,
-  macOS 26 on CI, 23 December 2026).
+  macOS 26 on CI, 23 December 2026). So in AUHostingService, the process
+  that view hosting runs such a view in (`host_keeps_window_size()`), the
+  window opens at 560 by 640 whatever size is remembered: a size the user
+  gave a window in another host could run off the screen there, where it
+  cannot be made smaller (AU-28).
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a
@@ -1379,7 +1384,11 @@ How each adapter meets the contract where its format differs:
   macOS window does (the same edits, one per click, key, typed value or
   Latency choice, a trackbar drag as one edit; the same report, load and
   bypass messages), and does not touch the processor or the audio thread.
-  Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
+  It opens as the macOS view does (`opening_size()`), within the work area
+  of the host window's monitor: the foreground window's when it is the
+  plug-in's process's, otherwise the monitor under the pointer, as a
+  bridged host's window is another process's, in units at that monitor's
+  own DPI (PLUG-120). Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
   attachment, `IPlugViewContentScaleSupport` gives the host's scale, and
   `attached()` asks the host once (`IPlugFrame::resizeView`) for the
   opening size at the window's own DPI if that scale gave another; after

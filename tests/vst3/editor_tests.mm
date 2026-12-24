@@ -366,9 +366,14 @@ void window(const std::filesystem::path& picture) {
             "platform types");
     require(view->canResize() == kResultTrue, "the view says it cannot be resized");
     ViewRect size;
-    // PLUG-110: it opens at 560 by 640 points with no size remembered.
+    // PLUG-110: it opens at 560 by 640 points with no size remembered;
+    // shorter only on a screen with no room for 640 and the host's frame
+    // (PLUG-120), as CI's Macs have.
+    const double screen_room =
+        NSHeight(NSScreen.mainScreen.visibleFrame) - convolver::view::host_frame.height;
     require(view->getSize(&size) == kResultTrue && size.getWidth() == 560 &&
-                size.getHeight() == convolver::view::opening_height,
+                size.getHeight() <= convolver::view::opening_height &&
+                size.getHeight() >= std::min(convolver::view::opening_height, screen_room) - 1,
             "view size " + std::to_string(size.getWidth()) + " x " +
                 std::to_string(size.getHeight()));
     require(view->setFrame(&frame) == kResultTrue, "set frame");
@@ -952,6 +957,10 @@ void window(const std::filesystem::path& picture) {
     // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
+        // From 560 by 640, as on a screen with room for it and the host's
+        // frame (CI's is shorter, so the view opened shorter: PLUG-120).
+        ViewRect full_height(0, 0, 560, static_cast<int32>(convolver::view::opening_height));
+        require(view->onSize(&full_height) == kResultTrue, "resizing: 560 by 640");
         const NSRect opened_frame = shown.frame;
         const NSRect plot_opened = response.plot.frame;
         // PLUG-110: the plot as tall as the opening size leaves it, no

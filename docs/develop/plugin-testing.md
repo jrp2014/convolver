@@ -308,7 +308,9 @@ repeatable checks to CI (HOST-28).
   plot against a flat response, compares five views' Copy Data with a private
   pasteboard and checks the saved size in a new process.
 - Windows `vst3.editor` supplies 96, 120, 144 and 192 dpi to the test
-  editor and checks the layout, status and tooltip wrap width. A real
+  editor and checks the layout, status and tooltip wrap width;
+  `usable_everywhere` (TEST-8) checks the usable sizes with the long
+  refusal, Bypass and each workspace at 120, 144, 192 and 240 dpi. A real
   monitor move still depends on the host forwarding the change.
 
 In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller
@@ -936,7 +938,17 @@ Five CTest tests run when the adapter is built (label `au`):
   the main thread, so this does not cover it. Then faults: invalid input rendered, the
   report says Audio fault and keeps Render's fault value, and repeated reads, as an
   open window makes, log the faults once. The AU workflow's `auval -strict`
-  step also requires `Cocoa Views Available: 1`.
+  step also requires `Cocoa Views Available: 1`. TEST-8: `usable_everywhere`
+  opens the window from a view controller, as GarageBand's view hosting
+  does, at each of `tests/native/usable_sizes.hpp`'s sizes (560 by 640 to
+  3440 by 1440 points, and 420 by 360 forced) through no filter, a filter,
+  Bypass, a refusal and each workspace, and checks that Choose Filter, the
+  whole status word, Bypass, the workspace bar, the workspace and playback
+  are in view, and that nothing in the problem's notice reaches its box's
+  edge; forced smaller, only Bypass. It runs at 1x: AppKit lays out in
+  points, and CI's Macs have a 1x screen. AU-28: `hosting_service_size`
+  names the program AUHostingService (`setprogname`) and checks that a
+  remembered 1200 by 900 is not used there, and is in this program.
 - `au.bundle`: the bundle's codes and version against the
   [identity registry](plugin-identities.md), a single exported symbol
   (`ConvolverAUFactory`), only macOS's own libraries linked (`otool -L`; a
@@ -947,7 +959,17 @@ The tests register the unit inside the test process with
 `AudioComponentRegister`, so they need no installation. The
 [Audio Unit workflow](../../.github/workflows/au.yml) runs them on macOS, then
 installs the component for the runner's user and runs `auval -strict` and
-[pluginval](#pluginval). The same job then runs two Debug builds, each in a
+[pluginval](#pluginval). Its `tests/au/remote_view.swift` opens the installed
+unit's window as GarageBand does, out of process through Apple's view
+hosting, and in process, with 1200 by 900 remembered: out of process it
+must open at 560 by 640 (AU-28) and keep that size when given another, in
+process at the remembered size and then the given one, never collapsed to
+the top line (AU-26). AU-27: it finds Choose Filter, Show, Gain and
+Latency as labels (not words in prose) on elements wholly inside the
+window, through its accessibility, the view's own or the system's, or
+else reads each label from a capture of the window with Vision's text
+recognition, waiting for each step by polling up to a time limit; a
+resized window must then keep its size for 2 seconds. The same job then runs two Debug builds, each in a
 folder of its own and even when a Release step failed (CI-51; they were two
 more macOS jobs): the AU tests again with ASan and UBSan, built with the fallbacks
 (`CONVOLVER_AU_FILE_READER=LIBSNDFILE`, `CONVOLVER_FFT_BACKEND=FFTW`) so that
