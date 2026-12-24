@@ -1,0 +1,118 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: CLAP
+'on':
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CONVOLVER_WARNINGS_AS_ERRORS: 'ON'
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      build: ${{ steps.scope.outputs.build }}
+      full: ${{ steps.scope.outputs.full }}
+      hosts: ${{ steps.scope.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HOSTS: |
+            [
+              {"os":"ubuntu-latest"},
+              {"os":"macos-26"},
+              {"os":"macos-26-intel"},
+              {"os":"windows-latest"}
+            ]
+        run: >-
+          python3 scripts/ci_scope.py --workflow clap --github-output "$GITHUB_OUTPUT" --matrix hosts=HOSTS
+      - name: 'Full run: later pushes compare with this commit'
+        if: steps.scope.outputs.proving == 'true'
+        run: echo "Every job of this workflow runs, on every platform (CI-53)."
+
+  adapter:
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.scope.outputs.hosts) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: CLAP headers
+        run: >-
+          python scripts/release/sources.py --latest --fetch
+          --cache cache --destination sdk clap
+      - name: Linux dependencies and validator
+        if: runner.os == 'Linux'
+        run: |
+          scripts/apt_install.sh libsndfile1-dev
+          tests/clap/install-validator.sh validator
+          echo "$PWD/validator" >> "$GITHUB_PATH"
+      - if: runner.os == 'macOS'
+        run: brew install libsndfile
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/vcpkg-cache
+        with:
+          triplet: x64-windows-static-md
+          workflow: .github/workflows/clap.yml
+      - name: Windows libraries
+        if: runner.os == 'Windows'
+        run: |
+          vcpkg install "libsndfile[core]:x64-windows-static-md"
+      - name: Configure with vcpkg
+        if: runner.os == 'Windows'
+        run: >-
+          cmake -S . -B build -A x64 -DCONVOLVER_BUILD_CLAP=ON
+          "-DCONVOLVER_CLAP_SDK=$PWD/sdk/clap" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: Configure Unix
+        if: runner.os != 'Windows'
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_CLAP=ON
+          -DCONVOLVER_CLAP_SDK="$PWD/sdk/clap" -DCONVOLVER_LEGACY_TESTS=OFF
+      - name: Build module, CLI and hosts
+        run: >-
+          cmake --build build --config Release --parallel 3
+          --target convolver_clap_adapter convolver_clap_harness convolver_clap_lifecycle
+      - name: Exercise CLAP
+        run: ctest --test-dir build -C Release -R '^clap\.' --output-on-failure --no-tests=error
+
+      - name: Retain validator coverage and fuzz seeds on the overnight run
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          clap-validator validate build/clap/Convolver.clap 2>&1 | tee validation.log
+          clap-validator fuzz -d5m build/clap/Convolver.clap 2>&1 | tee fuzz.log
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        with:
+          name: clap-validator
+          path: |
+            validation.log
+            fuzz.log
+          if-no-files-found: ignore

@@ -799,9 +799,9 @@ class Run(unittest.TestCase):
 
         def move(name):
             count.append(name)
-            if len(count) == 5:  # main moves before the last workflow starts,
+            if len(count) == len(ci_scope.WORKFLOWS) - 1:  # main moves before the last dispatch,
                 self.github.main = 'e' * 40
-            if len(count) == 6:  # and starting the others again is refused.
+            if len(count) == len(ci_scope.WORKFLOWS):  # and the restart is refused.
                 self.github.dispatch_answer = {}
 
         self.github.on_dispatch = move

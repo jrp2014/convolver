@@ -27,6 +27,11 @@
     "mix_parameter_id": 1003,
     "latency_parameter_id": 1004
   },
+  "clap": {
+    "id": "io.github.jrp2014.convolver",
+    "macos_bundle_id": "io.github.jrp2014.convolver.clap",
+    "macos_package_id": "io.github.jrp2014.convolver.pkg.clap"
+  },
   "lv2": {
     "base_uri": "https://github.com/jrp2014/convolver/lv2#",
     "bundle": "convolver.lv2"

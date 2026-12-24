@@ -87,7 +87,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_unknown_format(self):
         policy = copy.deepcopy(self.policy)
-        policy['dependencies']['lv2']['formats'] = ['clap']
+        policy['dependencies']['lv2']['formats'] = ['unknown']
         with self.assertRaisesRegex(ValueError, 'formats'):
             self.contract.validate_policy(policy, ROOT)
 
@@ -104,12 +104,13 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(used(self.policy, ('vst3',), 'OOURA'), vst3 | {'libsndfile'})
         self.assertEqual(used(self.policy, ('vst3',), 'FFTW'), vst3 | {'libsndfile', 'fftw'})
         self.assertEqual(used(self.policy, ('lv2',), 'PFFFT'), {'lv2', 'libsndfile', 'pffft'})
+        self.assertEqual(used(self.policy, ('clap',), 'PFFFT'), {'clap', 'libsndfile', 'pffft'})
         self.assertEqual(used(self.policy, ('au',), 'ACCELERATE'), {'audiounitsdk', 'libsndfile'})
         for os_name, expected in [('Darwin', set()), ('Linux', {'pffft'}), ('Windows', {'pffft'})]:
             with self.subTest(os=os_name), mock.patch.object(self.contract, 'system', return_value=os_name):
                 self.assertEqual(used(self.policy, ('vst3',), 'AUTO'), vst3 | {'libsndfile'} | expected)
         with self.assertRaisesRegex(ValueError, 'unknown plug-in formats'):
-            used(self.policy, ('clap',))
+            used(self.policy, ('unknown',))
 
     def test_conflicting_version(self):
         policy = copy.deepcopy(self.policy)

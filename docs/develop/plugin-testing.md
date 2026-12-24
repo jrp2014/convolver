@@ -23,7 +23,7 @@ Contents: [plug-in comparisons](#plug-in-comparisons) ·
 [load timing](#load-timing-perf-9) ·
 [plug-in format tests](#plug-in-format-tests): [VST3](#vst3-tests),
 [pluginval](#pluginval), [Pedalboard](#pedalboard), [Audio Unit](#audio-unit-tests),
-[AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests),
+[AVAudioEngine render](#avaudioengine-render), [LV2](#lv2-tests), [CLAP](#clap-tests),
 [Ardour, headless](#ardour-headless), [Jalv, headless](#jalv-headless),
 [Carla, headless](#carla-headless)
 
@@ -276,6 +276,30 @@ and the JSON records are on [load timing](load-timing.md).
 What each plug-in format's own tests cover, beyond the shared
 [comparisons](#plug-in-comparisons). How the plug-ins behave for users
 is in [how the plug-ins behave](../use/plugins.md).
+
+### CLAP tests
+
+The [opt-in build](build.md#experimental-clap-adapter) adds these tests.
+The [test host](../../tests/clap/host.hpp) supplies a file path directly.
+Coverage of that call does not establish that a particular host offers a
+file browser or that it compensates a latency change.
+
+- `clap.adapter` opens the built module and checks layouts, Gain and Mix
+  text, bypass and filter state, short stream transfers, preset-load
+  callbacks and a refused audio block. It distinguishes damaged required
+  state from missing, invalid or unreadable name data. It delays the host
+  restart, checks repeated and cancelled Latency edits, saves the pending
+  setting and measures the impulse before and after reactivation.
+- `clap.harness` drives the module through the [PLUG-2 comparisons](#plug-in-comparisons)
+  with the first-use fixtures. It subtracts the reported latency from the
+  CLAP tail to compare the filter tail alone.
+- `clap.lifecycle` links the adapter into the [PLUG-7 driver](#lifecycle-sequences-plug-7)
+  for stereo and mono to stereo. It services restart requests immediately.
+  The delayed restart belongs to `clap.adapter`.
+- `clap.validator` runs when CMake finds clap-validator and sanitizers are
+  off. The [CLAP workflow](ci.md#which-configurations-run-which-tests)
+  installs it on Linux. A dispatched Linux run also saves the validator
+  report and a five-minute fuzz log.
 
 ### VST3 tests
 

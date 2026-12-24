@@ -192,5 +192,13 @@ install_newest_cmake || true
 install_newest_clang || true
 install_host_test_tools || true
 install_pedalboard || true
+if [ "$(uname -m)" = x86_64 ]; then
+  validator="${HOME}/.cache/convolver-clap"
+  if "$(dirname "$0")/../../tests/clap/install-validator.sh" "$validator" >> "$status" 2>&1; then
+    echo "For clap.validator configure with -DCLAP_VALIDATOR=$validator/clap-validator" >> "$status"
+  else
+    warn "Could not install clap-validator. The optional clap.validator test may skip."
+  fi
+fi
 install_lint_hook || true
 report_tools || true

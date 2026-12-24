@@ -128,7 +128,8 @@ goes first whenever one is found.
 | **HOST-20**, **HOST-21**, **HOST-22** | Convolver without a plug-in host: a JACK client, a PipeWire device, then ALSA alone | A user whom Jalv and PipeWire's `filter-chain` do not serve; for HOST-22, a user with a dedicated ALSA installation |
 | **CFG-1**, then **CFG-2** | Other `.cfg` readers, then importing and exporting their formats | Access to Roon, JRiver or Audiolense workflows |
 | **VST3-5** | Progress for slow filter preparation | A workload that needs it; PERF-3's [measurements](docs/develop/fft-measurements.md#supported-workloads) showed none, though 60 s and large 96 kHz multichannel filters may |
-| **VST3-13**, **VST3-6**, **HOST-2**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, CLAP, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
+| **HOST-2** | Carry CLAP through the windows, packages and host checks | EDGE-2 and EDGE-4, then REAPER on macOS and Windows before shipping |
+| **VST3-13**, **VST3-6**, **LV2-3**, **LV2-6**, **DIAG-9**, **PLUG-43** | The Linux window, replacing the old VST2 plug-in, named LV2 layouts, an LV2 window, numbers in the user's locale, holding a refused filter beside the one that plays | A stated user need |
 | **IO-1** | Large files | A reproducible defect or a user need |
 | **VST3-44** | Status at once after a lifecycle message delivered off the UI thread | A host shown to deliver it that way |
 | **VST3-46** | The gain reduction meter (VST3-45) seen in Studio One | Studio One, with jrp or a tester |
@@ -225,12 +226,15 @@ Media Foundation items are parked by owner decision instead.
   then Windows hosts. **Done when** each check
   passes or jrp narrows it, recorded as
   [every report](docs/develop/host-testing.md#every-report) asks.
-- [ ] **HOST-2 — Additional formats.** CLAP, only on request. The October
-  comparison found no extra target DAW. On 21 December 2026 jrp asked what it would
-  need; the [CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md) gives
-  the reuse, six steps, the risks and [his decisions](docs/project/plans/2026-12-21-clap-adapter.md#jrps-decisions)
-  (draft adapter: #766). **Worth doing when** EDGE-2 and EDGE-4 are done
-  and it is to be carried through the windows, packages and REAPER checks.
+- [ ] **HOST-2 — CLAP adapter, windows and packages.** The [opt-in
+  adapter](docs/develop/build.md#experimental-clap-adapter) in #766 has
+  host controls, state and [tests](docs/develop/plugin-testing.md#clap-tests).
+  A host can supply a filter path through preset-load. Verify that route
+  in a Linux host before considering a Linux package. **Remains:** the
+  two native windows, packaging, signing and real host checks in the
+  [CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md#jrps-decisions).
+  **Worth doing when** EDGE-2 and EDGE-4 are done and the work can
+  continue through those checks. Keep the adapter in draft until then.
   **Done when** a CLAP plug-in passes the PLUG-2 harness, the lifecycle
   tests and clap-validator, ships in the macOS and Windows packages, and
   passes REAPER checks on macOS and Windows.

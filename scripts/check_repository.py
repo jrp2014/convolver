@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import GitError, git, github
+from release.contract import PLUGIN_FORMATS, SHIPPED_FORMATS
 
 # Dated records and preserved copies: never rewritten, so not held to these rules.
 RECORDS = ('historical/', 'docs/historical/', 'docs/archive/', 'docs/review-2026-10/')
@@ -618,11 +619,12 @@ def check_layout(root, files, errors):
     for adapter in adapters:
         if not any(name.startswith(f'tests/{adapter}/') for name in files):
             errors.append(f'plugins/{adapter}/: adapter has no tests in tests/{adapter}/')
-        guide = 'docs/use/plugins.md'
+        # Keep source-only adapters in the build guide until they ship.
+        source_only = adapter in PLUGIN_FORMATS - SHIPPED_FORMATS
+        guide = 'docs/develop/build.md' if source_only else 'docs/use/plugins.md'
         if guide not in files or not re.search(rf'\b{re.escape(adapter)}\b', read(root, guide), re.IGNORECASE):
             errors.append(
-                f'plugins/{adapter}/: adapter is not described in {guide}; add it to the '
-                f'formats table there (the page must name {adapter.upper()})'
+                f'plugins/{adapter}/: adapter is not described in {guide}; the page must name {adapter.upper()}'
             )
 
 

@@ -219,6 +219,7 @@ FORMATS = {
     'vst3': ('plugins/vst3/', 'tests/vst3/'),
     'au': ('plugins/au/', 'tests/au/'),
     'lv2': ('plugins/lv2/', 'tests/lv2/'),
+    'clap': ('plugins/clap/', 'tests/clap/'),
     # The macOS window: only the VST3 and Audio Unit builds compile it, and
     # their tests (tests/vst3/editor_tests.mm, tests/au/editor_tests.mm) test it.
     'editor': ('plugins/editor/mac/',),
@@ -233,6 +234,7 @@ FORMAT_WORKFLOWS = {
     'vst3': {'vst3'},
     'au': {'au'},
     'lv2': {'lv2'},
+    'clap': {'clap'},
     'editor': {'vst3', 'au'},
 }
 # The files kept from published releases and the programs that check them
@@ -515,7 +517,7 @@ FUZZED = (
 # other written file it finds (CI-34).
 FUZZED_GENERATED = ('convolver_identities.hpp',)
 # Workflows gated by this script, named by their file in .github/workflows/.
-WORKFLOWS = ('regression', 'fuzz', 'vst3', 'au', 'lv2', 'release')
+WORKFLOWS = ('regression', 'fuzz', 'vst3', 'au', 'lv2', 'clap', 'release')
 # The scope job's step that runs only when the workflow's jobs ran in full:
 # built (or packaged), on every platform and not carried forward. Later
 # pushes compare with the commit of the newest passed run that reached it

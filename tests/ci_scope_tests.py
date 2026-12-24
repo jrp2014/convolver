@@ -260,6 +260,7 @@ class Classification(unittest.TestCase):
         # the VST3 plug-in, the Audio Unit and LV2, build for it only on main or
         # by hand (CI-34).
         self.assertEqual(runs(['plugins/au/effect.hpp', 'tests/au/harness_test.cpp', 'TODO.md']), {'au'})
+        self.assertEqual(runs(['plugins/clap/plugin.cpp', 'tests/clap/host.hpp']), {'clap'})
         self.assertEqual(runs(['plugins/lv2/plugin.cpp']), {'lv2'})
         self.assertEqual(runs(['plugins/vst3/processor.cpp']), {'vst3'})
         self.assertEqual(runs(['plugins/au/effect.hpp', 'plugins/lv2/plugin.cpp']), {'au', 'lv2'})
@@ -991,6 +992,11 @@ class Workflows(unittest.TestCase):
 # changing only their code builds them only when started by hand; main,
 # the weekly run and manual runs still do.
 FORMAT_REFERENCES = {
+    'clap': {
+        'CMakeLists.txt': 'adds plugins/clap only with CONVOLVER_BUILD_CLAP',
+        'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
+        '.claude/hooks/session-start.sh': 'cloud setup installs the validator outside CI',
+    },
     'vst3': {
         'CMakeLists.txt': 'adds plugins/vst3 only with CONVOLVER_BUILD_VST3',
         'CMakePresets.json': 'local presets; CI uses only core-only (checked below)',

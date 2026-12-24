@@ -560,8 +560,15 @@ place.
 | Filter name, diagnostics, the window | Updates what is shown only | Everything the audio thread uses |
 | A different filter | Prepares it off the audio thread and crossfades (`HostProcessor::replace`, [replacement and threads](#replacement-and-threads)) | The settings and the latency |
 | The filter already playing, in restored state or a preset | Keeps the processor (`HostProcessor::keep()`, below); the state's settings take their rows | The filter, its history, the latency and the tail |
-| Latency, or the host's rate or channels | Builds a new `HostProcessor`, only when the value differs (Latency) or at activation (the host's) | The filter and the settings |
+| Latency, or the host's rate or channels | Builds a new `HostProcessor` for a different Latency or at activation for a host change. Active CLAP defers the new Latency until reactivation | The filter and the settings |
 | Saving | Encodes the state | Playback |
+
+CLAP requests a host restart when the chosen Latency differs from the
+playing value. Until reactivation, Status says the change is pending,
+audio and the reported delay keep the old value, and [saved state](plugin-state-format.md#clap-project-state)
+holds the choice. Further edits share that request. Choosing the playing
+value again clears the pending message. The host receives the new latency
+during activation.
 
 A request can hold several changes (restored state holds a filter and the
 settings), and each part takes its own row. A different filter and a
