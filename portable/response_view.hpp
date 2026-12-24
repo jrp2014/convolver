@@ -325,4 +325,8 @@ inline constexpr const char* speaker = "Speaker:";
 // 100% on Windows): its curves keep more than the plan's least of 110
 // points beside the axes' labels.
 inline constexpr double plot_height = 180;
+// PLUG-123: before each curve's end label, a sample of its line (12 points,
+// then 4 of space), so that the label can be in the text colour: the faded
+// curve colours of 1.4.71's labels fell to 2.3:1 against the plot.
+inline constexpr double end_label_sample = 16;
 } // namespace convolver::view

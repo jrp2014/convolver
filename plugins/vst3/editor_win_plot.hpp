@@ -52,7 +52,8 @@ class ResponsePlot {
     // A curve's colour, and its swatch in the legend: a short line in its
     // colour and pattern.
     COLORREF colour(view::CurveColour which, std::size_t shade) const;
-    void draw_swatch(HDC dc, const RECT& r, view::CurveColour which, view::LineDash dash) const;
+    void draw_swatch(HDC dc, const RECT& r, view::CurveColour which, view::LineDash dash,
+                     std::size_t shade = 0) const;
 
   private:
     static LRESULT CALLBACK window_proc(HWND, UINT, WPARAM, LPARAM);

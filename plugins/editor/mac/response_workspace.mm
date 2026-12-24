@@ -298,7 +298,7 @@ NSString* legend_title(const LegendEntry& e) {
                 right = std::max(right, text_width(k.label));
     }
     left += 12;
-    right = std::min<CGFloat>(right, 110) + 12;
+    right = std::min<CGFloat>(right, 110) + 12 + end_label_sample;
     const CGFloat gap = 10, top = 4, bottom = line + 6;
     const NSRect inside = NSMakeRect(left, top, NSWidth(self.bounds) - left - right,
                                      NSHeight(self.bounds) - top - bottom);
@@ -449,11 +449,22 @@ NSString* legend_title(const LegendEntry& e) {
         [NSGraphicsContext restoreGraphicsState];
         // Each curve's label at its end, kept apart and above the axis's.
         const auto at = spread_labels(ends, line, NSMinY(r) - line / 2, NSMaxY(r) - line);
+        // PLUG-123: in the text colour, after a sample of the curve's line.
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             const auto& k = *labelled[i];
-            NSColor* colour = curve_colour(k.colour, k.shade);
-            draw_label(ns(k.label), NSMakePoint(NSMaxX(r) + 6, at[i]),
-                       k.faint ? with_alpha(colour, 0.6) : colour, NO);
+            NSBezierPath* sample = [NSBezierPath bezierPath];
+            [sample moveToPoint:NSMakePoint(NSMaxX(r) + 6, at[i] + line / 2)];
+            [sample lineToPoint:NSMakePoint(NSMaxX(r) + 18, at[i] + line / 2)];
+            sample.lineWidth = 2;
+            const auto pattern = dash_pattern(k.dash);
+            if (!pattern.empty()) {
+                std::vector<CGFloat> d(pattern.begin(), pattern.end());
+                [sample setLineDash:d.data() count:static_cast<NSInteger>(d.size()) phase:0];
+            }
+            [curve_colour(k.colour, k.shade) setStroke];
+            [sample stroke];
+            draw_label(ns(k.label), NSMakePoint(NSMaxX(r) + 6 + end_label_sample, at[i]),
+                       [NSColor labelColor], NO);
         }
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
