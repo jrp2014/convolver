@@ -111,7 +111,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **REL-55**, **PLUG-118**, **TEST-8**, **AU-27**, **AU-28**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 (REL-57, REL-58, PLUG-116 and PLUG-117 are done); PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27 and AU-28; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **AU-27**, **AU-28**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116 and PLUG-117 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27 and AU-28; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -209,8 +209,12 @@ Media Foundation items are parked by owner decision instead.
   power cut) still leaves none. A tested C++ helper could move the new
   version in and the previous one back on any failure; the
   [stage-and-swap design](https://github.com/jrp2014/convolver/pull/792)
-  in REL-55's pull request (commit 79b9073) is a starting point. Deferred
-  by jrp on 24 December 2026. **Done when** a Windows upgrade that fails at
+  in REL-55's pull request (commit 79b9073) is a starting point. Do with
+  it: the new installer removes the previous version's files itself, from
+  the list it already gives the check, instead of running the previous
+  uninstaller. REL-54's retry and rename and the check's `--movable` exist
+  only because that uninstaller runs from its own folder, so they should
+  then go. Deferred by jrp on 24 December 2026. **Done when** a Windows upgrade that fails at
   any step leaves the previous version installed and working, shown on the
   clean machines with a file refused after the previous version was moved
   aside.
@@ -929,10 +933,14 @@ On 23 December 2026 he chose to do this phase before EDGE-4 and EDGE-20,
 in his order: installation recovery (REL-55); a predictable top line and
 layout (PLUG-116, PLUG-117) and controls that keep their names (PLUG-115,
 PLUG-118, PLUG-99); tests across sizes, scales and states (TEST-8, AU-27);
-simpler first use and Response (PLUG-119); then PLUG-102's newcomer's walkthrough. EDGE-4 starts once
+the Windows layout in parts (PLUG-121); simpler first use and Response
+(PLUG-119); then PLUG-102's newcomer's walkthrough. EDGE-4 starts once
 PLUG-119's design is agreed. The governing principle: changing what the
 window shows should change its geometry, focus and dealings with the host
-as little as possible. Native AppKit and Win32 controls stay.
+as little as possible. Native AppKit and Win32 controls stay. During the
+phase, each of these has one open pull request at a time: the installers,
+the smoke test and its evidence, the Windows window, and the macOS window.
+The next starts from `main` once the last has merged.
 
 - [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
   copy button and Plot options turn into "Copied" for two seconds; only
@@ -970,6 +978,15 @@ as little as possible. Native AppKit and Win32 controls stay.
   test through the out-of-process view `tests/au/remote_view.swift`
   uses, and the known limitation is gone from the user docs (the
   GarageBand section of plug-in hosts, added by pull request 794).
+- [ ] **PLUG-121 — The Windows layout in parts.** `Editor::arrange()` in
+  `plugins/vst3/editor_win.cpp` is one function of about 740 lines that measures
+  every part, shares out the height and places the controls of all three
+  workspaces. Split it before PLUG-119 changes Response: measuring, the
+  shared `frame_layout()`, then placing, with a part for each workspace, in
+  the same file and in a pull request of its own. **Done when** no one
+  function does all three, `vst3.editor` passes with its expected results
+  unchanged, and pictures of each workspace at 560 x 640 and at a wide size
+  match those from before.
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull
