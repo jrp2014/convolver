@@ -5,7 +5,6 @@ Unicode true
 !include "Sections.nsh"
 !include "WordFunc.nsh"
 !include "FileFunc.nsh"
-!include "TextFunc.nsh"
 !include "${GENERATED}\version.nsh"
 ; REL-28: x86_64, or x86 for the 32-bit package, which installs to the 32-bit
 ; folders and registry view, so both can be installed side by side.
@@ -20,32 +19,11 @@ OutFile "${OUTPUT}"
 InstallDir "${CONVOLVER_PROGRAM_FILES}\Convolver"
 ; No InstallDirRegKey: NSIS reads it in the 32-bit registry view before
 ; .onInit can choose one, so the x64 installer would offer the 32-bit
-; package's folder. An upgrade replaces the previous version wherever it is.
+; package's folder. An upgrade removes the previous version wherever it is.
 RequestExecutionLevel admin
 Var PreviousInstallDir
-; REL-55: the version the registry records, which an upgrade that stops
-; leaves installed.
+; REL-55: the version the registry records, which a stopped upgrade keeps.
 Var PreviousVersion
-; REL-55: where an upgrade writes the new files before they move into
-; place, and where the previous version's files wait until it is complete
-; (see SecMain). Each is on the same drive as the files it holds, so every
-; move is a rename.
-!define CONVOLVER_SETUP "Convolver setup"
-!define CONVOLVER_UPGRADE_RECORD "${CONVOLVER_SETUP_COMMON}\upgrading.txt"
-Var StageBundle
-Var AsideBundle
-Var StageInstall
-Var AsideInstall
-Var AsidePrevious
-; The first file an upgrade could not move, and the first that it could not
-; move back.
-Var Held
-Var RestoreHeld
-; A folder moved aside, the folder its files go back to, and the list of
-; its files (RestoreSetAside).
-Var ListAside
-Var ListHome
-Var ListFile
 ; REL-30: a Convolver.vst3 for this architecture in the account's own VST3
 ; folder, which hosts scan before Common Files, so they would load it instead.
 Var UserCopy
@@ -97,386 +75,11 @@ Function .onInit
   ; be read.
   InitPluginsDir
   File "/oname=$PLUGINSDIR\moduleinfo-reader.exe" "${GENERATED}\moduleinfo-reader.exe"
+  ; REL-55: the check for files in use (install_probe.cpp in the VST3
+  ; plug-in's folder).
+  File "/oname=$PLUGINSDIR\install-probe.exe" "${GENERATED}\install-probe.exe"
   Call CheckCommonCopy
   Call DescribeUserCopy
-FunctionEnd
-
-; REL-55: the steps of an upgrade (SecMain). Each reports the first file it
-; could not move in $Held (or $RestoreHeld), and leaves it empty otherwise.
-
-; Moves $R0 to $R1, creating the folder above $R1; never replaces anything
-; at $R1. Windows can hold a file for a moment after a program closes it (a
-; virus scan, or x64 emulation on Arm, REL-54), so a refused rename is
-; tried for 10 s.
-Function MoveAside
-  ${If} ${FileExists} "$R1"
-    StrCpy $Held $R1
-    Return
-  ${EndIf}
-  ${GetParent} "$R1" $R2
-  CreateDirectory "$R2"
-  StrCpy $R2 0
-  ${Do}
-    ClearErrors
-    Rename "$R0" "$R1"
-    ${IfNot} ${Errors}
-      Return
-    ${EndIf}
-    IntOp $R2 $R2 + 1
-    ${If} $R2 >= 20
-      StrCpy $Held $R0
-      Return
-    ${EndIf}
-    Sleep 500
-  ${Loop}
-FunctionEnd
-
-; check-files.nsh: each staged file is there.
-!macro CheckStaged PATH
-  ${If} $Held == ""
-    ${IfNot} ${FileExists} "${PATH}"
-      StrCpy $Held "${PATH}"
-    ${EndIf}
-  ${EndIf}
-!macroend
-
-; place-files.nsh, for each of the install folder's files (relative path):
-; whatever is at its place goes aside, then the staged file moves in.
-!macro PlaceInstallFile RELATIVE
-  StrCpy $R3 "${RELATIVE}"
-  Call PlaceInstallFile
-  StrCmp $Held "" 0 swap_failed
-!macroend
-Function PlaceInstallFile
-  ${If} ${FileExists} "$INSTDIR\$R3"
-    StrCpy $R0 "$INSTDIR\$R3"
-    StrCpy $R1 "$AsideInstall\$R3"
-    Call MoveAside
-    ${If} $Held != ""
-      Return
-    ${EndIf}
-  ${EndIf}
-  StrCpy $R0 "$StageInstall\$R3"
-  StrCpy $R1 "$INSTDIR\$R3"
-  Call MoveAside
-FunctionEnd
-
-; unplace-files.nsh, in the reverse order: a file that moved in goes back
-; to the staging folder, which frees its place for what was there.
-!macro UnplaceInstallFile RELATIVE
-  StrCpy $R3 "${RELATIVE}"
-  Call UnplaceInstallFile
-!macroend
-Function UnplaceInstallFile
-  ${IfNot} ${FileExists} "$StageInstall\$R3"
-  ${AndIf} ${FileExists} "$INSTDIR\$R3"
-    StrCpy $R0 "$INSTDIR\$R3"
-    StrCpy $R1 "$StageInstall\$R3"
-    Call MoveBack
-  ${EndIf}
-FunctionEnd
-
-; MoveAside while undoing: reports in $RestoreHeld, keeping $Held.
-Function MoveBack
-  StrCpy $R3 $Held
-  StrCpy $Held ""
-  Call MoveAside
-  ${If} $Held != ""
-  ${AndIf} $RestoreHeld == ""
-    StrCpy $RestoreHeld $Held
-  ${EndIf}
-  StrCpy $Held $R3
-FunctionEnd
-
-; Calls the function at address $R7 with $R9 set to each file the previous
-; version installed in its install folder, as a path relative to it, from
-; the list sealed into its package (artifact-manifest.json, one file a line
-; below "files"). Its bundle moves whole, so its files are left out. A name
-; that a package could not hold (an escape, a parent, a drive) is skipped,
-; as is everything when the list is missing: then only the files this
-; version installs move aside, and a file only the previous version had
-; stays.
-Function ForEachPreviousFile
-  ClearErrors
-  FileOpen $R4 "$PLUGINSDIR\artifact-manifest.json" r
-  ${If} ${Errors}
-    Return
-  ${EndIf}
-  StrCpy $R5 0
-  ${Do}
-    ClearErrors
-    FileRead $R4 $R6
-    ${If} ${Errors}
-      ${ExitDo}
-    ${EndIf}
-    ${TrimNewLines} "$R6" $R6
-    ${If} $R5 == 0
-      ${If} $R6 == '  "files": {'
-        StrCpy $R5 1
-      ${EndIf}
-      ${Continue}
-    ${EndIf}
-    StrCpy $R9 $R6 5
-    ${If} $R9 != '    "'
-      ${ExitDo}
-    ${EndIf}
-    ClearErrors
-    ${WordFind} "$R6" '"' "E+2" $R9
-    ${If} ${Errors}
-      ${Continue}
-    ${EndIf}
-    StrCpy $R6 $R9 5
-    ${If} $R6 == "VST3/"
-      ${Continue}
-    ${EndIf}
-    StrCpy $R6 $R9 1
-    ${If} $R6 == "/"
-      ${Continue}
-    ${EndIf}
-    ClearErrors
-    ${WordFind} "$R9" "\" "E+1" $R6
-    ${IfNot} ${Errors}
-      ${Continue}
-    ${EndIf}
-    ${WordFind} "$R9" ":" "E+1" $R6
-    ${IfNot} ${Errors}
-      ${Continue}
-    ${EndIf}
-    ${WordFind} "$R9" ".." "E+1" $R6
-    ${IfNot} ${Errors}
-      ${Continue}
-    ${EndIf}
-    ${WordReplace} "$R9" "/" "\" "+" $R9
-    Call $R7
-  ${Loop}
-  FileClose $R4
-FunctionEnd
-
-; Moves the previous version's own files aside: those its list names, its
-; uninstaller, the one REL-54 moved aside, and the list itself.
-Function MovePreviousFilesAside
-  Delete "$PLUGINSDIR\artifact-manifest.json"
-  ${If} ${FileExists} "$PreviousInstallDir\artifact-manifest.json"
-    CopyFiles /SILENT "$PreviousInstallDir\artifact-manifest.json" "$PLUGINSDIR"
-  ${Else}
-    DetailPrint "$PreviousInstallDir has no artifact-manifest.json listing the previous version's files, so files only that version had stay."
-  ${EndIf}
-  GetFunctionAddress $R7 MovePreviousFileAside
-  Call ForEachPreviousFile
-  ${If} $Held != ""
-    Return
-  ${EndIf}
-  StrCpy $R9 "Uninstall.exe"
-  Call MovePreviousFileAside
-  StrCpy $R9 "Uninstall-previous.exe"
-  Call MovePreviousFileAside
-  StrCpy $R9 "artifact-manifest.json"
-  Call MovePreviousFileAside
-FunctionEnd
-Function MovePreviousFileAside
-  ${If} $Held == ""
-  ${AndIf} ${FileExists} "$PreviousInstallDir\$R9"
-    StrCpy $R0 "$PreviousInstallDir\$R9"
-    StrCpy $R1 "$AsidePrevious\$R9"
-    Call MoveAside
-  ${EndIf}
-FunctionEnd
-
-; After the upgrade: each folder above a previous version's file that is
-; left empty, up to its install folder.
-Function RemovePreviousFolder
-  ${GetParent} "$PreviousInstallDir\$R9" $R0
-  StrLen $R1 $PreviousInstallDir
-  ${Do}
-    StrLen $R2 $R0
-    ${If} $R2 <= $R1
-      ${ExitDo}
-    ${EndIf}
-    RMDir "$R0"
-    ${GetParent} "$R0" $R0
-  ${Loop}
-FunctionEnd
-
-; The staging folders, after a step before the swap failed.
-Function RemoveStaging
-  RMDir /r "${CONVOLVER_SETUP_COMMON}\new"
-  RMDir "${CONVOLVER_SETUP_COMMON}"
-  RMDir /r "$StageInstall"
-  RMDir "$INSTDIR\${CONVOLVER_SETUP}"
-  ${If} $INSTDIR != $PreviousInstallDir
-    RMDir "$INSTDIR"
-  ${EndIf}
-FunctionEnd
-
-; The bundle: if the installed one was moved aside, the new one (if it
-; moved in) goes to the discard folder and the installed one back into
-; place. Nothing is deleted until both moves have happened.
-Function RestoreBundle
-  ${IfNot} ${FileExists} "$AsideBundle\*.*"
-    Return
-  ${EndIf}
-  ${If} ${FileExists} "${CONVOLVER_COMMON_BUNDLE}"
-    StrCpy $R0 "${CONVOLVER_COMMON_BUNDLE}"
-    StrCpy $R1 "${CONVOLVER_SETUP_COMMON}\discard\Convolver.vst3"
-    Call MoveBack
-    ${If} $RestoreHeld != ""
-      Return
-    ${EndIf}
-  ${EndIf}
-  StrCpy $R0 $AsideBundle
-  StrCpy $R1 "${CONVOLVER_COMMON_BUNDLE}"
-  Call MoveBack
-FunctionEnd
-
-; Every file below $ListAside goes back to the same place below $ListHome.
-; A file at that place, which the interrupted swap moved in, first goes to
-; the discard folder beside it; if it cannot, the set-aside file stays
-; where it is, and nothing is deleted. The files are listed first, as
-; moving them while Locate walks the folder could skip some.
-Function RestoreSetAside
-  ${IfNot} ${FileExists} "$ListAside\*.*"
-    Return
-  ${EndIf}
-  FileOpen $ListFile "$PLUGINSDIR\set-aside.txt" w
-  FileWriteUTF16LE /BOM $ListFile ""
-  ${Locate} "$ListAside" "/L=F" "ListSetAsideFile"
-  FileClose $ListFile
-  StrLen $R5 "$ListAside\"
-  FileOpen $ListFile "$PLUGINSDIR\set-aside.txt" r
-  ${Do}
-    ClearErrors
-    FileReadUTF16LE $ListFile $R4
-    ${If} ${Errors}
-      ${ExitDo}
-    ${EndIf}
-    ${TrimNewLines} "$R4" $R4
-    ${If} $R4 == ""
-      ${Continue}
-    ${EndIf}
-    StrCpy $R6 $R4 "" $R5
-    ${If} ${FileExists} "$ListHome\$R6"
-      StrCpy $R7 $RestoreHeld
-      StrCpy $RestoreHeld ""
-      StrCpy $R0 "$ListHome\$R6"
-      StrCpy $R1 "$ListHome\${CONVOLVER_SETUP}\discard\$R6"
-      Call MoveBack
-      ${If} $RestoreHeld != ""
-        ${If} $R7 == ""
-          StrCpy $R7 $RestoreHeld
-        ${EndIf}
-        StrCpy $RestoreHeld $R7
-        ${Continue}
-      ${EndIf}
-      StrCpy $RestoreHeld $R7
-    ${EndIf}
-    StrCpy $R0 $R4
-    StrCpy $R1 "$ListHome\$R6"
-    Call MoveBack
-  ${Loop}
-  FileClose $ListFile
-FunctionEnd
-Function ListSetAsideFile
-  FileWriteUTF16LE $ListFile "$R9$\r$\n"
-  Push "continue"
-FunctionEnd
-
-; Undo the swap: the new files go back to staging, and the previous
-; version's files back into place. Then the staging folders go, unless
-; something could not be put back: the record stays for the next run.
-Function Restore
-  SetOutPath "$PLUGINSDIR"
-  StrCpy $RestoreHeld ""
-  !include "${GENERATED}\unplace-files.nsh"
-  Call RestoreBundle
-  StrCpy $ListAside $AsideInstall
-  StrCpy $ListHome $INSTDIR
-  Call RestoreSetAside
-  ${If} $AsidePrevious != $AsideInstall
-    StrCpy $ListAside $AsidePrevious
-    StrCpy $ListHome $PreviousInstallDir
-    Call RestoreSetAside
-  ${EndIf}
-  ${If} $RestoreHeld == ""
-    Delete "${CONVOLVER_UPGRADE_RECORD}"
-    RMDir /r "${CONVOLVER_SETUP_COMMON}"
-    RMDir /r "$INSTDIR\${CONVOLVER_SETUP}"
-    ${If} $PreviousInstallDir != ""
-      RMDir /r "$PreviousInstallDir\${CONVOLVER_SETUP}"
-    ${EndIf}
-    ${If} $INSTDIR != $PreviousInstallDir
-      RMDir "$INSTDIR"
-    ${EndIf}
-  ${EndIf}
-FunctionEnd
-
-; Before staging: if a run was interrupted (its record is still there),
-; put back what it moved aside, from the folders it recorded (this run's
-; and the recorded installation's, if the record cannot be read), moving
-; what it had moved in to the discard folders. Then remove what any
-; earlier run left, such as files Windows held when a finished run tried
-; to delete them; if anything is left, stop before changing anything, as
-; this run's moves need those folders empty.
-Function FinishInterruptedRun
-  ${If} ${FileExists} "${CONVOLVER_UPGRADE_RECORD}"
-    StrCpy $1 ""
-    StrCpy $2 ""
-    ClearErrors
-    FileOpen $0 "${CONVOLVER_UPGRADE_RECORD}" r
-    ${IfNot} ${Errors}
-      FileReadUTF16LE $0 $1
-      FileReadUTF16LE $0 $2
-      FileClose $0
-    ${EndIf}
-    ${TrimNewLines} "$1" $1
-    ${TrimNewLines} "$2" $2
-    ${If} $1 == ""
-      StrCpy $1 $INSTDIR
-    ${EndIf}
-    ${If} $2 == ""
-      StrCpy $2 $PreviousInstallDir
-    ${EndIf}
-    DetailPrint "An earlier setup was interrupted; putting back the files it moved aside."
-    StrCpy $RestoreHeld ""
-    Call RestoreBundle
-    StrCpy $ListAside "$1\${CONVOLVER_SETUP}\previous"
-    StrCpy $ListHome $1
-    Call RestoreSetAside
-    ${If} $2 != ""
-    ${AndIf} $2 != $1
-      StrCpy $ListAside "$2\${CONVOLVER_SETUP}\previous"
-      StrCpy $ListHome $2
-      Call RestoreSetAside
-    ${EndIf}
-    ${If} $RestoreHeld != ""
-      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed. An earlier setup was interrupted, and the files it moved aside could not all be put back, because Windows is using:$\r$\n$RestoreHeld$\r$\nClose your plug-in hosts, or restart Windows, and run this setup again: it puts back the rest first." /SD IDOK
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
-    RMDir /r "$1\${CONVOLVER_SETUP}"
-    ${If} $2 != ""
-      RMDir /r "$2\${CONVOLVER_SETUP}"
-    ${EndIf}
-    Delete "${CONVOLVER_UPGRADE_RECORD}"
-  ${EndIf}
-  RMDir /r "${CONVOLVER_SETUP_COMMON}"
-  RMDir /r "$INSTDIR\${CONVOLVER_SETUP}"
-  ${If} $PreviousInstallDir != ""
-    RMDir /r "$PreviousInstallDir\${CONVOLVER_SETUP}"
-  ${EndIf}
-  StrCpy $0 ""
-  ${If} ${FileExists} "${CONVOLVER_SETUP_COMMON}"
-    StrCpy $0 "${CONVOLVER_SETUP_COMMON}"
-  ${ElseIf} ${FileExists} "$INSTDIR\${CONVOLVER_SETUP}"
-    StrCpy $0 "$INSTDIR\${CONVOLVER_SETUP}"
-  ${ElseIf} $PreviousInstallDir != ""
-  ${AndIf} ${FileExists} "$PreviousInstallDir\${CONVOLVER_SETUP}"
-    StrCpy $0 "$PreviousInstallDir\${CONVOLVER_SETUP}"
-  ${EndIf}
-  ${If} $0 != ""
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. Windows is still using a file that an earlier setup could not delete, in:$\r$\n$0$\r$\nRestart Windows, which deletes it, and run this setup again." /SD IDOK
-    SetErrorLevel 1
-    Abort
-  ${EndIf}
 FunctionEnd
 
 Section "Convolver" SecMain
@@ -491,138 +94,91 @@ Section "Convolver" SecMain
     SetErrorLevel 1
     Abort "The other Convolver installation (32-bit or x64) uses this folder. Choose another."
   ${EndIf}
-  ; REL-55: an upgrade never runs the previous version's uninstaller, which
-  ; deletes file by file and stops at the first one a host holds, leaving
-  ; neither version whole. Instead:
-  ; 1. Finish what an interrupted run left (FinishInterruptedRun).
-  ; 2. Stage: write every new file into a staging folder on the same drive
-  ;    as where it goes.
-  ; 3. Check: every staged file is there, and moduleinfo.json reads as this
-  ;    version.
-  ; 4. Swap: move the installed bundle aside whole and the new one in, then
-  ;    the previous version's own files (the list in its
-  ;    artifact-manifest.json) and anything else at a new file's place
-  ;    aside, and the new files in. Each move is a rename, which either
-  ;    happens or changes nothing, and Windows refuses it for a file in use.
-  ;    Files of the user's own in the install folder stay where they are.
-  ; 5. Commit: write the registry, then delete what was moved aside.
-  ; If any move in step 4 fails, everything moved goes back (Restore), so
-  ; the previous version is still installed and works.
-  StrCpy $StageBundle "${CONVOLVER_SETUP_COMMON}\new\Convolver.vst3"
-  StrCpy $AsideBundle "${CONVOLVER_SETUP_COMMON}\previous\Convolver.vst3"
-  StrCpy $StageInstall "$INSTDIR\${CONVOLVER_SETUP}\new"
-  StrCpy $AsideInstall "$INSTDIR\${CONVOLVER_SETUP}\previous"
-  ${If} $PreviousInstallDir == ""
-    StrCpy $AsidePrevious $AsideInstall
-  ${Else}
-    StrCpy $AsidePrevious "$PreviousInstallDir\${CONVOLVER_SETUP}\previous"
+  ; REL-55: the previous version's uninstaller deletes file by file and
+  ; stops at the first that Windows will not let go, and the installation
+  ; replaces the bundle whole (install-files.nsh), so a file a host or
+  ; another program has open would leave neither version whole. Before
+  ; either starts, every one of those files must be free to delete: the
+  ; bundle's, and what the previous version installed in its folder. Its
+  ; uninstaller need only be free to move (REL-54, below). Otherwise stop,
+  ; with the previous version as it was.
+  ; Names in the previous folder are given from inside it, so the command
+  ; stays short whatever the folder's name.
+  StrCpy $0 ""
+  ${If} $PreviousInstallDir != ""
+  ${AndIf} ${FileExists} "$PreviousInstallDir\*.*"
+    !include "${GENERATED}\previous-files.nsh"
+    StrCpy $0 '$0 --movable "Uninstall.exe"'
+    SetOutPath "$PreviousInstallDir"
   ${EndIf}
-  Call FinishInterruptedRun
-
-  DetailPrint "Writing Convolver ${CONVOLVER_VERSION} beside the installed files."
-  ClearErrors
-  CreateDirectory "$StageInstall"
-  WriteUninstaller "$StageInstall\Uninstall.exe"
-  !include "${GENERATED}\stage-files.nsh"
-  ${If} ${Errors}
-    SetOutPath "$PLUGINSDIR"
-    Call RemoveStaging
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. Its files could not all be written to $StageInstall and $StageBundle. Check that both drives have space and that nothing else is writing there, then run this setup again." /SD IDOK
+  nsExec::ExecToStack '"$PLUGINSDIR\install-probe.exe" "${CONVOLVER_COMMON_BUNDLE}" $0'
+  Pop $1
+  Pop $2
+  ; Out of the folder the previous uninstaller removes.
+  SetOutPath "$PLUGINSDIR"
+  ${If} $1 != 0
+    ${If} $PreviousVersion != ""
+      StrCpy $3 " Convolver $PreviousVersion is still installed and works."
+    ${Else}
+      StrCpy $3 ""
+    ${EndIf}
+    ${If} $1 == 1
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 Windows is using this file, which the installation has to replace:$\r$\n$2$\r$\nClose your plug-in hosts and any program using it, or restart Windows, and run this setup again." /SD IDOK
+    ${Else}
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not check whether Windows is using the files it has to replace (the check ended with $1). Restart Windows and run this setup again." /SD IDOK
+    ${EndIf}
     SetErrorLevel 1
     Abort
   ${EndIf}
-  StrCpy $Held ""
-  !include "${GENERATED}\check-files.nsh"
-  ${If} $Held == ""
-    nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$StageBundle\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
-    Pop $1
-    Pop $2
-    ${If} $1 != 0
-    ${OrIf} $2 != "${CONVOLVER_VERSION}"
-      StrCpy $Held "$StageBundle\Contents\Resources\moduleinfo.json"
+  StrCmp $PreviousInstallDir "" install
+  IfFileExists "$PreviousInstallDir\Uninstall.exe" 0 install
+  ExecWait '"$PreviousInstallDir\Uninstall.exe" /S _?=$PreviousInstallDir' $0
+  ${If} $0 != 0
+    SetErrorLevel 1
+    Abort "Previous version could not be uninstalled. Close all plug-in hosts and retry."
+  ${EndIf}
+  ; REL-54: Windows can hold the uninstaller's file for a moment after it
+  ; has exited (a virus scan, or x64 emulation on Arm), so try for 10 s.
+  ; A file held as a program can still be renamed: move it aside, for
+  ; Windows to delete at the next restart, so that the new uninstaller can
+  ; take its name. Whether that worked is checked where the new one is
+  ; written, before any other file is installed.
+  StrCpy $1 0
+  retry_uninstaller:
+  ClearErrors
+  Delete "$PreviousInstallDir\Uninstall.exe"
+  ${If} ${Errors}
+    IntOp $1 $1 + 1
+    ${If} $1 < 20
+      Sleep 500
+      Goto retry_uninstaller
+    ${EndIf}
+    DetailPrint "The previous uninstaller is still in use: $PreviousInstallDir\Uninstall.exe"
+    Delete "$PreviousInstallDir\Uninstall-previous.exe"
+    ClearErrors
+    Rename "$PreviousInstallDir\Uninstall.exe" "$PreviousInstallDir\Uninstall-previous.exe"
+    ${IfNot} ${Errors}
+      Delete /REBOOTOK "$PreviousInstallDir\Uninstall-previous.exe"
     ${EndIf}
   ${EndIf}
-  ; The working folder must not be one that moves.
-  SetOutPath "$PLUGINSDIR"
-  ${If} $Held != ""
-    Call RemoveStaging
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. A file it wrote is missing or does not read as version ${CONVOLVER_VERSION}:$\r$\n$Held$\r$\nDownload the installer again and run it." /SD IDOK
-    SetErrorLevel 1
-    Abort
-  ${EndIf}
-
-  ; A record of the run, so that if it is interrupted, the next one puts
-  ; the previous version back (FinishInterruptedRun). It goes once the
-  ; registry names this version.
-  ; It must be on the disk before the first move, which a power cut could
-  ; otherwise keep while losing the record.
+  RMDir /REBOOTOK "$PreviousInstallDir"
+  install:
+  ; REL-54: the uninstaller first, so that one which cannot be written (the
+  ; previous one still held in this folder and not renamed) stops the
+  ; installation before it installs files that uninstaller would not know.
+  SetOutPath "$INSTDIR"
   ClearErrors
-  FileOpen $0 "${CONVOLVER_UPGRADE_RECORD}" w
-  FileWriteUTF16LE /BOM $0 "$INSTDIR$\r$\n$PreviousInstallDir$\r$\n"
-  System::Call 'kernel32::FlushFileBuffers(p r0) i .r1'
-  FileClose $0
-  ${If} $1 == 0
-    SetErrors
-  ${EndIf}
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
   ${If} ${Errors}
-    Call RemoveStaging
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. It could not write ${CONVOLVER_UPGRADE_RECORD}. Run this setup again." /SD IDOK
     SetErrorLevel 1
-    Abort
+    Abort "Windows is still using $INSTDIR\Uninstall.exe, the previous version's uninstaller, so the new one cannot be written. The previous version is already removed. Restart Windows and run this setup again."
   ${EndIf}
-  DetailPrint "Moving the installed files aside and the new ones into place."
-  StrCpy $Held ""
-  ${If} ${FileExists} "${CONVOLVER_COMMON_BUNDLE}\*.*"
-    StrCpy $R0 "${CONVOLVER_COMMON_BUNDLE}"
-    StrCpy $R1 $AsideBundle
-    Call MoveAside
-    StrCmp $Held "" 0 swap_failed
-  ${EndIf}
-  StrCpy $R0 $StageBundle
-  StrCpy $R1 "${CONVOLVER_COMMON_BUNDLE}"
-  Call MoveAside
-  StrCmp $Held "" 0 swap_failed
-  ${If} $PreviousInstallDir != ""
-    Call MovePreviousFilesAside
-    StrCmp $Held "" 0 swap_failed
-  ${EndIf}
-  !include "${GENERATED}\place-files.nsh"
-
+  !include "${GENERATED}\install-files.nsh"
+  SetOutPath "$INSTDIR"
   WriteRegStr HKLM "Software\Convolver" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayName" "${CONVOLVER_DISPLAY_NAME}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion" "${CONVOLVER_VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  Delete "${CONVOLVER_UPGRADE_RECORD}"
-  ; What Windows still holds, such as an uninstaller x64 emulation keeps
-  ; mapped (REL-54), goes at the next restart.
-  RMDir /r /REBOOTOK "${CONVOLVER_SETUP_COMMON}"
-  RMDir /r /REBOOTOK "$INSTDIR\${CONVOLVER_SETUP}"
-  ${If} $PreviousInstallDir != ""
-  ${AndIf} $PreviousInstallDir != $INSTDIR
-    RMDir /r /REBOOTOK "$PreviousInstallDir\${CONVOLVER_SETUP}"
-  ${EndIf}
-  ${If} $PreviousInstallDir != ""
-    GetFunctionAddress $R7 RemovePreviousFolder
-    Call ForEachPreviousFile
-    ${If} $PreviousInstallDir != $INSTDIR
-      RMDir /REBOOTOK "$PreviousInstallDir"
-    ${EndIf}
-  ${EndIf}
-  SetOutPath "$INSTDIR"
-  Return
-
-  swap_failed:
-  DetailPrint "Could not move $Held; moving everything back."
-  Call Restore
-  ${If} $RestoreHeld != ""
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed. Windows is using this file, so it could not be moved:$\r$\n$Held$\r$\nThe files moved aside could not all be put back either, because Windows is using:$\r$\n$RestoreHeld$\r$\nRestart Windows and run this setup again: it puts back the installed version first." /SD IDOK
-  ${ElseIf} $PreviousVersion != ""
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed. Convolver $PreviousVersion is still installed and works. Windows is using this file, so it could not be moved:$\r$\n$Held$\r$\nClose your plug-in hosts, or restart Windows, and run this setup again." /SD IDOK
-  ${Else}
-    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. Windows is using this file, so it could not be moved:$\r$\n$Held$\r$\nClose your plug-in hosts, or restart Windows, and run this setup again." /SD IDOK
-  ${EndIf}
-  SetErrorLevel 1
-  Abort
 SectionEnd
 
 ; REL-30: move an older copy in the account's own VST3 folder out of the
@@ -686,7 +242,7 @@ Section "-Report"
 SectionEnd
 
 ; REL-34: the installation replaces a Convolver.vst3 already in the
-; all-users VST3 folder whole (SecMain moves it aside), as an upgrade must, so
+; all-users VST3 folder whole (install-files.nsh), as an upgrade must, so
 ; that none of an older copy's files stay inside it. It does so only when
 ; the bundle's moduleinfo.json names Convolver's processor class and the
 ; bundle holds no binary for the other architecture's hosts, which this
@@ -819,9 +375,6 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   ; REL-54: an earlier upgrade's held uninstaller, moved aside.
   Delete "$INSTDIR\Uninstall-previous.exe"
-  ; REL-55: what an upgrade could not yet delete, which Windows held.
-  RMDir /r "$INSTDIR\${CONVOLVER_SETUP}"
-  RMDir /r "${CONVOLVER_SETUP_COMMON}"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "Software\Convolver"
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver"

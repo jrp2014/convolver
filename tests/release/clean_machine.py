@@ -70,6 +70,7 @@ from contract import libsndfile_licence_problems, load_policy, platform_policy, 
 
 # The version the package was built as: a dry run's scripts come from a later
 # commit than the files, so the checkout's VERSION may differ.
+from lv2_bundle import as_numbers  # noqa: E402
 from lv2_bundle import package_version_at as package_version  # noqa: E402
 from macos_signatures import verify_signed_installer  # noqa: E402
 from promotion_gate import macos_signing_team  # noqa: E402
@@ -318,8 +319,7 @@ class HeldAsImage:
 
 class HeldOpen:
     """REL-55: holds a file open as another program can, sharing only
-    reading, so Windows refuses to delete, rename or move it, or to rename
-    the folders above it."""
+    reading, so Windows refuses to delete or rename it."""
 
     def __init__(self, path):
         from ctypes import wintypes
@@ -393,24 +393,18 @@ def check_windows_installer(setup, unpacked, architecture, validator=None, *, ol
     extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller})
     assert uninstaller.is_file() and not extra, f'installer added files the ZIP does not hold: {extra}'
     print(f'Installer put {len(installed)} files in place with the ZIP bytes', flush=True)
-    # REL-55: an upgrade moves files instead of running the previous
-    # version's uninstaller, and moves them back when Windows refuses, so a
-    # file in use stops it with the previous version whole. Installing again
-    # over this one takes the same path. With the uninstaller or the plug-in
-    # held open sharing only reading, as another program can hold them, setup
-    # must stop and change nothing. With the uninstaller mapped as a running
-    # program, as x64 emulation on Arm held it in 1.4.68's walkthrough
-    # (REL-54), Windows allows the move, so setup may finish and leave that
-    # file for Windows to delete at the next restart; whether it finished is
-    # printed. A pull request's publishing dry run runs these scripts on the
-    # last tag's candidate (--older-candidate), which may predate REL-55, so
-    # it passes over these cases; a release run's own candidates always run
-    # them.
+    # REL-55: installing again over this one while its uninstaller or its
+    # plug-in is open in another program, sharing only reading, must stop
+    # before it changes anything. An earlier tag's candidate in a pull
+    # request's publishing dry run (--older-candidate) may predate the check,
+    # so it is passed over there; a release run's own candidates always run it.
     if older_candidate:
-        print(f'Installing again over files in use passed over: {package_version(unpacked)} may predate REL-55')
+        print(
+            f'Installing again over files in use passed over: {package_version(unpacked)} may predate REL-55',
+            flush=True,
+        )
     else:
         before = {p: p.read_bytes() for p in present}
-        staging = (install_dir / 'Convolver setup', common / 'Convolver setup')
         for what, path in (('uninstaller', uninstaller), ('plug-in', bundle / PLUGIN_BINARIES['Windows'])):
             with HeldOpen(path):
                 result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
@@ -419,27 +413,39 @@ def check_windows_installer(setup, unpacked, architecture, validator=None, *, ol
             assert after == set(before) and all(p.read_bytes() == before[p] for p in after), (
                 f'installing again over the {what} in use changed the installation'
             )
-            assert not any(folder.exists() for folder in staging), f'installing again over the {what} left {staging}'
-            print(f'Installing again over the {what} in use stopped and left the installation whole', flush=True)
+            print(f'Installing again over the {what} in use stopped before changing anything', flush=True)
+    # REL-54: an upgrade runs the installed uninstaller, then deletes it and
+    # installs; in 1.4.68's walkthrough on Windows 11 on Arm Windows still
+    # held that file after it exited, and the upgrade stopped with no
+    # Convolver left. Installing again over this one takes the same path,
+    # with the uninstaller held for certain (HeldAsImage). A pull request's publishing dry run runs
+    # newer scripts on the last tag's candidate (--older-candidate); one from
+    # before the fix (1.4.68 or older) is passed over, as on Arm it fails
+    # even without the hold. A release run's own candidates always run it,
+    # whatever VERSION says.
+    version = package_version(unpacked)
+    if older_candidate and as_numbers(version) <= (1, 4, 68):
+        print(f'Installing again over a held uninstaller passed over: {version} predates REL-54', flush=True)
+    else:
         held = HeldAsImage(uninstaller)
         try:
             result = subprocess.run([str(setup), '/S'], timeout=300, check=False)
         finally:
             held.close()
-        if result.returncode == 0:
-            moved = install_dir / 'Convolver setup/previous/Uninstall.exe'
-            for name, path in installed.items():
-                assert path.read_bytes() == (unpacked / name).read_bytes(), f'{path} differs after installing again'
-            present = {p for folder in (install_dir, bundle) for p in folder.rglob('*') if p.is_file()}
-            extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller, moved})
-            assert uninstaller.is_file() and not extra, f'installing again left files the ZIP does not hold: {extra}'
-            print('Installing again over the uninstaller running as a program finished', flush=True)
-        else:
-            after = {p for folder in (install_dir, bundle) for p in folder.rglob('*') if p.is_file()}
-            assert after == set(before) and all(p.read_bytes() == before[p] for p in after), (
-                'installing again over the uninstaller running as a program stopped and changed the installation'
+        assert result.returncode == 0, f'installing over the installed version exited with {result.returncode}'
+        moved = install_dir / 'Uninstall-previous.exe'
+        assert moved.is_file(), (
+            'the held uninstaller was not moved aside to Uninstall-previous.exe (or holding it did not stop a delete)'
+        )
+        for name, path in installed.items():
+            assert path.is_file(), f'installing again did not leave {name} at {path}'
+            assert path.read_bytes() == (unpacked / name).read_bytes(), (
+                f'{path} differs from the ZIP after installing again'
             )
-            print('Installing again over the uninstaller running as a program stopped; the installation is whole')
+        present = {p for folder in (install_dir, bundle) for p in folder.rglob('*') if p.is_file()}
+        extra = sorted(str(p) for p in present - set(installed.values()) - {uninstaller, moved})
+        assert uninstaller.is_file() and not extra, f'installing again left files the ZIP does not hold: {extra}'
+        print('Installing again over a held uninstaller moved it aside and put the same files in place', flush=True)
     # REL-1: the installed licence materials (package_smoke.py says why an
     # older candidate is passed over).
     if 'licenses/Convolver-libsndfile.txt' in installed:

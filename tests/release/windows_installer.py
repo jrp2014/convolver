@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise actual NSIS upgrade and locked-file recovery on a disposable CI runner
-(REL-55: an upgrade that a file in use stops leaves the previous version
-whole, and one that was interrupted is put back by the next run), and
-(REL-30) the replacement of a copied bundle and the per-user copy's move,
+(REL-55: an upgrade stops before it changes anything while a file it has to
+replace is in use), and (REL-30) the replacement of a copied bundle and the per-user copy's move,
 whole, out of the hosts' way, deciding with the moduleinfo.json reader built
 for this architecture (REL-31), which also keeps a bundle in Common Files that
 is not Convolver's alone (REL-34)."""
@@ -22,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 from contract import load_policy, platform_policy  # noqa: E402
-from installers import moduleinfo_reader, prepare, windows_folders  # noqa: E402
+from installers import install_probe, moduleinfo_reader, prepare, windows_folders  # noqa: E402
 
 # REL-31: the VST3 tests' moduleinfo.json files in the SDK's layout, by its
 # path alone, so that nothing else in that folder is importable here.
@@ -81,20 +80,9 @@ def contents(folder):
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}
 
 
-def seal(stage):
-    """REL-55: the stage's artifact-manifest.json, as a package holds it
-    (scripts/release/verify_artifact.py), whose list of files the next
-    upgrade reads to move them aside."""
-    manifest = stage / 'artifact-manifest.json'
-    files = {
-        p.relative_to(stage).as_posix(): '0' * 64 for p in sorted(stage.rglob('*')) if p.is_file() and p != manifest
-    }
-    manifest.write_text(json.dumps({'files': files}, indent=2) + '\n', encoding='utf-8')
-
-
 class Held:
-    """Holds a file open as another program can, sharing only reading (or
-    nothing), so Windows refuses to move or delete it or the folders above it."""
+    """REL-55: holds a file open as another program can, sharing only
+    reading (or nothing), so Windows refuses to delete it."""
 
     def __init__(self, path, *, share_read=True):
         self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -156,9 +144,17 @@ def check(nsis, platform, build):
 
         def compile_setup(name, payload, version):
             generated = root / name
-            prepare(payload, generated, 'Windows', {'version': version}, architecture, moduleinfo_reader(build))
+            prepare(
+                payload,
+                generated,
+                'Windows',
+                {'version': version},
+                architecture,
+                moduleinfo_reader(build),
+                install_probe(build),
+            )
             # Keep the fixed shared plug-in location inside this test's private tree.
-            for file in ('uninstall-files.nsh', 'architecture.nsh'):
+            for file in ('install-files.nsh', 'uninstall-files.nsh', 'architecture.nsh'):
                 path = generated / file
                 path.write_text(
                     path.read_text(encoding='utf-8').replace(folders['common'], str(shared)), encoding='utf-8'
@@ -185,7 +181,6 @@ def check(nsis, platform, build):
             )
             return setup
 
-        seal(stage)
         setup = compile_setup('setup', stage, policy['version'])
         old, new = root / 'Install A', root / 'Install B'
         # REL-30: a file left in a bundle copied to Common Files, which goes
@@ -307,42 +302,24 @@ def check(nsis, platform, build):
         (common_copy / 'Contents/Resources/moduleinfo.json').unlink()
         run([setup, '/S', '/D=' + str(new)])
         assert (common_copy / 'Contents/Resources/moduleinfo.json').is_file(), 'a retried upgrade was refused'
-        # REL-55: an upgrade moves the previous version aside before the
-        # new one in, and puts it back when Windows refuses a move, so a file
-        # in use (the uninstaller, the plug-in a host has open, a tool) stops
-        # it with the previous version whole, a file of the user's own in an
-        # installed folder included, and nothing of the attempt left. The
-        # tool is moved after the bundle, which must go back too.
+        # REL-55: while the previous uninstaller, the plug-in a host has
+        # open or one of the previous tools is in use, an upgrade stops before
+        # it changes anything, and leaves a file of the user's own beside them.
+        # The installed files get bytes of their own first, so that a stopped
+        # upgrade that replaced any of them would show.
         own = new / 'bin/my-script.cmd'
         own.write_bytes(b'mine')
+        (new / 'bin/tool.exe').write_bytes(b'installed tool')
+        plugin.write_bytes(b'installed plugin')
         installation = contents(new), contents(common_copy)
-        staging = (shared / 'Convolver setup', new / 'Convolver setup')
-        for what, path in (
-            ('the uninstaller', new / 'Uninstall.exe'),
-            ('the plug-in', plugin),
-            ('a tool', new / 'bin/tool.exe'),
-        ):
+        for what, path in (('uninstaller', new / 'Uninstall.exe'), ('plug-in', plugin), ('tool', new / 'bin/tool.exe')):
             with Held(path):
                 run([setup, '/S', '/D=' + str(new)], success=False)
             assert (contents(new), contents(common_copy)) == installation, (
-                f'an upgrade that {what} in use stopped changed the installation'
+                f'an upgrade with the {what} in use changed the installation'
             )
-            assert not any(folder.exists() for folder in staging), f'an upgrade that {what} stopped left {staging}'
-        # What an interrupted upgrade leaves: the bundle and a tool moved
-        # aside, its record, and nothing new in place. The next run puts
-        # them back, then upgrades.
-        aside = shared / 'Convolver setup/previous/Convolver.vst3'
-        aside.parent.mkdir(parents=True)
-        common_copy.rename(aside)
-        (new / 'Convolver setup/previous/bin').mkdir(parents=True)
-        (new / 'bin/tool.exe').rename(new / 'Convolver setup/previous/bin/tool.exe')
-        with (shared / 'Convolver setup/upgrading.txt').open('w', encoding='utf-16', newline='') as record:
-            record.write(f'{new}\r\n{new}\r\n')
-        run([setup, '/S', '/D=' + str(new)])
-        assert (contents(new), contents(common_copy)) == installation, 'an interrupted upgrade was not put back'
-        assert not any(folder.exists() for folder in staging), 'an interrupted upgrade left its folders'
         own.unlink()
-        print(f'NSIS upgrades stopped by files in use and an interrupted one passed ({architecture})')
+        print(f'NSIS upgrades with files in use stopped before changing anything ({architecture})')
         with Held(plugin, share_read=False):
             run([new / 'Uninstall.exe', '/S', '_?=' + str(new)], success=False)
             assert plugin.exists() and (new / 'Uninstall.exe').exists()
@@ -364,7 +341,6 @@ def check(nsis, platform, build):
                     folder.mkdir(parents=True)
                     (folder / 'echo.txt').write_bytes(b'old list')
                     (folder / 'obsolete.wav').write_bytes(b'old impulse')
-            seal(stage)
             previous = compile_setup(f'previous-{had_examples}', stage, '0.0.1')
             target = root / f'Upgrade {had_examples}'
             tools = target / 'examples/try'

@@ -81,7 +81,6 @@ class InstallerTests(unittest.TestCase):
                         ' 32',
                         '"x64"',
                         '"$COMMONFILES64\\VST3\\Convolver.vst3"',
-                        '"$COMMONFILES64\\Convolver setup"',
                         'VST3"',
                         'copies"',
                         '"x86_64-win"',
@@ -97,7 +96,6 @@ class InstallerTests(unittest.TestCase):
                         ' 64',
                         '"x86"',
                         '"$COMMONFILES32\\VST3\\Convolver.vst3"',
-                        '"$COMMONFILES32\\Convolver setup"',
                         'VST3"',
                         'copies"',
                         '"x86-win"',
@@ -110,7 +108,11 @@ class InstallerTests(unittest.TestCase):
                 (stage / plugin).write_bytes(b'owned')
                 reader = Path(temporary) / (architecture + '-reader.exe')
                 reader.write_bytes(b'reader ' + architecture.encode())
-                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture, reader)
+                probe = Path(temporary) / (architecture + '-probe.exe')
+                probe.write_bytes(b'probe ' + architecture.encode())
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, architecture, reader, probe)
+                # REL-55: and this architecture's check for files in use.
+                self.assertEqual((output / 'install-probe.exe').read_bytes(), probe.read_bytes())
                 # REL-31: the installer carries this architecture's reader.
                 self.assertEqual((output / 'moduleinfo-reader.exe').read_bytes(), reader.read_bytes())
                 defines = (output / 'architecture.nsh').read_text(encoding='utf-8').splitlines()
@@ -123,7 +125,6 @@ class InstallerTests(unittest.TestCase):
                         'CONVOLVER_OTHER_REGISTRY_VIEW',
                         'CONVOLVER_VC_RUNTIME',
                         'CONVOLVER_COMMON_BUNDLE',
-                        'CONVOLVER_SETUP_COMMON',
                         'CONVOLVER_USER_VST3',
                         'CONVOLVER_USER_OLD_COPIES',
                         'CONVOLVER_PLUGIN_FOLDER',
@@ -705,81 +706,39 @@ class InstallerTests(unittest.TestCase):
             stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
             (stage / plugin).parent.mkdir(parents=True)
             (stage / plugin).write_bytes(b'owned')
-            reader = Path(temporary) / 'reader.exe'
-            # REL-31: no Windows installer without its moduleinfo.json reader.
+            reader, probe = Path(temporary) / 'reader.exe', Path(temporary) / 'probe.exe'
+            # REL-31: no Windows installer without its moduleinfo.json reader,
+            # nor (REL-55) its check for files in use.
             with self.assertRaisesRegex(ValueError, 'moduleinfo.json reader'):
-                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
-            self.assertFalse(output.exists())
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader, probe=probe)
             reader.write_bytes(b'reader')
-            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
-            # REL-55: every file is written into staging first, never into
-            # its place, and checked there; the bundle then moves in whole.
-            staged = (output / 'stage-files.nsh').read_text(encoding='utf-8')
-            self.assertIn('SetOutPath "$StageBundle\\Contents\\x86_64-win"', staged)
-            self.assertNotIn('$COMMONFILES64', staged)
-            self.assertNotIn('$INSTDIR', staged)
-            self.assertNotIn('RMDir', staged)
-            self.assertEqual(
-                (output / 'check-files.nsh').read_text(encoding='utf-8'),
-                '!insertmacro CheckStaged "$StageBundle\\Contents\\x86_64-win\\Convolver.vst3"\n',
-            )
-            self.assertFalse((output / 'install-files.nsh').exists())
+            with self.assertRaisesRegex(ValueError, 'files in use'):
+                self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader, probe=probe)
+            self.assertFalse(output.exists())
+            probe.write_bytes(b'probe')
+            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader, probe=probe)
+            install = (output / 'install-files.nsh').read_text(encoding='utf-8')
+            self.assertLess(install.index('RMDir /r "$COMMONFILES64\\VST3\\Convolver.vst3"'), install.index('File '))
+            self.assertNotIn('RMDir /r "$COMMONFILES64\\VST3"', install)
             # REL-34: the installer checks that bundle before it changes anything.
             architecture = (output / 'architecture.nsh').read_text(encoding='utf-8')
             self.assertIn('!define CONVOLVER_COMMON_BUNDLE "$COMMONFILES64\\VST3\\Convolver.vst3"', architecture)
             nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
             on_init = nsis[nsis.index('Function .onInit') : nsis.index('FunctionEnd', nsis.index('Function .onInit'))]
             self.assertIn('Call CheckCommonCopy', on_init)
-
-    def test_windows_upgrade_moves_the_install_folders_files_one_by_one(self):
-        # REL-55: the install folder's files move into place one by one, the
-        # new uninstaller first, and back in the reverse order; files of the
-        # user's own there are never in either list.
-        with tempfile.TemporaryDirectory() as temporary:
-            stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
-            for name in (
-                'VST3/Convolver.vst3/Contents/x86_64-win/Convolver.vst3',
-                'bin/convolver.exe',
-                'docs/use/a.md',
-            ):
-                (stage / name).parent.mkdir(parents=True, exist_ok=True)
-                (stage / name).write_bytes(b'owned')
-            reader = Path(temporary) / 'reader.exe'
-            reader.write_bytes(b'reader')
-            self.installers.prepare(stage, output, 'Windows', {'version': '1.2.3'}, reader=reader)
-            place = (output / 'place-files.nsh').read_text(encoding='utf-8').splitlines()
-            unplace = (output / 'unplace-files.nsh').read_text(encoding='utf-8').splitlines()
-            files = ['Uninstall.exe', 'bin\\convolver.exe', 'docs\\use\\a.md']
-            self.assertEqual(place, [f'!insertmacro PlaceInstallFile "{name}"' for name in files])
-            self.assertEqual(unplace, [f'!insertmacro UnplaceInstallFile "{name}"' for name in reversed(files)])
-            staged = (output / 'stage-files.nsh').read_text(encoding='utf-8')
-            self.assertIn('SetOutPath "$StageInstall\\docs\\use"', staged)
-        nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
-        main = nsis[
-            nsis.index('Section "Convolver" SecMain') : nsis.index(
-                'SectionEnd', nsis.index('Section "Convolver" SecMain')
-            )
-        ]
-        # The previous version's uninstaller never runs during an upgrade.
-        self.assertNotIn('ExecWait', main)
-        # The registry names the new version only once every file is in place.
-        self.assertLess(main.index('place-files.nsh'), main.index('WriteRegStr'))
-        self.assertLess(main.index('WriteRegStr'), main.index('Delete "${CONVOLVER_UPGRADE_RECORD}"'))
-
-    def test_windows_upgrade_reads_the_previous_versions_file_list(self):
-        # REL-55: installer.nsi (ForEachPreviousFile) reads the installed
-        # artifact-manifest.json one file a line, below a line '  "files": {',
-        # as verify_artifact.py and sign_candidate.py write it.
-        manifest = {'platform': 'windows-x86_64', 'files': {'bin/convolver.exe': 'a' * 64, 'VERSION.txt': 'b' * 64}}
-        lines = (json.dumps(manifest, indent=2) + '\n').splitlines()
-        start = lines.index('  "files": {')
-        self.assertEqual(lines[start + 1], f'    "bin/convolver.exe": "{"a" * 64}",')
-        self.assertEqual(lines[start + 3], '  }')
-        for writer in ('scripts/release/verify_artifact.py', 'scripts/release/sign_candidate.py'):
-            text = (ROOT / writer).read_text(encoding='utf-8')
-            self.assertIn('json.dumps(manifest, indent=2)', text, writer)
-        nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
-        self.assertIn("""${If} $R6 == '  "files": {'""", nsis)
+            # REL-55: before the previous uninstaller runs or the bundle is
+            # replaced, the check covers the bundle and everything the
+            # previous version installed in its folder (presets/ in packages
+            # before REL-32); its uninstaller need only be movable (REL-54).
+            main = nsis[nsis.index('Section "Convolver" SecMain') :]
+            check = main.index('nsExec::ExecToStack \'"$PLUGINSDIR\\install-probe.exe"')
+            self.assertLess(check, main.index('ExecWait'))
+            self.assertLess(check, main.index('!include "${GENERATED}\\install-files.nsh"'))
+            self.assertIn('"${CONVOLVER_COMMON_BUNDLE}"', main[: main.index('ExecWait')])
+            self.assertIn('--movable "Uninstall.exe"', main)
+            previous = (output / 'previous-files.nsh').read_text(encoding='utf-8')
+            for name in ('bin', 'docs', 'examples', 'licenses', 'VERSION.txt', 'artifact-manifest.json', 'presets'):
+                self.assertIn(f'"{name}"', previous)
 
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):

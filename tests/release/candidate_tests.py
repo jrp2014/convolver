@@ -147,8 +147,12 @@ class ArchiveInstallerTests(unittest.TestCase):
     def test_windows_installer_reads_the_archive_identities(self):
         reader = self.temp / 'convolver-moduleinfo-reader.exe'
         reader.write_bytes(b'reader')
+        probe = self.temp / 'convolver-install-probe.exe'
+        probe.write_bytes(b'probe')
         generated = self.temp / 'installer'
-        candidate.installer_sources(self.source, self.stage, generated, 'Windows', 'x86_64', reader)
+        candidate.installer_sources(self.source, self.stage, generated, 'Windows', 'x86_64', reader, probe)
+        # REL-55: the installer carries the check for files in use.
+        self.assertEqual((generated / 'install-probe.exe').read_bytes(), b'probe')
         architecture = (generated / 'architecture.nsh').read_text(encoding='utf-8')
         self.assertIn('0123456789ABCDEF0123456789ABCDEF', architecture)
         checkout = json.loads((ROOT / 'plugins/identities.json').read_text(encoding='utf-8'))

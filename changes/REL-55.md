@@ -3,26 +3,28 @@
 
 ## Fixed
 
-- Windows installers (REL-55): an upgrade no longer runs the previous
-  version's uninstaller, which stopped at the first file a host held and
-  could leave no working Convolver. The installer now writes and checks
-  the new version first, then moves the previous version's files aside
-  and the new ones into place, and puts everything back if Windows
-  refuses to move a file: the upgrade stops with a message naming the
-  file, and the previous version is still installed and works. Files of
-  your own in the installation folder stay, and the next run puts back
-  what an interrupted one moved. See
+- Windows installers (REL-55): an upgrade no longer starts removing the
+  previous version while a plug-in host still has one of its files open,
+  which could leave no working Convolver. Before it changes anything, the
+  installer checks that Windows will let it remove each of the previous
+  version's files and the plug-in bundle; if a program holds one, it stops
+  with a message naming the file, and the previous version stays installed
+  and works. See
   [upgrading on Windows](../docs/use/install.md#upgrading-on-windows).
 
 ## For contributors
 
-- Release tests (REL-55): `windows_installer.py` holds the uninstaller,
-  the plug-in and a tool open in turn during an upgrade, and checks that
-  each stop leaves the installation byte for byte as it was, and that the
-  next run puts back an interrupted upgrade; the clean machines install
-  the candidate again over itself with its uninstaller or plug-in held
-  open (it must stop and change nothing) and with its uninstaller mapped
-  as a running program (it may finish). See
+- Windows installers (REL-55): a small helper,
+  `convolver-install-probe` (`plugins/vst3/install_probe.cpp`, tested by
+  `vst3.install_probe`), opens every installed file the way removal needs
+  and names the first one another program holds; the uninstaller, which
+  REL-54 may rename while it runs, needs only to be movable. The installer
+  carries it as `install-probe.exe` and runs it before the old uninstaller.
+- Release tests (REL-55): `windows_installer.py` holds the uninstaller, the
+  plug-in and a tool open in turn and checks that each upgrade stops and
+  leaves every file as it was, a file of the user's own included; the clean machines
+  install the candidate again over itself with its uninstaller or plug-in
+  held open (it must stop and change nothing). See
   [candidates](../docs/develop/releasing.md#candidates).
 
 ## Done
