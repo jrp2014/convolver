@@ -170,15 +170,22 @@ FunctionEnd
 Function UnplaceInstallFile
   ${IfNot} ${FileExists} "$StageInstall\$R3"
   ${AndIf} ${FileExists} "$INSTDIR\$R3"
-    ${GetParent} "$StageInstall\$R3" $R2
-    CreateDirectory "$R2"
-    ClearErrors
-    Rename "$INSTDIR\$R3" "$StageInstall\$R3"
-    ${If} ${Errors}
-    ${AndIf} $RestoreHeld == ""
-      StrCpy $RestoreHeld "$INSTDIR\$R3"
-    ${EndIf}
+    StrCpy $R0 "$INSTDIR\$R3"
+    StrCpy $R1 "$StageInstall\$R3"
+    Call MoveBack
   ${EndIf}
+FunctionEnd
+
+; MoveAside while undoing: reports in $RestoreHeld, keeping $Held.
+Function MoveBack
+  StrCpy $R3 $Held
+  StrCpy $Held ""
+  Call MoveAside
+  ${If} $Held != ""
+  ${AndIf} $RestoreHeld == ""
+    StrCpy $RestoreHeld $Held
+  ${EndIf}
+  StrCpy $Held $R3
 FunctionEnd
 
 ; Calls the function at address $R7 with $R9 set to each file the previous
@@ -296,42 +303,36 @@ Function RemoveStaging
   RMDir "${CONVOLVER_SETUP_COMMON}"
   RMDir /r "$StageInstall"
   RMDir "$INSTDIR\${CONVOLVER_SETUP}"
+  ${If} $INSTDIR != $PreviousInstallDir
+    RMDir "$INSTDIR"
+  ${EndIf}
 FunctionEnd
 
 ; The bundle: if the installed one was moved aside, the new one (if it
-; moved in) goes back to staging and the installed one back into place.
+; moved in) goes to the discard folder and the installed one back into
+; place. Nothing is deleted until both moves have happened.
 Function RestoreBundle
   ${IfNot} ${FileExists} "$AsideBundle\*.*"
     Return
   ${EndIf}
-  ${If} ${FileExists} "${CONVOLVER_COMMON_BUNDLE}\*.*"
-    ${If} ${FileExists} "$StageBundle\*.*"
-      StrCpy $RestoreHeld "${CONVOLVER_COMMON_BUNDLE}"
-      Return
-    ${EndIf}
-    ${GetParent} "$StageBundle" $R2
-    CreateDirectory "$R2"
-    ClearErrors
-    Rename "${CONVOLVER_COMMON_BUNDLE}" "$StageBundle"
-    ${If} ${Errors}
-      StrCpy $RestoreHeld "${CONVOLVER_COMMON_BUNDLE}"
+  ${If} ${FileExists} "${CONVOLVER_COMMON_BUNDLE}"
+    StrCpy $R0 "${CONVOLVER_COMMON_BUNDLE}"
+    StrCpy $R1 "${CONVOLVER_SETUP_COMMON}\discard\Convolver.vst3"
+    Call MoveBack
+    ${If} $RestoreHeld != ""
       Return
     ${EndIf}
   ${EndIf}
   StrCpy $R0 $AsideBundle
   StrCpy $R1 "${CONVOLVER_COMMON_BUNDLE}"
-  StrCpy $R3 $Held
-  StrCpy $Held ""
-  Call MoveAside
-  ${If} $Held != ""
-    StrCpy $RestoreHeld $Held
-  ${EndIf}
-  StrCpy $Held $R3
+  Call MoveBack
 FunctionEnd
 
-; Every file below $ListAside goes back to the same place below $ListHome,
-; replacing a new file there. The files are listed first, as moving them
-; while Locate walks the folder could skip some.
+; Every file below $ListAside goes back to the same place below $ListHome.
+; A file at that place, which the interrupted swap moved in, first goes to
+; the discard folder beside it; if it cannot, the set-aside file stays
+; where it is, and nothing is deleted. The files are listed first, as
+; moving them while Locate walks the folder could skip some.
 Function RestoreSetAside
   ${IfNot} ${FileExists} "$ListAside\*.*"
     Return
@@ -353,18 +354,24 @@ Function RestoreSetAside
       ${Continue}
     ${EndIf}
     StrCpy $R6 $R4 "" $R5
+    ${If} ${FileExists} "$ListHome\$R6"
+      StrCpy $R7 $RestoreHeld
+      StrCpy $RestoreHeld ""
+      StrCpy $R0 "$ListHome\$R6"
+      StrCpy $R1 "$ListHome\${CONVOLVER_SETUP}\discard\$R6"
+      Call MoveBack
+      ${If} $RestoreHeld != ""
+        ${If} $R7 == ""
+          StrCpy $R7 $RestoreHeld
+        ${EndIf}
+        StrCpy $RestoreHeld $R7
+        ${Continue}
+      ${EndIf}
+      StrCpy $RestoreHeld $R7
+    ${EndIf}
     StrCpy $R0 $R4
     StrCpy $R1 "$ListHome\$R6"
-    StrCpy $R3 $Held
-    StrCpy $Held ""
-    ; What is at its place is a file the interrupted swap moved in.
-    Delete "$R1"
-    Call MoveAside
-    ${If} $Held != ""
-    ${AndIf} $RestoreHeld == ""
-      StrCpy $RestoreHeld $Held
-    ${EndIf}
-    StrCpy $Held $R3
+    Call MoveBack
   ${Loop}
   FileClose $ListFile
 FunctionEnd
@@ -396,29 +403,44 @@ Function Restore
     ${If} $PreviousInstallDir != ""
       RMDir /r "$PreviousInstallDir\${CONVOLVER_SETUP}"
     ${EndIf}
+    ${If} $INSTDIR != $PreviousInstallDir
+      RMDir "$INSTDIR"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
 ; Before staging: if a run was interrupted (its record is still there),
-; put back what it moved aside, from the folders it recorded, replacing
-; what it had moved in. Then remove what any earlier run left, such as
-; files Windows held when a finished run tried to delete them.
+; put back what it moved aside, from the folders it recorded (this run's
+; and the recorded installation's, if the record cannot be read), moving
+; what it had moved in to the discard folders. Then remove what any
+; earlier run left, such as files Windows held when a finished run tried
+; to delete them; if anything is left, stop before changing anything, as
+; this run's moves need those folders empty.
 Function FinishInterruptedRun
   ${If} ${FileExists} "${CONVOLVER_UPGRADE_RECORD}"
+    StrCpy $1 ""
+    StrCpy $2 ""
+    ClearErrors
     FileOpen $0 "${CONVOLVER_UPGRADE_RECORD}" r
-    FileReadUTF16LE $0 $1
-    FileReadUTF16LE $0 $2
-    FileClose $0
+    ${IfNot} ${Errors}
+      FileReadUTF16LE $0 $1
+      FileReadUTF16LE $0 $2
+      FileClose $0
+    ${EndIf}
     ${TrimNewLines} "$1" $1
     ${TrimNewLines} "$2" $2
+    ${If} $1 == ""
+      StrCpy $1 $INSTDIR
+    ${EndIf}
+    ${If} $2 == ""
+      StrCpy $2 $PreviousInstallDir
+    ${EndIf}
     DetailPrint "An earlier setup was interrupted; putting back the files it moved aside."
     StrCpy $RestoreHeld ""
     Call RestoreBundle
-    ${If} $1 != ""
-      StrCpy $ListAside "$1\${CONVOLVER_SETUP}\previous"
-      StrCpy $ListHome $1
-      Call RestoreSetAside
-    ${EndIf}
+    StrCpy $ListAside "$1\${CONVOLVER_SETUP}\previous"
+    StrCpy $ListHome $1
+    Call RestoreSetAside
     ${If} $2 != ""
     ${AndIf} $2 != $1
       StrCpy $ListAside "$2\${CONVOLVER_SETUP}\previous"
@@ -426,13 +448,11 @@ Function FinishInterruptedRun
       Call RestoreSetAside
     ${EndIf}
     ${If} $RestoreHeld != ""
-      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. An earlier setup was interrupted, and the files it moved aside cannot all be put back, because Windows is using:$\r$\n$RestoreHeld$\r$\nClose your plug-in hosts, or restart Windows, and run this setup again." /SD IDOK
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed. An earlier setup was interrupted, and the files it moved aside could not all be put back, because Windows is using:$\r$\n$RestoreHeld$\r$\nClose your plug-in hosts, or restart Windows, and run this setup again: it puts back the rest first." /SD IDOK
       SetErrorLevel 1
       Abort
     ${EndIf}
-    ${If} $1 != ""
-      RMDir /r "$1\${CONVOLVER_SETUP}"
-    ${EndIf}
+    RMDir /r "$1\${CONVOLVER_SETUP}"
     ${If} $2 != ""
       RMDir /r "$2\${CONVOLVER_SETUP}"
     ${EndIf}
@@ -442,6 +462,20 @@ Function FinishInterruptedRun
   RMDir /r "$INSTDIR\${CONVOLVER_SETUP}"
   ${If} $PreviousInstallDir != ""
     RMDir /r "$PreviousInstallDir\${CONVOLVER_SETUP}"
+  ${EndIf}
+  StrCpy $0 ""
+  ${If} ${FileExists} "${CONVOLVER_SETUP_COMMON}"
+    StrCpy $0 "${CONVOLVER_SETUP_COMMON}"
+  ${ElseIf} ${FileExists} "$INSTDIR\${CONVOLVER_SETUP}"
+    StrCpy $0 "$INSTDIR\${CONVOLVER_SETUP}"
+  ${ElseIf} $PreviousInstallDir != ""
+  ${AndIf} ${FileExists} "$PreviousInstallDir\${CONVOLVER_SETUP}"
+    StrCpy $0 "$PreviousInstallDir\${CONVOLVER_SETUP}"
+  ${EndIf}
+  ${If} $0 != ""
+    MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. Windows is still using a file that an earlier setup could not delete, in:$\r$\n$0$\r$\nRestart Windows, which deletes it, and run this setup again." /SD IDOK
+    SetErrorLevel 1
+    Abort
   ${EndIf}
 FunctionEnd
 
@@ -520,10 +554,16 @@ Section "Convolver" SecMain
   ; A record of the run, so that if it is interrupted, the next one puts
   ; the previous version back (FinishInterruptedRun). It goes once the
   ; registry names this version.
+  ; It must be on the disk before the first move, which a power cut could
+  ; otherwise keep while losing the record.
   ClearErrors
   FileOpen $0 "${CONVOLVER_UPGRADE_RECORD}" w
   FileWriteUTF16LE /BOM $0 "$INSTDIR$\r$\n$PreviousInstallDir$\r$\n"
+  System::Call 'kernel32::FlushFileBuffers(p r0) i .r1'
   FileClose $0
+  ${If} $1 == 0
+    SetErrors
+  ${EndIf}
   ${If} ${Errors}
     Call RemoveStaging
     MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed. It could not write ${CONVOLVER_UPGRADE_RECORD}. Run this setup again." /SD IDOK
