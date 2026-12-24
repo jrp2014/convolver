@@ -953,8 +953,10 @@ as little as possible. Native AppKit and Win32 controls stay.
   1280 x 800, 3440 x 1440 and a size forced smaller, at 100, 150, 200 and
   250% on Windows and 1x and 2x on macOS, that Choose Filter, Bypass, the
   whole status word, the workspace and playback are visible through
-  status, filter, refusal and workspace changes, and the checks fail on
-  the 1.4.68 GarageBand collapse and the VST3-52 clipping.
+  status, filter, refusal and workspace changes, that no text touches or
+  crosses the edge of its box (in 1.4.71's GarageBand window the
+  no-filter box's two-line hint sat on the box's bottom border), and the
+  checks fail on the 1.4.68 GarageBand collapse and the VST3-52 clipping.
 - [ ] **AU-27 — The out-of-process Audio Unit test checks the content.**
   `tests/au/remote_view.swift` checks only the window's outside size when
   the view is hosted out of process, as GarageBand hosts it. **Done when**
