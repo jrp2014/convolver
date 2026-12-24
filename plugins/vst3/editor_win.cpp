@@ -625,6 +625,16 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // Details.
     HWND title_ = nullptr, audio_heading_ = nullptr;
     HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
+    // DIAG-50: a hidden box like Technical details', which measures how
+    // tall its text is. The edit control breaks lines where DrawText does
+    // not (after a hyphen, as in "64-bit" or "x86_64-win"), so DrawText
+    // measured long paths a line or two taller than the box shows.
+    HWND measure_box_ = nullptr;
+    // The last measurement, kept because every layout pass asks again:
+    // -1 wide means none (no box yet, or new fonts).
+    std::wstring measured_text_;
+    int measured_wide_ = -1, measured_height_ = 0;
+    int box_text_height(const std::wstring& text, int wide);
     HWND mix_note_ = nullptr;
     OutputMeterReader meter_reader_;
     // The meters as last read; before the first read (and before the view
@@ -965,7 +975,8 @@ void Editor::forget_controls() {
     workspace_buttons_ = {};
     output_summary_ = clear_peaks_ = output_rows_ = output_advice_ = nullptr;
     title_ = audio_heading_ = nullptr;
-    reference_toggle_ = diagnostics_ = log_ = reference_ = nullptr;
+    reference_toggle_ = diagnostics_ = log_ = reference_ = measure_box_ = nullptr;
+    measured_wide_ = -1;
     mix_note_ = nullptr;
     plot_.detach();
     r_ = {};
@@ -1800,6 +1811,7 @@ void Editor::create_controls() {
     // PLUG-110: whole, as the workspace scrolls.
     reference_ = make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY, win::reference);
     screen_readers_.name(reference_, wide(words::technical_details));
+    measure_box_ = make(L"EDIT", L"", ES_MULTILINE | ES_READONLY, 0);
     making_ = body_sheet_;
     // The settings, each a row of the form; Gain mode's list first in Tab
     // order, since it leads the Gain row.
@@ -2028,8 +2040,10 @@ void Editor::scale_to(double scale) {
             font(button, body_);
         // Speakers' rows in the text size (jrp's review of #675).
         font(output_rows_, body_);
-        for (HWND control : {watch_note_, output_advice_, title_, mix_note_, reference_})
+        for (HWND control :
+             {watch_note_, output_advice_, title_, mix_note_, reference_, measure_box_})
             font(control, small_);
+        measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
         // words in the small size, as on macOS.
         for (HWND control : {r_.view_label, r_.view, r_.input_label, r_.input, r_.bands, r_.routing,
@@ -2127,6 +2141,30 @@ Editor::Extent Editor::extent(HFONT font, const std::wstring& text) const {
     GetTextExtentPoint32W(measure_, measured.c_str(), static_cast<int>(measured.size()), &size);
     SelectObject(measure_, old);
     return {text.empty() ? 0 : static_cast<int>(size.cx), static_cast<int>(size.cy)};
+}
+
+// The height of `text` in a box like Technical details', `wide` pixels wide,
+// to the bottom of its last line with text (it ends with a line break).
+int Editor::box_text_height(const std::wstring& text, int wide) {
+    const auto last = text.find_last_not_of(L"\r\n");
+    if (last == std::wstring::npos)
+        return 0;
+    if (!measure_box_)
+        return wrapped_height(small_, text, wide - px(4));
+    if (wide == measured_wide_ && text == measured_text_)
+        return measured_height_;
+    SetWindowPos(measure_box_, nullptr, 0, 0, std::max(wide, 1), 30000,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowTextW(measure_box_, text.c_str());
+    const auto old = SelectObject(measure_, small_);
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(measure_, &metrics);
+    SelectObject(measure_, old);
+    const auto at = SendMessageW(measure_box_, EM_POSFROMCHAR, static_cast<WPARAM>(last), 0);
+    measured_text_ = text;
+    measured_wide_ = wide;
+    measured_height_ = static_cast<short>(HIWORD(at)) + static_cast<int>(metrics.tmHeight);
+    return measured_height_;
 }
 
 int Editor::wrapped_height(HFONT font, const std::wstring& text, int wide) const {
@@ -2283,10 +2321,9 @@ int Editor::arrange(bool place_controls, bool defer) {
             : 0;
     const int slot = std::max(wrapped_height(small_, wide(meter_note()), prose),
                               wrapped_height(small_, L"\u26A0 " + wide(clip_note()), prose));
-    // Technical details, when shown, whole.
+    // Technical details, when shown, whole, measured by a box like theirs.
     const bool details_shown = on_details && reference_shown_;
-    const int details_h =
-        details_shown ? wrapped_height(small_, details_text(), prose - px(4)) + px(4) : 0;
+    const int details_h = details_shown ? box_text_height(details_text(), prose) + px(4) : 0;
     // The explanation's and the plot's (or the Routing table's) heights,
     // which frame_layout() sets.
     int explanation_h = keep_needs;

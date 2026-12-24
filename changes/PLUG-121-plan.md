@@ -18,7 +18,7 @@
   easier"). Version, sample rate and playback get separate answers, as the
   release evidence needs them; the window checks share one answer for each
   step. See
-  [editor stabilisation](../TODO.md#editor-stabilisation-of-23-december-2026).
+  [smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release).
 - **24 December 2026.** When rollback for failed Windows upgrades (REL-59)
   is taken up, the new installer also removes the previous version's files
   itself instead of running the previous uninstaller. It stays deferred. See

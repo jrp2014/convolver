@@ -523,6 +523,68 @@ jobs:
           python tests/release/clean_machine.py --candidate build/candidate
           --platform ${{ matrix.platform }} --install --validator build/validator/validator.exe --summary
 
+  # REL-56: both Windows packages on one runner, as on a computer with both
+  # kinds of host: the previous published release of each, then upgrades to
+  # this run's, each opened in the VSTHost of its own architecture, and each
+  # uninstalled while the other stays, in both orders. After every step the
+  # package not acted on must be unchanged (tests/release/windows_side_by_side.py).
+  windows-side-by-side:
+    needs: [scope, collect]
+    if: needs.collect.result == 'success' && !cancelled() && needs.scope.outputs.full == 'true'
+    name: Windows packages side by side (${{ matrix.first }} first)
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [x86_64, x86]
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: complete-preview-candidate
+          path: build/candidate
+      - name: Download the previous release's Windows installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          tag=$(gh release view -R "$REPO" --json tagName --jq .tagName)
+          echo "Previous release: $tag"
+          gh release download "$tag" -R "$REPO" -D build/previous -p '*-windows-x86-unsigned-setup.exe' \
+            -p '*-windows-x86_64-unsigned-setup.exe'
+      # The VSTHost archives the VST3 workflow keeps (CI-83, HOST-27); with
+      # none, vsthost.ps1 downloads them, or warns and skips.
+      - name: Restore the x86 VSTHost archive
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: vsthost-x86-${{ hashFiles('tests/vst3/vsthost.sha256') }}
+      - name: Restore the x64 VSTHost archive
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/vsthost-cache
+          key: vsthost-x64-${{ hashFiles('tests/vst3/vsthost-x64.sha256') }}
+      - name: Install, upgrade, open and uninstall both packages
+        env:
+          PYTHONUNBUFFERED: '1'
+        run: >-
+          python tests/release/windows_side_by_side.py --candidate build/candidate --previous build/previous
+          --first ${{ matrix.first }} --work "$env:RUNNER_TEMP/side-by-side"
+          --vsthost-cache "$env:RUNNER_TEMP/vsthost-cache"
+      - name: Keep the VSTHost session logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: side-by-side-${{ matrix.first }}-vsthost-logs
+          path: ${{ runner.temp }}/side-by-side/vsthost */Convolver.log
+          retention-days: 14
+          if-no-files-found: ignore
+
   # CI-110 (jrp, 15 December 2026): in the overnight full CI, this run's
   # own packages, unsigned, on the clean machines that a release's draft
   # checks its packages on (tests/release/clean_machines.json, the list

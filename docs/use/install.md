@@ -181,7 +181,11 @@ log), where hosts do not look; delete it there once you no longer need it,
 or untick the item to keep the copy where it is. If that copy is newer,
 its version cannot be read, it also holds the plug-in for the other kind
 of Windows host (32-bit or 64-bit), or you kept it, the installer says at
-the end that hosts will keep using it. A copy reached through a junction or
+the end that hosts will keep using it. A Convolver there with no plug-in for
+this kind of Windows host, such as the other package's copied by hand,
+also stays, and the installer says at the end that these hosts may not
+find the version just installed: delete it, and install the other
+package for the hosts it served. A copy reached through a junction or
 link (the folder itself, `Convolver.vst3`, or a folder above them) stays
 where it is, since it may be the copy just installed; unless it is, the
 installer says at the end that hosts may keep using it. The installer runs as an administrator, so if you sign in

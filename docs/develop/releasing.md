@@ -185,7 +185,8 @@ What the candidates check automatically, on the runner that built each one unles
 | `without_avx2.py` (Linux only, in its own job on Ubuntu 24.04 after the candidate is built: Ubuntu 22.04's QEMU 6.2 does not stop at AVX2 instructions, and Ubuntu 26.04's amd64v3 libraries need AVX2 themselves) | The packaged `convolver` on an emulated x86-64 processor without AVX, AVX2 or FMA (QEMU user mode, which stops at any such instruction) chooses the baseline kernels and renders the first-use examples to their expected output (REL-29) |
 | `symbols.py` | Each packaged binary's [debugging symbols](#debugging-symbols) match it |
 | `macos_installer.py` (macOS only) | The `.pkg` installs exactly the ZIP's files in the places above, byte for byte, with four receipts in the chosen domain; both plug-ins and tools are selected in both domains; a per-user update replaces mixed older plug-ins while a system installation is present; the installed bundles' signatures hold; the installed Audio Unit passes `au.bundle`'s checks and `auval -strict`, which also lists its window; the installed CLI runs; with a per-user installation in place, an installation for all users moves the per-user plug-ins to the runner account's Trash and removes its tools, leaving its own file and no receipt, and the installation log reports each move and the removal (REL-30); `uninstall.sh` removes every installed file and itself, leaving no `/Library/Application Support/Convolver` (REL-22) |
-| `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
+| `windows_installer.py` (Windows only, after the build, whose `moduleinfo.json` reader the installer carries) | Upgrade and locked-file recovery of the NSIS installer; a copied bundle replaced whole; an older per-user copy (its `moduleinfo.json` on one line, classes first, or in commented JSON5) moved whole out of the hosts' way, and a newer one, another product's, one that also serves the other architecture, one that serves only the other architecture (REL-56), or one whose version or file the SDK's parser cannot read left in place (REL-30, REL-31) |
+| `windows_side_by_side.py` (Windows only, in its own job once every platform is built, once with each package installed first) | Both Windows packages on one runner: the previous published release of each, then an upgrade of each to the candidate (with the second's previous release uninstalled by its own uninstaller, and installed again, once the first is the candidate), both installed plug-ins started in their matching VSTHost, then the first removed and the survivor started again before reinstalling the first. The host's own session must name the candidate version, architecture and installed file, and start in stereo. An unavailable verified host is recorded as a skip. After every step the other package's files and registry values are unchanged, so are the folders both share in the user's account (a per-user `Convolver.vst3` with both binaries, the log, Older copies), each bundle holds only its own architecture's binary, and the candidate's files match its ZIP (REL-56) |
 | `clean_machine.py --install --validator --summary` (Windows only, in its own job once every platform is built, on the newest Windows image and on Windows Server 2022) | Each Windows package installs silently with exactly the ZIP's files; its installed CLI renders a first-use example; the installed plug-in loads, and the VST3 SDK validator built for the package's architecture processes audio through it, as a host of that architecture does; the uninstaller removes it all. Each case's job summary records the image, the Microsoft C++ runtime installed, the files' SHA-256 and the result (CI-88) |
 
 The native upgrade checks cover installations with and without Try an
@@ -765,6 +766,19 @@ final file hashes:
   is not yet required.
 - A final dependency and licence review, and jrp's explicit authorization.
 
+Choose the [Mac walkthrough](host-testing.md#choose-the-run) for each candidate.
+
+- Always run **core**, including the upgrade from the previous published
+  release. Use `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` for that alone.
+- When the plug-in windows change, run **window** (the default) and the
+  [Windows host checks](host-testing.md#the-windows-window-in-a-host).
+  Window includes core. Run it once.
+- For changes to lists, routing, saved projects or window preferences,
+  use **extended** to include those cases as well as window and core.
+- After significant design changes, also arrange a
+  [newcomer's walkthrough](host-testing.md#a-newcomers-walkthrough-of-the-window)
+  with someone who has never used Convolver. The next one follows PLUG-119.
+
 1.0 is treated as a beta (jrp, 5 December 2026,
 [decision](../project/decisions.md#releases)): the independent walkthrough
 (REL-3), the [responsiveness qualification](#responsiveness-qualification)
@@ -888,10 +902,10 @@ not yet met, with the production notes.
 [`evidence.py`](../../scripts/release/evidence.py) writes the evidence
 file and a skeleton of its record (REL-47) from the tag's candidate run,
 which prints its candidate record and `SHA256SUMS` in its `collect` job's
-log, the tag's full CI and the smoke log, so nobody copies a hash by hand:
+log, the tag's full CI and the smoke test's results, so nobody copies a hash by hand:
 
 ```sh
-python3 scripts/release/evidence.py RUN_ID --smoke smoke-log.txt
+python3 scripts/release/evidence.py RUN_ID --smoke smoke-results.tsv
 ```
 
 It writes `packaging/evidence/X.Y.Z.json` and
@@ -904,24 +918,32 @@ the candidate's hashes and linked to a section of that page:
   `download` and, for the installers, `uninstall` when every clean machine
   of the candidate run passed; `upgrade` on macOS when its `check-signed`
   jobs, which install the signed packages over older installations, passed.
-- **pending**, for a person: each host test from the smoke log (the
-  system build, host versions and the installers' hashes from its
-  `EVIDENCE` lines, and the formats, rates and channels the smoke test
-  covers), only when its part of the smoke test ran, was not skipped and
-  had no failed check. The log must reach its final summary. Apple silicon
-  REAPER needs the checker plus B1, E1 and F1. Only F2 adds 96 kHz.
-  GarageBand needs G2. Intel REAPER needs the translated VST3 checker
-  for VST3 and the translated `auval` check plus H1 for the Audio Unit.
-  Each named answer must start with `ok`. Older logs also accept an
-  initial yes or pass. The report lists host questions left out of this
-  run from the log's `EVIDENCE omitted` line where present. Neither a
-  screenshot nor a CI result supplies a missing answer. Review all
-  answers, including failures and skips,
-  before signing off. The licence review also stays pending.
-  The gate refuses `pending`. Whoever
-  reads the guided answers, which the page lists, and the dependency table
-  against the last licence review writes `passed`, and the page's
-  **To write** lines.
+- **pending** for each documented host test and the licence review.
+  The gate refuses pending entries. A person reviews the observations,
+  failures and skips, checks dependencies against the last licence review,
+  fills in **To write** and marks only the verified entries `passed`.
+
+Use the finished `smoke-results.tsv` from the [Mac walkthrough](host-testing.md#choose-the-run).
+It supplies the machine, host versions, installer hashes, automatic results,
+omitted steps and the answers. The version, commit and both installer
+SHA-256s must match the candidate. The installed binary must match the
+expected version and the tester must confirm the version shown by the host.
+Each row also needs a verified package receipt and a binary with the
+right architecture and a valid signature. A missing, failed or skipped
+requirement leaves out the affected rows. **Missing evidence** lists every
+failed check and answer, even one that no row requires.
+
+| Installed format | Automatic checks | Required host observations |
+| --- | --- | --- |
+| Apple silicon VST3 in REAPER | Previous and candidate VST3 versions, each requested REAPER render | B1 save with echo and −3 dB, E1 version and restored sound and gain, F1 echo at 48 kHz with its channels and list entry. Only F2 confirmed whole (double hit, rate, badge and list entry) adds 96 kHz. |
+| Apple silicon Audio Unit in GarageBand | Candidate Audio Unit version | G1 version, G2 echo at 44.1 kHz and bypass |
+| Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
+| Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version, echo at 48 kHz and bypass |
+
+The report lists the questions and answers in that file. Keep
+`smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines
+can still populate the report, but cannot establish separate version
+confirmations. Neither screenshots nor CI results supply a missing answer.
 
 A check that did not run or did not pass is left out, so the gate refuses
 it too, and the page's **Missing evidence** section and the script's

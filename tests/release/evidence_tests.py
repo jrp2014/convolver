@@ -44,6 +44,26 @@ def tag_run(identifier, conclusion='success'):
     }
 
 
+# What each host test rests on, written out apart from evidence.SMOKE_TESTS so
+# that dropping a requirement there fails here.
+INSTALLED = {'B.vst3', 'C.vst3', 'C.au', 'H.vst3', 'H.au'}
+REQUIRED = {
+    ('arm64', 'vst3'): (
+        'B.vst3 C.vst3 A.arm C.vst3-arch C.vst3-signature D.render1',
+        'B1 B1.window E1.version E1 E1.window F1 F1.rate F1.window',
+    ),
+    ('arm64', 'au'): ('C.au A.arm C.au-arch C.au-signature', 'G1.version G2 G2.rate G2.window'),
+    ('x86_64', 'vst3'): (
+        'H.vst3 A.intel H.vst3-arch H.vst3-signature H.render',
+        'H.intel H2.version H2 H2.rate',
+    ),
+    ('x86_64', 'au'): (
+        'H.au A.intel H.au-arch H.au-signature H.auval',
+        'H.intel H1.version H1 H1.rate H1.window',
+    ),
+}
+
+
 class EvidenceTests(Fixture):
     def setUp(self):
         super().setUp()
@@ -65,41 +85,84 @@ class EvidenceTests(Fixture):
         self.tag_runs = {workflow: tag_run(10 + n) for n, workflow in enumerate(workflows)}
         self.digests = {asset['name']: asset['sha256'] for asset in self.candidate['assets']}
         self.pkgs = {r['id']: r['installers'][0] for r in self.candidate['platforms'] if r['id'].startswith('macos')}
-        self.smoke_log = '\n'.join(
-            [
-                'EVIDENCE walkthrough window',
-                'EVIDENCE os_build 26C62 (macOS 27.3), arm64, Apple M5 Max',
-                # REAPER's bundle version, as 1.4.14's smoke log gave it.
-                'EVIDENCE REAPER 7.86.0_f6d0464u, GarageBand 10.4.15',
-                f'EVIDENCE file {self.pkgs["macos-arm64"]} {self.digests[self.pkgs["macos-arm64"]]}',
-                f'EVIDENCE file {self.pkgs["macos-x86_64"]} {self.digests[self.pkgs["macos-x86_64"]]}',
-                '== A1. Checksums, signatures, notarization and Gatekeeper',
-                'PASS  A1 checksums',
-                '== B. Save',
-                'MANUAL: B1. Saved?',
-                '  -> ok saved',
-                '== D. VST3 on Apple silicon: REAPER from one command, three times (about 6 minutes)',
-                'PASS  HOST vst3 arm64 run 1 of 3: REAPER render, save and reopen match the CLI',
-                '== E. Upgrade',
-                'MANUAL: E1. Reopened?',
-                '  -> ok reopened',
-                '== F. List',
-                'MANUAL: F1. 48 kHz?',
-                '  -> ok staircase',
-                'MANUAL: F2. 96 kHz?',
-                '  -> ok double hit',
-                '== G. Audio Unit on Apple silicon: GarageBand (about 9 minutes)',
-                'MANUAL: G2. Did the echo fade three times?',
-                '  -> ok three repeats',
-                '== H. The Intel installer, in REAPER under Rosetta (about 8 minutes)',
-                'PASS  auval passes the Intel Audio Unit under Rosetta',
-                'PASS  HOST vst3 x86_64 rosetta: REAPER render, save and reopen match',
-                'MANUAL: H1. Intel AU?',
-                '  -> ok Intel',
-                '== J. Your own copies back',
-                'EVIDENCE finished',
-            ]
-        )
+        arm, intel = self.pkgs['macos-arm64'], self.pkgs['macos-x86_64']
+        self.session = {
+            'mode': 'window',
+            'omitted': 'F3-F6 G4 I1-I3 Q7-restart',
+            'version': self.version,
+            'source_commit': self.candidate['source_commit'],
+            'previous': '1.0.0',
+            'os_build': '26C62',
+            'macos': '27.3',
+            'architecture': 'arm64',
+            'cpu': 'Apple M5 Max',
+            'versions': {'REAPER': '7.86.0_f6d0464u', 'GarageBand': '10.4.15'},
+            'files': {arm: self.digests[arm], intel: self.digests[intel]},
+            'automatic': {},
+            'answers': {},
+            'finished': True,
+        }
+        for key in ('B.vst3', 'C.vst3', 'C.au', 'H.vst3', 'H.au'):
+            version = '1.0.0' if key == 'B.vst3' else self.version
+            self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': version}
+        for key in (
+            'A.arm',
+            'A.intel',
+            'C.vst3-arch',
+            'C.au-arch',
+            'C.vst3-signature',
+            'C.au-signature',
+            'H.vst3-arch',
+            'H.au-arch',
+            'H.vst3-signature',
+            'H.au-signature',
+            'D.render1',
+            'H.render',
+            'H.auval',
+        ):
+            self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': ''}
+        for key in (
+            'B1',
+            'B1.window',
+            'E1',
+            'E1.version',
+            'E1.window',
+            'F1',
+            'F1.rate',
+            'F1.window',
+            'F2',
+            'F2.rate',
+            'F2.window',
+            'G1.version',
+            'G2',
+            'G2.rate',
+            'G2.window',
+            'H.intel',
+            'H2.version',
+            'H2',
+            'H2.rate',
+            'H1.version',
+            'H1',
+            'H1.rate',
+            'H1.window',
+        ):
+            self.session['answers'][key] = {'label': key, 'result': 'ok', 'note': ''}
+        self.session['answers']['G2'].update(label='Did the echo fade three times?', note='three repeats')
+
+    @property
+    def smoke_log(self):
+        """The session as mac_smoke.sh's `record` writes it."""
+        sections = ('versions', 'files', 'automatic', 'answers', 'finished')
+        facts = {k: v for k, v in self.session.items() if k not in sections}
+        lines = [('fact', 'format', '1')]
+        lines += [('fact', *item) for item in (*facts.items(), *self.session['versions'].items())]
+        lines += [('file', *item) for item in self.session['files'].items()]
+        for kind, section in (('check', 'automatic'), ('answer', 'answers')):
+            for key, item in self.session[section].items():
+                lines.append((kind, key, item['result'], item['label'], item['note']))
+        if self.session['finished']:
+            lines.append(('finished',))
+        return ''.join('\t'.join(line) + '\n' for line in lines)
 
     def draft(self, *, smoke=True, **changes):
         arguments = {
@@ -154,53 +217,91 @@ class EvidenceTests(Fixture):
         self.assertTrue(all(h['host_execution'] == 'rosetta' for h in intel))
         self.assertTrue(all('host_execution' not in h for h in hosts if h['architecture'] == 'arm64'))
 
-    def test_only_confirmed_rates_and_host_observations_are_drafted(self):
-        original = self.smoke_log
-        for answer, host, arch, fmt in (
-            ('saved', 'REAPER', 'arm64', 'vst3'),
-            ('reopened', 'REAPER', 'arm64', 'vst3'),
-            ('staircase', 'REAPER', 'arm64', 'vst3'),
-            ('three repeats', 'GarageBand', 'arm64', 'au'),
-            ('Intel', 'REAPER', 'x86_64', 'au'),
-        ):
-            for reply in ('', 'skip no time', 'fail silence', 'yes'):
-                with self.subTest(answer=answer, reply=reply):
-                    self.smoke_log = original.replace(f'  -> ok {answer}', f'  -> {reply}')
-                    draft, notes = self.draft()
-                    hosts = [
-                        (e['host'], e['architecture'], e['formats']) for e in draft['evidence'] if e['kind'] == 'host'
-                    ]
-                    self.assertNotIn((host, arch, [fmt]), hosts)
-                    self.assertEqual(len(hosts), 3)
-                    self.assertTrue(notes['after_review'])
-        for mode in ('core', 'window', 'extended', 'legacy'):
-            for reply in ('ok double hit', '', 'skip', 'fail'):
-                with self.subTest(mode=mode, reply=reply):
-                    self.smoke_log = original.replace('ok double hit', reply)
-                    if mode == 'legacy':
-                        self.smoke_log = (
-                            self.smoke_log.replace('EVIDENCE walkthrough window', '')
-                            .replace('EVIDENCE finished', 'Automatic checks: 40 passed, 0 failed.')
-                            .replace('  -> ok ', '  -> Yes. ')
+    def test_wrong_garageband_version_and_heard_echo(self):
+        self.session['automatic']['C.au'].update(result='fail', note='1.0.0')
+        self.session['answers']['G1.version'].update(result='fail', note='wrong version')
+        drafted, notes = self.draft()
+        self.assertFalse(any(e.get('host') == 'GarageBand' for e in drafted['evidence']))
+        self.assertTrue(any('C.au' in gap for gap in notes['missing']))
+        self.assertTrue(notes['after_review'])
+
+    def hosts(self, drafted):
+        return {(e['architecture'], *e['formats']) for e in drafted['evidence'] if e['kind'] == 'host'}
+
+    def test_each_format_needs_its_own_installation_and_observations(self):
+        for host, (checks, answers) in REQUIRED.items():
+            for section, keys in (('automatic', checks.split()), ('answers', answers.split())):
+                for key in keys:
+                    # What two host tests share, such as the package's receipt, holds back both.
+                    sharing = {other for other, required in REQUIRED.items() if key in ' '.join(required).split()}
+                    for result in ('missing', 'fail', 'skip', 'wrong version'):
+                        if result == 'wrong version' and key not in INSTALLED:
+                            continue
+                        with self.subTest(host=host, key=key, result=result):
+                            items = self.session[section]
+                            saved = items.pop(key)
+                            if result == 'wrong version':
+                                items[key] = dict(saved, note=self.version + '0')
+                            elif result != 'missing':
+                                items[key] = dict(saved, result=result)
+                            draft, notes = self.draft()
+                            items[key] = saved
+                            self.assertEqual(self.hosts(draft), set(REQUIRED) - sharing)
+                            self.assertTrue(any(key in gap for gap in notes['missing']), notes['missing'])
+                            self.assertTrue(notes['after_review'])
+
+    def test_a_failed_answer_no_host_test_requires_is_still_listed(self):
+        self.session['answers']['G3'] = {'label': 'Refusal clear?', 'result': 'fail', 'note': 'no reason given'}
+        draft, notes = self.draft()
+        self.assertEqual(self.hosts(draft), set(REQUIRED))
+        self.assertIn('smoke test: G3 "Refusal clear?" failed (no reason given)', notes['missing'])
+
+    def test_only_confirmed_rates_are_drafted(self):
+        for mode in ('core', 'window', 'extended'):
+            self.session['mode'] = mode
+            if mode == 'extended':
+                for n in (2, 3):
+                    self.session['automatic'][f'D.render{n}'] = {'label': 'render', 'result': 'pass', 'note': ''}
+            for key in ('F2', 'F2.rate', 'F2.window'):
+                for result in ('ok', 'skip', 'fail'):
+                    with self.subTest(mode=mode, key=key, result=result):
+                        self.session['answers'][key]['result'] = result
+                        draft, notes = self.draft()
+                        native = next(
+                            e for e in draft['evidence'] if e.get('host') == 'REAPER' and e['architecture'] == 'arm64'
                         )
-                    else:
-                        self.smoke_log = self.smoke_log.replace('walkthrough window', f'walkthrough {mode}')
-                    draft, notes = self.draft()
-                    hosts = [e for e in draft['evidence'] if e['kind'] == 'host']
-                    self.assertEqual(len(hosts), 4)
-                    native = next(h for h in hosts if h['host'] == 'REAPER' and h['architecture'] == 'arm64')
-                    self.assertEqual(native['sample_rates'], [48000, 96000] if reply.startswith('ok') else [48000])
-                    self.assertEqual(any('F2' in gap for gap in notes['missing']), not reply.startswith('ok'))
+                        self.assertEqual(native['sample_rates'], [48000, 96000] if result == 'ok' else [48000])
+                        self.assertEqual(any('F2' in gap for gap in notes['missing']), result != 'ok')
+                self.session['answers'][key]['result'] = 'ok'
 
     def test_truncated_session_or_header_alone_is_not_host_evidence(self):
-        original = self.smoke_log
-        self.smoke_log = original.split('EVIDENCE finished')[0]
+        self.session['finished'] = False
         draft, notes = self.draft()
-        self.assertFalse(any(e['kind'] == 'host' for e in draft['evidence']))
+        self.assertNotIn('host', self.kinds(draft))
         self.assertTrue(notes['after_review'])
-        self.smoke_log = original.replace('MANUAL: G2. Did the echo fade three times?', '')
-        draft, _ = self.draft()
-        self.assertFalse(any(e.get('host') == 'GarageBand' for e in draft['evidence']))
+        self.session['finished'] = True
+        self.session['answers'].clear()
+        self.assertNotIn('host', self.kinds(self.draft()[0]))
+
+    def test_rejects_malformed_or_ambiguous_records(self):
+        good = self.smoke_log
+        for text, reason in (
+            (good[:-1], 'middle of a line'),
+            (good.replace('\tok\t', '\tyes\t', 1), 'is not a fact'),
+            (good.replace('\tpass\t', '\tok\t', 1), 'is not a fact'),
+            (good + 'answer\tJ1\tok\tlate\t\n', 'follows the end'),
+            (good.replace('answer\tG2\t', 'answer\tB1\t'), 'repeats B1'),
+            (good.replace('fact\tprevious\t1.0.0\n', ''), 'do not give previous'),
+            (good.replace('fact\tformat\t1', 'fact\tformat\t2'), 'EVIDENCE os_build'),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                evidence.smoke_facts(text)
+        for field in ('version', 'source_commit'):
+            old = self.session[field]
+            self.session[field] = 'different'
+            with self.assertRaisesRegex(ValueError, 'differs from the candidate'):
+                self.draft()
+            self.session[field] = old
 
     def test_a_check_that_did_not_pass_is_left_out_and_listed(self):
         cases = [
@@ -293,81 +394,43 @@ class EvidenceTests(Fixture):
         self.assertIn('host tests: no smoke log given (--smoke)', notes['missing'])
 
     def test_refuses_a_smoke_test_of_other_files(self):
-        self.smoke_log = self.smoke_log.replace(self.digests[self.pkgs['macos-x86_64']], 'f' * 64)
+        name = self.pkgs['macos-x86_64']
+        self.session['files'][name] = 'f' * 64
         with self.assertRaisesRegex(ValueError, 'not this candidate'):
             self.draft()
-        self.smoke_log = '\n'.join(line for line in self.smoke_log.splitlines() if 'x86_64.zip.pkg' not in line)
+        del self.session['files'][name]
         with self.assertRaisesRegex(ValueError, 'no SHA-256'):
             self.draft()
 
     def test_refuses_a_smoke_test_on_an_intel_mac(self):
-        self.smoke_log = self.smoke_log.replace(', arm64,', ', x86_64,')
+        self.session['architecture'] = 'x86_64'
         with self.assertRaisesRegex(ValueError, 'Apple silicon only'):
             self.draft()
 
-    def test_a_host_test_that_did_not_run_or_failed_is_left_out(self):
-        # The review of PR #712: every host test was drafted whatever the log said.
-        rosetta = 'Rosetta is not installed (softwareupdate --install-rosetta): part H will be skipped.'
-        cases = [
-            (
-                'failed in its part',
-                self.smoke_log.replace('== J.', 'FAIL  H9 the AU in REAPER (details above in /x/smoke-log.txt)\n== J.'),
-                {('REAPER', 'x86_64')},
-                'part H had a failed check (H9 the AU in REAPER)',
-            ),
-            ('no Rosetta', rosetta + '\n' + self.smoke_log, {('REAPER', 'x86_64')}, 'part H was skipped'),
-            (
-                'no REAPER checker',
-                self.smoke_log.replace(
-                    'PASS  HOST vst3 arm64 run 1 of 3: REAPER render, save and reopen match the CLI',
-                    'Skipped (no checker or no REAPER).',
-                ),
-                {('REAPER', 'arm64')},
-                'part D was skipped',
-            ),
-            (
-                'its check failed',
-                self.smoke_log.replace('PASS  HOST vst3 x86_64', 'FAIL  HOST vst3 x86_64'),
-                {('REAPER', 'x86_64')},
-                'part H had a failed check',
-            ),
-            (
-                'part missing',
-                self.smoke_log.replace('== G. Audio Unit', '== X. Audio Unit'),
-                {('GarageBand', 'arm64')},
-                'part G did not run',
-            ),
-        ]
-        for label, log, absent, reason in cases:
-            with self.subTest(label):
-                self.smoke_log = log
-                drafted, notes = self.draft()
-                hosts = {(e['host'], e['architecture']) for e in drafted['evidence'] if e['kind'] == 'host'}
-                self.assertFalse(hosts & absent, hosts)
-                self.assertTrue(any(reason in gap for gap in notes['missing']), notes['missing'])
-                # The gate then still refuses, after the pending entries are marked.
-                self.assertTrue(notes['after_review'])
-                self.setUp()
-        # Any failed check anywhere is named, even outside a host's part.
-        self.smoke_log = self.smoke_log.replace('PASS  A1 checksums', 'FAIL  A1 checksums')
-        _, notes = self.draft()
+    def test_skipped_rosetta_and_failed_or_missing_render(self):
+        checks = self.session['automatic']
+        for key in list(checks):
+            if key.startswith('H.'):
+                del checks[key]
+        self.session['mode'] = 'extended'
+        draft, notes = self.draft()
+        self.assertEqual([e['host'] for e in draft['evidence'] if e['kind'] == 'host'], ['GarageBand'])
+        self.assertTrue(any('D.render2' in gap for gap in notes['missing']))
+        checks['D.render2'] = {'label': 'second render', 'result': 'fail', 'note': ''}
+        checks['A.files'] = {'label': 'A1 checksums', 'result': 'fail', 'note': ''}
+        draft, notes = self.draft()
         self.assertIn('smoke test: "A1 checksums" failed', notes['missing'])
+        self.assertEqual([e['host'] for e in draft['evidence'] if e['kind'] == 'host'], ['GarageBand'])
 
     def test_a_host_that_was_not_installed_gives_no_test(self):
-        self.smoke_log = self.smoke_log.replace('GarageBand 10.4.15', 'GarageBand none')
+        self.session['versions']['GarageBand'] = 'none'
         drafted, notes = self.draft()
         self.assertNotIn('GarageBand', {e.get('host') for e in drafted['evidence']})
         self.assertTrue(any('GarageBand was not installed' in gap for gap in notes['missing']))
 
     def test_report_lists_what_a_person_writes(self):
-        self.assertFalse(evidence.smoke_facts(self.smoke_log)['omitted'])
-        self.smoke_log = self.smoke_log.replace(
-            'EVIDENCE walkthrough window',
-            'EVIDENCE walkthrough window\nEVIDENCE omitted F3-F6 G4 I1-I3 Q7-restart',
-        )
-        self.smoke_log = self.smoke_log.replace(
-            '== J.', 'FAIL  H2 REAPER under Rosetta (details above in /x/log)\n== J.'
-        )
+        self.session['automatic']['H.restore'] = {'label': 'Restore', 'result': 'skip', 'note': 'No Rosetta'}
+        self.session['automatic']['H.extra'] = {'label': 'H2 REAPER under Rosetta', 'result': 'fail', 'note': ''}
         _, notes = self.draft()
         text = evidence.report(
             self.candidate,
@@ -388,9 +451,11 @@ class EvidenceTests(Fixture):
         }
         self.assertLessEqual(set(evidence.SECTIONS.values()), anchors)
         self.assertIn('Outside this host walkthrough: F3-F6 G4 I1-I3 Q7-restart.', text)
+        self.assertIn(f'C.au: {self.version} (pass)', text)
+        self.assertIn('Skipped automatic checks:\n\n- H.restore: Restore (No Rosetta)', text)
         self.assertIn('Failed automatic checks:\n\n- H2 REAPER under Rosetta', text)
         self.assertIn('- smoke test: "H2 REAPER under Rosetta" failed', text)
-        self.assertIn('Did the echo fade three times?: ok three repeats', text)
+        self.assertIn('Did the echo fade three times? **ok** three repeats', text)
         self.assertIn('what the workloads run showed', text)
         self.assertIn('- attempt 1: failure', text)
         for name, digest in self.digests.items():
@@ -461,32 +526,15 @@ class LogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'printed no candidate record'):
             evidence.candidate_from_log('nothing here\n')
 
-    def test_the_smoke_script_still_writes_what_is_read(self):
-        # smoke_facts reads these lines; scripts/mac_smoke.sh must still say them.
-        script = (ROOT / 'scripts/mac_smoke.sh').read_text(encoding='utf-8')
-        for line in [
-            'say "EVIDENCE walkthrough $MODE"',
-            'say "EVIDENCE omitted F3-F6 G4 I1-I3 Q7-restart"',
-            'say "EVIDENCE omitted F3-F6 G4 I1-I3 Q1-Q8 M1-M2"',
-            'say "EVIDENCE finished"',
-            'say "EVIDENCE os_build $(sw_vers -buildVersion) (macOS $(sw_vers -productVersion)), $(uname -m),',
-            'say "EVIDENCE REAPER $(version_of "$REAPER_BUNDLE"), GarageBand $(version_of "$GARAGEBAND")"',
-            'say "EVIDENCE file $(basename "$ARM_PKG") $(sha_of "$ARM_PKG")"',
-            'say "EVIDENCE file $(basename "$X86_PKG") $(sha_of "$X86_PKG")"',
-            'say "PASS  $name"',
-            'say "FAIL  $name (details above in $LOG)"',
-            'say "MANUAL: $1"',
-            'say "  -> $answer"',
-            'say "== D. VST3 on Apple silicon',
-            'say "== G. Audio Unit on Apple silicon',
-            'say "== H. The Intel installer',
-            'check "HOST vst3 arm64 run $attempt of $RUNS',
-            'check "HOST vst3 x86_64 rosetta',
-            'check "auval passes the Intel Audio Unit under Rosetta"',
-            'part H will be skipped',
-            'say "Skipped (no checker or no REAPER)."',
-        ]:
-            self.assertIn(line, script)
+    def test_old_transcripts_can_be_read_but_cannot_confirm_versions(self):
+        old = evidence.smoke_facts(
+            'EVIDENCE os_build 26C62 (macOS 27.3), arm64, Apple M5 Max\n'
+            'EVIDENCE REAPER 7.86, GarageBand 10.4.15\n'
+            'MANUAL: G2. Heard the echo?\n  -> ok three repeats\nEVIDENCE finished\n'
+        )
+        self.assertEqual(old['answers']['1']['note'], 'ok three repeats')
+        for test in evidence.SMOKE_TESTS:
+            self.assertIn('older transcript', evidence.smoke_gap(old, test))
 
     def test_host_versions_as_the_notes_name_them(self):
         for given, expected in [
