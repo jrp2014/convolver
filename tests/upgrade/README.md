@@ -144,8 +144,9 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
   (run 49155586999, commit f5f7a428, #664) likewise, matching 1.2.19's,
   and 1.4.14's (run 50423102626, commit 941a105d, #711) likewise,
   matching 1.3.22's, and 1.4.31's (run 50661388049, commit a5c28220,
-  #734) likewise, matching 1.4.14's, and 1.4.53's (run 50910179652,
-  commit 314766b4, #774) likewise, matching 1.4.31's.
+  #734) likewise, matching 1.4.14's, 1.4.53's (run 50910179652,
+  commit 314766b4, #774) likewise, matching 1.4.31's, and 1.4.71's (run
+  51484547727, commit dd1e057b, #796) likewise, matching 1.4.53's.
 
 ## The checks
 
