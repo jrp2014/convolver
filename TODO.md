@@ -109,7 +109,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-118**, **TEST-8**, **AU-27**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58 (PLUG-116 and PLUG-117 are done); PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-118**, **TEST-8**, **AU-27**, **AU-28**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58 (PLUG-116 and PLUG-117 are done); PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27 and AU-28; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -970,6 +970,20 @@ as little as possible. Native AppKit and Win32 controls stay.
   through the accessibility tree or a capture of the window, and waits for
   each step by polling with a time limit instead of its fixed two- and
   three-second waits (jrp's review of 24 December 2026).
+- [ ] **AU-28 — A window the host cannot resize opens on the screen.**
+  In 1.4.71 GarageBand opened the Audio Unit's window at the size another
+  host remembered (1469 x 982 from REAPER): `opening_size()` limits it to
+  the screen's visible area but allows nothing for the host's frame or
+  where the host puts the window, so a 1473 x 1098 window at (538, 278)
+  on a 1728 x 1117 screen ran off the right and bottom, and GarageBand
+  cannot resize it. jrp published 1.4.71 with this as a known limitation
+  (24 December 2026). The rule to start from: a window the host cannot
+  resize does not open at another host's remembered size, or its opening
+  size allows for the host's frame and position. **Done when** the
+  window opens wholly on the screen in GarageBand with a large remembered
+  size, without changing what opens in hosts that can resize, with a
+  test through the out-of-process view `tests/au/remote_view.swift`
+  uses, and the known limitation is gone from the user docs.
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull
