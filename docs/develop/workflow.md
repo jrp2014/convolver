@@ -96,8 +96,9 @@ repository; recording a review's or a host test's results in it is a change.
 - **Run `pre-commit run --all-files` before every push,** draft commits
   included; stage any files it changed and run it again until it passes. jrp
   sees every red CI run. Never bypass the Git hook with `--no-verify`.
-- **Keep commits focused.** State the audible or numerical effect of a DSP
-  change in its commit message ([AGENTS.md](../../AGENTS.md#rules)).
+- **Keep commits focused,** with no unrelated formatting or line-ending
+  changes. State the audible or numerical effect of a DSP change in its
+  commit message ([AGENTS.md](../../AGENTS.md#rules)).
 - **Update the handoff note** whenever you stop, even for a short break.
 - **Keep product claims in step.** When your change affects a claim in the
   README, a user guide or the release notes, update it, summaries included,
@@ -375,6 +376,13 @@ Report only problems you can point to in the diff, with file and line.
   (failed loads, initial restore, replacement, bypass) and
   [channel layouts](plugin-identities.md#channel-layouts), checked by the PLUG-2
   comparisons against the independent oracle, not only the CLI.
+- [ ] **Connected surfaces and lifetimes:** the change reaches every
+  surface the [connected-features rule](../../AGENTS.md#rules) lists that
+  it affects; asynchronous completions are tied to their owner's lifetime
+  and stale ones are ignored; a check that allows or refuses something
+  applies alike on every surface; the diff has no unrelated formatting or
+  line-ending changes; and nothing public names or compares a proprietary
+  competing product ([public neutrality](../../AGENTS.md#rules)).
 - [ ] **Special cases and state:** does the change remove an existing
   special case, or add another state, copy or decision that every later
   change must remember? A fix that adds one says why the existing records
