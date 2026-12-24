@@ -15,7 +15,8 @@
 - Plug-in window (PLUG-120): `opening_size()` keeps `host_frame` (16 by 96
   units) free within the screen; the Windows editor takes the work area of
   the foreground window's monitor when that window is the plug-in's
-  process's, otherwise of the monitor under the pointer.
+  process's, otherwise of the monitor under the pointer, in units at that
+  monitor's own DPI (`GetDpiForMonitor`).
 
 ## Done
 

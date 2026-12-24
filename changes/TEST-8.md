@@ -14,4 +14,8 @@
   shows the status word as it paints it (VST3-52) and that the message box
   shows its last line, as the box itself wraps it. On Windows it checks the
   long refusal, Bypass and each workspace again at 120, 144, 192 and 240
-  dpi through the test adapter's `win::test_dpi`.
+  dpi through the test adapter's `win::test_dpi`. A control counts only
+  when it is shown, inside the window and, on macOS, not clipped by a
+  scroll view; a hidden playback control fails. The size forced smaller
+  checks only Bypass, so on macOS, where the Audio Unit has no Bypass of
+  its own, it checks the view's size alone.

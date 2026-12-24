@@ -30,7 +30,8 @@
 //            size; out of process, Apple's remote view keeps the size the
 //            view opened at (macOS 26 on CI, 23 December 2026), and must
 //            neither collapse nor chase another size
-// Each waits for the window to settle by polling, up to a time limit.
+// Each waits for the window to settle by polling, up to a time limit, and
+// the resized size must then hold for 2 seconds.
 // Exits 0 when they hold, 1 when one does not, 2 when the window cannot be
 // opened at all.
 
@@ -102,15 +103,23 @@ let description = AudioComponentDescription(
     componentManufacturer: fourCharacterCode(codes[2]), componentFlags: 0, componentFlagsMask: 0)
 let remembered = NSSize(width: 1200, height: 900)
 
-// AU-27: the words an accessibility element carries.
-func words(_ element: Any) -> [String] {
-    var found: [String] = []
-    if let e = element as? NSAccessibilityProtocol {
-        for word in [e.accessibilityLabel?(), e.accessibilityTitle?(), e.accessibilityValue?() as? String] {
-            if let word = word, !word.isEmpty { found.append(word) }
-        }
-    }
-    return found
+// AU-27: a word an accessibility element carries, and the element's frame
+// in screen points (AppKit's: origin at the bottom left of the main screen).
+struct Seen {
+    let word: String
+    let frame: NSRect
+}
+
+// Whether `text` is the label `wanted`, alone or with punctuation or a value
+// after it ("Show:", "Choose Filter…", "Gain -3.0 dB"), never prose that
+// only contains it ("Show Log in Finder", "the current Gain and Mix").
+func names(_ text: String, _ wanted: String) -> Bool {
+    guard text.hasPrefix(wanted) else { return false }
+    let rest = text.dropFirst(wanted.count)
+    guard let first = rest.first else { return true }
+    if first.isLetter { return false }
+    if first == " ", let second = rest.dropFirst().first, second.isLetter { return false }
+    return true
 }
 
 func children(_ element: Any) -> [Any] {
@@ -118,12 +127,17 @@ func children(_ element: Any) -> [Any] {
 }
 
 // Every word in the tree under `root`, through the view's own accessibility.
-func ownWords(_ root: Any) -> [String] {
-    var found: [String] = []
+func ownWords(_ root: Any) -> [Seen] {
+    var found: [Seen] = []
     var stack: [(Any, Int)] = [(root, 0)]
     while let next = stack.popLast() {
         let (element, depth) = next
-        found += words(element)
+        if let e = element as? NSAccessibilityProtocol {
+            let frame = e.accessibilityFrame?() ?? .zero
+            for word in [e.accessibilityLabel?(), e.accessibilityTitle?(), e.accessibilityValue?() as? String] {
+                if let word = word, !word.isEmpty { found.append(Seen(word: word, frame: frame)) }
+            }
+        }
         if depth < 40 { stack += children(element).map { ($0, depth + 1) } }
     }
     return found
@@ -131,18 +145,31 @@ func ownWords(_ root: Any) -> [String] {
 
 // The same through the system's accessibility, which reaches a remote
 // view's process; it needs the Accessibility permission.
-func systemWords() -> [String] {
+func systemWords() -> [Seen] {
     guard AXIsProcessTrusted() else { return [] }
-    var found: [String] = []
+    var found: [Seen] = []
     var stack: [(AXUIElement, Int)] = [(AXUIElementCreateApplication(getpid()), 0)]
     func attribute(_ e: AXUIElement, _ name: String) -> AnyObject? {
         var value: AnyObject?
         return AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success ? value : nil
     }
+    // The system's frames have their origin at the main screen's top left.
+    let top = NSScreen.screens.first?.frame.height ?? 0
     while let next = stack.popLast() {
         let (element, depth) = next
+        var position = CGPoint.zero, extent = CGSize.zero
+        if let value = attribute(element, kAXPositionAttribute) {
+            AXValueGetValue(value as! AXValue, .cgPoint, &position)
+        }
+        if let value = attribute(element, kAXSizeAttribute) {
+            AXValueGetValue(value as! AXValue, .cgSize, &extent)
+        }
+        let frame = NSRect(x: position.x, y: top - position.y - extent.height, width: extent.width,
+                           height: extent.height)
         for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
-            if let word = attribute(element, name) as? String, !word.isEmpty { found.append(word) }
+            if let word = attribute(element, name) as? String, !word.isEmpty {
+                found.append(Seen(word: word, frame: frame))
+            }
         }
         if depth < 40, let kids = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
             stack += kids.map { ($0, depth + 1) }
@@ -212,6 +239,20 @@ final class Probe {
         poll()
     }
 
+    // Watches the window's content for `seconds` after it settled at `size`
+    // and calls `then` with the first other size it takes, if any: a remote
+    // view that snaps back late must not pass.
+    func held(_ size: NSSize, for seconds: Double, _ then: @escaping @MainActor (NSSize?) -> Void) {
+        let start = Date()
+        func poll() {
+            let now = window?.contentLayoutRect.size ?? .zero
+            if now != size { return then(now) }
+            if Date().timeIntervalSince(start) >= seconds { return then(nil) }
+            after(0.1, poll)
+        }
+        poll()
+    }
+
     // AU-27: Choose Filter, the workspace bar and playback, found in the
     // window, polling until they are or `limit` seconds pass.
     func content(limit: Double, _ then: @escaping @MainActor () -> Void) {
@@ -221,7 +262,14 @@ final class Probe {
             guard let window = window else { return then() }
             let own = ownWords(window)
             let system = systemWords()
-            let missing = wanted.filter { word in !(own + system).contains { $0.contains(word) } }
+            // Each label on an element wholly inside the window's content,
+            // so that one clipped or scrolled out of it does not count.
+            let content = window.convertToScreen(window.contentLayoutRect).insetBy(dx: -1, dy: -1)
+            let missing = wanted.filter { word in
+                !(own + system).contains {
+                    names($0.word, word) && !$0.frame.isEmpty && content.contains($0.frame)
+                }
+            }
             if missing.isEmpty {
                 print("content: found \(wanted) (\(own.count) words through the view, "
                     + "\(system.count) through the system)")
@@ -264,7 +312,7 @@ final class Probe {
                                     return then()
                                 }
                                 let read = self.words(image)
-                                let missing = wanted.filter { word in !read.contains { $0.contains(word) } }
+                                let missing = wanted.filter { word in !read.contains { names($0, word) } }
                                 print("content: the capture reads \(read)")
                                 self.check(missing.isEmpty, "the window's capture does not show \(missing)")
                                 then()
@@ -332,7 +380,13 @@ final class Probe {
                             "given \(self.size(given)), the window became \(self.size(resized)), "
                                 + "neither that nor its opening size")
                     }
-                    self.finish()
+                    self.held(resized, for: 2) { changed in
+                        self.check(
+                            changed == nil,
+                            "the window settled at \(self.size(resized)), then became "
+                                + "\(self.size(changed ?? .zero))")
+                        self.finish()
+                    }
                 }
             }
         }

@@ -62,6 +62,7 @@
 #include <windows.h>
 
 #include <commctrl.h>
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <array>
@@ -80,6 +81,7 @@
 
 #ifdef _MSC_VER
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "shcore.lib") // GetDpiForMonitor
 #endif
 
 namespace convolver::vst3 {
@@ -2126,13 +2128,20 @@ void Editor::open_at_size() {
         work = info.rcWork;
     else
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    // The work area is in that monitor's pixels, which may be at another
+    // scale than the system's or the host's (scale_): in units at its own.
+    UINT dpi_x = 0, dpi_y = 0;
+    const double monitor_scale =
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0
+            ? dpi_x / 96.0
+            : scale_;
     const double remembered_width = preferences_.window_width;
     const double remembered_height = preferences_.window_height;
     width_ = window_width(remembered_width);
-    const auto opening =
-        opening_size({remembered_width, remembered_height},
-                     {(work.right - work.left) / scale_, (work.bottom - work.top) / scale_},
-                     least_pixels(width_) / scale_);
+    const auto opening = opening_size(
+        {remembered_width, remembered_height},
+        {(work.right - work.left) / monitor_scale, (work.bottom - work.top) / monitor_scale},
+        least_pixels(width_) / scale_);
     width_ = window_width(opening.width);
     height_ = opening.height;
     rect = ViewRect(0, 0, px(opening.width), px(opening.height));

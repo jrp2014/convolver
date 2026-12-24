@@ -2590,9 +2590,14 @@ void usable_everywhere() {
                         std::abs(NSHeight(view.frame) - s.height) <= 0.5,
                     at + ": the view is " + text(NSStringFromRect(view.frame)));
             const NSRect bounds = NSInsetRect(view.bounds, -0.5, -0.5);
+            // In the view and not clipped by any scroll view on the way
+            // (visibleRect), so that a control scrolled under the top line
+            // fails.
             const auto shown = [&](NSView* v) {
                 return v != nil && !v.isHiddenOrHasHiddenAncestor &&
-                       NSContainsRect(bounds, in_view(v));
+                       NSContainsRect(bounds, in_view(v)) &&
+                       NSWidth(v.visibleRect) >= NSWidth(v.bounds) - 0.5 &&
+                       NSHeight(v.visibleRect) >= NSHeight(v.bounds) - 0.5;
             };
             // The Audio Unit has no Bypass of its own: hosts bypass it.
             require(view.bypassButton.hidden || shown(view.bypassButton),

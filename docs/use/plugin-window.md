@@ -40,10 +40,11 @@ view to choose a filter.
 
 The first window opens 560 points wide and 640 tall (on Windows, units of
 1/96 inch, larger at higher display scaling); later windows open at the
-size you last dragged one to, as long as it leaves room for the host's
-own window frame on the screen the host's window is on, except in
-[GarageBand](plugin-hosts.md#garageband), where you cannot resize it and it
-always opens at the first size. After that the window
+size you last dragged one to, made smaller where needed to leave room for
+the host's own window frame on the screen the host's window is on. Where
+macOS runs the plug-in in another process, as
+[GarageBand](plugin-hosts.md#garageband) does, you cannot resize the window
+and it always opens at the first size. After that the window
 changes size only when you or the host resize it: nothing it shows makes
 it grow or shrink. The top line, with **Bypass**, stays at the top, and
 Gain, Gain mode, Mix and Latency stay at the bottom. Between them,

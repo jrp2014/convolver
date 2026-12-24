@@ -84,7 +84,8 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   ([settings](plugin-settings.md#settings)).
 - Its plug-in button opens Convolver's window, which replaces the generic
   controls. You cannot resize that window: it keeps the size it opens at,
-  560 by 640 points, whatever size you gave the window in another host
+  560 by 640 points (shorter on a screen with no room for that and the
+  window's frame), whatever size you gave the window in another host
   (GarageBand 10.4.15). Up to 1.4.71 it opened at that other size, so a
   window made large in REAPER could run off a laptop's screen in
   GarageBand.

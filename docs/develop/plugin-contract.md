@@ -1387,7 +1387,8 @@ How each adapter meets the contract where its format differs:
   It opens as the macOS view does (`opening_size()`), within the work area
   of the host window's monitor: the foreground window's when it is the
   plug-in's process's, otherwise the monitor under the pointer, as a
-  bridged host's window is another process's (PLUG-120). Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
+  bridged host's window is another process's, in units at that monitor's
+  own DPI (PLUG-120). Sizes follow the window's DPI (`WM_DPICHANGED_AFTERPARENT`); before
   attachment, `IPlugViewContentScaleSupport` gives the host's scale, and
   `attached()` asks the host once (`IPlugFrame::resizeView`) for the
   opening size at the window's own DPI if that scale gave another; after
