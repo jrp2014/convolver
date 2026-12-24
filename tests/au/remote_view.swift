@@ -123,7 +123,7 @@ func names(_ text: String, _ wanted: String) -> Bool {
 }
 
 func children(_ element: Any) -> [Any] {
-    (element as? NSAccessibilityProtocol)?.accessibilityChildren?() ?? []
+    (element as? NSAccessibilityProtocol)?.accessibilityChildren() ?? []
 }
 
 // Every word in the tree under `root`, through the view's own accessibility.
@@ -133,8 +133,8 @@ func ownWords(_ root: Any) -> [Seen] {
     while let next = stack.popLast() {
         let (element, depth) = next
         if let e = element as? NSAccessibilityProtocol {
-            let frame = e.accessibilityFrame?() ?? .zero
-            for word in [e.accessibilityLabel?(), e.accessibilityTitle?(), e.accessibilityValue?() as? String] {
+            let frame = e.accessibilityFrame()
+            for word in [e.accessibilityLabel(), e.accessibilityTitle(), e.accessibilityValue() as? String] {
                 if let word = word, !word.isEmpty { found.append(Seen(word: word, frame: frame)) }
             }
         }
