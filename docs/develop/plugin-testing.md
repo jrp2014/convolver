@@ -294,6 +294,23 @@ compares the render with the audio that release rendered, by the rule
 `upgrade.cli` uses; it does the same with the Convolver state in each REAPER
 project kept from a release. It runs where `vst3.validator` runs.
 
+The [release walkthrough](host-testing.md#choose-the-run) leaves several
+repeatable checks to CI (HOST-28).
+
+- `vst3.adapter` and `au.editor` load the full Reservoir example, save
+  its state and restore it in a fresh instance. Both channels must still
+  ring after 48 blocks of 512 frames and the rendered samples must match
+  exactly. Only the extended host run tests the DAW's own project storage.
+- `vst3.adapter` checks silence and the rates offered at a list mismatch,
+  recovery at 48 kHz, continued playback and both names after refusing a
+  file, and six numbered outputs after restoring the list without its files.
+- `au.editor` reopens the editor after switching filters, checks the final
+  plot against a flat response, compares five views' Copy Data with a private
+  pasteboard and checks the saved size in a new process.
+- Windows `vst3.editor` supplies 96, 120, 144 and 192 dpi to the test
+  editor and checks the layout, status and tooltip wrap width. A real
+  monitor move still depends on the host forwarding the change.
+
 In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller
 and processor. The test host can accept an edit and withhold it from
 `process()`, deliver it later or reject it. A half-level impulse with a

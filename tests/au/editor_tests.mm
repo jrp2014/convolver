@@ -1933,6 +1933,42 @@ void files() {
     wide.uninitialize();
 }
 
+// HOST-28: exercise the Audio Unit's own ClassInfo path near the state limit.
+void reservoir_reopen() {
+    CFPropertyListRef state = nullptr;
+    const auto play = [&](bool reopen) {
+        Unit unit;
+        check(unit.configure(44100, 2, 2, 512), "Reservoir format");
+        if (reopen)
+            check(unit.restore(state), "restore Reservoir");
+        else
+            check(choose(unit, CONVOLVER_TRY_EXAMPLES_DIR "/reservoir.txt"), "load Reservoir");
+        check(unit.initialize(), "Reservoir initialize");
+        std::vector<float> input(512), left(512), right(512), audio;
+        input.front() = 1;
+        const float* ins[] = {input.data(), input.data()};
+        float* outs[] = {left.data(), right.data()};
+        for (int n = 0; n < 48; ++n) {
+            bool silent = false;
+            check(unit.render(ins, outs, 512, false, silent), "Reservoir render");
+            input.front() = 0;
+            for (auto* out : outs)
+                audio.insert(audio.end(), out, out + 512);
+        }
+        for (auto* out : outs)
+            require(std::any_of(out, out + 512, [](float v) { return std::abs(v) > 1e-8f; }),
+                    "Reservoir has no tail");
+        if (!reopen)
+            state = unit.class_info_now();
+        unit.uninitialize();
+        return audio;
+    };
+    const auto before = play(false);
+    const auto after = play(true);
+    CFRelease(state);
+    require(before == after, "reopened Reservoir audio changed");
+}
+
 // EDGE-1 (jrp, 6 December 2026), as vst3.adapter list_follows_host: a list
 // chosen before the unit has rendered is kept whole and saved as the list;
 // each initialization plays the entry for its formats, and the window names
@@ -2131,6 +2167,71 @@ void responsive() {
     unit.uninitialize();
 }
 
+// The child inherits CTest's private preferences location. Ask the real
+// factory for a view before any other window can supply an in-memory size.
+void reopened_size(int height) {
+    Unit unit;
+    Class cls = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[cls alloc] init];
+    auto* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                            withSize:NSZeroSize]);
+    require(view != nil, "no Audio Unit view after restart");
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    const auto expected = convolver::view::opening_size(
+        {760, static_cast<double>(height)}, {NSWidth(screen), NSHeight(screen)},
+        [view sizeWithin:NSMakeSize(560, 0)].height);
+    require(std::abs(NSWidth(view.frame) - expected.width) <= 1 &&
+                std::abs(NSHeight(view.frame) - expected.height) <= 1,
+            "fresh process opened the wrong size: " + text(NSStringFromRect(view.frame)));
+}
+
+void replace_analysis() {
+    Unit unit;
+    check(unit.configure(44100, 2, 2, 512), "analysis format");
+    check(unit.initialize(), "analysis start");
+    Class cls = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[cls alloc] init];
+    const auto open = [&] {
+        auto* view =
+            static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                       withSize:NSZeroSize]);
+        require(view && view.responseSource, "analysis editor not connected");
+        [view showWorkspace:0];
+        return view;
+    };
+    check(choose(unit, CONVOLVER_TRY_EXAMPLES_DIR "/reservoir.txt"), "choose Reservoir");
+    @autoreleasepool {
+        auto* view = open();
+        [view refresh];
+        require(view.responseSource().state != ResponseAnalysis::State::none, "no analysis");
+        check(choose(unit, CONVOLVER_TRY_EXAMPLES_DIR "/echo.txt"), "switch to Echo");
+        [view refresh];
+        check(choose(unit, CONVOLVER_TRY_EXAMPLES_DIR "/reservoir.txt"), "switch back");
+        [view refresh];
+    }
+    // A late result from either long filter must never replace the
+    // final identity plot. Both channels should be flat at 0 dB.
+    auto flat = identity(44100, 2);
+    for (auto& path : flat.paths)
+        path.impulse = {1.f};
+    check(unit.load(state_of(flat)), "restore identity");
+    auto* reopened = open();
+    auto* response = reopened.responseWorkspace;
+    [response chooseView:ResponseView::frequency];
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [reopened refresh];
+    }
+    const auto& c = response.content;
+    require(c.message.empty() && !c.panels.empty() && !c.panels.front().curves.empty(),
+            "reopened editor has no plot: " + c.message);
+    const auto& curve = c.panels.front().curves.front();
+    require(!curve.y.empty() && std::all_of(curve.y.begin(), curve.y.end(),
+                                            [](double v) { return std::abs(v) < 0.001; }),
+            "a stale response replaced the flat identity");
+    unit.uninitialize();
+}
+
 // EDGE-2 step 7: Response, the workspace the window opens on, reads the
 // unit's analysis through its properties (64006 to 64008) and shows the
 // plot, the legend, the finding and the Routing table from the shared
@@ -2278,6 +2379,15 @@ void response_workspace() {
             "Copy Data's answer moved Plot options: " +
                 text(NSStringFromRect(in_scroll(response.optionsMenu))) + " from " +
                 text(NSStringFromRect(options_before)));
+    for (const auto v : {ResponseView::impulse, ResponseView::phase, ResponseView::decay,
+                         ResponseView::routing, ResponseView::frequency}) {
+        [response chooseView:v];
+        [response copyData:nil];
+        const auto expected = convolver::view::copy_data(response.content);
+        require(expected.size() > response.content.caption.size() + 1 &&
+                    text([board stringForType:NSPasteboardTypeString]) == expected,
+                "clipboard differs from the visible response");
+    }
     [board releaseGlobally];
     // Another workspace stops reading; Response comes back as it was.
     [view showWorkspace:2];
@@ -2405,6 +2515,14 @@ void response_workspace() {
         require(std::abs(NSWidth(next.frame) - expected.width) <= 1 &&
                     std::abs(NSHeight(next.frame) - expected.height) <= 1,
                 "resizing: the next window opened at " + text(NSStringFromRect(next.frame)));
+        NSTask* child = [[NSTask alloc] init];
+        child.executableURL =
+            [NSURL fileURLWithPath:NSProcessInfo.processInfo.arguments.firstObject];
+        child.arguments = @[ @"--reopened-height", @(remembered.window_height).stringValue ];
+        NSError* error = nil;
+        require([child launchAndReturnError:&error], "start fresh editor process");
+        [child waitUntilExit];
+        require(child.terminationStatus == 0, "editor size lost across processes");
         // The next tests open the window at the first size.
         remembered.window_width = remembered.window_height = 0;
         require(convolver::view::write_response_preferences(
@@ -2651,6 +2769,11 @@ int main() {
     @autoreleasepool {
         try {
             [NSApplication sharedApplication];
+            NSArray<NSString*>* arguments = NSProcessInfo.processInfo.arguments;
+            if (arguments.count == 3 && [arguments[1] isEqualToString:@"--reopened-height"]) {
+                reopened_size(arguments[2].intValue);
+                return 0;
+            }
             // CI-27: the log CTest names, set once, kept as evidence.
             const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
             // EDGE-2: the Response view's remembered choices start afresh, whatever
@@ -2669,8 +2792,10 @@ int main() {
             files();
             chosen_before_rendering();
             list_follows_host();
+            reservoir_reopen();
             responsive();
             response_workspace();
+            replace_analysis();
             usable_everywhere();
             hosting_service_size();
             faults(log);
