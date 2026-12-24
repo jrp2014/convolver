@@ -153,7 +153,10 @@ behind is still replaced. If Windows keeps the previous version's
 uninstaller in use for a moment after removing that version, as it does
 for the x64 installer on Windows on Arm, the installer waits up to 10
 seconds, then moves it aside as `Uninstall-previous.exe` for Windows to
-delete at the next restart.
+delete at the next restart. If Windows will not let it be
+moved either, setup stops before installing anything and asks you to
+restart Windows and run it again; the previous version is already removed
+by then.
 
 Hosts look in your own account's plug-in folder before the all-users one.
 If your account's VST3 folder
