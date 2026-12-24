@@ -272,6 +272,42 @@ struct TopLineFit {
 };
 TopLineFit top_line_fit(double room, double choose, double status, double bypass);
 
+// PLUG-117: the four kinds of change a window sees, and what each may
+// touch. A host or user resize, or a new scale, recalculates the space;
+// a workspace chosen shares the height out again, and that workspace gets
+// its own scroll position and focus back; the content (the filter, the
+// status, the problem, the rest of the top, an analysis's first answer)
+// shares the height out again within the same frame; and a display update
+// (meters, an analysis redrawn, a disclosure or rows inside the workspace)
+// keeps the layout as it is (FrameNeeds::held), the workspace scrolling or
+// leaving room at its foot. A choice above the plot (Response's View or
+// Input) is a display update in which the plot takes the room left again
+// (FrameNeeds::refill). No kind ever changes the window's size.
+enum class FrameChange { display, choice, content, workspace, resize };
+// What a window lays out for: its size, its scale, the rest of the top's
+// height, which problem it shows (a number the window changes with each
+// new message), the workspace shown, whether Response has drawn an answer,
+// and the View and Input chosen.
+struct FrameKey {
+    double width = 0;
+    double height = 0;
+    double scale = 1;
+    double top = 0;
+    std::uint64_t message = 0;
+    std::size_t workspace = 0;
+    bool drawn = false;
+    int view = 0;
+    std::size_t input = 0;
+    bool operator==(const FrameKey&) const = default;
+};
+// The kind of change from the layout made for `laid` (none yet: a resize)
+// to `now`: the largest kind whose part changed.
+FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& now);
+// Whether the layout is kept (FrameNeeds::held) for a change of this kind.
+constexpr bool keeps_layout(FrameChange change) {
+    return change == FrameChange::display || change == FrameChange::choice;
+}
+
 // The size a window opens at: the size the user last gave one (0 or less:
 // none) or layout::width by opening_height, within the screen's visible
 // area (0 or less: not known) and no smaller than `least`.

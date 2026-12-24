@@ -1305,7 +1305,7 @@ How each adapter meets the contract where its format differs:
   the height is shared out so when the size, the problem or the workspace
   shown changes, or Response first draws an analysis, and any other change
   inside the workspace keeps those heights and scrolls it
-  (`FrameNeeds::held`), so a disclosure never moves, except that another
+  (`FrameNeeds::held`; `frame_change()` names the kind of change, PLUG-117), so a disclosure never moves, except that another
   View or Input, chosen above the plot, lets the plot fill its room again;
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;

@@ -109,7 +109,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-116**, **PLUG-117**, **PLUG-118**, **TEST-8**, **AU-27**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58; PLUG-116 with PLUG-117, beside them; PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **REL-55**, **REL-57**, **REL-58**, **PLUG-116**, **PLUG-118**, **TEST-8**, **AU-27**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026: REL-55 with REL-57 and REL-58; PLUG-116 beside them (PLUG-117 is done); PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8 with AU-27; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -952,15 +952,6 @@ as little as possible. Native AppKit and Win32 controls stay.
   changes, and the window tests run Waiting for host, Active, Bypassed and
   Active at 560 pt and narrower on macOS and Windows with Choose Filter and
   Bypass unmoved.
-- [ ] **PLUG-117 — Four kinds of change, each with its own effect.** In
-  `portable/window_model`, a resize recalculates the space; a filter or
-  status change updates content within the frame; a meter or analysis
-  update refreshes its own display; a workspace change restores that
-  workspace's position and focus. Each system measures its controls and
-  applies the model's result. Not a new layout engine. **Done when** model
-  tests show that a filter, status, meter or analysis change never moves
-  Choose Filter, Bypass, the workspace bar or playback, and both windows
-  route their changes through it.
 - [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
   copy button and Plot options turn into "Copied" for two seconds; only
   the Windows Plot options keeps its accessible name. **Done when** each

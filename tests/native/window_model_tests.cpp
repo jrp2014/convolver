@@ -558,6 +558,53 @@ void frame_tests() {
     require(top_line_fit(120 + layout::after_choose + 90, 120, 90, 0) == TopLineFit{true, true},
             "no Bypass parameter");
 
+    // PLUG-117: the four kinds of change, the largest one counting.
+    const FrameKey key{.width = 560,
+                       .height = 640,
+                       .scale = 1,
+                       .top = 120,
+                       .message = 1,
+                       .workspace = 0,
+                       .drawn = true,
+                       .view = 0,
+                       .input = 0};
+    const auto changed = [&](auto edit) {
+        FrameKey now = key;
+        edit(now);
+        return frame_change(key, now);
+    };
+    require(frame_change(std::nullopt, key) == FrameChange::resize, "the first layout");
+    require(frame_change(key, key) == FrameChange::display, "a refresh with nothing else changed");
+    require(changed([](FrameKey& k) { k.width = 700; }) == FrameChange::resize, "a wider window");
+    require(changed([](FrameKey& k) { k.height = 500; }) == FrameChange::resize,
+            "a shorter window");
+    require(changed([](FrameKey& k) { k.scale = 2; }) == FrameChange::resize, "a new scale");
+    require(changed([](FrameKey& k) { k.workspace = 2; }) == FrameChange::workspace,
+            "another workspace");
+    require(changed([](FrameKey& k) { k.message = 2; }) == FrameChange::content, "another problem");
+    require(changed([](FrameKey& k) { k.top = 140; }) == FrameChange::content,
+            "the rest of the top grew");
+    require(changed([](FrameKey& k) { k.drawn = false; }) == FrameChange::content,
+            "an analysis's first answer, or its going");
+    require(changed([](FrameKey& k) { k.view = 1; }) == FrameChange::choice, "another View");
+    require(changed([](FrameKey& k) { k.input = 1; }) == FrameChange::choice, "another Input");
+    require(changed([](FrameKey& k) {
+                k.width = 700;
+                k.workspace = 1;
+                k.message = 3;
+            }) == FrameChange::resize,
+            "a resize counts over everything else");
+    require(changed([](FrameKey& k) {
+                k.workspace = 1;
+                k.message = 3;
+                k.view = 2;
+            }) == FrameChange::workspace,
+            "a workspace counts over content and a choice");
+    require(keeps_layout(FrameChange::display) && keeps_layout(FrameChange::choice) &&
+                !keeps_layout(FrameChange::content) && !keeps_layout(FrameChange::workspace) &&
+                !keeps_layout(FrameChange::resize),
+            "only a display update or a choice keeps the layout");
+
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
     require(gains.size() == 4 && std::ranges::any_of(gains,

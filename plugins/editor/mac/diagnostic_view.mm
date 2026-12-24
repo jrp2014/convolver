@@ -476,15 +476,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // While show: changes several parts at once, the fit waits for its end.
     BOOL fitHeld_;
     BOOL fitWanted_;
-    // PLUG-110: the layout fit last gave, with the top it had, held while
-    // only the workspace's own content changes (FrameNeeds::held); shared
-    // out again when the size, the message or the workspace changes.
+    // PLUG-110: the layout fit last gave and what it was laid out for, kept
+    // or shared out again as the kind of change since says (PLUG-117,
+    // frame_change()); messageCount_ changes with each problem shown.
     std::optional<FrameLayout> laid_;
-    CGFloat laidTop_;
-    BOOL laidDrawn_; // Whether Response had drawn its analysis: its first answer shares again.
-    ResponseView laidView_; // And its view and input: another one fills the plot's room again.
-    std::size_t laidInput_;
-    BOOL reshare_;
+    std::optional<FrameKey> laidKey_;
+    std::uint64_t messageCount_;
     NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
     NSStackView* mixNoteRow_; // The mix note's row, its slot kept while Mix applies.
     NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
@@ -1135,8 +1132,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
-    const BOOL held = !reshare_ && laid_ && top == laidTop_ && drawn == laidDrawn_;
-    const BOOL refill = held && (response.view != laidView_ || response.input != laidInput_);
+    // PLUG-117: what changed since the last layout decides whether it is
+    // kept.
+    const FrameKey key{.width = size.width,
+                       .height = size.height,
+                       .scale = 1,
+                       .top = top,
+                       .message = messageCount_,
+                       .workspace = static_cast<std::size_t>(_workspaceBar.selectedSegment),
+                       .drawn = drawn == YES,
+                       .view = static_cast<int>(response.view),
+                       .input = response.input};
+    const FrameChange change = frame_change(laidKey_, key);
+    const BOOL held = laid_ && keeps_layout(change);
+    const BOOL refill = held && change == FrameChange::choice;
     // Narrower than the layout, the body scrolls sideways, its scroller
     // taking from the height.
     const CGFloat layout_width = std::max(size.width, window_width(size.width));
@@ -1193,11 +1202,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     laid_ = f;
     laid_->explanation = scrollHeight_.constant;
     laid_->plot = plot ? _responseWorkspace.plotHeight : 0;
-    laidTop_ = top;
-    laidDrawn_ = drawn;
-    laidView_ = response.view;
-    laidInput_ = response.input;
-    reshare_ = NO;
+    laidKey_ = key;
 }
 
 // The workspace's document as tall as the workspace shown, at the place
@@ -1351,7 +1356,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [super setFrameSize:size];
     if (building_)
         return;
-    reshare_ = reshare_ || !same;
     if (dragged_ && self.window) {
         userSize_ = size;
         sized_ = YES;
@@ -1445,7 +1449,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         _workspaceBar.selectedSegment != segment || [self workspaceView:workspaces[index]].hidden;
     chosen_workspace() = workspaces[index];
     [self selectWorkspace:chosen_workspace()];
-    reshare_ = reshare_ || changed;
     [self fit];
     if (!changed)
         return;
@@ -2051,7 +2054,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         return;
     const auto before = messageShown_;
     messageShown_ = m;
-    reshare_ = YES;
+    ++messageCount_; // PLUG-110, PLUG-117: the height is shared out again.
     _problemsArea.hidden = problemLine_.hidden = !m;
     if (!m)
         return;

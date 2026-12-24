@@ -437,6 +437,18 @@ TopLineFit top_line_fit(double room, double choose, double status, double bypass
     return f;
 }
 
+FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& now) {
+    if (!laid || laid->width != now.width || laid->height != now.height || laid->scale != now.scale)
+        return FrameChange::resize;
+    if (laid->workspace != now.workspace)
+        return FrameChange::workspace;
+    if (laid->top != now.top || laid->message != now.message || laid->drawn != now.drawn)
+        return FrameChange::content;
+    if (laid->view != now.view || laid->input != now.input)
+        return FrameChange::choice;
+    return FrameChange::display;
+}
+
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
     FrameSize s{window_width(remembered.width),
                 remembered.height > 0 ? remembered.height : opening_height};
