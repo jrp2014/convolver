@@ -143,7 +143,7 @@ goes first whenever one is found.
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
-| **DIAG-51** | Convolver Doctor in both installers and as its own download on each release page | PRs #789 and #792, which change the Windows installer |
+| **DIAG-51** | Convolver Doctor in both installers | PRs #789 and #792, which change the Windows installer |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -292,11 +292,13 @@ Media Foundation items are parked by owner decision instead.
   links its C++ runtime in, so it works when the plug-in cannot. Asked for
   by jrp on 24 December 2026, after a user's 64-bit VSTHost failure
   (PR #789). The program, its report and its tests are in PR #799;
-  the installers (both architectures, beside the command-line tools) and a
-  separate download on each release page wait for PRs #789 and #792.
-  **Done when** both installers install it, each release page offers it on
-  its own, the user guide's problem-report page names it, and CI runs the
-  32-bit build on Windows after installing both architectures.
+  installing it with both installers, beside the command-line tools, waits
+  for PRs #789 and #792. Whether each release page also offers it on its
+  own, for a computer whose installation is broken, waits for jrp. Not yet
+  checked: whether the recorded Visual C++ runtime is new enough for the
+  plug-in (only that its libraries are present). **Done when** both
+  installers install it, the user guide's problem-report page names it, and
+  CI runs the 32-bit build on Windows after installing both architectures.
 
 ## Plug-ins: VST3, LV2 and AU
 

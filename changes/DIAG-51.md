@@ -21,9 +21,7 @@
 ## Decisions: Diagnostics
 
 - **24 December 2026.** Convolver Doctor, a standalone read-only Windows
-  diagnostic program, is installed with every release, as the
-  command-line tools are, and is also offered on its own on each release
-  page, for a computer whose installation is broken. jrp: "Install it with
-  every release (just like the command line tools)." It follows the
-  decision that Windows packages stay unsigned. See
-  [DIAG-51](../TODO.md).
+  diagnostic program, is installed with every release, as the command-line
+  tools are. jrp: "Install it with every release (just like the command
+  line tools)." It follows the decision that Windows packages stay
+  unsigned. See [DIAG-51](../TODO.md).

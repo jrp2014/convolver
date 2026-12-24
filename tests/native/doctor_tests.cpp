@@ -221,6 +221,19 @@ void program_files() {
     auto corrupt = program_file(x64, runtime_imports);
     put32(corrupt, 0x400 + 12, 0x7ffffff0);
     require(imports_in(corrupt).empty(), "corrupt import name");
+    // A name that is not printable ASCII ends the list, never reaching a path.
+    auto damaged = program_file(x64, {"KERNEL32.dll", "AB.dll", "C.dll"});
+    damaged[0x400 + 0x200 + 13] = static_cast<char>(0xff);
+    damaged[0x400 + 0x200 + 14] = static_cast<char>(0xfe);
+    require(imports_in(damaged) == std::vector<std::string>{"KERNEL32.dll"}, "damaged name");
+    // A section count far beyond the file, and a table past its end.
+    auto sections = program_file(x64, runtime_imports);
+    put16(sections, 0x44 + 2, 0xffff);
+    require(imports_in(sections) == runtime_imports, "huge section count");
+    auto beyond = program_file(x86, runtime_imports);
+    put32(beyond, 0x44 + 20 + 96 + 8, 0x1ff0);
+    require(imports_in(beyond).empty(), "import table past the end");
+    require(imports_in(beyond.substr(0, 0x300)).empty(), "file cut before its section");
     require(version_in("xx Session: Convolver 1.4.71, FFT") == "1.4.71", "version");
     require(version_in("Session: Convolver 1.4.73+gabc (64-bit x86)") == "1.4.73",
             "version with a build suffix");
@@ -352,7 +365,7 @@ void nothing_installed(const fs::path& folder) {
           moduleinfo("1.0.0", "11111111111111111111111111111111"));
     const auto r = m.report();
     require_problems(r, 1, "nothing installed");
-    require_has(r, "No Convolver plug-in is in the folders hosts scan", "nothing");
+    require_has(r, "No Convolver plug-in is in the standard VST3 folders", "nothing");
     require_has(r, "another product's plug-in named like Convolver", "same-named product");
     require_lacks(r, "Other.vst3", "other products are left out");
     require_has(r, "(no such folder)", "the per-user folder is absent");
@@ -389,7 +402,7 @@ void log_sessions(const fs::path& folder) {
     require_has(r, "%LOCALAPPDATA%\\Music\\room.cfg", "log lines without the account's folder");
     require_lacks(r, "jo.smith", "the account's name");
     require_lacks(r, "loaded from Convolver", "no false path");
-    require_lacks(r, "which is not one of the copies", "the loaded file is installed");
+    require_lacks(r, "which is not in the standard VST3 folders", "the loaded file is installed");
 
     // The newest session loaded a copy that has gone.
     write(m.places.log, "2026-12-24 10:00:00 Convolver 1.4.73 VST3 in vsthost (process 41): "
@@ -397,8 +410,17 @@ void log_sessions(const fs::path& folder) {
                         "process 41, host program vsthost, loaded from C:\\Gone\\Convolver.vst3."
                         "\n");
     r = m.report();
-    require_has(r, "loaded Convolver from C:\\Gone\\Convolver.vst3, which is not one of the copies",
+    require_has(r,
+                "loaded Convolver from C:\\Gone\\Convolver.vst3, which is not in the standard VST3 "
+                "folders",
                 "a gone copy");
+    // A log line in another encoding: shown as it is, never a crash.
+    write(m.places.log, "2026-12-24 10:00:00 Convolver 1.4.73 VST3 in vsthost (process 41): "
+                        "Session: Convolver 1.4.73 (64-bit x86), FFT backend PFFFT (1.3), "
+                        "process 41, host program vsthost, loaded from C:\\M\xfcsik\xff\xfe\\"
+                        "Convolver.vst3.\n");
+    r = m.report();
+    require_has(r, "which is not in the standard VST3 folders", "a log path that is not UTF-8");
 }
 
 void older_copies(const fs::path& folder) {
@@ -417,6 +439,77 @@ void unlisted_copy(const fs::path& folder) {
     const auto r = m.report();
     require_problems(r, 0, "a copy without an entry is a note");
     require_has(r, "has no entry in Installed apps", "unlisted copy");
+}
+
+void more_entries(const fs::path& folder) {
+    Machine64 m(folder / "more-entries");
+    m.install(View::bits64, "1.4.71");
+    m.install(View::bits32, "1.4.71");
+    m.registry.set(View::bits64, uninstall_key, "DisplayName", "Convolver (32-bit)");
+    m.registry.values.erase({View::bits32, uninstall_key, "UninstallString"});
+    const auto r = m.report();
+    require_has(r, "names the other architecture's package", "64-bit entry naming 32-bit");
+    require_has(r, "has no uninstaller command", "no uninstaller");
+    require_problems(r, 2, "two entry problems");
+}
+
+void identity_without_moduleinfo(const fs::path& folder) {
+    // What an interrupted removal leaves: no moduleinfo.json, the binary
+    // still Convolver's.
+    Machine64 m(folder / "no-moduleinfo");
+    m.install(View::bits64, "1.4.71");
+    fs::remove(m.places.common_vst3_64 / "Convolver.vst3" / "Contents" / "Resources" /
+               "moduleinfo.json");
+    auto r = m.report();
+    require_has(r, "has no readable moduleinfo.json", "missing moduleinfo.json");
+    require_has(r, "  64-bit hosts: ", "still found");
+    require_problems(r, 1, "missing moduleinfo.json");
+
+    // Named Convolver, nothing inside says so: not counted, not "delete it".
+    Machine64 n(folder / "named-only");
+    write(n.places.common_vst3_64 / "Convolver Pro.vst3" / "Contents" / "x86_64-win" /
+              "Convolver Pro.vst3",
+          program_file(x64, runtime_imports));
+    r = n.report();
+    require_has(r, "neither a moduleinfo.json nor a plug-in file in it says it is Convolver's",
+                "named only");
+    require_has(r, "No Convolver plug-in is in the standard VST3 folders", "not counted");
+    require_problems(r, 1, "named only");
+
+    // An empty folder for one kind of host.
+    Machine64 e(folder / "empty-folder");
+    e.install(View::bits64, "1.4.71");
+    fs::create_directories(e.places.common_vst3_64 / "Convolver.vst3" / "Contents" / "x86-win");
+    r = e.report();
+    require_has(r, "Contents\\x86-win folder is empty", "empty architecture folder");
+}
+
+void links(const fs::path& folder) {
+    Machine64 m(folder / "links");
+    m.install(View::bits64, "1.4.71");
+    fs::create_directories(m.places.user_vst3);
+    std::error_code error;
+    fs::create_directory_symlink(m.places.common_vst3_64 / "Convolver.vst3",
+                                 m.places.user_vst3 / "Convolver.vst3", error);
+    if (error) {
+        std::cout << "links: skipped, cannot make a link here (" << error.message() << ")\n";
+        return;
+    }
+    const auto r = m.report();
+    require_has(r, "reached through a link", "the link is shown");
+    require_lacks(r, "can find 2 copies", "a link to the same copy is one copy");
+    require_problems(r, 0, "a link to the installed copy");
+}
+
+void arm_windows(const fs::path& folder) {
+    Machine64 m(folder / "arm");
+    m.computer.processor = "64-bit Arm";
+    m.install(View::bits64, "1.4.71");
+    // Arm64EC binaries say x64 in their header.
+    bundle(m.places.user_vst3 / "Convolver.vst3", "1.4.71", {{"arm64ec-win", x64}});
+    const auto r = m.report();
+    require_has(r, "  Arm hosts: none (Convolver has no Arm build", "Arm hosts");
+    require_lacks(r, "is a 64-bit x86 (x64) binary, but it is in the folder", "Arm64EC is x64");
 }
 
 void windows_32(const fs::path& folder) {
@@ -455,6 +548,10 @@ int main() {
         older_copies(dir);
         unlisted_copy(dir);
         windows_32(dir);
+        more_entries(dir);
+        identity_without_moduleinfo(dir);
+        links(dir);
+        arm_windows(dir);
         std::cout << "Convolver Doctor report checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

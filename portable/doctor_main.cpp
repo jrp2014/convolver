@@ -10,8 +10,10 @@
 //   convolver-doctor --text          write the report to standard output
 //
 // Exit status from --save and --text: 0 when nothing needs attention, 1 when
-// something does, 2 when the report could not be written or the command line
-// is wrong.
+// something does, 2 when the report could not be made or written or the
+// command line is wrong. It is a window program, so cmd.exe waits for it
+// and sets ERRORLEVEL only with "start /wait"; PowerShell waits when its
+// output is redirected.
 #include "convolver_version.hpp"
 #include "doctor_windows.hpp"
 #ifndef NOMINMAX
@@ -22,17 +24,43 @@
 #include <commdlg.h>
 
 #include <algorithm>
+#include <exception>
 #include <string>
 #include <vector>
 
 namespace {
 using namespace convolver::doctor;
 
-Report current_report() {
-    const auto registry = windows_registry();
-    const auto computer = this_computer(*registry);
-    return make_report(computer, this_account_places(computer), *registry, CONVOLVER_VERSION_STRING,
-                       local_now());
+// The report, or, if something on this computer stopped it, a report that
+// says what (status 2 from the command line).
+struct Outcome {
+    Report report;
+    bool finished = true;
+};
+Outcome current_report() {
+    try {
+        const auto registry = windows_registry();
+        const auto computer = this_computer(*registry);
+        return {make_report(computer, this_account_places(computer), *registry,
+                            CONVOLVER_VERSION_STRING, local_now())};
+    } catch (const std::exception& e) {
+        return {{std::string("Convolver Doctor ") + CONVOLVER_VERSION_STRING +
+                     " could not finish its report: " + e.what() +
+                     "\nPlease send this message with your problem report.\n",
+                 1},
+                false};
+    } catch (...) {
+        return {{std::string("Convolver Doctor ") + CONVOLVER_VERSION_STRING +
+                     " could not finish its report, for a reason it cannot name.\nPlease send "
+                     "this message with your problem report.\n",
+                 1},
+                false};
+    }
+}
+
+// UTF-8 with its byte order mark, so that every Notepad reads it as UTF-8.
+std::string saved_text(const std::string& text) {
+    return "\xEF\xBB\xBF" + text;
 }
 
 // The report with Windows line ends, as Notepad, mail programs and edit
@@ -102,13 +130,13 @@ int command_line(const std::vector<std::wstring>& arguments) {
     if (arguments[0] == L"--save") {
         if (arguments.size() != 2)
             return usage();
-        const auto report = current_report();
+        const auto outcome = current_report();
         std::wstring why;
-        if (!write_file(arguments[1], windows_lines(report.text), why)) {
+        if (!write_file(arguments[1], saved_text(windows_lines(outcome.report.text)), why)) {
             write_error(L"Convolver Doctor could not write " + arguments[1] + L": " + why);
             return 2;
         }
-        return report.problems ? 1 : 0;
+        return !outcome.finished ? 2 : outcome.report.problems ? 1 : 0;
     }
     if (arguments[0] == L"--text") {
         if (arguments.size() != 1)
@@ -120,15 +148,15 @@ int command_line(const std::vector<std::wstring>& arguments) {
             AttachConsole(ATTACH_PARENT_PROCESS);
             out = GetStdHandle(STD_OUTPUT_HANDLE);
         }
-        const auto report = current_report();
-        const auto text = windows_lines(report.text);
+        const auto outcome = current_report();
+        const auto text = windows_lines(outcome.report.text);
         DWORD written = 0;
         if (!out || out == INVALID_HANDLE_VALUE ||
             !WriteFile(out, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) {
             write_error(L"Convolver Doctor could not write to standard output. Use --save FILE.");
             return 2;
         }
-        return report.problems ? 1 : 0;
+        return !outcome.finished ? 2 : outcome.report.problems ? 1 : 0;
     }
     return usage();
 }
@@ -220,12 +248,16 @@ void layout() {
 }
 
 void show_report() {
-    const auto report = current_report();
+    const auto outcome = current_report();
+    const auto& report = outcome.report;
     window.text = windows_lines(report.text);
     SendMessageW(window.report, EM_SETLIMITTEXT, 0, 0);
     SetWindowTextW(window.report, wide(window.text).c_str());
     const std::wstring intro =
-        report.problems == 0
+        !outcome.finished ? L"Convolver Doctor could not finish its report. It changed nothing "
+                            L"on this computer. Please send the message below with your "
+                            L"problem report."
+        : report.problems == 0
             ? L"Convolver Doctor found nothing that needs attention. It changed nothing on this "
               L"computer. To report a problem, copy this report into your message or save it."
             : L"Convolver Doctor found " + std::to_wstring(report.problems) +
@@ -245,7 +277,11 @@ void copy_report() {
         if (void* target = GlobalLock(memory)) {
             std::copy_n(text.c_str(), text.size() + 1, static_cast<wchar_t*>(target));
             GlobalUnlock(memory);
-            if (!SetClipboardData(CF_UNICODETEXT, memory))
+            if (SetClipboardData(CF_UNICODETEXT, memory))
+                SetWindowTextW(window.intro, L"The report is on the clipboard: paste it into your "
+                                             L"message. Convolver Doctor changed nothing on this "
+                                             L"computer.");
+            else
                 GlobalFree(memory);
         } else
             GlobalFree(memory);
@@ -272,7 +308,7 @@ void save_report() {
         return;
     const std::wstring path(name.c_str());
     std::wstring why;
-    if (!write_file(path, window.text, why))
+    if (!write_file(path, saved_text(window.text), why))
         MessageBoxW(window.self,
                     (L"The report could not be saved as " + path + L".\r\n\r\n" + why).c_str(),
                     L"Convolver Doctor", MB_ICONERROR | MB_OK);

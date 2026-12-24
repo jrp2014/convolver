@@ -185,8 +185,10 @@ std::optional<std::size_t> file_offset(Bytes file, std::size_t header, std::uint
             return std::nullopt;
         const auto extent = std::max(*virtual_size, *raw_size);
         if (rva >= *address && rva - *address < extent) {
-            const std::size_t offset = std::size_t{*raw} + (rva - *address);
-            return offset < file.data.size() ? std::optional(offset) : std::nullopt;
+            // In 64 bits, so that a 32-bit build cannot wrap around.
+            const std::uint64_t offset = std::uint64_t{*raw} + (rva - *address);
+            return offset < file.data.size() ? std::optional(static_cast<std::size_t>(offset))
+                                             : std::nullopt;
         }
     }
     return std::nullopt;
@@ -220,7 +222,8 @@ constexpr std::array architectures{
     Architecture{"x86_64-win", Machine::x64, "64-bit hosts"},
     Architecture{"x86-win", Machine::x86, "32-bit hosts"},
     Architecture{"arm64-win", Machine::arm64, "Arm hosts"},
-    Architecture{"arm64ec-win", Machine::arm64ec, "Arm64EC hosts"},
+    // Arm64EC images say x64 in their header.
+    Architecture{"arm64ec-win", Machine::x64, "Arm64EC hosts"},
     Architecture{"arm64x-win", Machine::arm64, "Arm hosts"},
 };
 const Architecture* architecture_of(std::string_view folder) {
@@ -248,7 +251,8 @@ struct Binary {
 
 struct Copy {
     fs::path path;
-    fs::path real; // Where it leads, when it or a folder above it is a link.
+    fs::path real;       // Where it is, links followed.
+    bool linked = false; // It, or a folder between it and the folder scanned, is a link.
     bool single_file = false;
     Identity identity = Identity::unknown;
     bool has_moduleinfo = false;
@@ -315,13 +319,18 @@ std::optional<std::string> moduleinfo_version(const std::string& info) {
 
 // A bundle or single file named *.vst3 that is, or may be, Convolver's;
 // nothing for another product's plug-in.
-std::optional<Copy> inspect_copy(const fs::path& path, const std::string& class_id) {
+std::optional<Copy> inspect_copy(const fs::path& path, const fs::path& root,
+                                 const std::string& class_id) {
     Copy copy;
     copy.path = path;
     std::error_code error;
     copy.real = fs::canonical(path, error);
     if (error)
         copy.real = path;
+    // A link inside the folder scanned leads somewhere else. Both sides are
+    // canonical, so a short (8.3) name in the folder's path is no link.
+    const auto canonical_root = fs::canonical(root, error);
+    copy.linked = !error && !same_path(copy.real, canonical_root / path.lexically_relative(root));
     const bool named = contains_ignoring_case(path_text(path.filename()), "convolver");
     if (!is_folder(path)) {
         copy.single_file = true;
@@ -370,6 +379,11 @@ std::optional<Copy> inspect_copy(const fs::path& path, const std::string& class_
             copy.binaries.push_back(std::move(binary));
         }
     }
+    // Without moduleinfo.json (an interrupted removal deletes it first), the
+    // version written inside a binary still says it is Convolver's.
+    if (copy.identity == Identity::unknown &&
+        std::ranges::any_of(copy.binaries, [](const Binary& b) { return b.version.has_value(); }))
+        copy.identity = Identity::convolver;
     return copy;
 }
 
@@ -392,7 +406,7 @@ void scan(Folder& folder, const std::string& class_id) {
     }
     std::ranges::sort(found);
     for (const auto& path : found)
-        if (auto copy = inspect_copy(path, class_id))
+        if (auto copy = inspect_copy(path, folder.path, class_id))
             folder.copies.push_back(std::move(*copy));
 }
 
@@ -565,7 +579,8 @@ std::vector<Installation> read_installations(const Computer& computer, const Reg
 
 void describe_installations(Writer& w, const std::vector<Installation>& installations,
                             bool windows_64) {
-    w.line("Installed apps (the entries Convolver's installers write)");
+    w.line("Installed apps, or Apps & features on Windows 10 (the entries Convolver's "
+           "installers write)");
     for (const auto& i : installations) {
         const std::string label = windows_64 ? "  " + i.bits + " entry: " : "  Entry: ";
         if (!i.listed() && !i.folder) {
@@ -643,10 +658,15 @@ void describe_copies(Writer& w, std::vector<Folder>& folders, const Places& plac
         }
         for (const auto& copy : folder.copies) {
             w.line("    " + w.shown(copy.path));
-            if (!same_path(copy.real, copy.path))
+            if (copy.linked)
                 w.line("      reached through a link: it is " + w.shown(copy.real));
             if (copy.identity == Identity::other) {
                 w.line("      another product's plug-in (its moduleinfo.json names another class)");
+                continue;
+            }
+            if (copy.identity == Identity::unknown) {
+                w.line("      named Convolver, but nothing in it says it is Convolver's: not "
+                       "counted");
                 continue;
             }
             if (!copy.single_file)
@@ -683,13 +703,18 @@ void check_copies(Writer& w, const std::vector<Folder>& folders, const Places& p
                                "counted.");
                 continue;
             }
-            if (copy.identity == Identity::unknown && !copy.single_file) {
-                w.problem(where + " is named Convolver, but its moduleinfo.json " +
-                          (copy.has_moduleinfo ? "does not name Convolver"
-                                               : "is missing or cannot be read") +
-                          ", so it may be what an interrupted installation or removal left. "
-                          "Delete it, or reinstall Convolver.");
-            } else if (!copy.single_file && !copy.version)
+            if (copy.identity == Identity::unknown) {
+                w.note(where + " is named Convolver, but neither a moduleinfo.json nor a plug-in "
+                               "file in it says it is Convolver's, so it is not counted. It may "
+                               "be another product's, or what an interrupted removal left.");
+                continue;
+            }
+            if (!copy.single_file && !copy.has_moduleinfo)
+                w.problem(where + " has no readable moduleinfo.json, which Convolver's installers "
+                                  "always write: an interrupted installation or removal leaves a "
+                                  "copy like this, and an installer may refuse to replace it. "
+                                  "Move it out of the folder, then reinstall Convolver.");
+            else if (!copy.single_file && !copy.version)
                 w.problem(where + ": its moduleinfo.json gives no version. Reinstall Convolver.");
             if (copy.binaries.empty() && !copy.single_file)
                 w.problem(where + " holds no plug-in file, so no host can load it. Delete it, "
@@ -747,7 +772,7 @@ std::vector<Loadable> loadable(const std::vector<Folder>& folders, Machine machi
         if (hosts_64 ? !folder.hosts_64 : !folder.hosts_32)
             continue;
         for (const auto& copy : folder.copies) {
-            if (copy.identity == Identity::other)
+            if (copy.identity != Identity::convolver)
                 continue;
             for (const auto& b : copy.binaries)
                 if (b.architecture && b.architecture->machine == machine && b.machine == machine &&
@@ -797,13 +822,15 @@ void describe_hosts(Writer& w, const std::vector<Folder>& folders, const Compute
                       " copies of Convolver, and may load any of them; most load the one in "
                       "your account's folder, which they scan first:" +
                       list +
-                      "\n  Keep one, and remove the others yourself (Convolver Doctor changes "
-                      "nothing).");
+                      "\n  Keep one, usually the one the installer put in the shared folder, and "
+                      "remove the others yourself (Convolver Doctor changes nothing).");
         }
     }
     if (computer.processor.find("Arm") != std::string::npos)
         w.line("  Arm hosts: none (Convolver has no Arm build; x64 hosts run it through "
                "Windows' emulation)");
+    w.line("  (Hosts with plug-in folders of their own may also find copies there; this report "
+           "checks only the standard VST3 folders.)");
     w.line();
 }
 
@@ -828,7 +855,7 @@ void check_installations(Writer& w, const std::vector<Installation>& installatio
         if (common)
             for (const auto& copy : common->copies)
                 if (lowered(path_text(copy.path.filename())) == "convolver.vst3" &&
-                    copy.identity != Identity::other)
+                    copy.identity == Identity::convolver)
                     installed = &copy;
         const Binary* binary = nullptr;
         if (installed)
@@ -909,7 +936,7 @@ void describe_older_copies(Writer& w, const Places& places, const std::string& c
         return;
     w.line("Older copies the installers moved out of the hosts' way (hosts do not look here)");
     for (const auto& path : found) {
-        const auto copy = inspect_copy(path, class_id);
+        const auto copy = inspect_copy(path, places.older_copies, class_id);
         w.line("  " + w.shown(path) +
                (copy && copy->version ? " (" + *copy->version + ")" : std::string()));
     }
@@ -977,22 +1004,26 @@ void describe_log(Writer& w, const Places& places, const std::vector<Folder>& fo
     // no longer there.
     if (const auto it = std::ranges::find_if(sessions.rbegin(), sessions.rend(), bridged);
         it != sessions.rend())
-        w.note(it->program + " ran Convolver " + it->version + " at " + it->time +
-               ". A host's bridge program runs a plug-in built for the other architecture "
-               "(32-bit in a 64-bit host, or the reverse), so the host may not be using the "
-               "copy you expect. To use the host's own architecture, choose that copy in its "
-               "plug-in list.");
+        w.note(it->program + " ran Convolver " + it->version +
+               (it->architecture.empty() ? "" : " (" + it->architecture + ")") + " at " + it->time +
+               ". A host's bridge program runs a plug-in in a separate process, often one "
+               "built for the other architecture (32-bit in a 64-bit host, or the reverse), so "
+               "the host may not be using the copy you expect. To use the host's own "
+               "architecture, choose that copy in its plug-in list.");
     if (!sessions.empty() && !sessions.back().loaded_from.empty()) {
-        const auto file = detail::utf8_path(sessions.back().loaded_from);
+        // As text: the log may hold bytes that are not UTF-8, which no path can.
+        const auto file = lowered(sessions.back().loaded_from);
         const bool installed_now = std::ranges::any_of(folders, [&](const Folder& f) {
             return std::ranges::any_of(f.copies, [&](const Copy& c) {
-                return std::ranges::any_of(
-                    c.binaries, [&](const Binary& b) { return same_path(b.path, file); });
+                return std::ranges::any_of(c.binaries, [&](const Binary& b) {
+                    return lowered(path_text(b.path)) == file;
+                });
             });
         });
         if (!installed_now)
             w.note("The newest session loaded Convolver from " + sessions.back().loaded_from +
-                   ", which is not one of the copies hosts find now.");
+                   ", which is not in the standard VST3 folders this report checks: the copy "
+                   "has moved or gone, or the host has a plug-in folder of its own.");
     }
     w.line();
     constexpr std::size_t last_lines = 20;
@@ -1034,10 +1065,10 @@ std::vector<std::string> imports_in(std::string_view file) {
     const auto magic = bytes.u16(optional);
     // PE32 or PE32+: where the data directories start.
     std::size_t directories = 0, count_at = 0;
-    if (magic == 0x10b) {
+    if (magic == 0x10bU) {
         count_at = optional + 92;
         directories = optional + 96;
-    } else if (magic == 0x20b) {
+    } else if (magic == 0x20bU) {
         count_at = optional + 108;
         directories = optional + 112;
     } else
@@ -1059,9 +1090,13 @@ std::vector<std::string> imports_in(std::string_view file) {
         if (!name_at)
             break;
         const auto end = file.find('\0', *name_at);
-        if (end == std::string_view::npos || end - *name_at > 260)
+        if (end == std::string_view::npos || end == *name_at || end - *name_at > 260)
             break;
-        names.emplace_back(file.substr(*name_at, end - *name_at));
+        // A library's name is printable ASCII; anything else is damage.
+        const auto name = file.substr(*name_at, end - *name_at);
+        if (!std::ranges::all_of(name, [](char c) { return c > ' ' && c < 0x7f; }))
+            break;
+        names.emplace_back(name);
     }
     return names;
 }
@@ -1114,7 +1149,9 @@ Report make_report(const Computer& computer, const Places& places, const Registr
     Writer w(places);
     std::vector<Folder> folders;
     folders.push_back(folder_to_scan(
-        places.user_vst3, "Your account's VST3 folder, which every host scans first", true, true));
+        places.user_vst3,
+        "Your account's VST3 folder, which hosts that follow the VST3 rules scan first", true,
+        true));
     if (computer.windows_64) {
         folders.push_back(folder_to_scan(places.common_vst3_64,
                                          "Shared VST3 folder for 64-bit hosts", true, false));
@@ -1135,10 +1172,10 @@ Report make_report(const Computer& computer, const Places& places, const Registr
 
     const bool any = std::ranges::any_of(folders, [](const Folder& f) {
         return std::ranges::any_of(f.copies,
-                                   [](const Copy& c) { return c.identity != Identity::other; });
+                                   [](const Copy& c) { return c.identity == Identity::convolver; });
     });
     if (!any)
-        w.problem("No Convolver plug-in is in the folders hosts scan. Install Convolver: the "
+        w.problem("No Convolver plug-in is in the standard VST3 folders. Install Convolver: the "
                   "installation guide says which package your host needs.");
     check_copies(w, folders, places);
     check_installations(w, installations, folders, computer.windows_64);
