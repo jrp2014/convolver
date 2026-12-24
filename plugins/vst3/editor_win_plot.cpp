@@ -222,8 +222,9 @@ COLORREF ResponsePlot::colour(CurveColour c, std::size_t shade) const {
                  std::min(0.1 * static_cast<double>(shade), 0.6));
 }
 
-void ResponsePlot::draw_swatch(HDC dc, const RECT& r, CurveColour c, LineDash dash) const {
-    const Pen pen(colour(c, 0), std::max(1, round_px(2 * scale_)), dash_pattern(dash), scale_);
+void ResponsePlot::draw_swatch(HDC dc, const RECT& r, CurveColour c, LineDash dash,
+                               std::size_t shade) const {
+    const Pen pen(colour(c, shade), std::max(1, round_px(2 * scale_)), dash_pattern(dash), scale_);
     Selected chosen(dc, pen.get());
     const int y = (r.top + r.bottom) / 2;
     line(dc, r.left + 1, y, r.right - 1, y);
@@ -248,7 +249,7 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
                 right = std::max(right, text_width(dc, wide(k.label)));
     }
     left += round_px(12 * scale_);
-    right = std::min(right, round_px(110 * scale_)) + round_px(12 * scale_);
+    right = std::min(right, round_px(110 * scale_)) + round_px((12 + end_label_sample) * scale_);
     const int gap = round_px(10 * scale_), top = round_px(4 * scale_),
               bottom = text_line + round_px(6 * scale_);
     const RECT inside{all.left + left, all.top + top, all.right - right, all.bottom - bottom};
@@ -389,11 +390,14 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         std::vector<double> wanted(ends.begin(), ends.end());
         const auto at =
             spread_labels(wanted, text_line, r.top - text_line / 2.0, r.bottom - text_line);
+        // PLUG-123: in the text colour, after a sample of the curve's line.
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             const auto& k = *labelled[i];
-            const COLORREF c = k.faint && !contrast_ ? blend(colour(k.colour, k.shade), back, 0.6)
-                                                     : colour(k.colour, k.shade);
-            label(wide(k.label), r.right + round_px(6 * scale_), round_px(at[i]), c, false);
+            const int x = r.right + round_px(6 * scale_), y = round_px(at[i]);
+            // draw_swatch() leaves a pixel each side: the line is 12 units.
+            draw_swatch(dc, RECT{x - 1, y, x + round_px(12 * scale_) + 1, y + text_line}, k.colour,
+                        k.dash, k.shade);
+            label(wide(k.label), x + round_px(end_label_sample * scale_), y, text_colour, false);
         }
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
