@@ -331,8 +331,13 @@ void window() {
     CONVOLVER_DIAGNOSTIC_VIEW* view = static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>(made);
     // PLUG-110: the opening size, 560 by 640 with no size remembered,
     // whatever size the host offers (jrp's GarageBand run: the first version
-    // filled a large window and left it mostly blank).
-    require(NSWidth(view.frame) == 560 && NSHeight(view.frame) == convolver::view::opening_height,
+    // filled a large window and left it mostly blank); shorter only on a
+    // screen with no room for 640 and the host's frame (PLUG-120), as CI's
+    // Macs have.
+    const double room =
+        NSHeight(NSScreen.mainScreen.visibleFrame) - convolver::view::host_frame.height;
+    require(NSWidth(view.frame) == 560 && NSHeight(view.frame) <= convolver::view::opening_height &&
+                NSHeight(view.frame) >= std::min(convolver::view::opening_height, room) - 0.5,
             "empty window size " + std::to_string(NSWidth(view.frame)) + " x " +
                 std::to_string(NSHeight(view.frame)));
     NSView* offered = [factory uiViewForAudioUnit:unit.get() withSize:NSMakeSize(1270, 1120)];
