@@ -120,7 +120,7 @@ constexpr const char* build_architecture() {
 // DIAG-50: the file this code was loaded from: in a plug-in its own library,
 // not the host's program, so a log shows which installed copy a host chose.
 // Empty when the system cannot say.
-std::string own_file() {
+std::string find_own_file() {
     static const int anchor = 0;
 #ifdef _WIN32
     HMODULE module = nullptr;
@@ -149,9 +149,15 @@ std::string own_file() {
     std::filesystem::path file(info.dli_fname);
 #ifdef __linux__
     // For the program itself glibc gives the name it was started with,
-    // which may be relative or found on PATH.
+    // which may be relative or found on PATH; a library loaded by a
+    // relative path keeps that path, relative to the working folder.
+    std::error_code ec;
+    if (!file.is_absolute() && file.has_parent_path()) {
+        auto absolute = std::filesystem::absolute(file, ec);
+        if (!ec && std::filesystem::is_regular_file(absolute, ec))
+            file = std::move(absolute);
+    }
     if (!file.is_absolute()) {
-        std::error_code ec;
         auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
         if (ec)
             return {};
@@ -160,6 +166,11 @@ std::string own_file() {
 #endif
     return detail::utf8_string(file);
 #endif
+}
+// The file cannot change while this code is loaded, so it is looked up once.
+std::string own_file() {
+    static const std::string file = find_own_file();
+    return file;
 }
 unsigned long process_id() {
 #ifdef _WIN32

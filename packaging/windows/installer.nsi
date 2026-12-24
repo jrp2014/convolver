@@ -292,13 +292,18 @@ Function DescribeUserCopy
     ${EndIf}
   ${ElseIf} ${FileExists} "$0\*.*"
     ; REL-56: a bundle without this architecture's binary, such as the
-    ; other package's copied by hand. Another product's stays unmentioned.
+    ; other package's copied by hand. Another product's stays unmentioned;
+    ; one whose file cannot be read gets the warning above, as it may not
+    ; be Convolver's other package at all.
     nsExec::ExecToStack '"$PLUGINSDIR\moduleinfo-reader.exe" "$0\Contents\Resources\moduleinfo.json" ${CONVOLVER_PROCESSOR_CID}'
     Pop $1
     Pop $2
-    ${If} $1 != 1
+    ${If} $1 == 0
       StrCpy $UserCopy $0
       StrCpy $UserCopyState "lacking"
+    ${ElseIf} $1 != 1
+      StrCpy $UserCopy $0
+      StrCpy $UserCopyState "unknown"
     ${EndIf}
   ${EndIf}
   ${If} $UserCopyState == "move"
