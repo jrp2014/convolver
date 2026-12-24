@@ -439,7 +439,12 @@ class EvidenceTests(Fixture):
 
     def test_q4_reports_only_the_applicable_keys_without_changing_playback_evidence(self):
         before, _ = self.draft()
-        for key, result in [('REAPER.Q4.second', 'ok'), ('REAPER.Q4.undo', 'skip'), ('GarageBand.Q4.escape', 'fail')]:
+        for key, result in [
+            ('REAPER.Q4.second', 'ok'),
+            ('REAPER.Q4.undo', 'skip'),
+            ('REAPER.Q4.close', 'ok'),
+            ('GarageBand.Q4.escape', 'fail'),
+        ]:
             self.session['answers'][key] = {'label': 'Gain?', 'result': result, 'note': 'check focus'}
         after, notes = self.draft()
         self.assertEqual(before, after)
@@ -448,7 +453,9 @@ class EvidenceTests(Fixture):
             self.session['mode'] = mode
             summary = evidence.gain_results(evidence.smoke_facts(self.smoke_log))
             self.assertIn('- REAPER second Escape: **ok**', summary)
-            self.assertIn('- REAPER Undo: **skip**', summary)
+            self.assertLess(
+                summary.index('- REAPER Undo: **skip**'), summary.index('- REAPER close and reopen: **ok**')
+            )
             self.assertIn('- GarageBand Return: **missing**', summary)
             self.assertIn('- GarageBand Escape: **fail**', summary)
             self.assertFalse(any('GarageBand Undo' in line or 'GarageBand second' in line for line in summary))

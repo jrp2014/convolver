@@ -308,7 +308,7 @@ done
     def test_gain_checks_keep_escape_separate_from_closing_and_host_undo(self):
         for host, steps, answers in (
             ('GarageBand', 'return escape close', 'o\nf still -3\no -3\n'),
-            ('REAPER', 'return escape second close undo', 'o\nf still -3\nf\no -3\ns unrelated\n'),
+            ('REAPER', 'return escape second undo close', 'o\nf still -3\nf\ns Close FX chain\no -3\n'),
         ):
             with self.subTest(host=host), tempfile.TemporaryDirectory() as folder:
                 run = self.ask(folder, f'gain_checks {host}\n', answers)
@@ -324,8 +324,14 @@ done
                     self.assertIn('Leave GarageBand project Undo alone', run.stdout)
                 else:
                     self.assertLess(run.stdout.index('Escape again'), run.stdout.index('??? REAPER.Q4.escape'))
-                    self.assertIn('Otherwise skip', run.stdout)
-                    self.assertEqual(rows[-1][2::2], ['skip', 'unrelated'])
+                    undo, close = run.stdout.split('??? REAPER.Q4.second')[1].split('??? REAPER.Q4.undo')
+                    self.assertIn('Keep the FX chain open', undo)
+                    self.assertLess(undo.index('Note the latest entry'), undo.index('set -3 with Return'))
+                    self.assertIn('new Edit FX parameter', undo)
+                    self.assertIn('Otherwise skip', undo)
+                    self.assertIn('without Return', close)
+                    self.assertEqual(rows[-2][2::2], ['skip', 'Close FX chain'])
+                    self.assertEqual(rows[-1][2::2], ['ok', '-3'])
 
     def test_each_question_takes_one_answer_and_cannot_silently_skip(self):
         with tempfile.TemporaryDirectory() as folder:

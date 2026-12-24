@@ -457,9 +457,8 @@ def gain_results(smoke):
         steps = [('return', 'Return'), ('escape', 'Escape')]
         if host == 'REAPER':
             steps.append(('second', 'second Escape'))
-        steps.append(('close', 'close and reopen'))
-        if host == 'REAPER':
             steps.append(('undo', 'Undo'))
+        steps.append(('close', 'close and reopen'))
         for step, label in steps:
             result = answers.get(f'{key}.{step}', {}).get('result', 'missing')
             lines.append(f'- {host} {label}: **{result}**')

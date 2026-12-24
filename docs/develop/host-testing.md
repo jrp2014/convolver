@@ -1323,14 +1323,19 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    - **Second Escape (REAPER VST3).** Before moving focus or answering,
      press Escape again. Did the FX chain close? Is Gain still −12 on
      reopening?
+   - **Undo (REAPER).** Keep the FX chain open. Confirm Gain is −12,
+     setting it with Return if necessary. Note the latest entry and its
+     time in REAPER's Undo history. Type `-3` in Gain and press Return.
+     Undo once only if the slider moved to −3 and the latest entry is a
+     new *Edit FX parameter* for this Convolver. Otherwise skip Undo.
+     Record the entry name.
+     Did Undo restore both the box and slider to −12?
+     A *Close FX chain* entry can undo the closure without restoring Gain.
    - **Close and reopen.** Set −12 with Return again if necessary. Type
      `-3` and click the window's close button without pressing Return.
      Reopen it. Do the box and slider agree? Record the value. A host
      that moves focus first commits −3. Removing the view first leaves −12.
-   - **Undo (REAPER).** If Gain stayed at −12, set −3 with Return. Note
-     the last entry in REAPER's Undo history. Only if it covers this edit,
-     undo it. Did Gain return to −12? Otherwise skip this check. Leave
-     GarageBand's project Undo alone. It can remove the entire insert.
+     Leave GarageBand's project Undo alone. It can remove the entire insert.
 
 5. Click in the Gain box and press Tab until the focus is back there, then
    Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left

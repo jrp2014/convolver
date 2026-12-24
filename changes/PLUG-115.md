@@ -9,8 +9,9 @@
 ## For contributors
 
 - The Mac smoke test and its report separate Q4's Gain checks. Only
-  REAPER gets the second Escape and Undo questions. GarageBand's Undo
-  can remove the plug-in.
+  REAPER gets the second Escape and Undo questions. Test Undo on a
+  fresh Gain edit before closing the FX chain. GarageBand's Undo can
+  remove the plug-in.
 
 ## Done
 

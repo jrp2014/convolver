@@ -117,13 +117,13 @@ gain_checks() {
     "$host.Q4.escape" "Did the first Escape restore -12 in the box, leaving the slider at -12 and the window open?"
   if [ "$host" = REAPER ]; then
     ask "$host.Q4.second" "Did the second Escape close the FX chain with Gain still at -12 on reopening?"
+    # Closing can put "Close FX chain" at the top of the project's Undo history.
+    observe "Keep the FX chain open. Confirm Gain is -12 (use Return if needed). Note the latest entry in REAPER's Undo history, then set -3 with Return. Undo once only if the slider moved to -3 and the latest entry is a new Edit FX parameter for this Convolver. Otherwise skip and note the entry." \
+      "$host.Q4.undo" "Did project Undo restore both the Gain box and slider to -12? Note the entry name."
   fi
   observe "Set Gain to -12 with Return if needed. Replace it with -3 and, without Return, click the window's close button. Reopen it." \
     "$host.Q4.close" "Do the Gain box and slider both show -3 or both show -12? Note which."
-  if [ "$host" = REAPER ]; then
-    observe "If Gain stayed at -12, set -3 with Return. Check REAPER's Undo history. Undo only if the last entry covers this edit. Otherwise skip and note the entry." \
-      "$host.Q4.undo" "Did Undo restore -12? Note the entry name."
-  else
+  if [ "$host" = GarageBand ]; then
     printf 'Leave GarageBand project Undo alone. It can remove the whole insert.\n'
   fi
 }
