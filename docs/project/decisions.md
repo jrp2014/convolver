@@ -2389,6 +2389,15 @@ were recorded in the repository; this log is their first written record.
   until EDGE-27 settled. See
   [decay times](../use/command-line-checks.md#decay-times) and the
   [research record](../archive/test-results/2026-12-20-edge-27-decay-times/README.md).
+- **24 December 2026.** Convolver Doctor, a standalone read-only Windows
+  diagnostic program, is installed with every release, as the command-line
+  tools are. jrp: "Install it with every release (just like the command
+  line tools)." Each release page also offers it as a download of its
+  own, so that a computer whose installation is broken can still run it:
+  jrp chose that too, before the release after 1.4.71 ("Installers and own
+  download"), weighing one more unsigned file on every release page. It
+  follows the decision that Windows packages stay unsigned. See
+  [Convolver Doctor](../use/report-a-problem.md#convolver-doctor).
 
 ## Licences and dependencies
 

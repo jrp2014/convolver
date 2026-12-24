@@ -1221,6 +1221,8 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **DIAG-51 — Convolver Doctor.** 24 December 2026, PR #799
+  ([Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor)).
 - [x] **PLUG-123 — Response's curve labels are readable.**
   24 December 2026
   ([the plug-in window](docs/use/plugin-window.md)).

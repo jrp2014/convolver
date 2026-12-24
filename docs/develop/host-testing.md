@@ -1395,7 +1395,7 @@ In each Mac host. Step 2 is in REAPER only.
 A Windows 11 on Arm virtual machine will do: it runs the x64 REAPER and
 plug-in under emulation. Install the release with its x64 setup as the
 [install guide](../use/install.md) says. Pair P1–P3 with the [REAPER steps](#steps-in-every-host)
-as above. Only P4 needs a second host.
+as above. Only P4 needs a second host, and P5 opens Convolver Doctor.
 
 1. In **Details**, tick **Show technical details** and scroll to its end.
    Click a line near the bottom: nothing should scroll under the pointer.
@@ -1433,6 +1433,17 @@ as above. Only P4 needs a second host.
    and play.
    **P4.** Which host and version? Did the window open whole, and did the
    echo play with Speakers' lines moving?
+5. Close the hosts. Open `bin\convolver-doctor.exe` in the folder the x64
+   setup installed to (`C:\Program Files\Convolver`), then the release
+   page's `Convolver-Doctor-X.Y.Z-windows-x86-unsigned.exe` from Downloads,
+   confirming Windows' warning about an unsigned program. In each, press
+   **Copy Report** and paste the report into the results.
+   **P5.** Did each window open readable at your scaling, with Refresh,
+   Copy Report, Save As and Close working? Does the report name the
+   installed version, the copy each kind of host finds and the log's
+   recent sessions, list nothing under what needs attention that you
+   cannot explain, and show `%USERPROFILE%` and `%LOCALAPPDATA%` rather
+   than your user name (DIAG-51)?
 
 ### A newcomer's walkthrough of the window
 

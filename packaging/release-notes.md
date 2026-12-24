@@ -34,6 +34,18 @@ pre-commit runs it whenever the file changes.
 
 ## What changed
 
+- **New on Windows: Convolver Doctor.** `convolver-doctor.exe`, in `bin`
+  beside the command-line tools in both Windows packages, and on this page
+  as its own download, which runs on every Windows computer even when
+  Convolver will not install, describes Convolver on the computer for a
+  problem report: Windows and its Visual C++ runtimes, the installers'
+  entries, every copy of the plug-in in the folders hosts scan and which
+  copy each kind of host finds, and the Convolver log's recent sessions.
+  It lists first what needs attention, such as two copies the same kind of
+  host can find, and changes nothing. **Copy Report** copies the report
+  with your account's folders shown as `%USERPROFILE%` and
+  `%LOCALAPPDATA%` ([Convolver
+  Doctor]({docs}/report-a-problem.md#convolver-doctor)).
 - **A Windows upgrade keeps the version you have when it cannot
   finish.** Before it changes anything, setup now checks that Windows
   will let it remove each file of the earlier version, and that each drive
@@ -135,7 +147,7 @@ pre-commit runs it whenever the file changes.
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
   the window's Response view, resizing and keys in a host, on macOS and
-  on Windows; the gain reduction meter in Studio One; foobar2000, Pedalboard and
+  on Windows; Convolver Doctor on a Windows desktop; the gain reduction meter in Studio One; foobar2000, Pedalboard and
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
@@ -177,7 +189,9 @@ pre-commit runs it whenever the file changes.
   whole status word, Bypass, the workspace bar and playback inside the
   window and each problem shown whole or scrolling, through no filter, a
   filter, Bypass, a refusal and each workspace; the top line's controls
-  staying put as the status changes; Response's finding read at the plot's
+  staying put as the status changes; Convolver Doctor's report against
+  made-up installations, and each installed copy run with both Windows
+  packages installed, changing nothing; Response's finding read at the plot's
   smoothing and at 1/6 octave; and the log's session line naming the word
   size and file.
 - Opening a project in an earlier version: a project
