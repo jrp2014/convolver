@@ -68,8 +68,60 @@ enum class Keyboard {
 // this one, which costs a few more looks and never the keyboard.
 // What one call finds may be on its way to something else: as a dialog
 // goes, the keyboard is briefly with no window or with the window
-// manager's own. A face asks twice, a moment apart.
+// manager's own. A face asks twice, a moment apart (KeyboardWait).
 Keyboard keyboard_holder(XDisplay* display, XWindow host, XWindow own, unsigned long id_mask);
+// A face's looks for the keyboard after its dialog has closed, and what it
+// does after each: the face asks keyboard_holder() and does as found()
+// says. No X11 in it, so that the rule is tested as it is
+// (`keyboard-wait` in vst3.editor).
+class KeyboardWait {
+  public:
+    // How long after the dialog closed the first look is, and how long
+    // after a look that settled nothing the next is.
+    static constexpr int apart = 100; // ms
+    // A look is two, this far apart, and counts only when both find the
+    // same: as a dialog goes, the keyboard is for a millisecond or three
+    // with no window, with the window manager's own or with the dialog's
+    // that is no longer there, before the window manager gives it to the
+    // host.
+    static constexpr int twice = 20; // ms
+    // How many looks more it makes while the desktop's own dialog is still
+    // on its way out (Keyboard::leaving): about two and a half seconds in
+    // all.
+    static constexpr int looks = 20;
+    enum class Then {
+        take,  // The keyboard is free: take_keyboard().
+        leave, // The user went elsewhere, or it took too long: nothing more.
+        look,  // Ask again `after` ms from now.
+    };
+    struct Next {
+        Then then;
+        int after; // ms; for Then::look.
+    };
+    // `now`: what keyboard_holder() has just answered.
+    constexpr Next found(Keyboard now) {
+        if (!before_) {
+            before_ = now;
+            return {Then::look, twice};
+        }
+        const Keyboard before = *before_;
+        before_.reset();
+        if (now == before && now == Keyboard::free)
+            return {Then::take, 0};
+        if (now == before && now == Keyboard::another)
+            return {Then::leave, 0};
+        // The desktop's own dialog has answered and not gone yet, or was
+        // going between the two: the window manager has not had its turn.
+        if (more_ <= 0)
+            return {Then::leave, 0};
+        --more_;
+        return {Then::look, apart};
+    }
+
+  private:
+    std::optional<Keyboard> before_; // The first of a look's two.
+    int more_ = looks;
+};
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);

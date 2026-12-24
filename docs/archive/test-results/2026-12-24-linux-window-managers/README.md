@@ -29,7 +29,7 @@ not a host report, so
 | --- | --- | --- | --- |
 | The journey with Qt's own dialog, at 100% | Passed | Passed | Passed |
 | The same at 150% | Passed | Passed | Passed |
-| The journey with GTK's dialog, at 100%, before the fix below | Failed in 3 runs of 4 | Failed in 3 of 3 | Failed in 1 of 1 |
+| The journey with GTK's dialog, at 100%, before the fix below | Failed, not every run | Failed | Failed |
 | The same with the fix | Passed | Passed | Passed |
 
 Two things came of it.
@@ -52,10 +52,15 @@ Two things came of it.
   another connection. The fault was intermittent: GTK's dialog had gone
   by the first look in about half of its closes under Openbox (the
   independent review of `55f4e9e` counted 71 still there of 130, and 110
-  of 130 under Mutter), and with the fix taken out again the journey, which
-  then closed the dialog once, failed in three runs of four here and two of
-  four in the review. `keyboard-holder` in `vst3.editor` tests the rule
-  directly and fails without it. `window.face.qt6.gtk-dialog` runs the
+  of 130 under Mutter). The runs that found it were not counted: it was
+  seen at least once under each window manager, and their logs were
+  written over by later runs. Counted afterwards, with the fix taken out
+  again, the journey, which then closed the dialog once, failed in three
+  runs of four here (two of three under Openbox, one of one under Mutter)
+  and two of four in the review. `keyboard-holder` in `vst3.editor` tests the rule
+  directly and fails without it, and `keyboard-wait` there tests when the
+  window looks again and what it does about what it finds, with no X
+  server. `window.face.qt6.gtk-dialog` runs the
   journey in CI and now closes the dialog eight times. After the review
   each look became two, 20 ms apart, and with that the journey no longer
   tells whether the rule is there: with the rule taken out it passed three

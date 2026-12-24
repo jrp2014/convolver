@@ -31,7 +31,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <optional>
 #include <vector>
 #include <xcb/xcb.h>
 
@@ -54,16 +53,6 @@ unsigned long id_mask() {
 // windows' least width and a height for the top line and a short message.
 constexpr int least_width = 560;
 constexpr int least_height = 220;
-// How long after its file dialog closes the window takes the keyboard back.
-constexpr int keyboard_back = 100; // ms
-// How many times more it looks, that long apart, while the desktop's own
-// dialog is still on its way out (Keyboard::leaving).
-constexpr int keyboard_looks = 20;
-// A look is two, this far apart, and counts only when both find the same:
-// as a dialog goes, the keyboard is for a millisecond or three with no
-// window, with the window manager's own or with the dialog's that is no
-// longer there, before the window manager gives it to the host.
-constexpr int keyboard_twice = 20; // ms
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
@@ -298,8 +287,8 @@ class Window final : public QWidget {
         closed_for_user_ = false;
         connect(dialog_, &QDialog::finished, this, [this] {
             if (!closed_for_user_)
-                QTimer::singleShot(keyboard_back, this,
-                                   [this] { keyboard_back_here(keyboard_looks, {}); });
+                QTimer::singleShot(convolver::window::KeyboardWait::apart, this,
+                                   [this] { keyboard_back_here({}); });
         });
         dialog_->open();
     }
@@ -308,31 +297,19 @@ class Window final : public QWidget {
     // and with a window of another program's it stays there. (A click in
     // another window of the host's before this has looked cannot be told
     // from the window manager's own choice of one, and loses the keyboard
-    // to this window.) `before`: what the first of a look's two found.
-    void keyboard_back_here(int more, std::optional<convolver::window::Keyboard> before) {
-        using convolver::window::Keyboard;
+    // to this window.) When it looks, and what it does about what it
+    // finds, is KeyboardWait's.
+    void keyboard_back_here(convolver::window::KeyboardWait wait) {
+        using Then = convolver::window::KeyboardWait::Then;
         auto* x = display();
         if (!x || dialog_ || !isVisible())
             return;
-        const Keyboard now = convolver::window::keyboard_holder(
-            x, convolver::window::host_window(x, parent_), winId(), id_mask());
-        if (!before) {
-            QTimer::singleShot(keyboard_twice, this,
-                               [this, more, now] { keyboard_back_here(more, now); });
-            return;
-        }
-        if (now == *before && now == Keyboard::another)
-            return;
-        if (now == *before && now == Keyboard::free) {
+        const auto next = wait.found(convolver::window::keyboard_holder(
+            x, convolver::window::host_window(x, parent_), winId(), id_mask()));
+        if (next.then == Then::take)
             convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
-            return;
-        }
-        // The desktop's own dialog (GTK's, on GNOME) has answered and not
-        // gone yet, or was going between the two: the window manager has
-        // not had its turn.
-        if (more > 0)
-            QTimer::singleShot(keyboard_back, this,
-                               [this, more] { keyboard_back_here(more - 1, {}); });
+        else if (next.then == Then::look)
+            QTimer::singleShot(next.after, this, [this, wait] { keyboard_back_here(wait); });
     }
 
   public:

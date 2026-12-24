@@ -44,6 +44,7 @@
 #include <deque>
 #include <fcntl.h>
 #include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <map>
 #include <poll.h>
@@ -53,6 +54,7 @@
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
+#include <utility>
 #include <vector>
 
 extern char**
@@ -1079,6 +1081,9 @@ void keyboard_holders() {
     const Window dialog_inner = shown(third, dialog, 0);
     const Window unsigned_one = shown(third, DefaultRootWindow(third), 240);
     made_by(third, dialog, static_cast<long>(::getpid()));
+    // A toolkit names its process on its windows: the face's own is told
+    // from the desktop's dialog by its connection, not by that.
+    made_by(face, own, static_cast<long>(::getpid()));
     // `with`: None and PointerRoot are no window.
     const auto found = [&](Display* x, Window with) {
         XSetInputFocus(x, with, RevertToNone, CurrentTime);
@@ -1102,7 +1107,10 @@ void keyboard_holders() {
     made_by(third, dialog, static_cast<long>(::getpid()) + 1);
     require(found(third, dialog_inner) == Keyboard::another,
             "with another process's window, it stays");
-    // A window that goes while it is asked about is no one's to wait for.
+    // Where the X server leaves the keyboard when the window that had it is
+    // destroyed and the window manager has not had its turn. (A window
+    // destroyed between the question and the look at its process cannot be
+    // arranged from here.)
     XSetInputFocus(third, dialog_inner, RevertToNone, CurrentTime);
     XDestroyWindow(third, dialog);
     XSync(third, False);
@@ -1111,6 +1119,79 @@ void keyboard_holders() {
     XCloseDisplay(third);
     XCloseDisplay(face);
     XCloseDisplay(host);
+}
+
+// When a face looks for the keyboard after its dialog closed and what it
+// does about what it finds (KeyboardWait in plugins/window/embed_x11.hpp),
+// with no X server: the answers of keyboard_holder() are given here.
+void keyboard_waits() {
+    using convolver::window::Keyboard;
+    using convolver::window::KeyboardWait;
+    using Then = KeyboardWait::Then;
+    // What a wait does after these answers, and how long it waited in all
+    // between them.
+    struct Went {
+        Then then;
+        int after;
+        int asked;
+    };
+    const auto after = [](std::initializer_list<Keyboard> answers, int repeat_last = 0) {
+        KeyboardWait wait;
+        Went went{Then::look, 0, 0};
+        const auto ask = [&](Keyboard answer) {
+            require(went.then == Then::look, "a wait that had ended was asked again");
+            const auto next = wait.found(answer);
+            went.then = next.then;
+            if (next.then == Then::look)
+                went.after += next.after;
+            ++went.asked;
+        };
+        for (const Keyboard answer : answers)
+            ask(answer);
+        for (int more = 0; more < repeat_last && went.then == Then::look; ++more)
+            ask(*(answers.end() - 1));
+        return went;
+    };
+    const auto free = Keyboard::free, another = Keyboard::another, leaving = Keyboard::leaving;
+    // One answer decides nothing: a second is asked for 20 ms later.
+    for (const Keyboard one : {free, another, leaving}) {
+        const Went went = after({one});
+        require(went.then == Then::look && went.after == KeyboardWait::twice,
+                "one answer decided, or the second was not asked for 20 ms later");
+    }
+    require(after({free, free}).then == Then::take, "free twice: the keyboard is taken");
+    require(after({another, another}).then == Then::leave,
+            "another program's window twice: the keyboard stays");
+    // Two that differ, in each order, and the desktop's dialog twice: looked
+    // at again a tenth of a second later, never taken or left on that.
+    for (const auto& pair :
+         std::initializer_list<std::pair<Keyboard, Keyboard>>{{free, another},
+                                                              {another, free},
+                                                              {free, leaving},
+                                                              {leaving, free},
+                                                              {another, leaving},
+                                                              {leaving, another},
+                                                              {leaving, leaving}}) {
+        const Went went = after({pair.first, pair.second});
+        require(went.then == Then::look && went.after == KeyboardWait::twice + KeyboardWait::apart,
+                "two answers that settle nothing: looked at again 100 ms later");
+    }
+    // The first of the next look is not compared with the last of this one.
+    require(after({leaving, free, free}).then == Then::look,
+            "a look's first answer was compared with the look before");
+    // The desktop's dialog going: seen, then gone between two, then free.
+    require(after({leaving, leaving, leaving, free, free, free}).then == Then::take,
+            "the dialog gone at the third look: the keyboard is taken");
+    require(after({leaving, leaving, another, another}).then == Then::leave,
+            "the user went to another program as the dialog went: the keyboard stays");
+    // A dialog that never goes: 21 looks of two, and nothing more.
+    const Went never = after({leaving}, 1000);
+    require(never.then == Then::leave && never.asked == 2 * (KeyboardWait::looks + 1) &&
+                never.after == (KeyboardWait::looks + 1) * KeyboardWait::twice +
+                                   KeyboardWait::looks * KeyboardWait::apart,
+            "a dialog that stays is looked at " + std::to_string(never.asked) + " times over " +
+                std::to_string(never.after) + " ms");
+    require(never.after + KeyboardWait::apart < 3000, "the wait is longer than the plan says");
 }
 #endif
 
@@ -2122,6 +2203,7 @@ const std::map<std::string, void (*)()> alone{
 #ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
     // The X server has one keyboard for all of its clients.
     {"keyboard-holder", keyboard_holders},
+    {"keyboard-wait", keyboard_waits},
 #endif
 };
 
