@@ -459,7 +459,7 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None, p
                 f'Delete "{target}"',
                 '${If} ${Errors}',
                 'SetErrorLevel 1',
-                'Abort "Close plug-in hosts and retry uninstall."',
+                'Abort "Close plug-in hosts and Convolver Doctor, then retry uninstall."',
                 '${EndIf}',
             ]
             while parent not in ('$INSTDIR', common + '\\VST3', common):

@@ -262,6 +262,7 @@
       "GDI32.dll",
       "ADVAPI32.dll",
       "SHELL32.dll",
+      "COMDLG32.dll",
       "OLE32.dll",
       "OLEAUT32.dll",
       "UUID.dll",

@@ -1180,6 +1180,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
+| Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
 | One VST3 input and output bus of 1–16 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |

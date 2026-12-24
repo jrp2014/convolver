@@ -283,7 +283,7 @@ def production_problems(candidate, policy):
             qualified_installers.add(installer)
         # A full release's files must not call themselves a preview, nor
         # unsigned where its platform is signed.
-        for file in [name, *installers]:
+        for file in [name, *installers, *record.get('tools', {})]:
             if '-preview' in file:
                 problems.append(f'{file}: the file name says preview')
             if platform.get('production', {}).get('signed') and '-unsigned' in file:
@@ -292,6 +292,28 @@ def production_problems(candidate, policy):
     if unqualified:
         problems.append(f'unqualified installer asset: {", ".join(sorted(unqualified))}')
     return problems
+
+
+def check_tools(records, assets, root):
+    """DIAG-51: a program attached on its own (Convolver Doctor) is a file of
+    one platform's package, byte for byte: its SHA-256 is the one that
+    platform's sealed manifest records for the file its record names. So it
+    needs no evidence of its own; the package's covers it."""
+    listed = set()
+    for record in records:
+        for name, packaged in record.get('tools', {}).items():
+            if name in listed or assets.get(name, {}).get('kind') != 'tool':
+                raise ValueError(f'{name}: invalid/duplicate tool association')
+            listed.add(name)
+            manifest = assets.get(f'{record["id"]}-artifact-manifest.json')
+            if not manifest or manifest['kind'] != 'manifest':
+                raise ValueError(f'{record["id"]}: no artifact manifest for its tool {name}')
+            files = json.loads((root / manifest['name']).read_text(encoding='utf-8')).get('files', {})
+            if files.get(packaged) != assets[name]['sha256']:
+                raise ValueError(f'{name} is not {packaged} of {record["artifact"]}')
+    unlisted = {name for name, asset in assets.items() if asset['kind'] == 'tool'} - listed
+    if unlisted:
+        raise ValueError(f'tool asset of no platform: {", ".join(sorted(unlisted))}')
 
 
 def check(candidate, policy, root, *, production=False):
@@ -308,7 +330,7 @@ def check(candidate, policy, root, *, production=False):
         path = root / name
         if path.is_symlink() or not path.is_file() or sha256(path) != asset.get('sha256'):
             raise ValueError('missing asset or changed asset hash: ' + name)
-        if asset.get('kind') not in ('binary', 'source', 'manifest', 'installer'):
+        if asset.get('kind') not in ('binary', 'source', 'manifest', 'installer', 'tool'):
             raise ValueError('unclassified candidate asset')
         assets[name] = asset
     expected = {p['id']: p for p in policy['platforms']}
@@ -336,6 +358,7 @@ def check(candidate, policy, root, *, production=False):
         source = assets.get(record.get('source'))
         if not source or source['kind'] != 'source' or not record.get('notices'):
             raise ValueError('matching source archive and notices required')
+    check_tools(records, assets, root)
     if production:
         problems = production_problems(candidate, policy)
         if problems:
