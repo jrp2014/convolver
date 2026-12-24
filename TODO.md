@@ -111,7 +111,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **PLUG-118**, **TEST-8**, **AU-28**, **PLUG-124**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117, AU-27 and PLUG-121 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x and AU-28's GarageBand check; PLUG-124; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **AU-28**, **PLUG-124**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117, AU-27 and PLUG-121 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x and AU-28's GarageBand check; PLUG-124 (from jrp's pre-release review of 24 December 2026, placed here for him to confirm); PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -968,14 +968,16 @@ The next starts from `main` once the last has merged.
   another scale.** Since PLUG-120, `Editor::open_at_size()` in
   `plugins/vst3/editor_win.cpp` limits the remembered size to the host
   monitor's work area in that monitor's units, but turns the result into
-  pixels at the window's scale before it is attached (the system's). With
-  the host on a monitor at another scale than the main one (a 100% monitor
-  beside a 200% main one), the size it gives the host is wrong until
-  `attached()` takes the window's own DPI: too large on the less scaled
-  monitor. Found in jrp's pre-release review of 24 December 2026. **Done
-  when** the opening size is in the pixels of the monitor the window opens
-  on, checked in `vst3.editor` through the test adapter's DPI, and the
-  window opens wholly on a second monitor at another scale.
+  pixels at the window's scale before it is attached (the system's, or the
+  host's content scale). With the host on a monitor at another scale than
+  that (a 100% monitor beside a 200% main one), the size it gives the host
+  is wrong until `attached()` takes the window's own DPI: too large on a
+  less scaled monitor, too small on a more scaled one. Found in jrp's
+  pre-release review of 24 December 2026. **Done when** the opening size
+  is in the pixels of the monitor the window opens on, checked through a
+  test seam for the monitor's scale (the test adapter's DPI message needs
+  the window, which `open_at_size()` runs before), and the window opens
+  wholly on a second monitor at another scale.
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull

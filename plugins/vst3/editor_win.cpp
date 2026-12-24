@@ -402,11 +402,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // pointer passes over it (nullptr: the control takes it).
     HWND wheel_pane(HWND control) const;
     int wrapped_height(HFONT font, const std::wstring& text, int wide) const;
-    // PLUG-110 and PLUG-121: lays the window out, in parts. arrange() is
-    // the frame: it shares the height out between passes (frame_layout())
-    // and places the panes. measure_layout() measures what every pass
-    // shares; lay() is one pass, a part at a time, each part placing its
-    // controls from its top and returning where it ends.
+    // PLUG-110 and PLUG-121: lays the window out, in parts (see arrange()).
     int arrange(bool place, bool defer = true);
     struct Measures;
     struct Pass;
