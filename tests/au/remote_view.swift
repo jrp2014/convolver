@@ -10,31 +10,80 @@
 //
 // Usage: remote_view CODES [--in-process]
 //   CODES  the unit's type, subtype and manufacturer, as "aufx,Conv,CONV"
+// Before opening the window it remembers a size of 1200 by 900 in
+// Convolver's Response preferences, as a user who made the window large
+// in another host (AU-28), and puts back what was there when it ends.
 // Prints the sizes it sees, in points, then checks them:
-//   opened   the window's content once it has settled: at least 560 wide
-//            and 400 high (Convolver opens at the user's last size, else
-//            560 by 640; in GarageBand the 1.4.68 candidate's view showed
-//            only its top line, everything under it hidden)
+//   opened   the window's content once it has settled: out of process
+//            (where the window keeps its size, AU-28) 560 by 640, never the
+//            remembered size, which ran off a laptop's screen in 1.4.71's
+//            GarageBand; in process the remembered size, within the
+//            screen. Never less than 560 by 400 (the 1.4.68 candidate's
+//            view showed only its top line in GarageBand).
+//   content  AU-27: Choose Filter, the workspace bar (Show) and playback
+//            (Gain and Latency) in the window, found through accessibility
+//            (the view's own, or the system's), else through a capture of
+//            the window, whose lower half must not be blank
 //   resized  the content after the window is given 700 by 600, as a user
 //            drags its edge: in process, the window and the view take that
 //            size; out of process, Apple's remote view keeps the size the
 //            view opened at (macOS 26 on CI, 23 December 2026), and must
 //            neither collapse nor chase another size
+// Each waits for the window to settle by polling, up to a time limit.
 // Exits 0 when they hold, 1 when one does not, 2 when the window cannot be
 // opened at all.
 
 import AppKit
+import ApplicationServices
 import AudioToolbox
 import CoreAudioKit
 import Foundation
+import ScreenCaptureKit
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
+    Preferences.restore()
     FileHandle.standardError.write(Data(("remote_view: " + message + "\n").utf8))
     exit(code)
 }
 
 func fourCharacterCode(_ text: String) -> OSType {
     text.utf8.reduce(0) { ($0 << 8) | OSType($1) }
+}
+
+// AU-28: Convolver's Response preferences, where the window's last size is
+// remembered (portable/response_view.cpp, beside the Recent Filters list).
+enum Preferences {
+    static let file = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Convolver/response-view.txt")
+    nonisolated(unsafe) static var before: Data?
+    nonisolated(unsafe) static var changed = false
+
+    // Keeps the other preferences, with the window's size as `width` by `height`.
+    static func remember(width: Int, height: Int) {
+        before = try? Data(contentsOf: file)
+        let kept = (before.flatMap { String(data: $0, encoding: .utf8) } ?? "")
+            .split(separator: "\n")
+            .filter { !$0.hasPrefix("width=") && !$0.hasPrefix("height=") }
+        let text = (kept + ["width=\(width)", "height=\(height)"]).joined(separator: "\n") + "\n"
+        do {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+            changed = true
+        } catch {
+            fail("cannot write \(file.path): \(error)")
+        }
+    }
+
+    static func restore() {
+        guard changed else { return }
+        changed = false
+        if let before = before {
+            try? before.write(to: file)
+        } else {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
 }
 
 let arguments = CommandLine.arguments
@@ -49,6 +98,56 @@ guard codes.count == 3 else {
 let description = AudioComponentDescription(
     componentType: fourCharacterCode(codes[0]), componentSubType: fourCharacterCode(codes[1]),
     componentManufacturer: fourCharacterCode(codes[2]), componentFlags: 0, componentFlagsMask: 0)
+let remembered = NSSize(width: 1200, height: 900)
+
+// AU-27: the words an accessibility element carries.
+func words(_ element: Any) -> [String] {
+    var found: [String] = []
+    if let e = element as? NSAccessibilityProtocol {
+        for word in [e.accessibilityLabel?(), e.accessibilityTitle?(), e.accessibilityValue?() as? String] {
+            if let word = word, !word.isEmpty { found.append(word) }
+        }
+    }
+    return found
+}
+
+func children(_ element: Any) -> [Any] {
+    (element as? NSAccessibilityProtocol)?.accessibilityChildren?() ?? []
+}
+
+// Every word in the tree under `root`, through the view's own accessibility.
+func ownWords(_ root: Any) -> [String] {
+    var found: [String] = []
+    var stack: [(Any, Int)] = [(root, 0)]
+    while let next = stack.popLast() {
+        let (element, depth) = next
+        found += words(element)
+        if depth < 40 { stack += children(element).map { ($0, depth + 1) } }
+    }
+    return found
+}
+
+// The same through the system's accessibility, which reaches a remote
+// view's process; it needs the Accessibility permission.
+func systemWords() -> [String] {
+    guard AXIsProcessTrusted() else { return [] }
+    var found: [String] = []
+    var stack: [(AXUIElement, Int)] = [(AXUIElementCreateApplication(getpid()), 0)]
+    func attribute(_ e: AXUIElement, _ name: String) -> AnyObject? {
+        var value: AnyObject?
+        return AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success ? value : nil
+    }
+    while let next = stack.popLast() {
+        let (element, depth) = next
+        for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+            if let word = attribute(element, name) as? String, !word.isEmpty { found.append(word) }
+        }
+        if depth < 40, let kids = attribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            stack += kids.map { ($0, depth + 1) }
+        }
+    }
+    return found
+}
 
 // The window and its checks, on the main thread, where AppKit runs.
 @MainActor
@@ -82,6 +181,115 @@ final class Probe {
         }
     }
 
+    func finish() -> Never {
+        Preferences.restore()
+        print(failures == 0 ? "PASS" : "\(failures) failed")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    // Waits until the window's content has kept one size, not zero, for half
+    // a second (the remote view sizes itself asynchronously), at most
+    // `limit` seconds, then calls `then` with it.
+    func settled(limit: Double, _ then: @escaping @MainActor (NSSize) -> Void) {
+        let start = Date()
+        var last = NSSize.zero
+        var since = Date()
+        func poll() {
+            let now = window?.contentLayoutRect.size ?? .zero
+            if now != last {
+                last = now
+                since = Date()
+            }
+            let waited = Date().timeIntervalSince(start)
+            if (now.width > 0 && Date().timeIntervalSince(since) >= 0.5) || waited >= limit {
+                then(now)
+            } else {
+                after(0.1, poll)
+            }
+        }
+        poll()
+    }
+
+    // AU-27: Choose Filter, the workspace bar and playback, found in the
+    // window, polling until they are or `limit` seconds pass.
+    func content(limit: Double, _ then: @escaping @MainActor () -> Void) {
+        let wanted = ["Choose Filter", "Show", "Gain", "Latency"]
+        let start = Date()
+        func poll() {
+            guard let window = window else { return then() }
+            let own = ownWords(window)
+            let system = systemWords()
+            let missing = wanted.filter { word in !(own + system).contains { $0.contains(word) } }
+            if missing.isEmpty {
+                print("content: found \(wanted) (\(own.count) words through the view, "
+                    + "\(system.count) through the system)")
+                return then()
+            }
+            if Date().timeIntervalSince(start) < limit {
+                return after(0.2, poll)
+            }
+            print("content: \(own.count) words through the view, \(system.count) through the "
+                + "system (Accessibility permission: \(AXIsProcessTrusted())); missing \(missing)")
+            captured(window, missing: missing, then)
+        }
+        poll()
+    }
+
+    // The window captured: under its top line, content (playback, the
+    // workspace) draws more than one colour. Needs the Screen Recording
+    // permission.
+    func captured(_ shown: NSWindow, missing: [String], _ then: @escaping @MainActor () -> Void) {
+        let number = CGWindowID(shown.windowNumber)
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { shareable, error in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let window = shareable?.windows.first(where: { $0.windowID == number }) else {
+                        self.check(false, "found none of \(missing) through accessibility, and cannot "
+                            + "capture the window: \(String(describing: error))")
+                        return then()
+                    }
+                    let configuration = SCStreamConfiguration()
+                    configuration.width = Int(window.frame.width)
+                    configuration.height = Int(window.frame.height)
+                    SCScreenshotManager.captureImage(
+                        contentFilter: SCContentFilter(desktopIndependentWindow: window),
+                        configuration: configuration
+                    ) { image, error in
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated {
+                                guard let image = image else {
+                                    self.check(false, "cannot capture the window: \(String(describing: error))")
+                                    return then()
+                                }
+                                let colours = self.colours(image, from: 0.3, to: 0.95)
+                                print("content: the capture's lower part has \(colours) colours")
+                                self.check(colours > 8, "the window's capture is blank under its top line")
+                                then()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The distinct colours (coarsely) in rows `from` to `to` of `image`, as
+    // fractions of its height from the top.
+    func colours(_ image: CGImage, from: Double, to: Double) -> Int {
+        let rep = NSBitmapImageRep(cgImage: image)
+        var seen = Set<Int>()
+        let top = Int(Double(rep.pixelsHigh) * from), bottom = Int(Double(rep.pixelsHigh) * to)
+        for y in stride(from: top, to: bottom, by: 2) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) {
+                    seen.insert(Int(c.redComponent * 15) << 8 | Int(c.greenComponent * 15) << 4
+                        | Int(c.blueComponent * 15))
+                }
+            }
+        }
+        return seen.count
+    }
+
     func show(_ controller: NSViewController) {
         let shown = NSWindow(contentViewController: controller)
         shown.styleMask.insert(.resizable)
@@ -89,30 +297,40 @@ final class Probe {
         shown.makeKeyAndOrderFront(nil)
         window = shown
         describe("shown", controller)
-        // The remote view sizes itself asynchronously: let it settle.
-        after(3) {
+        settled(limit: 10) { opened in
             self.describe("opened", controller)
-            let opened = shown.contentLayoutRect.size
             self.check(
                 opened.width >= 560 && opened.height >= 400,
                 "the window opened at \(self.size(opened)), not the view's own size (560 by 640, or the user's)")
-            let given = NSSize(width: 700, height: 600)
-            shown.setContentSize(given)
-            after(2) {
-                self.describe("resized", controller)
-                let resized = shown.contentLayoutRect.size
-                if inProcess {
-                    self.check(
-                        resized == given && controller.view.frame.size == given,
-                        "given \(self.size(given)), the window became \(self.size(resized))")
-                } else {
-                    self.check(
-                        resized == given || resized == opened,
-                        "given \(self.size(given)), the window became \(self.size(resized)), "
-                            + "neither that nor its opening size")
+            let screen = NSScreen.main?.visibleFrame.size ?? remembered
+            if inProcess {
+                let expected = NSSize(
+                    width: min(remembered.width, screen.width), height: min(remembered.height, screen.height))
+                self.check(
+                    abs(opened.width - expected.width) <= 1 && abs(opened.height - expected.height) <= 1,
+                    "the window opened at \(self.size(opened)), not the remembered \(self.size(expected))")
+            } else {
+                self.check(
+                    abs(opened.width - 560) <= 1 && opened.height <= 640 + 1 && opened.height >= 400,
+                    "out of process the window opened at \(self.size(opened)), not 560 by 640 (AU-28)")
+            }
+            self.content(limit: 10) {
+                let given = NSSize(width: 700, height: 600)
+                shown.setContentSize(given)
+                self.settled(limit: 10) { resized in
+                    self.describe("resized", controller)
+                    if inProcess {
+                        self.check(
+                            resized == given && controller.view.frame.size == given,
+                            "given \(self.size(given)), the window became \(self.size(resized))")
+                    } else {
+                        self.check(
+                            resized == given || resized == opened,
+                            "given \(self.size(given)), the window became \(self.size(resized)), "
+                                + "neither that nor its opening size")
+                    }
+                    self.finish()
                 }
-                print(self.failures == 0 ? "PASS" : "\(self.failures) failed")
-                exit(self.failures == 0 ? 0 : 1)
             }
         }
     }
@@ -128,6 +346,7 @@ func after(_ seconds: Double, _ then: @escaping @MainActor () -> Void) {
 MainActor.assumeIsolated {
     let probe = Probe()
     NSApplication.shared.setActivationPolicy(.accessory)
+    Preferences.remember(width: Int(remembered.width), height: Int(remembered.height))
     let options: AudioComponentInstantiationOptions = inProcess ? [] : [.loadOutOfProcess]
     print("instantiating \(arguments[1]) " + (inProcess ? "in process" : "out of process"))
     AUAudioUnit.instantiate(with: description, options: options) { made, error in
@@ -147,8 +366,8 @@ MainActor.assumeIsolated {
         }
     }
     // Nothing may wait for ever: a remote view that never arrives fails.
-    after(60) {
-        fail("no window within 60 seconds")
+    after(90) {
+        fail("no result within 90 seconds")
     }
     NSApplication.shared.run()
 }
