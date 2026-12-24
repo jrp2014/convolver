@@ -134,7 +134,7 @@ def smoke_facts(text):
     """What a smoke-log.txt says: the system, the host versions, the
     installers' SHA-256, and the automatic checks and guided answers."""
     facts = {'files': {}, 'passed': [], 'failed': [], 'answers': [], 'parts': {}, 'skipped': set()}
-    facts.update(mode='legacy', finished=False, observations={})
+    facts.update(mode='legacy', omitted='', finished=False, observations={})
     question = None
     part = None
     for line in text.splitlines():
@@ -150,6 +150,8 @@ def smoke_facts(text):
             facts.update(os_build=m[1], macos=m[2], architecture=m[3], cpu=m[4].strip())
         elif m := re.fullmatch(r'EVIDENCE walkthrough (core|window|extended)', line):
             facts['mode'] = m[1]
+        elif m := re.fullmatch(r'EVIDENCE omitted ([A-Z0-9a-z -]+)', line):
+            facts['omitted'] = m[1]
         elif line == 'EVIDENCE finished' or (facts['mode'] == 'legacy' and line.startswith('Automatic checks: ')):
             facts['finished'] = True
         elif m := re.fullmatch(r'EVIDENCE REAPER (\S+), GarageBand (\S+)', line):
@@ -427,6 +429,12 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
             '**To write:** who ran it, when, and what the guided answers below show.',
             '',
         ]
+        if smoke['omitted']:
+            lines += [
+                f'Outside this host walkthrough: {smoke["omitted"]}.',
+                'Guide pictures and automated tests do not count as host answers.',
+                '',
+            ]
         if smoke['failed']:
             lines += ['Failed automatic checks:', ''] + [f'- {name}' for name in smoke['failed']] + ['']
         if smoke['answers']:

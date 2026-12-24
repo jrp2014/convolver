@@ -572,6 +572,7 @@ class Classification(unittest.TestCase):
             ['portable/third_party/pffft/pffft.c'],  # Shipped and packaged.
             ['tests/plugins/fixtures.py'],
             ['plugins/vst3/moduleinfo_reader.cpp'],
+            ['plugins/vst3/install_probe.cpp'],
             ['tests/vst3/fft_symbols.py'],  # The LV2 tests run it too.
             ['tests/upgrade/README.md'],  # Files kept from releases.
             ['scripts/release/candidate.py'],
