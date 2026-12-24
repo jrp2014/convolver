@@ -943,7 +943,11 @@ failed check and answer, even one that no row requires.
 | Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
 | Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version, echo at 48 kHz and bypass |
 
-The report lists the questions and answers in that file. Keep
+The report lists the questions and answers in that file. In window and
+extended runs it also shows Q4 by host and action, with second Escape
+and Undo for REAPER only. An earlier combined Q4 stays combined. A
+failed window check needs review even when the playback evidence above
+is complete. Keep
 `smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines
 can still populate the report, but cannot establish separate version
 confirmations. Neither screenshots nor CI results supply a missing answer.

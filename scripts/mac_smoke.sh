@@ -103,6 +103,30 @@ observe() {
     shift 2
   done
 }
+# Keep both Escapes together. Switching to Terminal between them moves focus.
+gain_checks() {
+  local host=$1
+  if [ "$host" = REAPER ]; then printf 'Leave Send all keyboard input to plug-in off.\n'; fi
+  observe "While Echo loops, replace Gain with -12 and press Return. Before moving focus, watch the slider and listen. Then Clear Peaks on Speakers or Outputs." \
+    "$host.Q4.return" "Did the slider move to -12 and the echo get quieter immediately on Return?"
+  local escape="Replace Gain with -3 and press Escape once. Check the box and slider."
+  if [ "$host" = REAPER ]; then
+    escape="$escape Without moving focus, press Escape again. Reopen the FX chain if it closed."
+  fi
+  observe "$escape" \
+    "$host.Q4.escape" "Did the first Escape restore -12 in the box, leaving the slider at -12 and the window open?"
+  if [ "$host" = REAPER ]; then
+    ask "$host.Q4.second" "Did the second Escape close the FX chain with Gain still at -12 on reopening?"
+  fi
+  observe "Set Gain to -12 with Return if needed. Replace it with -3 and, without Return, click the window's close button. Reopen it." \
+    "$host.Q4.close" "Do the Gain box and slider both show -3 or both show -12? Note which."
+  if [ "$host" = REAPER ]; then
+    observe "If Gain stayed at -12, set -3 with Return. Check REAPER's Undo history. Undo only if the last entry covers this edit. Otherwise skip and note the entry." \
+      "$host.Q4.undo" "Did Undo restore -12? Note the entry name."
+  else
+    printf 'Leave GarageBand project Undo alone. It can remove the whole insert.\n'
+  fi
+}
 # Use the stereo track and the refusal already on screen in REAPER.
 # GarageBand needs a wrong-rate file as well as the separate Downloads test.
 window_checks() {
@@ -116,9 +140,7 @@ window_checks() {
     "$host.Q1/Q2" "Nothing clipped or confusing? Refused file, still playing and remedy clear? Echo uninterrupted, frame, Show and Gain steady, focus still on Choose Filter?"
   observe "Set Show scroll bars to When scrolling. Move the window near the screen bottom. Select Details, expand Technical details and scroll down." \
     "$host.Q3" "Stayed on screen? Obvious there was more to scroll? Log reachable and About these figures complete?"
-  if [ "$host" = REAPER ]; then printf 'Leave Send all keyboard input to plug-in off.\n'; fi
-  observe "Type Gain -12, Return. On Speakers, Clear Peaks. Type -3, Escape twice. Reopen if needed. Type -3 again, close with the close button, reopen and try host Undo." \
-    "$host.Q4" "Quieter on Return? In REAPER, did the second Escape close the window? Gain -3 after close and -12 after Undo? Note any host shortcuts, and what the first Escape did: it does not yet put -12 back on macOS (PLUG-115), so that alone is not a fail."
+  gain_checks "$host"
   observe "Stop. Show Response. From Gain, Tab around then Shift-Tab. Repeat with Keyboard navigation off, then restore it to on. Test Space on Technical details and Copy Diagnostics in Details, Bypass twice (VST3), Choose Filter (Escape) and the Gain slider." \
     "$host.Q5" "Focus visible, scrolled into view and never stuck, on and off? With navigation off, text and plot reachable? Buttons worked without starting playback, slider passed Space to host?"
   observe "On Response resize wide, then small. Close and reopen at a size you recognise. Skip if the host prevents resizing." \

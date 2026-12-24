@@ -561,8 +561,10 @@ top, the window has:
     are set, with the rest of its range (down to −100 dB and up to +24 dB)
     at its ends; the setting itself, and what the host and its automation
     see, stays in decibels. Type a value in the box and press Return (or
-    move to another control) to set it exactly; a value beyond the range
-    stops at its end. Option-click a slider to put it back to its default
+    move to another control) to set it exactly. Press Escape while typing
+    to discard the edit and see the current setting again. On Mac versions
+    through 1.4.80, Escape could leave the edit pending. A value beyond
+    the range stops at its end. Option-click a slider to put it back to its default
     (0 dB, 100% wet), as in Logic. Each slider and box says what it does
     when you hold the pointer over it.
     The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)

@@ -5,3 +5,14 @@
 
 - Mac plug-ins (PLUG-115): Escape cancels an unfinished Gain or Mix
   edit. With no edit to cancel, the VST3 leaves Escape to the host.
+
+## For contributors
+
+- The Mac smoke test and its report separate Q4's Gain checks. Only
+  REAPER gets the second Escape and Undo questions. GarageBand's Undo
+  can remove the plug-in.
+
+## Done
+
+- [x] **PLUG-115 — Escape puts a Mac setting back.** 24 December 2026,
+  PR #804 ([window tests](../docs/develop/plugin-testing.md)).

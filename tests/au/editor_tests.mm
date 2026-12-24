@@ -744,6 +744,49 @@ void window() {
     check(AudioUnitGetParameter(unit.get(), au::gain_parameter, kAudioUnitScope_Global, 0, &now),
           "reset Gain");
     require(now == 0 && gain.doubleValue == at(0), "reset Gain: " + std::to_string(now));
+    // PLUG-115: the AU gets native field-editor events, without the
+    // VST3 host's key offer. Escape must not apply text on later focus loss.
+    const auto cancel = [&](NSTextField* field, AudioUnitParameterID parameter, float expected,
+                            NSString* restored) {
+        require([host makeFirstResponder:field] && field.currentEditor, "Escape: no field editor");
+        auto* edit = static_cast<NSTextView*>(field.currentEditor);
+        [edit selectAll:nil];
+        [edit insertText:@"17" replacementRange:edit.selectedRange];
+        require([edit.string isEqualToString:@"17"], "Escape: no pending text");
+        // A host change between refreshes must survive cancellation,
+        // including the precision not shown in the Gain box.
+        if (parameter == au::gain_parameter)
+            check(AudioUnitSetParameter(unit.get(), parameter, kAudioUnitScope_Global, 0, expected,
+                                        0),
+                  "automated Gain during typing");
+        NSEvent* escape = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                           location:NSZeroPoint
+                                      modifierFlags:0
+                                          timestamp:NSProcessInfo.processInfo.systemUptime
+                                       windowNumber:host.windowNumber
+                                            context:nil
+                                         characters:@"\033"
+                        charactersIgnoringModifiers:@"\033"
+                                          isARepeat:NO
+                                            keyCode:53];
+        [NSApp postEvent:escape atStart:YES];
+        [edit keyDown:[NSApp nextEventMatchingMask:NSEventMaskKeyDown
+                                         untilDate:NSDate.distantPast
+                                            inMode:NSDefaultRunLoopMode
+                                           dequeue:YES]];
+        require([field.stringValue isEqualToString:restored] &&
+                    [field.currentEditor.string isEqualToString:restored],
+                "Escape left the unfinished text in " + text(field.accessibilityLabel));
+        [host makeFirstResponder:nil];
+        float after = 0;
+        check(AudioUnitGetParameter(unit.get(), parameter, kAudioUnitScope_Global, 0, &after),
+              "parameter after Escape");
+        require(after == expected, "Escape changed " + text(field.accessibilityLabel));
+    };
+    cancel(typing, au::gain_parameter, -6.46f, @"-6.5");
+    require(close_to(gain.doubleValue, at(-6.46f)), "Escape left the Gain slider behind");
+    [view resetSetting:0];
+    cancel(view.settingValues[2], au::mix_parameter, 100, view.settingValues[2].stringValue);
     // jrp's GarageBand run (1 November 2026): with a value half typed in the
     // field, Option-click reset the slider, and leaving the field then put
     // the typed value back. A reset or a slider move drops the typing.

@@ -1391,6 +1391,21 @@ void host_keys() {
     require(handler.kinds(gain_id) == "bpe" &&
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3)) < 1e-9,
             "Return in the Gain box: edits " + handler.kinds(gain_id));
+    // PLUG-115: REAPER gets Escape whenever the focused box has no
+    // uncommitted edit, including immediately after Return or cancellation.
+    handler.edits.clear();
+    require(!offer(@"\033", 53) && !release(@"\033", 53), "Escape after Return was kept");
+    require(offer(@"7", 26) && ![box.stringValue isEqualToString:@"-3"], "no pending Gain edit");
+    require(offer(@"\033", 53) && release(@"\033", 53),
+            "Escape did not stay with the pending edit");
+    require([box.stringValue isEqualToString:@"-3"] && box.currentEditor &&
+                [box.currentEditor.string isEqualToString:@"-3"],
+            "Escape did not restore Gain in the focused editor");
+    require(!offer(@"\033", 53) && !release(@"\033", 53), "second Escape was kept");
+    [host makeFirstResponder:nil];
+    require(handler.edits.empty() &&
+                std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3)) < 1e-9,
+            "Escape or leaving the box committed the cancelled Gain");
     // PLUG-111: Space and Return each open Plot options' menu, once; here it
     // closes again without a choice.
     [shown showWorkspace:0];

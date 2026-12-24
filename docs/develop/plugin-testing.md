@@ -488,10 +488,13 @@ the six-channel track with the saved crossover restored and activated, from
 own view and checks its own controls and note. On the same session,
 `host_keys()` checks the keys a host offers the view first (VST3-47): Space
 presses Bypass once even when the host also dispatches it, Return in the
-Gain box sets one edit (on Windows Escape puts it back, and the focus
-going to the host sets nothing), and Space on a slider, a shortcut and a
-key with nothing focused stay the host's; on macOS, Space and Return each
-open Plot options' menu once (PLUG-111).
+Gain box sets one edit, Escape cancels unfinished typing without a later
+write on focus loss and a second Escape stays the host's. Space on a
+slider, a shortcut and a key with nothing focused stay the host's too.
+On macOS, Space and Return each open Plot options' menu once (PLUG-111).
+For PLUG-115, `au.editor` sends native Escape events to the Gain and Mix
+boxes and checks that even a host change during typing survives at its
+original precision.
 On Windows `plot_options()` opens that menu itself with Return and Space as
 REAPER offers them, with Return sent to the button, with a click and as a
 screen reader does. It reads through UI Automation that the button is a

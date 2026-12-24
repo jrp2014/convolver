@@ -64,6 +64,9 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 
 ## GarageBand
 
+- To discard a number you are typing in Gain or Mix, press Escape
+  before leaving the box. GarageBand's project Undo can remove the whole
+  plug-in, even after you change a setting.
 - GarageBand runs an effect on a mono track with one channel: put a stereo
   filter on a stereo track; the window's refusal note says so
   ([Convolver's window](plugin-window.md)).
@@ -106,7 +109,7 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   ([status and the Convolver log](plugin-status.md)).
 - REAPER offers each key to the VST3 plug-in's window before using it as
   a shortcut. Convolver keeps a key that the control with the focus uses:
-  Space presses a focused button, and on Windows Return sets and Escape
+  Space presses a focused button. On Mac and Windows Return sets and Escape
   cancels what you typed in the Gain or Mix box. Other keys still reach
   REAPER: Space on a slider starts playback, and Escape in a box with
   nothing typed in it closes the window. The Audio Unit's window is not offered keys this way, so there
