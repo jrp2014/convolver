@@ -199,8 +199,11 @@ not be fetched, or an output bus it does not have), shows Audio fault, and the l
 held. A save that fails is logged in every format,
 since some hosts do not say so: the project or preset saved then does not
 hold the filter. The first line each
-time a host starts Convolver says what is running: the version, the FFT
-library, the processor instructions it uses, the plug-in SDK it was built with (VST3 and Audio Unit) and the process. When something does not work, send
+time a host starts Convolver says what is running: the version and whether
+it is the 32-bit or 64-bit build, the FFT
+library, the processor instructions it uses, the plug-in SDK it was built with (VST3 and Audio Unit), the process, and the plug-in file the host
+loaded, which shows which installed copy it chose (or, when the system
+does not name it, says so). When something does not work, send
 this file with your [report](report-a-problem.md).
 
 If the file cannot be written (its folder cannot be created or written to, or

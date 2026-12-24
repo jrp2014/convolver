@@ -8,6 +8,7 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -21,6 +22,9 @@
 #include <string>
 #include <system_error>
 #include <vector>
+#ifndef _WIN32
+#include <dlfcn.h> // dladdr, for DIAG-50's own_file()
+#endif
 #ifdef __APPLE__
 #include <os/log.h>
 #include <stdlib.h> // getprogname
@@ -100,6 +104,61 @@ std::string program() {
 #else
     return {};
 #endif
+}
+// DIAG-50: what this copy was built for, so that a log tells the 32-bit
+// Windows build from the 64-bit one (each host can load only its own).
+constexpr const char* build_architecture() {
+#if defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)
+    return "64-bit x86";
+#elif defined(_M_IX86) || defined(__i386__)
+    return "32-bit x86";
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    return "64-bit Arm";
+#else
+    return sizeof(void*) == 8 ? "64-bit" : "32-bit";
+#endif
+}
+// DIAG-50: the file this code was loaded from: in a plug-in its own library,
+// not the host's program, so a log shows which installed copy a host chose.
+// Empty when the system cannot say.
+std::string find_own_file() {
+    static const int anchor = 0;
+#ifdef _WIN32
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&anchor), &module))
+        return {};
+    // Long paths can pass MAX_PATH; a full buffer means the name was cut.
+    std::wstring name(MAX_PATH, L'\0');
+    while (true) {
+        const auto size = GetModuleFileNameW(module, name.data(), static_cast<DWORD>(name.size()));
+        if (!size)
+            return {};
+        if (size < name.size()) {
+            name.resize(size);
+            return detail::utf8_string(std::filesystem::path(name));
+        }
+        if (name.size() >= 32768)
+            return {};
+        name.resize(name.size() * 2);
+    }
+#else
+    Dl_info info{};
+    if (!dladdr(&anchor, &info) || !info.dli_fname)
+        return {};
+#ifdef __linux__
+    return detail::module_file(info.dli_fname, reinterpret_cast<std::uintptr_t>(&anchor));
+#else
+    return *info.dli_fname ? detail::utf8_string(std::filesystem::path(info.dli_fname))
+                           : std::string();
+#endif
+#endif
+}
+// The file cannot change while this code is loaded, so it is looked up once.
+std::string own_file() {
+    static const std::string file = find_own_file();
+    return file;
 }
 unsigned long process_id() {
 #ifdef _WIN32
@@ -187,14 +246,46 @@ std::string either(const std::vector<std::string>& parts) {
     return text;
 }
 
+#ifdef __linux__
+std::string detail::module_file(const char* name, std::uintptr_t address) {
+    std::filesystem::path file(name ? name : "");
+    if (file.is_absolute())
+        return detail::utf8_string(file.lexically_normal());
+    // /proc/self/maps: start-end perms offset device inode   path
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    while (std::getline(maps, line)) {
+        const auto dash = line.find('-');
+        const auto space = line.find(' ');
+        if (dash == std::string::npos || space == std::string::npos || dash > space)
+            continue;
+        std::uintptr_t start = 0, end = 0;
+        if (std::from_chars(line.data(), line.data() + dash, start, 16).ec != std::errc{} ||
+            std::from_chars(line.data() + dash + 1, line.data() + space, end, 16).ec !=
+                std::errc{} ||
+            address < start || address >= end)
+            continue;
+        const auto at = line.find('/', space);
+        return at == std::string::npos
+                   ? std::string()
+                   : detail::utf8_string(std::filesystem::path(line.substr(at)));
+    }
+    return {};
+}
+#endif
+
 std::string execution_line() {
     const auto host = program();
+    const auto file = own_file();
     const char* sdk = sdk_description.load(std::memory_order_relaxed);
-    return "Session: Convolver " CONVOLVER_VERSION_STRING ", FFT backend " +
-           std::string(fft_backend_name()) + " (" + fft_backend_version() + "), CPU kernels " +
-           cpu_kernels_name() + (sdk ? std::string(", built with ") + sdk : std::string()) +
-           ", process " + std::to_string(process_id()) +
-           (host.empty() ? "" : ", host program " + host) + ".";
+    return "Session: Convolver " CONVOLVER_VERSION_STRING " (" + std::string(build_architecture()) +
+           "), FFT backend " + std::string(fft_backend_name()) + " (" + fft_backend_version() +
+           "), CPU kernels " + cpu_kernels_name() +
+           (sdk ? std::string(", built with ") + sdk : std::string()) + ", process " +
+           std::to_string(process_id()) + (host.empty() ? "" : ", host program " + host) +
+           (file.empty() ? ", loaded from a file the system did not name"
+                         : ", loaded from " + file) +
+           ".";
 }
 
 bool host_log_written() noexcept {

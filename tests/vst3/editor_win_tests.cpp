@@ -1740,6 +1740,33 @@ void window(const fs::path& picture) {
             ", " + workspace_text() + ", details " +
             (IsWindowVisible(item(shown, win::reference)) ? "shown" : "hidden") +
             (scrolls(body) ? ", the body scrolls" : ""));
+    {
+        // Technical details are as tall as the lines the box shows, with no
+        // empty line under them (a long path once measured a line too many).
+        HWND box = item(shown, win::reference);
+        const HDC dc = GetDC(box);
+        const auto old =
+            SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(box, WM_GETFONT, 0, 0)));
+        TEXTMETRICW metrics{};
+        GetTextMetricsW(dc, &metrics);
+        SelectObject(dc, old);
+        ReleaseDC(box, dc);
+        // The last line with text: where its last character is drawn.
+        std::wstring text(static_cast<std::size_t>(GetWindowTextLengthW(box)) + 1, L'\0');
+        text.resize(static_cast<std::size_t>(
+            GetWindowTextW(box, text.data(), static_cast<int>(text.size()))));
+        const auto last = text.find_last_not_of(L"\r\n");
+        require(last != std::wstring::npos, "Technical details are empty");
+        const auto at = SendMessageW(box, EM_POSFROMCHAR, last, 0);
+        const int text_bottom = static_cast<short>(HIWORD(at)) + metrics.tmHeight;
+        RECT client{};
+        GetClientRect(box, &client);
+        const int spare = client.bottom - text_bottom;
+        require(spare >= 0 && spare < metrics.tmHeight,
+                "Technical details' last line ends at " + std::to_string(text_bottom) +
+                    " in a box " + std::to_string(client.bottom) + " high, with lines of " +
+                    std::to_string(metrics.tmHeight));
+    }
     // A host size a little above the least height, so Details is longer
     // than the workspace whatever the runner's fonts: it scrolls, with its
     // scroll bar in sight (PLUG-109).
@@ -1783,10 +1810,16 @@ void window(const fs::path& picture) {
     require(scroll_of(workspace).nPos == place,
             "Details lost its place: " + std::to_string(scroll_of(workspace).nPos));
     // A control out of sight that takes the focus (Tab) comes into view.
+    // The toggle can still hold the focus from its click above (a click on
+    // a workspace button gives it back), and a control that already has it
+    // gets no WM_SETFOCUS: move the focus away first, as Tab would.
     if (!in_view(item(shown, win::reference_toggle), workspace)) {
+        SetFocus(shown);
+        pump();
         SetFocus(item(shown, win::reference_toggle));
         pump();
-        require(in_view(item(shown, win::reference_toggle), workspace),
+        require(GetFocus() == item(shown, win::reference_toggle) &&
+                    in_view(item(shown, win::reference_toggle), workspace),
                 "the focused control is out of sight");
     }
     // A click in Technical details, its top out of sight, scrolls nothing
