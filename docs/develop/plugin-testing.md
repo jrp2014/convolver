@@ -308,7 +308,9 @@ repeatable checks to CI (HOST-28).
   plot against a flat response, compares five views' Copy Data with a private
   pasteboard and checks the saved size in a new process.
 - Windows `vst3.editor` supplies 96, 120, 144 and 192 dpi to the test
-  editor and checks the layout, status and tooltip wrap width. A real
+  editor and checks the layout, status and tooltip wrap width;
+  `usable_everywhere` (TEST-8) checks the usable sizes with the long
+  refusal, Bypass and each workspace at 120, 144, 192 and 240 dpi. A real
   monitor move still depends on the host forwarding the change.
 
 In `vst3.adapter`, `bypass_handoff` (DIAG-43) drives a connected controller

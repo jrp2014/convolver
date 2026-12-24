@@ -12,4 +12,6 @@
   window and the problem's notice shows whole or scrolls; on macOS that
   nothing in the notice reaches its box's edge, on Windows that the screen
   shows the status word as it paints it (VST3-52) and that the message box
-  shows its last line, as the box itself wraps it.
+  shows its last line, as the box itself wraps it. On Windows it checks the
+  long refusal, Bypass and each workspace again at 120, 144, 192 and 240
+  dpi through the test adapter's `win::test_dpi`.

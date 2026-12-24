@@ -2539,7 +2539,7 @@ void usable_everywhere() {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "usable: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "usable: no window");
-    const double scale = (own_rect(shown).right - own_rect(shown).left) / 560.0;
+    double scale = (own_rect(shown).right - own_rect(shown).left) / 560.0;
     HWND status = item(shown, win::status);
     const auto usable = [&](const std::string& state) {
         for (const auto& s : convolver::test::usable_sizes) {
@@ -2615,6 +2615,25 @@ void usable_everywhere() {
           convolver::view::Workspace::response}) {
         show_workspace(shown, workspace);
         usable("workspace " + std::to_string(static_cast<int>(workspace)));
+    }
+    // At 125 to 250% display scaling, through the test adapter's DPI
+    // (HOST-28): the states with the most text, the long refusal with
+    // Bypass on and off, and the other workspaces.
+    for (const unsigned dpi : {120U, 144U, 192U, 240U}) {
+        SendMessageW(shown, win::test_dpi, dpi, 0);
+        pump();
+        scale = dpi / 96.0;
+        const auto at = " at " + std::to_string(dpi) + " dpi";
+        usable("a refusal naming a long hyphenated file" + at);
+        c.setParamNormalized(bypass_id, 1.0);
+        usable("Bypass" + at);
+        c.setParamNormalized(bypass_id, 0.0);
+        for (const auto workspace :
+             {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
+              convolver::view::Workspace::response}) {
+            show_workspace(shown, workspace);
+            usable("workspace " + std::to_string(static_cast<int>(workspace)) + at);
+        }
     }
     require(view->removed() == kResultOk, "usable: remove");
     view->release();
