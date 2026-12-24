@@ -1,0 +1,55 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Scratch experiment, never for main: does opening Convolver's window in the
+# 64-bit VSTHost raise an exception, with the x64 build and with the 32-bit
+# build through VSTHost's bridge? Uses the published release's installers.
+name: VSTHost window experiment
+'on':
+  push:
+    branches: [claude/vsthost-window-experiment]
+permissions:
+  contents: read
+jobs:
+  window:
+    name: Window in 64-bit VSTHost (${{ matrix.module }})
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [x64, x86-through-bridge]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install both published packages and fetch the 64-bit VSTHost
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          $tag = gh release view -R $env:REPO --json tagName --jq .tagName
+          Write-Output "Release $tag"
+          gh release download $tag -R $env:REPO -D setups `
+            -p '*-windows-x86-unsigned-setup.exe' -p '*-windows-x86_64-unsigned-setup.exe'
+          foreach ($s in Get-ChildItem setups) { Start-Process -Wait -FilePath $s.FullName -ArgumentList '/S' }
+          curl.exe --fail --location --silent --show-error --retry 3 `
+            https://www.hermannseib.com/programs/vsthostx64.zip --output vsthostx64.zip
+          $hash = (Get-FileHash -Algorithm SHA256 vsthostx64.zip).Hash
+          $expected = (Get-Content tests/vst3/vsthost-x64.sha256 -TotalCount 1).Trim()
+          if ($hash -ne $expected) { throw "vsthostx64.zip has SHA-256 $hash" }
+          Expand-Archive vsthostx64.zip -DestinationPath vsthost
+      - name: Open the window
+        shell: pwsh
+        run: |
+          $module = if ('${{ matrix.module }}' -eq 'x64') {
+            "$env:CommonProgramFiles\VST3\Convolver.vst3\Contents\x86_64-win\Convolver.vst3"
+          } else {
+            "${env:CommonProgramFiles(x86)}\VST3\Convolver.vst3\Contents\x86-win\Convolver.vst3"
+          }
+          $vsthost = (Resolve-Path vsthost/vsthost.exe).Path
+          ./tests/vst3/window_experiment.ps1 -Module $module -VstHost $vsthost -Evidence "$env:RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-${{ matrix.module }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 7
