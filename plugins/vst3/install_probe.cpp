@@ -14,7 +14,8 @@
 // shares deletion but not writing would let it go), since only write access
 // notices a running program. A read-only file, which Windows opens for
 // writing to nobody, is asked only about deletion: the installer clears the
-// attribute before it removes one.
+// attribute before it removes one. Such a file that a program is running
+// would pass, but the installer writes none read-only.
 //
 // A folder after --whole is removed whole (the plug-in bundle), so its
 // folders, itself included, must also be ones Windows would delete now: no

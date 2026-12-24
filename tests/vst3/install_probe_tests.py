@@ -133,7 +133,8 @@ def main():
             # Windows opens a read-only file for writing to nobody.
             read_only = 0x1
             kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-            kernel32.SetFileAttributesW(str(tool), read_only)
+            if not kernel32.SetFileAttributesW(str(tool), read_only):
+                raise ctypes.WinError(ctypes.get_last_error())
             try:
                 expect('a read-only file', probe(program, tool), (0, ''))
                 with Held(tool, share_read):
