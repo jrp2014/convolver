@@ -1442,10 +1442,10 @@ as above. Only P4 needs a second host.
 This shows whether someone who has never used Convolver can find their
 way round its window without help, which no test and no regular tester
 can. The tester should listen to music or make it, and must not have seen
-Convolver before; once they have, they are no longer new, so it waits
-until the Response view is the window's default (step 7 of the
-[filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery);
-jrp, 21 December 2026). About 30 minutes, on macOS in REAPER or
+Convolver before; once they have, they are no longer new, so it runs on
+the first release with the simpler first use of
+[PLUG-119](../../TODO.md#editor-stabilisation-of-23-december-2026)
+(jrp, 23 December 2026). About 30 minutes, on macOS in REAPER or
 GarageBand, in Light.
 
 Set up a track playing music (any of the tester's own, or the 48 kHz
