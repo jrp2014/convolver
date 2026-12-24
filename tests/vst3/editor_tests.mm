@@ -1395,17 +1395,28 @@ void host_keys() {
     // uncommitted edit, including immediately after Return or cancellation.
     handler.edits.clear();
     require(!offer(@"\033", 53) && !release(@"\033", 53), "Escape after Return was kept");
-    require(offer(@"7", 26) && ![box.stringValue isEqualToString:@"-3"], "no pending Gain edit");
-    require(offer(@"\033", 53) && release(@"\033", 53),
-            "Escape did not stay with the pending edit");
-    require([box.stringValue isEqualToString:@"-3"] && box.currentEditor &&
-                [box.currentEditor.string isEqualToString:@"-3"],
-            "Escape did not restore Gain in the focused editor");
+    const auto cancel = [&](NSTextField* field, NSString* chars, unsigned short code,
+                            NSString* restored) {
+        require(offer(chars, code) && ![field.stringValue isEqualToString:restored],
+                "no pending edit in " + text(field.accessibilityLabel));
+        require(offer(@"\033", 53) && release(@"\033", 53),
+                "Escape did not stay with the pending edit");
+        require([field.stringValue isEqualToString:restored] &&
+                    [field.currentEditor.string isEqualToString:restored] && handler.edits.empty(),
+                "Escape sent an edit or failed to restore " + text(field.accessibilityLabel));
+    };
+    cancel(box, @"7", 26, @"-3");
     require(!offer(@"\033", 53) && !release(@"\033", 53), "second Escape was kept");
     [host makeFirstResponder:nil];
     require(handler.edits.empty() &&
                 std::abs(c.getParamNormalized(gain_id) - normalized_gain(-3)) < 1e-9,
             "Escape or leaving the box committed the cancelled Gain");
+    require([host makeFirstResponder:box] && !offer(@"\033", 53) && !release(@"\033", 53),
+            "Escape in an untouched box was kept");
+    cancel(box, @"a", 0, @"-3");
+    require(offer(@"5", 23) && offer(@"\r", 36) && handler.kinds(gain_id) == "bpe" &&
+                std::abs(c.getParamNormalized(gain_id) - normalized_gain(5)) < 1e-9,
+            "typing after Escape did not set Gain once on Return");
     // PLUG-111: Space and Return each open Plot options' menu, once; here it
     // closes again without a choice.
     [shown showWorkspace:0];
@@ -1443,19 +1454,29 @@ void host_keys() {
     [NSNotificationCenter.defaultCenter removeObserver:tracking];
     // Text no one types in (the problem's explanation) takes every key it
     // is sent: Space there stays the host's, as on Windows.
-    const auto broken = std::filesystem::temp_directory_path() /
-                        ("convolver-keys-" + std::to_string(std::random_device{}()) + ".wav");
-    std::ofstream(broken) << "not a sound file";
-    require(!c.load_file(broken.string()), "keys: the broken file loaded");
+    const auto wave = std::filesystem::temp_directory_path() /
+                      ("convolver-keys-" + std::to_string(std::random_device{}()) + ".wav");
+    std::ofstream(wave) << "not a sound file";
+    require(!c.load_file(wave.string()), "keys: the broken file loaded");
     [shown refresh];
     require([host makeFirstResponder:shown.explanationView] && !offer(@" ", 49),
             "Space in the problem's explanation was kept");
-    std::filesystem::remove(broken);
     [host makeFirstResponder:nil];
     require(!offer(@" ", 49), "Space with no focus in the view was kept");
+    // The crossover has no dry path. Load a matching filter to exercise Mix.
+    write_impulse_wav(wave, 48000, 6, 8);
+    require(c.load_file(wave.string()), "keys: six-channel filter did not load");
+    std::filesystem::remove(wave);
+    [shown refresh];
+    NSTextField* mix = shown.settingValues[2];
+    require(mix.enabled && [host makeFirstResponder:mix], "keys: no Mix focus before closing");
+    handler.edits.clear();
+    cancel(mix, @"7", 26, @"100");
+    [host close];
     require(view->removed() == kResultOk, "keys remove");
     view->release();
-    [host close];
+    require(handler.edits.empty() && c.getParamNormalized(mix_id) == 1,
+            "closing after Escape committed the cancelled Mix");
     session.close();
 }
 

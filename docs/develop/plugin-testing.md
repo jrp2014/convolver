@@ -494,7 +494,9 @@ slider, a shortcut and a key with nothing focused stay the host's too.
 On macOS, Space and Return each open Plot options' menu once (PLUG-111).
 For PLUG-115, `au.editor` sends native Escape events to the Gain and Mix
 boxes and checks that even a host change during typing survives at its
-original precision.
+original precision. Both Mac tests cancel invalid input, type again
+without another click and commit with Return. They also close the
+window directly after cancelling a Mix edit and check that Mix stayed put.
 On Windows `plot_options()` opens that menu itself with Return and Space as
 REAPER offers them, with Return sent to the button, with a click and as a
 screen reader does. It reads through UI Automation that the button is a
