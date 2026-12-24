@@ -2471,7 +2471,8 @@ void usable_everywhere() {
                 return v != nil && !v.isHiddenOrHasHiddenAncestor &&
                        NSContainsRect(bounds, in_view(v));
             };
-            require(shown(view.bypassButton),
+            // The Audio Unit has no Bypass of its own: hosts bypass it.
+            require(view.bypassButton.hidden || shown(view.bypassButton),
                     at + ": Bypass at " + text(NSStringFromRect(in_view(view.bypassButton))));
             if (s.forced)
                 continue;
