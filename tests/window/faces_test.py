@@ -355,6 +355,18 @@ def check(args, env, scratch, notes):
         )
         return int(found.group(1)), int(found.group(2))
 
+    def managed(top):
+        """Waits until the window manager has taken a host's new window.
+
+        It puts the window in a frame of its own and gives it a place: until
+        then the window's place can still change, and the frame is one more
+        window on the screen that was not there before.
+        """
+        wait_for(
+            lambda: 'window state: Normal' in run(['xprop', '-id', str(top), 'WM_STATE'], env).stdout,
+            f"the window manager to take the host's window {top}",
+        )
+
     def fills(area):
         """The size of the plug-in's area, once it holds one window (the
         holder) that fills it, and that one the face's window, filling it."""
@@ -392,6 +404,7 @@ def check(args, env, scratch, notes):
         require('refused' not in one.last('window '), 'the view refused the host window')
         face = wait_for(lambda: (screen.faces() or [None])[0], "the face's controls in the accessibility list")
         top, area = one.windows()
+        managed(top)
         bypass = screen.find(face, CHECKS, 'Bypass')
         require(bypass is not None, 'no check box named Bypass')
         require(not screen.checked(bypass), 'Bypass opened checked')
@@ -698,10 +711,12 @@ def check(args, env, scratch, notes):
         require(
             screen.find(other, LABELS, 'No filter loaded') is not None, "the second window shows the first's filter"
         )
-        # Its controls are offered before its window has its place and
-        # size in the host's (the view asks for room at a scale above 1):
-        # the pointer goes there once it has, as for the first window.
-        other_area = two.windows()[1]
+        # Its controls are offered before the window manager has given the
+        # host's new window its place, and before the window has its size
+        # in the host's (the view asks for room at a scale above 1): the
+        # pointer goes there once both have happened.
+        other_top, other_area = two.windows()
+        managed(other_top)
         wait_for(
             lambda: fills(other_area) == size,
             lambda: f"the second face's window to fill its area at {size}: it is {fills(other_area)}",
@@ -782,6 +797,7 @@ def check(args, env, scratch, notes):
         one.say(f'attach\nsize {given[0]} {given[1]}')
         wait_for(lambda: one.windows() != (top, area), 'the new host window')
         top, area = one.windows()
+        managed(top)
         wait_for(lambda: fills(area) == given, f'the reopened window to be {given}')
         face = wait_for(lambda: (screen.faces() or [None])[0], 'the window after reopening')
         time.sleep(0.6)
@@ -801,6 +817,7 @@ def check(args, env, scratch, notes):
         one.say('attach')
         wait_for(lambda: one.windows() != (top, area), 'the host window at the new scale')
         top, area = one.windows()
+        managed(top)
         face = wait_for(lambda: (screen.faces() or [None])[0], 'the window at the new scale')
         needs = (round(560 * after), round(220 * after))
         resized = wait_for(lambda: fills(area), 'the window at the new scale to fill its area')
