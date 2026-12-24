@@ -935,12 +935,18 @@ as little as possible. Native AppKit and Win32 controls stay.
   **Done when** every host test requires the installed-version checks of
   the files it plays and its version observation, every required
   observation is ok, fail or skip, and a test shows a log with a failed
-  version check, a wrong G1 and a heard echo drafting nothing.
+  version check, a wrong G1 and a heard echo drafting nothing. Do it with
+  REL-58 in one pass (jrp's review of 24 December 2026). That review
+  suggests the walkthrough's prompts move into Python and hand
+  `evidence.py` structured results, in place of `EVIDENCE` lines and tests
+  that slice the script's text: ask jrp at the start.
 - [ ] **REL-58 — One answer for each check in the walkthrough.** Some
   `mac_smoke.sh` prompts ask several unrelated things for one answer (Q1/Q2
-  asks five). **Done when** each prompt records one check, and
-  [releasing](docs/develop/releasing.md) says which walkthrough each
-  candidate runs: `core` and the upgrade from the previous published
+  asks five). Start from `main` once pull request 790 has merged: it
+  shortens Q3, Q6, Q7 and Q8 and says in host testing which mode to run;
+  link to that rather than repeat it. **Done when** each prompt records one
+  check, and [releasing](docs/develop/releasing.md) says which walkthrough
+  each candidate runs: `core` and the upgrade from the previous published
   version always, `window` when the windows changed, a newcomer after
   significant design changes.
 - [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
@@ -961,7 +967,9 @@ as little as possible. Native AppKit and Win32 controls stay.
   `tests/au/remote_view.swift` checks only the window's outside size when
   the view is hosted out of process, as GarageBand hosts it. **Done when**
   it also finds Choose Filter, the workspace and playback in that window,
-  through the accessibility tree or a capture of the window.
+  through the accessibility tree or a capture of the window, and waits for
+  each step by polling with a time limit instead of its fixed two- and
+  three-second waits (jrp's review of 24 December 2026).
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull
