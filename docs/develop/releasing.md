@@ -575,7 +575,10 @@ full releases only. Its merge makes the tag.
    then creates a draft pre-release on the tag, with every platform's files: the ZIP
    archive for each, the `.pkg` installers for macOS arm64 and
    x86-64 and the `-unsigned-setup.exe` installers for Windows x86-64 and
-   x86, with the
+   x86, Convolver Doctor (DIAG-51) on its own as
+   `Convolver-Doctor-<version>-windows-x86-unsigned.exe`, the 32-bit
+   package's `bin\convolver-doctor.exe` byte for byte (the gate checks this
+   against that package's sealed manifest; a tag before DIAG-51 has none), with the
    [corresponding source](#licences-and-corresponding-source)
    (`Convolver-source.tar.gz`). The first preview held only the macOS files;
    Windows and Linux joined from the second

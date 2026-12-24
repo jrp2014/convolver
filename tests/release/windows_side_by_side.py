@@ -10,8 +10,11 @@ user who has both kinds of host would:
 1. the previous published release of both, the first package then the
    second (--first chooses the order);
 2. an upgrade of the first to the candidate, then of the second;
-3. each installed plug-in opened in the VSTHost of its own architecture
-   (tests/vst3/vsthost.ps1), when --vsthost-cache is given;
+3. each installation's Convolver Doctor (DIAG-51), whose report must
+   describe both installations and the seeded copy in the account's
+   folder, and which must change nothing; then each installed plug-in
+   opened in the VSTHost of its own architecture (tests/vst3/vsthost.ps1),
+   when --vsthost-cache is given;
 4. the first uninstalled, then installed again, now after the second, then
    the second uninstalled, and last the first. Open the surviving plug-in
    in a fresh host after the first uninstall, in both orders.
@@ -220,6 +223,31 @@ def version_of(path, platform_id):
     return path.name[len('Convolver-') : -len(f'-{platform_id}-unsigned-setup.exe')]
 
 
+def doctor_report(package, versions, work):
+    """DIAG-51: the installation's own Convolver Doctor, run as a user would
+    with --save. Status 1, since the seeded copy in the account's folder
+    holds no real binaries; its report names that copy, both entries and
+    both installed binaries with the version inside each."""
+    report = work / f'doctor {package.architecture}.txt'
+    result = subprocess.run(
+        [str(package.folder / 'bin/convolver-doctor.exe'), '--save', str(report)], timeout=120, check=False
+    )
+    text = report.read_text(encoding='utf-8-sig')
+    print(text, flush=True)
+    assert result.returncode == 1, f'the {package} Convolver Doctor exited with {result.returncode}, not 1'
+    made_by = '32-bit x86' if package.architecture == 'x86' else '64-bit x86 (x64)'
+    x64, x86 = versions['x86_64'], versions['x86']
+    for line in (
+        f'This report: made by the {made_by} Convolver Doctor',
+        f'64-bit entry: Convolver {x64}',
+        f'32-bit entry: Convolver (32-bit) {x86}',
+        f'Contents\\x86_64-win\\Convolver.vst3: 64-bit x86 (x64), Convolver {x64} inside',
+        f'Contents\\x86-win\\Convolver.vst3: 32-bit x86, Convolver {x86} inside',
+        '%LOCALAPPDATA%\\Programs\\Common\\VST3\\Convolver.vst3',
+    ):
+        assert line in text, f'the {package} Convolver Doctor report lacks {line!r}'
+
+
 def open_in_vsthost(package, version, cache, work):
     """tests/vst3/vsthost.ps1 with the installed binary: the session and a
     stereo start in that VSTHost's Convolver log, or a warning and a skip
@@ -300,6 +328,13 @@ def check(candidate, previous, first, work, vsthost_cache=None):
         # must preserve what the host left in the account's folders.
         seeded = shared()
 
+    print("Running each installation's Convolver Doctor", flush=True)
+    before = {package: package.snapshot() for package in order}
+    for package in order:
+        doctor_report(package, new_version, work)
+    for package in order:
+        unchanged(package, before[package], 'Convolver Doctor')
+    assert shared() == seeded, f"Convolver Doctor changed the user's own folders: {shared()} instead of {seeded}"
     if vsthost_cache is not None:
         for package in order:
             open_installed(package, 'together')

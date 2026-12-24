@@ -49,6 +49,8 @@ from promotion_gate import (
 # and Windows and Linux joined from the next one (REL-9, jrp's decision of
 # 8 November 2026 in docs/project/decisions.md), and a 32-bit Windows package
 # for 32-bit hosts (REL-28, john's decision of 30 November 2026).
+# DIAG-51: how the files to attach name Convolver Doctor in place of a platform.
+DOCTOR = 'windows-doctor'
 PUBLISHED_PLATFORMS = ('macos-arm64', 'macos-x86_64', 'windows-x86_64', 'windows-x86', 'linux-x86_64')
 AUDIENCE = '{macos} or later, Windows 11 and Linux (x86-64, glibc 2.35 or later)'
 # REL-28: when the 32-bit Windows package is attached, which a tag made
@@ -94,6 +96,9 @@ DESCRIPTIONS = {
     'windows-x86_64': 'Windows 11, x86-64',
     'windows-x86': 'Windows 11, 32-bit (x86) hosts',
     'linux-x86_64': 'Linux x86-64, glibc 2.35 or later',
+    # DIAG-51: Convolver Doctor, attached on its own, is the 32-bit build,
+    # which runs on every Windows computer.
+    DOCTOR: 'Windows, any processor',
 }
 
 
@@ -202,7 +207,9 @@ def check_sums(root):
 
 
 def select(candidate, platforms):
-    """The files to attach, in a stable order: each platform's ZIP and installers, then the source."""
+    """The files to attach, in a stable order: each platform's ZIP and
+    installers, then the programs attached on their own (Convolver Doctor,
+    DIAG-51), then the source."""
     records = {record['id']: record for record in candidate['platforms']}
     missing = [name for name in platforms if name not in records]
     if missing:
@@ -213,6 +220,12 @@ def select(candidate, platforms):
         files += [(record['artifact'], name, 'ZIP archive')]
         files += [(installer, name, 'installer') for installer in record.get('installers', [])]
         sources.add(record['source'])
+    files += [
+        (tool, DOCTOR, 'Convolver Doctor')
+        for name in platforms
+        for tool, packaged in records[name].get('tools', {}).items()
+        if packaged == 'bin/convolver-doctor.exe'
+    ]
     if len(sources) != 1:
         raise ValueError('the published platforms must share one corresponding-source archive')
     files.append((sources.pop(), None, 'corresponding source'))
@@ -537,6 +550,7 @@ def notes(
     windows = any(platform and platform.startswith('windows-') for _, platform, _ in files)
     # REL-28: the notes mention the 32-bit package only when it is attached.
     windows_32_bit = any(platform == 'windows-x86' for _, platform, _ in files)
+    doctor = next((name for name, platform, _ in files if platform == DOCTOR), None)
     if production:
         signing, generated = production_lines(production, candidate, docs, base, tag)
     else:
@@ -643,6 +657,19 @@ def notes(
             if windows_32_bit
             else []
         ),
+        *(
+            [
+                (
+                    f'If Convolver will not install on Windows, or a host does not find or load it, run '
+                    f'[`{doctor}`]({base}/releases/download/{tag}/{doctor}). Convolver Doctor describes the '
+                    'Convolver installations and plug-in copies on the computer and changes nothing; **Copy Report** '
+                    'copies its report for a problem report. Each installer also installs it, in `bin` in the folder '
+                    'you choose.'
+                )
+            ]
+            if doctor
+            else []
+        ),
         '## Install and first use',
         (
             install + f'- [Your first sound in a host]({docs}/first-sound-in-a-host.md), then '
@@ -667,7 +694,8 @@ def notes(
         (
             "Copy Diagnostics from Convolver's window on macOS and Windows, or attach the Convolver log on Linux "
             f'([where it is]({docs}/report-a-problem.md#2-collect-convolvers-messages)). '
-            'Say which system, host and version you used, how you loaded the filter '
+            + ('On Windows, also paste the report Convolver Doctor copies. ' if doctor else '')
+            + 'Say which system, host and version you used, how you loaded the filter '
             "(on macOS and Windows the Choose Filter menu's Choose File…, Try an Example, a recent file or "
             "Reload; in LV2 the host's file chooser; anywhere a preset or a "
             'saved project), '

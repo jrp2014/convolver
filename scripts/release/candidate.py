@@ -26,6 +26,10 @@ from sources import extract
 from symbols import check as check_symbols
 from verify_artifact import request_compile_options
 
+# DIAG-51: Convolver Doctor in the packages, and as its own release file.
+DOCTOR_FILE = 'bin/convolver-doctor.exe'
+DOCTOR_ASSET = 'Convolver-Doctor-{version}-windows-x86-unsigned.exe'
+
 
 def run(command, **kwargs):
     subprocess.run([str(arg) for arg in command], check=True, **kwargs)
@@ -470,6 +474,15 @@ def package(archive, identifier, work, output, nsis=None):
     elif platform.system() == 'Darwin':
         installer = output / filename.replace('.zip', '-unsigned.pkg')
         macos_installer(stage, work / 'installer', source, policy, formats, installer)
+    # DIAG-51: Convolver Doctor also on its own, for a computer where
+    # Convolver will not install or load: the 32-bit build, which runs on
+    # every Windows computer, copied from the checked final ZIP, so it is
+    # the file of that name in the package (promotion_gate.py checks this).
+    tools = {}
+    if candidate['os'] == 'Windows' and candidate['architecture'] == 'x86':
+        doctor = output / DOCTOR_ASSET.format(version=policy['version'])
+        shutil.copyfile(relocated / DOCTOR_FILE, doctor)
+        tools[doctor] = DOCTOR_FILE
     # Keep manifests outside archives too, for review without executing anything.
     sidecar = output / (identifier + '-artifact-manifest.json')
     shutil.copyfile(artifact_manifest, sidecar)
@@ -477,6 +490,7 @@ def package(archive, identifier, work, output, nsis=None):
         {'name': p.name, 'sha256': sha256(p), 'kind': kind}
         for p, kind in [(zip_path, 'binary'), (source_archive, 'source'), (sidecar, 'manifest')]
         + ([(installer, 'installer')] if installer else [])
+        + [(tool, 'tool') for tool in tools]
     ]
     sealed = json.loads(artifact_manifest.read_text(encoding='utf-8'))
     record = {
@@ -496,6 +510,8 @@ def package(archive, identifier, work, output, nsis=None):
         'source_rebuild': 'passed',
         'final_archive': 'passed',
         'installers': [installer.name] if installer else [],
+        # Each program attached on its own, and the file in the ZIP it is.
+        'tools': {tool.name: packaged for tool, packaged in tools.items()},
         'installer_evidence': {},
         'dependencies': {
             name: {key: dep[key] for key in ('version', 'revision', 'sha256')}

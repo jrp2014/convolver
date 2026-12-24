@@ -143,7 +143,6 @@ goes first whenever one is found.
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
-| **DIAG-51** | Convolver Doctor in both installers | PRs #789 and #792, which change the Windows installer |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -293,26 +292,6 @@ Media Foundation items are parked by owner decision instead.
 - [ ] **DIAG-9 — Numbers in the user's locale.** Low priority. **Done when**
   the window shows numbers in the system locale from one formatting path,
   Status and the log stay plain, and a test covers other separators.
-- [ ] **DIAG-51 — Convolver Doctor.** A small read-only Windows program,
-  `convolver-doctor.exe`, that describes Convolver on the computer it runs
-  on for a problem report: Windows and its runtimes, both installers'
-  entries, every copy of the plug-in in the folders hosts scan (each
-  binary's real architecture, version and missing libraries), which copy
-  each kind of host finds, and the Convolver log's recent sessions,
-  bridged ones included. Both architectures installed side by side is
-  normal; two copies for one architecture, an entry without its files and
-  a binary hosts cannot load need attention. It loads no Convolver code and
-  links its C++ runtime in, so it works when the plug-in cannot. Asked for
-  by jrp on 24 December 2026, after a user's 64-bit VSTHost failure
-  (PR #789). The program, its report and its tests are in PR #799;
-  installing it with both installers, beside the command-line tools, waits
-  for PRs #789 and #792, and so does offering it on each release page as a
-  download of its own, for a computer whose installation is broken. Not yet
-  checked: whether the recorded Visual C++ runtime is new enough for the
-  plug-in (only that its libraries are present). **Done when** both
-  installers install it, each release page offers it on its own, the user
-  guide's problem-report page names it, and CI runs the 32-bit build on
-  Windows after installing both architectures.
 
 ## Plug-ins: VST3, LV2 and AU
 
@@ -1219,6 +1198,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
+| Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
 | One VST3 input and output bus of 1–16 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
