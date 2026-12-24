@@ -9,6 +9,7 @@ Unicode true
 ; REL-28: x86_64, or x86 for the 32-bit package, which installs to the 32-bit
 ; folders and registry view, so both can be installed side by side.
 !include "${GENERATED}\architecture.nsh"
+!include "${GENERATED}\space.nsh"
 !if "${CONVOLVER_ARCHITECTURE}" == "x86"
   !define CONVOLVER_DISPLAY_NAME "Convolver (32-bit)"
 !else
@@ -131,6 +132,40 @@ Section "Convolver" SecMain
     SetErrorLevel 1
     Abort
   ${EndIf}
+  ; REL-55: the previous version is removed before the new files are
+  ; written, so a drive without room for them would leave neither. Ask for
+  ; the room the new files take, on each drive, as if nothing were freed. A
+  ; drive whose free space cannot be read is not held against the upgrade.
+  ${GetRoot} "$INSTDIR" $R1
+  ${GetRoot} "${CONVOLVER_COMMON_BUNDLE}" $R2
+  ${If} $R1 == $R2
+    IntOp $R3 ${CONVOLVER_INSTALL_MB} + ${CONVOLVER_BUNDLE_MB}
+    StrCpy $R2 ""
+  ${Else}
+    StrCpy $R3 ${CONVOLVER_INSTALL_MB}
+  ${EndIf}
+  StrCpy $R4 ${CONVOLVER_BUNDLE_MB}
+  ${Do}
+    ClearErrors
+    ${DriveSpace} "$R1\" "/D=F /S=M" $R5
+    ${IfNot} ${Errors}
+    ${AndIf} $R5 < $R3
+      ${If} $PreviousVersion != ""
+        StrCpy $3 " Convolver $PreviousVersion is still installed and works."
+      ${Else}
+        StrCpy $3 ""
+      ${EndIf}
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installation needs $R3 MB free on $R1, and $R5 MB is free there. Make room on that drive, and run this setup again." /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    ${If} $R2 == ""
+      ${Break}
+    ${EndIf}
+    StrCpy $R1 $R2
+    StrCpy $R3 $R4
+    StrCpy $R2 ""
+  ${Loop}
   StrCmp $PreviousInstallDir "" install
   IfFileExists "$PreviousInstallDir\Uninstall.exe" 0 install
   ExecWait '"$PreviousInstallDir\Uninstall.exe" /S _?=$PreviousInstallDir' $0

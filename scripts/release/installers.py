@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import shlex
 import shutil
 from pathlib import Path, PurePosixPath
@@ -475,6 +476,17 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None, p
         previous = ' '.join(f'"{name}"' for name in (*INSTALL_FOLDER_NAMES, *OLDER_INSTALL_FOLDER_NAMES))
         (output / 'previous-files.nsh').write_text(
             f"; REL-55: what the previous version installed in its install folder.\nStrCpy $0 '{previous}'\n",
+            encoding='utf-8',
+        )
+        # REL-55: the room the new files take on each drive, checked before
+        # the previous version is removed. Rounded up, with a tenth more for
+        # the file system's own rounding and the uninstaller it writes.
+        sizes = {'bundle': 0, 'install': 0}
+        for name, target in mapping.items():
+            sizes['bundle' if target.startswith(common + '\\') else 'install'] += (stage / name).stat().st_size
+        megabytes = {part: math.ceil(size * 1.1 / 2**20) + 1 for part, size in sizes.items()}
+        (output / 'space.nsh').write_text(
+            f'!define CONVOLVER_BUNDLE_MB {megabytes["bundle"]}\n!define CONVOLVER_INSTALL_MB {megabytes["install"]}\n',
             encoding='utf-8',
         )
         # REL-28: the installer's architecture (packaging/windows/installer.nsi).

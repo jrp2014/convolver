@@ -146,7 +146,9 @@ remove the previous version's files and the plug-in bundle. If a plug-in
 host or another program has one of them open, the installer stops with a
 message naming the file, and the previous version stays installed and
 works: close your plug-in hosts, or restart Windows, and run the
-installer again (a silent installation ends with exit code 1).
+installer again (a silent installation ends with exit code 1). It also
+stops, in the same way, when a drive has no room for the new files: it asks
+for all of their size, as if the previous version freed nothing.
 
 The installer then removes the previous version's files. It replaces a
 Convolver bundle copied by hand into the shared VST3 folder as a whole.

@@ -9,7 +9,8 @@
   installer checks that Windows will let it remove each of the previous
   version's files and the plug-in bundle; if a program holds one, it stops
   with a message naming the file, and the previous version stays installed
-  and works. See
+  and works. It also stops, with nothing changed, when a drive has no room
+  for the new files. See
   [upgrading on Windows](../docs/use/install.md#upgrading-on-windows).
 
 ## For contributors
@@ -20,7 +21,9 @@
   bundle, which is removed whole, the way removal needs and names the first
   one another program holds; the uninstaller, which
   REL-54 may rename while it runs, needs only to be movable. The installer
-  carries it as `install-probe.exe` and runs it before the old uninstaller.
+  carries it as `install-probe.exe` and runs it before the old uninstaller,
+  then checks each drive's free space against `space.nsh`, which
+  `installers.py` writes from the new files' sizes.
 - Release tests (REL-55): `windows_installer.py` holds the uninstaller, the
   plug-in and a tool open in turn and checks that each upgrade stops and
   leaves every file as it was, a file of the user's own included; the clean machines

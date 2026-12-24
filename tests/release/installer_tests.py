@@ -706,6 +706,8 @@ class InstallerTests(unittest.TestCase):
             stage, output = Path(temporary) / 'stage', Path(temporary) / 'installer'
             (stage / plugin).parent.mkdir(parents=True)
             (stage / plugin).write_bytes(b'owned')
+            (stage / 'bin').mkdir()
+            (stage / 'bin/convolver.exe').write_bytes(bytes(3 * 2**20))
             reader, probe = Path(temporary) / 'reader.exe', Path(temporary) / 'probe.exe'
             # REL-31: no Windows installer without its moduleinfo.json reader,
             # nor (REL-55) its check for files in use.
@@ -737,6 +739,14 @@ class InstallerTests(unittest.TestCase):
             # The bundle is removed whole, so its folders are checked too.
             self.assertIn('--whole "${CONVOLVER_COMMON_BUNDLE}"', main[: main.index('ExecWait')])
             self.assertIn('--movable "Uninstall.exe"', main)
+            # REL-55: and that each drive has room for the new files, with a
+            # tenth more, rounded up, and 1 MB besides.
+            self.assertLess(main.index('${DriveSpace}'), main.index('ExecWait'))
+            self.assertEqual(
+                (output / 'space.nsh').read_text(encoding='utf-8'),
+                '!define CONVOLVER_BUNDLE_MB 2\n!define CONVOLVER_INSTALL_MB 5\n',
+            )
+            self.assertIn('!include "${GENERATED}\\space.nsh"', nsis)
             previous = (output / 'previous-files.nsh').read_text(encoding='utf-8')
             for name in ('bin', 'docs', 'examples', 'licenses', 'VERSION.txt', 'artifact-manifest.json', 'presets'):
                 self.assertIn(f'"{name}"', previous)
