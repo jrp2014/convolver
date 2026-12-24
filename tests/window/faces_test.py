@@ -476,7 +476,25 @@ def check(args, env, scratch, notes):
                 max(apart) <= 80 * scale, f'{when}, the tooltip is at {tx}, {ty}, away from the pointer at {px}, {py}'
             )
             xdo('mousemove', '5', '5')
-            wait_for(lambda: tip() is None, 'the tooltip to go')
+
+            def still_there():
+                """What is on the screen that was not before, for a failure's message."""
+                said = []
+                for window, place in root_children(env).items():
+                    if window in before:
+                        continue
+                    named = run(['xprop', '-id', str(window), 'WM_CLASS', 'WM_NAME', '_NET_WM_WINDOW_TYPE'], env)
+                    state = re.search(r'Map State: (\w+)', run(['xwininfo', '-id', str(window)], env).stdout)
+                    said.append(
+                        f'window {window:#x} at {place}, {state.group(1) if state else "state unknown"}, '
+                        + '; '.join(named.stdout.split('\n')).strip('; ')
+                    )
+                return (
+                    f'the tooltip to go {when}: the pointer was put at 5, 5 and is at '
+                    f'{xdo("getmouselocation")}; still on the screen: {" | ".join(said) or "nothing"}'
+                )
+
+            wait_for(lambda: tip() is None, still_there)
 
         tooltip('on opening')
 
