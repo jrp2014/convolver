@@ -91,7 +91,7 @@ if (-not $main) {
             Write-Output "  $path > '$label' id=$id$(if ($sub -ne [IntPtr]::Zero) { ' (menu)' })"
             if ($sub -ne [IntPtr]::Zero) {
                 Walk $sub "$path > $label"
-            } elseif (-not $script:found -and $path -match 'Plug' -and $label -match '^&?Edit') {
+            } elseif (-not $script:found -and ($path -replace '&', '') -match 'PlugIn > Window' -and $label -match '^&?Edit') {
                 $script:found = @($id, "$path > $label")
             }
         }
