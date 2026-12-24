@@ -1465,7 +1465,8 @@ How each adapter meets the contract where its format differs:
   On macOS both formats intercept plain Escape in the field editor
   (PLUG-115), leaving input method composition alone. Cancelling restores
   the current host value without an edit. With nothing to cancel, VST3
-  returns Escape to the host before AppKit can use it for completion.
+  returns Escape to the host before AppKit can use it for completion; the
+  Audio Unit has no such offer to answer, so there AppKit keeps it.
   REAPER offers no keys to the Audio Unit (AU-25). Tested by `vst3.editor`
   (`host_keys()`, and `plot_options()` on Windows) and `au.editor`.
 - **Plot options for screen readers (PLUG-111).** The button is a menu

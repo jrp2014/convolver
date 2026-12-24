@@ -76,6 +76,13 @@ pre-commit runs it whenever the file changes.
   line, and easy to read; before, faded labels could be as faint as 2.3:1
   against the plot on Windows ([Convolver's
   window]({docs}/plugin-window.md#what-the-window-shows)).
+- **Escape cancels a value you are typing, on macOS too.** In the Gain or
+  Mix box, Escape now puts the current setting back and sets nothing, in
+  the VST3 plug-in and the Audio Unit, as on Windows. Before, the number
+  stayed in the box, and closing the window or leaving the box could still
+  set it and change the sound. With nothing typed, the VST3 plug-in leaves
+  Escape to the host, so in REAPER a second Escape closes the FX window
+  ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
 - The status word at the top of the window keeps one place and width, so a
   change between Waiting for host, Active and Bypassed no longer moves the
   filter's name or the status, on macOS and Windows.
@@ -170,6 +177,10 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
+- GarageBand's Undo does not take back a change to a plug-in's settings, as
+  with Apple's own AUPeakLimiter: straight after you insert Convolver, it removes it from
+  the track, and Redo brings it back
+  ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
@@ -193,7 +204,9 @@ pre-commit runs it whenever the file changes.
   bar and playback inside the window and each problem shown whole or
   scrolling, and on Windows a long refusal, Bypass and each workspace again
   at 125% to 250% scaling; the top line's controls staying put as the
-  status changes; Convolver Doctor's report against made-up installations,
+  status changes; in both Mac windows, Escape cancelling a typed Gain or Mix
+  value, with nothing set on closing the window afterwards, and in the VST3
+  plug-in the next Escape left to the host; Convolver Doctor's report against made-up installations,
   and each installed copy run with both Windows packages installed,
   changing nothing; Response's finding read at the plot's smoothing and at
   1/6 octave; and the log's session line naming the word size and file.

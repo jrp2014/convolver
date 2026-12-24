@@ -65,8 +65,12 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 ## GarageBand
 
 - To discard a number you are typing in Gain or Mix, press Escape
-  before leaving the box. GarageBand's project Undo can remove the whole
-  plug-in, even after you change a setting.
+  before leaving the box. GarageBand's **Undo** does not take back a change
+  to a plug-in's settings: straight after you insert Convolver, it removes
+  Convolver from the track, whatever you have set since, and **Redo** brings
+  it back with those settings; later, it may offer only *Can't Undo*. It
+  does the same with Apple's own AUPeakLimiter (GarageBand 10.4.15,
+  24 December 2026). To go back, set the old value again in the window.
 - GarageBand runs an effect on a mono track with one channel: put a stereo
   filter on a stereo track; the window's refusal note says so
   ([Convolver's window](plugin-window.md)).
