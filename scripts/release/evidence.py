@@ -441,6 +441,30 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
     return evidence, notes
 
 
+def gain_results(smoke):
+    """Keep Q4's window observations separate from playback eligibility."""
+    if not smoke.get('structured') or smoke.get('mode') not in ('window', 'extended'):
+        return []
+    answers = smoke['answers']
+    lines = ['### Gain and Escape (Q4)', '']
+    # Earlier walkthroughs recorded one answer per host. Its result says
+    # nothing about any one key, even when the combined answer was "ok".
+    for host in ('REAPER', 'GarageBand'):
+        key = f'{host}.Q4'
+        if key in answers:
+            lines.append(f'- {host} (combined answer): **{answers[key]["result"]}**')
+            continue
+        steps = [('return', 'Return'), ('escape', 'Escape')]
+        if host == 'REAPER':
+            steps.append(('second', 'second Escape'))
+            steps.append(('undo', 'Undo'))
+        steps.append(('close', 'close and reopen'))
+        for step, label in steps:
+            result = answers.get(f'{key}.{step}', {}).get('result', 'missing')
+            lines.append(f'- {host} {label}: **{result}**')
+    return [*lines, '']
+
+
 def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today):
     """The Markdown skeleton of the evidence record, with what CI showed
     filled in and what a person writes marked **To write**."""
@@ -498,6 +522,7 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
         ]
         if skipped:
             lines += ['Skipped automatic checks:', '', *skipped, '']
+        lines += gain_results(smoke)
         if smoke['answers']:
             lines += ['<details><summary>Guided answers</summary>', '']
             for key, answer in smoke['answers'].items():

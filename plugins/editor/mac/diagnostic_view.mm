@@ -1579,6 +1579,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (NSResponder* first = window.firstResponder;
         [first isKindOfClass:[NSTextView class]] && !static_cast<NSTextView*>(first).editable)
         return NO;
+    if ([settings_ leavesEscapeToHost:event focus:focus])
+        return NO;
     // Up the responder chain from the focus, as AppKit sends it: a key no
     // view uses reaches this view's keyDown:, which marks it unused.
     hostKey_ = event;

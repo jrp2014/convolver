@@ -428,6 +428,38 @@ class EvidenceTests(Fixture):
         self.assertNotIn('GarageBand', {e.get('host') for e in drafted['evidence']})
         self.assertTrue(any('GarageBand was not installed' in gap for gap in notes['missing']))
 
+    def test_old_q4_is_never_split_into_inferred_results(self):
+        for host in ('REAPER', 'GarageBand'):
+            self.session['answers'][f'{host}.Q4'] = {'label': 'Gain?', 'result': 'fail', 'note': 'Undo removed insert'}
+        summary = evidence.gain_results(evidence.smoke_facts(self.smoke_log))
+        self.assertIn('- GarageBand (combined answer): **fail**', summary)
+        self.assertFalse(any('Return' in line or 'Undo' in line for line in summary))
+        self.session['mode'] = 'core'
+        self.assertEqual(evidence.gain_results(evidence.smoke_facts(self.smoke_log)), [])
+
+    def test_q4_reports_only_the_applicable_keys_without_changing_playback_evidence(self):
+        before, _ = self.draft()
+        for key, result in [
+            ('REAPER.Q4.second', 'ok'),
+            ('REAPER.Q4.undo', 'skip'),
+            ('REAPER.Q4.close', 'ok'),
+            ('GarageBand.Q4.escape', 'fail'),
+        ]:
+            self.session['answers'][key] = {'label': 'Gain?', 'result': result, 'note': 'check focus'}
+        after, notes = self.draft()
+        self.assertEqual(before, after)
+        self.assertIn('smoke test: GarageBand.Q4.escape "Gain?" failed (check focus)', notes['missing'])
+        for mode in ('window', 'extended'):
+            self.session['mode'] = mode
+            summary = evidence.gain_results(evidence.smoke_facts(self.smoke_log))
+            self.assertIn('- REAPER second Escape: **ok**', summary)
+            self.assertLess(
+                summary.index('- REAPER Undo: **skip**'), summary.index('- REAPER close and reopen: **ok**')
+            )
+            self.assertIn('- GarageBand Return: **missing**', summary)
+            self.assertIn('- GarageBand Escape: **fail**', summary)
+            self.assertFalse(any('GarageBand Undo' in line or 'GarageBand second' in line for line in summary))
+
     def test_report_lists_what_a_person_writes(self):
         self.session['automatic']['H.restore'] = {'label': 'Restore', 'result': 'skip', 'note': 'No Rosetta'}
         self.session['automatic']['H.extra'] = {'label': 'H2 REAPER under Rosetta', 'result': 'fail', 'note': ''}
@@ -456,6 +488,7 @@ class EvidenceTests(Fixture):
         self.assertIn('Failed automatic checks:\n\n- H2 REAPER under Rosetta', text)
         self.assertIn('- smoke test: "H2 REAPER under Rosetta" failed', text)
         self.assertIn('Did the echo fade three times? **ok** three repeats', text)
+        self.assertIn('### Gain and Escape (Q4)', text)
         self.assertIn('what the workloads run showed', text)
         self.assertIn('- attempt 1: failure', text)
         for name, digest in self.digests.items():
@@ -530,9 +563,13 @@ class LogTests(unittest.TestCase):
         old = evidence.smoke_facts(
             'EVIDENCE os_build 26C62 (macOS 27.3), arm64, Apple M5 Max\n'
             'EVIDENCE REAPER 7.86, GarageBand 10.4.15\n'
-            'MANUAL: G2. Heard the echo?\n  -> ok three repeats\nEVIDENCE finished\n'
+            'EVIDENCE walkthrough window\n'
+            'MANUAL: G2. Heard the echo?\n  -> ok three repeats\n'
+            'MANUAL: REAPER Q4. Gain?\n  -> Escape took the key\nEVIDENCE finished\n'
         )
         self.assertEqual(old['answers']['1']['note'], 'ok three repeats')
+        self.assertEqual(old['answers']['2']['note'], 'Escape took the key')
+        self.assertEqual(evidence.gain_results(old), [])
         for test in evidence.SMOKE_TESTS:
             self.assertIn('older transcript', evidence.smoke_gap(old, test))
 
