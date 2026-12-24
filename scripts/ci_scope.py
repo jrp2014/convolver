@@ -352,6 +352,7 @@ PUBLISH_ONLY = (
     'scripts/release/prepare_release.py',
     'tests/release/prepare_release_tests.py',
     'scripts/release/evidence.py',
+    'scripts/release/smoke.py',
     'tests/release/evidence_tests.py',
 )
 # Code for which a pull request still builds the candidates (CI-34): how the

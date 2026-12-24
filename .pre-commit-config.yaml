@@ -203,7 +203,7 @@ repos:
         pass_filenames: false
         files: |
           (?x)^(
-            scripts/release/(evidence|promotion_gate|contract)\.py|
+            scripts/release/(evidence|smoke|promotion_gate|contract)\.py|
             scripts/mac_smoke\.sh|
             tests/release/(evidence|gate)_tests\.py|
             tests/release/clean_machines\.json|
@@ -286,6 +286,7 @@ repos:
             scripts/mac_smoke\.sh|
             tests/mac_smoke_tests\.py|
             scripts/release/generate_examples\.py|
+            scripts/release/smoke\.py|
             examples/first-use/|
             examples/host-audio/|
             portable/|

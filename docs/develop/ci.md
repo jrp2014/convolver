@@ -486,7 +486,7 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
 - release files: `scripts/release/`, `tests/release/`, `packaging/` and the
   candidate workflow itself, apart from what only publishing reads (CI-62):
   the release evidence in `packaging/evidence/`, and
-  `scripts/release/prepare_release.py` and `evidence.py` and their tests,
+  `scripts/release/prepare_release.py`, `evidence.py`, `smoke.py` and their tests,
   which `candidate.py` never reads. A change to the evidence or the script runs
   lint and the publish workflow's dry run only, and one to the script's
   tests alone runs lint only, whose pre-commit runs them;
