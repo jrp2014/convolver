@@ -16,8 +16,9 @@
 
 - Windows installers (REL-55): a small helper,
   `convolver-install-probe` (`plugins/vst3/install_probe.cpp`, tested by
-  `vst3.install_probe`), opens every installed file the way removal needs
-  and names the first one another program holds; the uninstaller, which
+  `vst3.install_probe`), opens every installed file, and each folder of the
+  bundle, which is removed whole, the way removal needs and names the first
+  one another program holds; the uninstaller, which
   REL-54 may rename while it runs, needs only to be movable. The installer
   carries it as `install-probe.exe` and runs it before the old uninstaller.
 - Release tests (REL-55): `windows_installer.py` holds the uninstaller, the

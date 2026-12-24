@@ -734,7 +734,8 @@ class InstallerTests(unittest.TestCase):
             check = main.index('nsExec::ExecToStack \'"$PLUGINSDIR\\install-probe.exe"')
             self.assertLess(check, main.index('ExecWait'))
             self.assertLess(check, main.index('!include "${GENERATED}\\install-files.nsh"'))
-            self.assertIn('"${CONVOLVER_COMMON_BUNDLE}"', main[: main.index('ExecWait')])
+            # The bundle is removed whole, so its folders are checked too.
+            self.assertIn('--whole "${CONVOLVER_COMMON_BUNDLE}"', main[: main.index('ExecWait')])
             self.assertIn('--movable "Uninstall.exe"', main)
             previous = (output / 'previous-files.nsh').read_text(encoding='utf-8')
             for name in ('bin', 'docs', 'examples', 'licenses', 'VERSION.txt', 'artifact-manifest.json', 'presets'):

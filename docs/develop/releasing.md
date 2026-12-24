@@ -165,6 +165,10 @@ it reads, before installing anything, with `convolver-moduleinfo-reader.exe`:
 the VST3 SDK's own parser, built for the installer's architecture with the
 plug-in and carried inside the installer (REL-31;
 [`moduleinfo_reader.cpp`](../../plugins/vst3/moduleinfo_reader.cpp)).
+Before an upgrade changes anything, it runs `install-probe.exe`, also built
+with the plug-in, on the bundle and the previous version's files, and stops
+with nothing changed if another program holds one (REL-55;
+[`install_probe.cpp`](../../plugins/vst3/install_probe.cpp)).
 
 The VST trademark wording jrp approved, and Steinberg's VST Compatible logo,
 are in the README, every packaged guide that mentions VST, the VST3 bundle's

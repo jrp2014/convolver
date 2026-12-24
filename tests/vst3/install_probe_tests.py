@@ -8,7 +8,9 @@ not, 2 for a command line it cannot read. On Windows the files are also held
 as other programs hold them: open sharing only reading, as a reader or an
 uninstaller does; mapped as a running program or a loaded library, which a
 --movable file may be (the installer renames it, REL-54); and open sharing
-everything, which never stops an upgrade.
+everything, which never stops an upgrade. A folder after --whole is removed
+whole, so a folder in it held as a program's working folder is, stops it
+too; a read-only file is free, since the installer clears the attribute.
 
 Usage: install_probe_tests.py PROBE
 """
@@ -31,7 +33,7 @@ class Held:
     """A file held open with the given sharing (1 read, 2 write, 4 delete),
     or mapped as a program image when image is set."""
 
-    def __init__(self, path, share, *, image=False):
+    def __init__(self, path, share, *, image=False, folder=False):
         from ctypes import wintypes
 
         kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -57,8 +59,15 @@ class Held:
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         self.kernel32 = kernel32
         generic_read, generic_execute, open_existing = 0x80000000, 0x20000000, 3
+        backup_semantics = 0x02000000  # Needed to open a folder.
         self.handle = kernel32.CreateFileW(
-            str(path), generic_read | generic_execute, share, None, open_existing, 0, None
+            str(path),
+            generic_read | generic_execute,
+            share,
+            None,
+            open_existing,
+            backup_semantics if folder else 0,
+            None,
         )
         if self.handle in (None, wintypes.HANDLE(-1).value):
             raise ctypes.WinError(ctypes.get_last_error())
@@ -105,6 +114,8 @@ def main():
         expect('missing paths', probe(program, root / 'missing', '--movable', root / 'missing.exe'), (0, ''))
         expect('no paths', probe(program), (0, ''))
         expect('--movable without a path', probe(program, '--movable')[0], 2)
+        expect('--whole without a path', probe(program, tool, '--whole')[0], 2)
+        expect('a whole folder', probe(program, '--whole', bundle), (0, ''))
         if sys.platform == 'win32':
             share_read, share_write, share_delete = 0x1, 0x2, 0x4
             with Held(binary, share_read):
@@ -112,6 +123,23 @@ def main():
                 expect('a movable file held by a reader', probe(program, '--movable', binary), (1, str(binary)))
             with Held(binary, share_read | share_write | share_delete):
                 expect('a file held sharing everything', probe(program, bundle), (0, ''))
+            # A program working in a folder holds it as a command prompt does.
+            folder = binary.parent
+            with Held(folder, share_read | share_write, folder=True):
+                expect('a held folder, removed whole', probe(program, '--whole', bundle), (1, str(folder)))
+                expect('a held folder, files only', probe(program, bundle), (0, ''))
+            with Held(bundle, share_read | share_write, folder=True):
+                expect('the held folder itself', probe(program, '--whole', bundle), (1, str(bundle)))
+            # Windows opens a read-only file for writing to nobody.
+            read_only = 0x1
+            kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel32.SetFileAttributesW(str(tool), read_only)
+            try:
+                expect('a read-only file', probe(program, tool), (0, ''))
+                with Held(tool, share_read):
+                    expect('a read-only file held by a reader', probe(program, tool), (1, str(tool)))
+            finally:
+                kernel32.SetFileAttributesW(str(tool), 0x80)
             # A program as Windows maps it to run it, or a host its library.
             image = root / 'program.exe'
             shutil.copyfile(program, image)

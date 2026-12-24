@@ -502,7 +502,8 @@ what they are built from or hold (CI-34, approved by jrp on 8 November 2026):
   Windows installers' `moduleinfo.json` reader,
   `plugins/vst3/moduleinfo_reader.cpp`, with the fixture
   `tests/vst3/moduleinfo_fixture.py` that `windows_installer.py` seeds
-  copies with (REL-31; the VST3 workflow tests both too);
+  copies with (REL-31; the VST3 workflow tests both too), and their check
+  for files in use, `plugins/vst3/install_probe.cpp` (REL-55);
 - the macOS window, `plugins/editor/`;
 - the build configuration: the top-level `CMakeLists.txt`, `cmake/`, the
   VST3, Audio Unit and LV2 `CMakeLists.txt`, the LV2 bundle's

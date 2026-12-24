@@ -99,9 +99,10 @@ Section "Convolver" SecMain
   ; replaces the bundle whole (install-files.nsh), so a file a host or
   ; another program has open would leave neither version whole. Before
   ; either starts, every one of those files must be free to delete: the
-  ; bundle's, and what the previous version installed in its folder. Its
-  ; uninstaller need only be free to move (REL-54, below). Otherwise stop,
-  ; with the previous version as it was.
+  ; bundle's, with its folders (a program working in one holds it), and
+  ; what the previous version installed in its folder. Its uninstaller need
+  ; only be free to move (REL-54, below). Otherwise stop, with the previous
+  ; version as it was.
   ; Names in the previous folder are given from inside it, so the command
   ; stays short whatever the folder's name.
   StrCpy $0 ""
@@ -111,7 +112,7 @@ Section "Convolver" SecMain
     StrCpy $0 '$0 --movable "Uninstall.exe"'
     SetOutPath "$PreviousInstallDir"
   ${EndIf}
-  nsExec::ExecToStack '"$PLUGINSDIR\install-probe.exe" "${CONVOLVER_COMMON_BUNDLE}" $0'
+  nsExec::ExecToStack '"$PLUGINSDIR\install-probe.exe" --whole "${CONVOLVER_COMMON_BUNDLE}" $0'
   Pop $1
   Pop $2
   ; Out of the folder the previous uninstaller removes.
@@ -123,9 +124,9 @@ Section "Convolver" SecMain
       StrCpy $3 ""
     ${EndIf}
     ${If} $1 == 1
-      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 Windows is using this file, which the installation has to replace:$\r$\n$2$\r$\nClose your plug-in hosts and any program using it, or restart Windows, and run this setup again." /SD IDOK
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 A program is using this file or folder, in a place the installation has to change:$\r$\n$2$\r$\nClose your plug-in hosts and any program using it, or restart Windows, and run this setup again." /SD IDOK
     ${Else}
-      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not check whether Windows is using the files it has to replace (the check ended with $1). Restart Windows and run this setup again." /SD IDOK
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not finish checking whether a program is using the files it has to replace (the check ended with $1): it could not open one of the folders, or could not run the check at all. Make sure your account can open the Convolver folders and ${CONVOLVER_COMMON_BUNDLE}, and run this setup again." /SD IDOK
     ${EndIf}
     SetErrorLevel 1
     Abort
