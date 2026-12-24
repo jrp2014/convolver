@@ -36,3 +36,15 @@
 - [x] **REL-55 — Keep the working version when a Windows upgrade fails.**
   24 December 2026, PR #792
   ([upgrading on Windows](../docs/use/install.md#upgrading-on-windows)).
+
+## Decisions: Releases
+
+- **24 December 2026.** For REL-55 jrp chose two checks before a Windows
+  upgrade removes anything: that no program holds a file or bundle folder
+  it has to remove, and that each drive has room for the new files. "It
+  covers the most likely upgrade failures with relatively little additional
+  complexity." He deferred a tested C++ helper that would put the previous
+  version back on any failure ("Full rollback remains desirable, but the
+  additional implementation and testing burden isn't justified at
+  present"); it is REL-59, and the residual risk is documented. See
+  [upgrading on Windows](../docs/use/install.md#upgrading-on-windows).
