@@ -1220,6 +1220,35 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-120 — A remembered size leaves room for the host's frame.**
+  24 December 2026
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
+- [x] **AU-27 — The out-of-process Audio Unit test checks the content.**
+  24 December 2026
+  ([plug-in testing](docs/develop/plugin-testing.md#audio-unit-tests)).
+- [x] **REL-58 — Separate answers for what the evidence needs.**
+  24 December 2026 ([#795](https://github.com/jrp2014/convolver/pull/795),
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **REL-57 — Smoke evidence names the candidate that played.**
+  24 December 2026 ([#795](https://github.com/jrp2014/convolver/pull/795),
+  [release evidence](docs/develop/releasing.md#drafting-the-release-evidence)).
+- [x] **REL-56 — Both Windows packages on one computer.** 23 December
+  2026, PR #789 ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **HOST-27 — The 64-bit VSTHost in CI.** 23 December 2026, PR #789
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **DIAG-50 — Which file and architecture a log session ran.**
+  23 December 2026, PR #789
+  ([the Convolver log](docs/use/plugin-status.md#the-convolver-log)).
+- [x] **HOST-28 — Move repeatable walkthrough checks into CI.**
+  23 December 2026 ([#790](https://github.com/jrp2014/convolver/pull/790), [host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **REL-55 — Keep the working version when a Windows upgrade fails.**
+  24 December 2026, PR #792
+  ([upgrading on Windows](docs/use/install.md#upgrading-on-windows)).
+- [x] **PLUG-117 — Four kinds of change, each with its own effect.**
+  24 December 2026, PR #793
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
+- [x] **PLUG-116 — A top line that does not move.** 24 December 2026, PR #793
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
 - [x] **AU-26 — Audio Unit window at its own size in GarageBand.** 23
   December 2026, PR #785. The 1.4.68 Mac smoke found GarageBand opening
   the window at 1123 by 162 points, only the top line showing; the next

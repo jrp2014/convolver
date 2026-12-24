@@ -24,6 +24,198 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Windows installers (REL-56): a `Convolver.vst3` in your account's VST3
+  folder (`%LOCALAPPDATA%\Programs\Common\VST3`) with no plug-in for the
+  installer's kind of host, such as the other package's copied there by
+  hand, stays where it is, and the installer now says at the end that those
+  hosts may not find the version it installed, since they look in that
+  folder first. See
+  [upgrading on Windows](docs/use/install.md#upgrading-on-windows).
+- Convolver log (DIAG-50): the first line of each session, and the
+  Software line of **Copy Diagnostics**, say whether the 32-bit or 64-bit
+  build is running and the plug-in file the host loaded, for example
+  `Session: Convolver 1.4.72 (64-bit x86), … loaded from C:\Program
+  Files\Common Files\VST3\Convolver.vst3\Contents\x86_64-win\Convolver.vst3.`
+  A log now shows which installed copy a host chose; when the system does
+  not name the file, the line says so rather than naming the host program.
+  See
+  [the Convolver log](docs/use/plugin-status.md#the-convolver-log).
+- Plug-ins (PLUG-116): the status on the window's top line keeps one
+  place and width for each of its usual words, so a change between
+  Waiting for host, Active and Bypassed no longer moves the filter's name
+  or the status itself, on macOS and Windows. See
+  [Convolver's window](docs/use/plugin-window.md#what-the-window-shows).
+
+### Fixed
+
+- Plug-in window on macOS (TEST-8): a problem's explanation keeps the
+  box's padding below it instead of running to the box's bottom border,
+  as it did with a refused file at 560 by 640.
+- Plug-in window (PLUG-120): a window that remembers a large size now
+  leaves room for the host's own frame on the screen, in every host, and on
+  Windows it measures the monitor the host's window is on instead of the
+  main one. Before, a window as large as the screen could push the host's
+  title bar or plug-in header off it. See
+  [the plug-in window](docs/use/plugin-window.md).
+- Audio Unit (AU-28): in GarageBand, where the window cannot be resized,
+  Convolver's window opens at 560 by 640 points instead of the size you
+  last gave it in another host, which could run off a laptop's screen.
+  See [GarageBand](docs/use/plugin-hosts.md#garageband).
+- VST3 on Windows (DIAG-50): **Technical details** end with their last line,
+  without the empty line or two that could follow it. The window measured
+  the text with DrawText, which breaks lines in other places than the box
+  does and counted the line after the last line break.
+- Windows installers (REL-55): an upgrade no longer starts removing the
+  previous version while a plug-in host still has one of its files open,
+  which could leave no working Convolver. Before it changes anything, the
+  installer checks that Windows will let it remove each of the previous
+  version's files and the plug-in bundle; if a program holds one, it stops
+  with a message naming the file, and the previous version stays installed
+  and works. It also stops, with nothing changed, when a drive has no room
+  for the new files. See
+  [upgrading on Windows](docs/use/install.md#upgrading-on-windows).
+
+### For contributors
+
+- Tests (TEST-8): `usable_everywhere` in `au.editor` and `vst3.editor`
+  checks, at each size in `tests/native/usable_sizes.hpp` (560 by 640 to
+  3440 by 1440, and 420 by 360 forced), through no filter, a filter,
+  Bypass, a refusal (one naming a long hyphenated file) and each workspace,
+  and on Windows Waiting for host, that Choose Filter, the whole status
+  word, Bypass, the workspace bar, the workspace and playback are in the
+  window and the problem's notice shows whole or scrolls; on macOS that
+  nothing in the notice reaches its box's edge, on Windows that the screen
+  shows the status word as it paints it (VST3-52) and that the message box
+  shows its last line, as the box itself wraps it. On Windows it checks the
+  long refusal, Bypass and each workspace again at 120, 144, 192 and 240
+  dpi through the test adapter's `win::test_dpi`. A control counts only
+  when it is shown, inside the window and, on macOS, not clipped by a
+  scroll view; a hidden playback control fails. The size forced smaller
+  checks only Bypass, so on macOS, where the Audio Unit has no Bypass of
+  its own, it checks the view's size alone.
+- Plug-in window (PLUG-120): `opening_size()` keeps `host_frame` (16 by 96
+  units) free within the screen; the Windows editor takes the work area of
+  the foreground window's monitor when that window is the plug-in's
+  process's, otherwise of the monitor under the pointer, in units at that
+  monitor's own DPI (`GetDpiForMonitor`).
+- Plug-in window (AU-28): `host_keeps_window_size()` names the programs
+  whose windows keep their opening size (AUHostingService, where Apple's
+  view hosting runs GarageBand's plug-ins); there the macOS view opens at
+  the first size whatever is remembered. `au.editor`'s
+  `hosting_service_size` checks it under that program name, and
+  `tests/au/remote_view.swift` out of process with 1200 by 900 remembered.
+- Tests (AU-27): `tests/au/remote_view.swift` finds Choose Filter, Show,
+  Gain and Latency in the window it opens out of process, as GarageBand
+  does, as labels on elements wholly inside the window through
+  accessibility, or else reads each label from a capture of the window
+  with Vision's text recognition; it waits for each step by polling with a
+  time limit instead of fixed waits.
+- The Mac smoke test (REL-58) asks for the version, the sample rate and
+  what you hear separately in every host; what else a step shows shares one
+  answer. The release guide says which walkthrough each candidate runs.
+- Release evidence (REL-57) drafts a host test only when the installed
+  version of that format was the candidate's and the tester confirmed the
+  version, sample rate and playback in the host. It reads
+  `smoke-results.tsv`, which the Mac smoke test now writes.
+- Release CI (REL-56): a `windows-side-by-side` job installs both Windows
+  packages on one runner, in both orders: the previous published release of
+  each, an upgrade of each to the candidate, each installed plug-in opened in
+  the VSTHost of its own architecture, then the first uninstalled and the
+  other opened again. The session must name the installed file, version
+  and architecture. Each installer must leave the other package unchanged
+  (`tests/release/windows_side_by_side.py`). The second package's previous
+  release is also removed by its own uninstaller once the first is the
+  candidate, and what both share in the user's account (a per-user
+  `Convolver.vst3` holding both binaries, the log and Older copies) must
+  not change at any step. On 23 December 2026, from
+  1.4.53 to 1.4.71, neither installer touched the other's files or
+  registry values. Once, on 24 December 2026, the job also opened the
+  installed 32-bit 1.4.71 in the 64-bit VSTHost 1.58 with both packages
+  installed: VSTHost ran it through its own VSTHostBridge32.exe without
+  any message, and it started in stereo with no exception (run
+  51467460234); only the log's session line ("32-bit x86", host program
+  vsthostBridge32) shows which copy ran. See [candidates](docs/develop/releasing.md#candidates).
+- Release CI (REL-56): `windows_installer.py` also seeds a per-user copy
+  holding only the other architecture's binary and checks that it stays.
+- VST3 CI (HOST-27): the x64 Windows job opens the x64 build in the 64-bit
+  VSTHost 1.58, as the Win32 job does with the 32-bit one, and requires the
+  session and a stereo start in that process's Convolver log
+  (`tests/vst3/vsthost.ps1 -Architecture x64`). Its archive's SHA-256 is in
+  `tests/vst3/vsthost-x64.sha256`. On 23 December 2026 it loaded and
+  started at 44.1 kHz in stereo with no exception, after a user's report
+  that the 64-bit VSTHost raised one.
+- Tests (DIAG-50): `native.host` checks that the session line names the
+  test program's word size and its own file; `vst3.editor` checks that
+  Technical details' last line ends less than a line above the box's
+  bottom, and moves the focus off the details toggle before checking that
+  taking it from elsewhere scrolls the toggle into view.
+- Tests (HOST-28) move repeatable playback, state and window checks into
+  CI. The [walkthrough](docs/develop/host-testing.md#smoke-test-for-a-release)
+  concentrates on real host behaviour. The evidence report distinguishes
+  automated coverage from observations made in a host.
+- Windows installers (REL-55): a small helper,
+  `convolver-install-probe` (`plugins/vst3/install_probe.cpp`, tested by
+  `vst3.install_probe`), opens every installed file, and each folder of the
+  bundle, which is removed whole, the way removal needs and names the first
+  one another program holds; the uninstaller, which
+  REL-54 may rename while it runs, needs only to be movable. The installer
+  carries it as `install-probe.exe` and runs it before the old uninstaller,
+  then checks each drive's free space against `space.nsh`, which
+  `installers.py` writes from the new files' sizes.
+- Release tests (REL-55): `windows_installer.py` holds the uninstaller, the
+  plug-in and a tool open in turn and checks that each upgrade stops and
+  leaves every file as it was, a file of the user's own included; the clean machines
+  install the candidate again over itself with its uninstaller or plug-in
+  held open (it must stop and change nothing). See
+  [candidates](docs/develop/releasing.md#candidates).
+- Releases (REL-3): 1.4.71 was published on 24 December 2026; the tags
+  v1.4.68 to v1.4.70 before it stay unpublished. The changelog has its
+  heading, and the README, the status page, TODO, the signing guide, the
+  features page and the
+  [host compatibility](docs/project/host-compatibility.md) page name it;
+  the status page keeps 1.4.71's results, among them GarageBand opening
+  the window at a size remembered from REAPER, and 1.4.53's results and
+  candidate runs moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  TEST-9 records the 32-bit VSTHost check that failed once on the tag.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.4.71, its LV2 and Audio Unit state included, which match 1.4.53's byte
+  for byte, their records apart
+  ([files from released builds](tests/upgrade/README.md)).
+- Plug-in window (PLUG-117): `frame_change()` in `portable/window_model`
+  names the kind of change since the last layout (a display update, a
+  choice above the plot, content, a workspace, a resize) from what the
+  layout was made for (`FrameKey`), and `keeps_layout()` says which keep
+  it. Both windows decide whether to keep their layout through it, in
+  place of each one's own flags; what they lay out is unchanged, and
+  restoring a workspace's scroll position and focus stays with each
+  window. `native.window_model` runs filter, status, meter, analysis,
+  problem and workspace changes through it into `frame_layout()` and
+  checks that playback never moves and that a display update keeps what
+  is in view.
+- Plug-in window (PLUG-116): `status_slot_words()` lists the words the
+  status's slot is measured for; the macOS view no longer keeps a fit of
+  the top line made for an earlier word; `vst3.editor` checks that
+  Waiting for host, Active, Bypassed and Active again move none of Choose
+  Filter, the name, the status and Bypass, at the opening width and
+  narrower, on both systems, and `au.editor` that Loaded, Bypassed and
+  Loaded again move none of them.
+- Releases (REL-3): 1.4.71's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 51398989188, its full CI and jrp's
+  core run of the guided Mac smoke test, is in
+  `packaging/evidence/1.4.71.json` and its
+  [record](docs/archive/reviews/2026-12-24-release-evidence-1.4.71.md):
+  27 of 27 automatic checks, the published 1.4.53 upgraded and its project
+  reopened, and jrp's Windows checks at 250% (an upgrade from 1.4.53, the
+  status word after Bypass). GarageBand opens the window at a size
+  remembered from another host and cannot resize it, so it can run off a
+  small screen; jrp chose to publish with that as a known limitation (24
+  December 2026). The first vst3 run on the tag failed once in the Win32
+  VSTHost check (the plug-in never loaded); the run started again passed.
+
 ## [1.4.71] - 2026-12-24
 
 ### Added
