@@ -52,6 +52,17 @@ pre-commit runs it whenever the file changes.
   header stay on the screen; on Windows it measures the monitor the
   host's window is on rather than the main one ([opening the
   window]({docs}/plugin-window.md#opening-the-window)).
+- **Response's finding agrees with its plot.** The finding about the
+  selected speaker now reads its levels at the smoothing the plot shows,
+  and names it, so its figures are the ones on the curve: before, it
+  always used 1/6-octave smoothing, and with Smoothing at None could say
+  −9.2 dB where the plot's Largest cut said −12.9 dB. At another smoothing,
+  More about this filter adds the 1/6-octave reading, which `convolver
+  --inspect --response` keeps. Each curve's label at the end of the plot is
+  now in the text colour, after a short sample of the curve's colour and
+  line, and easy to read; before, faded labels could be as faint as 2.3:1
+  against the plot ([Convolver's
+  window]({docs}/plugin-window.md#what-the-window-shows)).
 - The status word at the top of the window keeps one place and width, so a
   change between Waiting for host, Active and Bypassed no longer moves the
   filter's name or the status, on macOS and Windows.
@@ -166,8 +177,9 @@ pre-commit runs it whenever the file changes.
   whole status word, Bypass, the workspace bar and playback inside the
   window and each problem shown whole or scrolling, through no filter, a
   filter, Bypass, a refusal and each workspace; the top line's controls
-  staying put as the status changes; and the log's session line naming the
-  word size and file.
+  staying put as the status changes; Response's finding read at the plot's
+  smoothing and at 1/6 octave; and the log's session line naming the word
+  size and file.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer

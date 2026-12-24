@@ -1220,6 +1220,12 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-123 — Response's curve labels are readable.**
+  24 December 2026
+  ([the plug-in window](docs/use/plugin-window.md)).
+- [x] **PLUG-122 — Response's finding agrees with its plot.**
+  24 December 2026
+  ([the plug-in window](docs/use/plugin-window.md)).
 - [x] **PLUG-120 — A remembered size leaves room for the host's frame.**
   24 December 2026
   ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).

@@ -50,6 +50,20 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- Plug-in window (PLUG-123): each curve's label at the end of Response's
+  plot is in the text colour, after a short sample of the curve's colour
+  and line pattern. Up to 1.4.71 the labels were in the curve's colour,
+  faded for the speakers not selected, as low as 2.3:1 against the plot
+  on Windows (orange 2.34:1, green 2.58:1), under the 4.5:1 that text
+  needs. See [the plug-in window](docs/use/plugin-window.md).
+- Plug-in window (PLUG-122): Response's finding reads its levels at the
+  smoothing the plot shows and names it, so its figures are the ones on the
+  curve and its labels. Up to 1.4.71 the finding always used 1/6-octave
+  smoothing, so with Smoothing at None it could give −9.2 dB where the
+  plot's Largest cut said −12.9 dB at the same frequency. At another
+  smoothing than 1/6 octave, More about this filter adds the 1/6-octave
+  reading, which `--inspect --response` keeps.
+  See [the plug-in window](docs/use/plugin-window.md).
 - Plug-in window on macOS (TEST-8): a problem's explanation keeps the
   box's padding below it instead of running to the box's bottom border,
   as it did with a refused file at 560 by 640.
@@ -79,6 +93,10 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- Response (PLUG-122): `response_summaries()` takes a `SummarySmoothing`
+  (1/6 octave by default, as the command line uses); the window passes the
+  plot's. `native.response_view`'s `finding_follows_smoothing` checks both
+  readings.
 - Tests (TEST-8): `usable_everywhere` in `au.editor` and `vst3.editor`
   checks, at each size in `tests/native/usable_sizes.hpp` (560 by 640 to
   3440 by 1440, and 420 by 360 forced), through no filter, a filter,
