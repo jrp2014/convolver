@@ -375,6 +375,47 @@ void shared_smoothing() {
     }
 }
 
+// PLUG-122 (jrp's review of 24 December 2026): the finding reads the levels
+// at the smoothing the plot shows, so its figures are the curve's and its
+// marks'; the standard 1/6-octave reading stays behind More.
+void finding_follows_smoothing() {
+    const auto r = analyse_response(crossover());
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    ch.output = 1;
+    const auto standard = response_content(ready(r), ch);
+    require(standard.finding.headline.ends_with("(1/6-octave smoothing)."),
+            "1/6 octave by default: " + standard.finding.headline);
+    require(std::ranges::none_of(standard.finding.more,
+                                 [](const std::string& m) {
+                                     return m.find("standard smoothing") != std::string::npos;
+                                 }),
+            "at 1/6 octave, no second reading");
+    ch.preferences.smoothing = Smoothing::none;
+    const auto raw = response_content(ready(r), ch);
+    const auto& pair = *std::ranges::find_if(
+        r.pairs, [](const PairResponse& p) { return p.input == 0 && p.output == 1; });
+    const auto words = response_summaries(r, {0, "no smoothing"})
+                           .at(static_cast<std::size_t>(&pair - r.pairs.data()))
+                           .frequency;
+    // The window writes minus signs where the command line writes hyphens.
+    auto rest = words.substr(words.find(": ") + 2);
+    for (std::size_t at = 0; (at = rest.find('-', at)) != std::string::npos;)
+        rest.replace(at, 1, "\u2212");
+    require(raw.finding.headline == "Out 2: " + rest &&
+                raw.finding.headline.ends_with("(no smoothing)."),
+            "the finding at the plot's smoothing: " + raw.finding.headline);
+    require(!raw.finding.more.empty() &&
+                raw.finding.more.front().starts_with("Out 2 at the standard smoothing: ") &&
+                raw.finding.more.front().ends_with("(1/6-octave smoothing)."),
+            "the standard reading first behind More: " +
+                (raw.finding.more.empty() ? std::string() : raw.finding.more.front()));
+    // The Measured lines follow the plot too.
+    require(raw.summary.find("(no smoothing).") != std::string::npos &&
+                raw.summary.find("1/6-octave") == std::string::npos,
+            "the summary at the plot's smoothing: " + raw.summary);
+}
+
 // What both windows lay out alike: the end labels, a click on a curve, the
 // keyboard cursor and the selected speaker's level.
 void window_layout() {
@@ -573,6 +614,7 @@ int main(int argc, char** argv) {
             {"cursor_and_data", cursor_and_data},
             {"window_layout", window_layout},
             {"shared_smoothing", shared_smoothing},
+            {"finding_follows_smoothing", finding_follows_smoothing},
             {"bass_advisory", bass_advisory},
             {"plot_options_menu", plot_options_menu},
             {"preferences", preferences},

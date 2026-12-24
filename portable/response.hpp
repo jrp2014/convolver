@@ -173,7 +173,17 @@ struct ResponseSummary {
     std::size_t pair = 0; // In FilterResponse::pairs.
     std::string impulse, frequency, phase, decay;
 };
-[[nodiscard]] std::vector<ResponseSummary> response_summaries(const FilterResponse&);
+// The smoothing the Frequency line reads its levels at: a power average over
+// `half` cells each side (power_smoothed()), named at the end of the line.
+// The command line keeps 1/6 octave, the standard; the plug-in window reads
+// at the smoothing its plot shows, so that the words and the plot agree
+// (PLUG-122).
+struct SummarySmoothing {
+    std::ptrdiff_t half = 4;
+    std::string name = "1/6-octave smoothing";
+};
+[[nodiscard]] std::vector<ResponseSummary> response_summaries(const FilterResponse&,
+                                                              const SummarySmoothing& = {});
 [[nodiscard]] std::vector<std::string>
 routing_summary(const FilterResponse&, std::span<const std::string> path_names = {});
 // A decay time's issue as one word ("coverage"; "" when the time is given),

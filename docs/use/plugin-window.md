@@ -387,9 +387,10 @@ top, the window has:
     the input whose responses are drawn.
   - The legend above the plot names each speaker beside the colour and
     line pattern of its curve; choose one, or click its curve, to select
-    it. Each curve also carries its speaker's name at its end, so the plot
-    reads without colour. The selected speaker's curve is drawn on top and
-    the others fainter.
+    it. Each curve also carries its speaker's name at its end, in the text
+    colour after a short sample of the curve's line, so the plot reads
+    without colour. The selected speaker's curve is drawn on top and the
+    others fainter.
   - **Plot shows:** **Effective response** (the default) is the filter as
     each speaker receives it, at the gain it plays at with the current
     Gain and Gain mode; **Filter only** is the filter as designed, with its
@@ -411,7 +412,11 @@ top, the window has:
     the plot focused, Left and Right move it one step (Shift for ten),
     Home and End go to the ends.
   - Under the caption, the finding about the selected speaker, in bold,
-    with a suggestion after **Try:** where there is one, and a warning
+    read at the smoothing the plot shows (it names it), so its levels are
+    the curve's and its labels'; at another smoothing than 1/6 octave,
+    **More about this filter** gives the 1/6-octave reading too, as
+    `--inspect --response` does. A suggestion follows after **Try:** where
+    there is one, and a warning
     where the filter boosts the bass by more than 6 dB above its level
     between 200 Hz and 2 kHz. **More about this filter** opens the rest
     of what the analysis found, and **Decay times by band** the decay
