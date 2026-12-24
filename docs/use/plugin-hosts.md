@@ -69,8 +69,8 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   to a plug-in's settings: straight after you insert Convolver, it removes
   Convolver from the track, whatever you have set since, and **Redo** brings
   it back with those settings; later, it may offer only *Can't Undo*. It
-  treats Apple's own effects the same way (GarageBand 10.4.15, 24 December
-  2026). To go back, set the old value again in the window.
+  does the same with Apple's own AUPeakLimiter (GarageBand 10.4.15,
+  24 December 2026). To go back, set the old value again in the window.
 - GarageBand runs an effect on a mono track with one channel: put a stereo
   filter on a stereo track; the window's refusal note says so
   ([Convolver's window](plugin-window.md)).

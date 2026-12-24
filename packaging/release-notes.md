@@ -177,8 +177,8 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
-- GarageBand's Undo does not take back a change to a plug-in's settings,
-  Apple's included: straight after you insert Convolver, it removes it from
+- GarageBand's Undo does not take back a change to a plug-in's settings, as
+  with Apple's own AUPeakLimiter: straight after you insert Convolver, it removes it from
   the track, and Redo brings it back
   ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
@@ -204,7 +204,9 @@ pre-commit runs it whenever the file changes.
   bar and playback inside the window and each problem shown whole or
   scrolling, and on Windows a long refusal, Bypass and each workspace again
   at 125% to 250% scaling; the top line's controls staying put as the
-  status changes; Convolver Doctor's report against made-up installations,
+  status changes; in both Mac windows, Escape cancelling a typed Gain or Mix
+  value, with nothing set on closing the window afterwards, and in the VST3
+  plug-in the next Escape left to the host; Convolver Doctor's report against made-up installations,
   and each installed copy run with both Windows packages installed,
   changing nothing; Response's finding read at the plot's smoothing and at
   1/6 octave; and the log's session line naming the word size and file.

@@ -314,7 +314,8 @@ describe it:
 - The [1.4.53 window checks](../archive/reviews/2026-12-21-window-check-1.4.53.md)
   used scripted input. On macOS, recheck Space in REAPER and VoiceOver's
   refusal and copy announcements. A person still needs to check a Gain
-  or Mix drag for undo and automation in GarageBand or Logic.
+  or Mix drag for automation in GarageBand, and for undo and automation in
+  Logic.
 - On Windows, the scripted REAPER and Audacity checks leave a person's
   keyboard and screen reader checks open. Recheck Return and Escape,
   Narrator's slider values and refusal announcements, and try NVDA.

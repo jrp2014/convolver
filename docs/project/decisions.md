@@ -2587,8 +2587,8 @@ were recorded in the repository; this log is their first written record.
   builds and tests it on Linux. See
   [build and packages](plans/2026-12-21-clap-adapter.md#build-and-packages).
 - **24 December 2026.** Convolver Doctor may ship with Microsoft's C++
-  runtime linked in (`/MT`), so that it runs where that runtime is missing;
-  every other Windows file goes on using the one installed on the computer.
+  runtime linked in (`/MT`), so that it runs where that runtime is missing
+  (jrp). Every other Windows file uses the one installed on the computer.
 
 ## Documentation
 

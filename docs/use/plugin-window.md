@@ -593,7 +593,8 @@ top, the window has:
     settings are here. Moving a slider changes the setting and tells the
     host, and the sliders follow changes the host makes (automation, its own
     controls), except the one you are dragging. A drag is one change for
-    the host's undo and automation, from mouse down to mouse up, and every
+    the host's automation, and for its undo where the host has one for plug-in
+    settings ([GarageBand](plugin-hosts.md#garageband) has not), from mouse down to mouse up, and every
     other change (a typed value, a menu choice, Option-click) is one change
     of its own: the Audio Unit sends the parameter's begin and end gestures,
     as the VST3 window sends its edits.
