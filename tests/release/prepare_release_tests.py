@@ -374,7 +374,8 @@ class PrepareReleaseTests(Fixture):
             f'run [`{doctor["name"]}`](https://github.com/owner/convolver/releases/download/{self.tag}/{doctor["name"]})',
             notes,
         )
-        self.assertIn('On Windows, also paste the report Convolver Doctor copies.', notes)
+        self.assertIn('also paste the report Convolver Doctor copies.', notes)
+        self.assertIn('`convolver-equalizer-apo`, on Windows Convolver Doctor, with example filters', notes)
         # The picker still offers each system's installer.
         self.assertIn(
             f'- Windows, for nearly every host: [`Convolver-{self.version}-windows-x86_64-unsigned-setup.exe`]', notes

@@ -291,6 +291,35 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'PFFFT'):
                 self.verifier.check_pffft_build(root, deps, build)
 
+    def inspected(self, system, names):
+        """verify_artifact.inspect on a package holding these binaries, as
+        if on that system, each binary's own inspection left out."""
+        candidate = {'os': system, 'architecture': 'x86', 'formats': ['vst3']}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in names:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(b'MZ fixture')
+            system_patch = patch.object(self.verifier.platform, 'system', return_value=system)
+            binary_patch = patch.object(self.verifier, 'inspect_binary', return_value={})
+            with system_patch, binary_patch:
+                return self.verifier.inspect(root, candidate, self.policy)
+
+    def test_convolver_doctor_only_in_windows_packages(self):
+        # DIAG-51.
+        package = [
+            'VST3/Convolver.vst3/Contents/x86-win/Convolver.vst3',
+            'bin/convolver.exe',
+            'bin/convolver-preset.exe',
+            'bin/convolver-equalizer-apo.exe',
+        ]
+        doctor = 'bin/convolver-doctor.exe'
+        self.assertIn(doctor, self.inspected('Windows', [*package, doctor]))
+        with self.assertRaisesRegex(ValueError, 'missing Convolver Doctor'):
+            self.inspected('Windows', package)
+        with self.assertRaisesRegex(ValueError, 'Convolver Doctor in a package'):
+            self.inspected('Linux', [*package, doctor])
+
     def test_macos_build_tree_dependency(self):
         with self.assertRaisesRegex(ValueError, 'dependency'):
             self.verifier.check_dependencies('Darwin', ['/tmp/build/libsndfile.dylib'], self.policy)

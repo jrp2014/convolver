@@ -53,4 +53,4 @@
   that part is the project's choice, made on 24 December 2026 because it
   is easy to change before a release, and jrp can still change it. It
   follows the decision that Windows packages stay unsigned. See
-  [DIAG-51](../TODO.md).
+  [Convolver Doctor](../docs/use/report-a-problem.md#convolver-doctor).

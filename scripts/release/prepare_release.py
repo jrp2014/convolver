@@ -601,8 +601,9 @@ def notes(
     contents = (
         f'Convolver {version} for {systems_for_release}: the VST® 3 plug-in, on macOS the '
         'Audio Unit, on Linux the LV2 plug-in, the `convolver` command-line tool, `convolver-preset` and '
-        '`convolver-equalizer-apo`, with '
-        'example filters and presets, and the user guides.'
+        '`convolver-equalizer-apo`, '
+        + ('on Windows Convolver Doctor, ' if doctor else '')
+        + 'with example filters and presets, and the user guides.'
     )
     if production:
         opening = f'{contents} {signing}'
@@ -661,7 +662,8 @@ def notes(
             [
                 (
                     f'If Convolver will not install on Windows, or a host does not find or load it, run '
-                    f'[`{doctor}`]({base}/releases/download/{tag}/{doctor}). Convolver Doctor describes the '
+                    f'[`{doctor}`]({base}/releases/download/{tag}/{doctor}), whichever Windows package your host '
+                    'needs: it runs on every Windows computer. Convolver Doctor describes the '
                     'Convolver installations and plug-in copies on the computer and changes nothing; **Copy Report** '
                     'copies its report for a problem report. Each installer also installs it, in `bin` in the folder '
                     'you choose.'
@@ -694,7 +696,12 @@ def notes(
         (
             "Copy Diagnostics from Convolver's window on macOS and Windows, or attach the Convolver log on Linux "
             f'([where it is]({docs}/report-a-problem.md#2-collect-convolvers-messages)). '
-            + ('On Windows, also paste the report Convolver Doctor copies. ' if doctor else '')
+            + (
+                'On Windows, if Convolver will not install or a host does not find or load it, also paste '
+                'the report Convolver Doctor copies. '
+                if doctor
+                else ''
+            )
             + 'Say which system, host and version you used, how you loaded the filter '
             "(on macOS and Windows the Choose Filter menu's Choose File…, Try an Example, a recent file or "
             "Reload; in LV2 the host's file chooser; anywhere a preset or a "

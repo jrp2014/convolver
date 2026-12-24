@@ -232,9 +232,10 @@ def doctor_report(package, versions, work):
     result = subprocess.run(
         [str(package.folder / 'bin/convolver-doctor.exe'), '--save', str(report)], timeout=120, check=False
     )
+    assert result.returncode == 1, f'the {package} Convolver Doctor exited with {result.returncode}, not 1'
+    assert report.is_file(), f'the {package} Convolver Doctor wrote no report'
     text = report.read_text(encoding='utf-8-sig')
     print(text, flush=True)
-    assert result.returncode == 1, f'the {package} Convolver Doctor exited with {result.returncode}, not 1'
     made_by = '32-bit x86' if package.architecture == 'x86' else '64-bit x86 (x64)'
     x64, x86 = versions['x86_64'], versions['x86']
     for line in (
