@@ -66,23 +66,22 @@ class EvidenceTests(Fixture):
         self.digests = {asset['name']: asset['sha256'] for asset in self.candidate['assets']}
         self.pkgs = {r['id']: r['installers'][0] for r in self.candidate['platforms'] if r['id'].startswith('macos')}
         arm, intel = self.pkgs['macos-arm64'], self.pkgs['macos-x86_64']
-        self.session = evidence.walkthrough.start(
-            'window',
-            self.version,
-            self.candidate['source_commit'],
-            '1.0.0',
-            '26C62',
-            '27.3',
-            'arm64',
-            'Apple M5 Max',
-            '7.86.0_f6d0464u',
-            '10.4.15',
-            arm,
-            self.digests[arm],
-            intel,
-            self.digests[intel],
-        )
-        self.session['finished'] = True
+        self.session = {
+            'mode': 'window',
+            'omitted': 'F3-F6 G4 I1-I3 Q7-restart',
+            'version': self.version,
+            'source_commit': self.candidate['source_commit'],
+            'previous': '1.0.0',
+            'os_build': '26C62',
+            'macos': '27.3',
+            'architecture': 'arm64',
+            'cpu': 'Apple M5 Max',
+            'versions': {'REAPER': '7.86.0_f6d0464u', 'GarageBand': '10.4.15'},
+            'files': {arm: self.digests[arm], intel: self.digests[intel]},
+            'automatic': {},
+            'answers': {},
+            'finished': True,
+        }
         for key in ('B.vst3', 'C.vst3', 'C.au', 'H.vst3', 'H.au'):
             version = '1.0.0' if key == 'B.vst3' else self.version
             self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': version}
@@ -104,16 +103,15 @@ class EvidenceTests(Fixture):
             self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': ''}
         for key in (
             'B1',
-            'B1.gain',
-            'B1.saved',
+            'B1.window',
             'E1',
             'E1.version',
-            'E1.gain',
+            'E1.window',
             'F1',
             'F1.rate',
             'F2',
             'F2.rate',
-            'G1',
+            'G1.version',
             'G2',
             'G2.rate',
             'H.intel',
@@ -129,7 +127,18 @@ class EvidenceTests(Fixture):
 
     @property
     def smoke_log(self):
-        return json.dumps(self.session)
+        """The session as mac_smoke.sh's `record` writes it."""
+        sections = ('versions', 'files', 'automatic', 'answers', 'finished')
+        facts = {k: v for k, v in self.session.items() if k not in sections}
+        lines = [('fact', 'format', '1')]
+        lines += [('fact', *item) for item in (*facts.items(), *self.session['versions'].items())]
+        lines += [('file', *item) for item in self.session['files'].items()]
+        for kind, section in (('check', 'automatic'), ('answer', 'answers')):
+            for key, item in self.session[section].items():
+                lines.append((kind, key, item['result'], item['label'], item['note']))
+        if self.session['finished']:
+            lines.append(('finished',))
+        return ''.join('\t'.join(line) + '\n' for line in lines)
 
     def draft(self, *, smoke=True, **changes):
         arguments = {
@@ -184,30 +193,9 @@ class EvidenceTests(Fixture):
         self.assertTrue(all(h['host_execution'] == 'rosetta' for h in intel))
         self.assertTrue(all('host_execution' not in h for h in hosts if h['architecture'] == 'arm64'))
 
-    def test_actual_walkthrough_answers_feed_the_draft_without_a_transcript(self):
-        guide = evidence.walkthrough
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
-            folder = Path(root)
-            (folder / 'Downloads').mkdir()
-            (folder / 'work/echo-44100-stereo').mkdir(parents=True)
-            self.session['answers'].clear()
-            self.session['finished'] = False
-            record = folder / 'smoke.json'
-            guide.Session(record, self.session).save()
-            with mock.patch('builtins.input', return_value='o'), mock.patch.object(
-                guide.Session, 'capture'
-            ), mock.patch.object(Path, 'home', return_value=folder):
-                for step in ('previous', 'installer', 'reaper', 'garageband', 'intel', 'fault', 'finish'):
-                    args = {'reaper': ['formats.txt'], 'garageband': ['examples']}.get(step, [])
-                    guide.main(folder, step, *args)
-            self.session = guide.read(record.read_text(encoding='utf-8'))
-            draft, notes = self.draft()
-            self.assertEqual(notes['missing'], [])
-            self.assertEqual(sum(e['kind'] == 'host' for e in draft['evidence']), 4)
-
     def test_wrong_garageband_version_and_heard_echo(self):
         self.session['automatic']['C.au'].update(result='fail', note='1.0.0')
-        self.session['answers']['G1'].update(result='fail', note='wrong version')
+        self.session['answers']['G1.version'].update(result='fail', note='wrong version')
         drafted, notes = self.draft()
         self.assertFalse(any(e.get('host') == 'GarageBand' for e in drafted['evidence']))
         self.assertTrue(any('C.au' in gap for gap in notes['missing']))
@@ -267,12 +255,17 @@ class EvidenceTests(Fixture):
         self.assertNotIn('host', self.kinds(self.draft()[0]))
 
     def test_rejects_malformed_or_ambiguous_records(self):
-        for text in (
-            self.smoke_log[:-5],
-            self.smoke_log.replace('"ok"', '"yes"'),
-            '{"finished":false,' + self.smoke_log[1:],
+        good = self.smoke_log
+        for text, reason in (
+            (good[:-1], 'middle of a line'),
+            (good.replace('\tok\t', '\tyes\t', 1), 'is not a fact'),
+            (good.replace('\tpass\t', '\tok\t', 1), 'is not a fact'),
+            (good + 'answer\tJ1\tok\tlate\t\n', 'follows the end'),
+            (good.replace('answer\tG2\t', 'answer\tB1\t'), 'repeats B1'),
+            (good.replace('fact\tprevious\t1.0.0\n', ''), 'do not give previous'),
+            (good.replace('fact\tformat\t1', 'fact\tformat\t2'), 'EVIDENCE os_build'),
         ):
-            with self.assertRaises(ValueError):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 evidence.smoke_facts(text)
         for field in ('version', 'source_commit'):
             old = self.session[field]

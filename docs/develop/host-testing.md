@@ -325,10 +325,11 @@ and its macOS files are signed, run
 [`scripts/mac_smoke.sh`](../../scripts/mac_smoke.sh) on an Apple silicon Mac
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
 itself, pauses at each step in a host and asks what you saw, and leaves
-`smoke.json`, `smoke-log.txt` and the session's Convolver log to send back. It is the host
-test that the [production gates](releasing.md#production-gates) ask of each
-installer. The rest of this section says what it needs, what it covers and
-how to do the same by hand.
+`smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
+back. It is the host test that the
+[production gates](releasing.md#production-gates) ask of each installer. The
+rest of this section says what it needs, what it covers and how to do the
+same by hand.
 
 Give it a new folder, the candidate run's ID (the number in the run's
 address) and, if the previous release is not the latest one published, that
@@ -391,8 +392,6 @@ What it takes care of, and what you do:
 The command above uses **window**. It includes the core run and the
 [window questions](#the-window-in-a-host) in the two native host sessions.
 Choose the run using [the release guide](releasing.md#production-gates).
-The shell script downloads [the questions](../../scripts/release/smoke.py)
-from the candidate commit before changing any installed copy.
 
 - With no window changes or outstanding window checks,
   `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out Q1–Q8,
@@ -431,9 +430,11 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
 
 I1–I3 keep their old numbers so earlier reports are easy to compare.
-Each question has one answer. Type `ok`, `fail` or `skip` and press Return.
-The shortcuts `o`, `f` and `s` mean the same thing. You can add a note after
-a space, for example `f Details showed the previous version`. Say why you
+The version, the sample rate and what you hear each have an answer of
+their own; what else a step shows in the window shares one answer. Type
+`ok`, `fail` or `skip`, or `o`, `f` or `s`, then any details after a space,
+for example `f Details showed the previous version`. When one of several
+things in a question is wrong, answer `fail` and name it. Say why you
 skipped a check. A blank answer asks again. Pressing Return for a guide
 capture or a pause records no result. Lost input stops the session and
 runs the same restoration as Ctrl-C.
@@ -445,13 +446,13 @@ Part J fails if it cannot collect the log or finds no host lines for the candida
 with only auval probes gives no evidence about the host. The script exits
 with a nonzero status if an automatic check or restoration fails.
 
-Send back `smoke.json`, `smoke-log.txt`, `convolver-log.txt` and the project
+Send back `smoke-results.tsv`, `smoke-log.txt`, `convolver-log.txt` and the project
 saved in part B (`work/saved-with-PREVIOUS.rpp`, kept by the
-[upgrade tests](../../tests/upgrade/README.md)). The JSON record stores
-the installed versions, system and hosts, installer hashes, automatic
-checks and each answer. It remains incomplete until the session finishes.
+[upgrade tests](../../tests/upgrade/README.md)). The results file has one
+line for the system, each host, installer hash, automatic check and answer,
+written as it happens, and ends with `finished` only when the session does.
 The [evidence generator](releasing.md#drafting-the-release-evidence) reads
-that record. Keep the transcript for diagnosis.
+that file. Keep the transcript for diagnosis.
 
 In window and extended modes four steps in C and F capture the installer's Destination
 Select and Convolver's window playing, showing Mismatch and refusing a

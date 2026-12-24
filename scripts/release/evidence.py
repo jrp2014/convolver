@@ -14,7 +14,7 @@ the tag:
   runs: clean installation, download (each file's sum checked) and, for the
   installers, uninstall. Its check-signed jobs, which install the signed Mac
   packages over seeded older installations: upgrade on macOS.
-- The guided smoke test's JSON record (scripts/mac_smoke.sh, `--smoke`): the host
+- The guided smoke test's results (scripts/mac_smoke.sh, `--smoke`): the host
   tests' system build, host versions and the installers' hashes. A host
   test requires its own installed binary, version and playback observations.
   Every failed automatic check is listed as missing evidence.
@@ -37,7 +37,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import smoke as walkthrough  # noqa: E402
 from contract import load_policy  # noqa: E402
 from promotion_gate import production_problems, with_evidence  # noqa: E402
 from tag_ci import REPORTED_WORKFLOWS, REQUIRED_WORKFLOWS, latest_tag_runs, run_problem  # noqa: E402
@@ -72,7 +71,7 @@ SMOKE_TESTS = (
         'installed': ['B.vst3', 'C.vst3'],
         'requires': ['A.arm', 'C.vst3-arch', 'C.vst3-signature', 'D.render1'],
         'extended': ['D.render2', 'D.render3'],
-        'observations': ['B1', 'B1.gain', 'B1.saved', 'E1.version', 'E1', 'E1.gain', 'F1', 'F1.rate'],
+        'observations': ['B1', 'B1.window', 'E1.version', 'E1', 'E1.window', 'F1', 'F1.rate'],
     },
     {
         'platform': 'macos-arm64',
@@ -81,7 +80,7 @@ SMOKE_TESTS = (
         'sample_rates': [44100],
         'installed': ['C.au'],
         'requires': ['A.arm', 'C.au-arch', 'C.au-signature'],
-        'observations': ['G1', 'G2', 'G2.rate'],
+        'observations': ['G1.version', 'G2', 'G2.rate'],
     },
     {
         'platform': 'macos-x86_64',
@@ -127,14 +126,58 @@ def candidate_from_log(text):
     return found[0]
 
 
+# What mac_smoke.sh writes at the start of its results, whatever happens next.
+RESULTS_START = 'fact\tformat\t1\n'
+SMOKE_FACTS = ('mode', 'version', 'source_commit', 'previous', 'os_build', 'macos', 'architecture', 'cpu')
+
+
+def smoke_results(text):
+    """smoke-results.tsv from mac_smoke.sh, whose `record` adds one line for
+    each fact, installer file, automatic check and answer, and "finished"
+    last. A line it could not have written is refused: a damaged file must
+    not pass for a session."""
+    if not text.endswith('\n'):
+        raise ValueError('the smoke results stop in the middle of a line')
+    facts, files, found = {}, {}, {'check': {}, 'answer': {}}
+    finished = False
+    for number, line in enumerate(text[:-1].split('\n'), 1):
+        kind, *fields = line.split('\t')
+        if finished:
+            raise ValueError(f'smoke results line {number} follows the end of the session')
+        if kind == 'finished' and not fields:
+            finished = True
+            continue
+        if kind in ('fact', 'file') and len(fields) == 2:
+            section, value = (facts if kind == 'fact' else files), fields[1]
+        elif kind in found and len(fields) == 4 and fields[1] in ('pass' if kind == 'check' else 'ok', 'fail', 'skip'):
+            section, value = found[kind], {'result': fields[1], 'label': fields[2], 'note': fields[3]}
+        else:
+            raise ValueError(f'smoke results line {number} is not a fact, file, check or answer: {line!r}')
+        if fields[0] in section:
+            raise ValueError(f'smoke results line {number} repeats {fields[0]}')
+        section[fields[0]] = value
+    for name in (*SMOKE_FACTS, 'REAPER', 'GarageBand'):
+        if name not in facts:
+            raise ValueError(f'the smoke results do not give {name}')
+    checks = found['check']
+    return {
+        **{name: facts[name] for name in SMOKE_FACTS},
+        'structured': True,
+        'omitted': facts.get('omitted', ''),
+        'versions': {host: facts[host] for host in ('REAPER', 'GarageBand')},
+        'files': files,
+        'automatic': checks,
+        'passed': [check['label'] for check in checks.values() if check['result'] == 'pass'],
+        'failed': [check['label'] for check in checks.values() if check['result'] == 'fail'],
+        'answers': found['answer'],
+        'finished': finished,
+    }
+
+
 def smoke_facts(text):
-    """Only structured records identify individual checks. Keep older transcripts readable."""
-    if text.lstrip().startswith('{'):
-        facts = walkthrough.read(text)
-        checks = facts['automatic'].values()
-        facts['passed'] = [c['label'] for c in checks if c['result'] == 'pass']
-        facts['failed'] = [c['label'] for c in checks if c['result'] == 'fail']
-        return facts
+    """What the smoke test found, from its results or an older transcript."""
+    if text.startswith(RESULTS_START):
+        return smoke_results(text)
 
     # Archived transcripts group several answers together. Show them in the
     # report, but never infer version confirmation from a free-text response.
@@ -164,7 +207,7 @@ def smoke_facts(text):
             question = None
     for key, what in [('os_build', 'EVIDENCE os_build'), ('versions', 'EVIDENCE REAPER')]:
         if key not in facts:
-            raise ValueError(f'the smoke log has no "{what}" line: supply smoke.json from scripts/mac_smoke.sh')
+            raise ValueError(f'the smoke log has no "{what}" line: supply smoke-results.tsv from scripts/mac_smoke.sh')
     return facts
 
 
@@ -174,8 +217,8 @@ def confirmed(smoke, key):
 
 def smoke_gap(smoke, test):
     """Why there is no host evidence for this installed format, or None."""
-    if 'schema' not in smoke:
-        return 'older transcript lacks separate version confirmations (supply smoke.json)'
+    if 'structured' not in smoke:
+        return 'older transcript lacks separate version confirmations (supply smoke-results.tsv)'
     if not smoke['finished']:
         return 'the smoke session is incomplete'
     checks = smoke['automatic']
@@ -338,7 +381,7 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
             raise ValueError(
                 f'the smoke test ran on {smoke["architecture"]}; this script knows its coverage on Apple silicon only'
             )
-        if 'schema' in smoke and any(smoke[k] != candidate[k] for k in ('version', 'source_commit')):
+        if 'structured' in smoke and any(smoke[k] != candidate[k] for k in ('version', 'source_commit')):
             raise ValueError('the smoke version or commit differs from the candidate')
         for test in SMOKE_TESTS:
             installer = next(n for n in by_platform[test['platform']] if n.endswith('.pkg'))
@@ -422,7 +465,7 @@ def report(candidate, notes, *, run, tag, tag_runs, smoke, responsiveness, today
             '**To write:** who ran it, when, and what the guided answers below show.',
             '',
         ]
-        if 'schema' in smoke:
+        if 'structured' in smoke:
             lines += [
                 f'Candidate {smoke["version"]} (`{smoke["source_commit"][:12]}`), upgrade from {smoke["previous"]}.',
                 '',
@@ -507,7 +550,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('run_id', help='the candidate run on the vX.Y.Z tag (the number in its address)')
     parser.add_argument(
-        '--smoke', type=Path, help="the guided smoke test's smoke.json (old transcripts are report-only)"
+        '--smoke', type=Path, help="the guided smoke test's smoke-results.tsv (old transcripts are report-only)"
     )
     parser.add_argument('--repository', default='jrp2014/convolver')
     parser.add_argument('--date', type=dt.date.fromisoformat, default=dt.datetime.now(dt.timezone.utc).date())

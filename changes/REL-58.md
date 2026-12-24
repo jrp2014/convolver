@@ -3,11 +3,12 @@
 
 ## For contributors
 
-- The Mac walkthrough (REL-58) records one answer per check and keeps
-  the same shell command. The release guide explains which checks to run.
+- The Mac smoke test (REL-58) asks for the version, the sample rate and
+  what you hear separately in every host; what else a step shows shares one
+  answer. The release guide says which walkthrough each candidate runs.
 
 ## Done
 
-- [x] **REL-58 — One answer for each check in the walkthrough.**
+- [x] **REL-58 — Separate answers for what the evidence needs.**
   24 December 2026 ([#795](https://github.com/jrp2014/convolver/pull/795),
-  [release evidence](../docs/develop/releasing.md#drafting-the-release-evidence)).
+  [smoke test for a release](../docs/develop/host-testing.md#smoke-test-for-a-release)).

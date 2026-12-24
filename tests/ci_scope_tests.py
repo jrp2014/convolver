@@ -389,7 +389,6 @@ class Classification(unittest.TestCase):
         for path in (
             'packaging/evidence/1.0.0.json',
             'scripts/release/prepare_release.py',
-            'scripts/release/smoke.py',
             'tests/release/prepare_release_tests.py',
         ):
             with self.subTest(path=path):
@@ -403,7 +402,6 @@ class Classification(unittest.TestCase):
         packaging = (ROOT / 'scripts/release/candidate.py').read_text(encoding='utf-8')
         self.assertIn('- packaging/evidence/**', workflow)
         self.assertIn('- scripts/release/prepare_release.py', workflow)
-        self.assertIn('- scripts/release/smoke.py', workflow)
         self.assertIn('entry: python tests/release/prepare_release_tests.py', hooks)
         for name in ('packaging/evidence', 'prepare_release'):
             self.assertNotIn(name, packaging)
@@ -1110,8 +1108,6 @@ class FormatIsolation(unittest.TestCase):
 # in RELEASE_SHARED, and why that does not make them use it (CI-34).
 # Documentation, historical code and the candidate workflow are not checked.
 RELEASE_REFERENCES = {
-    'scripts/mac_smoke.sh': 'downloads the smoke helper from the candidate commit for the manual run',
-    'tests/mac_smoke_tests.py': 'Lint exercises the smoke helper without hosts',
     '.pre-commit-config.yaml': 'Lint runs the trademark check for every pull request',
     '.github/workflows/publish.yml': 'runs only on its own paths and by hand from main',
     'scripts/trademarks.py': 'Lint runs it; also a candidate trigger, as the package checks import it',

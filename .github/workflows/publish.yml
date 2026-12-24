@@ -59,7 +59,6 @@ name: Draft preview release
       - packaging/evidence/**
       - scripts/release/prepare_release.py
       - scripts/release/evidence.py
-      - scripts/release/smoke.py
       - scripts/release/tag_ci.py
       - scripts/release/promotion_gate.py
       - scripts/release/contract.py

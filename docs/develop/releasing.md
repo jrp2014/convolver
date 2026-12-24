@@ -901,10 +901,10 @@ not yet met, with the production notes.
 [`evidence.py`](../../scripts/release/evidence.py) writes the evidence
 file and a skeleton of its record (REL-47) from the tag's candidate run,
 which prints its candidate record and `SHA256SUMS` in its `collect` job's
-log, the tag's full CI and the smoke record, so nobody copies a hash by hand:
+log, the tag's full CI and the smoke test's results, so nobody copies a hash by hand:
 
 ```sh
-python3 scripts/release/evidence.py RUN_ID --smoke smoke.json
+python3 scripts/release/evidence.py RUN_ID --smoke smoke-results.tsv
 ```
 
 It writes `packaging/evidence/X.Y.Z.json` and
@@ -922,9 +922,9 @@ the candidate's hashes and linked to a section of that page:
   failures and skips, checks dependencies against the last licence review,
   fills in **To write** and marks only the verified entries `passed`.
 
-Use the finished `smoke.json` from the [Mac walkthrough](host-testing.md#choose-the-run).
+Use the finished `smoke-results.tsv` from the [Mac walkthrough](host-testing.md#choose-the-run).
 It supplies the machine, host versions, installer hashes, automatic results,
-omitted steps and individual answers. The version, commit and both installer
+omitted steps and the answers. The version, commit and both installer
 SHA-256s must match the candidate. The installed binary must match the
 expected version and the tester must confirm the version shown by the host.
 Each row also needs a verified package receipt and a binary with the
@@ -939,7 +939,7 @@ failures for review, even when they concern a different format.
 | Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
 | Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version and echo at 48 kHz |
 
-The report uses the questions and answers in the record. Keep
+The report lists the questions and answers in that file. Keep
 `smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines
 can still populate the report, but cannot establish separate version
 confirmations. Neither screenshots nor CI results supply a missing answer.

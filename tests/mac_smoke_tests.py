@@ -6,11 +6,11 @@ The script runs only on jrp's Mac, once per release, and a wrong file name
 or a stale Status text costs him a run, so these check in pre-commit what
 can be checked anywhere: that every packaged example and first-use file it
 names exists, that the Status and window texts it asks about are still the
-plug-ins' own, and how it starts against stand-ins for the Mac tools.
+plug-ins' own, how it starts, and what a whole session in each mode
+asks and records, against stand-ins for the Mac's tools.
 """
 
-import contextlib
-import io
+import json
 import os
 import pathlib
 import re
@@ -20,17 +20,16 @@ import stat
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
-from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / 'scripts' / 'mac_smoke.sh'
-HELPER = ROOT / 'scripts/release/smoke.py'
-TEXT = SCRIPT.read_text(encoding='utf-8') + HELPER.read_text(encoding='utf-8')
+TEXT = SCRIPT.read_text(encoding='utf-8')
 SOURCE = f'source {shlex.quote(str(SCRIPT))}\n'
-sys.path.insert(0, str(HELPER.parent))
-import smoke  # noqa: E402
+sys.path.insert(0, str(ROOT / 'scripts' / 'release'))
+import evidence  # noqa: E402
 
 # Texts the script asks jrp to read in Status or Convolver's window, each as
 # the plug-in sources spell it (the window's ellipsis written as three dots).
@@ -112,7 +111,7 @@ class ScriptText(unittest.TestCase):
     def test_screenshots_replace_the_guides_images(self):
         # jrp, 13 December 2026: the candidate's smoke test retakes the
         # guides' Mac images, each named after the image it replaces.
-        names = [call.args[0] for call in self.walk('window')[1]]
+        names = re.findall(r'^\s*shot ([a-z0-9-]+) ', TEXT, re.MULTILINE)
         self.assertEqual(
             sorted(names),
             ['mac-installer-destination', 'window-rate-mismatch', 'window-reaper-stereo', 'window-refused-rate'],
@@ -170,8 +169,8 @@ restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e
             self.assertEqual(calls, ['installer -pkg arm.pkg -target CurrentUserHomeDirectory'])
 
     def test_transient_log_failure_withholds_completion_even_when_writes_resume(self):
-        end = 'guide() { echo "$1"; }\nfinish\n'
-        setup = 'LOG=log PASSED=0 FAILED=0 FAILURES="" DIR=. SAVED=old PREVIOUS=1 SHOTS=shots\n'
+        end = 'finish\n'
+        setup = 'LOG=log RESULTS=results PASSED=0 FAILED=0 FAILURES="" DIR=. SAVED=old PREVIOUS=1 SHOTS=shots\n'
         failure = 'tee() { cat >/dev/null; return 1; }\nsay "FAIL  missing"\nunset -f tee\n'
         for lost in (False, True):
             with self.subTest(lost=lost), tempfile.TemporaryDirectory() as folder:
@@ -180,7 +179,7 @@ restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e
                 self.assertEqual(result.returncode, int(lost))
                 log = result.stdout.decode()
                 self.assertEqual('Automatic checks:' in log, not lost)
-                self.assertEqual('finish' in log.splitlines(), not lost)
+                self.assertEqual((pathlib.Path(folder) / 'results').exists(), not lost)
 
     def test_installs_for_the_user_and_asks_for_a_password_only_to_uninstall(self):
         # HOST-19: every installer runs for the account alone, without sudo;
@@ -296,168 +295,66 @@ done
             self.assertIn('goes back in place of the session', log)
             self.assertIn('your own copy (1.2.19) is no newer. It stays in', log)
 
-    def walk(self, mode, *, downloads=True):
-        with tempfile.TemporaryDirectory() as root:
-            folder = pathlib.Path(root)
-            work = folder / 'work'
-            (work / 'audible-list').mkdir(parents=True)
-            (work / 'echo-44100-stereo').mkdir()
-            if downloads:
-                (folder / 'Downloads').mkdir()
-            smoke.main(
-                folder,
-                'start',
-                mode,
-                '2',
-                'a' * 40,
-                '1',
-                '26C62',
-                '27',
-                'arm64',
-                'M5',
-                '7.86',
-                '10.4',
-                'arm.pkg',
-                'a' * 64,
-                'intel.pkg',
-                'b' * 64,
+    def ask(self, folder, script, answers):
+        return subprocess.run(
+            ['bash', '-uc', SOURCE + 'LOG=log RESULTS=results\n' + script],
+            cwd=folder,
+            text=True,
+            capture_output=True,
+            input=answers,
+            check=False,
+        )
+
+    def test_each_question_takes_one_answer_and_cannot_silently_skip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = 'observe "Play it." G2 "Echo?" G2.rate "44100 Hz?" G2.window "Loaded?"\nask H1 "Echo?"\n'
+            answers = '\nyes\nokay\n  o a "quoted" \\ note\nf wrong\trate\nskip\n'
+            result = self.ask(folder, script, answers)
+            # The input ends before H1: no answer is recorded for it.
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout.count('>>> Play it.'), 1)
+            self.assertEqual(
+                (pathlib.Path(folder) / 'results').read_text(encoding='utf-8').splitlines(),
+                [
+                    'answer\tG2\tok\tEcho?\ta "quoted" \\ note',
+                    'answer\tG2.rate\tfail\t44100 Hz?\twrong rate',
+                    'answer\tG2.window\tskip\tLoaded?\t',
+                ],
             )
-            with mock.patch('builtins.input', return_value='ok'), mock.patch.object(
-                smoke.Session, 'capture'
-            ) as capture, mock.patch.object(pathlib.Path, 'home', return_value=folder), contextlib.redirect_stdout(
-                io.StringIO()
-            ):
-                for step in ('previous', 'installer', 'reaper', 'garageband', 'intel', 'fault', 'finish'):
-                    args = {'reaper': ['formats.txt'], 'garageband': ['examples']}.get(step, [])
-                    smoke.main(folder, step, *args)
-            self.assertTrue((work / 'audible-list').is_dir())
-            if downloads:
-                self.assertEqual(list((folder / 'Downloads').iterdir()), [])
-            return smoke.read((folder / 'smoke.json').read_text(encoding='utf-8')), capture.call_args_list
-
-    def test_observation_takes_one_answer_and_cannot_silently_skip(self):
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
-            path = pathlib.Path(root) / 'smoke.json'
-            data = smoke.start(
-                'window',
-                '2',
-                'a' * 40,
-                '1',
-                '26C62',
-                '27',
-                'arm64',
-                'M5',
-                '7.86',
-                '10.4',
-                'arm.pkg',
-                'a' * 64,
-                'intel.pkg',
-                'b' * 64,
+            self.assertIn(
+                'MANUAL: G2.rate. 44100 Hz?\n  -> fail wrong\trate',
+                (pathlib.Path(folder) / 'log').read_text(encoding='utf-8'),
             )
-            session = smoke.Session(path, data)
-            with mock.patch(
-                'builtins.input',
-                side_effect=['', 'yes', 'okay', 'o a "quoted" note', 'f wrong version', 's no host', EOFError],
-            ):
-                session.ask('G2', 'Echo?')
-                session.ask('G1', 'Correct version?')
-                session.ask('G3', 'Downloads?')
-                with self.assertRaises(EOFError):
-                    session.ask('H1', 'Echo?')
-            actual = smoke.read(path.read_text(encoding='utf-8'))
-            self.assertFalse(actual['finished'])
-            self.assertEqual([a['result'] for a in actual['answers'].values()], ['ok', 'fail', 'skip'])
-            self.assertEqual(actual['answers']['G2']['note'], 'a "quoted" note')
-            with self.assertRaises(ValueError):
-                session.record('answers', 'G1', 'ok', 'Version?')
 
-    def test_host_sessions_in_each_mode(self):
-        for mode in smoke.MODES:
-            with self.subTest(mode=mode):
-                data, shots = self.walk(mode)
-                self.assertTrue(data['finished'])
-                answers = data['answers']
-                self.assertTrue(all(item['label'].count('?') == 1 for item in answers.values()))
-                self.assertTrue(all(item['result'] == 'ok' for item in answers.values()))
-                self.assertEqual(len(shots), 2 if mode == 'core' else 4)
-                for key in (
-                    'G1',
-                    'G2',
-                    'F2.badge',
-                    'G3.badge',
-                    'G3.audio',
-                    'H1.version',
-                    'H2.version',
-                    'E1.version',
-                    'F2.rate',
-                ):
-                    self.assertIn(key, answers)
-                for host in ('REAPER', 'GarageBand'):
-                    for key in (
-                        'Q1',
-                        'Q2.refused',
-                        'Q2.playing',
-                        'Q2.audio',
-                        'Q2.focus',
-                        'Q3.end',
-                        'Q4.escape',
-                        'Q5.on',
-                        'Q5.copy',
-                        'Q5.copy.stopped',
-                        'Q6.text',
-                        'Q8.layout',
-                        'M1.button',
-                        'M1.announcement',
-                        'Q6.wide',
-                        'Q7',
-                        'Q8.keys',
-                        'M1.copy',
-                    ):
-                        self.assertEqual(f'{host}.{key}' in answers, mode != 'core')
-                    self.assertEqual(f'{host}.Q7.restart' in answers, mode == 'extended')
-                for key in (
-                    'F3.echo',
-                    'F3.files',
-                    'F4.rate48',
-                    'F4.rate96',
-                    'F5.badge',
-                    'F5.channels',
-                    'I3.badge',
-                    'F4.stereo',
-                    'F5.labels',
-                    'F6.plot',
-                    'G4.plot',
-                    'I1',
-                    'I2',
-                    'I3.rates',
-                ):
-                    self.assertEqual(key in answers, mode == 'extended')
-                self.assertEqual('M2.text' in answers, mode != 'core')
-        self.assertEqual(self.walk('core', downloads=False)[0]['answers']['G3']['result'], 'skip')
+    def test_an_answer_that_cannot_be_recorded_stops_the_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / 'results').mkdir()
+            result = self.ask(folder, 'ask G2 "Echo?"\necho went on\n', 'ok\n')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('went on', result.stdout)
 
-    def test_shell_records_the_version_it_actually_found(self):
-        with tempfile.TemporaryDirectory() as root:
-            script = (
-                SOURCE
-                + r"""
-DIR=. LOG=log WORK=$1 PASSED=0 FAILED=0 FAILURES=""
-guide start core 2 abc 1 build mac arm64 M5 REAPER GarageBand arm.pkg a intel.pkg b
+    def test_it_records_the_version_it_actually_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = """PASSED=0 FAILED=0 FAILURES=""
 version_of() { echo 1; }
 installed C.au "Audio Unit is 2" unused 2
 installed B.vst3 "VST3 before upgrade" unused 1
 """
+            self.assertEqual(self.ask(folder, script, '').returncode, 0)
+            self.assertEqual(
+                (pathlib.Path(folder) / 'results').read_text(encoding='utf-8').splitlines(),
+                ['check\tC.au\tfail\tAudio Unit is 2\t1', 'check\tB.vst3\tpass\tVST3 before upgrade\t1'],
             )
-            subprocess.run(
-                ['bash', '-uc', script, 'check', str(HELPER.parent)], cwd=root, check=True, stdout=subprocess.DEVNULL
-            )
-            data = smoke.read((pathlib.Path(root) / 'smoke.json').read_text(encoding='utf-8'))
-            self.assertFalse(data['finished'])
-            self.assertEqual(data['automatic']['C.au'], {'label': 'Audio Unit is 2', 'result': 'fail', 'note': '1'})
-            self.assertEqual(data['automatic']['B.vst3']['result'], 'pass')
+
+    def test_parts_run_in_the_order_the_header_gives(self):
+        parts = re.findall(r'^ *say "== ([A-J])[ .0-9]', TEXT, re.MULTILINE)
+        self.assertEqual(sorted(set(parts)), list('ABCDEFGHJ'))
+        first = [parts.index(letter) for letter in 'ABCDEFGHJ']
+        self.assertEqual(first, sorted(first))
 
 
-class StartWithStandIns(unittest.TestCase):
-    """Runs the script's start with stand-ins for the Mac's own tools."""
+class StandIns(unittest.TestCase):
+    """A home, two candidates and stand-ins for the Mac's own tools."""
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
@@ -466,7 +363,7 @@ class StartWithStandIns(unittest.TestCase):
         self.bin.mkdir()
         self.home = self.tmp / 'home'
         self.home.mkdir()
-        self.stand_in('sw_vers', 'echo 26.0')
+        self.stand_in('sw_vers', 'if [ "$1" = -buildVersion ]; then echo 26A1; else echo 26.0; fi')
         self.stand_in('defaults', 'exit 1')
         self.stand_in('sysctl', 'echo stand-in')
         self.stand_in('gh', 'echo v1.2.2')
@@ -501,6 +398,8 @@ class StartWithStandIns(unittest.TestCase):
                 (base / f'Convolver-{version}-macos-{machine}.{suffix}').write_bytes(b'')
         return folder
 
+
+class Start(StandIns):
     def test_refuses_a_folder_without_both_candidates(self):
         result = self.run_script(str(self.tmp / 'empty'))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -538,6 +437,171 @@ class StartWithStandIns(unittest.TestCase):
         log = self.tmp / 'run' / 'smoke-log.txt'
         self.run_script(str(self.candidates('1.3.0')), '')
         self.assertIn(f'Candidate 1.3.0, commit {"a" * 40}; previous release 1.2.2', log.read_text(encoding='utf-8'))
+
+
+# What the evidence needs has an answer of its own, whatever the mode.
+CORE_QUESTIONS = [
+    'B1',
+    'B1.window',
+    'C1',
+    'E1.version',
+    'E1',
+    'E1.window',
+    'E2',
+    'F1',
+    'F1.rate',
+    'F1.window',
+    'F2',
+    'F2.rate',
+    'F2.window',
+    'G1.version',
+    'G1.window',
+    'G2',
+    'G2.rate',
+    'G2.window',
+    'G3',
+    'H.intel',
+    'H2.version',
+    'H2.rate',
+    'H2',
+    'H1.version',
+    'H1.rate',
+    'H1',
+    'H1.window',
+    'J1',
+]
+WINDOW_QUESTIONS = [
+    f'{host}.{step}' for host in ('REAPER', 'GarageBand') for step in ('Q1/Q2', 'Q3', 'Q4', 'Q5', 'Q6/Q7', 'Q8', 'M1')
+] + ['REAPER.M2']
+EXTENDED_QUESTIONS = ['F3', 'I1', 'I2', 'I3', 'F4', 'F5', 'F6', 'G4', 'REAPER.Q7.restart', 'GarageBand.Q7.restart']
+
+
+@unittest.skipUnless(pathlib.Path('/usr/bin/python3').exists(), 'the script reads receipts with /usr/bin/python3')
+class WholeSession(StandIns):
+    """Runs every part of the script, in each mode, on a copy whose /Library
+    and /Applications are scratch folders, with stand-ins for the Mac's tools
+    and typed answers, and gives what it recorded to the evidence script."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.home / 'Library/Logs/Convolver/Convolver.log'
+        for name in ('xattr', 'spctl', 'codesign', 'auval', 'killall', 'pkill', 'sleep'):
+            self.stand_in(name, 'exit 0')
+        self.stand_in('curl', 'while [ "$1" != -o ]; do shift; done; : >"$2"')
+        self.stand_in('uname', 'echo arm64')
+        self.stand_in('defaults', 'cat "$2" 2>/dev/null')
+        self.stand_in('arch', 'shift; exec "$@"')
+        # The bundles say which package they came from, by version and machine.
+        install = textwrap.dedent("""\
+            package=${1##*/Convolver-}
+            version=${package%%-*}
+            case "$package" in *arm64*) machine=arm64 ;; *) machine=x86_64 ;; esac
+            for bundle in VST3/Convolver.vst3 Components/Convolver.component; do
+              contents="$HOME/Library/Audio/Plug-Ins/$bundle/Contents"
+              mkdir -p "$contents/MacOS"
+              echo "$version" >"$contents/Info.plist"
+              echo "$machine" >"$contents/MacOS/Convolver"
+            done
+            formats="$HOME/Library/Application Support/Convolver/examples/first-use/formats"
+            mkdir -p "$formats" && : >"$formats/formats.txt"
+            """)
+        self.stand_in('installer', 'shift\n' + install)
+        host = 'VST3 #1 in REAPER (process 3): Filter loaded.'
+        self.stand_in('open', install + f'echo "2026-12-24 12:00:00 Convolver $version {host}" >>"{self.log}"')
+        self.stand_in('lipo', 'cat "$2"')
+        self.stand_in(
+            'unzip',
+            'for name in echo-48000 echo-44100 repeat-96000; do mkdir -p "$4/examples/$name-stereo"; done',
+        )
+        # The first capture is taken and the others are skipped with Esc.
+        self.stand_in(
+            'screencapture', 'for file; do :; done\ncase "$file" in *mac-installer*) echo png >"$file" ;; esac'
+        )
+        applications = self.tmp / 'Applications'
+        for name, version in (('REAPER', '7.86.0_f6d0464u'), ('GarageBand', '10.4.15')):
+            contents = applications / f'{name}.app/Contents'
+            (contents / 'MacOS').mkdir(parents=True)
+            (contents / 'Info.plist').write_text(version + '\n', encoding='utf-8')
+            (contents / 'MacOS' / name).write_text('#!/bin/sh\n', encoding='utf-8')
+            (contents / 'MacOS' / name).chmod(0o755)
+        (self.home / 'Downloads').mkdir()
+        text = TEXT
+        for real, scratch in (('/Applications/', applications), ('/Library/', self.tmp / 'system')):
+            text, count = re.subn(f'=("?){real}', lambda m, to=scratch: f'={m[1]}{to}/', text)
+            self.assertEqual(count, 3)
+        self.script = self.tmp / 'mac_smoke.sh'
+        self.script.write_text(text, encoding='utf-8')
+        self.folder = self.candidates('1.3.0')
+        for receipt in self.folder.rglob('*-candidate.json'):
+            record = json.loads(receipt.read_text(encoding='utf-8'))
+            record['platform'] = {'signed': True, 'notarized': True}
+            receipt.write_text(json.dumps(record), encoding='utf-8')
+
+    def session(self, mode, answers='ok\n' * 200):
+        # Each session starts with no plug-ins of the user's own to park.
+        shutil.rmtree(self.home / 'Library/Audio', ignore_errors=True)
+        result = subprocess.run(
+            ['bash', str(self.script), str(self.folder)],
+            check=False,
+            env=dict(
+                os.environ,
+                HOME=str(self.home),
+                PATH=f'{self.bin}{os.pathsep}{os.environ["PATH"]}',
+                CONVOLVER_SMOKE=mode,
+            ),
+            input=answers,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return result, (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
+
+    def test_each_mode_asks_its_questions_and_gives_the_evidence_what_it_needs(self):
+        questions = {'core': CORE_QUESTIONS}
+        questions['window'] = questions['core'] + WINDOW_QUESTIONS
+        questions['extended'] = questions['window'] + EXTENDED_QUESTIONS
+        for mode, expected in questions.items():
+            with self.subTest(mode=mode):
+                result, text = self.session(mode)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                found = evidence.smoke_facts(text)
+                self.assertEqual(sorted(found['answers']), sorted(expected))
+                self.assertEqual(found['failed'], [])
+                self.assertEqual(found['mode'], mode)
+                self.assertEqual(found['versions'], {'REAPER': '7.86.0_f6d0464u', 'GarageBand': '10.4.15'})
+                self.assertEqual(found['automatic']['B.vst3']['note'], '1.2.2')
+                for test in evidence.SMOKE_TESTS:
+                    self.assertIsNone(evidence.smoke_gap(found, test))
+                    for key in test.get('extra_rate', [()])[0]:
+                        self.assertTrue(evidence.confirmed(found, key), key)
+                shots = 2 if mode == 'core' else 4
+                self.assertEqual(result.stdout.count('SCREENSHOT'), shots)
+                self.assertEqual(result.stdout.count('SCREENSHOT skipped'), shots - 1)
+                self.assertEqual(list((self.home / 'Downloads').iterdir()), [])
+                self.assertTrue((self.folder / 'work/audible-list').is_dir())
+                version = self.home / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3/Contents/MacOS/Convolver'
+                self.assertEqual(version.read_text(encoding='utf-8'), 'arm64\n')
+
+    def test_a_session_that_stops_early_keeps_its_answers_and_is_no_evidence(self):
+        # A finished session's record in the same folder must not survive.
+        self.assertEqual(self.session('core')[0].returncode, 0)
+        result, text = self.session('core', 'ok\n' * 12)
+        self.assertNotEqual(result.returncode, 0)
+        found = evidence.smoke_facts(text)
+        self.assertFalse(found['finished'])
+        self.assertIn('E1', found['answers'])
+        for test in evidence.SMOKE_TESTS:
+            self.assertEqual(evidence.smoke_gap(found, test), 'the smoke session is incomplete')
+
+    def test_without_rosetta_the_intel_checks_are_skipped_and_say_so(self):
+        self.stand_in('arch', 'exit 1')
+        result, text = self.session('core')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        found = evidence.smoke_facts(text)
+        self.assertEqual(found['automatic']['H.vst3']['result'], 'skip')
+        self.assertNotIn('H1', found['answers'])
+        gaps = [evidence.smoke_gap(found, test) for test in evidence.SMOKE_TESTS]
+        self.assertEqual([gap is None for gap in gaps], [True, True, False, False])
 
 
 if __name__ == '__main__':
