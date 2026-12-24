@@ -32,16 +32,29 @@ Write-Output 'The 64-bit VSTHost archive holds:'
 Get-ChildItem -LiteralPath $work -Recurse -Name | ForEach-Object { "  $_" }
 $exe = Get-ChildItem -LiteralPath $work -Recurse -Filter 'vsthost.exe' | Select-Object -First 1
 $log = Join-Path $out.FullName 'Convolver.log'
-$before = @(Get-Process | ForEach-Object Id)
 Write-Output "Opening $modulePath in $($exe.FullName) ($($exe.VersionInfo.FileVersion))"
 $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru `
     -ArgumentList @('/noload', '/nosave', '/nolocal', ('"' + $modulePath + '"')) `
     -Environment @{ CONVOLVER_LOG = $log }
 $null = $process.Handle
 Start-Sleep -Seconds $Seconds
-$started = @(Get-Process | Where-Object { $before -notcontains $_.Id })
+# VSTHost's own descendants (its bridge, if it starts one), found through
+# their parent process ids; nothing else on the machine is listed or stopped.
+$all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)
+$tree = @($process.Id)
+$found = $true
+while ($found) {
+    $found = $false
+    foreach ($entry in $all) {
+        if ($tree -contains $entry.ParentProcessId -and $tree -notcontains $entry.ProcessId) {
+            $tree += $entry.ProcessId
+            $found = $true
+        }
+    }
+}
+$started = @($tree | Select-Object -Skip 1 | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
 Write-Output "VSTHost has exited: $($process.HasExited)$(if ($process.HasExited) { " (exit $($process.ExitCode))" })"
-Write-Output 'Processes started since:'
+Write-Output "Processes VSTHost started (its bridge would be one):"
 foreach ($p in $started) {
     $path = try { $p.Path } catch { '' }
     Write-Output "  $($p.ProcessName) (process $($p.Id)) $path, window: $($p.MainWindowTitle)"

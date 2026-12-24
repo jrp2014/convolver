@@ -633,6 +633,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // not (after a hyphen, as in "64-bit" or "x86_64-win"), so DrawText
     // measured long paths a line or two taller than the box shows.
     HWND measure_box_ = nullptr;
+    // The last measurement, kept because every layout pass asks again:
+    // -1 wide means none (no box yet, or new fonts).
+    std::wstring measured_text_;
+    int measured_wide_ = -1, measured_height_ = 0;
     int box_text_height(const std::wstring& text, int wide);
     HWND mix_note_ = nullptr;
     OutputMeterReader meter_reader_;
@@ -975,6 +979,7 @@ void Editor::forget_controls() {
     output_summary_ = clear_peaks_ = output_rows_ = output_advice_ = nullptr;
     title_ = audio_heading_ = nullptr;
     reference_toggle_ = diagnostics_ = log_ = reference_ = measure_box_ = nullptr;
+    measured_wide_ = -1;
     mix_note_ = nullptr;
     plot_.detach();
     r_ = {};
@@ -2032,6 +2037,7 @@ void Editor::scale_to(double scale) {
         for (HWND control :
              {watch_note_, output_advice_, title_, mix_note_, reference_, measure_box_})
             font(control, small_);
+        measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
         // words in the small size, as on macOS.
         for (HWND control : {r_.view_label, r_.view, r_.input_label, r_.input, r_.bands, r_.routing,
@@ -2139,6 +2145,8 @@ int Editor::box_text_height(const std::wstring& text, int wide) {
         return 0;
     if (!measure_box_)
         return wrapped_height(small_, text, wide - px(4));
+    if (wide == measured_wide_ && text == measured_text_)
+        return measured_height_;
     SetWindowPos(measure_box_, nullptr, 0, 0, std::max(wide, 1), 30000,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowTextW(measure_box_, text.c_str());
@@ -2147,7 +2155,10 @@ int Editor::box_text_height(const std::wstring& text, int wide) {
     GetTextMetricsW(measure_, &metrics);
     SelectObject(measure_, old);
     const auto at = SendMessageW(measure_box_, EM_POSFROMCHAR, static_cast<WPARAM>(last), 0);
-    return static_cast<short>(HIWORD(at)) + static_cast<int>(metrics.tmHeight);
+    measured_text_ = text;
+    measured_wide_ = wide;
+    measured_height_ = static_cast<short>(HIWORD(at)) + static_cast<int>(metrics.tmHeight);
+    return measured_height_;
 }
 
 int Editor::wrapped_height(HFONT font, const std::wstring& text, int wide) const {
