@@ -2571,9 +2571,12 @@ void hosting_service_size() {
     Class cls = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
     id<AUCocoaUIBase> factory = [[cls alloc] init];
     const NSRect screen = NSScreen.mainScreen.visibleFrame;
-    const std::string program = getprogname();
+    // setprogname() keeps the pointer it is given, not a copy, so the
+    // original stays the one getprogname() gave (argv[0]'s, for the life of
+    // the process).
+    const char* const program = getprogname();
     for (const bool service : {true, false}) {
-        setprogname(service ? "AUHostingServiceXPC_arrow" : program.c_str());
+        setprogname(service ? "AUHostingServiceXPC_arrow" : program);
         auto* opened =
             static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
                                                                        withSize:NSZeroSize]);
@@ -2586,7 +2589,7 @@ void hosting_service_size() {
                 std::string(service ? "in AUHostingService" : "in this program") +
                     ", the window opened at " + text(NSStringFromRect(opened.frame)));
     }
-    setprogname(program.c_str());
+    setprogname(program);
     p.window_width = p.window_height = 0;
     require(view::write_response_preferences(file, p), "forget the size");
 }
