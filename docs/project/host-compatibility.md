@@ -14,7 +14,7 @@ only the operation shown. No DAW has completed
 [Jalv and PipeWire](#jalv-and-pipewire) · [Pedalboard](#pedalboard) ·
 [Harnesses and validators](#harnesses-and-validators) · [Gaps](#gaps)
 
-Results through **21 December 2026**. A source build or pull request (PR)
+Results through **24 December 2026**. A source build or pull request (PR)
 identifies a tested fix separately from a published installer. Headless
 tests run without using the host's window. A recording or a render shows
 what played. Listening is recorded separately. For earlier releases see the
@@ -25,7 +25,7 @@ what played. Listening is recorded separately. For earlier releases see the
 [Convolver 1.4.31](../../CHANGELOG.md#1431---2026-12-20) shipped the
 foobar2000, Qtractor and Pedalboard fixes from PR #724 and the Carla
 Status fix from PR #729. The [retests of the first three](https://github.com/jrp2014/convolver/pull/724)
-used source builds. The published 1.4.31 and 1.4.53 packages still need those checks.
+used source builds. The published 1.4.31, 1.4.53 and 1.4.71 packages still need those checks.
 
 ## Mac hosts
 
@@ -41,12 +41,12 @@ of both host and plug-in. AU means Audio Unit.
 | Audacity 4.0.2 · VST3 | [0.18.10 source](../archive/reviews/2026-11-22-live-session-0.18.10.md), export before playback | **Partial.** One filter worked. A configuration list gave silent exports. | Choose the list again after playback. [Fixed in 0.18.12](../../CHANGELOG.md#01812---2026-11-23). The [1.2.19 installer](../archive/reviews/2026-12-13-mac-todo-session.md#part-4-audacity-vst3-48-khz) passed before playback too. [Playback and export rates](../use/plugin-hosts.md#audacity) can differ. |
 | GarageBand 10.4.14 · AU | [0.12.5 candidate](../archive/reviews/2026-11-08-au4-garageband.md), controls, reopen and export | **Passed.** Gain, Mix and Latency survived reopening. Two echo exports matched the command line. | Use 44.1 kHz and match the track's mono or stereo layout. |
 | GarageBand 10.4.15 · AU | [1.2.19 installer](../archive/reviews/2026-12-13-mac-todo-session.md#part-3-garageband-audio-unit-441-khz-stereo), live Latency change | **Partial.** The track was 512 frames out of time until playback restarted. | Change Latency while stopped or restart playback. Reopening at 1024 worked. |
-| GarageBand 10.4.15 · AU | [1.4.53 installer](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test), macOS 27.3, capture and reopen | **Passed.** Echo, bypass audio and project recall worked, the Reservoir example's exports identical before and after reopening. The badge showed Loaded, also during host bypass. GarageBand refused a copy in Downloads. | [Keep filters in Music](../use/plugin-hosts.md#garageband). The installed filter continued playing. Live Latency was not retested. |
+| GarageBand 10.4.15 · AU | [1.4.71 installer](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#host-smoke-test), macOS 27.3, output capture and reopen | **Partial.** Echo, bypass audio and project recall worked, and the window opened whole at 560 × 640. At the size last given it in REAPER (1469 × 982) the window ran off a 1728 × 1117 screen, and GarageBand cannot resize it. GarageBand refused a copy in Downloads. | [Drag the window back by its title bar, or make it smaller in REAPER](../use/plugin-hosts.md#garageband). [Keep filters in Music](../use/plugin-hosts.md#garageband). Live Latency was not retested. |
 | REAPER 7.85 · VST3 | [Source builds, crossover](../archive/reviews/2026-11-07-reaper-crossover-retest.md) | **Failed** at `5d188a7`. Reopening or taking the effect offline and back lost the crossover. | **Passed** at `c3dbf0d`. [0.12.5](../archive/reviews/2026-11-08-host1-reaper-window.md) also retained the window settings. |
 | REAPER 7.85 · VST3 | [`d7d16d2`, Latency trace](../archive/reviews/2026-11-07-vst3-16-reaper-trace.md) | **Partial.** Renders aligned, but Latency stayed pending across stop and play. | [0.12.1 candidate](../archive/reviews/2026-11-08-vst3-16-reaper-acceptance.md) applied all three changes immediately and kept renders aligned. |
 | REAPER 7.86 · VST3 | [0.18.10 source](../archive/reviews/2026-11-22-live-session-0.18.10.md), refused preset | **Display failure.** Latency showed 0 while the processor kept playing at 1024. | [Fixed in 0.18.12](../../CHANGELOG.md#01812---2026-11-23). |
-| REAPER 7.86 · VST3 | [1.4.53 installer](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test), macOS 27.3, scripted renders | **Passed.** Stereo rendered, saved and reopened natively and under Rosetta. The upgrade retained the 1.4.31 project's echo and Gain. A six-channel crossover named its outputs Out 1 to Out 6. | [Tracks have at least two channels](../develop/host-testing.md#first-hosts). The stereo run says nothing about a single-channel bus. |
-| REAPER 7.86 · AU | [1.4.53 Intel installer](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test), Rosetta, meters | **Passed.** The 48 kHz echo repeated and host bypass removed the repeats. | Native AU playback in REAPER was outside this check. |
+| REAPER 7.86 · VST3 | [1.4.71 installer](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#host-smoke-test), macOS 27.3, scripted renders | **Passed.** Stereo rendered, saved and reopened natively and under Rosetta. The upgrade retained the 1.4.53 project's echo and Gain. A six-channel crossover named its outputs Out 1 to Out 6. | [Tracks have at least two channels](../develop/host-testing.md#first-hosts). The stereo run says nothing about a single-channel bus. |
+| REAPER 7.86 · AU | [1.4.71 Intel installer](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#host-smoke-test), Rosetta, meters | **Passed.** The 48 kHz echo repeated and host bypass removed the repeats. | Native AU playback in REAPER was outside this check. |
 
 ## Windows hosts
 
@@ -56,6 +56,7 @@ Parallels, using x64 and x86 emulation respectively.
 | Host and format | Convolver and check | Observed result | Workaround or retest |
 | --- | --- | --- | --- |
 | REAPER 7.86 x64 · VST3 | [1.4.53, Windows 11 on Arm](../archive/reviews/2026-12-21-window-check-1.4.53.md#windows), scripted input | **Partial.** Trackbar reset and undo worked. Escape applied an edit. Narrator gave a percentage for Gain and Speech Recap missed two refusals. | [Send all keyboard input to plug-in](../use/plugin-hosts.md#reaper) restored Return and Escape. Tab to the Gain box for dB. |
+| REAPER x64 · VST3 | [1.4.71 x64 installer](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#host-smoke-test), Windows at 250% scaling, by hand | **Passed for these steps.** Setup upgraded the published 1.4.53 with no error and Details showed 1.4.71. With Echo loaded, the status word stayed whole over eight Bypass toggles. | No audio or listening check. |
 | Audacity 3.7.9 x64 · VST3 | [1.4.53, Windows 11 on Arm](../archive/reviews/2026-12-21-window-check-1.4.53.md#windows), realtime effect | **Passed for these steps.** The whole window opened and Echo moved both output meters at 44.1 kHz. | No listening or export check. |
 | foobar2000 2.26.4 x64, VST adapter 0.15 · VST3 | [1.4.14](../use/plugin-hosts.md#foobar2000), Converter exports | **Failed.** The 44.1 kHz filter stayed active. A 300 ms echo arrived at 276 ms at 48 kHz and 138 ms at 96 kHz. | [PR #724](https://github.com/jrp2014/convolver/pull/724) restored 300 ms at all three rates with a list covering them. |
 | VSTHost 1.57 x86 · VST3 | [0.22.87 and local 1.4.10](../archive/test-results/2026-12-18-vsthost-parameters/README.md), Wave Recorder | **Failed.** The reverb remained audible with editor Bypass or Mix at 0%. | Use the host's **PlugIn › Bypass** or switch to 1.58. |
@@ -120,7 +121,7 @@ when given a path.
 
 For automated coverage by format, see [Status](status.md#what-users-can-run-now).
 The VST3, AU and LV2 workflows passed on the
-[1.4.53 tag](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#automated-checks-on-the-tag).
+[1.4.71 tag](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#automated-checks-on-the-tag).
 For tools that follow upstream releases, see the
 [version records](../develop/build.md#supporting-libraries) for each run. A successful workflow can include a
 skipped check or an advisory warning.
@@ -130,13 +131,13 @@ skipped check or an advisory warning.
 | [Shared audio harness](../develop/plugin-testing.md#plug-in-comparisons) · VST3 on macOS, Windows and Linux, AU on macOS, LV2 with lilv on Linux | `vst3.harness`, `au.harness` and `lv2.harness` compare filters, latency, tails and block patterns with direct convolution and the command line. | These drive the plug-in APIs. A real host can negotiate different channels or restore a project in another order. |
 | [Adapter and lifecycle tests](../develop/plugin-testing.md#lifecycle-sequences-plug-7) · same formats and systems | Exercise host calls in sequence, including rate changes, bypass, replacement, save and restore. [Upgrade tests](status.md#compatibility-guarantees) reuse saved files from older releases. | Only the recorded cases and modelled sequences are covered. |
 | [Load timing](../develop/plugin-testing.md#load-timing-perf-9) · all three formats | Measures how long loading holds the caller and whether audio callbacks finish in time. | Busy machines and unoptimised builds can leave the run unqualified. |
-| [Steinberg validator](../develop/plugin-testing.md#vst3-tests) · VST3 SDK 3.8.1 on the 1.4.53 tag | Default and extensive checks, including 32-bit Windows. | The separate Windows x86 VSTHost 1.58 startup test can skip if a verified copy is unavailable. |
+| [Steinberg validator](../develop/plugin-testing.md#vst3-tests) · VST3 SDK 3.8.1 on the 1.4.71 tag | Default and extensive checks, including 32-bit Windows. | The separate Windows x86 VSTHost 1.58 startup test can skip if a verified copy is unavailable. On the 1.4.71 tag it failed once, with no Convolver log, and passed when started again (TEST-9). |
 | [Steinberg sample hosts](../develop/host-testing.md#steinbergs-sdk-hosts) · VST3, Linux, SDK 3.8.1 evaluation | `audiohost` loaded the plug-in but never activated the buses and could report success after a load failure. `editorhost` only opens the editor and waits for it to close. | Neither establishes an audio pass. Use the validator and pluginval for unattended checks. |
 | [pluginval](../develop/plugin-testing.md#pluginval) · VST3, AU, LV2 | Strictness 10 on the stable release (1.0.4 in October 2026). The 2.0.0-beta3 run added VST3 acceptance with a loaded filter. | Beta validation is advisory. VST3 acceptance is required on pluginval 2 and skipped on 1. AU and LV2 validation runs without a filter. No 32-bit Windows pluginval. |
 | [Editor tests](../develop/plugin-testing.md#vst3-tests) · VST3 on Windows and macOS, [AU on macOS](../develop/plugin-testing.md#audio-unit-tests) | `vst3.editor` and `au.editor` exercise the plug-in windows. | The [Windows host checks](../develop/host-testing.md#the-windows-window-in-a-host) also need a person to try keyboard focus and a screen reader. |
-| [auval and AU tests](../develop/plugin-testing.md#audio-unit-tests) · macOS | Strict validation, bundle, lifecycle and editor checks. [1.4.53 passed](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test) despite “Audio fault” messages from auval during validation. | [AVAudioEngine](../develop/plugin-testing.md#avaudioengine-render) checks actual offline renders, including GarageBand's order of calls. Live timing still needs a host. |
+| [auval and AU tests](../develop/plugin-testing.md#audio-unit-tests) · macOS | Strict validation, bundle, lifecycle and editor checks. [1.4.71 passed](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#host-smoke-test) despite “Audio fault” messages from auval during validation. | [AVAudioEngine](../develop/plugin-testing.md#avaudioengine-render) checks actual offline renders, including GarageBand's order of calls. Live timing still needs a host. |
 | [lv2lint, lilv and lv2apply](../develop/plugin-testing.md#lv2-tests) · Linux | lv2lint checks each LV2 plug-in. The lilv harness supplies the features needed for audio and state. | **lv2apply 0.24.22 crashes.** It lacks the required `urid:map` feature. Use the harness or [Jalv](#jalv-and-pipewire). |
-| [REAPER script](../develop/host-testing.md#reaper-from-one-command) and [Mac smoke test](../develop/host-testing.md#smoke-test-for-a-release) · macOS | REAPER 7.86 passed eight scripted checks per run. The [1.4.53 smoke test](../archive/reviews/2026-12-21-release-evidence-1.4.53.md#host-smoke-test) passed 40 automatic checks and 19 guided observations. | [A soak on 0.18.23](../archive/reviews/2026-11-25-host12-reaper-soak.md) saw no new underruns, but the device may never report them. Listening remains open. |
+| [REAPER script](../develop/host-testing.md#reaper-from-one-command) and [Mac smoke test](../develop/host-testing.md#smoke-test-for-a-release) · macOS | REAPER 7.86 passed eight scripted checks per run. The [1.4.71 smoke test](../archive/reviews/2026-12-24-release-evidence-1.4.71.md#host-smoke-test), a core run without the window walkthrough, passed 27 automatic checks and 17 guided observations, one with a finding. | [A soak on 0.18.23](../archive/reviews/2026-11-25-host12-reaper-soak.md) saw no new underruns, but the device may never report them. Listening remains open. |
 
 ## Gaps
 
