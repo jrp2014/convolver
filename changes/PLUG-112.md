@@ -36,6 +36,11 @@
   plug-in's library still names no desktop library, and scans, loads and
   plays without a display.
 
+- A pull request that changes only the Linux window's folders
+  (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
+  ready one stays on the Linux jobs
+  ([one format's pull requests](../docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
+
 ## Decisions: Direction
 
 - **22 December 2026.** The Linux plug-in window is prototyped as a

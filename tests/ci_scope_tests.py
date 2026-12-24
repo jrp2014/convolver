@@ -173,6 +173,11 @@ class Classification(unittest.TestCase):
             'plugins/lv2/plugin.cpp': 'format:lv2',
             'plugins/editor/mac/diagnostic_view.mm': 'format:editor',
             'plugins/editor/mac/view_layout.h': 'format:editor',
+            # The Linux window is the VST3 workflow's alone (PLUG-112).
+            'plugins/window/program.cpp': 'format:window',
+            'plugins/window/qt6/main.cpp': 'format:window',
+            'plugins/window/CMakeLists.txt': 'format:window',
+            'tests/window/faces_test.py': 'format:window',
             # Only the macOS window is the VST3 and Audio Unit builds' alone.
             'plugins/editor/windows/view.cpp': 'code',
             'plugins/identities.json': 'code',
@@ -274,6 +279,14 @@ class Classification(unittest.TestCase):
         self.assertEqual(
             runs(['plugins/editor/mac/setting_rows.mm', 'tests/au/editor_tests.mm']), {'vst3', 'au', 'release'}
         )
+        # The prototype of the Linux window (PLUG-112): the VST3 workflow
+        # alone builds it, and no package carries it.
+        self.assertEqual(runs(['plugins/window/program.cpp', 'tests/window/window_tests.cpp']), {'vst3'})
+        self.assertEqual(runs(['plugins/window/CMakeLists.txt', 'plugins/window/qt6/main.cpp']), {'vst3'})
+        self.assertEqual(runs(['plugins/window/holder.cpp', 'plugins/vst3/editor_linux.cpp']), {'vst3'})
+        self.assertEqual(runs(['plugins/window/holder.cpp', 'plugins/lv2/plugin.cpp']), {'vst3', 'lv2'})
+        self.assertEqual(runs(['plugins/window/holder.cpp', 'portable/host.cpp']), runs(['portable/host.cpp']))
+        self.assertNotIn('release', runs(['plugins/window/holder.cpp', 'portable/host.cpp']))
         # ROBUST-18: the preset reader's target is built from the identities
         # and the host code, so those run the fuzz targets too.
         self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'plugins/identities.json']), everything)
@@ -551,6 +564,10 @@ class Classification(unittest.TestCase):
             ['plugins/lv2/plugin.cpp', 'tests/lv2/plugin_tests.py'],
             ['tests/plugins/ardour_tests.py'],
             ['portable/host.cpp', 'TODO.md', 'docs/develop/ci.md', 'scripts/reaper_check.py'],
+            # The Linux window (PLUG-112), its build file included: the
+            # Linux jobs alone build any of it.
+            ['plugins/window/program.cpp', 'plugins/window/qt6/main.cpp', 'tests/window/faces_test.py'],
+            ['plugins/window/CMakeLists.txt', 'plugins/vst3/editor_linux.cpp', 'tests/vst3/x11_host.cpp'],
         ]
         everywhere = [
             ['portable/audio_toolbox.cpp'],  # macOS alone builds it.
@@ -1007,7 +1024,7 @@ FORMAT_REFERENCES = {
         'tests/release/windows_side_by_side.py': 'opens installed packages in VSTHost, in the candidates (REL-56)',
         '.github/workflows/release.yml': "restores the VSTHost archives the VST3 jobs cache, for REL-56's job",
         'scripts/release/responsiveness.py': "times the candidate source's VST3 build, on manual tag runs (REL-44)",
-        'plugins/window/CMakeLists.txt': 'a comment; the Linux window prototype counts as shared code (PLUG-112)',
+        'plugins/window/CMakeLists.txt': "a comment; the Linux window is the VST3 workflow's too (PLUG-112)",
         'tests/window/scripted_program.cpp': 'a comment',
         'tests/window/faces_test.py': 'a comment',
     },
@@ -1033,6 +1050,14 @@ FORMAT_REFERENCES = {
         'tests/native/freed_window.h': 'only those two tests include it',
         'scripts/check_repository.py': 'a comment',
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
+    },
+    'window': {
+        'CMakeLists.txt': 'adds plugins/window only with CONVOLVER_BUILD_LINUX_WINDOW, which only vst3.yml sets',
+        '.github/workflows/vst3.yml': "builds and tests it in its Linux window job: the window's one workflow",
+        'plugins/vst3/CMakeLists.txt': 'links and tests the window with that option; VST3 code',
+        'plugins/vst3/editor_linux.cpp': 'the view that starts the window program; VST3 code',
+        'tests/vst3/editor_linux_tests.cpp': "tests the view with the window's scripted program; VST3 code",
+        'tests/vst3/x11_host.cpp': 'a comment; VST3 code',
     },
     'lv2': {
         'CMakeLists.txt': 'adds plugins/lv2 only with CONVOLVER_BUILD_LV2',
@@ -1087,6 +1112,9 @@ class FormatIsolation(unittest.TestCase):
             if name == 'editor':
                 names = sorted(path.name for folder in folders for path in (ROOT / folder).iterdir())
                 pattern += r'|\b(?:' + '|'.join(map(re.escape, names)) + r')\b'
+            # The Linux window's CMake option has a name of its own.
+            if name == 'window':
+                pattern += r'|CONVOLVER_BUILD_LINUX_WINDOW\b'
             pattern = re.compile(pattern)
             own = (*folders, f'.github/workflows/{name}.yml')
             found = set()

@@ -431,6 +431,7 @@ of their own.
 | `plugins/lv2/`, `tests/lv2/` | LV2 (not its [Jalv and Carla job](plugin-testing.md#jalv-headless), which a pull request never runs) |
 | The headless Jalv and Carla tests and their shared JACK player (`HOST_CHECKS`, HOST-23) | none: Lint's pre-commit runs their host-free tests; start the LV2 or VST3 workflow by hand on the branch to run them |
 | `plugins/editor/mac/` (the macOS window, CI-26) | VST3, Audio Unit and the candidates: only those builds compile it, and their `editor_tests.mm` test it |
+| `plugins/window/`, `tests/window/` (the prototype of the Linux window, PLUG-112) | VST3: only its Linux window job builds it, with `CONVOLVER_BUILD_LINUX_WINDOW`, and no package carries it. A ready pull request that changes only these runs the Linux jobs and the entries marked `ready`, its build file included |
 | `scripts/release/`, `tests/release/`, `packaging/`, apart from the files other workflows use (CI-34) | the [candidates](testing.md#plug-in-candidate-checks) |
 | `tests/upgrade/`, the [files kept from releases](../../tests/upgrade/README.md) and their checks (CI-42) | native, VST3, LV2 and Audio Unit, whose `upgrade.cli`, `vst3.upgrade`, `lv2.upgrade` and Audio Unit state check read them |
 | `tests/plugins/ardour_*` and `.github/actions/ardour/`, the [headless Ardour test](plugin-testing.md#ardour-headless) and its build of the newest Ardour (HOST-9, HOST-25) | VST3 and LV2, the only workflows that run it (`ARDOUR_WORKFLOWS`); the fixtures it imports count as shared |
