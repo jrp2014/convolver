@@ -455,6 +455,10 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
     return FrameChange::display;
 }
 
+bool host_keeps_window_size(std::string_view program) {
+    return program.starts_with("AUHostingService");
+}
+
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
     FrameSize s{window_width(remembered.width),
                 remembered.height > 0 ? remembered.height : opening_height};

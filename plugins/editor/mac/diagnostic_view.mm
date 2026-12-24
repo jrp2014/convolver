@@ -11,6 +11,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <stdlib.h> // getprogname
 #include <string>
 
 using namespace convolver::view;
@@ -509,10 +510,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                        loader:(ConvolverFileLoader)loader {
     // The view's own size: the frame gives only its position. PLUG-110: it
     // opens at the size the user last gave a window, where it is
-    // remembered, or 560 by 640, within the screen (opening_size()).
+    // remembered, or 560 by 640, within the screen (opening_size()). AU-28:
+    // in a host that keeps the window at its opening size, always 560 by
+    // 640.
     ResponsePreferences remembered;
     if (const auto file = response_preferences_path(); !file.empty())
         remembered = read_response_preferences(file);
+    if (const char* program = getprogname(); program && host_keeps_window_size(program))
+        remembered.window_width = remembered.window_height = 0;
     const CGFloat opening_width = window_width(remembered.window_width);
     self = [super
         initWithFrame:NSMakeRect(NSMinX(frame), NSMinY(frame), opening_width, opening_height)];

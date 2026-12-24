@@ -25,6 +25,7 @@
 #include "host_report.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -2421,6 +2422,43 @@ AudioUnitParameterValue status_value(Unit& unit) {
 }
 // Faults Render counts: the report explains them and keeps Render's Fault,
 // and an open window polling it logs them once, not on every read.
+// AU-28 (1.4.71 in GarageBand): in AUHostingService, where Apple's view
+// hosting runs GarageBand's plug-ins and keeps the window at the size it
+// opens at, the window opens at the first size, not at the size the user
+// last gave a window in another host (REAPER's 1469 by 982 ran off a
+// laptop's screen); in this program it opens at the remembered size.
+void hosting_service_size() {
+    namespace view = convolver::view;
+    const auto file = view::response_preferences_path();
+    require(!file.empty(), "no Response preferences file");
+    auto p = view::read_response_preferences(file);
+    p.window_width = 1200;
+    p.window_height = 900;
+    require(view::write_response_preferences(file, p), "remember 1200 by 900");
+    Unit unit;
+    Class cls = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[cls alloc] init];
+    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    const std::string program = getprogname();
+    for (const bool service : {true, false}) {
+        setprogname(service ? "AUHostingServiceXPC_arrow" : program.c_str());
+        auto* opened =
+            static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                       withSize:NSZeroSize]);
+        require(opened != nil, "no view in the hosting service's test");
+        const auto expected = view::opening_size(
+            service ? view::FrameSize{} : view::FrameSize{1200, 900},
+            {NSWidth(screen), NSHeight(screen)}, [opened sizeWithin:NSMakeSize(560, 0)].height);
+        require(std::abs(NSWidth(opened.frame) - expected.width) <= 1 &&
+                    std::abs(NSHeight(opened.frame) - expected.height) <= 1,
+                std::string(service ? "in AUHostingService" : "in this program") +
+                    ", the window opened at " + text(NSStringFromRect(opened.frame)));
+    }
+    setprogname(program.c_str());
+    p.window_width = p.window_height = 0;
+    require(view::write_response_preferences(file, p), "forget the size");
+}
+
 void faults(const au_test::LogSince& log) {
     Unit unit;
     check(unit.load(state_of(identity(44100, 2))), "stereo preset");
@@ -2498,6 +2536,7 @@ int main() {
             list_follows_host();
             responsive();
             response_workspace();
+            hosting_service_size();
             faults(log);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

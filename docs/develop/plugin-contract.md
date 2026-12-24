@@ -1346,7 +1346,11 @@ How each adapter meets the contract where its format differs:
   (`RemoteAUv2ContainerViewController`) takes the opening size as its
   preferred size and stays at it when its window is given another, so
   there the window cannot be resized (`tests/au/remote_view.swift`,
-  macOS 26 on CI, 23 December 2026).
+  macOS 26 on CI, 23 December 2026). So in AUHostingService, the process
+  that view hosting runs such a view in (`host_keeps_window_size()`), the
+  window opens at 560 by 640 whatever size is remembered: a size the user
+  gave a window in another host could run off the screen there, where it
+  cannot be made smaller (AU-28).
   Everything goes through the edit controller on
   the host's main thread: settings as `beginEdit`, `performEdit` and
   `endEdit` (a drag is one edit; a click, a typed value, a menu choice or a

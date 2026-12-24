@@ -329,6 +329,14 @@ struct FrameSize {
 };
 FrameSize opening_size(FrameSize remembered, FrameSize screen, double least);
 
+// AU-28 (1.4.71 in GarageBand): whether the program the window runs in
+// keeps the window at the size it opens at. AUHostingService, where
+// Apple's view hosting runs GarageBand's plug-ins out of process, does:
+// the user cannot resize the window there, so a size they gave a window in
+// another host is not theirs for this one, and could run off the screen.
+// Such a window opens at the first size, whatever is remembered.
+bool host_keeps_window_size(std::string_view program);
+
 // PLUG-110: every text the note under Gain (gain_note()), under Mix
 // (mix_note()) or beside Latency (latency_note()) can show, with the
 // longest figures, so each window gives each note a slot of fixed height,
