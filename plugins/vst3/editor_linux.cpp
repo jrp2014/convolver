@@ -426,13 +426,14 @@ void Editor::detach() {
     opening_.reset();
     state_ = State::detached;
     // What becomes of a program that was not collected is said only as far
-    // as it is known: one the kernel would not wait for is no one's here.
+    // as it is known: one that was not left for the collecting thread (the
+    // kernel would not wait for it, or there was no memory to list it) may
+    // have ended or still be running, and is no one's here.
     if (ran && !ending.collected)
         controller_.log(
             "Convolver's window closed, but the window program " + path + " " + ending.how +
             (ending.awaited ? ". It is collected when it ends."
-                            : ". It stays in the process table until the host collects it or "
-                              "ends."));
+                            : ". Convolver cannot collect it: it is left to the host."));
 }
 
 tresult Editor::cannot_here(const std::string& why) {

@@ -326,6 +326,16 @@ if(CONVOLVER_BUILD_TESTS)
         target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting X11::X11)
         target_include_directories(convolver_vst3_editor_tests PRIVATE
             "${PROJECT_SOURCE_DIR}/tests/window")
+        # What the faces put their windows into the host's with
+        # (plugins/window/embed_x11.cpp), where it is built: its answer to
+        # "who has the keyboard" is tested here, on this test's X server.
+        # libxcb only to ask the server's setup, which Xlib does not pass on.
+        if(TARGET convolver_window_embed_x11 AND TARGET X11::xcb)
+            target_link_libraries(convolver_vst3_editor_tests PRIVATE
+                convolver_window_embed_x11 X11::xcb)
+            target_compile_definitions(convolver_vst3_editor_tests PRIVATE
+                CONVOLVER_TEST_KEYBOARD_HOLDER)
+        endif()
         set_target_properties(convolver_vst3_editor_tests PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
         add_dependencies(convolver_vst3_editor_tests convolver_window_scripted)

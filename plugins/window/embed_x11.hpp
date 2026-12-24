@@ -63,7 +63,12 @@ enum class Keyboard {
 // which Xlib does not pass on: a face reads it from its toolkit's
 // connection). The rest of the number says which connection made the
 // window. A window's process is the `_NET_WM_PID` of the top-level window
-// it is in.
+// it is in, read without the machine's name beside it: another machine's
+// process, or another container's, with this one's number is taken for
+// this one, which costs a few more looks and never the keyboard.
+// What one call finds may be on its way to something else: as a dialog
+// goes, the keyboard is briefly with no window or with the window
+// manager's own. A face asks twice, a moment apart.
 Keyboard keyboard_holder(XDisplay* display, XWindow host, XWindow own, unsigned long id_mask);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.

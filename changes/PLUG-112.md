@@ -59,8 +59,8 @@
   PLUG-112. It ships nothing and runs ahead of the choice of 10 November
   2026 that the Linux window waits until Linux VST3 users ask. jrp picks
   the face, or the VSTGUI fallback, from its record; until then the choice
-  of 25 October 2026 (VSTGUI as a stop-gap on Linux) stood unreplaced (it
-  was replaced on 24 December, below).
+  of 25 October 2026 (VSTGUI as a stop-gap on Linux) stood unreplaced (his
+  choice of 24 December is below).
 - **22 December 2026.** After his reviews of the first prototype, jrp set
   its order: the lifecycle and the messages between the plug-in and the
   window program are designed first, with one owner for each piece of
@@ -102,11 +102,12 @@
   server's places for clients all taken ended the host, its file dialog
   held the host's window thread until it closed, a screen reader was given
   nothing, and the plug-in no longer loaded with one desktop library
-  absent; the window program passed each of those. In the plan's terms
-  this replaces the choice of 25 October 2026 (VSTGUI as a stop-gap on
-  Linux). VSTGUI stays the second fallback, after the same program as a
-  window of its own, and which face the program has (Qt 6, GTK 4 or the
-  web page) is still to pick.
+  absent; the window program passed each of those. His answer was to that
+  one question, the route. It is the later choice where it differs from
+  that of 25 October 2026 (VSTGUI as a stop-gap on Linux). He was not
+  asked about, and did not change, the order of fallbacks he set on 22
+  December (above) or which face the program has (Qt 6, GTK 4 or the web
+  page), which is still to pick.
 - **24 December 2026.** The window program always starts without the
   host's `LD_LIBRARY_PATH` and `LD_PRELOAD`, in every host
   ([what the window program is given](../docs/project/plans/2026-12-22-linux-plugin-window.md#what-the-window-program-is-given)).

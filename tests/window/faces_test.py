@@ -323,6 +323,9 @@ LABELS = ('label', 'static', 'text')
 # The least that "<b>" adds to the width of a name as it is drawn, in the
 # pixels of a screen at 100%: each of its three letters is wider than 4.
 BRACKETS = 12
+# How many times the journey closes the desktop's own file dialog and
+# looks for the keyboard.
+GTK_ROUNDS = 8
 # Programs that draw a window manager's frames, by the name in WM_CLASS.
 FRAMES = ('mutter-x11-frames',)
 REOPEN = "Close and reopen the plug-in's window to start it again."
@@ -854,19 +857,26 @@ def check(args, env, scratch, notes, own_libraries):
             # -f: the window itself, not the top-level window it is in.
             return run(['xdotool', 'getwindowfocus', '-f'], env).stdout.strip()
 
-        try:
-            wait_for(lambda: keyboard() == str(inside[0]), 'the keyboard', limit=5)
-        except Failure:
-            raise Failure(
-                f'after the dialog the keyboard is with window {keyboard()}, not the '
-                f"plug-in's window {inside[0]} (the host's are {top} and {area})"
-            ) from None
-        before = shown('.')
-        xdo('key', 'space')
-        window = wait_for(lambda: dialog_since(before), 'Space after the dialog to reach Choose Filter')
-        require(host.count('host-key') == 0, "the host got the window's keys after the dialog")
-        screen.press(dialog_button('Cancel'))
-        gone(window, 'after Cancel')
+        # The desktop's own dialog takes a varying time to go, and the
+        # window must wait for it each time: several times over, since the
+        # earlier code got the keyboard back about every second time.
+        for time_round in range(GTK_ROUNDS if own_dialog else 1):
+            try:
+                wait_for(lambda: keyboard() == str(inside[0]), 'the keyboard', limit=5)
+            except Failure:
+                raise Failure(
+                    f'after the dialog the keyboard is with window {keyboard()}, not the '
+                    f"plug-in's window {inside[0]} (the host's are {top} and {area}), on closing "
+                    f'the dialog for time {time_round + 1}'
+                ) from None
+            before = shown('.')
+            xdo('key', 'space')
+            window = wait_for(
+                lambda before=before: dialog_since(before), 'Space after the dialog to reach Choose Filter'
+            )
+            require(host.count('host-key') == 0, "the host got the window's keys after the dialog")
+            screen.press(dialog_button('Cancel'))
+            gone(window, 'after Cancel')
 
         # The window takes the keyboard back a moment after its dialog
         # closes, and by then the user may have gone on. Opening the dialog

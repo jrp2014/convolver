@@ -20,6 +20,10 @@
 // itself once for each, a few at a time, and then the cases that need the
 // X server to themselves.
 #include "editor.hpp"
+#ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
+#include "embed_x11.hpp"
+#include <xcb/xcb.h>
+#endif
 #include "host_report.hpp"
 #include "kernel_faults.hpp"
 #include "linux_host.hpp"
@@ -29,6 +33,7 @@
 #include "recent_files.hpp"
 #include "scripted.hpp"
 #include "view_host.hpp"
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <algorithm>
@@ -997,8 +1002,8 @@ void held() {
 
 // A program whose wait the kernel refuses (Linux 5.3 does, by a handle):
 // closing the window still stops it, and the log says what was refused and
-// that it stays, not that it is collected when it ends, which nothing here
-// can do.
+// that it is left to the host, not that it is collected when it ends,
+// which nothing here can do.
 void refused_wait() {
     PlugIn plug;
     Host host;
@@ -1012,8 +1017,8 @@ void refused_wait() {
     faults::wait_fails(0, 0);
     require(removed == kResultOk && host.events.empty() && host.timers.empty(), "removed");
     require(logged(plug, "Convolver's window closed, but the window program ") &&
-                logged(plug, " was stopped, and could not be collected (Invalid argument). It "
-                             "stays in the process table until the host collects it or ends.") &&
+                logged(plug, " was stopped, and could not be collected (Invalid argument). "
+                             "Convolver cannot collect it: it is left to the host.") &&
                 !logged(plug, "It is collected when it ends."),
             plug.c.diagnostics());
     view->setFrame(nullptr);
@@ -1032,6 +1037,82 @@ void refused_wait() {
     require(ended.si_code == CLD_KILLED && ended.si_status == SIGKILL,
             "the program was not stopped when its wait was refused");
 }
+
+#ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
+// Who has the keyboard, as a face asks once its file dialog has closed
+// (keyboard_holder() in plugins/window/embed_x11.hpp), with the windows of
+// three connections to the X server: the host's, the face's toolkit's, and
+// a third's, which is another program's or a library's own in the face's
+// process, as the desktop's file dialog is. No window manager runs here,
+// so each window is given the keyboard outright.
+void keyboard_holders() {
+    using convolver::window::Keyboard;
+    Display* host = XOpenDisplay(nullptr);
+    Display* face = XOpenDisplay(nullptr);
+    Display* third = XOpenDisplay(nullptr);
+    require(host && face && third, "three connections to the X server");
+    xcb_connection_t* asked = xcb_connect(nullptr, nullptr);
+    require(asked && !xcb_connection_has_error(asked), "a connection to ask the server's setup of");
+    const unsigned long mask = xcb_get_setup(asked)->resource_id_mask;
+    xcb_disconnect(asked);
+    const char* named = std::getenv("CONVOLVER_TEST_PLACE");
+    const int place = named ? std::atoi(named) : 0;
+    const int left = (place % places_across) * place_width,
+              top = (place / places_across) * place_height;
+    const auto shown = [&](Display* x, Window in, int at) {
+        const Window made =
+            XCreateSimpleWindow(x, in, in == DefaultRootWindow(x) ? left + at : 0,
+                                in == DefaultRootWindow(x) ? top : 0, 60, 60, 0, 0, 0);
+        XMapWindow(x, made);
+        XSync(x, False);
+        return made;
+    };
+    const auto made_by = [&](Display* x, Window window, long process) {
+        XChangeProperty(x, window, XInternAtom(x, "_NET_WM_PID", False), XA_CARDINAL, 32,
+                        PropModeReplace, reinterpret_cast<const unsigned char*>(&process), 1);
+        XSync(x, False);
+    };
+    const Window hosts = shown(host, DefaultRootWindow(host), 0);
+    const Window hosts_inner = shown(host, hosts, 0);
+    const Window own = shown(face, DefaultRootWindow(face), 80);
+    const Window dialog = shown(third, DefaultRootWindow(third), 160);
+    const Window dialog_inner = shown(third, dialog, 0);
+    const Window unsigned_one = shown(third, DefaultRootWindow(third), 240);
+    made_by(third, dialog, static_cast<long>(::getpid()));
+    // `with`: None and PointerRoot are no window.
+    const auto found = [&](Display* x, Window with) {
+        XSetInputFocus(x, with, RevertToNone, CurrentTime);
+        XSync(x, False);
+        Window has = 0;
+        int revert = 0;
+        XGetInputFocus(host, &has, &revert);
+        require(has == with, "the keyboard did not go where the test put it");
+        return convolver::window::keyboard_holder(face, hosts, own, mask);
+    };
+    require(found(host, None) == Keyboard::free, "with no window, the keyboard is free");
+    require(found(host, PointerRoot) == Keyboard::free, "following the pointer, it is free");
+    require(found(host, hosts) == Keyboard::free && found(host, hosts_inner) == Keyboard::free,
+            "with a window of the host's, it is free to take");
+    require(found(face, own) == Keyboard::another, "with the face's own window, it stays");
+    require(found(third, dialog) == Keyboard::leaving &&
+                found(third, dialog_inner) == Keyboard::leaving,
+            "with a window this process made on another connection, the face looks again");
+    require(found(third, unsigned_one) == Keyboard::another,
+            "with a window that names no process, it stays");
+    made_by(third, dialog, static_cast<long>(::getpid()) + 1);
+    require(found(third, dialog_inner) == Keyboard::another,
+            "with another process's window, it stays");
+    // A window that goes while it is asked about is no one's to wait for.
+    XSetInputFocus(third, dialog_inner, RevertToNone, CurrentTime);
+    XDestroyWindow(third, dialog);
+    XSync(third, False);
+    require(convolver::window::keyboard_holder(face, hosts, own, mask) == Keyboard::free,
+            "after its window was destroyed, the keyboard is with no window");
+    XCloseDisplay(third);
+    XCloseDisplay(face);
+    XCloseDisplay(host);
+}
+#endif
 
 // A program that sends many messages at once: each call from the host's
 // run loop handles only some and comes back, so the host's own work goes on
@@ -2038,6 +2119,10 @@ const std::map<std::string, void (*)()> alone{
     {"full-server", full_server},
     {"last-place", last_place},
     {"holds-open", holds_open},
+#ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
+    // The X server has one keyboard for all of its clients.
+    {"keyboard-holder", keyboard_holders},
+#endif
 };
 
 const std::map<std::string, void (*)()> cases{
