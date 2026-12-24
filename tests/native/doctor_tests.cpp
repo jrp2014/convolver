@@ -251,6 +251,10 @@ void privacy() {
                 "C:\\Users\\joan\\x and %USERPROFILE%\\y",
             "only at a path boundary");
     require(without_private("\"C:\\Users\\jo\"", prefixes) == "\"%USERPROFILE%\"", "quoted");
+    // CONVOLVER_LOG, or a log line, may spell the folder with /.
+    require(without_private("C:/Users/jo/AppData/Local/Convolver.log", prefixes) ==
+                "%LOCALAPPDATA%/Convolver.log",
+            "either separator");
 }
 
 void healthy_side_by_side(const fs::path& folder) {
@@ -501,6 +505,39 @@ void links(const fs::path& folder) {
     require_problems(r, 0, "a link to the installed copy");
 }
 
+void linked_vendor_folder(const fs::path& folder) {
+    Machine64 m(folder / "vendor");
+    m.install(View::bits64, "1.4.71");
+    bundle(m.root / "Elsewhere" / "Convolver.vst3", "1.4.10", {{"x86_64-win", x64}});
+    fs::create_directories(m.places.user_vst3);
+    std::error_code error;
+    fs::create_directory_symlink(m.root / "Elsewhere", m.places.user_vst3 / "Vendor", error);
+    if (error) {
+        std::cout << "linked_vendor_folder: skipped, cannot make a link here (" << error.message()
+                  << ")\n";
+        return;
+    }
+    const auto r = m.report();
+    require_has(r, "64-bit hosts can find 2 copies of Convolver",
+                "a copy in a linked vendor folder is found, as hosts find it");
+    require_problems(r, 1, "a second 64-bit copy through a linked folder");
+}
+
+void misplaced_bundle(const fs::path& folder) {
+    Machine64 m(folder / "misplaced");
+    bundle(m.places.common_vst3_32 / "Convolver.vst3", "1.4.71", {{"x86_64-win", x64}});
+    auto r = m.report();
+    require_has(r, "holds no plug-in file for 32-bit hosts, the only ones that scan this folder",
+                "an x64 bundle in the 32-bit hosts' folder");
+    require_has(r, "  64-bit hosts: none", "64-bit hosts do not look there");
+    // A bundle with both builds serves the hosts that look there.
+    Machine64 both(folder / "both-builds");
+    bundle(both.places.common_vst3_32 / "Convolver.vst3", "1.4.71",
+           {{"x86_64-win", x64}, {"x86-win", x86}});
+    r = both.report();
+    require_lacks(r, "holds no plug-in file for", "a bundle with a build for its folder's hosts");
+}
+
 void arm_windows(const fs::path& folder) {
     Machine64 m(folder / "arm");
     m.computer.processor = "64-bit Arm";
@@ -551,6 +588,8 @@ int main() {
         more_entries(dir);
         identity_without_moduleinfo(dir);
         links(dir);
+        linked_vendor_folder(dir);
+        misplaced_bundle(dir);
         arm_windows(dir);
         std::cout << "Convolver Doctor report checks passed\n";
     } catch (const std::exception& e) {

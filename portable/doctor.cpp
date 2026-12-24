@@ -393,7 +393,10 @@ void scan(Folder& folder, const std::string& class_id) {
         return;
     // VST3 allows subfolders; hosts look a few levels down.
     std::error_code error;
-    fs::recursive_directory_iterator it(folder.path, fs::directory_options::skip_permission_denied,
+    // Hosts follow a linked vendor folder too; the depth bound stops a loop.
+    fs::recursive_directory_iterator it(folder.path,
+                                        fs::directory_options::skip_permission_denied |
+                                            fs::directory_options::follow_directory_symlink,
                                         error);
     std::vector<fs::path> found;
     for (const fs::recursive_directory_iterator end; !error && it != end; it.increment(error)) {
@@ -755,6 +758,25 @@ void check_copies(Writer& w, const std::vector<Folder>& folders, const Places& p
                               " programs cannot find on this computer, so hosts cannot load "
                               "it." +
                               runtime_advice(library, b.machine));
+            }
+            // In a folder only one kind of host scans, a copy needs a build
+            // that kind loads: an x64 bundle in the folder for 32-bit hosts
+            // is loaded by no host.
+            if (folder.hosts_64 != folder.hosts_32) {
+                const auto usable = [](const Binary& b) {
+                    return b.architecture && b.architecture->machine == b.machine &&
+                           b.named_as_bundle;
+                };
+                const auto here = [&](const Binary& b) {
+                    return usable(b) && (b.machine == Machine::x86) == folder.hosts_32;
+                };
+                if (std::ranges::any_of(copy.binaries, usable) &&
+                    std::ranges::none_of(copy.binaries, here))
+                    w.problem(where + " holds no plug-in file for " +
+                              (folder.hosts_64 ? "64-bit" : "32-bit") +
+                              " hosts, the only ones that scan this folder, so no host loads it. "
+                              "Move it to the VST3 folder for the hosts its build suits, or "
+                              "reinstall Convolver.");
             }
         }
 }
@@ -1124,10 +1146,15 @@ std::string without_private(std::string text,
     for (const auto& [prefix, replacement] : ordered) {
         if (prefix.size() < 3)
             continue;
-        const auto key = lowered(prefix);
+        // Windows takes / for \, so either spelling of a folder matches.
+        const auto folded = [](std::string s) {
+            std::ranges::replace(s, '/', '\\');
+            return lowered(s);
+        };
+        const auto key = folded(prefix);
         std::string out;
         std::size_t from = 0;
-        auto low = lowered(text);
+        auto low = folded(text);
         for (auto at = low.find(key); at != std::string::npos; at = low.find(key, at + 1)) {
             const auto after = at + key.size();
             const bool boundary =
