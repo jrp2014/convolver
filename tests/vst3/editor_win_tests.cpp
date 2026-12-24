@@ -19,6 +19,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "../native/usable_sizes.hpp"
 #include "editor_win.hpp"
 #include "host_log.hpp"
 #include "pluginterfaces/base/keycodes.h"
@@ -305,6 +306,26 @@ bool fits(HWND control) {
     const SIZE need = needs(control);
     return !(GetWindowLongPtrW(control, GWL_STYLE) & SS_ELLIPSISMASK) && need.cx <= client.right &&
            need.cy <= client.bottom - client.top;
+}
+
+// Whether a read-only multi-line box shows the last line of its text whole,
+// as the box itself wraps it (DrawText can wrap a hyphenated name
+// differently).
+bool shows_last_line(HWND box) {
+    const int length = GetWindowTextLengthW(box);
+    if (length == 0)
+        return true;
+    const LRESULT at = SendMessageW(box, EM_POSFROMCHAR, static_cast<WPARAM>(length - 1), 0);
+    HDC dc = GetDC(box);
+    const auto old = SelectObject(dc, font_of(box));
+    TEXTMETRICW metrics{};
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, old);
+    ReleaseDC(box, dc);
+    RECT client{};
+    GetClientRect(box, &client);
+    return at != -1 && SendMessageW(box, EM_GETFIRSTVISIBLELINE, 0, 0) == 0 &&
+           static_cast<short>(HIWORD(at)) + metrics.tmHeight <= client.bottom;
 }
 
 // PLUG-110: what of the window's height each part takes, in the test's log
@@ -2470,6 +2491,141 @@ void status_word() {
     session.close();
 }
 
+// TEST-8 (jrp's review of 1.4.70): the window is usable, not only the right
+// size, at 560 by 640, 760 by 680, 1280 by 800 and 3440 by 1440 units and
+// in a window a host forces smaller (420 by 360), through no filter, Waiting
+// for host, Bypass, a filter, a refusal and each workspace: Choose Filter,
+// the whole status word (as the screen shows it, VST3-52), Bypass, the
+// workspace bar, the workspace and playback are in the window, nothing
+// shown crosses its sides, and the problem's notice shows whole or scrolls.
+// Forced smaller, Bypass stays in view; the rest scrolls (PLUG-110). At the
+// test machine's display scaling: the window follows its monitor's DPI once
+// attached (PLUG-93), and CI's machines have one at 100%.
+void usable_everywhere() {
+    HostApplication context;
+    Handler handler;
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "usable: initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "usable: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "usable: activate");
+    const auto folder = fs::temp_directory_path() /
+                        ("convolver-vst3-usable-" + std::to_string(std::random_device{}()));
+    fs::create_directories(folder);
+    const auto room = folder / "room.wav", broken = folder / "broken.wav";
+    // A long hyphenated name, which the message box and DrawText can wrap
+    // differently.
+    const auto hyphenated =
+        folder / "listening-room-correction-left-right-minimum-phase-44100-hz-v2-final.wav";
+    write_impulse_wav(room, 48000, 1, 64);
+    std::ofstream(broken) << "not a sound file";
+    std::ofstream(hyphenated) << "not a sound file";
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "usable: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "usable: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "usable: no window");
+    const double scale = (own_rect(shown).right - own_rect(shown).left) / 560.0;
+    HWND status = item(shown, win::status);
+    const auto usable = [&](const std::string& state) {
+        for (const auto& s : convolver::test::usable_sizes) {
+            ViewRect given(0, 0, static_cast<int32>(std::lround(s.width * scale)),
+                           static_cast<int32>(std::lround(s.height * scale)));
+            require(view->onSize(&given) == kResultTrue, "usable: onSize");
+            tick(shown, win::refresh_timer);
+            pump();
+            const std::string at = "usable: " + state + " at " + std::to_string(s.width) + " x " +
+                                   std::to_string(s.height);
+            const RECT bounds = own_rect(shown);
+            require(bounds.right - bounds.left == given.getWidth() &&
+                        bounds.bottom - bounds.top == given.getHeight(),
+                    at + ": the window is " + std::to_string(bounds.right - bounds.left) + " x " +
+                        std::to_string(bounds.bottom - bounds.top));
+            const auto in_window = [&](HWND control) {
+                const RECT r = own_rect(control);
+                return IsWindowVisible(control) && r.left >= bounds.left &&
+                       r.right <= bounds.right && r.top >= bounds.top && r.bottom <= bounds.bottom;
+            };
+            require(in_window(item(shown, win::bypass)), at + ": Bypass");
+            if (s.forced)
+                continue;
+            require(in_window(item(shown, win::choose)) && in_window(status) && fits(status),
+                    at + ": Choose Filter or the whole status word, " + utf8(text(status)));
+            const auto seen = ink(status);
+            RedrawWindow(status, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+            require(seen == ink(status), at + ": the screen does not show the status word " +
+                                             utf8(text(status)) + " as it paints it");
+            require(in_window(item(shown, win::workspace_first)) &&
+                        in_window(item(shown, win::workspace_pane)) &&
+                        own_rect(item(shown, win::workspace_pane)).bottom -
+                                own_rect(item(shown, win::workspace_pane)).top >=
+                            std::lround(40 * scale),
+                    at + ": the workspace bar or the workspace");
+            for (int row = 0; row < 4; ++row)
+                if (HWND control = setting(shown, row, win::control); IsWindowVisible(control))
+                    require(in_window(control), at + ": playback row " + std::to_string(row));
+            if (HWND crossing = outside(shown))
+                require(false, at + ": control " + std::to_string(GetDlgCtrlID(crossing)) +
+                                   " crosses the window's side");
+            if (HWND headline = item(shown, win::problem_headline); IsWindowVisible(headline)) {
+                HWND message = item(shown, win::message);
+                SCROLLBARINFO bar{};
+                bar.cbSize = sizeof bar;
+                const bool scrolling =
+                    GetScrollBarInfo(message, OBJID_VSCROLL, &bar) &&
+                    !(bar.rgstate[0] & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_UNAVAILABLE));
+                require(fits(headline) && in_window(headline) &&
+                            (!IsWindowVisible(message) ||
+                             (in_window(message) && (scrolling || shows_last_line(message)))),
+                        at + ": the notice is cut: " + utf8(text(headline)));
+            }
+        }
+    };
+    usable("no filter");
+    p.setActive(false);
+    usable("Waiting for host");
+    p.setActive(true);
+    c.setParamNormalized(bypass_id, 1.0);
+    usable("Bypass");
+    c.setParamNormalized(bypass_id, 0.0);
+    drop(shown, room);
+    require(text(item(shown, win::filter_name)) == L"room.wav", "usable: room.wav not loaded");
+    usable("a filter");
+    drop(shown, broken);
+    require(IsWindowVisible(item(shown, win::problem_headline)), "usable: no refusal");
+    usable("a refusal");
+    drop(shown, hyphenated);
+    usable("a refusal naming a long hyphenated file");
+    for (const auto workspace :
+         {convolver::view::Workspace::speakers, convolver::view::Workspace::details,
+          convolver::view::Workspace::response}) {
+        show_workspace(shown, workspace);
+        usable("workspace " + std::to_string(static_cast<int>(workspace)));
+    }
+    require(view->removed() == kResultOk, "usable: remove");
+    view->release();
+    DestroyWindow(host);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+}
+
 // VST3-51: a screen reader that still holds an element of the window when
 // it closes is told that it is gone; UI Automation has let go of it, so
 // nothing calls it once the host unloads the plug-in.
@@ -3200,6 +3356,7 @@ int main(int argc, char** argv) {
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);
         step("status_word", status_word);
+        step("usable_everywhere", usable_everywhere);
         step("closed_window_lets_go", closed_window_lets_go);
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });

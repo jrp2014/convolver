@@ -958,14 +958,11 @@ as little as possible. Native AppKit and Win32 controls stay.
   keeps its name, the confirmation shows beside it and VoiceOver and
   Narrator announce it, with tests in `vst3.editor` and `au.editor`.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
-  **Done when** the window tests check, at 560 x 640, 760 x 680,
-  1280 x 800, 3440 x 1440 and a size forced smaller, at 100, 150, 200 and
-  250% on Windows and 1x and 2x on macOS, that Choose Filter, Bypass, the
-  whole status word, the workspace and playback are visible through
-  status, filter, refusal and workspace changes, that no text touches or
-  crosses the edge of its box (in 1.4.71's GarageBand window the
-  no-filter box's two-line hint sat on the box's bottom border), and the
-  checks fail on the 1.4.68 GarageBand collapse and the VST3-52 clipping.
+  `usable_everywhere` in `au.editor` and `vst3.editor` checks the sizes,
+  states and boxes at the test machine's scale. **Remains:** Windows at
+  150, 200 and 250% through pull request 790's test DPI once it merges,
+  and macOS at 2x, which needs a 2x screen (CI's Macs have 1x ones).
+  **Done when** those run too.
 - [ ] **AU-27 — The out-of-process Audio Unit test checks the content.**
   `tests/au/remote_view.swift` checks only the window's outside size when
   the view is hosted out of process, as GarageBand hosts it. **Done when**

@@ -917,7 +917,15 @@ Five CTest tests run when the adapter is built (label `au`):
   the main thread, so this does not cover it. Then faults: invalid input rendered, the
   report says Audio fault and keeps Render's fault value, and repeated reads, as an
   open window makes, log the faults once. The AU workflow's `auval -strict`
-  step also requires `Cocoa Views Available: 1`. AU-28: `hosting_service_size`
+  step also requires `Cocoa Views Available: 1`. TEST-8: `usable_everywhere`
+  opens the window from a view controller, as GarageBand's view hosting
+  does, at each of `tests/native/usable_sizes.hpp`'s sizes (560 by 640 to
+  3440 by 1440 points, and 420 by 360 forced) through no filter, a filter,
+  Bypass, a refusal and each workspace, and checks that Choose Filter, the
+  whole status word, Bypass, the workspace bar, the workspace and playback
+  are in view, and that nothing in the problem's notice reaches its box's
+  edge; forced smaller, only Bypass. It runs at 1x: AppKit lays out in
+  points, and CI's Macs have a 1x screen. AU-28: `hosting_service_size`
   names the program AUHostingService (`setprogname`) and checks that a
   remembered 1200 by 900 is not used there, and is in this program.
 - `au.bundle`: the bundle's codes and version against the
