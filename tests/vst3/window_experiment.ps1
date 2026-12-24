@@ -67,42 +67,45 @@ foreach ($w in $A::RootElement.FindAll($Tree::Children, $True_)) {
 if (-not $main) {
     Write-Output "VSTHost has no main window (exited: $($p.HasExited))"
 } else {
-    # The menu bar, each menu expanded once and listed.
-    $bar = $main.FindFirst($Tree::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuBar)))
-    $edit = $null
-    if ($bar) {
-        foreach ($item in $bar.FindAll($Tree::Children, $True_)) {
-            $name = $item.Current.Name
-            Write-Output "Menu '$name':"
-            try { $item.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { Write-Output "  cannot expand: $_"; continue }
-            Start-Sleep -Milliseconds 400
-            foreach ($menu in Open-Menus) {
-                foreach ($entry in $menu.FindAll($Tree::Children, $True_)) {
-                    $label = $entry.Current.Name
-                    Write-Output "  '$label' enabled=$($entry.Current.IsEnabled)"
-                    if (-not $edit -and $label -match '^(&)?Edit\b' -and $name -match 'Plug') { $edit = @($name, $label) }
-                }
-            }
-            Escape-All
-        }
-    } else { Write-Output 'No menu bar found' }
-    if ($edit) {
-        Write-Output "Choosing '$($edit[1])' in menu '$($edit[0])'"
-        $item = $bar.FindFirst($Tree::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $edit[0])))
-        $item.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-        Start-Sleep -Milliseconds 400
-        foreach ($menu in Open-Menus) {
-            $entry = $menu.FindFirst($Tree::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $edit[1])))
-            if ($entry) {
-                try { $entry.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-                catch { Write-Output "Invoke failed: $_" }
+    # The frame's Win32 menu, read and used through the menu handle: UI
+    # Automation finds no menu bar in VSTHost's window.
+    Add-Type -Namespace Exp -Name Menu -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr GetMenu(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr hMenu);
+[DllImport("user32.dll")] public static extern IntPtr GetSubMenu(IntPtr hMenu, int nPos);
+[DllImport("user32.dll")] public static extern uint GetMenuItemID(IntPtr hMenu, int nPos);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetMenuStringW(IntPtr hMenu, uint uIDItem, System.Text.StringBuilder lpString, int cchMax, uint flags);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+'@
+    $hwnd = [IntPtr] $main.Current.NativeWindowHandle
+    $script:found = $null
+    function Walk([IntPtr] $menu, [string] $path) {
+        $count = [Exp.Menu]::GetMenuItemCount($menu)
+        for ($i = 0; $i -lt $count; $i++) {
+            $text = New-Object System.Text.StringBuilder 256
+            [void][Exp.Menu]::GetMenuStringW($menu, [uint32] $i, $text, 256, 0x400)
+            $label = $text.ToString()
+            $sub = [Exp.Menu]::GetSubMenu($menu, $i)
+            $id = [Exp.Menu]::GetMenuItemID($menu, $i)
+            Write-Output "  $path > '$label' id=$id$(if ($sub -ne [IntPtr]::Zero) { ' (menu)' })"
+            if ($sub -ne [IntPtr]::Zero) {
+                Walk $sub "$path > $label"
+            } elseif (-not $script:found -and $path -match 'Plug' -and $label -match '^&?Edit') {
+                $script:found = @($id, "$path > $label")
             }
         }
+    }
+    [void][Exp.Menu]::SetForegroundWindow($hwnd)
+    Start-Sleep -Milliseconds 500
+    $bar = [Exp.Menu]::GetMenu($hwnd)
+    Write-Output "VSTHost's menu ($bar):"
+    if ($bar -ne [IntPtr]::Zero) { Walk $bar '' }
+    if ($script:found) {
+        Write-Output "Choosing $($script:found[1]) (WM_COMMAND $($script:found[0]))"
+        [void][Exp.Menu]::PostMessageW($hwnd, 0x0111, [IntPtr] [int] $script:found[0], [IntPtr]::Zero)
     } else {
-        Write-Output 'No Edit command under a Plug-in menu; trying Ctrl+E on the main window'
-        try { $main.SetFocus() } catch {}
-        [System.Windows.Forms.SendKeys]::SendWait('^e')
+        Write-Output 'No Edit command under a Plug-in menu'
     }
     Start-Sleep -Seconds 15
 }
@@ -114,6 +117,6 @@ Windows-Text ([int[]] $ids)
 if (Test-Path -LiteralPath $log) { Write-Output 'Convolver log:'; Get-Content -LiteralPath $log | ForEach-Object { "  $_" } }
 else { Write-Output 'Convolver wrote no log.' }
 $errs = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue
-foreach ($e in $errs) { Write-Output "Application error event $($e.Id) $($e.ProviderName): $($e.Message)" }
+foreach ($e in $errs | Where-Object ProviderName -ne 'Microsoft-Windows-Security-SPP') { Write-Output "Application error event $($e.Id) $($e.ProviderName): $($e.Message)" }
 if (-not $p.HasExited) { try { $p.Kill($true) } catch {} }
 exit 0
