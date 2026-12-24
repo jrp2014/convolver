@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# DIAG-51
+
+## For contributors
+
+- Convolver Doctor (DIAG-51): `convolver-doctor.exe`, built on Windows from
+  `portable/doctor*.cpp`, writes a read-only report of Convolver on the
+  computer it runs on: Windows and its Visual C++ runtimes, both installers'
+  entries in both registry views, every copy of the plug-in in the folders
+  hosts scan (each binary's architecture read from its header, the version
+  inside it, `moduleinfo.json`'s version and any library it needs that its
+  kind of program cannot find), which copy each kind of host finds, older
+  copies, and the Convolver log's recent sessions, with the account's
+  folders shown as `%USERPROFILE%` and `%LOCALAPPDATA%`. Its window has
+  Refresh, Copy Report, Save As and Close; `--save FILE` and `--text`
+  write the same report. It links nothing of Convolver's and links its C++
+  runtime in. `native.doctor` checks the report against fake installations
+  on every system, and `native.doctor_program` runs the program on Windows.
+  The installers and release pages do not offer it yet.
+
+## Decisions: Diagnostics
+
+- **24 December 2026.** Convolver Doctor, a standalone read-only Windows
+  diagnostic program, is installed with every release, as the
+  command-line tools are, and is also offered on its own on each release
+  page, for a computer whose installation is broken. jrp: "Install it with
+  every release (just like the command line tools)." It follows the
+  decision that Windows packages stay unsigned. See
+  [DIAG-51](../TODO.md).

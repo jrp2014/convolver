@@ -450,6 +450,28 @@ if(CONVOLVER_BUILD_NATIVE)
         target_link_libraries(convolver_equalizer_apo PRIVATE Convolver::io)
         list(APPEND native_targets convolver_cli convolver_preset_tool convolver_equalizer_apo)
     endif()
+    # DIAG-51: Convolver Doctor, the Windows program that describes Convolver
+    # on the computer it runs on. It links nothing of Convolver's, and the
+    # C++ runtime is linked in, so it runs where the plug-in or the Visual
+    # C++ Redistributable is missing or broken.
+    if(WIN32)
+        add_executable(convolver_doctor WIN32 portable/doctor.cpp portable/doctor_windows.cpp
+            portable/doctor_main.cpp)
+        if(MSVC)
+            target_sources(convolver_doctor PRIVATE portable/doctor.manifest)
+        else()
+            target_sources(convolver_doctor PRIVATE portable/doctor.rc)
+            target_link_options(convolver_doctor PRIVATE -municode -static)
+        endif()
+        add_dependencies(convolver_doctor convolver_build_version)
+        target_include_directories(convolver_doctor PRIVATE portable "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_definitions(convolver_doctor PRIVATE UNICODE _UNICODE)
+        target_compile_features(convolver_doctor PRIVATE cxx_std_20)
+        target_link_libraries(convolver_doctor PRIVATE advapi32 comdlg32 gdi32 shell32 user32)
+        set_target_properties(convolver_doctor PROPERTIES OUTPUT_NAME convolver-doctor
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        list(APPEND native_targets convolver_doctor)
+    endif()
     if(CONVOLVER_BUILD_BENCHMARKS)
         # EDGE-4: a single filter and a continuous comparison pair.
         add_executable(convolver_comparison_benchmark tests/native/benchmarks/comparison.cpp)
@@ -645,6 +667,20 @@ if(CONVOLVER_BUILD_NATIVE)
         # VST3-11: the windows' recent filter files.
         convolver_native_test(native.recent_files convolver_recent_files_tests
             SOURCES tests/native/recent_files_tests.cpp LIBRARIES Convolver::host)
+        # DIAG-51: Convolver Doctor's report, from fake installations; on
+        # Windows, the program itself on the computer running the tests.
+        convolver_native_test(native.doctor convolver_doctor_tests
+            SOURCES tests/native/doctor_tests.cpp portable/doctor.cpp LABELS native doctor)
+        add_dependencies(convolver_doctor_tests convolver_build_version)
+        target_include_directories(convolver_doctor_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_features(convolver_doctor_tests PRIVATE cxx_std_20)
+        if(TARGET convolver_doctor)
+            add_test(NAME native.doctor_program COMMAND "${CMAKE_COMMAND}"
+                "-DDOCTOR=$<TARGET_FILE:convolver_doctor>"
+                "-DREPORT=${CMAKE_CURRENT_BINARY_DIR}/test-logs/doctor/report.txt"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/doctor_program.cmake")
+            set_tests_properties(native.doctor_program PROPERTIES LABELS "native;doctor" TIMEOUT 120)
+        endif()
         # PLUG-34: what the window does on every system.
         convolver_native_test(native.window_model convolver_window_model_tests
             SOURCES tests/native/window_model_tests.cpp LIBRARIES Convolver::host)
