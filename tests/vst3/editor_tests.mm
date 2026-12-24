@@ -957,6 +957,10 @@ void window(const std::filesystem::path& picture) {
     // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
+        // From 560 by 640, as on a screen with room for it and the host's
+        // frame (CI's is shorter, so the view opened shorter: PLUG-120).
+        ViewRect full_height(0, 0, 560, static_cast<int32>(convolver::view::opening_height));
+        require(view->onSize(&full_height) == kResultTrue, "resizing: 560 by 640");
         const NSRect opened_frame = shown.frame;
         const NSRect plot_opened = response.plot.frame;
         // PLUG-110: the plot as tall as the opening size leaves it, no
