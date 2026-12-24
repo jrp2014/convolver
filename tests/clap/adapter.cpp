@@ -15,6 +15,38 @@ void setting_text(Host& h) {
         check(!read(h.p, gain, bad, &v), "reject malformed Gain");
     check(!read(h.p, mix, "101", &v) && !read(h.p, mix, "2 dB", &v), "reject invalid Mix");
 }
+// Whether Status's text says a Latency change waits for the host's restart.
+bool pending_latency_text(Host& h) {
+    auto& params = h.ext<clap_plugin_params_t>(CLAP_EXT_PARAMS);
+    char text[128]{};
+    double value{};
+    auto id = identity::vst3_status_parameter_id;
+    check(params.get_value(h.p, id, &value) &&
+              params.value_to_text(h.p, id, value, text, sizeof(text)),
+          "status text");
+    double parsed{};
+    check(params.text_to_value(h.p, id, text, &parsed) && parsed == value, "status round trip");
+    return std::string_view(text).find("restart") != std::string_view::npos;
+}
+// The pending text belongs to an active plug-in: deactivation, and a Latency
+// chosen or cancelled while inactive, which the next activation applies,
+// leave no restart to wait for.
+void inactive_latency(Host& h) {
+    h.create({48000, 2, 2, 512});
+    check(h.activate(), "activate for inactive latency");
+    h.flush(identity::vst3_latency_parameter_id, 4);
+    check(pending_latency_text(h) && h.restarts == 1, "pending latency before deactivation");
+    h.deactivate();
+    check(!pending_latency_text(h), "deactivation clears pending latency");
+    h.flush(identity::vst3_latency_parameter_id, 0);
+    check(!pending_latency_text(h) && !h.snapshot().settings->latency,
+          "cancel latency while inactive");
+    h.flush(identity::vst3_latency_parameter_id, 4);
+    check(!pending_latency_text(h) && h.restarts == 1, "choose latency while inactive");
+    check(h.activate() && h.latency_frames() == 512 && !pending_latency_text(h),
+          "activation applies the inactive choice");
+    h.deactivate();
+}
 void restart_and_streams(Host& h) {
     h.create({48000, 2, 2, 512});
     check(h.activate(), "activate");
@@ -22,18 +54,7 @@ void restart_and_streams(Host& h) {
     h.flush(identity::vst3_latency_parameter_id, 4);
     check(h.restarts == 1 && !h.notifications && !h.latency_frames(),
           "coalesce latency until restart");
-    auto& params = h.ext<clap_plugin_params_t>(CLAP_EXT_PARAMS);
-    auto pending = [&] {
-        char text[128]{};
-        double value{};
-        auto id = identity::vst3_status_parameter_id;
-        check(params.get_value(h.p, id, &value) &&
-                  params.value_to_text(h.p, id, value, text, sizeof(text)),
-              "status text");
-        double parsed{};
-        check(params.text_to_value(h.p, id, text, &parsed) && parsed == value, "status round trip");
-        return std::string_view(text).find("restart") != std::string_view::npos;
-    };
+    auto pending = [&] { return pending_latency_text(h); };
     check(pending(), "show pending latency");
     h.flush(identity::vst3_latency_parameter_id, 0);
     check(!pending() && h.restarts == 1 && !h.snapshot().settings->latency,
@@ -213,6 +234,7 @@ int main(int argc, char** argv) try {
     Host h(*module.entry);
     setting_text(h);
     restart_and_streams(h);
+    inactive_latency(h);
     status_events(h);
     ports(h);
     file(h, argv[2]);

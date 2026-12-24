@@ -113,6 +113,7 @@ struct Instance {
             update_status();
         }
         core.write_log();
+        notify_text(); // No restart is pending once inactive.
     }
     void request_latency() noexcept {
         if (active && values.settings().latency != playing_latency && !restart.exchange(true))
@@ -307,8 +308,11 @@ struct Instance {
             request_latency();
             if (active)
                 schedule();
-            else
+            else {
+                // Inactive, flush runs on the main thread.
                 update_status();
+                notify_text();
+            }
         }
         const auto current = values[status];
         if (out && current != reported_status) {
