@@ -392,7 +392,9 @@ except:
   unchanged: the packages hold it and the candidates check it there, so a
   new page builds them only for a marked command or an image of its own
   (CI-84). A page that is new, removed or unreadable runs it when any
-  version has a marked command or such an image. Other edits to a guide,
+  version has a marked command or such an image. The scope check reads
+  other guides only when it needs to decide whether a changed image
+  already appears elsewhere (CI-124). Other edits to a guide,
   even beside its commands and images, are left to Lint
   ([below](#when-pull-requests-build-the-candidates)).
 

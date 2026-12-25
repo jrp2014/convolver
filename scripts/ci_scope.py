@@ -730,7 +730,11 @@ def guide_needs_candidates(path, commits=None):
         shown_here = every - set.intersection(*(files for files, _ in found))
         first = shown(texts[0])
         examples = any(shown(text) != first for text in texts[1:])
-    return examples or bool(shown_here - other_guides_images(path))
+    # Only a changed image can need the cross-check against every other
+    # guide in the working tree and the base commit.
+    if examples or not shown_here:
+        return examples
+    return bool(shown_here - other_guides_images(path))
 
 
 def platform(path):
