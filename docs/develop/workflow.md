@@ -104,8 +104,8 @@ repository; recording a review's or a host test's results in it is a change.
   | The hook is not installed, or you merged or rebased | `git fetch origin main`, then `pre-commit run --from-ref origin/main --to-ref HEAD` |
   | You changed `.pre-commit-config.yaml` or updated its tools | `pre-commit run --all-files` |
 
-  Lint CI runs every check on every file on each push. jrp sees every red CI
-  run. Never bypass the Git hook with `--no-verify`.
+  Lint CI runs every check on every file on each push, and jrp
+  sees every red CI run. Never bypass the Git hook with `--no-verify`.
 - **Keep commits focused.** State the audible or numerical effect of a DSP
   change in its commit message ([AGENTS.md](../../AGENTS.md#rules)).
 - **Update the handoff note** whenever you stop, even for a short break.
