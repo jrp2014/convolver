@@ -245,11 +245,18 @@ two commits; when those texts cannot be read, the candidates run (CI-69).
 Comparing with the commit before this one instead let a result carry past
 a commit that removed an image. On `main`, a merge runs what its ready
 pull request ran (CI-132): the files the merge changes, against its first
-parent, choose the workflows and platforms by the pull request rules, so a
-merge of portable code runs the Linux jobs and the Apple silicon VST3 job,
-a merge of one platform's code or of shared build files runs every
-platform, and a merge of documentation alone (packaged pages included,
-unless the candidates need them) runs Lint. The
+parent, choose the workflows and platforms by the pull request rules. A
+merge of portable code runs the Linux jobs and the Apple silicon VST3 job
+(with the Audio Unit Release PFFFT suite only for the DSP files that select
+it); a merge of one plug-in format's files runs that format's workflow, on
+every platform when the files are one platform's, and skips the other
+formats' workflows; a merge of shared build files runs every platform; and
+a merge of documentation alone (packaged pages included, unless the
+candidates need them) runs Lint. This holds only while the workflow's last
+full pass on `main` stands: when a newer run of it on `main` failed, or no
+full pass is among the newest 10 runs that the comparison reads, the merge
+runs that workflow in full whatever it changed (jrp, 23 November 2026), so
+a full pass on `main` comes at least every ten runs. The
 [overnight full CI](#overnight-full-ci) runs every platform each night that
 code changed. A push that adds more than one commit, or whose files cannot
 be listed, runs every workflow in full as before CI-132. The candidates run on `main`

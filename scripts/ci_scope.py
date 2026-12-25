@@ -1170,18 +1170,27 @@ def main(argv=None):
 
     payload = event_payload()
     full = full_run(args.event, payload)
+    prior = None  # carried_from()'s answer, when a merge to main asked it first (CI-132).
     if args.paths:
         paths, reason = args.paths, 'paths given on the command line'
     elif args.event == 'push':
         # CI-132: a merge to main runs what the pull request's own scope
         # would; the overnight full CI runs every platform each night that
-        # code changed.
-        paths = merged_files(payload)
+        # code changed. Only when this workflow's last full pass on main
+        # still stands: after a failed run, or with no full pass among the
+        # runs carried_from() reads, it runs everything as before (jrp,
+        # 23 November 2026). The candidates keep CI-101's comparison with
+        # their last full run on main.
+        paths = merged_files(payload) if args.workflow != 'release' else None
         reason = (
             'not a single merge to main, so everything is tested'
             if paths is None
             else f'{len(paths)} file(s) changed by this merge to main (CI-132)'
         )
+        if paths is not None and args.workflow:
+            prior = carried_from(args.workflow, args.event, payload)
+            if prior[0] is None:
+                paths, reason = None, f'{prior[1]}, so everything is tested (CI-132)'
     elif args.event != 'pull_request':
         paths, reason = None, f'"{args.event or "local"}" runs always test everything'
     else:
@@ -1219,7 +1228,7 @@ def main(argv=None):
     # changed since its last full run.
     carried = False
     if args.workflow and not args.paths and runs(answer) and args.event in ('pull_request', 'push'):
-        since, base = carried_from(args.workflow, args.event, payload)
+        since, base = prior if prior is not None else carried_from(args.workflow, args.event, payload)
         if since is None:
             lines.append(f'Nothing carried forward: {base}.')
         else:

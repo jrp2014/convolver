@@ -1975,28 +1975,47 @@ class CarryForward(unittest.TestCase):
         """CI-132: a merge to main runs what its ready pull request ran; the
         overnight full CI runs every platform each night that code changed.
         Without the merge's files (None), everything runs as before."""
+
+        def merge(changed, workflow='vst3'):
+            # The workflow's last full pass on main still stands, with the
+            # merge's files changed since.
+            return self.answer('push', changed, changed, workflow)
+
         portable = ['portable/host.cpp', 'TODO.md']
-        self.assertEqual(
-            self.answer('push', portable, None),
-            {'build': 'true', 'package': 'false', 'full': 'false', 'proving': 'false'},
-        )
+        self.assertEqual(merge(portable), {'build': 'true', 'package': 'false', 'full': 'false', 'proving': 'false'})
         # One platform's code, or shared build files: every platform.
         for changed in (['plugins/vst3/editor_win.cpp'], ['CMakeLists.txt'], ['.github/workflows/vst3.yml']):
             with self.subTest(changed=changed):
-                result = self.answer('push', changed, None)
+                result = merge(changed)
                 self.assertEqual((result['build'], result['full'], result['proving']), ('true', 'true', 'true'))
         # Another format's files: this workflow is skipped, that one runs.
-        self.assertEqual(self.answer('push', ['plugins/au/adapter.mm'], None)['build'], 'false')
-        self.assertEqual(self.answer('push', ['plugins/au/adapter.mm'], None, 'au')['build'], 'true')
+        self.assertEqual(merge(['plugins/au/adapter.mm'])['build'], 'false')
+        self.assertEqual(merge(['plugins/au/adapter.mm'], 'au')['build'], 'true')
         # Documentation alone: Lint.
-        self.assertEqual(self.answer('push', ['TODO.md'], None)['build'], 'false')
-        # The candidates only when a pull request would build them.
-        self.assertEqual(self.answer('push', portable, None, 'release')['build'], 'false')
-        self.assertEqual(self.answer('push', ['scripts/release/candidate.py'], None, 'release')['build'], 'true')
+        self.assertEqual(merge(['TODO.md'])['build'], 'false')
         # Portable DSP keeps the Audio Unit Release PFFFT suite.
-        self.assertEqual(self.answer('push', ['portable/engine.cpp'], None, 'au')['pffft'], 'true')
-        self.assertEqual(self.answer('push', ['portable/window_model.cpp'], None, 'au')['pffft'], 'false')
+        self.assertEqual(merge(['portable/engine.cpp'], 'au')['pffft'], 'true')
+        self.assertEqual(merge(['portable/window_model.cpp'], 'au')['pffft'], 'false')
         self.assertEqual(self.answer('push', None, None)['full'], 'true')
+
+    def test_a_merge_to_main_runs_everything_without_a_standing_pass(self):
+        """CI-132 keeps jrp's 23 November 2026 rule: after this workflow
+        failed on main, or with no full pass to compare with, even a merge of
+        documentation or of another format runs the workflow in full."""
+        for changed in (['TODO.md'], ['plugins/au/adapter.mm'], ['portable/host.cpp']):
+            with self.subTest(changed=changed):
+                self.assertEqual(
+                    self.answer('push', changed, None),
+                    {'build': 'true', 'package': 'true', 'full': 'true', 'proving': 'true'},
+                )
+
+    def test_the_candidates_keep_comparing_with_their_last_full_run_on_main(self):
+        """CI-101 is unchanged by CI-132: the candidate workflow ignores the
+        merge's own files and compares everything since its last full run."""
+        changed = ['portable/host.cpp']
+        self.assertEqual(self.answer('push', changed, ['portable/host.cpp'], 'release')['build'], 'false')
+        self.assertEqual(self.answer('push', changed, ['scripts/release/candidate.py'], 'release')['build'], 'true')
+        self.assertEqual(self.answer('push', ['TODO.md'], None, 'release')['build'], 'true')
 
     def test_merged_files_only_for_one_commit_pushed_to_main(self):
         parent = 'd' * 40
