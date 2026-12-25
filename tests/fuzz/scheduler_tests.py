@@ -33,6 +33,7 @@ TARGETS = ('alpha', 'beta', 'gamma', 'delta')
 STAND_IN = r"""#!/usr/bin/env bash
 name=$(basename "$0")
 printf '%s\n' "$@" > "$RECORD/$name.args"
+printf '%s\n' "${ASAN_OPTIONS-unset}" > "$RECORD/$name.asan"
 mkdir "$RECORD/running/$name"
 ls "$RECORD/running" | wc -l >> "$RECORD/concurrency"
 sleep "${SLEEP:-0}"
@@ -86,7 +87,7 @@ class SchedulerTests(unittest.TestCase):
         program.write_text(text, encoding='utf-8')
         program.chmod(program.stat().st_mode | stat.S_IXUSR)
 
-    def run_scheduler(self, *arguments, jobs='2', sleep='0', targets=TARGETS, path=None):
+    def run_scheduler(self, *arguments, jobs='2', sleep='0', targets=TARGETS, path=None, asan=None):
         command = [
             'bash',
             str(SCRIPT),
@@ -103,6 +104,9 @@ class SchedulerTests(unittest.TestCase):
             command += ['--jobs', jobs]
         command += list(arguments) + list(targets)
         environment = dict(os.environ, RECORD=str(self.record), SLEEP=sleep)
+        environment.pop('ASAN_OPTIONS', None)
+        if asan is not None:
+            environment['ASAN_OPTIONS'] = asan
         if path:
             environment['PATH'] = path
         return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=120, check=False)
@@ -129,6 +133,20 @@ class SchedulerTests(unittest.TestCase):
                 '-rss_limit_mb=512',
                 f'-artifact_prefix={self.output}/alpha-',
             ],
+        )
+        # A quarantine small enough that ASan's own bookkeeping cannot reach
+        # the memory limit (CI-137).
+        self.assertEqual(self.asan_options('fuzz_alpha.asan'), 'quarantine_size_mb=64')
+
+    def asan_options(self, name):
+        return (self.record / name).read_text(encoding='utf-8').strip()
+
+    def test_callers_asan_options_come_last(self):
+        result = self.run_scheduler(asan='quarantine_size_mb=16:detect_leaks=0')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # ASan reads its options in order, so the caller's own win.
+        self.assertEqual(
+            self.asan_options('fuzz_alpha.asan'), 'quarantine_size_mb=64:quarantine_size_mb=16:detect_leaks=0'
         )
 
     def test_failing_campaign_fails_the_step(self):
@@ -235,6 +253,7 @@ class SchedulerTests(unittest.TestCase):
 # so equal inputs merge into one; or fails, as MERGE says.
 MERGE_STAND_IN = r"""#!/usr/bin/env bash
 printf '%s\n' "$@" > "$RECORD/$(basename "$0").merge-args"
+printf '%s\n' "${ASAN_OPTIONS-unset}" > "$RECORD/$(basename "$0").merge-asan"
 if [ "$MERGE" = fail ]; then
   echo "==1==ERROR: stand-in merge failure"
   exit 1
@@ -282,6 +301,7 @@ class KeepCorpusTests(unittest.TestCase):
         command = ['bash', str(KEEP), '--build', str(self.build), '--output', str(self.output)]
         command += ['--kept', str(self.kept), '--max-kib', max_kib, *targets]
         environment = dict(os.environ, RECORD=str(self.record), MERGE=merge)
+        environment.pop('ASAN_OPTIONS', None)
         return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=60, check=False)
 
     def kept_sizes(self, target):
@@ -308,6 +328,9 @@ class KeepCorpusTests(unittest.TestCase):
                 str(self.kept / 'alpha.merging'),
                 str(self.output / 'corpus/alpha'),
             ],
+        )
+        self.assertEqual(
+            (self.record / 'fuzz_alpha.merge-asan').read_text(encoding='utf-8').strip(), 'quarantine_size_mb=64'
         )
 
     def test_drops_the_largest_inputs_to_fit_the_bound(self):
