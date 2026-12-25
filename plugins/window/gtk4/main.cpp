@@ -243,17 +243,11 @@ void chosen(GtkDialog* dialog, int response, gpointer data) {
     // the window manager has had its turn, or its choice would follow this
     // one. Not when the dialog was closed for them (end_choice): they may
     // be anywhere.
-    // One wait at a time, and none left from a dialog before this one: a
-    // dialog the user closes starts the wait again, and one closed for
-    // them ends it, or a wait still due from the last dialog would take
-    // the keyboard after a restore.
-    if (face.looking)
-        g_source_remove(face.looking);
-    face.looking = 0;
-    if (!face.closed_for_user) {
-        face.wait = {};
-        face.looking = g_timeout_add(KeyboardWait::apart, keyboard_back_here, &face);
-    }
+    face.wait.dialog_closed(
+        face.closed_for_user, [&] { g_clear_handle_id(&face.looking, g_source_remove); },
+        [&](int delay) {
+            face.looking = g_timeout_add(static_cast<guint>(delay), keyboard_back_here, &face);
+        });
 }
 
 void choose(GtkButton*, gpointer data) {

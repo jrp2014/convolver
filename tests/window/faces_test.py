@@ -71,7 +71,7 @@ def require(condition, message):
         raise Failure(message)
 
 
-def wait_for(done, what, limit=WAIT, *, interval=0.05):
+def wait_for(done, what, limit=WAIT):
     """Polls `done` until it returns something true, which it then returns.
 
     `what`: what was waited for, or a function that says it when the wait
@@ -84,7 +84,7 @@ def wait_for(done, what, limit=WAIT, *, interval=0.05):
             return result
         if time.monotonic() > end:
             raise Failure(f'timed out waiting for {what() if callable(what) else what}')
-        time.sleep(interval)
+        time.sleep(0.05)
 
 
 class Host:
@@ -1306,26 +1306,20 @@ def check(args, env, scratch, notes, host_libraries):
             xdo('windowmove', '--sync', str(window), '700', '800')
             return window
 
-        def reopen_dialog(window):
-            before = shown('.') - {str(window)}
-            xdo('mousemove', *(str(n) for n in centre(chooser)))
-            # Escape and the click travel in order on this connection.
-            # Avoid xdotool click's 100 ms pause after the button goes up:
-            # a restore may close the next dialog before the first timer.
-            xdo('key', 'Escape', 'mousedown', '1', 'mouseup', '1')
-            return wait_for(
-                lambda: dialog_since(before), 'the file dialog, opened again as soon as it closed', interval=0.005
-            )
-
         chooser = screen.find(face, BUTTONS, CHOOSE)
         window = open_dialog()
+        xdo('mousemove', *(str(n) for n in centre(chooser)))
         if own_dialog:
             # The desktop's own dialog is on a connection of its own, and
             # the X server orders a key for it and a click for the window
             # only within each connection: "at once" cannot be had to order.
             again = window
         else:
-            again = reopen_dialog(window)
+            before = shown('.') - {str(window)}
+            # Escape closes the dialog and the click follows in the same
+            # breath: the X server hands the program the two in that order.
+            xdo('key', 'Escape', 'click', '1')
+            again = wait_for(lambda: dialog_since(before), 'the file dialog, opened again as soon as it closed')
             wait_for(lambda: with_keyboard() == str(again), 'the dialog opened again to get the keyboard')
             time.sleep(3 * KEYBOARD_BACK)
             require(
@@ -1426,15 +1420,6 @@ def check(args, env, scratch, notes, host_libraries):
             one.state('filter') == 'room.wav' and one.state('bypass') == '1' and not logged('hall.wav'),
             'the dialog that was open at the restore changed the restored project',
         )
-        # A user closes one dialog, opens the next at once and the
-        # host closes that one. The first dialog's timer must not take
-        # the keyboard after the second is gone.
-        if not own_dialog:
-            again = reopen_dialog(open_dialog())
-            one.done('restore-now', 'restored')
-            gone(again, 'when the host restored just after a second dialog opened')
-            time.sleep(3 * KEYBOARD_BACK)
-            require(keyboard_x() != str(inside[0]), 'the first dialog took the keyboard after a restore')
         # And the next choice is carried out.
         choose(third)
         wait_for(lambda: one.state('filter') == 'hall.wav', 'a filter chosen after the restore to load')

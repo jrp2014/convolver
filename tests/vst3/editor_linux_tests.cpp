@@ -1125,6 +1125,41 @@ void keyboard_holders() {
     XCloseDisplay(host);
 }
 
+// Drive the faces' one-shot timer by hand. A restore closes a second
+// dialog before the first wait's initial look, or between its two looks.
+// In either case even a free keyboard must stay with the host.
+void keyboard_restore() {
+    using convolver::window::Keyboard;
+    using convolver::window::KeyboardWait;
+    using Then = KeyboardWait::Then;
+    KeyboardWait wait;
+    int due = 0;
+    const auto cancel = [&] { due = 0; };
+    const auto start = [&](int delay) { due = delay; };
+    const auto fire = [&] {
+        if (!due)
+            return Then::leave;
+        due = 0;
+        const auto next = wait.found(Keyboard::free);
+        if (next.then == Then::look)
+            start(next.after);
+        return next.then;
+    };
+    for (const bool between : {false, true}) {
+        wait.dialog_closed(false, cancel, start);
+        require(due == 100, "closing the dialog did not schedule the first keyboard check");
+        if (between)
+            require(fire() == Then::look && due == 20, "no second keyboard check pending");
+        wait.dialog_closed(true, cancel, start);
+        require(fire() == Then::leave, "a previous dialog's keyboard check survived a restore");
+    }
+    // The next ordinary close must start from scratch, even if the
+    // cancelled wait had already seen the keyboard free once.
+    wait.dialog_closed(false, cancel, start);
+    require(fire() == Then::look && fire() == Then::take,
+            "an ordinary close after a restore did not take the keyboard after two fresh looks");
+}
+
 // When a face looks for the keyboard after its dialog closed and what it
 // does about what it finds (KeyboardWait in plugins/window/embed_x11.hpp),
 // with no X server: the answers of keyboard_holder() are given here.
@@ -1195,8 +1230,6 @@ void keyboard_waits() {
     require(never.then == Then::leave && never.asked == 42 && never.after == 2420,
             "a dialog that stays is looked at " + std::to_string(never.asked) + " times over " +
                 std::to_string(never.after) + " ms, not 42 times over 2420 ms");
-    require(KeyboardWait::apart == 100,
-            "the first look is not a tenth of a second after the dialog");
 }
 #endif
 
@@ -2250,6 +2283,7 @@ const std::map<std::string, void (*)()> alone{
     // The X server has one keyboard for all of its clients.
     {"keyboard-holder", keyboard_holders},
     {"keyboard-wait", keyboard_waits},
+    {"keyboard-restore", keyboard_restore},
 #endif
 };
 

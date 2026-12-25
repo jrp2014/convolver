@@ -98,6 +98,17 @@ class KeyboardWait {
         Then then;
         int after; // ms; for Then::look.
     };
+    // A second dialog can open and close before the first timer fires.
+    // Retire the old wait even when the host closed this dialog during
+    // a restore. Only a user closing it wants the keyboard back.
+    void dialog_closed(bool closed_for_user, auto cancel, auto start) {
+        cancel();
+        if (!closed_for_user) {
+            *this = {};
+            start(apart);
+        }
+    }
+
     // `now`: what keyboard_holder() has just answered.
     constexpr Next found(Keyboard now) {
         if (!before_) {

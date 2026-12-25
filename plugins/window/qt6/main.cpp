@@ -260,9 +260,6 @@ class Window final : public QWidget {
             dialog_->activateWindow();
             return;
         }
-        // A previous dialog's wait must not outlive a new dialog that
-        // the host closes for the user.
-        looking_.stop();
         // The desktop's own dialog where Qt has one, any file (a list may
         // have any name), one at a time; in front of the host's window.
         dialog_ = new QFileDialog(nullptr, QStringLiteral("Choose Filter"));
@@ -291,10 +288,9 @@ class Window final : public QWidget {
         // them (end_choice): they may be anywhere.
         closed_for_user_ = false;
         connect(dialog_, &QDialog::finished, this, [this] {
-            if (!closed_for_user_) {
-                wait_ = {};
-                looking_.start(convolver::window::KeyboardWait::apart);
-            }
+            wait_.dialog_closed(
+                closed_for_user_, [this] { looking_.stop(); },
+                [this](int delay) { looking_.start(delay); });
         });
         dialog_->open();
     }
