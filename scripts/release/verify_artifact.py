@@ -375,6 +375,11 @@ def inspect(root, candidate, policy):
     for tool in ('bin/convolver', 'bin/convolver-preset', 'bin/convolver-equalizer-apo'):
         if tool not in records and tool + '.exe' not in records:
             raise ValueError('missing tool binary: ' + tool)
+    # DIAG-51: Convolver Doctor is in Windows packages, and only there.
+    if candidate['os'] == 'Windows' and 'bin/convolver-doctor.exe' not in records:
+        raise ValueError('missing Convolver Doctor: bin/convolver-doctor.exe')
+    if candidate['os'] != 'Windows' and any(name.startswith('bin/convolver-doctor') for name in records):
+        raise ValueError('Convolver Doctor in a package whose platform does not ship it')
     return records
 
 

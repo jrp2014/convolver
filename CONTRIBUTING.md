@@ -65,7 +65,9 @@ pre-commit clean
 pre-commit run clang-format --all-files
 ```
 
-Run `pre-commit run --all-files` before every push. A formatter update can change
+Commit through the Git hook (`pre-commit install`), which runs the checks
+your files affect; [some cases](docs/develop/workflow.md#while-working) need
+more before a push. A formatter update can change
 layout; commit mechanical reformatting separately from behaviour changes.
 Historical and vendored sources remain excluded. CI uploads a `lint-fixes`
 patch when lint leaves changes, so formatting can also be reviewed and applied
@@ -208,8 +210,8 @@ The configuration runs the latest stable packaged clang-format on the portable C
 [formatting](#formatting-and-analysis)), ruff on the Python (see
 [Python formatting and lint](#python-formatting-and-lint)), ShellCheck,
 markdownlint-cli2, strict yamllint, actionlint with ShellCheck for Bash embedded in GitHub Actions
-workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`,
-`scripts/benchmarks/reaverb.lua` and `tests/plugins/`). pre-commit builds
+workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`
+and `tests/plugins/`). pre-commit builds
 Selene from crates.io with Rust the first time, installing Rust if it is
 missing, which takes a minute or two. That build reads only Lua 5.1's
 syntax, so these scripts keep to it, though REAPER runs Lua 5.4 and Ardour
@@ -229,8 +231,8 @@ exception: it always checks every portable C++ source, untracked ones included.
 
 The local hooks also check maintained Markdown links and the repository rules
 (TODO IDs, the documentation index, plan folders, paths named in agent
-guidance, licence lines and the top-level layout), and run both checkers'
-regression tests on every invocation. A further hook checks the
+guidance, licence lines and the top-level layout) on every invocation, and
+run a checker's own regression tests when the checker changes. A further hook checks the
 [permanent plug-in identities](docs/develop/plugin-identities.md#changing-the-registry),
 another the [VST trademark wording](packaging/trademarks/README.md), another tests which files let a pull request
 [skip the builds](docs/develop/ci.md#documentation-only-pull-requests),

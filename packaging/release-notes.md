@@ -30,69 +30,78 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.4.53
+1.4.71
 
 ## What changed
 
-- **New: Response, what the filter does, in the window.** On macOS and
-  Windows the window opens on **Show: Response**, which draws what the
-  playing filter does from each input to each speaker: its impulse,
-  frequency response, phase and group delay, decay, and a table of its
-  routing, with the finding about the selected speaker in words, a
-  suggestion where there is one, and that speaker's level. **Plot options**
-  holds the smoothing, a cursor that reads each curve's value, and
-  **Copy Data**, which copies the curves for a spreadsheet. With **Plot
-  shows: Filter only** it draws the same numbers as `convolver --inspect
-  --response` ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
-- **The window keeps its size.** Nothing it shows makes it grow, shrink or
-  move a control under the pointer: the filter's name, Bypass and the
-  **Show** bar stay at the top, a problem appears under them, Gain, Mix
-  and Latency stay at the bottom, and Response, Speakers or Details
-  scrolls between them. On Windows, the mouse wheel over Gain, Mix, Gain
-  mode or Latency now scrolls the window unless that control has the
-  focus, so scrolling through the window no longer changes a setting.
-  Where the host allows (GarageBand does not),
-  drag its corner to make it
-  larger (from 560 points wide): the plot and tables take the room while
-  text stays easy to read, and it opens at the size you last gave it, or
-  560 × 640 ([opening the
-  window]({docs}/plugin-window.md#opening-the-window)).
-- **Upgrading on Windows finishes.** Installing over an earlier version
-  could stop half-way with "Cannot remove the previous uninstaller",
-  after removing that version, leaving no Convolver installed; it did on
-  Windows 11 on Arm. Every earlier Windows installer could do this. If
-  Windows still holds the old uninstaller, setup now moves it aside for
-  Windows to delete at the next restart and carries on. If Windows will
-  not let it be moved either, setup stops before installing anything and
-  asks you to restart Windows and run it again; the earlier version is
-  already removed by then ([upgrading on
+- **New on Windows: Convolver Doctor.** `convolver-doctor.exe`, in `bin`
+  beside the command-line tools in both Windows packages, and on this page
+  as its own download, which runs on every Windows computer even when
+  Convolver will not install, describes Convolver on the computer for a
+  problem report: Windows and its Visual C++ runtimes, the installers'
+  entries, every copy of the plug-in in the folders hosts scan and which
+  copy each kind of host finds, and the Convolver log's recent sessions.
+  It lists first what needs attention, such as two copies the same kind of
+  host can find, and changes nothing. **Copy Report** copies the report
+  with your account's folders shown as `%USERPROFILE%` and
+  `%LOCALAPPDATA%` ([Convolver
+  Doctor]({docs}/report-a-problem.md#convolver-doctor)).
+- **A Windows upgrade no longer removes the version you have while a
+  host holds its files.** Before it changes anything, setup now checks that Windows
+  will let it remove each file of the earlier version, and that each drive
+  has room for the new files. If a plug-in host or another program still
+  has one of them open, setup stops with a message naming the file, and
+  the earlier version stays installed and works: close your hosts, or
+  restart Windows, and run setup again. Before, an upgrade could start
+  removing the earlier version and stop half-way, leaving no Convolver
+  installed. These checks cannot foresee everything, such as a file opened
+  just after them: run setup again once the cause is gone ([upgrading on
   Windows]({docs}/install.md#upgrading-on-windows)).
-- On Windows, the status word beside the dot at the top of the window
-  shows whole after it changes. After a longer word, such as "Bypassed",
-  it could be cut short ("Acti") or missing until the window was drawn
-  again.
-- In REAPER, a key that the focused control in the VST3 window uses stays
-  with it: Space presses a focused button on macOS instead of starting
-  playback, and on Windows Return sets and Escape cancels what you typed
-  in the Gain or Mix box without closing the window
-  ([REAPER]({docs}/plugin-hosts.md#reaper)).
-- On Windows, the window now gives screen readers the Gain and Mix
-  sliders' settings, such as "−12 dB" and "100% wet", rather than a
-  percentage of the slider's travel, and announces a file it refuses,
-  once, as it appears. Windows' UI Automation reads them so in automated
-  tests; whether Narrator speaks them so has not been checked yet
-  ([on Windows]({docs}/plugin-window.md#on-windows)).
-- In hosts that show a plug-in's gain reduction, such as Studio One, the
-  VST3 plug-in now reports how far its Gain turns the filtered sound down.
-  Nothing changes in other hosts; it has not been seen in Studio One yet
-  ([plug-in settings]({docs}/plugin-settings.md)).
-- On macOS, Technical details shows when there is more to read below.
-  The Software line in Technical details and Copy Diagnostics now says
-  that the commit it names is the plug-in SDK's, not Convolver's.
-- The [Carla guide]({docs}/plugin-hosts.md#carla) warns that Carla 2.5.10
-  can lose VST3 Latency and Gain mode edits made with the rack slot off,
-  and [Troubleshooting]({docs}/troubleshooting.md#a-plug-in-plays-silence)
-  shows how to read the Mismatch warning for a list.
+- **The window opens on the screen.** In GarageBand, where the window
+  cannot be resized, it now always opens at 560 × 640 points, instead of
+  at a size you gave it in another host, which could run off a laptop's
+  screen. In every host, a window that remembers a large size leaves room
+  for the host's own frame, so the host's title bar and the plug-in's
+  header stay on the screen; on Windows it measures the monitor the
+  host's window is on rather than the main one ([opening the
+  window]({docs}/plugin-window.md#opening-the-window)).
+- **Response's finding agrees with its plot.** The finding about the
+  selected speaker now reads its levels at the smoothing the plot shows,
+  and names it, so its figures are the ones on the curve: before, it
+  always used 1/6-octave smoothing, and with Smoothing at None could say
+  −9.2 dB where the plot's Largest cut said −12.9 dB. At another smoothing,
+  More about this filter adds the 1/6-octave reading, which `convolver
+  --inspect --response` keeps. Each curve's label at the end of the plot is
+  now in the text colour, after a short sample of the curve's colour and
+  line, and easy to read; before, faded labels could be as faint as 2.3:1
+  against the plot on Windows ([Convolver's
+  window]({docs}/plugin-window.md#what-the-window-shows)).
+- **Escape cancels a value you are typing, on macOS too.** In the Gain or
+  Mix box, Escape now puts the current setting back and sets nothing, in
+  the VST3 plug-in and the Audio Unit, as on Windows. Before, the number
+  stayed in the box, and closing the window or leaving the box could still
+  set it and change the sound. With nothing typed, the VST3 plug-in leaves
+  Escape to the host, so in REAPER a second Escape closes the FX window
+  ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
+- The status word at the top of the window keeps one place and width, so a
+  change between Waiting for host, Active and Bypassed no longer moves the
+  filter's name or the status, on macOS and Windows.
+- On macOS, a problem's explanation, such as a refused file's, no longer
+  runs onto the bottom border of its box. On Windows, Technical details
+  end with their last line, without an empty line or two after it.
+- The Convolver log, and the Software line of **Copy Diagnostics**, say
+  whether the 32-bit or 64-bit plug-in is running and which installed file
+  the host loaded, so a log shows which copy a host chose ([the Convolver
+  log]({docs}/plugin-status.md#the-convolver-log)).
+- On Windows, setup leaves alone a `Convolver.vst3` in your account's VST3
+  folder that has no plug-in for the kind of host it installs for (32-bit
+  or 64-bit), such
+  as the other package's copied there by hand, and now says at the end
+  that those hosts may not find the version it installed, since they look
+  in that folder first ([upgrading on
+  Windows]({docs}/install.md#upgrading-on-windows)). The 32-bit and 64-bit
+  packages can be installed side by side, and neither changes the other's
+  files.
 
 ## Known limitations
 
@@ -147,7 +156,7 @@ pre-commit runs it whenever the file changes.
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
   the window's Response view, resizing and keys in a host, on macOS and
-  on Windows; the gain reduction meter in Studio One; foobar2000, Pedalboard and
+  on Windows; Convolver Doctor on a Windows desktop; the gain reduction meter in Studio One; foobar2000, Pedalboard and
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
@@ -168,6 +177,10 @@ pre-commit runs it whenever the file changes.
 - <!-- full releases --> In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
   ([Ardour]({docs}/plugin-hosts.md#ardour)).
+- GarageBand's Undo does not take back a change to a plug-in's settings, as
+  with Apple's own AUPeakLimiter: straight after you insert Convolver, it removes it from
+  the track, and Redo brings it back
+  ([GarageBand]({docs}/plugin-hosts.md#garageband)).
 - GarageBand never lets a plug-in read the Downloads or Desktop folder,
   even a file chosen in Convolver's window: copy the filter's folder, with
   its sound files, into your Music folder, for example `Music/Convolver`,
@@ -175,21 +188,28 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.4.53 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: the Response view's curves,
-  taken from the analysis `--inspect --response` gives, its views, legend,
-  cursor and Plot options menu, with the keyboard, and the names and
-  values the window gives VoiceOver and Windows' UI Automation;
-  the window's frame, Show bar and settings staying put through loads,
-  refusals, workspaces and Gain modes, every note whole at the smallest
-  width, and resizing at laptop, desktop and ultrawide widths; the keys
-  REAPER passes to the VST3 window; the slider values and the refusal
-  notification that a UI Automation client reads, not Narrator itself; the gain reduction a host is told, with six deliberate
-  faults that each fail that test; the status word's pixels on the
-  screen after it changes; the Audio Unit window's opening size, opened
-  out of process as GarageBand opens it; and each Windows installer run
-  again over itself while the previous uninstaller is held, on Windows
-  Server 2022 and 2025 and Windows 11 on Arm.
+- Checks of the changes since 1.4.71 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: each Windows installer
+  stopping, with every file left as it was, while the earlier version's
+  uninstaller, plug-in or a tool is held open (on Windows Server 2022), and
+  installing again over itself with its uninstaller or plug-in held open,
+  on Windows Server 2022 and 2025 and Windows 11 on Arm; both Windows
+  packages installed on one machine in both orders, each upgraded from the
+  previous release and opened in the VSTHost of its own architecture; the
+  64-bit VSTHost 1.58 starting the x64 plug-in in stereo; the window's
+  opening size, with a large remembered size, in the Audio Unit opened out
+  of process as GarageBand opens it; at sizes from 560 × 640 to
+  3440 × 1440, through no filter, a filter, Bypass, a refusal and each
+  workspace, Choose Filter, the whole status word, Bypass, the workspace
+  bar and playback inside the window and each problem shown whole or
+  scrolling, and on Windows a long refusal, Bypass and each workspace again
+  at 125% to 250% scaling; the top line's controls staying put as the
+  status changes; in both Mac windows, Escape cancelling a typed Gain or Mix
+  value, with nothing set on closing the window afterwards, and in the VST3
+  plug-in the next Escape left to the host; Convolver Doctor's report against made-up installations,
+  and each installed copy run with both Windows packages installed,
+  changing nothing; Response's finding read at the plot's smoothing and at
+  1/6 octave; and the log's session line naming the word size and file.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
@@ -206,7 +226,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.53's notes]({base}/releases/tag/v1.4.53),
+  versions, is in [1.4.71's notes]({base}/releases/tag/v1.4.71),
+  [1.4.53's notes]({base}/releases/tag/v1.4.53),
   [1.4.31's notes]({base}/releases/tag/v1.4.31),
   [1.4.14's notes]({base}/releases/tag/v1.4.14),
   [1.3.32's notes]({base}/releases/tag/v1.3.32),

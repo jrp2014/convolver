@@ -561,8 +561,10 @@ top, the window has:
     are set, with the rest of its range (down to −100 dB and up to +24 dB)
     at its ends; the setting itself, and what the host and its automation
     see, stays in decibels. Type a value in the box and press Return (or
-    move to another control) to set it exactly; a value beyond the range
-    stops at its end. Option-click a slider to put it back to its default
+    move to another control) to set it exactly. Press Escape while typing
+    to discard the edit and see the current setting again. On a Mac,
+    1.4.71 and earlier could leave the edit pending. A value beyond
+    the range stops at its end. Option-click a slider to put it back to its default
     (0 dB, 100% wet), as in Logic. Each slider and box says what it does
     when you hold the pointer over it.
     The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
@@ -591,7 +593,8 @@ top, the window has:
     settings are here. Moving a slider changes the setting and tells the
     host, and the sliders follow changes the host makes (automation, its own
     controls), except the one you are dragging. A drag is one change for
-    the host's undo and automation, from mouse down to mouse up, and every
+    the host's automation, and for its undo where the host has one for plug-in
+    settings ([GarageBand](plugin-hosts.md#garageband) has not), from mouse down to mouse up, and every
     other change (a typed value, a menu choice, Option-click) is one change
     of its own: the Audio Unit sends the parameter's begin and end gestures,
     as the VST3 window sends its edits.

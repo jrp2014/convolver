@@ -575,7 +575,10 @@ full releases only. Its merge makes the tag.
    then creates a draft pre-release on the tag, with every platform's files: the ZIP
    archive for each, the `.pkg` installers for macOS arm64 and
    x86-64 and the `-unsigned-setup.exe` installers for Windows x86-64 and
-   x86, with the
+   x86, Convolver Doctor (DIAG-51) on its own as
+   `Convolver-Doctor-<version>-windows-x86-unsigned.exe`, the 32-bit
+   package's `bin\convolver-doctor.exe` byte for byte (the gate checks this
+   against that package's sealed manifest; a tag before DIAG-51 has none), with the
    [corresponding source](#licences-and-corresponding-source)
    (`Convolver-source.tar.gz`). The first preview held only the macOS files;
    Windows and Linux joined from the second
@@ -940,8 +943,13 @@ failed check and answer, even one that no row requires.
 | Intel VST3 in REAPER | Intel VST3 version and Rosetta render | Intel process, H2 version and echo at 48 kHz |
 | Intel Audio Unit in REAPER | Intel Audio Unit version and Rosetta `auval` | Intel process, H1 version, echo at 48 kHz and bypass |
 
-The report lists the questions and answers in that file. Keep
-`smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines
+The report lists the questions and answers in that file. In window and
+extended runs it also shows Q4 by host and action, with second Escape
+and Undo for REAPER only. Record Undo against a fresh parameter edit
+with the chain open. A skipped Undo leaves the close and reopen result
+intact. An earlier combined Q4 stays combined. A failed window check
+needs review even when the playback evidence above is complete.
+Keep `smoke-log.txt` for diagnosis. Older transcripts with `EVIDENCE` lines
 can still populate the report, but cannot establish separate version
 confirmations. Neither screenshots nor CI results supply a missing answer.
 

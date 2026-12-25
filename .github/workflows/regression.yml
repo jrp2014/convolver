@@ -585,13 +585,34 @@ jobs:
 
           ctest --test-dir build-ooura -C Release --output-on-failure --output-junit junit.xml
           -LE backend-independent
+      # DIAG-51: the 32-bit Convolver Doctor, the build users get, as it runs
+      # on every Windows: its report's tests, then the program itself on this
+      # runner. The 64-bit build above runs the same tests.
+      - name: 32-bit Convolver Doctor
+        run: >-
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          cmake -S . -B build-doctor -A Win32 -DCONVOLVER_FFT_BACKEND=OOURA
+          -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
+          -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
+          -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+
+          cmake --build build-doctor --config Release --target convolver_doctor convolver_doctor_tests
+
+          ctest --test-dir build-doctor -C Release --output-on-failure --output-junit junit.xml -L doctor
+      - name: Keep the 32-bit Convolver Doctor
+        uses: actions/upload-artifact@v7
+        with:
+          name: convolver-doctor-windows-x86
+          path: build-doctor/Release/convolver-doctor.exe
+          if-no-files-found: error
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
       - name: Keep test evidence
         if: failure()
         uses: ./.github/actions/test-evidence
         with:
-          builds: build build-ooura
+          builds: build build-ooura build-doctor
           job-index: ${{ strategy.job-index }}
       # CI-22: a pass on re-run says so, so the earlier failure stays visible.
       - name: Note a pass on re-run

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -179,6 +180,25 @@ class CloudSetupTests(unittest.TestCase):
                 self.assertEqual((bin_dir / tool).resolve(), (venv / 'bin' / tool).resolve())
             self.assertIn('cmake version 4.5.1', result.stdout)
             self.assertNotIn('FAILED', status.read_text(encoding='utf-8'))
+
+    def test_rebuild_tools_match_clang_and_a_failed_install_only_warns(self):
+        for installs in (True, False):
+            with self.subTest(installs=installs), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                stubs, home, calls = root / 'stubs', root / 'home', root / 'apt-calls'
+                home.mkdir()
+                clang = 'case "$1" in -dumpversion) echo 23.1.0 ;; *) echo ld.lld ;; esac\n'
+                apt = f'echo "$@" >> {shlex.quote(str(calls))}\nexit {0 if installs else 1}\n'
+                write_tools(stubs, {**STUBS, 'clang++': clang, 'apt-get': apt})
+                script, status = hook_script(root, 'install_build_speedups')
+                with unittest.mock.patch.dict(os.environ, {'HOME': str(home)}):
+                    result = run_with_stubs(script, stubs)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('ccache lld-23', calls.read_text(encoding='utf-8'))
+                text = status.read_text(encoding='utf-8')
+                self.assertEqual('FAILED: Could not install ccache and LLD' in text, not installs)
+                self.assertEqual('-DCMAKE_LINKER_TYPE=LLD' in text, installs)
+                self.assertEqual((home / '.config/ccache/ccache.conf').exists(), installs)
 
     def test_status_file_ends_with_tools_and_whether_every_step_succeeded(self):
         for failed in (False, True):

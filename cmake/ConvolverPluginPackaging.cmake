@@ -13,10 +13,17 @@ if(APPLE AND NOT TARGET convolver_au)
         "-DCONVOLVER_BUILD_AU=ON and CONVOLVER_AU_SDK (docs/develop/build.md#audio-unit)")
 endif()
 set(convolver_packaged_tools convolver_cli convolver_preset_tool convolver_equalizer_apo)
+# DIAG-51: Windows packages also carry Convolver Doctor, beside the tools.
+if(WIN32)
+    list(APPEND convolver_packaged_tools convolver_doctor)
+endif()
 # CONVOLVER_DEBUG_SYMBOLS (the VST3 bundle's own CMakeLists keeps its). The
 # CLI's symbols are convolver-cli.*, apart from the plug-in's Convolver.*.
 convolver_keep_symbols(convolver_cli NAME convolver-cli)
-foreach(tool IN ITEMS convolver_preset_tool convolver_equalizer_apo)
+foreach(tool IN LISTS convolver_packaged_tools)
+    if(tool STREQUAL "convolver_cli")
+        continue()
+    endif()
     convolver_keep_symbols(${tool})
 endforeach()
 find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)

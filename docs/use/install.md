@@ -135,6 +135,9 @@ The folder you chose at installation contains the following files.
 - `bin\` holds three command-line programs. Run `convolver.exe` to filter
   audio files, `convolver-preset.exe` to make presets, or
   `convolver-equalizer-apo.exe` to export an Equalizer APO configuration.
+  It also holds Convolver Doctor, `convolver-doctor.exe`, a window that
+  describes the Convolver installations and plug-in copies on the computer
+  for a [problem report](report-a-problem.md#convolver-doctor).
 - `examples\` holds filters, presets and audio to try in the host. Start
   with [your first sound](first-sound-in-a-host.md).
 - `docs\use\` holds the user guides. `licenses\` holds the licence notices.
@@ -314,7 +317,7 @@ name of a 32-bit program.
 
 `VST3/Convolver.vst3`, on macOS the Audio Unit `Components/Convolver.component`,
 on Linux the LV2 bundle `LV2/convolver.lv2`, the tools in `bin/` (`convolver`, `convolver-preset`
-and `convolver-equalizer-apo`), example filters and their presets in `examples/`, with the first-use
+and `convolver-equalizer-apo`, and on Windows Convolver Doctor, `convolver-doctor.exe`), example filters and their presets in `examples/`, with the first-use
 examples and presets made from them in `examples/first-use/`, the filters
 that [Try an Example](first-sound-in-a-host.md#where-the-examples-are)
 plays, a listening
@@ -341,11 +344,12 @@ is compatible with version 3 of the GPL but not version 2:
 
 | Program | Distributed under | Why |
 | --- | --- | --- |
-| The command-line tools in `bin/`, on every system | GPL-3.0-or-later | Built with libsndfile, which reads and writes their sound files. libsndfile is under the GNU Lesser General Public License 2.1 or later, and includes Apple's ALAC (Apple Lossless) code under Apache-2.0 |
+| The command-line tools in `bin/` (`convolver`, `convolver-preset` and `convolver-equalizer-apo`), on every system | GPL-3.0-or-later | Built with libsndfile, which reads and writes their sound files. libsndfile is under the GNU Lesser General Public License 2.1 or later, and includes Apple's ALAC (Apple Lossless) code under Apache-2.0 |
 | The VST3 plug-in on Windows and Linux | GPL-3.0-or-later | Built with libsndfile, as the tools are |
 | The LV2 plug-in (Linux) | GPL-3.0-or-later | Built with libsndfile, as the tools are |
 | The Audio Unit (macOS) | GPL-3.0-or-later | Built with Apple's AudioUnitSDK, which is under Apache-2.0 |
 | The VST3 plug-in on macOS | GPL-2.0-or-later | Reads sound files with macOS's own AudioToolbox, so it contains neither |
+| Convolver Doctor, `bin\convolver-doctor.exe` (Windows) | GPL-2.0-or-later | Reads no sound files, and contains neither |
 
 Neither version limits running Convolver, for any purpose. The difference
 matters only if you pass the programs on to someone else. Then give them the `licenses/` folder with the programs, and offer the

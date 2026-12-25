@@ -46,12 +46,12 @@ repos:
       # selene.toml and standard library say why and what else they allow.
       - id: selene-reaper
         name: ReaScripts' Lua (Selene 0.33.0)
-        entry: selene --config scripts/reaper/selene.toml scripts/reaper scripts/benchmarks/reaverb.lua
+        entry: selene --config scripts/reaper/selene.toml scripts/reaper
         language: rust
         additional_dependencies:
           - cli:selene:0.33.0
         pass_filenames: false
-        files: ^(scripts/reaper/|scripts/benchmarks/reaverb\.lua$)
+        files: ^scripts/reaper/
       - id: selene-ardour
         name: Ardour scripts' Lua (Selene 0.33.0)
         entry: selene --config tests/plugins/selene.toml tests/plugins
@@ -74,13 +74,13 @@ repos:
         entry: python tests/format_tools_tests.py
         language: python
         pass_filenames: false
-        always_run: true
+        files: ^(scripts/(check_format|helpers)\.py|tests/format_tools_tests\.py)$
       - id: cloud-setup-tests
         name: Cloud tooling setup tests
         entry: python tests/cloud_setup_tests.py
         language: python
         pass_filenames: false
-        always_run: true
+        files: ^(\.claude/hooks/session-start\.sh|tests/cloud_setup_tests\.py)$
       - id: documentation-links
         name: Maintained documentation links and anchors
         entry: python scripts/check_doc_links.py
@@ -92,7 +92,7 @@ repos:
         entry: python tests/documentation_links_tests.py
         language: python
         pass_filenames: false
-        always_run: true
+        files: ^(scripts/(check_doc_links|helpers)\.py|tests/documentation_links_tests\.py)$
       # DOC-64: the user-guide website, staged from docs/use/ and built with
       # the latest stable MkDocs NG, whose strict build refuses a missing
       # page or anchor; its staging tests need no MkDocs.
@@ -120,10 +120,10 @@ repos:
         always_run: true
       - id: repository-rule-tests
         name: Repository rule checker tests
-        entry: python tests/repository_checks_tests.py
+        entry: python scripts/run_tests_parallel.py tests/repository_checks_tests.py
         language: python
         pass_filenames: false
-        always_run: true
+        files: ^(scripts/(check_repository|helpers)\.py|tests/repository_checks_tests\.py)$
       - id: change-fragments
         name: Change fragments for the CHANGELOG, TODO and decisions (DOC-20)
         entry: python scripts/fold_changes.py --check
@@ -142,9 +142,15 @@ repos:
         language: python
         pass_filenames: false
         files: ^(scripts/helpers\.py|tests/helpers_tests\.py)$
+      - id: parallel-tests-tests
+        name: Hook tests run side by side, each once (CI-130)
+        entry: python tests/run_tests_parallel_tests.py
+        language: python
+        pass_filenames: false
+        files: ^(scripts/run_tests_parallel\.py|tests/run_tests_parallel_tests\.py)$
       - id: versioning-tests
         name: Source versioning, version labels included, in disposable repositories
-        entry: python tests/versioning_tests.py
+        entry: python scripts/run_tests_parallel.py tests/versioning_tests.py
         language: python
         pass_filenames: false
         files: ^(scripts/(version_source|helpers)\.py|tests/versioning_tests\.py)$
@@ -168,10 +174,18 @@ repos:
         always_run: true
       - id: ci-scope-tests
         name: CI scope for documentation-only pull requests
-        entry: python tests/ci_scope_tests.py
+        entry: python scripts/run_tests_parallel.py tests/ci_scope_tests.py
         language: python
         pass_filenames: false
-        always_run: true
+        # The tests read every tracked file but these pages, which name files
+        # only for people (tracked() in the test).
+        files: |
+          (?x)^(?!
+            docs/(develop/(?!releasing\.md$)|project/|archive/)|
+            historical/|
+            changes/|
+            (TODO|CHANGELOG|AGENTS|CLAUDE|CONTRIBUTING)\.md$
+          )
       - id: nightly-tests
         name: Overnight full CI, its incidents and watchdog (CI-98)
         entry: python tests/nightly_tests.py
@@ -249,7 +263,7 @@ repos:
           )$
       - id: maintenance-tests
         name: Maintenance scripts remove only what GitHub has (CI-56)
-        entry: python tests/maintenance_tests.py
+        entry: python scripts/run_tests_parallel.py tests/maintenance_tests.py
         language: python
         pass_filenames: false
         files: ^(scripts/maintenance/.*|scripts/helpers\.py|tests/maintenance_tests\.py)$
@@ -278,7 +292,7 @@ repos:
         files: ^(scripts/reaper_check\.py|scripts/reaper/.*|scripts/mac_smoke\.sh|tests/reaper_check_tests\.py)$
       - id: mac-smoke-tests
         name: Mac release smoke script without a Mac (HOST-15)
-        entry: python tests/mac_smoke_tests.py
+        entry: python scripts/run_tests_parallel.py tests/mac_smoke_tests.py
         language: python
         pass_filenames: false
         files: |
@@ -291,18 +305,6 @@ repos:
             portable/|
             plugins/
           )
-      - id: compare-reaverb-tests
-        name: Paired REAPER comparison controls and blocked-host handling (EDGE-5)
-        entry: python tests/compare_reaverb_tests.py
-        language: python
-        pass_filenames: false
-        files: |
-          (?x)^(
-            scripts/benchmarks/(compare_reaverb\.py|reaverb\.lua)|
-            scripts/reaper_check\.py|
-            scripts/reaper/common\.lua|
-            tests/compare_reaverb_tests\.py
-          )$
       - id: workloads-tests
         name: Workload measurements' budget and ceiling verdicts (PERF-21)
         entry: python tests/native/benchmarks/workloads_tests.py
