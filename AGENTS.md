@@ -83,7 +83,7 @@ whole.
 | A CI run failed | [Evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs), [intermittent failures](docs/develop/ci.md#intermittent-failures) |
 | Why CI ran or skipped a job | [CI triggers](docs/develop/ci.md#ci-triggers) |
 | FFT backend or a speed claim | [Selection and contract](docs/develop/fft-backends.md#selection-and-contract); the evidence on [measurements](docs/develop/fft-measurements.md) |
-| Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md). For unattended REAPER comparisons, reuse the [private profile and batched jobs](docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb) |
+| Write host-test steps or record results | [Every report](docs/develop/host-testing.md#every-report) and the host's section of [host testing](docs/develop/host-testing.md) |
 | Candidates and release packages | [Releasing](docs/develop/releasing.md#candidates) |
 | Change documentation | [One home for each topic](docs/develop/documentation.md#one-home-for-each-topic), [writing rules](docs/develop/documentation.md#writing-rules) |
 | What jrp has decided | Search [decisions](docs/project/decisions.md) for the topic (it is long: read the entries you find, not the whole page), and any **Decisions:** section in `changes/` not yet folded in |
@@ -167,6 +167,46 @@ Full rules: [source versioning](docs/develop/versioning.md).
 - Real-time path: `Engine::process` and everything it calls must not allocate,
   lock or do I/O (`engine_tests.cpp` checks allocation). Preparation, FFTW
   planning and wisdom stay outside processing.
+- Diagnosis: keep what was observed apart from its cause. Record the symptom
+  and its evidence, say which cause you proved and which you only suspect, and
+  keep the diagnostics that showed it (the Convolver log, test output, CI
+  evidence) in the pull request or host record instead of replacing them.
+  Verify on the path a user takes: the window as a host draws it, or its
+  window test; the run-time choice of AVX2 and FMA kernels and the portable
+  fallback, and the FFT backend the build actually uses; and the moments
+  where work races or is cancelled, such as a filter chosen while another
+  loads, or a window, project or instance closed during a load
+  ([host-only behaviour](docs/develop/workflow.md#while-working)).
+- Asynchronous work: tie every callback, background job and timer (filter
+  loads, the Response worker, window timers, the Audio Unit's dispatch work,
+  LV2's worker) to the lifetime of the object and state that started it, and
+  ignore a completion that arrives after its owner was replaced or destroyed,
+  or after a newer request. Apply each check that allows or refuses
+  something (channel and length limits, a filter that does not suit the
+  track, what a setting allows) the same way in the window, the host's
+  parameters and automation, restored projects and presets, the
+  command-line tools and `convolver-stream`'s control channel.
+- Connected features: never add or change a feature in isolation. Check
+  and update every workflow and surface it reaches, so that state and
+  behaviour agree end to end: changes heard during playback (filter
+  replacement, gain ramps, Latency), the Mac and Windows windows and their
+  Response view, the host's own controls and automation (all Linux has),
+  all three formats, saved projects and presets, host undo, Status and the
+  Convolver log, `.cfg` reading, the command-line tools (`convolver` with its
+  inspection and comparison, `convolver-preset`, `convolver-equalizer-apo`,
+  `convolver-stream`), Convolver Doctor, the library API, the settings a new
+  instance starts with, and the user guides, the A to Z index and the release
+  notes.
+- Public neutrality: keep public material (code, comments, documentation,
+  tests, fixtures, commit messages, pull requests, issues and release notes)
+  about Convolver and the open-source projects it uses or works with. Never
+  name or compare proprietary convolution reverbs or room-correction
+  convolvers that compete with Convolver, or describe investigations of
+  them. Naming a program Convolver works with is not a comparison: plug-in
+  hosts (in compatibility notes, host tests and fixes), the players and
+  filter designers that read or write its `.cfg` files, and sources of
+  impulse responses
+  ([describing other programs](docs/develop/documentation.md#writing-rules)).
 - `.cfg` compatibility is a product feature (Roon, JRiver and Audiolense use it).
   Preserve relative paths, signed-zero routes, fractional route gains, delay
   truncation and list selection. Syntax changes need a recorded decision.
@@ -178,4 +218,7 @@ Full rules: [source versioning](docs/develop/versioning.md).
 - Vendored third-party code (`historical/Common/`, `historical/fftw/`,
   `historical/libsndfile/` headers) is not ours to patch.
 - New files carry `// SPDX-License-Identifier: GPL-2.0-or-later`.
-- Keep commits focused; state the audible or numerical effect of a DSP change.
+- Focused changes: a pull request carries one focused change, with no
+  unrelated formatting or line-ending churn; leave lines you are not
+  otherwise changing as they are, keep each file's line endings, and state
+  the audible or numerical effect of a DSP change.

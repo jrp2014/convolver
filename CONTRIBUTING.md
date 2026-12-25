@@ -208,8 +208,8 @@ The configuration runs the latest stable packaged clang-format on the portable C
 [formatting](#formatting-and-analysis)), ruff on the Python (see
 [Python formatting and lint](#python-formatting-and-lint)), ShellCheck,
 markdownlint-cli2, strict yamllint, actionlint with ShellCheck for Bash embedded in GitHub Actions
-workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`,
-`scripts/benchmarks/reaverb.lua` and `tests/plugins/`). pre-commit builds
+workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`
+and `tests/plugins/`). pre-commit builds
 Selene from crates.io with Rust the first time, installing Rust if it is
 missing, which takes a minute or two. That build reads only Lua 5.1's
 syntax, so these scripts keep to it, though REAPER runs Lua 5.4 and Ardour

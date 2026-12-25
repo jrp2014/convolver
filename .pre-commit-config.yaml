@@ -46,12 +46,12 @@ repos:
       # selene.toml and standard library say why and what else they allow.
       - id: selene-reaper
         name: ReaScripts' Lua (Selene 0.33.0)
-        entry: selene --config scripts/reaper/selene.toml scripts/reaper scripts/benchmarks/reaverb.lua
+        entry: selene --config scripts/reaper/selene.toml scripts/reaper
         language: rust
         additional_dependencies:
           - cli:selene:0.33.0
         pass_filenames: false
-        files: ^(scripts/reaper/|scripts/benchmarks/reaverb\.lua$)
+        files: ^scripts/reaper/
       - id: selene-ardour
         name: Ardour scripts' Lua (Selene 0.33.0)
         entry: selene --config tests/plugins/selene.toml tests/plugins
@@ -291,18 +291,6 @@ repos:
             portable/|
             plugins/
           )
-      - id: compare-reaverb-tests
-        name: Paired REAPER comparison controls and blocked-host handling (EDGE-5)
-        entry: python tests/compare_reaverb_tests.py
-        language: python
-        pass_filenames: false
-        files: |
-          (?x)^(
-            scripts/benchmarks/(compare_reaverb\.py|reaverb\.lua)|
-            scripts/reaper_check\.py|
-            scripts/reaper/common\.lua|
-            tests/compare_reaverb_tests\.py
-          )$
       - id: workloads-tests
         name: Workload measurements' budget and ceiling verdicts (PERF-21)
         entry: python tests/native/benchmarks/workloads_tests.py
