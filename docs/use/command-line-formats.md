@@ -183,14 +183,6 @@ the note saying that dither was added. The best choices measured:
 | 64 kHz | `--dither triangular-highpass --noise-shaping ninth-order` | 17 dB |
 | 88.2 kHz and above | `--dither triangular-highpass --noise-shaping simple` | 15 to 29 dB |
 
-Three of the historical engine's choices are no longer offered, because
-another always does better, and naming them is an error that says why:
-`rectangular` dither leaves noise that rises and falls with the signal (noise
-modulation), which triangular dither removes for 1.8 dB more noise;
-`second-order` shaping gives the same result as `third-order` (within 1 dB);
-and `sony-sbm` is at least 3 dB more audible than another choice. Both were
-measured with either dither at every rate in the table above, 8 to 384 kHz. The C++ library still offers all of them.
-
 ### How the advice was measured
 
 Convolver's own quantizer was run on a busy test signal at 8 to 384 kHz, and
