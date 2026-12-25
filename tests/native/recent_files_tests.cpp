@@ -4,6 +4,7 @@
 // names and none when it turns the log off. PLUG-29: otherwise in the
 // platform's application-data folder, on macOS taking the list from the
 // log's folder, where 1.2 kept it, once.
+#include "editor_log.hpp"
 #include "recent_files.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
@@ -106,6 +107,27 @@ void platform_folder(const fs::path& dir) {
 #endif
 }
 
+// The editor tests clear both files. Direct runs must get a fresh folder
+// even when a host's log was inherited. CTest keeps its evidence path.
+void editor_preferences(const fs::path& dir) {
+    for (const auto& inherited : {fs::path(), dir / "personal.log"}) {
+        if (inherited.empty())
+            unset_variable("CONVOLVER_LOG");
+        else
+            set_variable("CONVOLVER_LOG", inherited.string());
+        const auto original = recent_files_path();
+        test::isolate_editor_preferences();
+        const auto folder = host_log_path().parent_path();
+        require(recent_files_path() != original && fs::is_empty(folder),
+                "the editor test needs a private folder");
+        fs::remove(folder);
+    }
+    const auto log = fs::current_path() / "test-logs" / "vst3.editor" / "convolver-tests.log";
+    set_variable("CONVOLVER_LOG", log.string());
+    test::isolate_editor_preferences();
+    require(host_log_path() == log, "the editor test changed CTest's log");
+}
+
 void run(const fs::path& dir) {
     // Beside the log, in a folder made when the first file is remembered.
     set_log_variable((dir / "logs" / "convolver.log").string());
@@ -186,6 +208,7 @@ int main() {
     try {
         dir = ::convolver::test::create_temp_folder("convolver-recent-files");
         platform_folder(dir);
+        editor_preferences(dir);
         run(dir);
         std::cout << "recent files checks passed\n";
     } catch (const std::exception& e) {
