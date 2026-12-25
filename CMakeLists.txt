@@ -99,7 +99,7 @@ function(convolver_sanitize)
         foreach(target IN LISTS ARGN)
             if(TARGET ${target})
                 target_compile_options(${target} PRIVATE -fsanitize=address,undefined
-                    -fno-sanitize-recover=all -fno-omit-frame-pointer)
+                    -fno-sanitize-recover=all -fno-omit-frame-pointer $<$<CONFIG:Debug>:-O1>)
             endif()
         endforeach()
     endif()
@@ -812,7 +812,8 @@ if(CONVOLVER_BUILD_NATIVE)
             if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
                 message(FATAL_ERROR "Native ASan/UBSan option requires GCC or Clang with sanitizer runtimes.")
             endif()
-            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
+                -fno-omit-frame-pointer $<$<CONFIG:Debug>:-O1>)
             target_link_options(${target} PUBLIC -fsanitize=address,undefined -fno-sanitize-recover=all)
         endif()
     endforeach()
@@ -1087,7 +1088,8 @@ if(CONVOLVER_BUILD_TESTS)
     # one-CPU source-core consumer can follow at once (TEST-2). Fixture
     # setups still run before the tests that need them. A name not defined
     # in this build is skipped, so rename tests here too.
-    set(test_costs native.engine_stress 60 upgrade.cli 20 native.journeys.long_reverb_64 79
+    set(test_costs native.decay_times 80 native.engine_stress 60 native.comparison 37 native.response 22
+        upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
