@@ -498,7 +498,6 @@ NSString* legend_title(const LegendEntry& e) {
             draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
         }
     }
-    // The cursor, across every panel, with a dot on each speaker's curve.
     if ([self cursorShown]) {
         const double x = [self cursorPosition];
         for (std::size_t n = 0; n < content_.panels.size(); ++n) {
@@ -607,12 +606,10 @@ NSString* legend_title(const LegendEntry& e) {
     NSMenu* smoothings_;
     NSStackView* stack_;
     ResponsePreferences preferences_;
-    std::optional<ResponseView> chosenView_; // As chosen this session, or remembered.
     std::size_t input_;
     std::size_t output_;
     ResponseAnalysis::Answer answer_; // Holds the response the source points into.
     ResponseSource source_;
-    bool sourced_;
     ResponseContent content_;
     bool shown_;
     NSStackView* inputRow_;
@@ -635,7 +632,6 @@ NSString* legend_title(const LegendEntry& e) {
     self.translatesAutoresizingMaskIntoConstraints = NO;
     if (const auto file = response_preferences_path(); !file.empty())
         preferences_ = read_response_preferences(file);
-    chosenView_ = preferences_.view;
     stack_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 6);
     [self addSubview:stack_];
     [NSLayoutConstraint activateConstraints:@[
@@ -986,7 +982,6 @@ NSString* legend_title(const LegendEntry& e) {
                mix:(double)mix {
     answer_ = answer;
     source_ = response_source(answer_, report, gain, mode, mix);
-    sourced_ = true;
     return [self apply];
 }
 
@@ -994,7 +989,7 @@ NSString* legend_title(const LegendEntry& e) {
 // length until the user chooses one (default_view()).
 - (ResponseChoices)choices {
     ResponseChoices c;
-    c.view = chosenView_ ? *chosenView_
+    c.view = preferences_.view ? *preferences_.view
              : source_.response && source_.state == ResponseAnalysis::State::ready
                  ? default_view(*source_.response)
                  : ResponseView::frequency;
@@ -1007,7 +1002,7 @@ NSString* legend_title(const LegendEntry& e) {
 // Shows the content for the source and the choices; returns whether
 // anything changed.
 - (BOOL)apply {
-    auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
+    auto c = response_content(source_, [self choices]);
     // Show Cursor and the disclosures change no content.
     if (shown_ && c == content_ && preferences_ == shownPreferences_)
         return NO;
@@ -1116,7 +1111,6 @@ NSString* legend_title(const LegendEntry& e) {
     if (selected != c2.legend.end())
         [_speakerMenu selectItemAtIndex:selected - c2.legend.begin()];
     speakerRow_.hidden = !plot || routing || c2.legend.empty();
-    [self showCursor];
     return YES;
 }
 
@@ -1282,7 +1276,6 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 - (void)chooseView:(ResponseView)view {
-    chosenView_ = view;
     preferences_.view = view;
     [self chose];
 }
