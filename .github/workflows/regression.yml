@@ -552,9 +552,16 @@ jobs:
           Set-ItemProperty -Path 'HKLM:\SOFTWARE\EqualizerAPO' -Name EnableTrace -Value 'false'
           "EQUALIZER_APO_BENCHMARK=$(Join-Path $directory 'Benchmark.exe')" >> $env:GITHUB_ENV
           "EQUALIZER_APO_CONFIG=$config" >> $env:GITHUB_ENV
+      # CI-134: MSVC compiles through ccache too; every run restores main's
+      # cache and only runs on main save it (docs/develop/ci.md#compiler-cache).
+      - name: Compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: native-windows-msvc
+      - uses: ./.github/actions/msvc-ccache
       - name: Configure MSVC
         run: >-
-          cmake -S . -B build -A x64
+          cmake -S . -B build -A x64 "$env:CONVOLVER_MSVC_CCACHE"
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_LEGACY_TESTS=OFF
           "-DCONVOLVER_EQUALIZER_APO_BENCHMARK=$env:EQUALIZER_APO_BENCHMARK"
@@ -576,7 +583,7 @@ jobs:
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
 
-          cmake -S . -B build-ooura -A x64 -DCONVOLVER_FFT_BACKEND=OOURA
+          cmake -S . -B build-ooura -A x64 "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_FFT_BACKEND=OOURA
           -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -592,7 +599,7 @@ jobs:
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
 
-          cmake -S . -B build-doctor -A Win32 -DCONVOLVER_FFT_BACKEND=OOURA
+          cmake -S . -B build-doctor -A Win32 "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_FFT_BACKEND=OOURA
           -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON

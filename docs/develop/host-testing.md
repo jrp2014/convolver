@@ -326,7 +326,9 @@ and its macOS files are signed, run
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
 itself, pauses at each step in a host and asks what you saw, and leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
-back. It is the host test that the
+back. The script writes each message directly to the terminal and log.
+If either write fails, it withholds the completion record and still
+runs the restoration steps (HOST-30). It is the host test that the
 [production gates](releasing.md#production-gates) ask of each installer. The
 rest of this section says what it needs, what it covers and how to do the
 same by hand.
@@ -341,6 +343,13 @@ cd ~/convolver-smoke-X.Y.Z
 curl -fsSLO https://raw.githubusercontent.com/jrp2014/convolver/vX.Y.Z/scripts/mac_smoke.sh
 bash mac_smoke.sh . RUN_ID
 ```
+
+If you supply the downloads yourself, keep each Mac receipt beside every
+file it lists, including the installer, ZIP, source archive and manifest.
+Put them in the test folder or one level below. Use one receipt per
+architecture with the same version and source commit. The script ignores the
+previous installer under `work/` and stops before opening a package if a
+receipt or file check fails.
 
 It needs `gh` signed in (to download the candidates and find the previous
 release) and quiet audio at a low volume. Every installer installs for you
@@ -775,6 +784,9 @@ stereo example's `input.wav` on a track, with Convolver's VST3 loaded from
 moment, repeating the project's first seconds so that Status is read while
 the transport runs, then renders, saves the project and quits. The second time, REAPER
 reopens that project in a new process, plays, renders again and quits.
+The checker wakes when that process exits and reads the final record.
+While REAPER is running, it checks for completion every half second
+(HOST-29).
 `bin/convolver --compare` checks both renders against the example's
 `expected.wav`. REAPER must accept the preset (`TrackFX_SetPreset`
 succeeds), the second REAPER must report the project the first one saved,

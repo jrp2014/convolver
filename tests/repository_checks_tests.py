@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Behaviour tests for scripts/check_repository.py, on small synthetic trees."""
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -128,7 +130,7 @@ class OpenClaims(unittest.TestCase):
 
 
 class RepositoryChecks(unittest.TestCase):
-    def run_check(self, changes=None, remove=()):
+    def run_check(self, changes=None, remove=(), *, cli=False):
         files = dict(BASE)
         files.update(changes or {})
         for name in remove:
@@ -139,16 +141,30 @@ class RepositoryChecks(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding='utf-8')
-            # A commit hook in a linked worktree exports GIT_DIR, which would
-            # make these synthetic trees look like the real repository.
-            env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
-            return subprocess.run(
-                [sys.executable, str(CHECKER), '--root', str(root)],
-                capture_output=True,
-                text=True,
-                check=False,
-                env=env,
-            )
+            args = [str(CHECKER), '--root', str(root)]
+            if cli:
+                # A linked worktree hook may export GIT_DIR into the child.
+                env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+                return subprocess.run([sys.executable, *args], capture_output=True, text=True, check=False, env=env)
+
+            # These fixtures have no .git. Exercise the same CLI and filesystem
+            # fallback without starting Python and probing Git for each case.
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, 'argv', args), mock.patch.object(
+                repository, 'git_top_level', return_value=False
+            ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                status = repository.main()
+            return subprocess.CompletedProcess(args, status, out.getvalue(), err.getvalue())
+
+    def test_synthetic_checks_match_the_command_line(self):
+        for expected, changes in [(0, {}), (1, {'AGENTS.md': SPDX_MD + 'See `docs/missing.md`.\n'})]:
+            with self.subTest(changes=changes):
+                cli = self.run_check(changes, cli=True)
+                self.assertEqual(cli.returncode, expected)
+                local = self.run_check(changes)
+                self.assertEqual(
+                    (local.returncode, local.stdout, local.stderr), (cli.returncode, cli.stdout, cli.stderr)
+                )
 
     def assertBroken(self, result, *fragments):
         self.assertEqual(result.returncode, 1, result.stdout)
