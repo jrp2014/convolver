@@ -138,8 +138,12 @@ jobs:
       # distfile cache, over plain HTTP (its HTTPS names have mismatched
       # certificates), accepted only with the checksum FreeBSD's ports
       # publish. When its host does not answer, the newest version FreeBSD's
-      # ports know is used, and the summary says so.
+      # ports know is used, and the summary says so. The token reads that
+      # checksum through GitHub's API when raw.githubusercontent.com does
+      # not answer (TEST-12).
       - name: Newest lv2lint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python scripts/release/resolve.py tool lv2lint --cache "$RUNNER_TEMP/lv2lint-download" \
             --github-output "$RUNNER_TEMP/lv2lint.env"
