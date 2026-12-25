@@ -29,6 +29,8 @@ word cut off (VST3-52) and a Windows upgrade that could stop half-way
 (REL-54), each fixed before v1.4.71. After it, v1.4.80 was left unpublished
 so that Escape in the Mac's Gain and Mix boxes could be fixed first
 (PLUG-115, [record](../archive/reviews/2026-12-24-release-evidence-1.4.80.md)).
+v1.4.82 has that fix and is to go out as a preview, without the Mac smoke
+test (jrp, 25 December 2026).
 1.4.71's Mac packages are
 signed and notarized; its Windows packages, a 32-bit one for 32-bit hosts
 among them, are unsigned and checked automatically, and jrp checked the
