@@ -3,12 +3,10 @@
 
 ## For contributors
 
-- Tests (TEST-14): copy a pre-initialized template bare/clone Git repository
-  pair in `tests/maintenance_tests.py` instead of running `git init`, `clone`,
-  `commit`, and `push` in every test method, and run the isolated `Workspace`
-  subprocess tests across a worker pool.
+- Maintenance tests build a Git repository pair once per worker process.
+  Each test has its own copy and points its clone at its private origin.
 
 ## Done
 
-- [x] **TEST-14 — Reuse a template Git fixture and parallelize isolated
-  `Workspace` tests in `maintenance_tests.py`.** 25 December 2026.
+- [x] **TEST-14 — Reuse a Git fixture per worker in `maintenance_tests.py`.**
+  25 December 2026, PR #839.
