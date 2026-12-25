@@ -74,10 +74,9 @@ to refuse an installation whose API differs.
 The installation does not include `convolver/host.hpp` or `Convolver::host`,
 the plug-ins' host layer (planar processing, filter replacement, status
 lines, saved state), which the 0.19 previews installed: it changes with the
-plug-ins, so it is not a library API (REL-19). A consumer that asks for the
-`host` component is told so. Inside Convolver's own build (`add_subdirectory`)
-the target is still there for the plug-ins and tools, with its threading rules
-in the [plug-in adapter contract](plugin-contract.md#replacement-and-threads),
+plug-ins, so it is not a library API (REL-19). Inside Convolver's own build
+(`add_subdirectory`) the target is still there for the plug-ins and tools,
+with its threading rules in the [plug-in adapter contract](plugin-contract.md#replacement-and-threads),
 but it may change in any version. Nor does it include `convolver/advice.hpp`
 (`Advice`, a message in its parts), which the previews also installed: no
 installed header uses it, and Convolver's exceptions give the same parts as
@@ -220,8 +219,8 @@ same choice in `InspectionOptions` and reports it per path.
 `QuantizationOptions` to enable dither, noise shaping or valid bits. The
 command line's [integer output](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping)
 describes what each does and when it can be heard. Unlike the library, the
-command line adds triangular dither by default below 20 bits and no longer
-offers `rectangular`, `second_order` or `sony_sbm`, which the library keeps for
+command line adds triangular dither by default below 20 bits and does not
+offer `rectangular`, `second_order` or `sony_sbm`, which the library keeps for
 compatibility and comparison with the historical engine. The noise-shaping
 coefficients are in [io.hpp](../../include/convolver/io.hpp). `AudioWriter(path, info, format, {}, OutputMetadata{mask})`
 writes [speaker labels](../use/command-line-formats.md#speaker-labels); the default
@@ -256,8 +255,7 @@ cannot be requested. Unknown required and optional components, repeated lookup,
 and `add_subdirectory` consumption are covered. The installed applications
 build from the installed headers alone: none of the include directories the
 package gives is in the source tree, and neither `convolver/host.hpp` nor
-`convolver/advice.hpp` is found;
-asking for the removed `host` component fails with its explanation (REL-19).
+`convolver/advice.hpp` is found (REL-19).
 `stale-io` stands for a core-only installation over an earlier full one: the
 I/O files left in the folder must not satisfy a request for `io`, which fails
 saying the package was built without it (IO-19). A consumer that asks for a

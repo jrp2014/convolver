@@ -170,8 +170,8 @@ LC_SEGMENT, LC_SEGMENT_64, LC_UUID = 0x1, 0x19, 0x1B
 CPU_NAMES = {7: 'i386', 0x01000007: 'x86_64', 12: 'arm', 0x0100000C: 'arm64'}
 
 
-def _macho_slice(data, what):
-    """(cputype, UUID hex or None, size of __DWARF,__debug_info) of a thin file."""
+def macho_facts(data, what):
+    """(architecture, UUID or None, size of __DWARF,__debug_info) of a Mach-O file."""
     (magic,) = _unpack('<I', data, 0, what)
     if magic == 0xFEEDFACF:
         header, segment, section = 32, ('<16sQQQQiiII', LC_SEGMENT_64), ('<16s16sQQI', 80)
@@ -200,23 +200,7 @@ def _macho_slice(data, what):
                 ):
                     dwarf = sect_size
         offset += size
-    return cputype, uuid, dwarf
-
-
-def macho_slices(data, what):
-    """{architecture: (UUID, debug_info size)} of a thin or universal Mach-O file."""
-    (magic,) = _unpack('>I', data, 0, what)
-    if magic in (0xCAFEBABE, 0xCAFEBABF):
-        (count,) = _unpack('>I', data, 4, what)
-        entry = ('>iiIII', 20) if magic == 0xCAFEBABE else ('>iiQQII', 32)
-        slices = {}
-        for i in range(count):
-            _cpu, _sub, offset, size, *_ = _unpack(entry[0], data, 8 + i * entry[1], what)
-            cpu, uuid, dwarf = _macho_slice(data[offset : offset + size], what)
-            slices[CPU_NAMES.get(cpu, hex(cpu))] = (uuid, dwarf)
-        return slices
-    cpu, uuid, dwarf = _macho_slice(data, what)
-    return {CPU_NAMES.get(cpu, hex(cpu)): (uuid, dwarf)}
+    return CPU_NAMES.get(cputype, hex(cputype)), uuid, dwarf
 
 
 def check_macho(binary, dsym):
@@ -228,26 +212,22 @@ def check_macho(binary, dsym):
             f'{dsym.name} has no Contents/Resources/DWARF/{binary.name}, so it holds '
             'no debugging information (dsymutil writes it)'
         )
-    expected = macho_slices(_read(binary), binary.name)
-    actual = macho_slices(_read(dwarf), f'{dsym.name} DWARF file')
-    if set(actual) != set(expected):
+    arch, uuid, _ = macho_facts(_read(binary), binary.name)
+    dsym_arch, dsym_uuid, dwarf_size = macho_facts(_read(dwarf), f'{dsym.name} DWARF file')
+    if dsym_arch != arch:
+        raise SymbolError(f'{dsym.name} covers {dsym_arch}, but the packaged {binary.name} is built for {arch}')
+    if uuid is None:
+        raise SymbolError(f'the packaged {binary.name} ({arch}) has no LC_UUID')
+    if dsym_uuid != uuid:
         raise SymbolError(
-            f'{dsym.name} covers {", ".join(sorted(actual))}, but the packaged '
-            f'{binary.name} is built for {", ".join(sorted(expected))}'
+            f'{dsym.name} ({arch}) has UUID {dsym_uuid}, but the packaged '
+            f'{binary.name} has {uuid}: the symbols come from another build'
         )
-    for arch, (uuid, _) in sorted(expected.items()):
-        if uuid is None:
-            raise SymbolError(f'the packaged {binary.name} ({arch}) has no LC_UUID')
-        if actual[arch][0] != uuid:
-            raise SymbolError(
-                f'{dsym.name} ({arch}) has UUID {actual[arch][0]}, but the packaged '
-                f'{binary.name} has {uuid}: the symbols come from another build'
-            )
-        if not actual[arch][1]:
-            raise SymbolError(
-                f'{dsym.name} ({arch}) holds no debugging information (__DWARF,__debug_info is missing or empty)'
-            )
-    return 'Mach-O UUID ' + ', '.join(f'{uuid} ({arch})' for arch, (uuid, _) in sorted(expected.items()))
+    if not dwarf_size:
+        raise SymbolError(
+            f'{dsym.name} ({arch}) holds no debugging information (__DWARF,__debug_info is missing or empty)'
+        )
+    return f'Mach-O UUID {uuid} ({arch})'
 
 
 # PE and PDB ---------------------------------------------------------------

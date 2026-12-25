@@ -842,11 +842,10 @@ without a parent CTest setup, one consumer per test so CTest can run them in
 parallel. REL-19: the installed consumers build from the installed headers
 alone (`installed-core`, `installed-io`: none of the package's include
 directories is in the source tree, and neither `convolver/host.hpp` nor
-`convolver/advice.hpp` may be found), and `missing-host` requires that asking for the `host` component
-fails with a message saying it is no longer installed. `stale-io` (IO-19)
+`convolver/advice.hpp` may be found). `stale-io` (IO-19)
 requires that I/O files left by an earlier full installation do not satisfy a
 core-only package's request for `io`. A case that asks for a missing component
-(`missing-host`, `missing-io`, `missing-component`, `stale-io`) ends once
+(`missing-io`, `missing-component`, `stale-io`) ends once
 configuration has refused it and checked a message naming that component,
 since such a consumer defines nothing to build. `source-no-ctest` ends once
 configuration has checked that Convolver enabled no tests and left

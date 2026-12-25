@@ -51,10 +51,8 @@ claim uses the Windows Server 2025 job for both Windows packages and the
 Windows 11 on Arm job for the x64 package under emulation. There is no
 native x64 Windows 11 job. See the [clean-machine checks](#publishing-an-unsigned-preview).
 
-The two macOS archives are separate. A universal package waits until both
-architectures have passed release qualification; a slice is not assumed to
-work because it links. The two Windows packages are separate too: the x86
-one is built on the same image with the Visual Studio generator's `Win32`
+The two macOS archives are separate, and no universal package is planned.
+The two Windows packages are separate too: the x86 one is built on the same image with the Visual Studio generator's `Win32`
 platform, holds its plug-in in `Contents/x86-win`, and its installer uses
 the 32-bit folders and registry view, so it installs beside the x64 one
 ([32-bit Windows](build.md#32-bit-windows)).

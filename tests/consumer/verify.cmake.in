@@ -95,8 +95,6 @@ set(no_optional -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE
 if(STEP STREQUAL "installed-core")
     consumer(installed-core ${no_optional}
         "-DCONVOLVER_FORBIDDEN_SOURCE=@CMAKE_CURRENT_SOURCE_DIR@/include")
-elseif(STEP STREQUAL "missing-host")
-    consumer(missing-host -DMISSING_COMPONENT=host)
 elseif(STEP STREQUAL "source-core")
     consumer(source-core "-DCONVOLVER_SOURCE_DIR=@CMAKE_CURRENT_SOURCE_DIR@" ${no_optional})
 elseif(STEP STREQUAL "source-no-ctest")
