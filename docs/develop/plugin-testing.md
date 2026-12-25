@@ -508,10 +508,11 @@ picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
-Both VST3 editor tests clear Recent Filters and Response preferences.
+The VST3 and Audio Unit editor tests isolate Recent Filters and Response preferences.
 CTest keeps them beside the [test log](ci.md#evidence-from-failed-ci-runs).
 Direct runs use a fresh temporary folder even if the shell sets
-`CONVOLVER_LOG` to a personal log.
+`CONVOLVER_LOG` to a personal log. The Audio Unit test reopens the same
+preferences in its child process. Manual logs remain for diagnosis.
 
 Both VST3 editor tests use `delayed_gain_report` (PLUG-102) to hold back a
 Gain mode report. The host disconnects the controller from the processor,

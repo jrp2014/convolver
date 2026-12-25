@@ -110,22 +110,41 @@ void platform_folder(const fs::path& dir) {
 // The editor tests clear both files. Direct runs must get a fresh folder
 // even when a host's log was inherited. CTest keeps its evidence path.
 void editor_preferences(const fs::path& dir) {
-    for (const auto& inherited : {fs::path(), dir / "personal.log"}) {
-        if (inherited.empty())
-            unset_variable("CONVOLVER_LOG");
-        else
-            set_variable("CONVOLVER_LOG", inherited.string());
-        const auto original = recent_files_path();
-        test::isolate_editor_preferences();
-        const auto folder = host_log_path().parent_path();
-        require(recent_files_path() != original && fs::is_empty(folder),
-                "the editor test needs a private folder");
-        fs::remove(folder);
+    for (const auto* name : {"au.editor", "vst3.editor"}) {
+        for (const auto& inherited : {fs::path(), dir / "personal.log"}) {
+            if (inherited.empty())
+                unset_variable("CONVOLVER_LOG");
+            else
+                set_variable("CONVOLVER_LOG", inherited.string());
+            const auto original = recent_files_path();
+            test::isolate_editor_preferences(name);
+            const auto folder = host_log_path().parent_path();
+            require(recent_files_path() != original && fs::is_empty(folder),
+                    "the editor test needs a private folder");
+            const auto base = test::editor_test_base(host_log_path());
+            const auto previous = fs::current_path();
+            fs::current_path(base);
+            test::isolate_editor_preferences(name);
+            fs::current_path(previous);
+            require(host_log_path().parent_path() == folder, "child lost the isolated preferences");
+            fs::remove(folder);
+            fs::remove(folder.parent_path());
+            fs::remove(base);
+        }
     }
     const auto log = fs::current_path() / "test-logs" / "vst3.editor" / "convolver-tests.log";
     set_variable("CONVOLVER_LOG", log.string());
-    test::isolate_editor_preferences();
+    test::isolate_editor_preferences("vst3.editor");
     require(host_log_path() == log, "the editor test changed CTest's log");
+    auto build = fs::current_path() / ".";
+#ifndef _WIN32
+    build = dir / "alias";
+    fs::create_directory_symlink(fs::current_path(), build);
+#endif
+    const auto au = build / "test-logs" / "au.editor" / "convolver-tests.log";
+    set_variable("CONVOLVER_LOG", au.string());
+    test::isolate_editor_preferences("au.editor");
+    require(host_log_path() == au, "lost the AU log through a build directory alias");
 }
 
 void run(const fs::path& dir) {

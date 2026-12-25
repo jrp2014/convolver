@@ -45,8 +45,8 @@ import ScreenCaptureKit
 import Vision
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
-    Preferences.restore()
     FileHandle.standardError.write(Data(("remote_view: " + message + "\n").utf8))
+    Preferences.restore()
     exit(code)
 }
 

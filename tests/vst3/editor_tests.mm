@@ -1578,7 +1578,7 @@ void output_section_follows_meters() {
 int main(int argc, char** argv) {
     @autoreleasepool {
         try {
-            convolver::test::isolate_editor_preferences();
+            convolver::test::isolate_editor_preferences("vst3.editor");
             [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
             output_section_follows_meters();

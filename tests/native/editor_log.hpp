@@ -7,16 +7,29 @@
 #include "temp_path.hpp"
 #include <cstdlib>
 #include <filesystem>
+#include <string_view>
 
 namespace convolver::test {
+// CTest sets <build>/test-logs/<test>/convolver-tests.log.
+inline std::filesystem::path editor_test_base(const std::filesystem::path& log) {
+    return log.parent_path().parent_path().parent_path();
+}
+
 // Call once before opening any window or starting a processor's worker.
-// Only CTest's own log folder is safe to clear. A direct run may inherit
-// CONVOLVER_LOG from a real host, or have no override at all.
-inline void isolate_editor_preferences() {
+// Only CTest's own log folder is safe to clear. Compare the existing build
+// directory by identity: the test-logs tree may not have been created yet.
+inline void isolate_editor_preferences(std::string_view test_name) {
     namespace fs = std::filesystem;
-    auto log = fs::current_path() / "test-logs" / "vst3.editor" / "convolver-tests.log";
-    if (host_log_path() != log) {
-        log = fs::absolute(create_temp_folder("convolver-vst3-editor")) / "convolver-tests.log";
+    const auto suffix = fs::path("test-logs") / test_name / "convolver-tests.log";
+    auto log = host_log_path();
+    const auto base = editor_test_base(log);
+    std::error_code error;
+    if (!log.is_absolute() || log != base / suffix ||
+        !fs::equivalent(base, fs::current_path(), error)) {
+        // Keep manual logs for diagnosis. Use the same layout so a fresh
+        // AU process can reopen this run's preferences from the same base.
+        log = fs::absolute(create_temp_folder("convolver-editor")) / suffix;
+        fs::create_directories(log.parent_path());
 #ifdef _WIN32
         const auto result = _wputenv_s(L"CONVOLVER_LOG", log.c_str());
 #else

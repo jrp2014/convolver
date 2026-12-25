@@ -14,6 +14,7 @@
 #else
 #import <AudioUnit/AUCocoaUIView.h>
 #endif
+#include "../native/editor_log.hpp"
 #include "../native/freed_window.h"
 #include "../native/require.hpp"
 #include "../native/riff_wave.hpp"
@@ -2592,6 +2593,10 @@ void response_workspace() {
         NSTask* child = [[NSTask alloc] init];
         child.executableURL =
             [NSURL fileURLWithPath:NSProcessInfo.processInfo.arguments.firstObject];
+        // A manual run has a temporary base. Let the child recognise its
+        // inherited test log just as it would under CTest.
+        const auto base = test::editor_test_base(host_log_path());
+        child.currentDirectoryURL = [NSURL fileURLWithPath:@(base.c_str()) isDirectory:YES];
         child.arguments = @[ @"--reopened-height", @(remembered.window_height).stringValue ];
         NSError* error = nil;
         require([child launchAndReturnError:&error], "start fresh editor process");
@@ -2859,6 +2864,7 @@ void faults(const au_test::LogSince& log) {
 int main() {
     @autoreleasepool {
         try {
+            convolver::test::isolate_editor_preferences("au.editor");
             [NSApplication sharedApplication];
             NSArray<NSString*>* arguments = NSProcessInfo.processInfo.arguments;
             if (arguments.count == 3 && [arguments[1] isEqualToString:@"--reopened-height"]) {
@@ -2866,7 +2872,7 @@ int main() {
                 return 0;
             }
             // CI-27: the log CTest names, set once, kept as evidence.
-            const au_test::LogSince log(au_test::use_test_log("convolver-editor-tests.log"));
+            const au_test::LogSince log(convolver::host_log_path());
             // EDGE-2: the Response view's remembered choices start afresh, whatever
             // an earlier run left.
             {

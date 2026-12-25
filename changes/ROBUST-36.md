@@ -3,7 +3,7 @@
 
 ## For contributors
 
-- Running either VST3 editor test by hand now keeps Recent Filters and
+- Running a VST3 or Audio Unit editor test by hand now keeps Recent Filters and
   Response preferences in a fresh temporary folder. The Audio Unit window
   probe stops if it cannot read existing preferences and reports a failed
   restore with the path of the saved file.

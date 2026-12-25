@@ -3436,7 +3436,7 @@ int main(int argc, char** argv) {
         check();
     };
     try {
-        convolver::test::isolate_editor_preferences();
+        convolver::test::isolate_editor_preferences("vst3.editor");
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);
