@@ -90,9 +90,14 @@ a failed step of the project's or a time limit
 recognised flake, a failure signature that an open TODO item or an upstream
 issue already names as unfixed, the failed job may be re-run once, on the
 current commit; if the signature differs or the failure recurs, investigate
-it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). The causes found
+it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). To find them,
+list the jobs that failed and passed on the same commit
+([`ci_flakes.py`](../../scripts/maintenance/README.md#intermittent-failures-in-ci));
+a failure nobody ran again counts only once the same commit is seen to
+pass, as a later commit may have fixed it. The causes found
 so far, from CI-22's survey of 1 November 2026 onwards, each with its fix, are
-[archived](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026).
+archived: [to 6 November](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026)
+and [to 25 December 2026](../archive/reviews/2026-12-25-flake-hunt.md) (TEST-12).
 These still apply to new work:
 
 - A Windows build that fails now and then with "The process cannot access
@@ -121,6 +126,19 @@ These still apply to new work:
   from a constructor that delegates to another, so that the destructor runs
   if the start throws, as `Heard` in `tests/vst3/editor_win_tests.cpp` does
   (TEST-6).
+- A check that joins several conditions in one message cannot say which
+  failed when it fails once on a busy runner: check each apart, and name
+  the record that broke it (TEST-12, `native.load_timing_harness`).
+- The Intel Mac candidate's runner dies now and then with "The hosted
+  runner lost communication with the server", leaving no log, in whichever
+  step runs then: a stall of GitHub's `macos-26-intel` image that other
+  projects report too
+  ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)),
+  not a step of Convolver's. Run the job again.
+- An Ardour job whose `ardour9-new_session` or `ardour9-lua` ends with
+  exit code -11 straight after "Falling back to Reasonable Synth for Midi
+  Audition" has met Ardour 9.11's crash as it starts, which TEST-13 tracks:
+  run the job again once.
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
@@ -398,7 +416,9 @@ except:
   unchanged: the packages hold it and the candidates check it there, so a
   new page builds them only for a marked command or an image of its own
   (CI-84). A page that is new, removed or unreadable runs it when any
-  version has a marked command or such an image. Other edits to a guide,
+  version has a marked command or such an image. The scope check reads
+  other guides only when it needs to decide whether a changed image
+  already appears elsewhere (CI-124). Other edits to a guide,
   even beside its commands and images, are left to Lint
   ([below](#when-pull-requests-build-the-candidates)).
 
@@ -806,10 +826,11 @@ compiles, one file per CPU, and fails if any file did
 
 ### Compiler cache
 
-The Linux and macOS jobs of the native, VST3, Audio Unit and fuzz workflows,
+The Linux, macOS and Windows jobs of the native, VST3, Audio Unit and fuzz workflows,
 and the LV2 sanitizer jobs, compile through [ccache](https://ccache.dev/), set up by
 [ccache-action](https://github.com/hendrikmuhs/ccache-action) and passed to
-CMake as the compiler launcher. ccache's own hash covers the compiler, every
+CMake as the compiler launcher, or on Windows to MSBuild as its compiler
+(below). ccache's own hash covers the compiler, every
 flag and every included header, so a cached object is reused only for an
 identical compilation; the cache key (workflow, job and matrix entry) only
 chooses which earlier cache to start from. Every run restores the cache that
@@ -841,8 +862,18 @@ compilations and the Linux Clang job, whose cache was under half full, 40 to
 85 %, both rising and falling with how much code had changed.
 
 The Windows jobs use the Visual Studio generator, which takes no compiler
-launcher, and the release candidates are built without a cache, from the
-corresponding source alone. Setting `CL=/MP` for their build commands, so
+launcher, so the [MSVC through ccache action](../../.github/actions/msvc-ccache/action.yml)
+copies ccache as `cl.exe` into a folder of its own and the configure steps
+point MSBuild at it (`CMAKE_VS_GLOBALS`: `CLToolExe`, `CLToolPath`, with
+`UseMultiToolTask`, which runs one `cl.exe` per file side by side, as ccache
+caches one source file per call, and file tracking off, as MSBuild cannot
+follow ccache's own child process; CI-134). ccache finds the real `cl.exe`
+on the `PATH` MSBuild sets up. Their Release builds carry no debugging
+information, which ccache could not cache from a shared PDB. On 25 December
+2026 a scratch run of the native Windows job's main build took 3 min 6 s
+without ccache, 4 min 19 s filling an empty cache and 26 s from a full one
+(97 of 97 compilations cached and reused). The release candidates are built
+without a cache, from the corresponding source alone. Setting `CL=/MP` for their build commands, so
 the compiler also builds a project's files side by side, was tried on 16
 November 2026 and dropped: the native Windows build was about 25 s faster and
 the VST3 one slower, within the runners' variation (CI-38).

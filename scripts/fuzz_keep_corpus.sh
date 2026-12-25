@@ -54,6 +54,8 @@ if ! [[ $max_kib =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 max_bytes=$((max_kib * 1024))
+# ASan's quarantine bound, as the campaigns set it (fuzz_campaigns.sh, CI-137).
+export ASAN_OPTIONS="quarantine_size_mb=64${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
 mkdir -p "$kept" || exit 1
 status=0
 for target in "$@"; do

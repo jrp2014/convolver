@@ -142,6 +142,7 @@ goes first whenever one is found.
 | **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
+| **TEST-13** | Ardour 9.11's headless tools ending with a segmentation fault as they start, 23 and 25 December 2026, once on `main` | The same failure again, with a backtrace |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -784,7 +785,7 @@ and the owner's decision its row names, and keeps its
   still needs to meet the load limits. The private processor runs the
   comparison pair continuously and warms a replacement while the current slot plays.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
-  the guides state PERF-3's workloads beside other convolvers and a
+  the guides state PERF-3's workloads beside open-source convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
   claims; after PERF-3. jrp (12 December 2026) would include real-world
   comparisons with BruteFIR. Effort S.
@@ -1085,11 +1086,34 @@ A smaller note from jrp's outside review of the 1.4.31 release
   job `vst3 (windows-latest, AUTO, Win32)`, 23 December 2026). It was the
   first such failure in 60 vst3 runs; the overnight run an hour earlier
   and the run started again on the tag passed on the same code. The check
-  keeps only Convolver's log, so nothing shows what VSTHost, still
-  running at 45 s, was doing. **Done when** the check also keeps that when
-  it gives up (its window title, a screenshot) and the next
-  such failure is explained, or it has not come back in CI by the end of
-  March 2027.
+  kept only Convolver's log, so nothing showed what VSTHost, still
+  running at 45 s, was doing; since TEST-12 it also lists VSTHost's
+  visible windows, dialogs included, and says whether the log was written.
+  **Done when** the next such failure is explained, or it has not come
+  back in CI by the end of March 2027.
+
+- [ ] **TEST-13 — Explain Ardour 9.11's crashes as its headless tools
+  start.** Four Ardour jobs from 22 to 25 December 2026 failed with exit
+  code -11 (a segmentation fault), each time straight after Ardour's
+  "Falling back to Reasonable Synth for Midi Audition" warning, about a
+  second after the tool started: `ardour9-new_session`, which is given no
+  plug-in, twice on one branch on 23 December (LV2 job
+  [158155932489](https://github.com/jrp2014/convolver/actions/runs/51204593914/job/158155932489)
+  and VST3 job 158210351678), and `ardour9-lua` reopening a session twice
+  on 25 December: the LV2 crossover at Latency 256 on a branch
+  ([job 159819104232](https://github.com/jrp2014/convolver/actions/runs/51699922780/job/159819104232))
+  and the VST3 stereo session at Latency 1024 on `main` at 0350b6a
+  ([job 159857166169](https://github.com/jrp2014/convolver/actions/runs/51711627815/job/159857166169)),
+  which passed on the next merge.
+  Since the tool that loads no plug-in crashes the same way, the fault is
+  most likely Ardour's own. None came back in 4,052 reopenings and 1,845
+  session creations with Ardour 9.11 on Ubuntu 24.04, 4 to 32 at once.
+  Valgrind found no invalid read or write with Convolver in the stack; it
+  found the reopening script releasing Ardour's track and plug-in after
+  the session, which TEST-12 fixed, but that comes after the step that
+  crashed. Run the failed job again once. **Done when** a crash comes with
+  a backtrace that explains it (and, if it is Ardour's, is reported to
+  Ardour), or none has come back in CI by the end of March 2027.
 
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
   workloads' everyday budget (PERF-21), loading responsiveness on macOS

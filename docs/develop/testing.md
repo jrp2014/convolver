@@ -1089,6 +1089,15 @@ default limit's sources, and that no more campaigns than the limit run at
 once (CI-15); pre-commit runs it
 when either file changes, so Lint runs it on every pull request.
 
+The scheduler, and the overnight corpus merge below, set ASan's quarantine
+(the freed memory ASan holds back to catch use after free) to 64 MB instead
+of its default 256 MB. ASan counts only the bytes each freed block asked
+for, so a full quarantine of small blocks costs far more: on 25 December
+2026 the overnight `config_list` campaign stopped at the 512 MB limit on an
+input that peaks at 53 MB on its own, and running that input over and over
+settled at 469 MB with the default quarantine and 157 MB with 64 MB
+(CI-137). Options in your own `ASAN_OPTIONS` come after it, so they win.
+
 ## Overnight fuzzing
 
 The [overnight full CI](ci.md#overnight-full-ci) adds longer campaigns to

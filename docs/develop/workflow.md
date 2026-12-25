@@ -93,11 +93,22 @@ repository; recording a review's or a host test's results in it is a change.
   the work is discussed when you first see it, naming the commit and whether
   a later one fixes it. No runs usually means the pull request conflicts
   with `main`.
-- **Run `pre-commit run --all-files` before every push,** draft commits
-  included; stage any files it changed and run it again until it passes. jrp
+- **Let the Git hook check every commit,** draft commits included
+  (`pre-commit install`, once for each clone; cloud sessions have it). It runs
+  the checks that the commit's files affect; stage any files it changed and
+  commit again until it passes. Nothing more is needed before a push, except
+  where the hook did not run or could not see enough:
+
+  | When | Run before pushing |
+  | --- | --- |
+  | The hook is not installed, or you merged or rebased | `git fetch origin main`, then `pre-commit run --from-ref origin/main --to-ref HEAD` |
+  | You changed `.pre-commit-config.yaml` or updated its tools | `pre-commit run --all-files` |
+
+  Lint CI runs every check on every file on each push, and jrp
   sees every red CI run. Never bypass the Git hook with `--no-verify`.
-- **Keep commits focused.** State the audible or numerical effect of a DSP
-  change in its commit message ([AGENTS.md](../../AGENTS.md#rules)).
+- **Keep commits focused,** with no unrelated formatting or line-ending
+  changes. State the audible or numerical effect of a DSP change in its
+  commit message ([AGENTS.md](../../AGENTS.md#rules)).
 - **Update the handoff note** whenever you stop, even for a short break.
 - **Keep product claims in step.** When your change affects a claim in the
   README, a user guide or the release notes, update it, summaries included,
@@ -224,8 +235,8 @@ and CI-82 aims to spend fewer macOS minutes
 
 Whenever you stop, even part-way:
 
-1. Run `pre-commit run --all-files`, then commit and push all of this item's
-   work on its branch. Leave out anything unrelated to the item (a scratch
+1. Commit all of this item's work through the
+   [Git hook](#while-working) and push it on its branch. Leave out anything unrelated to the item (a scratch
    file, a local experiment, another item's fix): keep it uncommitted, or
    give it its own branch.
 2. Replace the handoff note in the pull request description (below).
@@ -265,14 +276,14 @@ While it is a draft, or when you hand it over, it has every line:
 
 Verify in proportion to the change. This table decides what to run when you
 start an item, when you pick up a branch and before you mark it ready; no
-other step asks for more. Every push runs `pre-commit run --all-files`;
-the rest depends on what changed. A change that spans several rows needs every
+other step asks for more. Every commit passes the
+[Git hook](#while-working); the rest depends on what changed. A change that spans several rows needs every
 row it touches, and when unsure which row applies, take the later one. Say in
 the pull request which rows you followed and what you ran.
 
 | What changed | Run before pushing | Not needed |
 | --- | --- | --- |
-| **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | `pre-commit run --all-files`: Markdown lint, links and anchors, the repository rules. Then check that each command or script you added or changed, and each one that names something your change renames or removes, still works on the branch: the files, scripts, options, targets and tests it names exist and do what the page says. Run it in a scratch folder where that is safe, and say in the pull request what you checked | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
+| **Prose:** Markdown whose commands no test runs (most of `docs/develop/`, `docs/project/`, `TODO.md`, `CHANGELOG.md`, `AGENTS.md`, `.claude/skills/`, and pages with marked commands where none of those commands changed, `README.md` included) | The Git hook: Markdown lint, links and anchors, the repository rules. Then check that each command or script you added or changed, and each one that names something your change renames or removes, still works on the branch: the files, scripts, options, targets and tests it names exist and do what the page says. Run it in a scratch folder where that is safe, and say in the pull request what you checked | A native build, CTest or clang-tidy. CI runs only Lint, and for a `docs/use/` page with marked commands, which the packages ship and run, the candidate workflow too ([documentation-only pull requests](ci.md#documentation-only-pull-requests)) |
 | **Executable examples:** a command marked `<!-- first-use-example -->` in `README.md`, `examples/first-use/README.md` or `docs/use/first-filter.md` (`examples.first_use` runs them), or a command marked `<!-- executable-example -->` or `<!-- refused-example -->` in `docs/use/`. For the three first-use pages this is the split CI's [scope check](ci.md#documentation-only-pull-requests) makes; CI builds the candidates when an edit to a `docs/use/` page changes its marked commands or an image file no other guide shows | An [everyday build](build.md#everyday-build) and `ctest --test-dir build -R '^examples\.first_use$' --output-on-failure`; run each changed marked command with that build's `convolver` and check its output against the page (the [candidate workflow](testing.md#plug-in-candidate-checks) runs them from a package) | The sanitizer build and clang-tidy, unless code changed too |
 | **Tooling:** Python under `scripts/` or `tests/` that CTest does not run, `.pre-commit-config.yaml`, `.github/`, `.claude/hooks/` | pre-commit (ruff, actionlint, and the checkers' own tests); the script's own tests, such as `python3 tests/repository_checks_tests.py`; for a workflow, the CI run on the draft pull request | A native build, unless the script is run by CTest or builds something |
 | **Code:** C++, CMake, or a test CTest runs, outside the DSP path (CLI, I/O, configuration, presets, host lifecycle) | The [sanitizer build](build.md#sanitizer-build-for-changes) with the full CTest configuration, its result recorded in the pull request (portable changes run Linux and one or two Macs in the pull request's CI, [rule 5](#full-ci-runs)); clang-tidy on the changed portable sources ([CONTRIBUTING](../../CONTRIBUTING.md#formatting-and-analysis)); the focused tests in the [change and test map](architecture.md#change-and-test-map) | |
@@ -297,7 +308,7 @@ checklist says so:
   kernel set and B it came from.
 - **Plug-in changes:** the format's validator and the PLUG-2 comparisons pass,
   and pluginval where it applies ([pluginval](plugin-testing.md#pluginval)).
-- **Checks:** `pre-commit run --all-files` (formatting included), and
+- **Checks:** the [Git hook](#while-working) (formatting included), and
   clang-tidy when portable C++ changed, as in
   [CONTRIBUTING](../../CONTRIBUTING.md#lint-checks).
 - **Documentation:** the guide that owns the behaviour is updated
@@ -375,6 +386,13 @@ Report only problems you can point to in the diff, with file and line.
   (failed loads, initial restore, replacement, bypass) and
   [channel layouts](plugin-identities.md#channel-layouts), checked by the PLUG-2
   comparisons against the independent oracle, not only the CLI.
+- [ ] **Connected surfaces and lifetimes:** the change reaches every
+  surface the [connected-features rule](../../AGENTS.md#rules) lists that
+  it affects; asynchronous completions are tied to their owner's lifetime
+  and stale ones are ignored; a check that allows or refuses something
+  applies alike on every surface; the diff has no unrelated formatting or
+  line-ending changes; and nothing public names or compares a proprietary
+  competing product ([public neutrality](../../AGENTS.md#rules)).
 - [ ] **Special cases and state:** does the change remove an existing
   special case, or add another state, copy or decision that every later
   change must remember? A fix that adds one says why the existing records
@@ -438,6 +456,22 @@ approve or merge; jrp does that.
 
 - jrp reviews and merges. Agents never merge, approve, push to `main`, or
   move tags.
+- For a quick overview of up to 20 open pull requests, ask GitHub once
+  for their numbers, head commits, draft flags and check counts (CI-125).
+  The last column is empty if GitHub reports no checks.
+
+  ```sh
+  gh pr list -R jrp2014/convolver --limit 20 \
+    --json number,headRefOid,isDraft,statusCheckRollup \
+    --jq '.[] | [
+      .number, .headRefOid[:8], (if .isDraft then "draft" else "in review" end),
+      ([.statusCheckRollup[] | (.conclusion | select(. != "")) // .status // .state // "UNKNOWN"]
+        | group_by(.) | map("\(.[0])=\(length)") | join(" "))
+    ] | @tsv'
+  ```
+
+  Use this snapshot to decide where to look next. It can omit checks,
+  and another push can replace the commit. Verify the current head below.
 - Before calling a pull request green, list its jobs by name on the head
   commit: a draft's runs show success while the macOS, Windows and Audio
   Unit jobs were skipped.
@@ -598,7 +632,12 @@ and IDs already defined on the base branch, so two follow-ups to the same
 item can proceed. This read-only GitHub check runs only in CI. If GitHub
 cannot supply the records, Lint fails and you can re-run it.
 
-`scripts/check_repository.py` runs in pre-commit and lint CI. It checks that:
+The repository checker runs in pre-commit and lint CI. Its tests run
+synthetic trees in one Python process and compare the results with the
+command line for a passing and a failing tree. The Git tests use real
+repositories (TEST-10).
+
+`scripts/check_repository.py` checks that:
 
 - every TODO ID mentioned in the maintained documentation or a
   [change fragment](#change-fragments) is defined in TODO, ticked in a
@@ -666,8 +705,8 @@ it writes the block but leaves the ® for you
 
 `scripts/check_format.py` finds the C++ sources to format, so a new adapter
 folder is covered without editing a file list. pre-commit runs it with the latest stable packaged
-clang-format and lint CI fails on any formatting difference, so run
-`pre-commit run --all-files` before every push, not only before review. Extend these checks, with a
+clang-format and lint CI fails on any formatting difference, so commit
+through the [Git hook](#while-working) every time, not only before review. Extend these checks, with a
 regression test in `tests/repository_checks_tests.py`, when a new rule should
 hold everywhere.
 
