@@ -326,7 +326,9 @@ and its macOS files are signed, run
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
 itself, pauses at each step in a host and asks what you saw, and leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
-back. It is the host test that the
+back. The script writes each message directly to the terminal and log.
+If either write fails, it withholds the completion record and still
+runs the restoration steps (HOST-30). It is the host test that the
 [production gates](releasing.md#production-gates) ask of each installer. The
 rest of this section says what it needs, what it covers and how to do the
 same by hand.
@@ -782,6 +784,9 @@ stereo example's `input.wav` on a track, with Convolver's VST3 loaded from
 moment, repeating the project's first seconds so that Status is read while
 the transport runs, then renders, saves the project and quits. The second time, REAPER
 reopens that project in a new process, plays, renders again and quits.
+The checker wakes when that process exits and reads the final record.
+While REAPER is running, it checks for completion every half second
+(HOST-29).
 `bin/convolver --compare` checks both renders against the example's
 `expected.wav`. REAPER must accept the preset (`TrackFX_SetPreset`
 succeeds), the second REAPER must report the project the first one saved,
@@ -850,46 +855,6 @@ Each run leaves its own `reaper-check-DATE-TIME/result.md`; send all four.
 A silent run's `result.md` records the meters while playing, whether
 Convolver was enabled and whether the track or item was muted, which shows
 whether REAPER played anything.
-
-### Compare the published plug-in with ReaVerb
-
-On an Apple-silicon Mac, download the macOS arm64 ZIP from the published
-preview and copy its SHA-256 from the release asset. From the checkout, run:
-
-```sh
-python3 scripts/benchmarks/compare_reaverb.py \
-  --archive "$archive" --sha256 "$digest" --out "$new_results" \
-  --profile "$benchmark_profile" --seconds 20 --copies 8
-```
-
-Use a new results directory each time. Keep the same dedicated benchmark
-profile between runs. The first run creates it and selects the default CoreAudio
-devices at 48 kHz and 64 frames. REAPER may request initial device selection or ask on a later launch
-whether the user is still evaluating. The benchmark batches all jobs in one private
-instance. Add `--cold-recall` for one additional fresh process for the handoff.
-An unresponsive host ends the run and leaves the completed results on disk.
-The runner never drives an evaluation dialog.
-
-The stereo, six-output routing and IR-editing jobs render signed impulses.
-Their outputs must have the expected length and differ from the reference by
-at most 0.00001 per sample. For the revised crossover the second output drops
-by 6.02 dB and the fifth is delayed by 48 samples. The monitoring job brackets
-each filter with two sample counters on the same live track; bypass and a
-137-sample delay check their readings. Each monitored copy must return the
-known wet markers. The underrun observation compares REAPER's last-underrun
-timestamps over the measured playback interval.
-
-The handoff moves a saved session with its dry input and checks a collected
-copy. It withholds Convolver's source IR and preset. For ReaVerb it then puts a
-different, signed IR at the collected path and checks which impulse actually
-plays. This distinguishes an external file reference from embedded audio
-without triggering a missing-file chooser.
-
-`results.json` records the release digest, host observations and numerical
-comparisons. `measurements.csv` summarises the cases. Saved projects, WAV
-files and per-stage logs stay beside them. Retain the private profile locally.
-The host-reported Convolver bundle must match the files in the supplied ZIP,
-including when REAPER selects a system-wide installation with the same ID.
 
 ### A long REAPER soak
 

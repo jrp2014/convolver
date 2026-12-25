@@ -49,7 +49,10 @@
 # removes any copy with its uninstaller: the one step that asks for your
 # password, after a line naming what it removes.
 LOG_FAILED=0
-say() { printf '%s\n' "$*" | tee -a "$LOG" || LOG_FAILED=1; }
+say() {
+  printf '%s\n' "$*" || LOG_FAILED=1
+  printf '%s\n' "$*" >>"$LOG" || LOG_FAILED=1
+}
 run() {
   say "\$ $*"
   "$@" 2>&1 | tee -a "$LOG"
@@ -339,7 +342,7 @@ on_exit() {
   if [ -n "$INTEL_INSTALLED" ]; then restore_arm || status=1; fi
   restore_parked || status=1
   if [ "$LOG_FAILED" -ne 0 ]; then
-    echo "The smoke log is incomplete. Could not write $LOG." >&2
+    echo "Smoke output is incomplete. Could not write to the terminal or $LOG." >&2
     status=1
   fi
   exit "$status"
@@ -404,6 +407,9 @@ FAILED=0
 FAILURES=""
 
 trap on_exit EXIT
+# A terminal pipe can close during a message. Keep the shell alive to
+# write the transcript and restore parked plug-ins, but withhold completion.
+trap 'LOG_FAILED=1' PIPE
 trap 'exit 130' INT TERM
 
 : >"$LOG" || exit 1

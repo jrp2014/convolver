@@ -122,7 +122,8 @@ def build_variant(variant, build, args, targets):
         configure += ['-DCONVOLVER_BUILD_IO=OFF', '-DCONVOLVER_BUILD_CLI=OFF', '-DBUILD_TESTING=OFF']
     configure += args.cmake_arg or []
     subprocess.run(configure, check=True, stdout=subprocess.DEVNULL)
-    command = ['cmake', '--build', str(build), '--config', 'Release', '--parallel', '--target', *targets]
+    jobs = str(os.cpu_count() or 2)  # A bare --parallel is unbounded with Makefiles (CI-135).
+    command = ['cmake', '--build', str(build), '--config', 'Release', '--parallel', jobs, '--target', *targets]
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
     return {target: find_binary(build, target) for target in targets}
 

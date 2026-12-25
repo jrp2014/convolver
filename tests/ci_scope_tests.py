@@ -487,6 +487,17 @@ class Classification(unittest.TestCase):
                             self.assertTrue(ci_scope.matches(relative, ci_scope.FUZZED))
                         break
 
+    def test_only_an_image_change_needs_the_other_guides(self):
+        page = 'docs/use/install.md'
+        image = '![window](images/window.png)'
+        self.guides[page] = [image, 'More prose. ' + image]
+        self.assertFalse(ci_scope.guide_needs_candidates(page))
+        ci_scope.other_guides_images.assert_not_called()
+
+        self.guides[page] = [image, 'No image.']
+        self.assertTrue(ci_scope.guide_needs_candidates(page))
+        ci_scope.other_guides_images.assert_called_once_with(page)
+
     def test_guides(self):
         """A guide in docs/use/ builds the candidates only when the change
         alters a command they run, or an image file no other guide shows
