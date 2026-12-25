@@ -100,8 +100,9 @@ management tool that does not name that account tidies none. Its log
 1. Install the [Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (also
    called the 2015–2022 runtime), `vc_redist.x64.exe`, if your computer
    does not have it; the 32-bit package needs `vc_redist.x86.exe`. The
-   installer stops and says so if it is missing. The plug-in has its own
-   FFT code and needs no other library.
+   installer stops and says so if it is missing (a silent installation
+   ends with exit code 1). The plug-in has its own FFT code and needs no
+   other library.
 2. Download the file ending `windows-x86_64-unsigned-setup.exe` from the
    release page, or `windows-x86-unsigned-setup.exe` for a
    [32-bit host](#32-bit-windows-hosts), and
