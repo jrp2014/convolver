@@ -342,6 +342,13 @@ curl -fsSLO https://raw.githubusercontent.com/jrp2014/convolver/vX.Y.Z/scripts/m
 bash mac_smoke.sh . RUN_ID
 ```
 
+If you supply the downloads yourself, keep each Mac receipt beside every
+file it lists, including the installer, ZIP, source archive and manifest.
+Put them in the test folder or one level below. Use one receipt per
+architecture with the same version and source commit. The script ignores the
+previous installer under `work/` and stops before opening a package if a
+receipt or file check fails.
+
 It needs `gh` signed in (to download the candidates and find the previous
 release) and quiet audio at a low volume. Every installer installs for you
 only, in `~/Library`, which needs no password. Your password is asked for
