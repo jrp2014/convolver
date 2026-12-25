@@ -446,13 +446,12 @@ class PrepareReleaseTests(Fixture):
         for words in ('shasum -a 256', 'Get-FileHash', 'sha256sum', 'SmartScreen', 'Visual C++'):
             self.assertIn(words, text)
         self.assertIn('On Linux the VST3 plug-in has no window yet', text)
-        # The Windows window (VST3-12) has only been checked on CI.
-        self.assertIn('Nobody has tried it in a Windows host', text)
         self.assertIn(
             f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/first-sound-in-a-host.md#optional-load-a-preset',
             text,
         )
-        self.assertIn('Nobody has used them in a host yet', text)
+        # A preview says what was not tried in a host (REL-13 keeps it to previews).
+        self.assertIn('nobody has used them in a host yet', text)
         # DOC-64: the user-guide website, at the repository's Pages address.
         self.assertIn('[user-guide website](https://owner.github.io/convolver/)', text)
         # REL-11: where the clean-machine checks ran, and the gap to the minimum systems.
@@ -463,47 +462,15 @@ class PrepareReleaseTests(Fixture):
         self.assertIn(self.commit, text)
         self.assertIn('https://github.com/owner/convolver/actions/runs/42', text)
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/install.md#unsigned-previews', text)
-        # What was not checked before publication (jrp's decision of 8 November 2026).
-        self.assertIn('Not yet checked: listening in any host', text)
-        # VST3-17 is fixed; the release notes' changes list says what is checked.
-        self.assertNotIn('Audacity 4 does not keep it', text)
-        # jrp checked the fix in Audacity on 21 November 2026; the notes say what is still unchecked.
-        self.assertNotIn('not yet in Audacity', text)
-        self.assertIn('checked in Audacity 4.0.2 on macOS', text)
-        self.assertIn('Reload and reloading when the file changes are checked only by automated tests', text)
-        # The new engine was published without a host listening session (jrp, 9 November 2026),
-        # and some older projects open at the new default Latency (PERF-2).
-        self.assertIn('nobody has listened to it in a host yet', text)
-        self.assertIn('Some projects saved with 0.12.12', text)
-        self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugin-settings.md#settings', text)
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/CHANGELOG.md', text)
-        # What earlier previews refuse (PLUG-35, jrp's decision of 12 November 2026;
-        # the Gain mode's state), and what they play instead in the Audio Unit and LV2.
-        self.assertIn('In the Audio Unit and LV2, previews before 0.13.20 have no Gain mode', text)
-        self.assertIn('refused as damaged by the first preview, 0.12.12', text)
-        self.assertIn('a Gain mode other than Manual is refused by every preview before 0.13.20', text)
         # LV2-9's 100 ms wait mitigates, not rules out, the JUCE host crash (jrp's review of 19 November 2026).
         self.assertIn('this mitigates a host crash rather than ruling it out', text)
-        # What evidence each preview has for its changes (0.13.20, 0.14, 0.18.10, 0.18.12,
-        # 0.18.29 and since the previous preview, which the notes page names).
+        # What evidence the preview has for its changes since the previous one, which the notes page names.
         previous = prepare_release.notes_text()['previous']
         self.assertIn(f'Checks of the changes since {previous} include automated tests', text)
         self.assertIn(f'Since {previous}:', text)
-        self.assertIn('new in 0.14, the quicker restore of the playing filter', text)
-        # VST3-26 changed how the two VST3 halves keep in step. Later host checks name their build.
-        self.assertIn("the VST3 plug-in's two halves keep in step", text)
-        self.assertIn('https://github.com/owner/convolver/releases/tag/v0.18.12', text)
-        self.assertIn('https://github.com/owner/convolver/releases/tag/v0.18.29', text)
-        # The host checks not repeated on this version stay listed as unverified (jrp, 8 November 2026);
-        # what jrp's live session checked on 0.18.10 is credited to 0.18.10 only.
-        self.assertIn('Checked on 0.18.10, built from its tag on one Mac', text)
-        self.assertIn('On the signed 0.22.27 and 0.22.33 Apple silicon VST3s, REAPER 7.86', text)
-        # Check 10 ran on the 0.16.14 candidate; the chosen-file path changed after it (status.md).
-        self.assertIn('a configuration list chosen before playing (failed on 0.18.10, fixed in 0.18.12)', text)
-        self.assertIn('with a 0.16.14 test build', text)
         # What a crossover or mono filter gets in Ardour (HOST-10).
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugin-hosts.md#ardour', text)
-        self.assertIn('new in 0.13.20, the Gain mode', text)
         # What changed since the previous preview, one line per change.
         words = prepare_release.notes_text()
         self.assertIn(f'Since {words["previous"]}:', text)
@@ -512,9 +479,6 @@ class PrepareReleaseTests(Fixture):
             # A change may link the tag's guides ({docs}), as limitations do.
             filled = change.replace('{docs}', f'{base}/blob/{self.tag}/docs/use').replace('{base}', base)
             self.assertIn(f'- {filled.replace("{tag}", self.tag)}\n', text)
-        # A preview says what was not tried in a host (REL-13 keeps it to previews).
-        self.assertIn('nobody has used it in a desktop host yet', text)
-        self.assertIn('Nobody has tried it in a Windows host or with a screen reader yet', text)
         # How to report a problem, with what makes a report useful.
         self.assertIn('## Report a problem', text)
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/report-a-problem.md', text)
@@ -554,8 +518,9 @@ class PrepareReleaseTests(Fixture):
         # The checks and notes on earlier versions are folded below the limitations.
         limitations = text.split('## Known limitations')[1].split('## Report a problem')[0]
         visible, folded = limitations.split('<details><summary>Checks and earlier versions</summary>')
-        self.assertIn('Some projects saved with 0.12.12', folded)
-        self.assertNotIn('Some projects saved with 0.12.12', visible)
+        self.assertIn(f'Checks of the changes since {previous} include', folded)
+        self.assertNotIn(f'Checks of the changes since {previous} include', visible)
+        self.assertIn('nobody has used them in a host yet', visible)
         self.assertIn('On Linux the VST3 plug-in has no window yet', visible)
 
     def test_notes_text_is_read_as_its_page_says(self):
@@ -1079,8 +1044,7 @@ class ProductionTests(Fixture):
         # release with an LV2 host test no longer says nobody used the LV2
         # plug-in in a desktop host; without one, the generated line names
         # LV2 on Linux (test_policy_decides_which_missing_host_tests_may_ship).
-        self.assertNotIn('Nobody has tried it in a Windows host', text)
-        self.assertNotIn('nobody has used it in a desktop host', text)
+        self.assertNotIn('nobody has used them in a host yet', text)
         self.assertIn('a test in a desktop host, when the release has one, is named above', text)
         self.assertIn('VoiceOver on macOS and a screen reader on Windows', text)
         self.assertIn('It was checked automatically, with lilv', text)

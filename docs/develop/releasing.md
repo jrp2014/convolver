@@ -589,8 +589,8 @@ full releases only. Its merge makes the tag.
    commit, links
    to the [install guide](../use/install.md) at the tag,
    the known limitations (among them that the Linux VST3 plug-in and LV2
-   have no window, and that the Windows window and the Windows and Linux
-   packages were checked only automatically), how to
+   have no window, and what nobody has tried in a host on the preview's own
+   files; correct that entry for each preview before its draft), how to
    [report a problem](../use/report-a-problem.md) (Copy Diagnostics on macOS
    and Windows or the Convolver log on Linux, the host and its
    version, how the filter was loaded, and whether playback, export or
