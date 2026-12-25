@@ -1158,6 +1158,64 @@ std::string reported(host::Plugin& p) {
     return p.notified.empty() ? "<none>" : p.notified.back();
 }
 
+// ROBUST-30: the host accepted the request but has no room for its answer.
+// It never calls work_response() for that answer.
+void refused_responses(host::World& world, const fs::path& work) {
+    using host::Worker;
+    using lv2::Status;
+    const auto files = worker_files(work);
+    const auto a = files.a.string(), b = files.b.string();
+    for (const auto mode : {Worker::deferred, Worker::threaded, Worker::synchronous}) {
+        auto p = worker_instance(world, mode);
+        p->activate();
+        p->responses_fail = true;
+        const auto load = [&](const std::string& path) {
+            p->notified.clear();
+            p->set_filter(path);
+            p->run_empty();
+            if (mode == Worker::deferred)
+                check(p->run_deferred_work() == 1, "host accepted the request");
+            else if (mode == Worker::threaded)
+                p->wait_for_worker();
+            p->run_empty();
+        };
+        load(a);
+        check(p->responses_delivered() == 0 && p->status == as_float(Status::running) &&
+                  p->notified == std::vector{a} && reported(*p) == a && saved_path(*p) == a,
+              "refused answer: status, notification, patch:Get and save agree on A");
+        load(files.missing.string());
+        check(p->status == as_float(Status::load_failed) && p->notified == std::vector{a} &&
+                  reported(*p) == a && saved_path(*p) == a &&
+                  near(play_constant(*p, 2048).back(), .25f),
+              "refused failure answer: A still plays and is named again");
+    }
+
+    auto p = worker_instance(world, Worker::deferred);
+    p->activate();
+    p->responses_fail = true;
+    p->set_filter(a);
+    p->run_empty();
+    p->run_deferred_work();
+    p->set_filter(b);
+    p->run_empty();
+    check(p->status == as_float(Status::loading) && reported(*p) == a,
+          "refused answer for A does not settle B while it is queued");
+    p->run_deferred_work();
+    check(p->restore_empty() == LV2_STATE_SUCCESS && status_of(*p) == as_float(Status::no_filter) &&
+              reported(*p).empty() && saved_path(*p).empty(),
+          "restore supersedes B even when its answer was refused");
+
+    // Both answers are refused before run() can take either. The older
+    // request is worked last, after the newest has already installed B.
+    p->set_filter(a);
+    p->set_filter(b);
+    p->run_empty();
+    check(p->run_deferred_work(2, true) == 2 && status_of(*p) == as_float(Status::running) &&
+              reported(*p) == b && saved_path(*p) == b &&
+              near(play_constant(*p, 2048).back(), .75f),
+          "a late refused answer cannot replace the newest one");
+}
+
 void worker_loads(host::World& world, const fs::path& work) {
     const auto files = worker_files(work);
     const auto original = files.original.string(), a = files.a.string(), b = files.b.string();
@@ -2971,6 +3029,7 @@ int main(int argc, char** argv) {
             {"bundle", [&] { bundle(world); }},
             {"instantiation", [&] { instantiation(world); }},
             {"worker_loads", [&] { worker_loads(world, work); }},
+            {"refused_responses", [&] { refused_responses(world, work); }},
             {"rechosen_files", [&] { rechosen_files(world, work); }},
             {"settings_ports", [&] { settings_ports(world, work); }},
             {"estimate_offline", [&] { estimate_offline(world, work); }},
