@@ -850,6 +850,12 @@ at the Node 20 release 1.2.20 on 24 October 2026. Do not keep an action that has
 the release workflow sets up the MSVC developer environment with `vswhere` and
 `vcvarsall.bat` in an inline step, because `ilammy/msvc-dev-cmd` has none.
 
+Lint runs four groups of pre-commit hooks on one runner (CI-126). Independent
+tests use three groups while the formatters and other checks run in their
+usual order. The workflow assigns each hook once from the same configuration
+as local pre-commit. New hooks stay with the formatters unless listed in a
+test group. A failure in any group fails Lint and the job keeps the patch.
+
 CI caches pre-commit environments by operating system, architecture, exact Python
 and Node versions, and `.pre-commit-config.yaml`. Windows jobs cache vcpkg binary
 archives separately for each triplet, through the local
