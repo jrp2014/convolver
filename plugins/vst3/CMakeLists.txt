@@ -400,13 +400,28 @@ if(CONVOLVER_BUILD_TESTS)
                         LABELS "vst3;window;real-libraries" TIMEOUT 240)
                 endforeach()
             endforeach()
-            # Each face once more under GNOME's window manager where it is
-            # installed: Mutter composes the screen and tells a toolkit when
-            # it has shown a picture, which Openbox does not, and a toolkit
-            # that waits to be told draws nothing more in a window that is
-            # not the window manager's (the GTK 4 face did).
+            # Each face once more under GNOME's window manager, where it is
+            # installed and can still manage an X11 screen: Mutter composes
+            # the screen and tells a toolkit when it has shown a picture,
+            # and a toolkit that waits to be told draws nothing more in a
+            # window that is not the window manager's (the GTK 4 face did;
+            # every run of the journey makes Openbox's screen say the same,
+            # so this is the real thing beside the stand-in). Mutter 50
+            # manages Wayland alone: started as before it takes no window
+            # (Ubuntu 26.04, CI's machine).
             find_program(convolver_mutter mutter)
+            set(convolver_mutter_x11 OFF)
             if(convolver_mutter)
+                execute_process(COMMAND "${convolver_mutter}" --version
+                    OUTPUT_VARIABLE convolver_mutter_version ERROR_QUIET)
+                execute_process(COMMAND "${convolver_mutter}" --help
+                    OUTPUT_VARIABLE convolver_mutter_help ERROR_QUIET)
+                if(convolver_mutter_version MATCHES "([0-9]+)\\."
+                        AND CMAKE_MATCH_1 LESS 50 AND convolver_mutter_help MATCHES "--x11")
+                    set(convolver_mutter_x11 ON)
+                endif()
+            endif()
+            if(convolver_mutter_x11)
                 foreach(face IN LISTS convolver_window_faces)
                     string(REPLACE "convolver_window_" "" face_name "${face}")
                     add_test(NAME window.face.${face_name}.mutter
@@ -418,7 +433,7 @@ if(CONVOLVER_BUILD_TESTS)
                         LABELS "vst3;window;real-libraries" TIMEOUT 240)
                 endforeach()
             else()
-                message(STATUS "Linux window prototype: no test under GNOME's window manager (needs mutter)")
+                message(STATUS "Linux window prototype: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
             endif()
             # The Qt 6 face once more with GTK's file dialog, which Qt shows
             # on a GNOME desktop: another library's dialog on a connection

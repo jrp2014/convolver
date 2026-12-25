@@ -14,15 +14,17 @@ focus, the host resizing its window with and without telling the view, a
 second instance in the same host whose program is killed while the first
 goes on, the host closing its window first, reopening at once with another
 size, reopening on a desktop whose scale has changed, the program ended
-from outside, and the host killed with its window open. With --scale it
-starts on a scaled desktop. With --window-manager the window manager is
-GNOME's (Mutter, which composes the screen and tells a toolkit when it has
-shown a picture) or KDE's (KWin) in place of Openbox. With --dialog gtk3 the
-file dialog is GTK's,
-which Qt shows in place of its own on a GNOME desktop (through its GTK
-platform theme, qt6-gtk-platformtheme): the same journey, without the one
-step whose order of events a dialog on a connection of its own cannot be
-given.
+from outside, and the host killed with its window open. Before the host
+starts, the face is told by a stand-in for the plug-in what the real one
+cannot be made to say here (told()). With --scale it starts on a scaled
+desktop. With --window-manager the window manager is GNOME's (Mutter before
+version 50, which composes the screen and tells a toolkit when it has shown
+a picture) or KDE's (KWin) in place of Openbox, whose screen is made to say
+what Mutter's says (announce_frames()). With --dialog gtk3 the file dialog
+is GTK's, which Qt shows in place of its own on a GNOME desktop (through its
+GTK platform theme, qt6-gtk-platformtheme): the same journey, without the
+one step whose order of events a dialog on a connection of its own cannot
+be given.
 
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
@@ -35,6 +37,8 @@ convert (ImageMagick) for the pictures and what is drawn.
 """
 
 import argparse
+import ctypes
+import ctypes.util
 import os
 import re
 import shutil
@@ -51,6 +55,11 @@ WAIT = 20.0
 # How long after its file dialog closes the window takes the keyboard back
 # (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
+
+
+# What a window manager lists when it tells windows that their pictures
+# were shown (announce_frames()).
+FRAMES_SHOWN = '_NET_WM_FRAME_DRAWN'
 
 
 class Failure(Exception):  # noqa: N818
@@ -310,6 +319,14 @@ class Screen:
         except Exception:  # noqa: BLE001
             return ''
 
+    def put(self, node, words):
+        """Puts `words` into a box for text in one piece, as a paste does."""
+        try:
+            done = self.atspi.EditableText.set_text_contents(node, words)
+        except Exception as error:  # noqa: BLE001
+            raise Failure(f'the box for text does not take a text from the accessibility interface: {error}') from None
+        require(done, 'the box for text refused a text from the accessibility interface')
+
     def press(self, node):
         """Does the control's first action, as a screen reader's user would."""
         require(self.has_action(node), f'"{self.text(node)}" offers a screen reader no action')
@@ -392,6 +409,199 @@ def first_words(program, env):
             sent.append((0, 'the program neither ended nor closed its socket'))
         process.wait()
     return sent
+
+
+def xlib(env):
+    """Xlib and a connection of the test's own to the X server."""
+    x11 = ctypes.CDLL(ctypes.util.find_library('X11') or 'libX11.so.6')
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    for answers_a_number in (x11.XInternAtom, x11.XDefaultRootWindow, x11.XCreateSimpleWindow):
+        answers_a_number.restype = ctypes.c_ulong
+    display = ctypes.c_void_p(x11.XOpenDisplay(env['DISPLAY'].encode()))
+    require(display.value, 'the test has no connection to the X server')
+    return x11, display
+
+
+def told(program, env, screen):
+    """A face told what to show by a stand-in for the plug-in, in a plain window of the test's.
+
+    For what the real plug-in in the journey's host cannot be made to say.
+    The plug-in says that Bypass changed (the host set it): the face shows
+    it and does not send it back as the user's change. A file's name that
+    is not UTF-8, which a name on Linux need not be, in the heading, a
+    tooltip and a refusal: the face shows it with a mark in place of the
+    byte, and stays (the GTK 4 face ended, at the name or as soon as a
+    screen reader read it). And with the plug-in gone, the face ends.
+    """
+
+    def put(number, width=4):
+        return int(number).to_bytes(width, 'little')
+
+    def summary(request, *, bypass=False, **texts):
+        said = {
+            'filter': b'room.wav',
+            'description': b'2 in',
+            'status': b'Active',
+            'status_help': b'Plays.',
+            'bypass_help': b'Plays.',
+        }
+        said.update(texts)
+        payload = put(request, 8) + bytes([bypass])
+        # plugins/window/messages.hpp's Summary, in its order.
+        for part in (
+            'filter',
+            'description',
+            'status',
+            'status_help',
+            'headline',
+            'plays',
+            'reason',
+            'fix',
+            'cause',
+            'note',
+            'bypass_help',
+        ):
+            payload += put(len(said.get(part, b''))) + said.get(part, b'')
+        return put(2) + payload
+
+    x11, display = xlib(env)
+    parent = x11.XCreateSimpleWindow(
+        display,
+        ctypes.c_ulong(x11.XDefaultRootWindow(display)),
+        200,
+        200,
+        700,
+        300,
+        0,
+        ctypes.c_ulong(0),
+        ctypes.c_ulong(0),
+    )
+    x11.XMapWindow(display, ctypes.c_ulong(parent))
+    x11.XFlush(display)
+    ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    process = None
+    try:
+        ours.send(put(1) + put(3))  # hello, and the messages' version.
+        ours.send(summary(1))
+        process = subprocess.Popen(
+            [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
+            env=env,
+            pass_fds=(theirs.fileno(),),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        theirs.close()
+
+        def sent(limit):
+            """The kinds of the messages the face has sent, waited for `limit` seconds."""
+            kinds = []
+            ours.settimeout(limit)
+            try:
+                while packet := ours.recv(1 << 17):
+                    kinds.append(int.from_bytes(packet[:4], 'little'))
+            except TimeoutError:
+                pass
+            return kinds
+
+        def alive(when):
+            require(process.poll() is None, f'{when}, the face ended with status {process.returncode}')
+
+        face = wait_for(
+            lambda: process.poll() is not None or (screen.faces() or [None])[0],
+            'the controls of a face told by a stand-in for the plug-in',
+        )
+        alive('told what to show by a stand-in for the plug-in')
+        bypass = wait_for(lambda: screen.find(face, CHECKS, 'Bypass'), "the stand-in's face's Bypass")
+        first = sent(0.5)
+        require(first == [1, 16], f'the face sent messages of kinds {first} on opening, not hello and shown')
+        for request, on in ((2, True), (3, False), (4, True)):
+            ours.send(summary(request, bypass=on))
+            wait_for(lambda on=on: screen.checked(bypass) == on, f'the face to show Bypass {"on" if on else "off"}')
+        back = sent(0.5)
+        require(not back, f"told Bypass by the plug-in, the face sent messages of kinds {back}: not the user's changes")
+
+        odd, shown = b'sal\xf3n.wav', 'sal\ufffdn.wav'
+        ours.send(
+            summary(
+                5,
+                filter=odd,
+                status_help=b'Plays ' + odd,
+                bypass_help=b'Plays the input, not ' + odd,
+                headline=b'Problem: Could not load \xe2\x80\x9c' + odd + b'\xe2\x80\x9d.',
+                reason=b'/tmp/' + odd + b': cannot read this file',
+            )
+        )
+        named = wait_for(
+            lambda: process.poll() is not None or screen.find(face, LABELS, shown),
+            f'a name that is not UTF-8 to be shown as "{shown}":\n{screen.listing(face)}',
+        )
+        alive('told a name that is not UTF-8')
+        require(named.get_description() == shown, f'its tooltip is offered as "{named.get_description()}"')
+        said = [
+            line
+            for node, _ in screen.walk(face)
+            for line in (screen.text(node), *screen.typed(node).split('\n'), node.get_description() or '')
+        ]
+        for words in (f'Problem: Could not load \u201c{shown}\u201d.', f'/tmp/{shown}: cannot read this file'):
+            require(
+                any(words in line for line in said),
+                f'a screen reader is not offered "{words}":\n{screen.listing(face)}',
+            )
+        time.sleep(0.5)
+        alive('after a screen reader read a name that is not UTF-8')
+
+        ours.close()
+        try:
+            process.wait(timeout=WAIT)
+        except subprocess.TimeoutExpired:
+            raise Failure('with the plug-in gone, the face stayed') from None
+        require(process.returncode == 0, f'with the plug-in gone, the face ended with status {process.returncode}')
+        wait_for(lambda: not screen.faces(), "the stand-in's face to leave the accessibility list")
+    finally:
+        ours.close()
+        if process and process.poll() is None:
+            process.kill()
+            process.wait()
+        x11.XCloseDisplay(display)
+
+
+def announce_frames(env):
+    """Makes the screen say that windows are told when their pictures are shown.
+
+    A window manager that composes the screen says so in the list of what
+    it supports (_NET_WM_FRAME_DRAWN: Mutter, on a GNOME desktop), and
+    tells the windows it manages. GDK then draws a window's next picture
+    only when told that the last one was shown, and a window that is put
+    into the host's is never told: the GTK 4 window showed its first
+    picture for good. Openbox says no such thing, so the name is added to
+    its list here, which is all it takes to bring the wait about, on any
+    machine.
+    """
+
+    def supported():
+        said = run(['xprop', '-root', '_NET_SUPPORTED'], env).stdout
+        return [name.strip() for name in said.split('=', 1)[1].split(',')] if '=' in said else None
+
+    names = wait_for(supported, "the window manager's list of what it supports")
+    if FRAMES_SHOWN not in names:
+        # xprop sets one atom, not a list with one more: Xlib adds it.
+        x11, display = xlib(env)
+        atoms = [
+            ctypes.c_ulong(x11.XInternAtom(display, name, 0)) for name in (b'_NET_SUPPORTED', FRAMES_SHOWN.encode())
+        ]
+        x11.XChangeProperty(
+            display,
+            ctypes.c_ulong(x11.XDefaultRootWindow(display)),
+            atoms[0],
+            ctypes.c_ulong(4),  # XA_ATOM
+            32,
+            2,  # PropModeAppend
+            ctypes.byref(atoms[1]),
+            1,
+        )
+        x11.XCloseDisplay(display)
+    wait_for(lambda: FRAMES_SHOWN in (supported() or []), f'the screen to say {FRAMES_SHOWN}')
+    require(set(names) <= set(supported()), 'the rest of what the window manager supports was lost')
 
 
 def geometry(env, window):
@@ -602,6 +812,7 @@ def check(args, env, scratch, notes, host_libraries):
         [kind for kind, _ in said] == [1, 19] and 'DISPLAY is not set' in said[1][1],
         f'with no display named, the face sent {said}',
     )
+    told(program, env, screen)
 
     host = Host(args.host, dict(env, LD_LIBRARY_PATH=host_libraries), scratch / 'host.txt')
     one, two = Instance(host), Instance(host, 2)
@@ -622,7 +833,14 @@ def check(args, env, scratch, notes, host_libraries):
 
         # The face fills the plug-in's area, at the size its controls need
         # at this scale, which the view asked the host for.
-        size = wait_for(lambda: fills(area), "the face's window to fill the plug-in's area")
+        size = wait_for(
+            lambda: fills(area),
+            lambda: (
+                f"the face's window to fill the plug-in's area: the area is {geometry(env, area)}, and in its "
+                f'first window is {[geometry(env, inside[0]) for inside in geometry(env, area)[1][:1]]} '
+                '(each a size and the windows inside: number, width, height, x, y)'
+            ),
+        )
         require(size[0] >= least[0] and size[1] >= least[1], f'the window is {size}, under {least} at scale {scale:g}')
         require(
             one.count('asked ') == (0 if size == (560, 220) else 1),
@@ -834,20 +1052,20 @@ def check(args, env, scratch, notes, host_libraries):
                 'the file dialog to get the keyboard',
             )
             if gtk_dialog:
-                # GTK's dialog shows its box for a name at the first letter typed.
-                xdo('type', '--delay', '8', str(path))
+                # GTK's dialog shows its box for a name at the first letter
+                # typed, which says that the keyboard is the dialog's.
+                xdo('key', 'slash')
                 entry = wait_for(lambda: screen.focused_entry(dialog()), "the file dialog's box for a name")
-                # Letters typed while the box is coming up can go astray:
-                # typed again over what is there, as a person would.
-                for attempt in range(3):
-                    try:
-                        wait_for(lambda: screen.typed(entry) == str(path), 'the typed path', limit=3)
-                        break
-                    except Failure:
-                        require(attempt < 2, f'the file dialog shows "{screen.typed(entry)}", not the typed path')
-                        notes.append(f'The file dialog showed "{screen.typed(entry)}" for "{path}": typed again.')
-                        xdo('key', 'ctrl+a')
-                        xdo('type', '--delay', '8', str(path))
+                # The path goes into the box in one piece, as a paste does.
+                # Typed key by key, its letters race the box's completion
+                # of names, which adds an ending worked out for fewer
+                # letters than have arrived by then ("room.wavwav"): GTK
+                # 4's dialog on a busy machine, more often than not.
+                screen.put(entry, str(path))
+                wait_for(
+                    lambda: screen.typed(entry) == str(path),
+                    lambda: f'"{path}" in the file dialog\'s box, which shows "{screen.typed(entry)}"',
+                )
             else:
                 entry = wait_for(lambda: screen.focused_entry(face), "the file dialog's box for a name")
                 for attempt in range(3):
@@ -933,8 +1151,11 @@ def check(args, env, scratch, notes, host_libraries):
         stays_in_host('with a long name refused')
         # A name that would be bold text if it were read as HTML: it is
         # shown and offered to a screen reader letter for letter, in the
-        # top line and in the tooltip.
-        tagged = scratch / '<b>room.wav'
+        # top line and in the tooltip. GTK's markup is stricter than Qt's
+        # HTML and refuses a tag that is never closed (which a file's name
+        # cannot do: no "/"), so for GTK the name is one that its markup
+        # would draw as "room.wav" with a letter of no width before it.
+        tagged = scratch / ('<b>room.wav' if args.face == 'qt6' else '&#8203;room.wav')
         write_wav(tagged)
         choose(tagged)
         wait_for(lambda: one.state('filter') == tagged.name, 'the filter with angle brackets in its name to load')
@@ -961,12 +1182,13 @@ def check(args, env, scratch, notes, host_libraries):
         if room >= 4 * brackets:
             require(
                 tagged_drawn >= plain_drawn + brackets,
-                f'"{tagged.name}" is drawn {tagged_drawn} wide and "room.wav" {plain_drawn}: its "<b>" is not drawn',
+                f'"{tagged.name}" is drawn {tagged_drawn} wide and "room.wav" {plain_drawn}: '
+                'it is not drawn letter for letter',
             )
         require(
             tagged_tip >= plain_tip + brackets,
             f'the tooltip of "{tagged.name}" is {tagged_tip} wide and that of "room.wav" {plain_tip}: '
-            'its "<b>" is not shown',
+            'it is not shown letter for letter',
         )
         # Spaces in a row are part of a name: the tooltip keeps them.
         widths = []
@@ -1120,6 +1342,14 @@ def check(args, env, scratch, notes, host_libraries):
         # A dialog the user cancels changes nothing (its Cancel button:
         # the first Escape only closes the list of names that typing opens).
         window = dialog_for(third)
+        # The face's own dialog is to be answered first: a click on Bypass
+        # behind it changes nothing. (The desktop's dialog in Qt's place
+        # is another matter, and is not asked.)
+        if not own_dialog:
+            was = one.state('bypass')
+            click(bypass)
+            time.sleep(0.3)
+            require(one.state('bypass') == was, 'a click behind the open file dialog changed Bypass')
         screen.press(dialog_button('Cancel'))
         gone(window, 'after Cancel')
         time.sleep(0.3)
@@ -1140,6 +1370,13 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the restored filter's name in the window")
         wait_for(lambda: screen.checked(bypass), 'the restored Bypass in the window')
         time.sleep(0.5)
+        # The dialog was closed for the user, who may be anywhere by now:
+        # the window does not take the keyboard as it does when they close
+        # the dialog themselves.
+        require(
+            keyboard_x() != str(inside[0]),
+            'the window took the keyboard after a dialog that the restore closed',
+        )
         require(
             one.state('filter') == 'room.wav' and one.state('bypass') == '1' and not logged('hall.wav'),
             'the dialog that was open at the restore changed the restored project',
@@ -1558,6 +1795,7 @@ def main():
             if args.face == 'gtk4':
                 text_resolution(env, args.scale / whole)
             time.sleep(1.0)
+            announce_frames(env)
             os.environ.update(
                 {key: env[key] for key in ('DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'HOME')}
             )

@@ -15,10 +15,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <gdk/x11/gdkx.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
 #include <string>
+#include <string_view>
 #include <xcb/xcb.h>
 
 // GTK 4.18 marks its X11 calls as deprecated and offers nothing in their
@@ -79,8 +81,23 @@ double text_scale() {
     return dpi > 0 ? dpi / (96.0 * 1024.0) : 1.0;
 }
 
+// A text as GTK can take it. GTK takes UTF-8 alone, and a file's name on
+// Linux is any bytes: told a name in another encoding, GTK 4.14 ended the
+// program as it offered the name to a screen reader. Each byte that is not
+// part of a UTF-8 letter is shown as the replacement character, as Qt
+// shows it.
+std::string valid(const std::string& text) {
+    if (g_utf8_validate_len(text.data(), text.size(), nullptr))
+        return text;
+    char* made = g_utf8_make_valid(text.data(), static_cast<gssize>(text.size()));
+    std::string out = made;
+    g_free(made);
+    return out;
+}
+
 // A tooltip that shows `text` as it is (GTK takes this text as plain text,
-// never as its markup), which a screen reader is told as well.
+// never as its markup), which a screen reader is told as well. `text` is
+// valid().
 void tell(GtkWidget* widget, const std::string& text) {
     gtk_widget_set_tooltip_text(widget, text.empty() ? nullptr : text.c_str());
     if (text.empty())
@@ -98,7 +115,7 @@ void tell(GtkWidget* widget, const std::string& text) {
 // (PLUG-110). The text is put in as it is.
 void show_parts(Face& face, const std::string& description, const std::string& headline,
                 const std::string& message) {
-    const std::string parts[3] = {description, headline, message};
+    const std::string parts[3] = {valid(description), valid(headline), valid(message)};
     if (std::equal(std::begin(parts), std::end(parts), std::begin(face.parts)))
         return;
     std::copy(std::begin(parts), std::end(parts), std::begin(face.parts));
@@ -130,14 +147,15 @@ void refresh(Face& face) {
     // shortened in its middle, since a file name's end says what kind of
     // file it is; the whole name is the tooltip and what a screen reader
     // is told.
-    gtk_label_set_text(GTK_LABEL(face.filter), shown.filter.c_str());
-    tell(face.filter, shown.filter);
-    gtk_label_set_text(GTK_LABEL(face.status), shown.status.c_str());
-    tell(face.status, shown.status_help);
+    const std::string filter = valid(shown.filter);
+    gtk_label_set_text(GTK_LABEL(face.filter), filter.c_str());
+    tell(face.filter, filter);
+    gtk_label_set_text(GTK_LABEL(face.status), valid(shown.status).c_str());
+    tell(face.status, valid(shown.status_help));
     face.showing = true;
     gtk_check_button_set_active(GTK_CHECK_BUTTON(face.bypass), shown.bypass);
     face.showing = false;
-    tell(face.bypass, shown.bypass_help);
+    tell(face.bypass, valid(shown.bypass_help));
     show_parts(face, shown.description, shown.headline, shown.message);
 }
 
@@ -313,6 +331,24 @@ gboolean x_event(GdkDisplay*, gpointer event, gpointer data) {
     return FALSE;
 }
 
+// What GTK writes goes to the host's output, which this program shares.
+// One line is left out: GTK says at each opening of the file dialog that
+// it has no parent among GTK's own windows, and it cannot have one, since
+// it belongs to the host's window (make_transient()).
+GLogWriterOutput written(GLogLevelFlags level, const GLogField* fields, gsize count, gpointer) {
+    for (gsize field = 0; field < count; ++field) {
+        if (std::strcmp(fields[field].key, "MESSAGE") != 0 || !fields[field].value)
+            continue;
+        const auto* words = static_cast<const char*>(fields[field].value);
+        const std::string_view message(words, fields[field].length < 0
+                                                  ? std::strlen(words)
+                                                  : static_cast<std::size_t>(fields[field].length));
+        if (message.find("mapped without a transient parent") != std::string_view::npos)
+            return G_LOG_WRITER_HANDLED;
+    }
+    return g_log_writer_default(level, fields, count, nullptr);
+}
+
 GtkWidget* line(bool bold) {
     GtkWidget* label = gtk_label_new(nullptr);
     gtk_label_set_xalign(GTK_LABEL(label), 0);
@@ -417,10 +453,27 @@ int main(int argc, char** argv) {
         return 1;
     }
     // The host's window is an X11 window, on a Wayland desktop too
-    // (XWayland). GTK's plain renderer starts several times sooner here and
-    // needs no graphics driver in this process; a user's own choice stands.
+    // (XWayland). The window is drawn by GTK's plain renderer, which needs
+    // no graphics driver; a user's own choice of renderer stands. GDK
+    // readies OpenGL as it opens an X11 display whichever renderer draws,
+    // which brought the graphics driver into this process all the same
+    // (with Mesa's driver for no graphics card: two thirds of the
+    // program's memory, nine threads and half its time to start), so with
+    // the plain renderer GDK is told to leave OpenGL alone: `GDK_DISABLE`
+    // since GTK 4.16, a word in `GDK_DEBUG` before it.
     ::setenv("GDK_BACKEND", "x11", 1);
     ::setenv("GSK_RENDERER", "cairo", 0);
+    if (std::string_view(std::getenv("GSK_RENDERER")) == "cairo") {
+        if (gtk_get_major_version() > 4 || gtk_get_minor_version() >= 16) {
+            ::setenv("GDK_DISABLE", "gl", 0);
+        } else {
+            const char* debug = std::getenv("GDK_DEBUG");
+            const std::string words =
+                debug && *debug ? std::string(debug) + ",gl-disable" : std::string("gl-disable");
+            ::setenv("GDK_DEBUG", words.c_str(), 1);
+        }
+    }
+    g_log_set_writer_func(written, nullptr, nullptr);
     // What a screen reader calls the program (GTK gives it the program's
     // name), and the names GTK's file dialog records with a chosen file in
     // the desktop's list of recent files. With an application name and no

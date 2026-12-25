@@ -49,11 +49,13 @@
   (`convolver-window-gtk4`, built where GTK 4 is installed and started
   when `CONVOLVER_WINDOW_FACE=gtk4` names it), to the same messages and
   behaviour as the Qt 6 one, and the same journey runs against both in
-  CI. The journey gained three steps for both: Tab goes round the
-  window's controls, the host's window at an odd size at 200%, and what
-  is drawn following a control; and each face runs once under GNOME's
-  window manager, where the GTK 4 window had stopped at its first
-  picture. [The record](../docs/archive/test-results/2026-12-25-linux-window-gtk4-face/README.md)
+  CI. The journey gained for both: Tab going round the window's
+  controls, the host's window at an odd size at 200%, what is drawn
+  following a control on a screen that says what GNOME's says (where the
+  GTK 4 window had stopped at its first picture), and a stand-in for the
+  plug-in that tells each face a file name that is not UTF-8. Where a
+  Mutter before version 50 is installed, each face also runs once under
+  it. [The record](../docs/archive/test-results/2026-12-25-linux-window-gtk4-face/README.md)
   has the two side by side.
 
 - A pull request that changes only the Linux window's folders

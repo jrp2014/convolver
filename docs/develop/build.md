@@ -650,12 +650,15 @@ has no window on Linux. With it, on Linux:
   as a desktop does for GTK), `dbus`, `at-spi2-core`, `python3-gi` and
   `gir1.2-atspi-2.0`, and `imagemagick` for the picture it keeps in
   `window/faces/` of the build folder and for comparing what is drawn;
-- where GNOME's window manager is installed (`mutter`), CTest gains
-  `window.face.qt6.mutter` and `window.face.gtk4.mutter`: the same journey
-  at 100% under Mutter, which composes the screen and tells a toolkit when
-  it has shown a picture. Openbox does neither, and the GTK 4 program's
-  window stayed at its first picture under Mutter until it was told not to
-  wait;
+- where GNOME's window manager is installed and can manage an X11 screen
+  (`mutter` before version 50, so Ubuntu 24.04 and not 26.04 or CI),
+  CTest gains `window.face.qt6.mutter` and `window.face.gtk4.mutter`: the
+  same journey at 100% under Mutter, which composes the screen and tells a
+  toolkit when it has shown a picture. The GTK 4 program's window stayed
+  at its first picture under Mutter until it was told not to wait. Every
+  run of the journey makes Openbox's screen say what Mutter's says, which
+  is enough to bring that fault back, so the fix is guarded on any
+  machine;
 - where Qt's GTK platform theme is installed (`qt6-gtk-platformtheme`),
   CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
   GTK's file dialog, which Qt shows in place of its own on a GNOME

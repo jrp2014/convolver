@@ -52,7 +52,7 @@ Both faces are in the prototype since 25 December 2026, written to the same mess
 
 | Measure | Qt 6 face | GTK 4 face |
 | --- | --- | --- |
-| Time to show and memory, as built now | 35 to 50 ms, 31 MB | 88 to 119 ms, 94 to 95 MB |
+| Time to show and memory, as built now | 39 to 51 ms, 31 MB | 56 to 83 ms, 28 to 29 MB |
 | Where a control is, for a screen reader or a magnifier | On the screen | Within its window only: GTK 4 offers no more |
 | Bypass set through the accessibility interface | Yes | Not in GTK 4.14: the keyboard and the pointer set it |
 | A fractional scale (150%) | Everything is half as large again | The text is; boxes and margins stay as at 100% |
@@ -60,7 +60,7 @@ Both faces are in the prototype since 25 December 2026, written to the same mess
 | Under a window manager that composes the screen | Nothing more to do | Stopped at its first picture until told not to wait for the window manager |
 | Its file dialog | Qt's own, or GTK's on a GNOME desktop | GTK's own, through a call deprecated since GTK 4.10 whose replacement cannot belong to another program's window |
 
-Two faults were found in the GTK 4 face on the way and fixed: the stopped picture under Mutter, which the journey under Openbox could not show and which a test under Mutter and a comparison of what is drawn now guard, and Tab stopping at **Choose Filter…**. Neither face has been in a real host since: Ardour, REAPER, Qtractor and Carla, a whole GNOME or KDE session and the Orca screen reader are still to do, for both.
+Four faults were found in the GTK 4 face on the way and fixed: the stopped picture under Mutter, which the journey now brings about under Openbox too and guards with a comparison of what is drawn; Tab stopping at **Choose Filter…**; the program ending when told a file name that is not UTF-8; and a graphics driver loaded for a window that Cairo draws, which was two thirds of its memory. One is left: GDK can end the program with an X error as the host destroys its window (once in 30 here), which writes into the host's output and harms nothing else. Neither face has been in a real host since: Ardour, REAPER, Qtractor and Carla, a whole GNOME or KDE session and the Orca screen reader are still to do, for both.
 
 ### Other frameworks
 
