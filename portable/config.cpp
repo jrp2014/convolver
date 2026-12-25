@@ -1433,8 +1433,8 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
             [&](const Resolver::Leaf& leaf) {
                 const auto c = leaf.candidate({});
                 checked.push_back(c);
-                entries.push_back({c.sample_rate, c.input_channels, c.output_channels,
-                                   leaf.audio != nullptr, leaf.audio && leaf.audio->ambisonic()});
+                entries.push_back({c.sample_rate, c.input_channels, c.output_channels, c.sound_file,
+                                   leaf.audio && leaf.audio->ambisonic()});
                 return false;
             },
             {}, observe_list, Resolver::from(files));
@@ -1502,7 +1502,12 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
         [&](const Resolver::Leaf& leaf) {
             const auto index = at++;
             const auto c = leaf.candidate({});
-            if (index >= entries.size() || c.sample_rate != entries[index].sample_rate ||
+            // candidate({}) reports no B-format refusal without a requested
+            // layout. Compare the header's marking itself, as in the first walk.
+            if (index >= entries.size() || c.path != checked[index].path ||
+                c.sound_file != entries[index].sound_file ||
+                (leaf.audio && leaf.audio->ambisonic()) != entries[index].ambisonic ||
+                c.sample_rate != entries[index].sample_rate ||
                 c.input_channels != entries[index].inputs ||
                 c.output_channels != entries[index].outputs)
                 throw changed();
