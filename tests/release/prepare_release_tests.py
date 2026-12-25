@@ -452,6 +452,8 @@ class PrepareReleaseTests(Fixture):
         )
         # A preview says what was not tried in a host (REL-13 keeps it to previews).
         self.assertIn('nobody has used them in a host yet', text)
+        for unchecked in ('VoiceOver', 'Narrator', 'the Linux packages in a desktop host'):
+            self.assertIn(unchecked, text.split('nobody has used them in a host yet')[1].split('\n- ')[0])
         # DOC-64: the user-guide website, at the repository's Pages address.
         self.assertIn('[user-guide website](https://owner.github.io/convolver/)', text)
         # REL-11: where the clean-machine checks ran, and the gap to the minimum systems.
@@ -1045,6 +1047,7 @@ class ProductionTests(Fixture):
         # plug-in in a desktop host; without one, the generated line names
         # LV2 on Linux (test_policy_decides_which_missing_host_tests_may_ship).
         self.assertNotIn('nobody has used them in a host yet', text)
+        self.assertNotIn('The Linux ZIP was unpacked and run on', text)
         self.assertIn('a test in a desktop host, when the release has one, is named above', text)
         self.assertIn('VoiceOver on macOS and a screen reader on Windows', text)
         self.assertIn('It was checked automatically, with lilv', text)

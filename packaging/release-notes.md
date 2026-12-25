@@ -135,12 +135,15 @@ pre-commit runs it whenever the file changes.
   automatically, on macOS, Windows and Linux test machines: nobody has used
   them in a host yet. Version 1.4.80, whose plug-ins differ from these only
   in how the Mac window handles Escape, was tried in REAPER and GarageBand
-  on one Mac and in x64 REAPER in a Windows 11 on Arm virtual machine. Those
-  checks read meters and recordings; nobody listened ([what was checked on
-  1.4.80]({base}/blob/{tag}/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md)).
-  The Escape fix was tried in both Mac hosts on a test build. Not checked by
-  hand on either version: the whole window with VoiceOver, any of it with
-  Narrator, Audacity, and the Linux packages in a desktop host.
+  on one Mac, where the checks read meters and recordings and nobody
+  listened, and in x64 REAPER in a Windows 11 on Arm virtual machine, for
+  the upgrade from 1.4.71, the window and Convolver Doctor ([what was
+  checked on 1.4.80]({base}/blob/{tag}/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md)).
+  The Escape fix was tried in both Mac hosts on a test build. What nobody
+  has checked by hand on either version includes the whole window with
+  VoiceOver, any of it with Narrator or the keyboard alone on Windows, the
+  32-bit Windows package, Audacity, and the Linux packages in a desktop
+  host.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
   project; listening in any host;
@@ -189,11 +192,13 @@ pre-commit runs it whenever the file changes.
   and each installed copy run with both Windows packages installed,
   changing nothing; Response's finding read at the plot's smoothing and at
   1/6 octave; and the log's session line naming the word size and file.
-- <!-- previews --> Every package was also installed, run and removed on
-  test machines that had never built Convolver: Windows Server 2025, and
-  Windows 11 on Arm, where the x64 package ran under the x64 emulation built
-  into Windows (GitHub has no Windows 11 machine for x86-64); macOS 15 on
-  Apple silicon and Intel; and Ubuntu 22.04 and 24.04, Debian 12 and Fedora.
+- <!-- previews --> The packages also ran on test machines that had never
+  built Convolver. The Windows and macOS ones were installed, run and
+  removed on Windows Server 2025, on Windows 11 on Arm, where the x64
+  package ran under the x64 emulation built into Windows (GitHub has no
+  Windows 11 machine for x86-64), and on macOS 15 on Apple silicon and
+  Intel. The Linux ZIP was unpacked and run on Ubuntu 22.04 and 24.04,
+  Debian 12 and Fedora.
 - Opening a project in an earlier version: a project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
