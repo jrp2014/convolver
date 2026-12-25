@@ -159,7 +159,6 @@ bool known(const Context& x, const Model& m) {
     case Known::always:
         return true;
     case Known::activation:
-        return m.active || m.committed == m.host;
     case Known::rendering:
         return m.active || m.committed == m.host;
     }
@@ -328,7 +327,6 @@ void apply(const Context& x, Model& m, Op op) {
         // parameters, and LV2's ports, which the host saves.
         Model next;
         next.host = m.host;
-        next.bypass = m.bypass;
         next.gain_db = m.gain_db;
         next.latency = m.latency;
         accept(x, next, m.filter, m.failed, ++next.requests, m.path);
@@ -720,8 +718,6 @@ class Runner {
             break;
         }
         apply(x, m, op);
-        if (op == Op::play)
-            m.rendered = true;
     }
 
     // Contract, host layer: "running out of memory never leaves one filter

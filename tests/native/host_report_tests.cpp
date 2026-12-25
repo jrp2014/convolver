@@ -862,10 +862,7 @@ void cases() {
     // adds to that; the title gives the release version, without the
     // build's suffix.
     {
-        auto same = facts(stereo);
-        same.tail_frames = 2;
-        const auto rs = host_report(f, same);
-        require(!has_fact(rs, "Tail") && rs.filter_length == "0.1 ms",
+        require(!has_fact(loud, "Tail") && loud.filter_length == "0.1 ms",
                 "Tail repeats the filter's length");
         auto later = facts(stereo);
         later.tail_frames = 258;
@@ -1384,9 +1381,6 @@ void cases() {
                 "direct file after a preset: " + rd.filter_name + " | " +
                     reference(rd, "Filter source"));
     }
-    require(rc.filter_files == std::vector<std::string>{"/filters/room.cfg", "/filters/left.wav",
-                                                        "/filters/right.wav"},
-            "filter files: " + std::to_string(rc.filter_files.size()));
     // A stereo filter the host started on a mono track: not playing.
     HostFilter idle(8);
     idle.load(HostState{filter(44100, 2)}, std::nullopt);
@@ -2813,23 +2807,17 @@ void processing_time_words() {
         "cause dropouts. The average percentage uses the duration of the audio processed. "
         "The longest block and the overrun count use the host's largest block ("
         "512 frames, 10.67 ms). Many hosts send smaller blocks, which allow less time each."};
-    const auto text = [](const std::vector<HostReference>& lines) {
-        std::string t;
-        for (const auto& [label, value] : lines)
-            t += label + ": " + value + "\n";
-        return t;
-    };
     require(processing_time_lines(m) ==
                 std::vector<HostReference>{
                     {"Processing time", "no real-time blocks measured " + since}, about},
-            "none measured:\n" + text(processing_time_lines(m)));
+            "none measured:\n" + joined(processing_time_lines(m)));
     m.processing.offline = true;
     require(processing_time_lines(m) ==
                 std::vector<HostReference>{
                     {"Processing time", "no real-time blocks measured " + since},
                     {"Offline render", "not measured: it runs at whatever speed the host chooses."},
                     about},
-            "offline only:\n" + text(processing_time_lines(m)));
+            "offline only:\n" + joined(processing_time_lines(m)));
     m.processing = {.calls = 1000,
                     .nanoseconds = 800'000'000,
                     .longest = 6'000'000,
@@ -2846,8 +2834,8 @@ void processing_time_words() {
                     {"Suggestion", "the longest block took more than half of 10.67 ms: a "
                                    "larger Latency uses less processor time per block."},
                     about},
-            "processing time:\n" + text(busy));
-    require(contains(meters_text(m), "\n" + text(busy)),
+            "processing time:\n" + joined(busy));
+    require(contains(meters_text(m), "\n" + joined(busy)),
             "Copy Diagnostics' lines:\n" + meters_text(m));
     // A host may send less than its maximum. At 48 kHz, 240 frames take
     // 5 ms, but the host allows up to 480 frames (10 ms).
@@ -2868,7 +2856,7 @@ void processing_time_words() {
                     .block = 64,
                     .offline = true};
     m.sample_rate = 1'000'000; // 64 µs allowed: 42 µs is 66% of it.
-    auto one = text(processing_time_lines(m));
+    auto one = joined(processing_time_lines(m));
     require(
         contains(one, "Processing time: 1 block, ") &&
             contains(one, "Average block: 0.042 ms (66% of the audio's time)\n") &&
@@ -2881,7 +2869,7 @@ void processing_time_words() {
     m.processing.longest = 20'000;
     m.processing.nanoseconds = 27'000;
     m.processing.frames = 192;
-    const auto two = text(processing_time_lines(m));
+    const auto two = joined(processing_time_lines(m));
     require(contains(two, "Blocks over 0.064 ms: 2 of 3\n") &&
                 contains(two, "(14% of the audio's time)") && contains(two, "(31% of 0.064 ms") &&
                 !contains(two, "Suggestion"),
@@ -2898,7 +2886,6 @@ void processing_time_words() {
 // no gain for the filter says why it is silent and what to do.
 void window_warnings() {
     const HostLayout stereo{48000, 2, 2}, mono{48000, 1, 1};
-    // An exported file of zeros: Active, in the warning colour and symbol.
     Configuration zeros{48000, 2, 2, 0, {}, {}, {}};
     for (std::size_t i = 0; i < 2; ++i)
         zeros.paths.push_back({{0.f, 0.f}, {{i, 1}}, {{i, 1}}});

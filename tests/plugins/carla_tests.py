@@ -61,7 +61,6 @@ EXAMPLES = REPOSITORY / 'examples' / 'first-use'
 REGISTRY = json.loads((REPOSITORY / 'plugins' / 'identities.json').read_text(encoding='utf-8'))
 LEAD = 2048  # Silence played first.
 MARGIN = 2048  # Frames recorded after the filter's tail, which must be silent.
-WAIT = 30
 # (fixture, Latency). LV2 plays each fixture in its own layout.
 CASES = {
     'LV2': [('mono', 0), ('stereo', 0), ('crossover', 0), ('stereo', 256)],
@@ -129,7 +128,6 @@ class Carla:
         sys.path.insert(0, str(folder))
         import carla_backend
 
-        self.backend = carla_backend
         library = pathlib.Path(folder).parent.parent / 'lib' / 'carla'
         self.host = carla_backend.CarlaHostDLL(str(library / 'libcarla_standalone2.so'), loadGlobal=False)
         self.host.set_engine_option(

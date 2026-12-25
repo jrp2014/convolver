@@ -29,7 +29,7 @@ RATE = 48000
 OCTAVES = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 
 
-def k_weighting_power(freqs: np.ndarray, rate: int) -> np.ndarray:
+def k_weighting_power(freqs: np.ndarray) -> np.ndarray:
     """|K(f)|^2 for the BS.1770 pre-filter and RLB high-pass (48 kHz coefficients)."""
     stages = [
         ([1.53512485958697, -2.69169618940638, 1.19839281085285], [1.0, -1.69065929318241, 0.73248077421585]),
@@ -41,13 +41,12 @@ def k_weighting_power(freqs: np.ndarray, rate: int) -> np.ndarray:
         num = b[0] + b[1] * z + b[2] * z * z
         den = a[0] + a[1] * z + a[2] * z * z
         power = power * np.abs(num / den) ** 2
-    del rate
     return power
 
 
 def levels(h: np.ndarray, rate: int, slope_db: float = -3.0) -> dict[str, float]:
     """Wet/dry levels in dB: white noise, K-weighted loudness for an input whose
-    spectrum falls by slope_db per octave (pink noise is -3), and the peaks."""
+    spectrum falls by slope_db per octave (pink noise is -3), and the peak frequency response."""
     n = 1 << int(np.ceil(np.log2(max(len(h), 2) * 2)))
     spectrum = np.abs(np.fft.rfft(h, n)) ** 2
     freqs = np.fft.rfftfreq(n, 1.0 / rate)
@@ -55,12 +54,11 @@ def levels(h: np.ndarray, rate: int, slope_db: float = -3.0) -> dict[str, float]
     weight = np.zeros_like(freqs)
     # Power per bin of an input falling by slope_db per octave.
     weight[band] = (freqs[band] / 1000.0) ** (slope_db / (10 * np.log10(2)))
-    weight = weight * k_weighting_power(freqs, rate)
+    weight = weight * k_weighting_power(freqs)
     return {
         'white': 10 * np.log10(np.sum(h.astype(np.float64) ** 2)),
         'loudness': 10 * np.log10(np.sum(spectrum * weight) / np.sum(weight)),
         'max_response': 10 * np.log10(np.max(spectrum[band])),
-        'sample_peak': 20 * np.log10(np.max(np.abs(h))),
     }
 
 

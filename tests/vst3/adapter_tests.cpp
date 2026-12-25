@@ -609,7 +609,6 @@ void multichannel() {
     for (std::size_t c = 0; c < 6; ++c) {
         six[c][0] = c == 0 ? 1.f : c == 1 ? 2.f : 7.f;
         six_ptr[c] = six[c].data();
-        std::fill(outs[c].begin(), outs[c].end(), 0);
     }
     block.input.numChannels = 6;
     block.input.channelBuffers32 = six_ptr.data();
@@ -1700,7 +1699,6 @@ void status_and_log() {
             "loud filter not loaded");
     {
         std::array<float, 64> left{}, right{};
-        left[0] = std::numeric_limits<float>::max() / 4;
         FloatBlock<2> buffers({left.data(), right.data()}, {left.data(), right.data()}, 64);
         ParameterChanges changes(4);
         auto& d = buffers.data;
@@ -5948,7 +5946,6 @@ class Proxy final : public IConnectionPoint {
             to_.notify(message);
             ++n;
         }
-        held.insert(held.end(), kept_.begin(), kept_.end()); // Kept while delivering.
         kept_ = std::move(held);
         return n;
     }

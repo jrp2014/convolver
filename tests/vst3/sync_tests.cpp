@@ -574,7 +574,6 @@ struct Reference {
     std::string report_settings;
     std::vector<float> response;
 };
-const Reference& reference(const Model& m);
 // The checks of the oracle; each failure names one.
 struct Failures {
     std::map<std::string, std::size_t> counts;

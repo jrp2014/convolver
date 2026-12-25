@@ -493,8 +493,6 @@ void instantiation(host::World& world) {
 void status_and_log(host::World& world, const Fixture& f) {
     const auto& a = f.filter;
     const auto label = f.name + ": ";
-    const auto error = world.urids().map(LV2_LOG__Error);
-    (void)error;
     auto p = instance(world, a);
     p->activate();
     p->run_empty();
