@@ -872,27 +872,31 @@ void check_installations(Writer& w, const std::vector<Installation>& installatio
         const auto machine = i.view == View::bits64 ? Machine::x64 : Machine::x86;
         const auto* common = common_folder(folders, i.view);
         const std::string hosts = windows_64 ? i.bits + " hosts" : "hosts";
+        const auto suits = [&](const Copy& copy) {
+            return copy.identity == Identity::convolver &&
+                   std::ranges::any_of(copy.binaries, [&](const Binary& b) {
+                       return b.architecture && b.architecture->machine == machine;
+                   });
+        };
+        // The bundle the installer puts there, not a copy in a folder below
+        // it (DIAG-52): describe_hosts() reports those.
         const Copy* installed = nullptr;
         if (common)
             for (const auto& copy : common->copies)
-                if (lowered(path_text(copy.path.filename())) == "convolver.vst3" &&
-                    copy.identity == Identity::convolver)
+                if (suits(copy) && same_path(copy.path, common->path / "Convolver.vst3"))
                     installed = &copy;
-        const Binary* binary = nullptr;
-        if (installed)
-            for (const auto& b : installed->binaries)
-                if (b.architecture && b.architecture->machine == machine)
-                    binary = &b;
         const std::string entry = (windows_64 ? "The " + i.bits + " entry in Installed apps, "
                                               : std::string("The entry in Installed apps, ")) +
                                   i.name.value_or("Convolver") + " " +
                                   i.version.value_or("(no version)") + ",";
         if (!i.listed()) {
-            if (installed && binary && installed->identity == Identity::convolver)
-                w.note(w.shown(installed->path) + " (" + version_or_unknown(installed->version) +
-                       ") has no entry in Installed apps: it was copied by hand, or its entry "
-                       "was removed. Installed apps cannot remove it; delete it yourself if you "
-                       "no longer need it.");
+            if (common)
+                for (const auto& copy : common->copies)
+                    if (suits(copy) && lowered(path_text(copy.path.filename())) == "convolver.vst3")
+                        w.note(w.shown(copy.path) + " (" + version_or_unknown(copy.version) +
+                               ") has no entry in Installed apps: it was copied by hand, or its "
+                               "entry was removed. Installed apps cannot remove it; delete it "
+                               "yourself if you no longer need it.");
             continue;
         }
         if (windows_64 && i.name) {
@@ -928,7 +932,7 @@ void check_installations(Writer& w, const std::vector<Installation>& installatio
                           ", so removing one would remove the other's files. Run each "
                           "architecture's installer again.");
         }
-        if (!installed || !binary)
+        if (!installed)
             w.problem(entry + " but there is no " + (windows_64 ? i.bits + " " : std::string()) +
                       "plug-in in " +
                       (common ? w.shown(common->path / "Convolver.vst3")

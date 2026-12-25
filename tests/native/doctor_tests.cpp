@@ -444,6 +444,35 @@ void unlisted_copy(const fs::path& folder) {
     require_has(r, "has no entry in Installed apps", "unlisted copy");
 }
 
+// DIAG-52: an entry is checked against the bundle its installer put in the
+// shared folder, not against a copy in a folder below it, which sorts first
+// or last by its name.
+void copies_below(const fs::path& folder) {
+    for (const std::string below : {"Backup", "Old"}) {
+        Machine64 m(folder / ("below-" + below));
+        m.install(View::bits64, "1.4.82");
+        m.install(View::bits32, "1.4.82");
+        const auto old = m.places.common_vst3_64 / below / "Convolver.vst3";
+        bundle(old, "1.4.10", {{"x86_64-win", x64}});
+        auto r = m.report();
+        require_has(r, "64-bit hosts can find 2 copies of Convolver", below + ": two copies");
+        require_problems(r, 1, below + ": only the second copy");
+        // The copy below does not stand in for a missing plug-in.
+        fs::remove_all(m.places.common_vst3_64 / "Convolver.vst3");
+        r = m.report();
+        require_has(r, "but there is no 64-bit plug-in in", below + ": the plug-in is missing");
+        require_problems(r, 1, below + ": only the missing plug-in");
+        // With no entry at all, it is still one that Installed apps cannot remove.
+        for (const char* value : {"DisplayName", "DisplayVersion", "UninstallString"})
+            m.registry.values.erase({View::bits64, uninstall_key, value});
+        r = m.report();
+        require_has(
+            r, convolver::detail::utf8_string(old) + " (1.4.10) has no entry in Installed apps",
+            below + ": unlisted");
+        require_problems(r, 0, below + ": an unlisted copy is a note");
+    }
+}
+
 void more_entries(const fs::path& folder) {
     Machine64 m(folder / "more-entries");
     m.install(View::bits64, "1.4.71");
@@ -583,6 +612,7 @@ int main() {
         log_sessions(dir);
         older_copies(dir);
         unlisted_copy(dir);
+        copies_below(dir);
         windows_32(dir);
         more_entries(dir);
         identity_without_moduleinfo(dir);

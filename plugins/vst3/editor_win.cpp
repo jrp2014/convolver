@@ -205,6 +205,16 @@ void set_text(HWND control, const std::wstring& text) {
         SetWindowTextW(control, text.c_str());
 }
 
+// Marks or clears a radio button. Windows takes a cleared one out of the Tab
+// order, for a dialog whose arrow keys move between them, and clicks one that
+// gets the focus. The window has no dialog loop, so Tab must reach each
+// without choosing it (PLUG-125).
+void set_radio(HWND button, bool on) {
+    SendMessageW(button, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    SetWindowLongW(button, GWL_STYLE, GetWindowLongW(button, GWL_STYLE) | WS_TABSTOP);
+    SendMessageW(button, BM_SETDONTCLICK, TRUE, 0);
+}
+
 // PLUG-45: Try an Example's folder in this bundle, Contents/Resources/Examples
 // beside the Contents/<architecture> folder that holds this DLL; empty when
 // the DLL's name cannot be read.
@@ -614,6 +624,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     ResponseChoices response_choices() const;
     void show_response();
     bool apply_response();
+    void make_legend();
     void show_legend();
     void show_routing();
     int routing_column_wide() const;
@@ -1114,6 +1125,7 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORBTN:
     case WM_DROPFILES:
+    case WM_KEYDOWN: // The focus falls here when its control goes (PLUG-125): Tab leaves.
         return handle(message, w, l);
     default:
         break;
@@ -1719,7 +1731,7 @@ void Editor::create_controls() {
     // Input, Scale and Show Bands; the plot (a focusable chart) or the
     // Routing table; the cursor's line; Plot shows and its options; the
     // caption; the finding; Decay times by band; the selected speaker. The
-    // legend's radio buttons are made as the legend changes (show_legend()),
+    // legend's radio buttons are made as the legend changes (make_legend()),
     // and come after the bar in Tab order.
     const DWORD list = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST;
     r_.view_label = make(L"STATIC", wide(words::view), label, win::response_view_label);
@@ -1731,10 +1743,11 @@ void Editor::create_controls() {
     r_.input_label = make(L"STATIC", wide(words::input), label, win::response_input_label);
     r_.input = make(WC_COMBOBOXW, L"", list, win::response_input);
     screen_readers_.name(r_.input, L"Input");
-    // Start and Whole are the impulse's scale, as one group on the Mac.
-    r_.start = make(L"BUTTON", wide(words::start), WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
+    // Start and Whole are the impulse's scale, as one group on the Mac. Not
+    // BS_AUTORADIOBUTTON, which clears the legend's buttons too (PLUG-125).
+    r_.start = make(L"BUTTON", wide(words::start), WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                     win::response_start);
-    r_.whole = make(L"BUTTON", wide(words::whole), WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
+    r_.whole = make(L"BUTTON", wide(words::whole), WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                     win::response_whole);
     screen_readers_.name(r_.start, wide(std::string(words::scale) + " " + words::start));
     screen_readers_.name(r_.whole, wide(std::string(words::scale) + " " + words::whole));
@@ -1882,8 +1895,7 @@ void Editor::create_controls() {
     }
     making_ = nullptr;
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        SendMessageW(workspace_buttons_[i], BM_SETCHECK,
-                     workspaces[i] == workspace_ ? BST_CHECKED : BST_UNCHECKED, 0);
+        set_radio(workspace_buttons_[i], workspaces[i] == workspace_);
 
     // Tooltips, as the macOS window has them, from the shared window model
     // (PLUG-73). The width tips wrap at is set in scale_to(), for each DPI.
@@ -3281,12 +3293,12 @@ bool Editor::apply_response() {
             SendMessageW(r_.input, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(i).c_str()));
     }
     choose_item(r_.input, std::ranges::find(c.input_numbers, c.input) - c.input_numbers.begin());
-    SendMessageW(r_.start, BM_SETCHECK,
-                 preferences_.impulse == ImpulseScale::start ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(r_.whole, BM_SETCHECK,
-                 preferences_.impulse == ImpulseScale::whole ? BST_CHECKED : BST_UNCHECKED, 0);
+    set_radio(r_.start, preferences_.impulse == ImpulseScale::start);
+    set_radio(r_.whole, preferences_.impulse == ImpulseScale::whole);
     SendMessageW(r_.bands, BM_SETCHECK, preferences_.bands ? BST_CHECKED : BST_UNCHECKED, 0);
     if (!before || before->legend != c.legend) {
+        if (!before || !same_speakers(before->legend, c.legend))
+            make_legend();
         show_legend();
         SendMessageW(r_.speaker, CB_RESETCONTENT, 0, 0);
         for (const auto& e : c.legend)
@@ -3321,7 +3333,7 @@ bool Editor::apply_response() {
 
 // The legend's radio buttons, one for each output the input reaches, in
 // Tab order after the bar's (each made after the last).
-void Editor::show_legend() {
+void Editor::make_legend() {
     for (HWND button : r_.legend) {
         drop_tip(button);
         DestroyWindow(button);
@@ -3336,13 +3348,22 @@ void Editor::show_legend() {
         if (!b)
             continue;
         SendMessageW(b, WM_SETFONT, reinterpret_cast<WPARAM>(small_), FALSE);
-        SendMessageW(b, BM_SETCHECK, e.selected ? BST_CHECKED : BST_UNCHECKED, 0);
         // After the input's controls in Tab order, before the plot.
         SetWindowPos(b, k == 0 ? r_.bands : r_.legend.back(), 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         add_tip(b,
                 L"Selects this speaker: its curve is drawn heavier and the finding is about it.");
         r_.legend.push_back(b);
+    }
+}
+
+// The buttons' titles, and which is selected.
+void Editor::show_legend() {
+    for (HWND button : r_.legend) {
+        const auto& e = response_.legend[static_cast<std::size_t>(GetDlgCtrlID(button) -
+                                                                  win::response_legend_first)];
+        set_text(button, legend_title(e));
+        set_radio(button, e.selected);
     }
 }
 
@@ -3850,8 +3871,7 @@ void Editor::select_workspace(Workspace workspace) {
         workspace_scroll_ = scrolled_[coming];
     show_response();
     for (std::size_t i = 0; i < workspaces.size(); ++i)
-        SendMessageW(workspace_buttons_[i], BM_SETCHECK,
-                     workspaces[i] == workspace ? BST_CHECKED : BST_UNCHECKED, 0);
+        set_radio(workspace_buttons_[i], workspaces[i] == workspace);
     relayout();
     before_bar_ = nullptr;
     if (changed && bar_clicked_ && coming < workspaces.size()) {

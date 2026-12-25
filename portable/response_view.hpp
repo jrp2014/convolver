@@ -15,6 +15,7 @@
 #include "response.hpp"
 #include "response_worker.hpp"
 #include "window_model.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -152,6 +153,15 @@ struct LegendEntry {
     std::string note; // "silent"; empty when drawn.
     bool operator==(const LegendEntry&) const = default;
 };
+// Whether two legends list the same speakers with the same curves, though
+// another is selected or drawn: a window then keeps its buttons, so the one
+// with the keyboard focus keeps it (PLUG-125).
+inline bool same_speakers(const std::vector<LegendEntry>& a, const std::vector<LegendEntry>& b) {
+    return std::ranges::equal(a, b, [](const LegendEntry& x, const LegendEntry& y) {
+        return x.output == y.output && x.label == y.label && x.colour == y.colour &&
+               x.dash == y.dash;
+    });
+}
 // One finding about the selected speaker (decision 13's three parts): the
 // Measured line as a headline, the Try line, and behind ▸ More about this
 // filter the Might mean line and the other speakers' lines.
