@@ -552,7 +552,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                     (source.filter_name.empty() ? "the filter" : source.filter_name) + "\u2026";
         return c;
     case State::failed:
-        c.message = source.failure;
+        c.message = source.failure.empty() ? "Out of memory" : source.failure;
         return c;
     case State::ready:
         break;
