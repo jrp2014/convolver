@@ -61,6 +61,7 @@ how the project reached its present state.
 | [Mac session on the open TODO items, 11 December 2026](2026-12-11-mac-todo-session.md) | Part 1 of jrp's guided session on Apple silicon: the 1.2.7 installer's notice named 1.2.7 (REL-43); four `reaper_check.py` runs under `auval`'s load passed 8 of 8 (ROBUST-16); a filter chosen in Downloads was still refused in GarageBand with main's 1.2.12 Audio Unit (AU-22) | REL-43 and ROBUST-16 (done), AU-22 in [TODO](../../../TODO.md) |
 | [Mac session on the open TODO items, parts 2 to 6, 13 December 2026](2026-12-13-mac-todo-session.md) | Parts 2 to 6 on the installed 1.2.19 and a Release build of 1.3.9: REAPER's window, rates and crossover; GarageBand's presets, save and reopen and a Latency change while playing that stays out of time until playback restarts; five Audacity exports within −137.11 dB of the CLI; load timing at 64 and 128 frames with no late callback (HOST-17) and the restore benchmark (PERF-29); a 30 s reverb at Latency 0 | [Status: checks left](../../project/status.md#checks-left-before-publication), PLUG-77 (done), HOST-1, AU-6, HOST-17 and PERF-29 in [TODO](../../../TODO.md); DIAG-38 and PLUG-100 (done) |
 | [Cancelled macOS minutes under the full CI rules, 13 December 2026](2026-12-13-ci-59-cancelled-macos-minutes.md) | CI-59: the macOS runner-minutes of pull request runs cancelled part-way, 21 November to 12 December 2026, before CI-54, under CI-54 and under the full CI rules (DOC-32, CI-90) | [Full CI runs](../../develop/workflow.md#full-ci-runs) |
+| [Test audit, 25 December 2026](2026-12-25-test-audit.md) | TEST-11, CI timing and regression coverage | [Testing](../../develop/testing.md) |
 
 The first two reports describe different intermediate patches, not the final
 merged implementation. The [reconciliation](../../review-2026-10/reconciliation.md)
@@ -80,4 +81,3 @@ Archive copies retain the old assessments, including superseded recommendations
 and limitations. Only the archive notice, link locations and personal-name
 redaction were changed; no old test result is being presented as a fresh run.
 The 4.4 website archive and its preservation manifests remain unchanged.
-| [Test audit, 25 December 2026](2026-12-25-test-audit.md) | TEST-11, CI timing and regression coverage | [Testing](../../develop/testing.md) |

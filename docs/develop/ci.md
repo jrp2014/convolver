@@ -720,15 +720,22 @@ another job runs only its own format's tests. The CTest labels select them.
 | `repository` label: `versioning`, `identities`, `examples.fixtures`, `documentation` (no build option changes them) | Native full builds with Clang on Linux and macOS and with MSVC on Windows; the release candidates, except `versioning` | Native g++, PFFFT, Ooura and Accelerate builds; VST3; Audio Unit; `versioning` in the candidates (it builds disposable Git repositories, which nothing in the source archive changes; pre-commit also runs it when its files change, CI-86) |
 | `backend-independent` label: `native.load_timing_harness` (the load-timing harness's self-test on made-up records and a mock adapter; no FFT backend, build type, file library or core-only shape changes it, and it takes 15 to 29 s on the macOS runner) | The full build of each native job; VST3 for 32-bit Windows, as no native job is 32-bit; the candidates. The Release load-timing tests (`vst3.load_timing`, `au.load_timing`) run the harness's code on macOS | The Accelerate, PFFFT and Ooura builds; every core-only build; VST3 on macOS and 64-bit Windows; Audio Unit (CI-41, CI-86) |
 | `consumer` label: `packaging.consumer.*` (the CMake development package) | Every native build | VST3, Audio Unit and the release candidates (none of them ships that package; the candidates' ZIP has its own relocation and smoke tests) |
-| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the Mac job common to ready portable pull requests), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
+| `response-analysis` label (TEST-11) | As for the core suite below, including FFTW Debug and macOS PFFFT Release | Secondary Linux PFFFT and Ooura builds, macOS Accelerate Debug and Ooura Release |
+| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except as listed above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the Mac job common to ready portable pull requests), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
+
+`native.response` and `native.decay_times` use the analysis library's
+double-precision Ooura transform whichever FFT the engine uses. Run them
+once per compiler and build type in the native backend matrix. Keep
+`native.comparison` on every backend because it renders through the engine.
+CTest starts the longer analyses early on a fresh build
+([measurements](../archive/reviews/2026-12-25-test-audit.md)).
 
 Native Clang Debug on Linux runs as two jobs side by side (CI-100): `fftw`
 (the full build's suite, the core-only preset and the portable analysis)
 and `backends` (the PFFFT and Ooura builds and their analysis, and their
-output compared with the FFTW command-line tool it builds alone). Every
-test, flag, sanitizer and comparison is as before; on the 90 passed runs of
+output compared with the FFTW command-line tool it builds alone). On the 90 passed runs of
 7 to 11 December the one job took a median 10.8 minutes and finished last
 in all 24 passed pull request runs that ran Linux jobs alone; its parts about 5
 and 6.5 minutes by the same steps' times. This is a trial: keep it if

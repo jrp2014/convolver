@@ -76,7 +76,7 @@ of its own, beside the others, pass the program's arguments through
 names run the rest, and an unknown name fails the program (CI-74;
 `native.journeys` does this, and `native.engine` (PERF-49), whose
 default-layout `idle_after_tail` cases run as `native.engine.idle_selected`
-and `native.engine.idle_baseline`). `run_selected()` does both steps.
+and, when built with AVX2 kernels, `native.engine.idle_baseline`). `run_selected()` does both steps.
 The lifecycle tests count their failed sequences themselves, and
 `lv2.adapter` its failed checks; the other programs
 still stop at their first failure, which goes when one is next split into
@@ -119,7 +119,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   refusal of invalid buffers before any audio is written. They do not
   exercise a plug-in or its window.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
-  forward/inverse normalization and padded lengths. At lengths 16 and 32
+  forward/inverse normalization and each distinct transform length and
+  planning option in the test matrix. At lengths 16 and 32
   it also inverts the exact spectrum of a delayed impulse, independently
   of the forward FFT ([Windows ARM64](fft-backends.md#windows-arm64-and-msvc-1952)).
 - `native.pffft_allocation` (PFFFT builds): fails each of PFFFT's
@@ -143,7 +144,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bit with one path and within 1e-6 of the peak with several, and the first
   eight instances' shifts must differ (PERF-55). The
   oracle cases run with the processing kernels the CPU selects (AVX2+FMA on
-  most x86-64 machines) and again with the baseline set. A separate case checks
+  most x86-64 machines). Builds that include AVX2 kernels repeat them
+  with the baseline set. Baseline-only builds run them once. A separate case checks
   each set's multiply-accumulate against the standard floating-point error bound
   of a double-precision sum, requires the layout functions to agree bit for bit,
   and requires a whole engine's output with the two sets to differ by at most

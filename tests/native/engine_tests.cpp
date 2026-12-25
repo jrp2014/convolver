@@ -1754,8 +1754,9 @@ void kernels_agree() {
         }
     }
     // The bound must not be vacuous: with FMA some results do differ.
-    if (std::string(fast.name) != base.name)
-        require(fused_differs > 0, "FMA kernels gave the baseline's results bit for bit");
+    if (&fast == &base)
+        return;
+    require(fused_differs > 0, "FMA kernels gave the baseline's results bit for bit");
     // A whole engine with long, shared and cross-routed paths renders within
     // float rounding of the baseline set (native.kernel_divergence measures
     // room-correction workloads; the oracle cases above check both sets).
@@ -1891,6 +1892,8 @@ int main(int argc, char** argv) {
     for (const detail::PartitionLayout* layout :
          {static_cast<const detail::PartitionLayout*>(nullptr), &small[0], &small[1], &small[2]})
         for (bool baseline : {false, true}) {
+            if (baseline && !CONVOLVER_AVX2_KERNELS)
+                continue;
             const auto where =
                 std::string(" (") + (baseline ? "baseline" : "selected") + " kernels, " +
                 (layout ? "layout " + std::to_string(layout->first) + "/" +
