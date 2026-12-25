@@ -74,6 +74,9 @@ void messages() {
     s.filter_name = "room.cfg";
     require(response_content(s, ch).message == "Analysing room.cfg\u2026", "analysing");
     s.state = State::failed;
+    const auto failed = response_content(s, ch);
+    require(failed.message == "Out of memory" && !plot_options_shown(failed),
+            "an analysis failure without details still hides the plot");
     s.failure = "Convolver ran out of memory analysing this filter. It still plays.";
     require(response_content(s, ch).message == s.failure, "the failure, whole");
     FilterResponse empty;

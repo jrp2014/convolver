@@ -1236,9 +1236,6 @@ std::string fact_text(const HostFact& f) {
         return f.value;
     return f.value + (f.problem ? "; " : " ") + f.note;
 }
-} // namespace
-
-namespace {
 // PLUG-39 step 5: one list of HostReport's fields, read and written in the
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its

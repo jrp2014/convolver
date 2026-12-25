@@ -725,7 +725,7 @@ std::size_t read_frames(Reading& r, std::span<float> data) {
         if (bytes % frame_bytes)
             throw detail::AdvisedError<std::runtime_error>(detail::raw_incomplete_frame());
         detail::decode_raw_samples(buffer, static_cast<std::size_t>(bytes) / width, r.encoding,
-                                   width, data.data());
+                                   data.data());
         got = bytes / frame_bytes;
     } else {
         got = sf_readf_float(file, data.data(), count);

@@ -10,14 +10,22 @@
   runs from 22 November to 24 December 2026 were this (the 27th left no
   log). A manual run from a `main` behind `origin` still fails, as no run
   follows it.
+- The LV2 job's newest lv2lint (TEST-12): lv2lint's own host has served no
+  release archive since at least 18 November 2026, so every run takes
+  FreeBSD's copy, accepted only with the checksum from FreeBSD's ports on
+  raw.githubusercontent.com. When that file could not be read, the job
+  failed with "there is no published checksum" (twice on 25 December
+  2026). It is now read through GitHub's API when that address does not
+  answer, and a failure says why the checksum was not read.
 
 ## For contributors
 
 - CI's intermittent failures (TEST-12):
   [`scripts/maintenance/ci_flakes.py`](../scripts/maintenance/README.md#intermittent-failures-in-ci)
   lists every job that failed and passed on the same commit, with what its
-  log says failed, and the failed runs on `main` and tags that nobody ran
-  again. Every such failure from 1 November to 25 December 2026, and what
+  log says failed (for a job stopped at its time limit, the step it was
+  in), and each workflow that failed on a commit of `main` or a tag and
+  never passed on it, however often it ran. Every such failure from 1 November to 25 December 2026, and what
   became of it, is [archived](../docs/archive/reviews/2026-12-25-flake-hunt.md).
 - `native.load_timing_harness` (TEST-12) checks each condition of its quick
   adapter run apart and names a callback whose times are out of order; one

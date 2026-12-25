@@ -202,13 +202,13 @@ class Plugin {
 
     // The worker. Scheduling can be made to fail (LV2_WORKER_ERR_NO_SPACE).
     bool scheduling_fails = false;
+    bool responses_fail = false;       // Refuse respond(), not schedule_work(). Set while idle.
     std::size_t schedules_to_fail = 0; // Fails only this many more requests.
     // Threaded worker: waits until the queue is empty and work() has returned.
     void wait_for_worker();
     // Deferred worker: calls work() on this thread for up to `count` queued
-    // requests, oldest first, as a host's worker thread would when it gets
-    // round to them. Returns how many it ran.
-    std::size_t run_deferred_work(std::size_t count = ~std::size_t(0));
+    // requests. Returns how many it ran. A host may reorder queued work.
+    std::size_t run_deferred_work(std::size_t count = ~std::size_t(0), bool newest_first = false);
     std::size_t queued_work();
     // Deferred worker: forgets queued requests, as a host might on
     // deactivation (none of the hosts checked under LV2-8 does).

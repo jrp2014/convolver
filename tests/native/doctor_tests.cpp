@@ -142,7 +142,6 @@ struct Machine64 {
     fs::path programs64, programs32;
 
     explicit Machine64(const fs::path& folder) : root(folder) {
-        fs::remove_all(root);
         places.common_vst3_64 = root / "Program Files" / "Common Files" / "VST3";
         places.common_vst3_32 = root / "Program Files (x86)" / "Common Files" / "VST3";
         const auto local = root / "Users" / "jo.smith" / "AppData" / "Local";

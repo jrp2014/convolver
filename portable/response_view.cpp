@@ -35,9 +35,6 @@ std::string number(double v, int places) {
 std::string level(double db) {
     return signed_text(level_text(db));
 }
-std::string hertz(double hz) {
-    return hertz_text(hz);
-}
 std::string seconds(double s) {
     return signed_text(seconds_text(s));
 }
@@ -276,7 +273,7 @@ void interpret(Finding& f, ResponseView v, const PairResponse& p, const std::vec
     case ResponseView::frequency: {
         const auto e = extremes(level, s);
         if (e.boost && (!e.cut || level[*e.boost] >= -level[*e.cut])) {
-            const auto at = hertz(s.centre[*e.boost]);
+            const auto at = hertz_text(s.centre[*e.boost]);
             f.try_line =
                 "Switch Bypass on and off during music with plenty of sound near " + at + ".";
             f.might_mean = "Sound near " + at + " is louder than the input by up to " +
@@ -284,7 +281,7 @@ void interpret(Finding& f, ResponseView v, const PairResponse& p, const std::vec
                            ". How much you hear it depends on your speakers and room, which "
                            "the filter alone cannot show.";
         } else if (e.cut) {
-            const auto at = hertz(s.centre[*e.cut]);
+            const auto at = hertz_text(s.centre[*e.cut]);
             f.try_line =
                 "Switch Bypass on and off during music with plenty of sound near " + at + ".";
             f.might_mean = "Sound near " + at + " is quieter than the input by up to " +
@@ -552,7 +549,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                     (source.filter_name.empty() ? "the filter" : source.filter_name) + "\u2026";
         return c;
     case State::failed:
-        c.message = source.failure;
+        c.message = source.failure.empty() ? "Out of memory" : source.failure;
         return c;
     case State::ready:
         break;
@@ -739,8 +736,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                         continue;
                     if ((va[i] - vb[i]) * (va[j] - vb[j]) < 0 && va[j] > top_a - 20 &&
                         vb[j] > top_b - 20) {
-                        panel.marks.push_back(
-                            {cells.centre[j], std::nullopt, "Crossover " + hertz(cells.centre[j])});
+                        panel.marks.push_back({cells.centre[j], std::nullopt,
+                                               "Crossover " + hertz_text(cells.centre[j])});
                         break;
                     }
                 }
@@ -748,13 +745,13 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         const auto e = extremes(levels[c.output], cells);
         const auto& sel = levels[c.output];
         if (e.boost)
-            panel.marks.push_back(
-                {cells.centre[*e.boost], sel[*e.boost],
-                 "Largest boost " + level(sel[*e.boost]) + " at " + hertz(cells.centre[*e.boost])});
+            panel.marks.push_back({cells.centre[*e.boost], sel[*e.boost],
+                                   "Largest boost " + level(sel[*e.boost]) + " at " +
+                                       hertz_text(cells.centre[*e.boost])});
         if (e.cut)
             panel.marks.push_back(
                 {cells.centre[*e.cut], sel[*e.cut],
-                 "Largest cut " + level(sel[*e.cut]) + " at " + hertz(cells.centre[*e.cut])});
+                 "Largest cut " + level(sel[*e.cut]) + " at " + hertz_text(cells.centre[*e.cut])});
         if (panel.marks.size() > 4)
             panel.marks.resize(4);
         c.panels.push_back(std::move(panel));
@@ -899,7 +896,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 k.width = 1.5;
                 const auto& t = selected.decay[b].times;
                 const auto time = t[2].seconds ? t[2].seconds : t[1].seconds;
-                k.label = hertz(decay_band_centres_hz[b]) +
+                k.label = hertz_text(decay_band_centres_hz[b]) +
                           (time ? " " + seconds_text(*time) : std::string());
                 add(selected, b, std::move(k));
             }
@@ -918,7 +915,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         // ▸ Decay times by band, for the selected speaker.
         for (std::size_t b = 0; b < decay_bands; ++b) {
             const auto& curve_b = selected.decay[b];
-            const std::string band = b == 0 ? "All frequencies" : hertz(decay_band_centres_hz[b]);
+            const std::string band =
+                b == 0 ? "All frequencies" : hertz_text(decay_band_centres_hz[b]);
             if (!curve_b.analysed) {
                 c.decay_times.push_back(band + ": above the Nyquist frequency.");
                 continue;
@@ -1025,7 +1023,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 if (at)
                     c.finding.advisory =
                         label(c.output) + " boosts " + level_text_plain(v[*at] - reference) +
-                        " at " + hertz(cells.centre[*at]) +
+                        " at " + hertz_text(cells.centre[*at]) +
                         " above its level between 200 Hz and 2 kHz, which asks much more of the "
                         "woofers and amplifier there.";
             }
@@ -1056,7 +1054,7 @@ double value_at(const PlotCurve& k, double x) {
 }
 std::string x_text(const PlotAxis& a, double x) {
     if (a.logarithmic)
-        return hertz(x);
+        return hertz_text(x);
     return seconds(x);
 }
 std::string y_text(const PlotAxis& a, double y) {

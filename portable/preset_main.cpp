@@ -266,8 +266,9 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
     }
 }
 
-template <class Char> int run(int argc, Char** argv) {
-    const char* text = usage;
+} // namespace
+
+int convolver::cli::native_run(int argc, std::filesystem::path::value_type** argv) {
     convolver::ConfigurationSelection selection;
     bool selected = false;
     std::string name;
@@ -277,7 +278,7 @@ template <class Char> int run(int argc, Char** argv) {
     for (; i < argc; ++i) {
         auto option = ascii(argv[i]);
         if (option == "--help" || option == "-h") {
-            std::cout << text;
+            std::cout << usage;
             return 0;
         }
         if (option == "--version") {
@@ -302,7 +303,7 @@ template <class Char> int run(int argc, Char** argv) {
                                                          "."})
                                    : advice_text({.problem = "invalid option: " + option,
                                                   .fix = "Use one of the options listed below."}))
-                      << text;
+                      << usage;
             return 2;
         }
         auto value_text = ascii(argv[++i]);
@@ -318,7 +319,7 @@ template <class Char> int run(int argc, Char** argv) {
                                  "convolver-preset",
                                  advice_text({.problem = "--name needs a name in Unicode text",
                                               .fix = "Write the preset's name after --name."}))
-                          << text;
+                          << usage;
                 return 2;
             }
             continue;
@@ -350,22 +351,17 @@ template <class Char> int run(int argc, Char** argv) {
                                                (option == "--sample-rate" ? " 48000" : " 2") + "."})
                                  : advice_text({.problem = "invalid option: " + option,
                                                 .fix = "Use one of the options listed below."}))
-                      << text;
+                      << usage;
             return 2;
         }
         selected = true;
     }
     if (positional.size() < 2) {
-        std::cerr << text;
+        std::cerr << usage;
         return 2;
     }
     std::vector<fs::path> outputs;
     for (std::size_t k = 1; k < positional.size(); ++k)
         outputs.emplace_back(argv[positional[k]]);
     return make_presets(argv[positional.front()], outputs, selection, selected, name);
-}
-} // namespace
-
-int convolver::cli::native_run(int argc, std::filesystem::path::value_type** argv) {
-    return run(argc, argv);
 }

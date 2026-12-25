@@ -317,6 +317,8 @@ LV2_Worker_Status Plugin::schedule(LV2_Worker_Schedule_Handle handle, std::uint3
 LV2_Worker_Status Plugin::respond(LV2_Worker_Respond_Handle handle, std::uint32_t size,
                                   const void* data) {
     auto& h = *static_cast<Plugin*>(handle);
+    if (h.responses_fail)
+        return LV2_WORKER_ERR_NO_SPACE;
     if (h.mode_ == Worker::immediate) {
         ++h.delivered_;
         return h.worker_->work_response(lilv_instance_get_handle(h.instance_), size, data);
@@ -345,7 +347,7 @@ void Plugin::wait_for_worker() {
     std::unique_lock lock(work_mutex_);
     work_changed_.wait(lock, [&] { return jobs_.empty() && !busy_; });
 }
-std::size_t Plugin::run_deferred_work(std::size_t count) {
+std::size_t Plugin::run_deferred_work(std::size_t count, bool newest_first) {
     std::size_t ran = 0;
     for (; ran < count; ++ran) {
         std::vector<std::byte> job;
@@ -353,8 +355,13 @@ std::size_t Plugin::run_deferred_work(std::size_t count) {
             std::lock_guard lock(work_mutex_);
             if (jobs_.empty())
                 break;
-            job = std::move(jobs_.front());
-            jobs_.pop_front();
+            if (newest_first) {
+                job = std::move(jobs_.back());
+                jobs_.pop_back();
+            } else {
+                job = std::move(jobs_.front());
+                jobs_.pop_front();
+            }
         }
         worker_->work(lilv_instance_get_handle(instance_), respond, this,
                       static_cast<std::uint32_t>(job.size()), job.data());

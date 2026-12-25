@@ -2,16 +2,55 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise automatic versioning in disposable Git repositories."""
 
-import json
+import contextlib
+import functools
+import importlib.util
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from multiprocessing.util import Finalize
 from pathlib import Path
+from unittest import mock
+
+# A commit hook can point fixture Git commands at the caller's index or worktree.
+for key in [key for key in os.environ if key.startswith('GIT_')]:
+    del os.environ[key]
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/version_source.py'
+SPEC = importlib.util.spec_from_file_location('version_source', SCRIPT)
+version_source = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(version_source)
+
+
+@functools.lru_cache(maxsize=1)
+def repository_template():
+    """Share a read-only baseline across single-method suites in each worker."""
+    temp = tempfile.TemporaryDirectory(prefix='convolver-version-template-')
+    Finalize(None, temp.cleanup, exitpriority=0)
+    template = Path(temp.name) / 'repo'
+    template.mkdir()
+    for args in (
+        ('init', '-b', 'main'),
+        ('config', 'user.name', 'Version test'),
+        ('config', 'user.email', 'version@example.invalid'),
+        ('config', 'commit.gpgsign', 'false'),
+        ('config', 'tag.gpgsign', 'false'),
+    ):
+        subprocess.run(['git', *args], cwd=template, text=True, capture_output=True, check=True)
+    (template / 'VERSION').write_text('0.2.0\n', encoding='utf-8')
+    (template / 'portable').mkdir()
+    (template / 'portable/example.cpp').write_text('// initial source\n', encoding='utf-8')
+    for args in (
+        ('add', '.'),
+        ('commit', '-m', 'Change fixture'),
+        ('tag', '-a', 'v0.2.0', '-m', 'Existing portable baseline'),
+    ):
+        subprocess.run(['git', *args], cwd=template, text=True, capture_output=True, check=True)
+    return template
 
 
 class GitFixture(unittest.TestCase):
@@ -19,16 +58,7 @@ class GitFixture(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='convolver-version-')
         self.addCleanup(self.temp.cleanup)
         self.repo = Path(self.temp.name) / 'repo'
-        self.repo.mkdir()
-        self.git('init', '-b', 'main')
-        self.git('config', 'user.name', 'Version test')
-        self.git('config', 'user.email', 'version@example.invalid')
-        self.git('config', 'commit.gpgsign', 'false')
-        self.git('config', 'tag.gpgsign', 'false')
-        self.write('VERSION', '0.2.0\n')
-        self.write('portable/example.cpp', '// initial source\n')
-        self.commit()
-        self.git('tag', '-a', 'v0.2.0', '-m', 'Existing portable baseline')
+        shutil.copytree(repository_template(), self.repo)
 
     def git(self, *args, check=True):
         return subprocess.run(['git', *args], cwd=self.repo, text=True, capture_output=True, check=check).stdout.strip()
@@ -50,13 +80,53 @@ class GitFixture(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(SCRIPT), *args], cwd=self.repo, text=True, capture_output=True, check=False, env=env
         )
+        return self.check_result(result, ok)
+
+    def check_result(self, result, ok):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         if not ok:
             self.assertIn('Versioning failed:', result.stderr)
         return result
 
 
-class VersioningTests(GitFixture):
+class CliTests(GitFixture):
+    def test_cli_subprocess_entrypoint(self):
+        self.write('docs/guide.md', 'Documentation\n')
+        self.commit()
+        self.run_version()
+
+
+class InProcessFixture(GitFixture):
+    def run_version(self, *args, ok=True, env=None):
+        if env is None:
+            env = {name: value for name, value in os.environ.items() if name != 'GITHUB_ACTIONS'}
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = 0
+        here = Path.cwd()
+        try:
+            os.chdir(self.repo)
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+                stack.enter_context(mock.patch.object(sys, 'argv', [str(SCRIPT), *args]))
+                stack.enter_context(contextlib.redirect_stdout(stdout))
+                stack.enter_context(contextlib.redirect_stderr(stderr))
+                try:
+                    status = version_source.main()
+                    if isinstance(status, int):
+                        code = status
+                except SystemExit as stop:
+                    if isinstance(stop.code, int):
+                        code = stop.code
+                    elif stop.code:
+                        stderr.write(str(stop.code) + '\n')
+                        code = 1
+        finally:
+            os.chdir(here)
+        result = subprocess.CompletedProcess([str(SCRIPT), *args], code, stdout.getvalue(), stderr.getvalue())
+        return self.check_result(result, ok)
+
+
+class VersioningTests(InProcessFixture):
     def test_source_change_commits_version_and_annotated_tag_once(self):
         self.write('portable/example.cpp', '// changed source\n')
         self.commit()
@@ -275,35 +345,38 @@ class VersioningTests(GitFixture):
         self.run_version(ok=False)
 
 
-class StepLabelTests(GitFixture):
+class StepLabelTests(InProcessFixture):
     """version:minor and version:major labels on merged pull requests (DOC-20),
-    read through a stand-in for the GitHub CLI that answers from a JSON map of
-    commit to labels."""
+    read through an in-process stand-in for the GitHub CLI that answers from a
+    JSON map of commit to labels."""
 
     def setUp(self):
         super().setUp()
-        self.bin = Path(self.temp.name) / 'bin'
-        self.bin.mkdir()
-        self.labels = Path(self.temp.name) / 'labels.json'
-        self.calls = Path(self.temp.name) / 'calls.txt'
-        # A Python stand-in, started through gh.cmd on Windows, which cannot
-        # run a script by its #! line.
-        gh = self.bin / ('gh.py' if os.name == 'nt' else 'gh')
-        if os.name == 'nt':
-            (self.bin / 'gh.cmd').write_text(f'@"{sys.executable}" "{gh}" %*\r\n', encoding='utf-8')
-        gh.write_text(
-            '#!' + sys.executable + '\n'
-            'import json, sys\n'
-            f'open({str(self.calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
-            'commit = sys.argv[2].split("/")[-2]\n'
-            f'print("\\n".join(json.load(open({str(self.labels)!r})).get(commit, [])))\n',
-            encoding='utf-8',
-        )
-        gh.chmod(0o755)
-        self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ.get('PATH', ''))
+        self.label_map = {}
+        self.calls = []
+        self.gh_fail = False
+        real_run = subprocess.run
+
+        def fake_run(cmd, *args, **kwargs):
+            if isinstance(cmd, (list, tuple)) and cmd and Path(cmd[0]).stem.lower() == 'gh':
+                self.calls.append(' '.join(cmd[1:]))
+                if self.gh_fail:
+                    if kwargs.get('check'):
+                        raise subprocess.CalledProcessError(1, cmd, output='', stderr='gh failed\n')
+                    return subprocess.CompletedProcess(cmd, 1, stdout='', stderr='gh failed\n')
+                commit = cmd[2].split('/')[-2]
+                stdout = '\n'.join(self.label_map.get(commit, []))
+                if stdout:
+                    stdout += '\n'
+                return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr='')
+            return real_run(cmd, *args, **kwargs)
+
+        patcher = mock.patch.object(subprocess, 'run', side_effect=fake_run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def label(self, mapping):
-        self.labels.write_text(json.dumps(mapping), encoding='utf-8')
+        self.label_map = dict(mapping)
 
     def change_source(self, text):
         self.write('portable/example.cpp', text)
@@ -313,9 +386,9 @@ class StepLabelTests(GitFixture):
     def test_unlabelled_pull_requests_get_a_patch(self):
         self.change_source('// patch\n')
         self.label({})
-        self.run_version('--labels-from', 'owner/repo', env=self.env)
+        self.run_version('--labels-from', 'owner/repo')
         self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.1\n')
-        self.assertIn('repos/owner/repo/commits/', self.calls.read_text(encoding='utf-8'))
+        self.assertIn('repos/owner/repo/commits/', '\n'.join(self.calls))
 
     def test_minor_label_resets_patch(self):
         self.git('tag', '-d', 'v0.2.0')
@@ -324,7 +397,7 @@ class StepLabelTests(GitFixture):
         self.git('tag', '-a', 'v0.2.3', '-m', 'Patched baseline')
         commit = self.change_source('// minor\n')
         self.label({commit: ['documentation', 'version:minor']})
-        result = self.run_version('--labels-from', 'owner/repo', env=self.env)
+        result = self.run_version('--labels-from', 'owner/repo')
         self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.3.0\n')
         self.assertEqual(self.git('rev-parse', 'v0.3.0^{}'), self.git('rev-parse', 'HEAD'))
         self.assertIn('version:minor', result.stdout)
@@ -334,14 +407,14 @@ class StepLabelTests(GitFixture):
         second = self.change_source('// major\n')
         third = self.change_source('// patch\n')
         self.label({first: ['version:minor'], second: ['version:major'], third: []})
-        self.run_version('--labels-from', 'owner/repo', env=self.env)
+        self.run_version('--labels-from', 'owner/repo')
         self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '1.0.0\n')
 
     def test_label_does_not_lower_an_explicit_version(self):
         self.write('VERSION', '0.4.0\n')
         commit = self.change_source('// explicit\n')
         self.label({commit: ['version:minor']})
-        self.run_version('--labels-from', 'owner/repo', env=self.env)
+        self.run_version('--labels-from', 'owner/repo')
         self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.4.0\n')
         self.assertEqual(self.git('rev-parse', 'v0.4.0^{}'), commit)
 
@@ -349,17 +422,14 @@ class StepLabelTests(GitFixture):
         self.write('docs/guide.md', 'Documentation\n')
         self.commit()
         self.label({self.git('rev-parse', 'HEAD'): ['version:minor']})
-        self.run_version('--labels-from', 'owner/repo', env=self.env)
+        self.run_version('--labels-from', 'owner/repo')
         self.assertEqual(self.git('tag', '--list', 'v0.3.0'), '')
-        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.calls, [])
 
     def test_unreadable_labels_stop_versioning(self):
         self.change_source('// labels unknown\n')
-        failing = 'import sys\nsys.exit(1)\n'
-        (self.bin / ('gh.py' if os.name == 'nt' else 'gh')).write_text(
-            '#!' + sys.executable + '\n' + failing, encoding='utf-8'
-        )
-        self.run_version('--labels-from', 'owner/repo', ok=False, env=self.env)
+        self.gh_fail = True
+        self.run_version('--labels-from', 'owner/repo', ok=False)
         self.assertEqual((self.repo / 'VERSION').read_text(encoding='utf-8'), '0.2.0\n')
         self.assertEqual(self.git('tag', '--list', 'v0.2.1'), '')
 

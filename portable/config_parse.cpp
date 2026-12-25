@@ -166,7 +166,7 @@ struct Parser {
                                 std::to_string(max_decoded_samples) + " samples.",
                             .fix = "Use shorter delays."});
             total += truncated;
-            result.push_back({field.text, field.column, ms, truncated});
+            result.push_back({field.text, ms, truncated});
         }
         return result;
     }
@@ -200,8 +200,7 @@ struct Parser {
                                    ", or raise the channel count on the header line."});
             if (gain == 0)
                 gain = std::copysign(1.0f, integral);
-            result.push_back(
-                {field.text, field.column, static_cast<std::size_t>(std::abs(integral)), gain});
+            result.push_back({field.text, static_cast<std::size_t>(std::abs(integral)), gain});
         }
         return result;
     }
@@ -445,8 +444,6 @@ ParsedDocument parse_configuration_text(std::string_view text,
                           "the IR file, its channel, the input channels and the output channels.",
                       .fix = "Add the missing lines, or remove the incomplete path."});
     }
-    for (const auto& t : header)
-        cfg.header_tokens.push_back(t.text);
     cfg.header_line = h.number;
     const auto counts = "a whole number up to " + std::to_string(max_channel_count);
     cfg.sample_rate = static_cast<int>(
@@ -465,8 +462,6 @@ ParsedDocument parse_configuration_text(std::string_view text,
                       .cause = "The sample rate and both channel counts must be at least 1.",
                       .fix = "Correct the first three numbers on line " + std::to_string(h.number) +
                              "."});
-    cfg.input_delay_line = content[1].number;
-    cfg.output_delay_line = content[2].number;
     cfg.input_delays = p.delays(content[1], cfg.input_channels, cfg.sample_rate);
     cfg.output_delays = p.delays(content[2], cfg.output_channels, cfg.sample_rate);
     if ((content.size() - 3) / 4 > max_filter_paths)
@@ -494,8 +489,6 @@ ParsedDocument parse_configuration_text(std::string_view text,
         path.channel_location = p.at(channel.number, channel.tokens.front().column);
         path.ir_channel = p.integer(channel, channel.tokens.front(), 255, "the IR channel",
                                     "a whole number from 0 to 255");
-        path.input_line = content[i + 2].number;
-        path.output_line = content[i + 3].number;
         path.inputs = p.routes(content[i + 2], cfg.input_channels);
         path.outputs = p.routes(content[i + 3], cfg.output_channels);
         cfg.paths.push_back(std::move(path));

@@ -244,11 +244,6 @@ std::string system_words(std::string_view reason);
 std::unique_ptr<SoundFile> open_stored_samples(const std::filesystem::path&,
                                                const StoredSamples& samples, bool headerless,
                                                std::string_view hint = {});
-// DIAG-1: what to do about a sound file that cannot be read because of its
-// content, added to the reason by both readers.
-inline constexpr std::string_view damaged_file_advice =
-    "the file is damaged or incomplete, or is not a sound file; export it again from the "
-    "program that made it";
 // A headerless file or stream whose length is not a whole number of frames.
 inline Advice raw_incomplete_frame() {
     return {
@@ -268,13 +263,7 @@ Advice invalid_sample_message(const std::filesystem::path& path, std::uint64_t f
                               std::optional<RawEncoding> raw = std::nullopt);
 // Bytes per raw sample; throws std::invalid_argument for pcm8.
 std::size_t raw_sample_bytes(SampleType);
-// One raw sample as float. `width` must be raw_sample_bytes(e.sample), which
-// the readers validate and keep (IO-14); a width of 0 or more than 8 decodes
-// as NaN, which the readers refuse. Integers are scaled by 2^-(bits-1), as
-// libsndfile does.
-float decode_raw(const std::byte*, RawEncoding, std::size_t width) noexcept;
-// PERF-42: `count` samples from `p` into `out`, each exactly as decode_raw()
-// decodes it, a block at a time (native-order 32-bit float is copied).
-void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding, std::size_t width,
-                        float* out) noexcept;
+// PERF-42: decode a block of samples after the reader has validated the
+// encoding with raw_sample_bytes(). Native-order 32-bit floats are copied.
+void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding, float* out) noexcept;
 } // namespace convolver::detail

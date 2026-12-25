@@ -196,7 +196,7 @@ jobs:
         run: |
           cmake --build build-accelerate
           ctest --test-dir build-accelerate --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent|response-analysis'
           version="$(./build-accelerate/convolver --version)"
           echo "$version"
           grep -q 'FFT backend: Accelerate' <<<"$version"
@@ -207,6 +207,8 @@ jobs:
       # this step is its core suite with the compiler of each native job
       # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
       # which ships Accelerate, Release without sanitizers since CI-86).
+      # TEST-11: response analysis uses its own FFT. FFTW already tested
+      # it with these flags on Linux. On macOS keep one Release run too.
       - name: Build and test the built-in PFFFT backend
         if: matrix.part != 'fftw'
         run: |
@@ -217,7 +219,7 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-pffft
           ctest --test-dir build-pffft --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent${{ runner.os == 'Linux' && '|response-analysis' || '' }}'
           version="$(./build-pffft/convolver --version)"
           echo "$version"
           pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
@@ -235,7 +237,7 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-ooura
           ctest --test-dir build-ooura --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent|response-analysis'
           ./build-ooura/convolver --version
       - name: Compare FFTW and Ooura output
         if: matrix.part != 'fftw'

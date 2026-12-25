@@ -3125,8 +3125,7 @@ void status_lines() {
                 contains(started_line(g, stereo, 64, nullptr, false), "Convolver never resamples"),
             "silent start line does not explain");
     g.load(saved_failure, stereo);
-    require(contains(loaded_line(g, true), "Convolver plays silence: no filter is stored") &&
-                contains(loaded_line(g, true), "plays silence"),
+    require(contains(loaded_line(g, true), "Convolver plays silence: no filter is stored"),
             "saved failure load line");
 
     // The file: one dated line per message, with the version and format, and

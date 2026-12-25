@@ -234,7 +234,7 @@ failed; `lifecycle::parse` turns it into a fixed regression.
 | `native.host_lifecycle` | `HostFilter` and `HostProcessor` with only what the contract asks of an adapter ([`host_lifecycle_tests.cpp`](../../tests/native/host_lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, Gain and Latency |
 | `vst3.lifecycle` | The processor through its SDK interfaces ([`lifecycle_tests.cpp`](../../tests/vst3/lifecycle_tests.cpp)) | The same, bypass and the settings saved with the state, and state holding settings |
 | `au.lifecycle` | The unit through the Audio Unit API, macOS only ([`lifecycle_tests.cpp`](../../tests/au/lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, and Gain; formats bind once the unit has rendered |
-| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker |
+| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker. The audio-thread guard checks that taking a refused reply neither allocates nor locks (ROBUST-30) |
 
 **Length.** `CONVOLVER_LIFECYCLE_LENGTH` sets how many operations are enumerated
 after each start: 4, or 3 in sanitizer builds, where a sequence is ten to
@@ -507,6 +507,12 @@ pixels as the level falls and after Clear Peaks (PLUG-113). It keeps a
 picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
+
+The VST3 and Audio Unit editor tests isolate Recent Filters and Response preferences.
+CTest keeps them beside the [test log](ci.md#evidence-from-failed-ci-runs).
+Direct runs use a fresh temporary folder even if the shell sets
+`CONVOLVER_LOG` to a personal log. The Audio Unit test reopens the same
+preferences in its child process. Manual logs remain for diagnosis.
 
 Both VST3 editor tests use `delayed_gain_report` (PLUG-102) to hold back a
 Gain mode report. The host disconnects the controller from the processor,
@@ -966,7 +972,12 @@ The tests register the unit inside the test process with
 installs the component for the runner's user and runs `auval -strict` and
 [pluginval](#pluginval). Its `tests/au/remote_view.swift` opens the installed
 unit's window as GarageBand does, out of process through Apple's view
-hosting, and in process, with 1200 by 900 remembered: out of process it
+hosting, and in process. The probe temporarily replaces the current user's
+Response preferences to remember 1200 by 900. It stops on a read error
+and restores the original on exit. If interrupted, look for the original
+beside `response-view.txt` with the suffix `.remote-view-<UUID>`.
+
+Out of process it
 must open at 560 by 640 (AU-28) and keep that size when given another, in
 process at the remembered size and then the given one, never collapsed to
 the top line (AU-26). AU-27: it finds Choose Filter, Show, Gain and
@@ -1072,7 +1083,10 @@ states from the release's own unit.
   for the tests only); presets written by `convolver-preset` and lilv's own
   state round trip; long `run()` calls; filter files through the worker, run
   on a thread, synchronously (as when a host free-wheels) and with answers
-  delivered inside `run()`, without a worker, and with scheduling that fails;
+  delivered inside `run()`, without a worker, and with scheduling that fails.
+  `refused_responses` checks status, notifications, saved paths and audio
+  when the host accepts work but refuses the answers, including after a
+  restore or with requests worked out of order (ROBUST-30). Other cases cover
   failed files of every kind; a file chosen again while its filter plays,
   whose tail rings on exactly as without it, and the same name with changed
   contents, which loads, and state carrying a VST3 state's settings, which

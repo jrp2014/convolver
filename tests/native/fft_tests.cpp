@@ -3,7 +3,6 @@
 #include "kernels.hpp"
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -14,13 +13,6 @@
 #include <thread>
 #include <vector>
 
-// The transform length for a block of b frames: twice the block, rounded up
-// to a power of two of at least 4, as the engine asks for (twice a partition
-// block, PERF-2) and as Ooura and Accelerate need. PFFFT hands lengths under
-// 32 to Ooura, so b = 16 (32 points) is the first it transforms itself.
-std::size_t transform_length(std::size_t b) {
-    return std::max<std::size_t>(4, std::bit_ceil(2 * b));
-}
 void near(float actual, double expected) {
     if (!std::isfinite(actual) || std::abs(actual - expected) > 2e-5 * (1 + std::abs(expected)))
         throw std::runtime_error("FFT oracle mismatch");
@@ -85,52 +77,57 @@ int main() {
                     throw std::runtime_error("Delayed impulse inverse mismatch at sample " +
                                              std::to_string(i) + " of " + std::to_string(n));
         }
-        const auto modes =
-            convolver::fft_supports_wisdom()
-                ? std::vector{convolver::FftPlanning::estimate, convolver::FftPlanning::measure,
-                              convolver::FftPlanning::patient, convolver::FftPlanning::exhaustive}
-                : std::vector{convolver::FftPlanning::estimate};
-        for (auto mode : modes)
-            for (std::size_t b : {1U, 2U, 3U, 7U, 8U, 15U, 16U, 17U, 64U, 127U}) {
-                const auto n = transform_length(b);
-                // A time limit (FFTW only) must still yield a correct plan.
-                // Exhaustive plans are always limited: unlimited, they take
-                // seconds from 32 points up (native.engine plans its smallest
-                // layout unlimited).
-                const bool limit = convolver::fft_supports_wisdom() &&
-                                   (b % 2 || mode == convolver::FftPlanning::exhaustive);
-                convolver::detail::RealFft fft(n, {mode, false, limit ? 0.05 : 0.0});
-                for (int kind = 0; kind < 4; ++kind) {
-                    std::vector<float> input(n);
-                    for (std::size_t i = 0; i < n; ++i)
-                        input[i] = kind == 0   ? 1.f
-                                   : kind == 1 ? (i % 2 ? -1.f : 1.f)
-                                   : kind == 2 ? (i == 0 ? 1.f : 0.f)
-                                               : float(std::sin(double(i) * .37) +
-                                                       .25 * std::cos(double(i) * .21));
-                    std::copy(input.begin(), input.end(), fft.time());
-                    fft.forward();
-                    for (std::size_t k = 0; k <= n / 2; ++k) {
-                        double re = 0, im = 0;
-                        for (std::size_t i = 0; i < n; ++i) {
-                            const double angle =
-                                -2 * std::numbers::pi * double(k) * double(i) / double(n);
-                            re += input[i] * std::cos(angle);
-                            im += input[i] * std::sin(angle);
-                        }
-                        near(fft.frequency()[2 * k], re);
-                        near(fft.frequency()[2 * k + 1], im);
+        // RealFft receives the transform length, not a block size. Each
+        // length needs just one pass per distinct planning option.
+        const auto check_dft = [](std::size_t n, convolver::FftOptions options) {
+            convolver::detail::RealFft fft(n, options);
+            for (int kind = 0; kind < 4; ++kind) {
+                std::vector<float> input(n);
+                for (std::size_t i = 0; i < n; ++i)
+                    input[i] =
+                        kind == 0   ? 1.f
+                        : kind == 1 ? (i % 2 ? -1.f : 1.f)
+                        : kind == 2
+                            ? (i == 0 ? 1.f : 0.f)
+                            : float(std::sin(double(i) * .37) + .25 * std::cos(double(i) * .21));
+                std::copy(input.begin(), input.end(), fft.time());
+                fft.forward();
+                for (std::size_t k = 0; k <= n / 2; ++k) {
+                    double re = 0, im = 0;
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const double angle =
+                            -2 * std::numbers::pi * double(k) * double(i) / double(n);
+                        re += input[i] * std::cos(angle);
+                        im += input[i] * std::sin(angle);
                     }
-                    fft.inverse();
-                    for (std::size_t i = 0; i < n; ++i)
-                        near(fft.time()[i] / float(n), input[i]);
+                    near(fft.frequency()[2 * k], re);
+                    near(fft.frequency()[2 * k + 1], im);
                 }
+                fft.inverse();
+                for (std::size_t i = 0; i < n; ++i)
+                    near(fft.time()[i] / float(n), input[i]);
             }
+        };
+        for (std::size_t n : {4U, 8U, 16U, 32U, 64U, 128U, 256U}) {
+            if (!convolver::fft_supports_wisdom()) {
+                check_dft(n, {});
+                continue;
+            }
+            // FFTW with and without a time limit. Unlimited exhaustive
+            // planning is covered by native.engine's smallest layout.
+            for (auto mode : {convolver::FftPlanning::estimate, convolver::FftPlanning::measure,
+                              convolver::FftPlanning::patient}) {
+                if (n != 128)
+                    check_dft(n, {mode, false, 0.05});
+                if (n == 4 || n == 16 || n == 32 || n == 128)
+                    check_dft(n, {mode, false});
+            }
+            check_dft(n, {convolver::FftPlanning::exhaustive, false, 0.05});
+        }
         // Larger transforms take other code paths (Ooura recurses above 512 points).
         // Check a spread of bins against the direct DFT and the full round trip,
         // up to the offline engine's 131,072-point transforms.
-        for (std::size_t b : {300U, 1024U, 4096U, 16384U, 65536U}) {
-            const auto n = transform_length(b);
+        for (std::size_t n : {1024U, 2048U, 8192U, 32768U, 131072U}) {
             convolver::detail::RealFft fft(n);
             std::vector<float> input(n);
             for (std::size_t i = 0; i < n; ++i)

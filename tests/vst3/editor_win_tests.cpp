@@ -19,6 +19,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "../native/editor_log.hpp"
 #include "../native/usable_sizes.hpp"
 #include "editor_win.hpp"
 #include "host_log.hpp"
@@ -1007,7 +1008,7 @@ void window(const fs::path& picture) {
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "activate");
 
-    // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
+    // The recent files beside this test's isolated log.
     convolver::forget_recent_files();
     // EDGE-2: the Response view's remembered choices start afresh, whatever
     // an earlier run left.
@@ -3435,6 +3436,7 @@ int main(int argc, char** argv) {
         check();
     };
     try {
+        convolver::test::isolate_editor_preferences("vst3.editor");
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);

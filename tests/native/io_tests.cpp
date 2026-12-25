@@ -1154,7 +1154,12 @@ void raw_encoding_tests(const fs::path& dir) {
         }
         rejects([&] { AudioReader bad(p, RawSpec{48000, 1}, c.encoding); });
     }
-    rejects([&] { AudioReader r(p, RawSpec{48000, 1}, {SampleType::pcm8, false}); });
+    try {
+        AudioReader r(p, RawSpec{48000, 1}, {SampleType::pcm8, false});
+        throw std::runtime_error("RAW pcm8 accepted");
+    } catch (const std::invalid_argument&) {
+        // The encoding itself was refused, before checking the file size.
+    }
     // The encoding is ignored when the file has a header.
     wave(dir / "header.wav", 48000, 1, {.5f});
     {
@@ -1379,8 +1384,6 @@ void wave64_tests(const fs::path& dir) {
                     std::string::npos,
                 "a Wave64 file cut short after opening is read as shorter: " + why);
     }
-#endif
-#ifndef _WIN32
     // Through a pipe the header cannot be looked at first: a Wave64 file
     // that libsndfile reports as integer PCM is refused, as an extensible
     // header's float, A-law or µ-law samples are reported so. One it reports
@@ -1463,17 +1466,34 @@ void wave64_tests(const fs::path& dir) {
     convolver::test::extensible_wave64(dir / "empty.w64", 1, 3, 32, "");
     (void)message([&] { load_configuration(dir / "empty.w64"); });
 }
-// PERF-42: a block decodes as decode_raw() decodes each sample, bit for bit
-// (any NaN as a NaN: a 32-bit x86 return may quiet a signalling one, and the
-// readers refuse both), for every sample type, byte order, and the widths no
-// reader keeps.
+// Scalar reference for the five supported RAW sample types.
+float decode_raw(const std::byte* p, RawEncoding e, std::size_t width) {
+    std::uint64_t v = 0;
+    for (std::size_t i = 0; i < width; ++i) {
+        const auto byte = std::to_integer<std::uint64_t>(p[e.big_endian ? width - 1 - i : i]);
+        v |= byte << (8 * i);
+    }
+    if (e.sample == SampleType::float32)
+        return std::bit_cast<float>(static_cast<std::uint32_t>(v));
+    if (e.sample == SampleType::float64)
+        return static_cast<float>(std::bit_cast<double>(v));
+    // A signed PCM value wraps at the sign bit. Scale its range to [-1, 1).
+    const auto bits = static_cast<int>(8 * width);
+    const auto sign = std::int64_t{1} << (bits - 1);
+    auto value = static_cast<std::int64_t>(v);
+    if (value >= sign)
+        value -= 2 * sign;
+    return static_cast<float>(std::ldexp(static_cast<double>(value), 1 - bits));
+}
+// PERF-42: compare bit for bit, allowing any NaN for a NaN. A 32-bit x86
+// return may quiet a signalling one, and the readers refuse both.
 void raw_block_tests() {
-    using detail::decode_raw;
     using detail::decode_raw_samples;
     // Nothing to decode, from a buffer never allocated (an empty file's).
-    decode_raw_samples(nullptr, 0, RawEncoding{SampleType::float32, false}, 4, nullptr);
+    decode_raw_samples(nullptr, 0, {SampleType::float32, std::endian::native == std::endian::big},
+                       nullptr);
     std::uint64_t state = 42;
-    std::vector<std::byte> bytes(8 * 1000 + 8);
+    std::vector<std::byte> bytes(8 * 1000);
     for (auto& b : bytes)
         b = std::byte(detail::splitmix64(state) & 255);
     // Integers' extremes, and float zeros, infinities and NaNs, among the noise.
@@ -1483,26 +1503,23 @@ void raw_block_tests() {
         bytes[16 + i] = std::byte(i ? 0 : 0x80);
     }
     for (const auto sample : {SampleType::pcm16, SampleType::pcm24, SampleType::pcm32,
-                              SampleType::float32, SampleType::float64, SampleType::pcm8})
-        for (const bool big : {false, true})
-            for (const std::size_t width :
-                 {std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{3}, std::size_t{4},
-                  std::size_t{8}, std::size_t{9}}) {
-                const RawEncoding encoding{sample, big};
-                const std::size_t count =
-                    width ? (bytes.size() - 8) / std::max<std::size_t>(width, 1) : 100;
-                std::vector<float> block(count, 7.f);
-                decode_raw_samples(bytes.data(), count, encoding, width, block.data());
-                for (std::size_t i = 0; i < count; ++i) {
-                    const auto one = decode_raw(bytes.data() + i * width, encoding, width);
-                    require(std::isnan(one) ? std::isnan(block[i])
-                                            : std::bit_cast<std::uint32_t>(one) ==
-                                                  std::bit_cast<std::uint32_t>(block[i]),
-                            "raw sample " + std::to_string(i) + " of width " +
-                                std::to_string(width) + (big ? " big-endian" : "") +
-                                " decodes differently in a block");
-                }
+                              SampleType::float32, SampleType::float64}) {
+        const auto width = detail::raw_sample_bytes(sample);
+        const auto count = bytes.size() / width;
+        for (const bool big : {false, true}) {
+            const RawEncoding encoding{sample, big};
+            std::vector<float> block(count, 7.f);
+            decode_raw_samples(bytes.data(), count, encoding, block.data());
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto one = decode_raw(bytes.data() + i * width, encoding, width);
+                require(std::isnan(one) ? std::isnan(block[i])
+                                        : std::bit_cast<std::uint32_t>(one) ==
+                                              std::bit_cast<std::uint32_t>(block[i]),
+                        "raw sample " + std::to_string(i) + " of width " + std::to_string(width) +
+                            (big ? " big-endian" : "") + " decodes differently in a block");
             }
+        }
+    }
 }
 
 void shared_filter_files(const fs::path& dir) {

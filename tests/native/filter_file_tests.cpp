@@ -41,6 +41,7 @@ namespace fs = std::filesystem;
 using namespace convolver;
 using convolver::test::b_format_wave;
 namespace {
+using ::convolver::test::rejects;
 using ::convolver::test::require;
 bool has(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
@@ -391,12 +392,10 @@ void run(const fs::path& dir) {
                 detail::advice_text(why.message));
 
     // The command line keeps its own advice.
-    try {
-        load_configuration(dir / "crossover.cfg", ConfigurationSelection{44100, 2, 2});
-        require(false, "crossover.cfg accepted for 2 outputs");
-    } catch (const std::runtime_error& e) {
-        require(has(e.what(), "--output-channels"), std::string("CLI advice: ") + e.what());
-    }
+    const auto cli = rejects(
+        [&] { load_configuration(dir / "crossover.cfg", ConfigurationSelection{44100, 2, 2}); },
+        "crossover.cfg for 2 outputs");
+    require(has(cli, "--output-channels"), "CLI advice: " + cli);
 
     // A rejection that carries no filter says only what is known.
     for (const auto kind : {HostFailureKind::channels, HostFailureKind::sample_rate}) {
@@ -559,11 +558,54 @@ void wider_bus(const fs::path& dir) {
                 "the window's reference lines do not name the list entry");
     }
     // The command line still selects exactly.
-    try {
-        load_configuration(dir / "wide-2x6.cfg", ConfigurationSelection{44100, 6, 6});
-        require(false, "the command line took a 2-in filter for 6 inputs");
-    } catch (const std::runtime_error&) {
-    }
+    const auto mismatch = rejects(
+        [&] { load_configuration(dir / "wide-2x6.cfg", ConfigurationSelection{44100, 6, 6}); },
+        "a 2-in filter for 6 inputs");
+    require(has(mismatch, "2 input channels, not 6"), "CLI channel refusal: " + mismatch);
+}
+
+// ROBUST-31: change a source between selection and decoding, keeping the
+// rate and channel counts the same. No timing or concurrent writer needed.
+void list_changes(const fs::path& dir) {
+    const auto list = dir / "changing-list.txt";
+    const auto entry = dir / "changing.wav";
+    const HostLayout stereo{48000, 2, 2};
+    const auto changed = [&](const std::string& what, const auto& replace) {
+        auto reader = detail::libsndfile_files();
+        int passes = 0;
+        reader.before_read = [&](const fs::path& path) {
+            if (path.filename() == list.filename() && ++passes == 2)
+                replace();
+        };
+        FilterFileFailure why;
+        std::vector<std::string> files;
+        const auto state = read_filter_file(detail::utf8_string(list), stereo, reader, why, &files);
+        require(!state && files.empty() && why.kind == HostFailureKind::filter_file &&
+                    has(why.message.problem, "configuration list changed while it was read"),
+                what + ": expected a changed list refusal, got " +
+                    detail::advice_text(why.message));
+    };
+    const auto stable = [&](std::size_t inputs) {
+        FilterFileFailure why;
+        const auto state =
+            read_filter_file(detail::utf8_string(list), stereo, detail::libsndfile_files(), why);
+        require(state && state->configuration && state->configuration->input_channels == inputs,
+                "wrong routing for an unchanged list: " + detail::advice_text(why.message));
+    };
+    std::ofstream(list) << "changing.wav\n";
+    impulse(entry, 48000, 4);
+    stable(2);
+    changed("B-format marking added", [&] { b_format_wave(entry); });
+    stable(4);
+    changed("B-format marking removed", [&] { impulse(entry, 48000, 4); });
+    changed("IR file replaced by a configuration", [&] {
+        std::ofstream(entry) << "48000 4 4 0\n0 0 0 0\n0 0 0 0\nmissing.wav\n0\n0\n0\n";
+    });
+    // The first entry wins every tie. Check the skipped entry too.
+    impulse(entry, 48000, 4);
+    impulse(dir / "other.wav", 48000, 4);
+    std::ofstream(list) << "changing.wav\nchanging.wav\n";
+    changed("skipped entry renamed", [&] { std::ofstream(list) << "changing.wav\nother.wav\n"; });
 }
 
 // EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
@@ -1138,7 +1180,6 @@ void single_read(const fs::path& dir) {
         std::optional<HostState> state;
         FilterFileFailure why;
         std::vector<fs::path> opened;
-        std::size_t opens = 0;
         [[nodiscard]] std::size_t times(const std::string& name) const {
             return static_cast<std::size_t>(std::count(opened.begin(), opened.end(), name));
         }
@@ -1148,12 +1189,12 @@ void single_read(const fs::path& dir) {
         sound_files_opened.clear();
         r.state = read_filter_file(detail::utf8_string(dir / name), host, counting, r.why);
         r.opened = sound_files_opened;
-        r.opens = r.opened.size();
         return r;
     };
     const auto once = [&](const std::string& name, const HostLayout& host) {
         auto r = read(name, host);
-        require(r.opens == 1, name + " opened " + std::to_string(r.opens) + " times");
+        require(r.opened.size() == 1,
+                name + " opened " + std::to_string(r.opened.size()) + " times");
         return r;
     };
     const auto exact = once("once-stereo.wav", stereo);
@@ -1232,9 +1273,10 @@ void single_read(const fs::path& dir) {
     // No more than before EDGE-1: the list and each entry tried as a sound
     // file in a first walk that reads their headers, then again in a second
     // that decodes the entries kept and their IRs.
-    require(list.opens <= 7, "the list's files opened " + std::to_string(list.opens) + " times");
-    std::cout << "single read: each single file opened once; the list's entries " << list.opens
-              << " times\n";
+    require(list.opened.size() <= 7,
+            "the list's files opened " + std::to_string(list.opened.size()) + " times");
+    std::cout << "single read: each single file opened once; the list's entries "
+              << list.opened.size() << " times\n";
 }
 // DIAG-25: only the command line has --raw-filter-format; a plug-in
 // (plugin) and convolver-preset (options) explain a raw filter that cannot
@@ -1345,6 +1387,7 @@ int main() {
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
         {"list_import", [&] { list_import(dir); }},
+        {"list_changes", [&] { list_changes(dir); }},
         {"list_labels", [&] { list_labels(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},

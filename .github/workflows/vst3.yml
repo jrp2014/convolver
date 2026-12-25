@@ -42,6 +42,7 @@ jobs:
   # (scripts/ci_scope.py, docs/develop/ci.md#documentation-only-pull-requests).
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     # Reads this workflow's earlier runs, and the main commit each tested
     # against (its scope job's notice), to carry a passed result forward
     # (CI-53).
@@ -103,34 +104,27 @@ jobs:
       - name: 'Full run: later pushes compare with this commit'
         if: steps.scope.outputs.proving == 'true'
         run: echo "Every job of this workflow runs, on every platform (CI-53)."
-  # CI-7: the newest SDK release is resolved once per run, here, and every
-  # job below builds exactly that release from this lock file, so the jobs
-  # of one run cannot build against different releases.
-  sdk:
-    needs: scope
-    if: needs.scope.outputs.build == 'true'
-    name: Newest VST3 SDK
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - name: Resolve and record it
+      # TEST-11: resolve the SDK on this runner to avoid a second queue
+      # before the builds. CI-7: every job uses the same release.
+      - name: Resolve and record the newest VST3 SDK
+        if: steps.scope.outputs.build == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/lock"
           python3 scripts/release/resolve.py dependencies --cache "$RUNNER_TEMP/downloads" \
             --lock "$RUNNER_TEMP/lock/vst3-sdk-lock.json" \
             vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - uses: actions/upload-artifact@v7
+        if: steps.scope.outputs.build == 'true'
         with:
           name: vst3-sdk-lock
           path: ${{ runner.temp }}/lock/vst3-sdk-lock.json
           if-no-files-found: error
       - name: Explain a failure that may come from a new upstream release
-        if: failure()
+        if: failure() && steps.scope.outputs.build == 'true'
         run: python3 scripts/release/resolve.py explain-failure
   vst3:
-    # Skipped with the sdk job when the scope job finds nothing to build.
-    needs: [scope, sdk]
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
     name: vst3 (${{ matrix.os }}, ${{ matrix.fft }}${{ matrix.arch && format(', {0}', matrix.arch) || '' }})
     strategy:
       fail-fast: false
@@ -148,7 +142,7 @@ jobs:
         with:
           python-version: '3.x'
       # CI-6: the newest SDK release and its four submodules (resolved once
-      # by the sdk job, CI-7), recorded in the job summary (version, tag,
+      # by the scope job, CI-7), recorded in the job summary (version, tag,
       # commits and archive checksums).
       - name: Newest VST3 SDK
         id: sdk
@@ -492,8 +486,8 @@ jobs:
   # from source and cached (HOST-25): a build takes 20 to 33 minutes of the
   # limit.
   ardour:
-    # Skipped with the sdk job when the scope job finds nothing to build.
-    needs: sdk
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
     name: Ardour (headless)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -542,9 +536,10 @@ jobs:
   # started by hand (the overnight full CI and the release tag runs start it
   # so) and on the Monday run, never for pull requests or pushes to main.
   carla:
-    # Skipped with the sdk job when the scope job finds nothing to build.
-    needs: sdk
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: scope
+    if: >-
+      needs.scope.outputs.build == 'true' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     name: Carla (headless)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -591,8 +586,8 @@ jobs:
   # runs the core suite, so these run only VST3 tests; each entry builds
   # just what its tests run.
   sanitizers:
-    # Skipped with the sdk job when the scope job finds nothing to build.
-    needs: sdk
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -637,7 +632,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
-      # Resolved once by the sdk job (CI-7).
+      # Resolved once by the scope job (CI-7).
       - name: Newest VST3 SDK
         id: sdk
         uses: ./.github/actions/locked-sources

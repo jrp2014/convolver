@@ -20,16 +20,6 @@
 
 namespace convolver::au {
 namespace {
-// The Status parameter's values, in HostStatus order.
-constexpr auto& status_names = host_status_names;
-
-// The Latency parameter's value names, in host_latencies order.
-// PLUG-44: "0 frames", and the time at the host's rate where it is
-// known (`sample_rate` > 0): "256 frames (5.3 ms)".
-std::string latency_name(std::size_t frames, int sample_rate = 0) {
-    return latency_value_text(frames, sample_rate);
-}
-
 // A Latency value (an index) as a position in host_latencies: rounded,
 // within range, and the default if it is not a number.
 std::size_t latency_index(AudioUnitParameterValue value) noexcept {
@@ -145,16 +135,6 @@ std::optional<HostSettings> Effect::saved_settings(const SavedSettings& saved) {
     return s;
 }
 
-namespace {
-void add_line(std::string& lines, const std::string& line) {
-    if (line.empty())
-        return;
-    if (!lines.empty())
-        lines += '\n';
-    lines += line;
-}
-} // namespace
-
 bool Effect::observe_faults(bool now) noexcept {
     bool queued = false;
     if (const auto n = skipped_.take(now)[0]) { // ROBUST-17: renders while not running.
@@ -164,7 +144,7 @@ bool Effect::observe_faults(bool now) noexcept {
     if (!host())
         return queued;
     queued = core_.observe_faults().any() || queued;
-    std::string lines;
+    std::string line;
     try {
         // ROBUST-17: what the last render refused before it played held,
         // which the shared explanation cannot know. Read by its own count:
@@ -175,54 +155,53 @@ bool Effect::observe_faults(bool now) noexcept {
             refused_logged_ = refused;
             constexpr auto relaxed = std::memory_order_relaxed;
             const auto frames = std::to_string(refused_frames_.load(relaxed));
-            const auto outputs = std::to_string(refused_outputs_.load(relaxed));
+            const auto outputs = refused_outputs_.load(relaxed);
             switch (render_refusal_.load(relaxed)) {
             case refused_unconnected:
-                add_line(lines, "The last render it refused had no input connected: connect "
-                                "Convolver's input in the host.");
+                line = "The last render it refused had no input connected: connect "
+                       "Convolver's input in the host.";
                 break;
             case refused_pull:
-                add_line(lines, "The last render it refused could not get its input: the "
-                                "host's source returned error " +
-                                    std::to_string(refused_status_.load(relaxed)) + ".");
+                line = "The last render it refused could not get its input: the "
+                       "host's source returned error " +
+                       std::to_string(refused_status_.load(relaxed)) + ".";
                 break;
             case refused_buffers: {
                 const auto inputs = refused_inputs_.load(relaxed);
-                add_line(lines, inputs == 0 || outputs == "0"
-                                    ? std::string("The last render it refused had no input or "
-                                                  "no output buffers from the host.")
-                                    : "The last render it refused had " + std::to_string(inputs) +
-                                          " input and " + outputs +
-                                          " output buffers; Convolver takes up to " +
-                                          std::to_string(max_channels) + " of each.");
+                line = inputs == 0 || outputs == 0
+                           ? "The last render it refused had no input or "
+                             "no output buffers from the host."
+                           : "The last render it refused had " + std::to_string(inputs) +
+                                 " input and " + std::to_string(outputs) +
+                                 " output buffers; Convolver takes up to " +
+                                 std::to_string(max_channels) + " of each.";
                 break;
             }
             case refused_frames:
-                add_line(lines, "The last render it refused had " + frames +
-                                    " frames; the host had set up slices of up to " +
-                                    std::to_string(refused_largest_.load(relaxed)) + ".");
+                line = "The last render it refused had " + frames +
+                       " frames; the host had set up slices of up to " +
+                       std::to_string(refused_largest_.load(relaxed)) + ".";
                 break;
             case refused_format:
-                add_line(lines, "The last render it refused had " + outputs +
-                                    (outputs == "1" ? " output buffer" : " output buffers") +
-                                    ", or buffers too small for its " + frames +
-                                    " frames, for the output format the host had set.");
+                line = "The last render it refused had " + std::to_string(outputs) +
+                       (outputs == 1 ? " output buffer" : " output buffers") +
+                       ", or buffers too small for its " + frames +
+                       " frames, for the output format the host had set.";
                 break;
             case refused_bus:
-                add_line(lines, "The last render it refused asked for output bus " +
-                                    std::to_string(refused_bus_.load(relaxed)) +
-                                    "; Convolver has only bus 0.");
+                line = "The last render it refused asked for output bus " +
+                       std::to_string(refused_bus_.load(relaxed)) + "; Convolver has only bus 0.";
                 break;
             case refused_incomplete:
-                add_line(lines, "The last render it refused came without its time stamp or "
-                                "buffer list.");
+                line = "The last render it refused came without its time stamp or "
+                       "buffer list.";
                 break;
             case refused_buffer_size:
-                add_line(lines, "The last render it refused had an input or output buffer too "
-                                "small for its " +
-                                    frames +
-                                    " frames, or holding more than one channel; Convolver "
-                                    "takes one channel in each buffer.");
+                line = "The last render it refused had an input or output buffer too "
+                       "small for its " +
+                       frames +
+                       " frames, or holding more than one channel; Convolver "
+                       "takes one channel in each buffer.";
                 break;
             default:
                 break;
@@ -230,9 +209,9 @@ bool Effect::observe_faults(bool now) noexcept {
         }
     } catch (...) { // Out of memory for the message: the status still shows it.
     }
-    if (lines.empty())
+    if (line.empty())
         return queued;
-    core_.lines.add_each(std::move(lines));
+    core_.lines.add_each(std::move(line));
     return true;
 }
 
@@ -428,10 +407,6 @@ std::optional<ResponseAnalysis::Answer> Effect::response() {
     return core_.response();
 }
 
-void Effect::stop_response() {
-    core_.stop_response();
-}
-
 OSStatus Effect::GetParameterList(AudioUnitScope scope, AudioUnitParameterID* list, UInt32& count) {
     if (scope != kAudioUnitScope_Global)
         return AUBase::GetParameterList(scope, list, count);
@@ -453,7 +428,7 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
         FillInParameterName(info, CFSTR("Status"), false);
         info.unit = kAudioUnitParameterUnit_Indexed;
         info.minValue = 0;
-        info.maxValue = static_cast<AudioUnitParameterValue>(status_names.size() - 1);
+        info.maxValue = static_cast<AudioUnitParameterValue>(host_status_names.size() - 1);
         info.defaultValue = static_cast<AudioUnitParameterValue>(HostStatus::no_filter);
         // Readable, not writable: hosts show it and never automate it.
         info.flags = kAudioUnitParameterFlag_HasCFNameString | kAudioUnitParameterFlag_IsReadable |
@@ -512,14 +487,14 @@ OSStatus Effect::GetParameterValueStrings(AudioUnitScope scope, AudioUnitParamet
     std::vector<CFTypeRef> values;
     try {
         if (id == status_parameter)
-            for (const auto* name : status_names)
+            for (const auto* name : host_status_names)
                 names.push_back(cf_string(name));
         else if (id == gain_mode_parameter)
             for (std::size_t i = 0; i < gain_mode_count; ++i)
                 names.push_back(cf_string(gain_mode_label(static_cast<GainMode>(i))));
         else
             for (const auto frames : host_latencies)
-                names.push_back(cf_string(latency_name(frames)));
+                names.push_back(cf_string(latency_value_text(frames, 0)));
         for (const auto& name : names) {
             if (!name) // Out of memory: CFArrayCreate must not be handed a null.
                 return kAudioUnitErr_InvalidProperty;
@@ -598,17 +573,12 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = true;
         return noErr;
     }
-    if (id == meters_property) {
-        size = sizeof(CFDataRef);
-        writable = false;
-        return noErr;
-    }
     if (id == reset_meters_property || id == stop_response_property) {
         size = sizeof(UInt32);
         writable = true;
         return noErr;
     }
-    if (id == response_state_property || id == response_property) {
+    if (id == meters_property || id == response_state_property || id == response_property) {
         size = sizeof(CFDataRef);
         writable = false;
         return noErr;
@@ -777,7 +747,8 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const int rate = IsInitialized() ? static_cast<int>(std::lround(host_rate_.load())) : 0;
             try {
                 request->outString =
-                    cf_string(latency_name(host_latencies[latency_index(value)], rate)).release();
+                    cf_string(latency_value_text(host_latencies[latency_index(value)], rate))
+                        .release();
             } catch (...) {
                 return kAudioUnitErr_InvalidPropertyValue;
             }
@@ -800,13 +771,14 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const auto current = static_cast<AudioUnitParameterValue>(line.status);
             const auto value = request->inValue ? *request->inValue : current;
             // ROBUST-21: no value out of lround()'s range reaches it.
-            const bool listed = std::isfinite(value) && value > -1 &&
-                                value < static_cast<AudioUnitParameterValue>(status_names.size());
+            const bool listed =
+                std::isfinite(value) && value > -1 &&
+                value < static_cast<AudioUnitParameterValue>(host_status_names.size());
             const auto index = listed ? static_cast<long>(std::lround(value)) : -1;
             if (value == current)
                 text = line.text;
-            else if (index >= 0 && index < static_cast<long>(status_names.size()))
-                text = status_names[static_cast<std::size_t>(index)];
+            else if (index >= 0 && index < static_cast<long>(host_status_names.size()))
+                text = host_status_names[static_cast<std::size_t>(index)];
         } catch (...) {
             return kAudioUnitErr_InvalidPropertyValue;
         }
@@ -879,7 +851,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!data || size < sizeof(UInt32))
             return kAudioUnitErr_InvalidPropertyValue;
         try {
-            stop_response();
+            core_.stop_response();
         } catch (...) { // The analysis's own mutex failed: it finishes and is kept.
         }
         return noErr;

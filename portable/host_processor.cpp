@@ -351,7 +351,6 @@ struct HostProcessor::Impl {
         std::atomic<std::uint64_t> overs{0};
     };
     static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
-    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
     std::unique_ptr<OutputMeter[]> meters;
     std::atomic<std::uint64_t> metered{0}; // Frames since the last reset.
     std::atomic<std::uint64_t> meter_writes{0};
@@ -1025,8 +1024,6 @@ template <class Use> decltype(auto) with_played(const HostPlayback& p, Use&& use
     const auto laid_out = on_each_channel(*p.filter, p.each_channel);
     return use(laid_out);
 }
-} // namespace
-namespace {
 // LV2-10: HostProcessor::serial(), never repeated in the process.
 std::uint64_t next_serial() noexcept {
     static std::atomic<std::uint64_t> last{0};

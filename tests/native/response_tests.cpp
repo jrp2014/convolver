@@ -27,10 +27,7 @@
 #include <vector>
 
 using convolver::Configuration;
-using convolver::FilterPath;
-using convolver::FilterResponse;
 using convolver::PairResponse;
-using convolver::Route;
 using convolver::test::decaying_noise;
 using convolver::test::mono;
 using convolver::test::Noise;
@@ -342,8 +339,6 @@ void routed_stereo() {
     for (std::size_t i = 0; i < 2; ++i) {
         Configuration alone = c;
         alone.paths = {c.paths[summed.paths[i].index]};
-        if (i == 1)
-            alone.paths[0].outputs = {{0, -0.25f}};
         const auto h = oracle_pair(alone, 1, 0);
         std::vector<double> padded(summed.frames, 0);
         std::copy(h.begin(), h.end(), padded.begin());

@@ -168,7 +168,15 @@ ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
     if (const auto* k = shared_->find(identity)) {
         answer.state = k->response ? State::ready : State::failed;
         answer.response = k->response;
-        answer.failure = k->failure;
+        try {
+            if (!k->response && k->failure.empty())
+                answer.failure =
+                    "Convolver ran out of memory analysing this filter. It still plays.";
+            else
+                answer.failure = k->failure;
+        } catch (const std::bad_alloc&) {
+            // The caller can still see State::failed when there is no room for text.
+        }
         return answer;
     }
     answer.state = State::analysing;
@@ -232,14 +240,18 @@ void ResponseAnalysis::run() {
         } catch (const ResponseCancelled&) {
             cancelled = true;
         } catch (const std::bad_alloc&) {
-            result.failure = "Convolver ran out of memory analysing this filter. It still plays.";
+            // Leave both fields empty. The caller supplies the memory diagnostic.
         } catch (const std::exception& e) {
-            // The command line's words, without their "response analysis: ".
-            std::string_view why = e.what();
-            if (const auto colon = why.find("response analysis: "); colon == 0)
-                why.remove_prefix(std::string_view("response analysis: ").size());
-            result.failure = "Convolver could not analyse this filter: " + std::string(why) +
-                             ". It still plays.";
+            try {
+                std::string_view why = e.what();
+                constexpr std::string_view prefix = "response analysis: ";
+                if (why.starts_with(prefix))
+                    why.remove_prefix(prefix.size());
+                result.failure = "Convolver could not analyse this filter: " + std::string(why) +
+                                 ". It still plays.";
+            } catch (const std::bad_alloc&) {
+                // Formatting can also exhaust memory. Use the same empty result.
+            }
         }
         lock.lock();
         s.working = 0;

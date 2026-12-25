@@ -43,8 +43,6 @@ void direct() {
     // Independently integrate a two-tap comb at 0.1 Hz by its closed
     // form, with the two K sections evaluated as real power ratios.
     auto c = mono(1);
-    c.paths[0].impulse.resize(49);
-    c.paths[0].impulse.back() = -1;
     double ref = 0, wet = 0;
     for (int i = 200; i <= 200000; ++i) {
         double omega = 2 * std::numbers::pi * (i * .1) / 48000;

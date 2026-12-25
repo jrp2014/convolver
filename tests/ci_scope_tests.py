@@ -41,6 +41,12 @@ AU_GATE = re.compile(
     r"      \(needs\.scope\.outputs\.full == 'true' \|\| needs\.scope\.outputs\.pffft == 'true'\)$",
     re.MULTILINE,
 )
+# REL-44: this manual measurement consumes the source prepared by scope.
+RESPONSIVENESS_GATE = re.compile(
+    r"^    if: >-\n      github\.event_name == 'workflow_dispatch' && needs\.scope\.outputs\.package == 'true' &&\n"
+    r"      \(startsWith\(github\.ref, 'refs/tags/v'\) \|\| inputs\.responsiveness\)$",
+    re.MULTILINE,
+)
 # What gates a job to every platform (CI-54): a draft pull request skips it.
 MANUAL_ONLY = re.compile(r"^    if: >-\n      github\.event_name == 'workflow_dispatch' && ", re.MULTILINE)
 FULL_GATE = re.compile(r"^    if: .*needs\.scope\.outputs\.full == 'true'$", re.MULTILINE)
@@ -721,6 +727,8 @@ class Workflows(unittest.TestCase):
                             if (workflow.name, name) in OVERNIGHT
                             else AU_GATE
                             if (workflow.stem, name) == ('au', 'sdk')
+                            else RESPONSIVENESS_GATE
+                            if (workflow.stem, name) == ('release', 'responsiveness')
                             else GATE
                         )
                         self.assertRegex(body, gate, name)

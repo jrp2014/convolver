@@ -647,7 +647,7 @@ class StoredSampleFile final : public SoundFile {
                                      ? "its audio ends before the length it had when opened"
                                      : "its audio ends before the length its header records");
         const auto encoding = headerless_ ? std::optional(samples_.encoding) : std::nullopt;
-        decode_raw_samples(bytes_.data(), got / width_, samples_.encoding, width_, data.data());
+        decode_raw_samples(bytes_.data(), got / width_, samples_.encoding, data.data());
         for (std::size_t i = 0; i < got / width_; ++i) {
             if (!finite_sample(data[i]))
                 throw AdvisedError<std::runtime_error>(
@@ -719,29 +719,6 @@ std::size_t raw_sample_bytes(SampleType sample) {
         throw std::invalid_argument("RAW samples must be pcm16, pcm24, pcm32, float32 or float64");
     }
 }
-float decode_raw(const std::byte* p, RawEncoding e, std::size_t width) noexcept {
-    std::uint64_t v = 0;
-    // The readers pass raw_sample_bytes(), 2 to 8; 0 or more than 8 is no sample.
-    if (width == 0 || width > sizeof v)
-        return std::numeric_limits<float>::quiet_NaN();
-    for (std::size_t i = 0; i < width; ++i) {
-        const auto byte = std::to_integer<std::uint64_t>(p[e.big_endian ? i : width - 1 - i]);
-        v = (v << 8) | byte;
-    }
-    switch (e.sample) {
-    case SampleType::float32:
-        return std::bit_cast<float>(static_cast<std::uint32_t>(v));
-    case SampleType::float64:
-        return static_cast<float>(std::bit_cast<double>(v));
-    default: {
-        // Sign-extend from the sample width, then scale exactly.
-        const auto bits = static_cast<int>(8 * width);
-        const auto shift = 64 - bits;
-        const auto value = static_cast<std::int64_t>(v << shift) >> shift;
-        return static_cast<float>(static_cast<double>(value) * std::ldexp(1.0, 1 - bits));
-    }
-    }
-}
 
 namespace {
 // PERF-42: one sample of W bytes as an unsigned integer, in the file's order;
@@ -752,7 +729,7 @@ template <std::size_t W, bool Big> std::uint64_t assemble(const std::byte* p) no
         v = (v << 8) | std::to_integer<std::uint64_t>(p[Big ? i : W - 1 - i]);
     return v;
 }
-// Each as decode_raw() decodes it, the scale found once.
+// Sign-extend each integer and scale by 2^-(bits-1).
 template <std::size_t W, bool Big>
 void decode_integers(const std::byte* p, std::size_t count, float* out) noexcept {
     constexpr int bits = static_cast<int>(8 * W);
@@ -785,41 +762,18 @@ void decode_block(const std::byte* p, std::size_t count, SampleType sample, floa
     case SampleType::pcm24:
         decode_integers<3, Big>(p, count, out);
         return;
-    default: // pcm32; decode_raw_samples() lets nothing else here.
+    case SampleType::pcm32:
         decode_integers<4, Big>(p, count, out);
+        return;
+    case SampleType::pcm8: // Already rejected by raw_sample_bytes().
         return;
     }
 }
 } // namespace
 
-void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding e, std::size_t width,
-                        float* out) noexcept {
+void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding e, float* out) noexcept {
     if (count == 0)
         return; // An empty file's buffer may be null, which memcpy may not be given.
-    std::size_t expected = 0;
-    switch (e.sample) {
-    case SampleType::pcm16:
-        expected = 2;
-        break;
-    case SampleType::pcm24:
-        expected = 3;
-        break;
-    case SampleType::pcm32:
-    case SampleType::float32:
-        expected = 4;
-        break;
-    case SampleType::float64:
-        expected = 8;
-        break;
-    default:
-        break;
-    }
-    if (width != expected || expected == 0) {
-        // Not a width a reader keeps (IO-14): sample by sample, as before.
-        for (std::size_t i = 0; i < count; ++i)
-            out[i] = decode_raw(p + i * width, e, width);
-        return;
-    }
     if (e.big_endian)
         decode_block<true>(p, count, e.sample, out);
     else

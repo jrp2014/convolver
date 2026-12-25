@@ -91,7 +91,6 @@
 #include <span>
 #include <string>
 #include <thread>
-#include <vector>
 
 namespace convolver::lv2 {
 namespace {
@@ -150,6 +149,46 @@ struct Response {
     std::uint64_t installed = 0;  // The generation of the filter that plays.
     std::uint32_t length = 0;
     Outcome outcome = Outcome::failed;
+};
+
+// ROBUST-30: if respond() fails, the host owes us no work_response().
+// LV2 serialises work() calls. The worker and run() each own one buffer
+// and exchange it with the third, passing ownership in both directions.
+// A newer refused answer can replace one run() has not taken yet. Neither
+// side waits, even when work() runs inside schedule_work().
+class WorkerReplies {
+  public:
+    struct Reply {
+        std::array<std::byte, sizeof(Response) + max_path_bytes> bytes{};
+        std::uint32_t size = 0;
+    };
+
+    // Worker only.
+    Reply& writing() noexcept {
+        return replies_[writer_];
+    }
+    void keep(std::uint64_t generation) noexcept {
+        if (generation <= newest_) // A host may work the requests out of order.
+            return;
+        newest_ = generation;
+        writer_ = middle_.exchange(writer_ | ready, std::memory_order_acq_rel) & ~ready;
+    }
+
+    // Audio only. Only this reader clears the ready bit, so after the load
+    // the exchange takes this answer or a newer one.
+    const Reply* take() noexcept {
+        if (!(middle_.load(std::memory_order_relaxed) & ready))
+            return nullptr;
+        reader_ = middle_.exchange(reader_, std::memory_order_acq_rel) & ~ready;
+        return &replies_[reader_];
+    }
+
+  private:
+    std::array<Reply, 3> replies_{};
+    static constexpr std::size_t ready = 4;
+    std::size_t writer_ = 0, reader_ = 1;
+    std::atomic<std::size_t> middle_{2};
+    std::uint64_t newest_ = 0;
 };
 
 struct Uris {
@@ -216,6 +255,7 @@ struct Instance {
     // instance goes (LV2-9): file requests, unlike the requests above, can
     // queue several at a time, so no flag says when they are done.
     std::atomic<int> working{0};
+    WorkerReplies replies;
     // The newest request: run() (patch:Set) and restore() count it.
     std::atomic<std::uint64_t> requested{0};
     // A request run() could not hand to the worker, for the next control
@@ -925,10 +965,9 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
     // A damaged request is still answered, as a failure, so the status does
     // not stay at Loading.
     const bool damaged = size - sizeof r != r.length || r.length > max_path_bytes;
-    // If memory runs out, the answer still goes back, without a path.
     Response answer;
     answer.generation = r.generation;
-    std::vector<std::byte> reply;
+    auto& reply = p.replies.writing();
     try {
         std::lock_guard lock(p.control);
         if (p.stopping.load(std::memory_order_relaxed))
@@ -942,12 +981,6 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
             answer.outcome = load_request(p, r, path, damaged);
             if (p.host())
                 p.host()->collect();
-            answer.installed = p.installed;
-            answer.length =
-                static_cast<std::uint32_t>(std::min(p.installed_path.size(), max_path_bytes));
-            reply.resize(sizeof answer + answer.length);
-            std::memcpy(reply.data(), &answer, sizeof answer);
-            std::memcpy(reply.data() + sizeof answer, p.installed_path.data(), answer.length);
         } catch (...) {
             // ROBUST-7: memory ran out, maybe before the failure could be
             // recorded. Unless a newer request has overtaken it, the request
@@ -956,18 +989,20 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
                 p.handled = std::max(p.handled, r.generation);
                 p.fail_unrecorded();
             }
-            answer.installed = 0;
-            answer.length = 0;
-            reply.clear();
         }
-    } catch (...) { // The lock could not be taken.
-        answer.installed = 0;
-        answer.length = 0;
-        reply.clear();
+        answer.installed = p.installed;
+        answer.length =
+            static_cast<std::uint32_t>(std::min(p.installed_path.size(), max_path_bytes));
+        std::memcpy(reply.bytes.data() + sizeof answer, p.installed_path.data(), answer.length);
+    } catch (...) { // The lock could not be taken. Answer without a path.
     }
-    if (reply.empty())
-        return respond(target, sizeof answer, &answer);
-    return respond(target, static_cast<std::uint32_t>(reply.size()), reply.data());
+    std::memcpy(reply.bytes.data(), &answer, sizeof answer);
+    reply.size = static_cast<std::uint32_t>(sizeof answer + answer.length);
+    if (respond(target, reply.size, reply.bytes.data()) != LV2_WORKER_SUCCESS)
+        p.replies.keep(answer.generation);
+    // Even a synchronous host that forwards work()'s result to schedule_work()
+    // must see success: we handled the request and kept its answer.
+    return LV2_WORKER_SUCCESS;
 }
 
 LV2_Worker_Status work_response(LV2_Handle handle, std::uint32_t size, const void* data) {
@@ -1224,6 +1259,8 @@ void run(LV2_Handle handle, std::uint32_t frames) {
     }
     p.playing = held.get();
     read_messages(p);
+    if (const auto* reply = p.replies.take())
+        work_response(handle, reply->size, reply->bytes.data());
     read_settings(p);
     request_setting(p, p.latency_setting, RequestKind::latency);
     request_setting(p, p.gain_mode_setting, RequestKind::gain_mode);

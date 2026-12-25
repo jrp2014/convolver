@@ -93,13 +93,11 @@ struct ParsedReference {
 };
 struct ParsedRoute {
     std::string token;
-    std::size_t column = 0;
     std::size_t channel = 0;
     float gain = 1; // Effective: -0 becomes channel 0 with gain -1.
 };
 struct ParsedDelay {
     std::string token;
-    std::size_t column = 0;
     float milliseconds = 0;
     std::size_t frames = 0; // Truncated, as rendering uses.
 };
@@ -108,16 +106,13 @@ struct ParsedPath {
     SourceLocation channel_location;
     std::size_t ir_channel = 0;
     std::vector<ParsedRoute> inputs, outputs;
-    std::size_t input_line = 0, output_line = 0;
 };
 struct ParsedConfiguration {
-    std::vector<std::string> header_tokens;
     std::size_t header_line = 0;
     int sample_rate = 0;
     std::size_t input_channels = 0, output_channels = 0;
     std::uint32_t channel_mask = 0;
     std::vector<ParsedDelay> input_delays, output_delays;
-    std::size_t input_delay_line = 0, output_delay_line = 0;
     std::vector<ParsedPath> paths;
 };
 struct ParsedDocument {

@@ -12,7 +12,6 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <set>
 #include <system_error>
 
@@ -868,7 +867,7 @@ const Folder* common_folder(const std::vector<Folder>& folders, View view) {
 // its own registry view.
 void check_installations(Writer& w, const std::vector<Installation>& installations,
                          const std::vector<Folder>& folders, bool windows_64) {
-    std::map<std::string, std::string> uninstallers; // lowered program -> entry
+    std::set<std::string> uninstallers;
     for (const auto& i : installations) {
         const auto machine = i.view == View::bits64 ? Machine::x64 : Machine::x86;
         const auto* common = common_folder(folders, i.view);
@@ -923,12 +922,11 @@ void check_installations(Writer& w, const std::vector<Installation>& installatio
                           "Run the installer for " +
                           hosts + " again: it replaces the entry.");
             const auto key = lowered(path_text(program.lexically_normal()));
-            if (const auto other = uninstallers.find(key); other != uninstallers.end())
+            if (!uninstallers.insert(key).second)
                 w.problem("Both entries in Installed apps run the same uninstaller, " +
                           w.shown(program) +
                           ", so removing one would remove the other's files. Run each "
                           "architecture's installer again.");
-            uninstallers.emplace(key, i.bits);
         }
         if (!installed || !binary)
             w.problem(entry + " but there is no " + (windows_64 ? i.bits + " " : std::string()) +

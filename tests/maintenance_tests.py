@@ -949,6 +949,45 @@ class Workspace(Repositories):
         self.assertIn('Git cannot read it', result.stderr)
         self.assertTrue(orphan.exists())
 
+    def stage_only_in_index(self, clone):
+        # Neither a backup of the files on disk nor a bundle of commits has these bytes.
+        (clone / 'start').write_text('staged only', encoding='utf-8')
+        self.git(clone, 'add', 'start')
+        self.git(clone, 'restore', '--source=HEAD', '--worktree', 'start')
+        self.assertEqual((clone / 'start').read_text(encoding='utf-8'), 'start')
+
+    def test_retire_dir_refuses_a_clone_with_staged_changes(self):
+        old = self.root / 'home' / 'old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        self.stage_only_in_index(old)
+        result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('staged changes', result.stderr)
+        self.assertEqual(self.git(old, 'show', ':start').stdout, 'staged only')
+
+    def test_empty_retired_keeps_an_older_clones_staged_work(self):
+        retired = self.retire_to('2000-01-01')
+        old = self.root / 'home' / 'old clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        self.workspace('retire-dir', str(old), '--apply', answer='yes\n')
+        moved = retired / old.name
+        self.stage_only_in_index(moved)
+        self.assertIn('staged changes', self.workspace('verify-backup').stdout)
+        self.assertNotIn(f'DELETE {retired}', self.workspace('empty-retired').stdout)
+        self.workspace('empty-retired', '--apply', answer='yes\n')
+        self.assertEqual(self.git(moved, 'show', ':start').stdout, 'staged only')
+        self.workspace('empty-retired', '--apply', '--delete-local-work', answer='yes\n')
+        self.assertFalse(retired.exists())
+
+    def test_an_unreadable_retired_index_prevents_deletion_even_with_the_override(self):
+        retired = self.retire_to('2000-01-01')
+        old = retired / '.old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        (old / '.git/index').write_bytes(b'broken')
+        self.assertIn('index', self.verify_fails())
+        self.workspace('empty-retired', '--apply', '--delete-local-work', answer='yes\n')
+        self.assertTrue(old.exists())
+
     def test_retire_dir_refuses_a_worktree_with_staged_changes(self):
         linked = self.worktree('wt-staged', 'main', '--detach')
         (linked / 'start').write_text('staged only', encoding='utf-8')
@@ -1215,6 +1254,49 @@ class CiFlakes(unittest.TestCase):
         self.assertTrue(flakes_script.on_main_or_tag('v1.4.71'))
         self.assertFalse(flakes_script.on_main_or_tag('v1.4'))
         self.assertFalse(flakes_script.on_main_or_tag('claude/main'))
+
+    def test_main_failures_that_never_passed(self):
+        # A commit of main that failed twice is listed once; a re-run that
+        # passed, a branch and a pass on the same commit are not.
+        twice = [self.run_record(1, 'a', 'failure', branch='main'), self.run_record(2, 'a', 'failure', branch='main')]
+        rerun_passed = self.run_record(3, 'b', 'success', attempt=2, branch='main')
+        tag_flake = [self.run_record(4, 'c', 'timed_out', branch='v1.4.85'), self.run_record(5, 'c', 'success')]
+        branch = self.run_record(6, 'd', 'failure')
+        tag_failed = self.run_record(7, 'e', 'timed_out', branch='v1.4.85')
+        found = flakes_script.never_passed([*twice, rerun_passed, *tag_flake, branch, tag_failed])
+        self.assertEqual([(run['id'], failures) for run, failures in found], [(2, 2), (7, 1)])
+
+    def test_an_attempt_that_passed_before_a_failed_rerun(self):
+        # A run's conclusion is its latest attempt's: attempt 1 passed, the
+        # re-run failed, so the commit did pass.
+        run = self.run_record(1, 'a', 'failure', attempt=3, branch='main')
+        asked = []
+
+        def attempts(conclusions):
+            def read(path):
+                asked.append(path)
+                return {'conclusion': conclusions[int(path.rsplit('/', 1)[1]) - 1]}
+
+            return read
+
+        passed = flakes_script.passed_once('owner/name', [run], attempts(['failure', 'success', 'failure']))
+        self.assertEqual(passed, {1})
+        self.assertEqual(
+            asked, ['repos/owner/name/actions/runs/1/attempts/1', 'repos/owner/name/actions/runs/1/attempts/2']
+        )
+        self.assertEqual(flakes_script.never_passed([run], passed), [])
+        self.assertEqual(len(flakes_script.never_passed([run])), 1)
+        # Earlier attempts that failed or were cancelled did not pass.
+        self.assertEqual(flakes_script.passed_once('owner/name', [run], attempts(['failure', 'cancelled', 'x'])), set())
+
+    def test_failed_steps_of_a_job_stopped_at_its_limit(self):
+        def job(*steps):
+            return {'steps': [{'name': name, 'conclusion': conclusion} for name, conclusion in steps]}
+
+        self.assertEqual(flakes_script.failed_steps(job(('Build', 'success'), ('Test', 'failure'))), 'Test')
+        stopped = job(('Build', 'success'), ('Test', 'cancelled'), ('Upload', None))
+        self.assertEqual(flakes_script.failed_steps(stopped), 'Test (unfinished)')
+        self.assertEqual(flakes_script.failed_steps(job()), '(none named)')
 
 
 if __name__ == '__main__':
