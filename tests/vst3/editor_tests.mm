@@ -10,6 +10,7 @@
 // when it or the chosen list entry's filter changes (not when the filter was
 // replaced meanwhile), and (PLUG-110) that nothing it shows changes its size
 // or asks the host for another: only the user or the host resizes it.
+#include "../native/editor_log.hpp"
 #include "../native/freed_window.h"
 #import "diagnostic_view.h"
 #include "example_paths.hpp"
@@ -350,7 +351,7 @@ void window(const std::filesystem::path& picture) {
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "activate");
 
-    // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
+    // The recent files beside this test's isolated log.
     convolver::forget_recent_files();
     // EDGE-2: the Response view's remembered choices start afresh, whatever
     // an earlier run left.
@@ -1577,6 +1578,7 @@ void output_section_follows_meters() {
 int main(int argc, char** argv) {
     @autoreleasepool {
         try {
+            convolver::test::isolate_editor_preferences("vst3.editor");
             [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
             output_section_follows_meters();

@@ -508,6 +508,12 @@ picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
+The VST3 and Audio Unit editor tests isolate Recent Filters and Response preferences.
+CTest keeps them beside the [test log](ci.md#evidence-from-failed-ci-runs).
+Direct runs use a fresh temporary folder even if the shell sets
+`CONVOLVER_LOG` to a personal log. The Audio Unit test reopens the same
+preferences in its child process. Manual logs remain for diagnosis.
+
 Both VST3 editor tests use `delayed_gain_report` (PLUG-102) to hold back a
 Gain mode report. The host disconnects the controller from the processor,
 then changes mode while the controller still has the previous report.
@@ -966,7 +972,12 @@ The tests register the unit inside the test process with
 installs the component for the runner's user and runs `auval -strict` and
 [pluginval](#pluginval). Its `tests/au/remote_view.swift` opens the installed
 unit's window as GarageBand does, out of process through Apple's view
-hosting, and in process, with 1200 by 900 remembered: out of process it
+hosting, and in process. The probe temporarily replaces the current user's
+Response preferences to remember 1200 by 900. It stops on a read error
+and restores the original on exit. If interrupted, look for the original
+beside `response-view.txt` with the suffix `.remote-view-<UUID>`.
+
+Out of process it
 must open at 560 by 640 (AU-28) and keep that size when given another, in
 process at the remembered size and then the given one, never collapsed to
 the top line (AU-26). AU-27: it finds Choose Filter, Show, Gain and
