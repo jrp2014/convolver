@@ -7,15 +7,12 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'apt_install.sh'
-REAL_TIMEOUT = shutil.which('timeout')
 
 # apt-get's stand-in: logs its arguments, and for each --download-only fetch
 # does what the next line of $PLAN says: ok, fail, or hang (sleep past the
@@ -44,27 +41,9 @@ fi
 exit 0
 """
 SUDO = '#!/usr/bin/env bash\nexec "$@"\n'
-# Scale the 1 s --download-only limit down to 0.15 s when delegating to the
-# real timeout binary, so real timeout kills real sleep and returns 124 without
-# 1 s waits while leaving apt-get update's 1 s bound untouched on busy runners.
-TIMEOUT_SHIM = """#!/usr/bin/env bash
-args=()
-scaled=0
-is_download=0
-[[ " $* " == *" --download-only "* ]] && is_download=1
-for a in "$@"; do
-  if (( is_download && ! scaled )) && [[ $a == 1 ]]; then
-    args+=(0.15)
-    scaled=1
-  else
-    args+=("$a")
-  fi
-done
-exec "$REAL_TIMEOUT" "${args[@]}"
-"""
 
 
-@unittest.skipUnless(shutil.which('bash') and REAL_TIMEOUT, 'needs bash and timeout')
+@unittest.skipUnless(shutil.which('bash') and shutil.which('timeout'), 'needs bash and timeout')
 class AptInstall(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -72,7 +51,7 @@ class AptInstall(unittest.TestCase):
         self.folder = Path(folder.name)
         bin_folder = self.folder / 'bin'
         bin_folder.mkdir()
-        for name, text in (('apt-get', APT_GET), ('sudo', SUDO), ('timeout', TIMEOUT_SHIM)):
+        for name, text in (('apt-get', APT_GET), ('sudo', SUDO)):
             (bin_folder / name).write_text(text, encoding='utf-8')
             (bin_folder / name).chmod(0o755)
         self.log = self.folder / 'log'
@@ -96,7 +75,6 @@ class AptInstall(unittest.TestCase):
             os.environ,
             APT_SOURCES_DIR=str(self.sources),
             PATH=f'{bin_folder}{os.pathsep}{os.environ["PATH"]}',
-            REAL_TIMEOUT=REAL_TIMEOUT,
             LOG=str(self.log),
             PLAN=str(self.plan),
             APT_MIRRORS_FILE=str(self.mirrors),
@@ -252,35 +230,5 @@ class Callers(unittest.TestCase):
                 self.assertNotIn('sudo apt-get update', text)
 
 
-def run_parallel_main():
-    """Run isolated AptInstall subprocess tests in parallel when invoked directly."""
-    if len(sys.argv) > 1:
-        unittest.main()
-        return
-    loader = unittest.defaultTestLoader
-    callers_result = unittest.TextTestRunner(verbosity=1).run(loader.loadTestsFromTestCase(Callers))
-    if not (shutil.which('bash') and REAL_TIMEOUT):
-        sys.exit(0 if callers_result.wasSuccessful() else 1)
-
-    names = loader.getTestCaseNames(AptInstall)
-    workers = min(os.cpu_count() or 1, 8, len(names) or 1)
-
-    def run_one(name):
-        result = unittest.TestResult()
-        AptInstall(name).run(result)
-        return result
-
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        outcomes = list(pool.map(run_one, names))
-
-    failures = [item for r in outcomes for item in r.failures]
-    errors = [item for r in outcomes for item in r.errors]
-    for test, trace in failures + errors:
-        sys.stderr.write(f'\nFAIL/ERROR: {test}\n{trace}\n')
-    ok = callers_result.wasSuccessful() and not failures and not errors
-    sys.stderr.write(f'Ran {sum(r.testsRun for r in outcomes)} AptInstall tests in parallel across {workers} workers\n')
-    sys.exit(0 if ok else 1)
-
-
 if __name__ == '__main__':
-    run_parallel_main()
+    unittest.main()

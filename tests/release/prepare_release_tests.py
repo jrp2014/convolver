@@ -285,12 +285,6 @@ class Fixture(unittest.TestCase):
         cls._template_dir.cleanup()
         super().tearDownClass()
 
-    @staticmethod
-    def _make_asset(root, name, kind):
-        path = root / name
-        path.write_bytes(name.encode() * 3)
-        return {'name': name, 'sha256': sha256(path), 'kind': kind}
-
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -316,6 +310,12 @@ class Fixture(unittest.TestCase):
 
     def asset(self, name, kind):
         return self._make_asset(self.root, name, kind)
+
+    @staticmethod
+    def _make_asset(root, name, kind):
+        path = root / name
+        path.write_bytes(name.encode() * 3)
+        return {'name': name, 'sha256': sha256(path), 'kind': kind}
 
 
 class PrepareReleaseTests(Fixture):

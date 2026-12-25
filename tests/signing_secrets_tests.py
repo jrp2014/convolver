@@ -11,8 +11,8 @@ on standard input, only after every check passed and the user typed yes;
 no secret value is ever printed or put on gh's command line; and the secret
 names are the ones the signing step reads.
 
-The `security`, `openssl` and `gh` programs are small fakes on PATH, so the
-tests run anywhere; what the real tools print is not checked here.
+The tests fake discovery and execution of `security`, `openssl` and `gh`
+in process. They do not require the real tools or check what they print.
 """
 
 import ast
@@ -146,6 +146,7 @@ class SigningSecrets(unittest.TestCase):
         )
         self.passwords = {}
         patches = [
+            unittest.mock.patch.object(signing_secrets.shutil, 'which', side_effect=lambda name: name),
             unittest.mock.patch.object(
                 signing_secrets,
                 'run',

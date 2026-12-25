@@ -14,6 +14,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+# A commit hook can point fixture Git commands at the caller's index or worktree.
+for key in [key for key in os.environ if key.startswith('GIT_')]:
+    del os.environ[key]
+
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'fold_changes.py'
 SPEC = importlib.util.spec_from_file_location('fold_changes', SCRIPT)
 fold_changes = importlib.util.module_from_spec(SPEC)

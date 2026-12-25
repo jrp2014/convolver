@@ -3,14 +3,11 @@
 
 ## For contributors
 
-- Tests (TEST-17): eliminate redundant per-test Git repository initialization,
-  Python interpreter stand-in subprocesses, and 1-second sleep waits across
-  `tests/versioning_tests.py`, `tests/signing_secrets_tests.py`,
-  `tests/apt_install_tests.py`, `tests/fold_changes_tests.py`, and
-  `tests/release/prepare_release_tests.py`, while preserving real Git/CLI/tool
-  coverage.
+- Versioning and release preparation tests copy isolated Git fixtures.
+  Versioning, signing and change-fragment tests use in-process calls and
+  stand-ins while keeping command-line entry point coverage.
 
 ## Done
 
-- [x] **TEST-17 — Reuse template fixtures and in-process fakes across five
-  Python pre-commit test suites.** 25 December 2026.
+- [x] **TEST-17 — Reuse fixtures and in-process fakes across four Python
+  test suites.** 25 December 2026, PR #841.
