@@ -1453,7 +1453,7 @@ yet folded in are in [`changes/`](changes/README.md).
   row, adds the players that read the same filters (Roon, JRiver,
   HQPlayer, Equalizer APO) and the convolution plug-ins on Linux, and says
   what they show for the ranked edges. See
-  [the products compared](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#the-products-compared).
+  [the edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md), whose product table DOC-106 removed.
 - `workspace.sh` (CI-106) appends to its lists with `printf -v` instead of
   `eval`, and stops if asked to append to any list but its own three. No
   argument ever reached `eval` before, but a Skylos scan of 13 December
@@ -3473,7 +3473,7 @@ The [published preview](https://github.com/jrp2014/convolver/releases/tag/v0.23.
   that had such a command or image built all five packages. A new, removed
   or unreadable guide still builds them when it has either
   ([documentation-only pull requests](docs/develop/ci.md#documentation-only-pull-requests)).
-- Host tests (EDGE-5): [compare Convolver with bundled ReaVerb](docs/develop/host-testing.md#compare-the-published-plug-in-with-reaverb)
+- Host tests (EDGE-5): compare Convolver with bundled ReaVerb (retired by DOC-106)
   on the same filters in a private REAPER session, including a monitored
   signal, a six-output revision and project recall.
 - LV2-11: The LV2 restored-state test reports both lengths when two renders differ in length.

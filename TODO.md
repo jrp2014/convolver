@@ -784,7 +784,7 @@ and the owner's decision its row names, and keeps its
   still needs to meet the load limits. The private processor runs the
   comparison pair continuously and warms a replacement while the current slot plays.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
-  the guides state PERF-3's workloads beside other convolvers and a
+  the guides state PERF-3's workloads beside open-source convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
   claims; after PERF-3. jrp (12 December 2026) would include real-world
   comparisons with BruteFIR. Effort S.

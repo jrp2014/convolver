@@ -119,10 +119,10 @@ Contents: [direction](#direction) · [releases](#releases) ·
   seems to be more important than I had expected"). See [Edges
   plan](plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build).
 - **6 November 2026.** The goal's "most popular reverb plug-ins" means the
-  reverbs that play impulse responses (Altiverb, Reverberate, Space Designer
-  and the like) and the room-correction convolvers (Hang Loose Convolver,
-  CamillaDSP, X-MCFX); algorithmic reverbs such as Valhalla's are left out
-  (decision card: "IR reverbs and convolvers"). See [Edges
+  reverbs that play impulse responses and the room-correction convolvers;
+  algorithmic reverbs are left out (decision card: "IR reverbs and
+  convolvers"). The products the entry named were removed on 24 December
+  2026 under the public neutrality rule. See [Edges
   plan](plans/2026-11-06-edges-over-other-convolvers.md).
 - **6 November 2026.** Qualifying that choice: easy wins over the
   room-correction convolvers, where Convolver started, come first ("if there
@@ -2155,7 +2155,7 @@ were recorded in the repository; this log is their first written record.
 - **25 November 2026.** A filter with one input and one output plays on each
   channel of audio with two or more channels (not summed), and a
   four-channel IR file on stereo is true stereo in the order LL, LR, RL, RR,
-  the order REVerence, SIR3, IR.lv2 and KlangFalter use. An exact channel
+  the order IR.lv2 and KlangFalter use. An exact channel
   match always wins, a file marked as Ambisonic B-format is never taken for
   true stereo, and Convolver says which routing plays. jrp asked for documentation
   that is "crystal clear, with rationale". See
