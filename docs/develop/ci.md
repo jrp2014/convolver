@@ -813,10 +813,11 @@ compiles, one file per CPU, and fails if any file did
 
 ### Compiler cache
 
-The Linux and macOS jobs of the native, VST3, Audio Unit and fuzz workflows,
+The Linux, macOS and Windows jobs of the native, VST3, Audio Unit and fuzz workflows,
 and the LV2 sanitizer jobs, compile through [ccache](https://ccache.dev/), set up by
 [ccache-action](https://github.com/hendrikmuhs/ccache-action) and passed to
-CMake as the compiler launcher. ccache's own hash covers the compiler, every
+CMake as the compiler launcher, or on Windows to MSBuild as its compiler
+(below). ccache's own hash covers the compiler, every
 flag and every included header, so a cached object is reused only for an
 identical compilation; the cache key (workflow, job and matrix entry) only
 chooses which earlier cache to start from. Every run restores the cache that
@@ -848,8 +849,18 @@ compilations and the Linux Clang job, whose cache was under half full, 40 to
 85 %, both rising and falling with how much code had changed.
 
 The Windows jobs use the Visual Studio generator, which takes no compiler
-launcher, and the release candidates are built without a cache, from the
-corresponding source alone. Setting `CL=/MP` for their build commands, so
+launcher, so the [MSVC through ccache action](../../.github/actions/msvc-ccache/action.yml)
+copies ccache as `cl.exe` into a folder of its own and the configure steps
+point MSBuild at it (`CMAKE_VS_GLOBALS`: `CLToolExe`, `CLToolPath`, with
+`UseMultiToolTask`, which runs one `cl.exe` per file side by side, as ccache
+caches one source file per call, and file tracking off, as MSBuild cannot
+follow ccache's own child process; CI-134). ccache finds the real `cl.exe`
+on the `PATH` MSBuild sets up. Their Release builds carry no debugging
+information, which ccache could not cache from a shared PDB. On 25 December
+2026 a scratch run of the native Windows job's main build took 3 min 6 s
+without ccache, 4 min 19 s filling an empty cache and 26 s from a full one
+(97 of 97 compilations cached and reused). The release candidates are built
+without a cache, from the corresponding source alone. Setting `CL=/MP` for their build commands, so
 the compiler also builds a project's files side by side, was tried on 16
 November 2026 and dropped: the native Windows build was about 25 s faster and
 the VST3 one slower, within the runners' variation (CI-38).
