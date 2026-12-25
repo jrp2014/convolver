@@ -1142,12 +1142,13 @@ A smaller note from jrp's outside review of the 1.4.31 release
   run still runs in full, and `tests/ci_scope_tests.py` covers them.
 
 - [ ] **CI-100 — Keep or drop the Linux Clang split.** Since 12 December
-  2026 the native Linux Clang Debug job runs as two parts side by side
+  2026 the native Linux Clang Debug job runs as two parts side by side, and
+  since CI-126 as four
   ([which configurations](docs/develop/ci.md#which-configurations-run-which-tests)),
   from the outside CI analysis of 11 December: the one job finished last in
   all 24 passed Linux-only pull request runs of 7 to 11 December, at a
-  median 10.8 minutes, and the parts should take about 5 and 6.5. That is
-  an estimate. **Done when** the native workflow's time to a result on
+  median 10.8 minutes, and the four parts should take about 5, 2.5, 4.7 and
+  5.3. That is an estimate. **Done when** the native workflow's time to a result on
   Linux-only pull request runs, with warm compiler caches, is compared
   with that baseline over about two weeks, Linux runner waits are checked,
   and jrp has the result to keep or drop the split.

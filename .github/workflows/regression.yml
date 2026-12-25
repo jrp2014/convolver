@@ -64,16 +64,22 @@ jobs:
             [
               # Checks of the repository itself (CTest label "repository") run in
               # one full build per OS; see docs/develop/ci.md#which-configurations-run-which-tests.
-              # CI-100: the Linux Clang job, the last to finish on every
-              # Linux-scoped pull request, runs as two parts side by side with
-              # the same builds, tests and analysis: "fftw" (the FFTW build's
-              # full suite, the core-only preset and the portable analysis)
-              # and "backends" (the PFFFT and Ooura builds, their adapters'
-              # analysis and the comparisons with the FFTW CLI it builds).
+              # CI-100, CI-126: the Linux Clang job, the last to finish on
+              # every Linux-scoped pull request, runs as four parts side by
+              # side with the same builds, tests and analysis: "fftw" (the
+              # FFTW build's full suite and the core-only preset),
+              # "analysis" (the portable clang-tidy run, on the FFTW build's
+              # configuration without building it), and "pffft" and "ooura"
+              # (each backend's build, its adapter's analysis and the
+              # comparison with the FFTW CLI it builds).
               {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
                "part": "fftw"},
               {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
-               "part": "backends"},
+               "part": "analysis"},
+              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
+               "part": "pffft"},
+              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
+               "part": "ooura"},
               # FFMPEG-1: native.ffmpeg_pipe runs where FFmpeg is installed.
               {"os": "ubuntu-latest", "cxx": "g++", "build": "Release", "sanitizers": "OFF",
                "full_tests": "-LE repository", "packages": "ffmpeg"},
@@ -132,11 +138,20 @@ jobs:
           compiler: ${{ runner.os == 'macOS' && 'xcode' || matrix.cxx == 'g++' && 'gcc' || 'clang' }}
       # Compiler cache: every run restores main's; only runs on main save it
       # (docs/develop/ci.md#compiler-cache).
+      # The analysis part compiles nothing.
       - name: Compiler cache
+        if: matrix.part != 'analysis'
         uses: ./.github/actions/compiler-cache
         with:
           key: >-
             native-${{ matrix.os }}-${{ matrix.cxx }}-${{ matrix.build }}${{ matrix.part && '-' }}${{ matrix.part }}
+          # CI-126: until main has saved the pffft and ooura parts' own
+          # caches, they start from the "backends" part's, which held both
+          # builds. GitHub drops that cache after seven days unused, and this
+          # line then does nothing.
+          restore-keys: >-
+            ${{ (matrix.part == 'pffft' || matrix.part == 'ooura')
+            && format('native-{0}-{1}-{2}-backends', matrix.os, matrix.cxx, matrix.build) || '' }}
       - name: Configure
         run: >-
           cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
@@ -144,14 +159,14 @@ jobs:
           -DCONVOLVER_FFT_BACKEND=${{ matrix.fft || 'AUTO' }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           ${{ matrix.legacy && format('-DCONVOLVER_LEGACY_TESTS={0}', matrix.legacy) || '' }}
       - name: Build production targets and tests
-        if: matrix.part != 'backends'
+        if: ${{ !matrix.part || matrix.part == 'fftw' }}
         run: cmake --build build
-      # CI-100: the backends part builds only the FFTW CLI it compares with.
+      # CI-100: the backend parts build only the FFTW CLI they compare with.
       - name: Build the FFTW command-line tool for the comparisons
-        if: matrix.part == 'backends'
+        if: matrix.part == 'pffft' || matrix.part == 'ooura'
         run: cmake --build build --target convolver_cli
       - name: Test
-        if: matrix.part != 'backends'
+        if: ${{ !matrix.part || matrix.part == 'fftw' }}
         run: ctest --test-dir build --output-on-failure --output-junit junit.xml ${{ matrix.full_tests }}
       # FFMPEG-1: CMake registers native.ffmpeg_pipe only where it finds
       # FFmpeg, so the job that installs it checks that the test exists.
@@ -160,8 +175,10 @@ jobs:
         run: >-
           ctest --test-dir build -N -R '^native\.ffmpeg_pipe$' | grep -q 'Total Tests: 1$'
       # Formatting is checked by the lint workflow (pre-commit), not here.
+      # CI-126: clang-tidy reads only the compile database and the headers
+      # that configuring writes, so this part does not build.
       - name: Portable static analysis
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'backends'
+        if: matrix.part == 'analysis'
         run: |
           python -m pip install --upgrade clang-tidy
           clang-tidy --version
@@ -173,9 +190,10 @@ jobs:
           # is in CONTRIBUTING.md.
           run-clang-tidy.py -quiet -p build "^$PWD/portable/[^/]+\.cpp$"
       - name: Linked versions
+        if: matrix.part != 'analysis'
         run: ./build/convolver --version
       - name: Core-only preset without file or Python dependencies
-        if: matrix.part != 'backends'
+        if: ${{ !matrix.part || matrix.part == 'fftw' }}
         run: |
           cmake --preset core-only -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -208,7 +226,7 @@ jobs:
       # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
       # which ships Accelerate, Release without sanitizers since CI-86).
       - name: Build and test the built-in PFFFT backend
-        if: matrix.part != 'fftw'
+        if: ${{ !matrix.part || matrix.part == 'pffft' }}
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
@@ -223,10 +241,10 @@ jobs:
           pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
           grep -Fq "FFT backend: PFFFT / $pffft_version, " <<<"$version"
       - name: Compare FFTW and PFFFT output
-        if: matrix.part != 'fftw'
+        if: ${{ !matrix.part || matrix.part == 'pffft' }}
         run: python tests/native/backend_equivalence.py build/convolver build-pffft/convolver
       - name: Build and test the dependency-free Ooura backend
-        if: matrix.part != 'fftw'
+        if: ${{ !matrix.part || matrix.part == 'ooura' }}
         run: |
           cmake -S . -B build-ooura -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
@@ -238,21 +256,19 @@ jobs:
             -LE 'repository|backend-independent'
           ./build-ooura/convolver --version
       - name: Compare FFTW and Ooura output
-        if: matrix.part != 'fftw'
+        if: ${{ !matrix.part || matrix.part == 'ooura' }}
         run: python tests/native/backend_equivalence.py build/convolver build-ooura/convolver
-      # The analysis above covers the FFTW build; the built-in backends'
-      # adapters are compiled only in their own builds.
-      - name: Static analysis of the built-in FFT backends
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'fftw'
+      # The portable analysis covers the FFTW build; the built-in backends'
+      # adapters are compiled only in their own builds, so each backend part
+      # analyses its own, with the same newest clang-tidy (CI-100, CI-126).
+      - name: Static analysis of the built-in FFT backend
+        if: matrix.part == 'pffft' || matrix.part == 'ooura'
+        env:
+          PART: ${{ matrix.part }}
         run: |
-          # The same newest clang-tidy as the portable analysis, which the
-          # backends part does not run (CI-100).
-          if [ '${{ matrix.part }}' = backends ]; then
-            python -m pip install --upgrade clang-tidy
-            clang-tidy --version
-          fi
-          run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
-          run-clang-tidy.py -quiet -p build-ooura "^$PWD/portable/fft_ooura\.cpp$"
+          python -m pip install --upgrade clang-tidy
+          clang-tidy --version
+          run-clang-tidy.py -quiet -p "build-$PART" "^$PWD/portable/fft_$PART\.cpp$"
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
       - name: Keep test evidence

@@ -724,16 +724,22 @@ another job runs only its own format's tests. The CTest labels select them.
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
 
-Native Clang Debug on Linux runs as two jobs side by side (CI-100): `fftw`
-(the full build's suite, the core-only preset and the portable analysis)
-and `backends` (the PFFFT and Ooura builds and their analysis, and their
-output compared with the FFTW command-line tool it builds alone). Every
-test, flag, sanitizer and comparison is as before; on the 90 passed runs of
-7 to 11 December the one job took a median 10.8 minutes and finished last
-in all 24 passed pull request runs that ran Linux jobs alone; its parts about 5
-and 6.5 minutes by the same steps' times. This is a trial: keep it if
-Linux-scoped pull requests' feedback improves without costing Linux runner
-waits.
+Native Clang Debug on Linux runs as four jobs side by side (CI-100,
+CI-126): `fftw` (the full build's suite and the core-only preset),
+`analysis` (the portable clang-tidy run on the same configuration, which
+reads only the compile database and the headers that configuring writes,
+so it builds nothing), and `pffft` and `ooura` (each backend's build and
+suite, its adapter's analysis, and its output compared with the FFTW
+command-line tool the part builds alone). Every test, flag, sanitizer and
+comparison is as before. On the 90 passed runs of 7 to 11 December the one
+job took a median 10.8 minutes and finished last in all 24 passed pull
+request runs that ran Linux jobs alone. Split in two from 12 December, the
+`backends` part still finished last in 119 of the 155 passed Linux-only
+pull request runs of 17 to 24 December (median 9.3 minutes, 90th
+percentile 15.4) and `fftw` in 33 (median 6.8); by those runs' step times
+the four parts take about 5, 2.5, 4.7 and 5.3 minutes. This is a trial:
+keep it if Linux-scoped pull requests' feedback improves without costing
+Linux runner waits.
 
 CTest still runs a fixture's setup when a selected test needs it, so
 `ctest -L vst3` runs `examples.first_use` before `vst3.harness`. A new CI
