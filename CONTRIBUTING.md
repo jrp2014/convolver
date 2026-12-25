@@ -109,8 +109,17 @@ compile is skipped. Only files directly in `portable/` match: its one subfolder,
 out, so first-party code in a new subfolder would need this pattern
 widened. The script analyses the files side by side, one per CPU, prints
 each file's output whole and fails if any file did. `clang-tidy -p
-build/presets/release portable/FILE.cpp` checks one file. In a build with
-`-DCONVOLVER_BUILD_LV2=ON`, also run it on `plugins/lv2/plugin.cpp` (the
+build/presets/release portable/FILE.cpp` checks one file. Before pushing a
+change, analyse only the portable sources it changed, as the
+[verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
+asks, and leave the whole set to CI: on a 4-core cloud session the whole set
+took 116 s and one file 25 to 27 s (CI-133).
+
+```sh
+git diff --name-only origin/main... -- ':(glob)portable/*.cpp' | xargs -r run-clang-tidy.py -quiet -p build/presets/release
+```
+
+In a build with `-DCONVOLVER_BUILD_LV2=ON`, also run it on `plugins/lv2/plugin.cpp` (the
 [LV2 workflow](.github/workflows/lv2.yml) checks it). Match
 the analyzer to the compiler/SDK headers: older analyzers may not parse newer
 Apple SDKs. CI upgrades the standalone clang-tidy package before each analysis

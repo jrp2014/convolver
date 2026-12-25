@@ -99,7 +99,7 @@ commands it adds or changes still work, not a native build. Any change to C++, C
 
 ```sh
 cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_SANITIZERS=ON
-cmake --build build --parallel
+cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
 ctest --test-dir build --output-on-failure --parallel 4
 ```
 
