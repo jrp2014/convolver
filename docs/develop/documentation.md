@@ -82,8 +82,10 @@ pages help only if each sentence can be understood on its own.
    is wrong in the same words, such as "it ends before all of its data"), and a **CMake preset** or
    **build configuration** is named in full wherever a plug-in preset or a
    filter's configuration could be meant.
-8. Describe other programs neutrally: say what they do, or what their users
-   reported, with the source and date, and never disparage them. Name a
+8. Name another program only as the
+   [public neutrality rule](../../AGENTS.md#rules) allows, and describe it
+   neutrally: say what it does, or what its users reported, with the source
+   and date, and never disparage it. Name a
    source about another product by its title and date, or a repository by
    its owner, name and commit, without a link.
 9. Keep what someone types or a script reads in ASCII: commands, options

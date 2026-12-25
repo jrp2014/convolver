@@ -40,4 +40,10 @@ while processor:signal_latency() ~= latency and waited < 1000 do
 	waited = waited + 1
 end
 print("Reopened: Ardour reports latency " .. processor:signal_latency())
+
+-- The track and plug-in must be released before the session that owns them:
+-- held to the script's end, they were freed after the session, and Ardour
+-- read freed memory as it destroyed them (Valgrind, 25 December 2026).
+track, processor = nil, nil
+collectgarbage()
 close_session()
