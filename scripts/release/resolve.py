@@ -31,6 +31,7 @@ python3 scripts/release/resolve.py explain-failure [--suspect NAME]   (after a f
 """
 
 import argparse
+import base64
 import datetime as dt
 import json
 import os
@@ -368,11 +369,19 @@ def _published_digest(repository, tag, asset):
 
 
 def _distinfo(url, fetcher):
-    """{version: sha256} from a FreeBSD ports distinfo file."""
+    """{version: sha256} from a FreeBSD ports distinfo file. One on
+    raw.githubusercontent.com that cannot be read there is read through
+    GitHub's API instead (TEST-12): lv2lint's own host has served no
+    snapshot since at least December 2026, so every run needs this checksum
+    to accept FreeBSD's plain-HTTP copy, and on 25 December 2026 a run that
+    could not read it failed."""
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / 'distinfo'
-        fetcher(url, path)
-        text = path.read_text(encoding='utf-8', errors='replace')
+        try:
+            fetcher(url, path)
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except (OSError, RuntimeError) as failure:
+            text = _github_file(url, failure)
     return {
         match[1]: match[2]
         for match in re.finditer(r'^SHA256 \([^)]*?-(\d[\w.]*)\.tar\.\w+\) = ([0-9a-f]{64})$', text, re.MULTILINE)
@@ -420,10 +429,11 @@ def resolve_tool(
         # and its checksum (FreeBSD's ports) stands in, and says so.
         if 'distinfo' not in rule or wanted or prerelease:
             raise ResolveError(f'{name}: cannot list the releases at {rule["upstream"]}: {error}\n{HELP}') from error
-        known = _distinfo_or_empty(rule['distinfo'], fetcher)
+        known, unread = _distinfo_or_reason(rule['distinfo'], fetcher)
         if not known:
             raise ResolveError(
-                f'{name}: {rule["upstream"]} did not answer ({error}), and {rule["distinfo"]} lists no release either'
+                f'{name}: {rule["upstream"]} did not answer ({error}), and '
+                + (unread or f'{rule["distinfo"]} lists no release either')
             ) from error
         version = max(known, key=upstream.version_key)
         tag, revision = rule.get('tag_prefix', '') + version, ''
@@ -444,15 +454,19 @@ def resolve_tool(
         expected = digest(rule['github_release'], tag, asset)
         if expected:
             against = 'the digest GitHub publishes for the asset'
-    elif rule.get('distinfo') and not expected:
-        published = _distinfo_or_empty(rule['distinfo'], fetcher)
+    unread = ''
+    if not rule.get('github_release') and rule.get('distinfo') and not expected:
+        published, unread = _distinfo_or_reason(rule['distinfo'], fetcher)
         if version in published:
             expected, against = published[version], 'FreeBSD ports distinfo'
     failures = []
     for url in urls:
         if not url.startswith('https://') and not expected:
             # A plain-HTTP mirror is trusted only through a checksum fetched over HTTPS.
-            failures.append(f'{url}: not HTTPS, and there is no published checksum to check it against')
+            if unread:
+                failures.append(f'{url}: not HTTPS, and the checksum to check it against was not read: {unread}')
+            else:
+                failures.append(f'{url}: not HTTPS, and there is no published checksum to check it against')
             continue
         try:
             path = fetch_archive(url, cache, archive_name, fetcher)
@@ -556,11 +570,29 @@ def checkout_markdown(records, heading='Newest upstream sources (advisory build)
     return '\n'.join(lines) + '\n' + prerelease_notes(records)
 
 
-def _distinfo_or_empty(url, fetcher):
+def _github_file(url, failure):
+    """The text of a raw.githubusercontent.com file, through GitHub's API
+    (with the workflow's token when one is set), for when `failure` stopped
+    the plain download; raises with both reasons if that fails too."""
+    parts = urllib.parse.urlsplit(url)
+    pieces = parts.path.lstrip('/').split('/', 3)
+    if parts.hostname != 'raw.githubusercontent.com' or len(pieces) < 4:
+        raise failure
+    owner, repository, ref, path = pieces
+    quoted = urllib.parse.quote(path)
     try:
-        return _distinfo(url, fetcher)
-    except (OSError, RuntimeError, ValueError):
-        return {}
+        answer = github(f'/repos/{owner}/{repository}/contents/{quoted}?ref={urllib.parse.quote(ref)}')
+        return base64.b64decode(answer['content']).decode('utf-8', errors='replace')
+    except (OSError, ValueError, KeyError, TypeError) as second:
+        raise RuntimeError(f"{failure}; and through GitHub's API: {second}") from second
+
+
+def _distinfo_or_reason(url, fetcher):
+    """({version: sha256}, '') from a distinfo file, or ({}, why it could not be read)."""
+    try:
+        return _distinfo(url, fetcher), ''
+    except (OSError, RuntimeError, ValueError) as error:
+        return {}, f'{url} could not be read ({error})'
 
 
 def tool_markdown(name, record):
