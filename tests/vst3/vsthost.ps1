@@ -75,6 +75,49 @@ if (-not $exe) {
 $log = Join-Path $work.FullName 'Convolver.log'
 Write-Output "VSTHost $($exe.VersionInfo.FileVersion) $Architecture ($digest) loading $modulePath"
 
+# TEST-12: the visible top-level windows of a process, each as its class and
+# title, for the message when VSTHost does not start Convolver.
+# It never throws: a failure here must not hide the check's own message.
+function Get-ProcessWindows([int] $processId) {
+    try {
+        if (-not ('ConvolverWindows' -as [type])) { Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class ConvolverWindows {
+    delegate bool EnumProc(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    public static string[] Of(uint wanted) {
+        var found = new List<string>();
+        EnumWindows((window, data) => {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner == wanted && IsWindowVisible(window)) {
+                var title = new StringBuilder(512);
+                var name = new StringBuilder(256);
+                GetWindowText(window, title, title.Capacity);
+                GetClassName(window, name, name.Capacity);
+                found.Add(name + " '" + title + "'");
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+}
+'@ }
+        $windows = [ConvolverWindows]::Of([uint32] $processId)
+    } catch {
+        return "not listed ($($_.Exception.Message))"
+    }
+    if ($windows.Count -eq 0) { return 'none visible' }
+    return $windows -join '; '
+}
+
 $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru `
     -ArgumentList @('/noload', '/nosave', '/nolocal', ('"' + $modulePath + '"')) `
     -Environment @{ CONVOLVER_LOG = $log }
@@ -104,8 +147,17 @@ try {
         Start-Sleep -Milliseconds 250
     }
     $process.Refresh()
+    # TEST-12: once (v1.4.71's tag run) VSTHost wrote no Convolver log in 45
+    # seconds. Every window it shows, a dialog that holds it up included,
+    # and whether the log exists, say where it stopped.
+    $seen = try {
+        if (Test-Path -LiteralPath $log) { 'the log holds ' + @(Get-Content -LiteralPath $log).Count + ' lines' } else { 'no log was written' }
+    } catch {
+        "the log could not be read ($($_.Exception.Message))"
+    }
     throw ("VSTHost $Architecture (PID $($process.Id), window '$($process.MainWindowTitle)') did not report " +
-        "a matching Convolver $ExpectedVersion session and stereo start for $modulePath within 45 seconds.")
+        "a matching Convolver $ExpectedVersion session and stereo start for $modulePath within 45 seconds; " +
+        "$seen. Its windows: $(Get-ProcessWindows $process.Id)")
 } finally {
     # VSTHost may exit by itself between the check and Kill().
     if (-not $process.HasExited) {
