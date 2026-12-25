@@ -148,11 +148,6 @@ class Widths {
     void prose(NSView* view, CGFloat wide) {
         add(view, wide, true);
     }
-    // A constraint the caller made, `wide` points at the width made.
-    void constraint(NSLayoutConstraint* c, CGFloat wide) {
-        constraints_.push_back({c, made_ - wide, false});
-        c.constant = width(constraints_.back());
-    }
     // A wrapping label, as wide as it wraps at now (wrapping()).
     void text(NSTextField* field) {
         texts_.push_back({field, now_ - field.preferredMaxLayoutWidth, false});

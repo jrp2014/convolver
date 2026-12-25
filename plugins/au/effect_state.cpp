@@ -303,7 +303,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         // thread; uninitialized, the next initialization installs the filter.
         // PLUG-38: state holding the filter that plays keeps it and its
         // history; the restored settings ramp to theirs.
-        const auto now = layout();
+        const auto now = layout_;
         std::optional<HostInstance::Installed> installed;
         try {
             // PERF-72: settings that bring another Latency while a processor
