@@ -1190,16 +1190,25 @@ class CiFlakes(unittest.TestCase):
     def test_an_attempt_that_passed_before_a_failed_rerun(self):
         # A run's conclusion is its latest attempt's: attempt 1 passed, the
         # re-run failed, so the commit did pass.
-        run = self.run_record(1, 'a', 'failure', attempt=2, branch='main')
-        jobs = [(1, self.job(10, 'linux', 'success')), (1, self.job(11, 'mac', 'skipped'))]
-        jobs += [(2, self.job(12, 'linux', 'failure')), (2, self.job(13, 'mac', 'skipped'))]
-        passed = flakes_script.passed_once([(run, jobs)])
+        run = self.run_record(1, 'a', 'failure', attempt=3, branch='main')
+        asked = []
+
+        def attempts(conclusions):
+            def read(path):
+                asked.append(path)
+                return {'conclusion': conclusions[int(path.rsplit('/', 1)[1]) - 1]}
+
+            return read
+
+        passed = flakes_script.passed_once('owner/name', [run], attempts(['failure', 'success', 'failure']))
         self.assertEqual(passed, {1})
+        self.assertEqual(
+            asked, ['repos/owner/name/actions/runs/1/attempts/1', 'repos/owner/name/actions/runs/1/attempts/2']
+        )
         self.assertEqual(flakes_script.never_passed([run], passed), [])
         self.assertEqual(len(flakes_script.never_passed([run])), 1)
-        # An attempt with a failed or cancelled job did not pass.
-        cancelled = [(1, self.job(10, 'linux', 'success')), (1, self.job(11, 'mac', 'cancelled'))]
-        self.assertEqual(flakes_script.passed_once([(run, cancelled)]), set())
+        # Earlier attempts that failed or were cancelled did not pass.
+        self.assertEqual(flakes_script.passed_once('owner/name', [run], attempts(['failure', 'cancelled', 'x'])), set())
 
     def test_failed_steps_of_a_job_stopped_at_its_limit(self):
         def job(*steps):

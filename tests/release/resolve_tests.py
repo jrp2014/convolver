@@ -580,6 +580,23 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(record['checked_against'], 'FreeBSD ports distinfo')
         self.assertIn('did not answer (CONNECT tunnel failed)', record['chosen'])
 
+    def test_no_host_and_no_checksum_file_says_why(self):
+        def unreachable(remote):
+            raise RuntimeError('CONNECT tunnel failed')
+
+        def no_distinfo(url, target):
+            raise RuntimeError(f'cannot download {url}: Too Many Requests')
+
+        with mock.patch.object(resolve, 'github', side_effect=OSError('API refused')), self.assertRaisesRegex(
+            resolve.ResolveError,
+            r'did not answer \(CONNECT tunnel failed\), and .*distinfo could not be read .*API refused',
+        ):
+            self.tool('lv2lint', lister=unreachable, fetcher=no_distinfo)
+        with mock.patch.object(resolve, 'github', return_value={'content': ''}), self.assertRaisesRegex(
+            resolve.ResolveError, 'distinfo lists no release either'
+        ):
+            self.tool('lv2lint', lister=unreachable, fetcher=no_distinfo)
+
     def test_plain_http_mirror_only_with_a_published_checksum(self):
         good = 'http://distcache.FreeBSD.org/ports-distfiles/lv2lint-0.16.2.tar.xz'
 

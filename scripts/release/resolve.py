@@ -372,7 +372,7 @@ def _distinfo(url, fetcher):
     """{version: sha256} from a FreeBSD ports distinfo file. One on
     raw.githubusercontent.com that cannot be read there is read through
     GitHub's API instead (TEST-12): lv2lint's own host has served no
-    snapshot since at least December 2026, so every run needs this checksum
+    snapshot since at least November 2026, so every run needs this checksum
     to accept FreeBSD's plain-HTTP copy, and on 25 December 2026 a run that
     could not read it failed."""
     with tempfile.TemporaryDirectory() as temporary:
