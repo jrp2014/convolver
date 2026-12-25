@@ -38,6 +38,8 @@ using convolver::window::Shown;
 // windows' least width and a height for the top line and a short message.
 constexpr int least_width = 560;
 constexpr int least_height = 220;
+// How often running the window is put back where it belongs (x_event()).
+constexpr int most_put_back = 8;
 
 struct Face {
     Session* session = nullptr;
@@ -56,6 +58,7 @@ struct Face {
     bool closed_for_user = false; // end_choice() closed the dialog, not the user.
     bool showing = false;         // refresh() is setting Bypass: not the user's change.
     bool done = false;
+    int put_back = 0; // Times running that the window was put back at the host's top left.
 };
 
 Window window_of(GtkWidget* widget) {
@@ -324,9 +327,27 @@ gboolean x_event(GdkDisplay*, gpointer event, gpointer data) {
         }
     } else if (x->type == ConfigureNotify) {
         const auto& changed = x->xconfigure;
-        if (changed.window == face.parent && changed.width > 0 && changed.height > 0)
+        if (changed.window == face.parent && changed.width > 0 && changed.height > 0) {
+            face.put_back = 0;
             take(face,
                  {static_cast<unsigned>(changed.width), static_cast<unsigned>(changed.height)});
+        } else if (face.own && changed.window == face.own && !changed.send_event &&
+                   (changed.x != 0 || changed.y != 0) && face.put_back < most_put_back) {
+            // Something moved this window in the host's: it goes back
+            // to fill it. GDK itself does, since some GTK after 4.14 (seen
+            // in 4.22): it keeps a place for each of its windows, for a
+            // new one the middle of the screen, and sets that place again
+            // when it resizes the window itself, as it does when the
+            // window is first shown. The X server takes the place as one
+            // in the host's window, so the window opened far outside what
+            // the host shows. Put back, GDK is told by the X server where
+            // the window is and leaves it there. Not without end: against
+            // something that moves it each time, the host's next resize
+            // tries again.
+            ++face.put_back;
+            if (const auto size = convolver::window::area_of(face.x, face.parent))
+                take(face, *size);
+        }
     }
     return FALSE;
 }

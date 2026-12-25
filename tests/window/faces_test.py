@@ -842,6 +842,21 @@ def check(args, env, scratch, notes, host_libraries):
             ),
         )
         require(size[0] >= least[0] and size[1] >= least[1], f'the window is {size}, under {least} at scale {scale:g}')
+        if args.face == 'gtk4':
+            # GDK sets the place it keeps for its window again when it
+            # resizes the window itself, and that place is not in the
+            # host's window (GTK 4.22: the window opened far outside what
+            # the host shows). Moved in the host's window, the face's
+            # window comes back to fill it.
+            (moved,) = geometry(env, geometry(env, area)[1][0][0])[1]
+            xdo('windowmove', str(moved[0]), '40', '30')
+            wait_for(
+                lambda: fills(area),
+                lambda: (
+                    "the face's window to come back to the host's top left: in the holder is "
+                    f'{geometry(env, geometry(env, area)[1][0][0])[1]} (number, width, height, x, y)'
+                ),
+            )
         require(
             one.count('asked ') == (0 if size == (560, 220) else 1),
             'the view did not ask the host once, and only for a larger opening size',

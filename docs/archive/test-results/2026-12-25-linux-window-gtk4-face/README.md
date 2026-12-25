@@ -19,7 +19,7 @@ not a host report, so
 | Display | Xvfb at 2560 × 1600, a session D-Bus and the accessibility bus, as the test starts them. No Wayland. |
 | Window managers | Openbox 3.6.1; Mutter 46.2 as an X11 window and compositing manager (`mutter --x11 --sm-disable`); KWin 5.27.11 (`kwin_x11`). None is a GNOME or Plasma session: no shell, panel, settings service or portal ran. |
 | Host | The repository's small X11 host (`convolver_vst3_x11_host`) |
-| Toolkits | GTK 4.14.5 with its Cairo renderer; Qt 6.4.2 |
+| Toolkits | GTK 4.14.5 with its Cairo renderer; Qt 6.4.2. After CI's failures, GTK 4.22.4 as well: the same programs in a copy of Ubuntu 26.04 on this machine (`debootstrap`), which is what CI's machine has |
 | Builds | Clang, Debug, with the address and undefined-behaviour sanitizers; GCC 13, Release, warnings as errors |
 
 ## Results
@@ -29,6 +29,7 @@ not a host report, so
 | The journey at 100%, 150% and 200% under Openbox, both builds | Passed | Passed |
 | The journey at 100% under Mutter, both builds | Passed | Passed, after the fix below; before it the window showed its first picture for good |
 | The journey at 100% under KWin, sanitizer build | Passed on 24 December | Passed |
+| The journey at 100%, 150% and 200% under Openbox with GTK 4.22.4, GCC build | Not run | Passed, after the fix below; before it the window opened outside what the host shows |
 
 All twelve `window` tests passed in each build at the end, one at a time.
 The [independent review](https://github.com/jrp2014/convolver/pull/777#issuecomment-8053922803)
@@ -118,6 +119,17 @@ Pictures after a refused file, at 100% and 150%:
   as CI runs them. It is GTK's dialog, not the face. The test now types
   the first letter, which says that the keyboard is the dialog's, and
   puts the path in in one piece, as a paste does.
+- **GTK 4.22 moves its own window out of the host's.** GDK keeps a place
+  for each of its windows, for a new one the middle of the screen, and
+  since some GTK after 4.14 it sets that place again whenever it resizes
+  the window itself, as it does when the window is first shown. The X
+  server takes the place as one in the host's window, so on CI's machine
+  the window opened at 1000, 717 in an area 560 wide: nothing of it
+  showed, until the host next resized its window. Reproduced here with
+  GTK 4.22.4. The face now puts its window back whenever it is moved in
+  the host's, after which GDK leaves it there. The journey moves the
+  window away and waits for it to come back, which fails without the
+  fix on GTK 4.14 as well.
 - **Mutter 50 manages Wayland alone.** On Ubuntu 26.04 (CI's machine)
   `mutter --x11` takes no window, so the two tests under Mutter run only
   where an older Mutter is installed, as here. To guard the stopped
@@ -162,9 +174,10 @@ Three more faults of the test came out earlier, none of the faces':
 - A whole GNOME or KDE Plasma session, a file dialog that comes through
   the desktop portal, XWayland, the Orca screen reader, and any real host:
   REAPER, Ardour, Qtractor and Carla were not run with the GTK 4 face.
-- GTK 4.6 (Ubuntu 22.04). CI's job builds and runs both faces with the
-  GTK of its own image, 4.22 on Ubuntu 26.04; the pull request says how
-  its runs went.
+- GTK 4.6 (Ubuntu 22.04), and the versions between 4.14 and 4.22. CI's
+  job builds and runs both faces with the GTK of its own image, 4.22 on
+  Ubuntu 26.04; the pull request says how its runs went. The run with
+  GTK 4.22 here used programs built against GTK 4.14.
 - Mutter 50 and a GNOME 50 desktop, where a host's X11 window is
   XWayland's.
 - GTK's OpenGL and Vulkan renderers: the face asks for Cairo unless the
