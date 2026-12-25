@@ -6,8 +6,7 @@ The Audio Unit check drops the frames before the reported latency and then
 compares the rest. These feed it a render, as avaudioengine_render would
 write one, for 0.14.0's first-use-stereo-settings state (Latency 256), and
 check that damage in the dropped frames fails it, and that a state saved in
-Gain mode Estimated may differ only in level, by at most 1 dB. Others check that identical
-samples are asked only of the captured release's own version, and that a
+Gain mode Estimated may differ only in level, by at most 1 dB. Others check that a
 render is shared only between checks given the same files (CI-78). They run
 in pre-commit.
 """
@@ -99,11 +98,10 @@ class RenderChecks(unittest.TestCase):
                 with self.subTest(value=value, reference=expected is bad):
                     with self.assertRaises(AssertionError):
                         run_upgrade.fixtures.worst_error(actual, expected)
-                    for exact in (True, False):
-                        failure = run_upgrade.compare('test', actual, expected, exact, {})
-                        self.assertIsNotNone(failure)
-                        self.assertIn('sample 1 of channel 0', failure)
-                        self.assertEqual('reference' in failure, expected is bad)
+                    failure = run_upgrade.compare('test', actual, expected, {})
+                    self.assertIsNotNone(failure)
+                    self.assertIn('sample 1 of channel 0', failure)
+                    self.assertEqual('reference' in failure, expected is bad)
 
     def test_invalid_wav_frames(self):
         wav = run_upgrade.fixtures
@@ -199,24 +197,6 @@ class EstimatedLevel(unittest.TestCase):
         self.assertIn('above the bound', self.check(self.scaled(0.1), case) or '')
 
 
-class SameVersion(unittest.TestCase):
-    """Identical samples only from the release's own version; a later engine may round differently."""
-
-    def test_the_release_s_own_version(self):
-        lines = ['Convolver portable 0.22.41', 'FFT backend: PFFFT / 1.3.2, SSE1']
-        self.assertTrue(run_upgrade.same_version(pathlib.Path('0.22.41'), lines))
-
-    def test_a_later_version(self):
-        lines = ['Convolver portable 0.22.42', 'FFT backend: PFFFT / 1.3.2, SSE1']
-        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), lines))
-
-    def test_a_version_that_only_starts_the_same(self):
-        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.13.2'), ['Convolver portable 0.13.24']))
-
-    def test_no_version_lines(self):
-        self.assertFalse(run_upgrade.same_version(pathlib.Path('0.22.41'), []))
-
-
 class SharedRenders(unittest.TestCase):
     """CI-78: a render is made once for checks given the same bytes and settings, and compared for each."""
 
@@ -225,7 +205,7 @@ class SharedRenders(unittest.TestCase):
     def case(self, folder):
         record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
         case = next(c for c in record['cases'] if c['name'] == self.NAME)
-        return record, case, next(k for k in case['checks'] if k['renderer'] == 'cli')
+        return case, next(k for k in case['checks'] if k['renderer'] == 'cli')
 
     def checks(self, runs, code=0):
         """check_cli's result for each (folder, block size), with one Renders, and how many times the CLI ran."""
@@ -245,17 +225,15 @@ class SharedRenders(unittest.TestCase):
             original, run_upgrade.run = run_upgrade.run, render
             try:
                 for folder, block_size in runs:
-                    record, case, check = self.case(folder)
+                    case, check = self.case(folder)
                     check = dict(check, block_size=block_size)
                     current.update(folder=folder, case=case, check=check)
                     results.append(
                         run_upgrade.check_cli(
                             folder,
-                            record,
                             case,
                             check,
                             'cli',
-                            exact=False,
                             work=pathlib.Path(work),
                             worst_seen={},
                             renders=renders,
@@ -288,7 +266,7 @@ class SharedRenders(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             copy = pathlib.Path(temporary) / '0.22.79'
             shutil.copytree(HERE / '0.22.79', copy, ignore=shutil.ignore_patterns('*-state'))
-            _, case, _ = self.case(copy)
+            case, _ = self.case(copy)
             impulse = (copy / case['filter']).parent / 'impulse.wav'
             impulse.write_bytes(impulse.read_bytes() + b'\0')
             results, calls = self.checks([(HERE / '0.22.79', 0), (copy, 0)])
