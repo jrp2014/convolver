@@ -12,9 +12,9 @@ no log. A failure that nobody re-ran is not listed, however likely a flake:
 the next commit may have fixed it, and only the same commit proves it did
 not. Two separate pull_request runs of one commit, not a re-run, build
 GitHub's merge commit with main as it was then, so a pair of those may
-differ in main's changes: check before calling it a flake. Failed jobs on
-main and on tags, where nobody pushes past a failure, are listed apart for
-the same reading.
+differ in main's changes: check before calling it a flake. Workflows that
+failed on a commit of main or a tag and never passed on it, once or after
+any number of re-runs, are listed apart: a defect until shown otherwise.
 
 Needs the GitHub CLI, signed in: `gh api` reads the runs, jobs and logs.
 Run it from the root of a checkout; it changes nothing.
@@ -115,6 +115,33 @@ def worth_reading(runs):
     return chosen
 
 
+def failed_steps(job):
+    """The steps that failed; for a job stopped at its time limit, which can
+    leave no step failed, the step it was in."""
+    steps = job.get('steps', [])
+    named = [step['name'] for step in steps if step.get('conclusion') in FAILED]
+    if not named:
+        unfinished = [step['name'] for step in steps if step.get('conclusion') in {None, 'cancelled'}]
+        named = [f'{name} (unfinished)' for name in unfinished[:1]]
+    return '; '.join(named) or '(none named)'
+
+
+def never_passed(runs):
+    """For each workflow and commit on main or a tag that failed and never
+    passed, its latest run and how many runs failed: not a flake as far as CI
+    shows, so a defect until shown otherwise. A pass of the same commit under
+    any branch name counts."""
+    groups = collections.defaultdict(list)
+    for run in runs:
+        groups[(run['name'], run['head_sha'])].append(run)
+    found = []
+    for group in groups.values():
+        failed = [run for run in group if run['conclusion'] in FAILED and on_main_or_tag(run['head_branch'] or '')]
+        if failed and all(run['conclusion'] != 'success' for run in group):
+            found.append((max(failed, key=lambda run: run['created_at']), len(failed)))
+    return sorted(found, key=lambda pair: pair[0]['created_at'])
+
+
 def jobs_of(repository, run):
     """(attempt, job) for every attempt of a run."""
     found = []
@@ -151,9 +178,7 @@ def pairs(runs_with_jobs):
                     'branch': run['head_branch'],
                     'event': run['event'],
                     'failed_attempts': len(failed),
-                    'failed_steps': '; '.join(
-                        step['name'] for step in job.get('steps', []) if step.get('conclusion') == 'failure'
-                    ),
+                    'failed_steps': failed_steps(job),
                     'job_id': job['id'],
                     'job_url': job['html_url'],
                 }
@@ -220,15 +245,10 @@ def main(argv=None):
         print(f'    {row["job_url"]}')
         for line in row['signature'].split(' | '):
             print(f'    {line}')
-    read = {run['id'] for run in chosen}
-    unretried = [
-        run
-        for run in runs
-        if run['conclusion'] in FAILED and run['id'] not in read and on_main_or_tag(run['head_branch'] or '')
-    ]
-    print(f'\n{len(unretried)} failed runs on main or a tag that were not run again on the same commit:\n')
-    for run in sorted(unretried, key=lambda r: r['created_at']):
-        where = f'({run["head_branch"]}, {run["head_sha"][:10]})'
+    failing = never_passed(runs)
+    print(f'\n{len(failing)} workflows that failed on a commit of main or a tag and never passed on it:\n')
+    for run, failures in failing:
+        where = f'({run["head_branch"]}, {run["head_sha"][:10]}, {failures} failed)'
         print(f'{run["created_at"][:16]}  {run["name"]}  {where}  {run["html_url"]}')
     if args.output:
         with pathlib.Path(args.output).open('w', newline='', encoding='utf-8') as stream:

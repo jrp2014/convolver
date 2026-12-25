@@ -27,8 +27,8 @@ never fetches or changes anything, nor does the flake list. Their tests are in
 on the same commit, in a re-run or another run of the same workflow, with
 what the failing job's log says failed (the CTest tests and cases, the
 first error lines, or GitHub's note when the runner died and left no log),
-and then the failed runs on `main` and on version tags that nobody ran
-again. It reads GitHub through the GitHub CLI, signed in, and changes
+and then each workflow that failed on a commit of `main` or a version tag
+and never passed on it, however often it ran. It reads GitHub through the GitHub CLI, signed in, and changes
 nothing; a week takes under a minute:
 
 ```sh
@@ -40,9 +40,9 @@ open item that names it, as
 [intermittent failures](../../docs/develop/ci.md#intermittent-failures)
 says. Two separate `pull_request` runs of one commit (not a re-run) each
 build GitHub's merge commit with `main` as it was then, so check such a
-pair against what reached `main` in between. A failure nobody ran again is
-listed apart, as only the same commit proves that the change did not
-cause it.
+pair against what reached `main` in between. A failure that never passed
+is listed apart, as only a pass on the same commit proves that the change
+did not cause it.
 
 ## Merged branches on GitHub
 

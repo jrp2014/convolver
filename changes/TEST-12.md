@@ -16,8 +16,9 @@
 - CI's intermittent failures (TEST-12):
   [`scripts/maintenance/ci_flakes.py`](../scripts/maintenance/README.md#intermittent-failures-in-ci)
   lists every job that failed and passed on the same commit, with what its
-  log says failed, and the failed runs on `main` and tags that nobody ran
-  again. Every such failure from 1 November to 25 December 2026, and what
+  log says failed (for a job stopped at its time limit, the step it was
+  in), and each workflow that failed on a commit of `main` or a tag and
+  never passed on it, however often it ran. Every such failure from 1 November to 25 December 2026, and what
   became of it, is [archived](../docs/archive/reviews/2026-12-25-flake-hunt.md).
 - `native.load_timing_harness` (TEST-12) checks each condition of its quick
   adapter run apart and names a callback whose times are out of order; one

@@ -1176,6 +1176,26 @@ class CiFlakes(unittest.TestCase):
         self.assertFalse(flakes_script.on_main_or_tag('v1.4'))
         self.assertFalse(flakes_script.on_main_or_tag('claude/main'))
 
+    def test_main_failures_that_never_passed(self):
+        # A commit of main that failed twice is listed once; a re-run that
+        # passed, a branch and a pass on the same commit are not.
+        twice = [self.run_record(1, 'a', 'failure', branch='main'), self.run_record(2, 'a', 'failure', branch='main')]
+        rerun_passed = self.run_record(3, 'b', 'success', attempt=2, branch='main')
+        tag_flake = [self.run_record(4, 'c', 'timed_out', branch='v1.4.85'), self.run_record(5, 'c', 'success')]
+        branch = self.run_record(6, 'd', 'failure')
+        tag_failed = self.run_record(7, 'e', 'timed_out', branch='v1.4.85')
+        found = flakes_script.never_passed([*twice, rerun_passed, *tag_flake, branch, tag_failed])
+        self.assertEqual([(run['id'], failures) for run, failures in found], [(2, 2), (7, 1)])
+
+    def test_failed_steps_of_a_job_stopped_at_its_limit(self):
+        def job(*steps):
+            return {'steps': [{'name': name, 'conclusion': conclusion} for name, conclusion in steps]}
+
+        self.assertEqual(flakes_script.failed_steps(job(('Build', 'success'), ('Test', 'failure'))), 'Test')
+        stopped = job(('Build', 'success'), ('Test', 'cancelled'), ('Upload', None))
+        self.assertEqual(flakes_script.failed_steps(stopped), 'Test (unfinished)')
+        self.assertEqual(flakes_script.failed_steps(job()), '(none named)')
+
 
 if __name__ == '__main__':
     unittest.main()
