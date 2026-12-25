@@ -3134,13 +3134,18 @@ void radio_keys() {
     require(checked(second) && !checked(first) && !checked(third),
             "legend: more than the chosen speaker is selected, or not that one");
     SendMessageW(second, WM_KEYDOWN, VK_TAB, 0);
+    pump();
     require(GetFocus() == third, "legend: Tab from the chosen speaker");
 
     SetFocus(item(shown, win::response_input));
     for (HWND next : {first, second, third}) {
         SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+        pump();
         require(GetFocus() == next, "legend: Tab does not reach every speaker");
     }
+    require(checked(second) && !checked(first) && !checked(third) &&
+                text(item(shown, win::response_headline)).starts_with(L"Out 3: "),
+            "legend: Tab alone chose " + utf8(text(item(shown, win::response_headline))));
 
     // In 2 reaches other speakers: their buttons replace the focused one.
     HWND inputs = item(shown, win::response_input);
@@ -3169,7 +3174,9 @@ void radio_keys() {
     HWND whole = item(shown, win::response_whole);
     SetFocus(start);
     SendMessageW(start, WM_KEYDOWN, VK_TAB, 0);
+    pump();
     require(IsWindowVisible(start) && GetFocus() == whole, "legend: Tab from Start to Whole");
+    require(checked(start) && !checked(whole), "legend: Tab alone chose Whole");
     click(whole);
     require(checked(whole) && !checked(start) && checked(entry(0)),
             "legend: Whole cleared the chosen speaker");
@@ -3178,9 +3185,11 @@ void radio_keys() {
     SetFocus(bar);
     for (int i = 1; i < static_cast<int>(convolver::view::workspaces.size()); ++i) {
         SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+        pump();
         require(GetFocus() == item(shown, win::workspace_first + i),
                 "Tab does not reach workspace " + std::to_string(i + 1));
     }
+    require(checked(bar) && IsWindowVisible(start), "Tab alone changed the workspace");
 
     require(view->removed() == kResultOk, "legend: remove");
     view->release();

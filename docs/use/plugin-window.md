@@ -678,7 +678,8 @@ as the VST3 window above, except:
 - The technical details fold away under a **Show technical details**
   checkbox. Scroll down to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
-  takes those keys for itself first.
+  takes those keys for itself first. Space chooses the workspace, speaker or
+  scale that Tab reached.
 - The window gives screen readers control names and slider values through
   UI Automation: the Gain slider reads its setting, such as "−12 dB", and
   Mix its share of wet sound, such as "100% wet", and a file that fails to

@@ -2337,6 +2337,7 @@ void response_legend_focus() {
             "ten speakers: '" + response.content.message + "', " + std::to_string(buttons.count) +
                 " legend buttons");
     NSButton* last = buttons[9];
+    NSView* row = last.superview.superview;
     const std::string before = text(last.title);
     require(before != "Out 10", "ten speakers: the last is drawn at first");
     require([host makeFirstResponder:last] && host.firstResponder == last,
@@ -2349,6 +2350,7 @@ void response_legend_focus() {
                 text(last.title) == "Out 10",
             "ten speakers: chose Out " + std::to_string(response.content.output + 1) + ", " +
                 std::to_string(selected) + " selected, titled " + text(last.title));
+    require(last.superview.superview != row, "ten speakers: the choice moved no row");
     require([response.legendButtons isEqualToArray:buttons] && last.window == host &&
                 host.firstResponder == last,
             "ten speakers: the chosen speaker's button lost the focus to " +

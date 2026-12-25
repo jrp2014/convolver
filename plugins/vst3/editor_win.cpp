@@ -206,11 +206,13 @@ void set_text(HWND control, const std::wstring& text) {
 }
 
 // Marks or clears a radio button. Windows takes a cleared one out of the Tab
-// order, for a dialog whose arrow keys move between them; the window has no
-// dialog loop, so Tab must reach each (PLUG-125).
+// order, for a dialog whose arrow keys move between them, and clicks one that
+// gets the focus. The window has no dialog loop, so Tab must reach each
+// without choosing it (PLUG-125).
 void set_radio(HWND button, bool on) {
     SendMessageW(button, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
     SetWindowLongW(button, GWL_STYLE, GetWindowLongW(button, GWL_STYLE) | WS_TABSTOP);
+    SendMessageW(button, BM_SETDONTCLICK, TRUE, 0);
 }
 
 // PLUG-45: Try an Example's folder in this bundle, Contents/Resources/Examples
@@ -1741,10 +1743,11 @@ void Editor::create_controls() {
     r_.input_label = make(L"STATIC", wide(words::input), label, win::response_input_label);
     r_.input = make(WC_COMBOBOXW, L"", list, win::response_input);
     screen_readers_.name(r_.input, L"Input");
-    // Start and Whole are the impulse's scale, as one group on the Mac.
-    r_.start = make(L"BUTTON", wide(words::start), WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
+    // Start and Whole are the impulse's scale, as one group on the Mac. Not
+    // BS_AUTORADIOBUTTON, which clears the legend's buttons too (PLUG-125).
+    r_.start = make(L"BUTTON", wide(words::start), WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                     win::response_start);
-    r_.whole = make(L"BUTTON", wide(words::whole), WS_TABSTOP | BS_AUTORADIOBUTTON | BS_PUSHLIKE,
+    r_.whole = make(L"BUTTON", wide(words::whole), WS_TABSTOP | BS_RADIOBUTTON | BS_PUSHLIKE,
                     win::response_whole);
     screen_readers_.name(r_.start, wide(std::string(words::scale) + " " + words::start));
     screen_readers_.name(r_.whole, wide(std::string(words::scale) + " " + words::whole));

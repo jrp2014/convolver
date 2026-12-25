@@ -9,7 +9,9 @@
   until a click.
 - Windows plug-in window (PLUG-125): Tab reaches every speaker in the
   legend, every workspace beside **Show**, and both **Start** and **Whole**.
-  It skipped all but the chosen one. See
+  It skipped all but the chosen one. Space chooses the one reached.
+- Windows plug-in window (PLUG-125): in Impulse, choosing **Start** or
+  **Whole** no longer clears the mark on the speaker chosen in the legend. See
   [the plug-in window](../docs/use/plugin-window.md).
 
 ## Done
