@@ -195,8 +195,8 @@ def cache_name(version, revision, prefix):
     return f'ardour-{version}-{revision[:12]}-{system()}-prefix-{place}-script-{script}.tar.gz'
 
 
-def restore(archive, prefix):
-    """Unpacks a cached build into `prefix`, replacing what is there."""
+def restore(archive, prefix, run=None):
+    """Unpacks a cached build into `prefix`, replacing what is there, and names the packages it still needs."""
     prefix = pathlib.Path(prefix).resolve()
     prefix.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=prefix.parent) as folder:
@@ -206,8 +206,21 @@ def restore(archive, prefix):
         (pathlib.Path(folder) / 'prefix').rename(prefix)
     packages = (prefix / 'runtime-packages.txt').read_text(encoding='utf-8').split()
     print(f'Restored {prefix} from {archive}')
-    print('Its programs load these Ubuntu packages; install any that are missing:')
-    print('sudo apt-get install --no-install-recommends ' + ' '.join(packages))
+    # dpkg-query names each installed package's state, and fails on any it does not know.
+    states = (run or subprocess.run)(
+        ['dpkg-query', '-W', '-f=${binary:Package} ${db:Status-Status}\n', *packages],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    installed = {line.split()[0] for line in states.splitlines() if line.endswith(' installed')}
+    # dpkg-query names a package of the machine's own architecture without its ":amd64".
+    missing = [name for name in packages if name not in installed and name.split(':')[0] not in installed]
+    if missing:
+        print('Its programs load Ubuntu packages that are not installed; install them first:')
+        print('sudo apt-get install --no-install-recommends ' + ' '.join(missing))
+    else:
+        print('Every Ubuntu package its programs load is installed.')
 
 
 def keep(prefix, archive):

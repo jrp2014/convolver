@@ -239,8 +239,13 @@ class Build(unittest.TestCase):
             def clone(remote, tag, directory):
                 self.fail('cloned although the cache has the build')
 
+            def query(command, **_):
+                self.assertEqual(command[-1], 'libglib2.0-0t64:amd64')
+                return subprocess.CompletedProcess(command, 1, '', 'no packages found matching')
+
             printed = io.StringIO()
             with contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(ardour_build.subprocess, 'run', query))
                 stack.enter_context(patch.object(ardour_build, 'clone', clone))
                 stack.enter_context(patch.object(ardour_build.shutil, 'which', lambda name: f'/usr/bin/{name}'))
                 stack.enter_context(contextlib.redirect_stdout(printed))
@@ -250,6 +255,23 @@ class Build(unittest.TestCase):
             self.assertFalse((prefix / 'stale').exists())
             self.assertIn('install --no-install-recommends libglib2.0-0t64:amd64', printed.getvalue())
             self.assertEqual([path.name for path in archive.parent.iterdir()], [archive.name])
+
+    def test_a_restore_names_only_the_packages_not_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            built = pathlib.Path(folder) / 'built'
+            built.mkdir()
+            (built / 'runtime-packages.txt').write_text('libc6:amd64\nliblo7:amd64\nlibvpl2\n', encoding='utf-8')
+            archive = pathlib.Path(folder) / 'build.tar.gz'
+            with contextlib.redirect_stdout(io.StringIO()):
+                ardour_build.keep(built, archive)
+
+            def query(command, **_):
+                return subprocess.CompletedProcess(command, 1, 'libc6 installed\nlibvpl2 not-installed\n', '')
+
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                ardour_build.restore(archive, pathlib.Path(folder) / 'prefix', query)
+            self.assertIn('install --no-install-recommends liblo7:amd64 libvpl2\n', printed.getvalue())
 
     def test_an_archive_serves_only_its_release_commit_and_prefix(self):
         name = ardour_build.cache_name('9.11', 'e' * 40, '/a')
