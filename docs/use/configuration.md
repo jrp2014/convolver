@@ -166,7 +166,7 @@ reading:
   channels to mono first would lose the stereo image.
 - **A four-channel file on two channels** has no other way to use all four
   channels. The order is the common one for true-stereo IR files, the one
-  IR.lv2's `convert4chan` and KlangFalter use. On four channels the file filters each channel, as
+  IR.lv2's `convert4chan` writes. On four channels the file filters each channel, as
   any IR file does.
 - **An exact match comes first**, across a whole
   [configuration list](#paths-and-configuration-lists) too: a list naming

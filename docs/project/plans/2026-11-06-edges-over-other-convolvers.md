@@ -988,7 +988,7 @@ from source at the commit given.
 | A time-distributed FFT (Hurchalla, AES 2010) | Splits one large transform across several callbacks | The prototype spreads whole transforms and multiply-adds instead, and its worst 64-frame callback is already about 0.2 ms; adopt only if one transform becomes the worst callback |
 | Fast direct-form FIR (Winograd, Toom-Cook) for the head | Fewer multiplies for short filters | The 64-tap head is a small share of the work; not pursued |
 | Number-theoretic transforms | Exact integer convolution, no rounding | Needs integer input and wide words, has no platform libraries and is slower than a SIMD float FFT; float error is already about −131 dB. Not pursued, as double precision was not |
-| GPU convolution (Steam Audio; an [auralisation study](https://arxiv.org/abs/2509.04390), 2025) | Up to 60 times a CPU for 32 to 128 channels on a workstation GPU | Not portable (CUDA, one vendor), transfers add latency and a plug-in shares the GPU with the host; a 60 s stereo reverb already needs under 5% of a core. Not pursued |
+| GPU convolution (Steam Audio; an [auralisation study](https://arxiv.org/abs/2509.04390), 2025) | Up to 60 times a CPU for 32 to 128 channels on a workstation GPU | Not portable (CUDA or one vendor's API), transfers add latency and a plug-in shares the GPU with the host; a 60 s stereo reverb already needs under 5% of a core. Not pursued |
 | Models of the late tail: a feedback-delay-network tail after a convolved head (Steam Audio's hybrid mode; Carpentier and others, DAFx 2014), velvet-noise tails (Välimäki and others, 2017), modal or IIR fits, subband tails | Much less work for long tails | They change the sound away from the response, so they are algorithmic reverb, [not pursued](#not-pursued). A lower-rate tail, lower-precision storage and stopping at the audible end are already listed as bounded approximations for jrp to judge |
 
 No algorithm found beats non-uniform partitions with a spread schedule while
@@ -1104,10 +1104,9 @@ Neither has been measured, so neither is claimed.
    relative to the peak is its example of a bound. Whether such a mode
    exists, its bound and its default stay jrp's decision
    ([non-negotiables](#non-negotiables)), and EDGE-5 publishes the
-   evidence. That no other convolver offers bounded approximations is the
-   analysis's claim and has not been checked.
-2. **Never silently wrong.** The analysis lists five failures users meet in
-   other convolvers. Two are already prevented; three are open items.
+   evidence.
+2. **Never silently wrong.** The analysis lists five ways a convolver can
+   fail without saying so. Two are already prevented; three are open items.
 
    | Failure | Convolver now | Open work |
    | --- | --- | --- |
@@ -1117,8 +1116,6 @@ Neither has been measured, so neither is claimed.
    | A crossover fails open and sends full range to a tweeter | Prevented, as the traits above say | None |
    | A faster-than-real-time bounce drops out | Prevented, as the traits above say | None |
 
-   That no other plug-in handles all five is the analysis's claim and has
-   not been checked.
 3. **A live engineering tool rather than eye candy.** Reload When the File
    Changes and the native window exist. Two items would make them a daily
    tool for mixing and room correction alike: EDGE-2, showing a filter's

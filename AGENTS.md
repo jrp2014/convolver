@@ -189,10 +189,10 @@ Full rules: [source versioning](docs/develop/versioning.md).
 - Connected features: never add or change a feature in isolation. Check
   and update every workflow and surface it reaches, so that state and
   behaviour agree end to end: changes heard during playback (filter
-  replacement, gain ramps, Latency), the Mac, Windows and Linux windows and
-  their Response view, the host's own controls and automation, all three
-  formats, saved projects and presets, host undo, Status and the Convolver
-  log, `.cfg` reading, the command-line tools (`convolver` with its
+  replacement, gain ramps, Latency), the Mac and Windows windows and their
+  Response view, the host's own controls and automation (all Linux has),
+  all three formats, saved projects and presets, host undo, Status and the
+  Convolver log, `.cfg` reading, the command-line tools (`convolver` with its
   inspection and comparison, `convolver-preset`, `convolver-equalizer-apo`,
   `convolver-stream`), Convolver Doctor, the library API, the settings a new
   instance starts with, and the user guides, the A to Z index and the release
@@ -218,7 +218,7 @@ Full rules: [source versioning](docs/develop/versioning.md).
 - Vendored third-party code (`historical/Common/`, `historical/fftw/`,
   `historical/libsndfile/` headers) is not ours to patch.
 - New files carry `// SPDX-License-Identifier: GPL-2.0-or-later`.
-- Focused changes: a pull request carries focused behavioural changes, with
-  no unrelated formatting or line-ending churn; leave lines you are not
+- Focused changes: a pull request carries one focused change, with no
+  unrelated formatting or line-ending churn; leave lines you are not
   otherwise changing as they are, keep each file's line endings, and state
   the audible or numerical effect of a DSP change.
