@@ -249,18 +249,16 @@ std::vector<float> staircase(int rate, double seconds, double depth_db, std::siz
 
 // --- jrp's study ------------------------------------------------------------------
 
-// The 66 responses of decay_probe.py, built the same way (its noise is
+// The 66 rows of decay_probe.py, built the same way (its noise is
 // Python's; here it is this suite's own). Each needs at least the range
 // its row of the study's table shows.
 void study() {
     const Wants none_cover{no(DecayIssue::coverage), no(DecayIssue::coverage),
                            no(DecayIssue::coverage)};
-    // Sparse taps in 125 ms: one step, a nearly flat curve with a small
+    // Sparse taps in 125 ms: a nearly flat curve with a small
     // step, a small early change, and a near-flat run (T30 was 1,658 s with
     // r^2 of 0.999999997).
     const std::size_t frames = 6000;
-    accept("study: one step", 48000,
-           impulses(frames, {{0, 32000}, {1200, 16000}, {2400, 2400}, {3360, 10}}), none_cover);
     accept("study: flat", 48000,
            impulses(frames, {{0, 32000}, {1200, 32}, {2400, 2400}, {3360, 10}}), none_cover);
     accept("study: early", 48000,
@@ -272,7 +270,7 @@ void study() {
         accept("study: tiny", 48000, tiny, none_cover);
     }
     // One isolated step at 19 positions (the rule of 2d6476e gave T20 and
-    // T30 at 17 of them).
+    // T30 at 17 of them). Position 10 also covers the study's one-step row.
     for (std::size_t k = 1; k < 20; ++k)
         accept("study: step " + std::to_string(k), 48000,
                impulses(frames, {{0, 32000}, {120 * k, 16000}, {2400, 2400}, {3360, 10}}),
@@ -477,8 +475,14 @@ void shapes() {
         std::vector<float> taps(fast.size());
         for (std::size_t n = 0; n < taps.size(); ++n)
             taps[n] = fast[n] + static_cast<float>(std::pow(10.0, -15.0 / 20)) * slow[n];
-        accept("two slopes", rate, taps,
-               {near(0.4, 0.25), no(DecayIssue::linearity), near(1.4, 0.15)});
+        const auto whole = accept("two slopes", rate, taps,
+                                  {near(0.4, 0.25), no(DecayIssue::linearity), near(1.4, 0.15)});
+        // T30 is given, so the summary does not show T20's reason.
+        require(
+            convolver::decay_time_reason(whole.decay[0], t20, 0)
+                    .find("the curve is not a straight fall across T20's range (non-linearity ") !=
+                std::string::npos,
+            "two slopes: the refusal explains T20's non-linearity");
         // The same cut off where its curve is 30 dB down: T20 and T30 fail
         // both the end margin and linearity, and the end margin is named,
         // since a cut-off bends the curve and is the cause to report.
@@ -678,25 +682,15 @@ void words() {
     {
         auto cut = decaying_noise(16000, 2.0, 1.0, -400, 600);
         cut.resize(8000); // 30 dB down.
-        has(line(16000, cut),
+        const auto summary = line(16000, cut);
+        has(summary,
             " No T20 or T30: the response's end is too close to T20's range, so noise or a "
             "cut-off there may shape the curve (margin ");
-        has(line(16000, cut), " dB, 10 dB needed); EDT ");
+        has(summary, " dB, 10 dB needed); EDT ");
     }
     has(line(16000, decaying_noise(16000, 3.0, 1.0, -50, 600)),
         " (no T30: the noise floor is too close to T30's range to keep it from shaping the "
         "curve there (margin ");
-    {
-        const auto fast = decaying_noise(16000, 3.0, 0.3, -400, 400);
-        const auto slow = decaying_noise(16000, 3.0, 1.5, -400, 401);
-        std::vector<float> taps(fast.size());
-        for (std::size_t n = 0; n < taps.size(); ++n)
-            taps[n] = fast[n] + static_cast<float>(std::pow(10.0, -15.0 / 20)) * slow[n];
-        // T30 is given here, so the line does not show T20's reason.
-        const auto r = convolver::analyse_response(mono(16000, taps));
-        has(convolver::decay_time_reason(r.pairs.at(0).decay[0], 1, 0),
-            "the curve is not a straight fall across T20's range (non-linearity ");
-    }
     // A value just past its limit is shown with the decimals that tell them
     // apart (an outside review found "non-linearity 10 per mille, at most
     // 10" for 10.4993).

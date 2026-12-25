@@ -1754,8 +1754,9 @@ void kernels_agree() {
         }
     }
     // The bound must not be vacuous: with FMA some results do differ.
-    if (std::string(fast.name) != base.name)
-        require(fused_differs > 0, "FMA kernels gave the baseline's results bit for bit");
+    if (&fast == &base)
+        return;
+    require(fused_differs > 0, "FMA kernels gave the baseline's results bit for bit");
     // A whole engine with long, shared and cross-routed paths renders within
     // float rounding of the baseline set (native.kernel_divergence measures
     // room-correction workloads; the oracle cases above check both sets).
@@ -1873,7 +1874,8 @@ void trailing_zero_trimming() {
 // layout's idle_after_tail cases as tests of their own and the rest as
 // native.engine (PERF-49).
 int main(int argc, char** argv) {
-    // Oracle checks with the kernels this CPU selects, then with the baseline set.
+    // The selected kernels can be the baseline set too (e.g. on Apple silicon).
+    // On AVX2+FMA machines the two sets round differently, so both need the oracle.
     const auto* selected = detail::kernels().name;
     // The default layout, then small ones in which short filters reach
     // every stage (PERF-2).
@@ -1890,6 +1892,8 @@ int main(int argc, char** argv) {
     for (const detail::PartitionLayout* layout :
          {static_cast<const detail::PartitionLayout*>(nullptr), &small[0], &small[1], &small[2]})
         for (bool baseline : {false, true}) {
+            if (baseline && !CONVOLVER_AVX2_KERNELS)
+                continue;
             const auto where =
                 std::string(" (") + (baseline ? "baseline" : "selected") + " kernels, " +
                 (layout ? "layout " + std::to_string(layout->first) + "/" +
