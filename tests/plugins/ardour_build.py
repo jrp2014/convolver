@@ -3,7 +3,7 @@
 """Build Ardour's newest release from source for the headless Ardour test (HOST-25).
 
   ardour_build.py newest [--github-output FILE]
-  ardour_build.py build --prefix DIR [--tag TAG --revision COMMIT] [--jobs N]
+  ardour_build.py build --prefix DIR [--tag TAG --revision COMMIT] [--jobs N] [--cache DIR]
 
 Ubuntu, which CI runs on, packages Ardour 9.0, and fixes the test depends
 on, such as the VST3 mono layout (Ardour 9.11), arrive only in new
@@ -28,12 +28,21 @@ there what it built
 installed programs load (runtime-packages.txt), which a job that restores
 the prefix from its cache installs.
 
+With --cache, a machine without the Actions cache, such as a cloud session,
+reuses a build: `build` first looks in that folder for an archive of the
+same release, commit, system, prefix and build script (cache_name) and
+unpacks it into --prefix instead of building, which takes seconds; after a
+build it adds the archive there. The installed wrapper scripts name the
+prefix, so an archive serves only the prefix it was built into.
+
 Building needs Ardour's build dependencies (Ubuntu: apt-get build-dep
 ardour, with deb-src enabled, and libjpeg-dev for Ardour's bundled
 toolkit) and dpkg, and takes 20 to 33 minutes on four cores.
 """
 
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -41,6 +50,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import urllib.request
 
@@ -162,8 +173,63 @@ def clone(remote, tag, directory):
     return git('rev-parse', 'HEAD', cwd=directory, timeout=60).strip()
 
 
-def build(prefix, tag=None, revision=None, jobs=None):
-    """Builds the release `tag` at `revision`, the newest release when neither is given."""
+def system():
+    """The system a build runs on, such as ubuntu-24.04-x86_64: its libraries are what the build links."""
+    fields = {}
+    with contextlib.suppress(OSError):
+        for line in pathlib.Path('/etc/os-release').read_text(encoding='utf-8').splitlines():
+            key, separator, value = line.partition('=')
+            if separator:
+                fields[key] = value.strip().strip('"')
+    return f'{fields.get("ID", "unknown")}-{fields.get("VERSION_ID", "unknown")}-{os.uname().machine}'
+
+
+def cache_name(version, revision, prefix):
+    """The archive name for a build: the release, its commit, the system, the prefix and this script.
+
+    As CI's cache key, a change to this script makes a new entry; the prefix
+    is in the name because the installed wrapper scripts name it.
+    """
+    script = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:12]
+    place = hashlib.sha256(str(pathlib.Path(prefix).resolve()).encode()).hexdigest()[:8]
+    return f'ardour-{version}-{revision[:12]}-{system()}-prefix-{place}-script-{script}.tar.gz'
+
+
+def restore(archive, prefix):
+    """Unpacks a cached build into `prefix`, replacing what is there."""
+    prefix = pathlib.Path(prefix).resolve()
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=prefix.parent) as folder:
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(folder, filter='tar')
+        shutil.rmtree(prefix, ignore_errors=True)
+        (pathlib.Path(folder) / 'prefix').rename(prefix)
+    packages = (prefix / 'runtime-packages.txt').read_text(encoding='utf-8').split()
+    print(f'Restored {prefix} from {archive}')
+    print('Its programs load these Ubuntu packages; install any that are missing:')
+    print('sudo apt-get install --no-install-recommends ' + ' '.join(packages))
+
+
+def keep(prefix, archive):
+    """Adds a build to the cache folder, whole or not at all, as a concurrent reader may look."""
+    archive = pathlib.Path(archive)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    partial = archive.with_name(f'.{archive.name}.{os.getpid()}.partial')
+    try:
+        with tarfile.open(partial, 'w:gz', compresslevel=6) as bundle:
+            bundle.add(prefix, arcname='prefix')
+        partial.replace(archive)
+    finally:
+        partial.unlink(missing_ok=True)
+    print(f'Kept the build as {archive} ({archive.stat().st_size // 2**20} MiB)')
+
+
+def build(prefix, tag=None, revision=None, jobs=None, cache=None):
+    """Builds the release `tag` at `revision`, the newest release when neither is given.
+
+    With `cache`, a folder, unpacks an archive of the same build from there
+    instead when it has one, and adds the archive after a build.
+    """
     if (tag is None) != (revision is None):
         raise SystemExit('name both --tag and --revision, or neither for the newest release')
     # The package list is made after the build: check for its tools first.
@@ -179,6 +245,10 @@ def build(prefix, tag=None, revision=None, jobs=None):
     if version is None:
         raise SystemExit(f'{tag} names no Ardour release')
     prefix = pathlib.Path(prefix).resolve()
+    archive = pathlib.Path(cache).resolve() / cache_name(version, revision, prefix) if cache else None
+    if archive and archive.is_file():
+        restore(archive, prefix)
+        return
     source = pathlib.Path(os.environ.get('RUNNER_TEMP', '/tmp')) / 'ardour-source'
     shutil.rmtree(source, ignore_errors=True)  # This script's own checkout, from an earlier build.
     commit = clone(UPSTREAM, tag, source)
@@ -194,6 +264,8 @@ def build(prefix, tag=None, revision=None, jobs=None):
     record['configure'] = CONFIGURE
     (prefix / 'convolver-build.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     print(f'Built Ardour {version} ({revision[:12]}) into {prefix}')
+    if archive:
+        keep(prefix, archive)
 
 
 def main(argv=None):
@@ -206,6 +278,9 @@ def main(argv=None):
     making.add_argument('--tag', help='the release tag to build, as `newest` named it (default: the newest)')
     making.add_argument('--revision', help='the commit the tag must be at, as `newest` named it')
     making.add_argument('--jobs', type=int)
+    making.add_argument(
+        '--cache', type=pathlib.Path, help='reuse a build archived in this folder, and archive a new build there'
+    )
     args = parser.parse_args(argv)
     if args.command == 'newest':
         version, tag, commit = newest()
@@ -214,7 +289,7 @@ def main(argv=None):
             with args.github_output.open('a', encoding='utf-8') as output:
                 output.write(f'version={version}\ntag={tag}\nrevision={commit}\n')
     else:
-        build(args.prefix, args.tag, args.revision, args.jobs)
+        build(args.prefix, args.tag, args.revision, args.jobs, args.cache)
 
 
 if __name__ == '__main__':

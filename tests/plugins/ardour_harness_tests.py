@@ -221,6 +221,43 @@ class Build(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'needs libmissing.so.1'):
                 ardour_build.runtime_packages(folder, run)
 
+    def test_a_cached_build_is_unpacked_instead_of_built(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            built = root / 'built'
+            (built / 'bin').mkdir(parents=True)
+            (built / 'bin' / 'ardour9-lua').write_text('exec lua\n', encoding='utf-8')
+            (built / 'bin' / 'lua').symlink_to('ardour9-lua')
+            (built / 'runtime-packages.txt').write_text('libglib2.0-0t64:amd64\n', encoding='utf-8')
+            prefix = root / 'prefix'
+            prefix.mkdir()
+            (prefix / 'stale').touch()
+            archive = root / 'cache' / ardour_build.cache_name('9.11', 'e' * 40, prefix)
+            with contextlib.redirect_stdout(io.StringIO()):
+                ardour_build.keep(built, archive)
+
+            def clone(remote, tag, directory):
+                self.fail('cloned although the cache has the build')
+
+            printed = io.StringIO()
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(patch.object(ardour_build, 'clone', clone))
+                stack.enter_context(patch.object(ardour_build.shutil, 'which', lambda name: f'/usr/bin/{name}'))
+                stack.enter_context(contextlib.redirect_stdout(printed))
+                ardour_build.build(prefix, tag='9.11', revision='e' * 40, cache=root / 'cache')
+            self.assertEqual((prefix / 'bin' / 'ardour9-lua').read_text(encoding='utf-8'), 'exec lua\n')
+            self.assertTrue((prefix / 'bin' / 'lua').is_symlink())
+            self.assertFalse((prefix / 'stale').exists())
+            self.assertIn('install --no-install-recommends libglib2.0-0t64:amd64', printed.getvalue())
+            self.assertEqual([path.name for path in archive.parent.iterdir()], [archive.name])
+
+    def test_an_archive_serves_only_its_release_commit_and_prefix(self):
+        name = ardour_build.cache_name('9.11', 'e' * 40, '/a')
+        self.assertIn(f'-{ardour_build.system()}-', name)
+        self.assertNotEqual(name, ardour_build.cache_name('9.12', 'e' * 40, '/a'))
+        self.assertNotEqual(name, ardour_build.cache_name('9.11', 'f' * 40, '/a'))
+        self.assertNotEqual(name, ardour_build.cache_name('9.11', 'e' * 40, '/b'))
+
 
 if __name__ == '__main__':
     unittest.main()
