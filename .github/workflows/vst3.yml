@@ -209,7 +209,7 @@ jobs:
           fi
       # Compiler cache: every run restores main's; only runs on main save it
       # (docs/develop/ci.md#compiler-cache).
-      # CI-133: on Windows, MSBuild compiles through ccache as well.
+      # CI-134: on Windows, MSBuild compiles through ccache as well.
       - name: Compiler cache
         uses: ./.github/actions/compiler-cache
         with:

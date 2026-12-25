@@ -552,7 +552,7 @@ jobs:
           Set-ItemProperty -Path 'HKLM:\SOFTWARE\EqualizerAPO' -Name EnableTrace -Value 'false'
           "EQUALIZER_APO_BENCHMARK=$(Join-Path $directory 'Benchmark.exe')" >> $env:GITHUB_ENV
           "EQUALIZER_APO_CONFIG=$config" >> $env:GITHUB_ENV
-      # CI-133: MSVC compiles through ccache too; every run restores main's
+      # CI-134: MSVC compiles through ccache too; every run restores main's
       # cache and only runs on main save it (docs/develop/ci.md#compiler-cache).
       - name: Compiler cache
         uses: ./.github/actions/compiler-cache

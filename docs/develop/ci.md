@@ -834,7 +834,7 @@ copies ccache as `cl.exe` into a folder of its own and the configure steps
 point MSBuild at it (`CMAKE_VS_GLOBALS`: `CLToolExe`, `CLToolPath`, with
 `UseMultiToolTask`, which runs one `cl.exe` per file side by side, as ccache
 caches one source file per call, and file tracking off, as MSBuild cannot
-follow ccache's own child process; CI-133). ccache finds the real `cl.exe`
+follow ccache's own child process; CI-134). ccache finds the real `cl.exe`
 on the `PATH` MSBuild sets up. Their Release builds carry no debugging
 information, which ccache could not cache from a shared PDB. On 25 December
 2026 a scratch run of the native Windows job's main build took 3 min 6 s

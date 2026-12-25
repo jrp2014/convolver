@@ -4,13 +4,13 @@ name: MSVC through ccache
 description: >-
   Points MSBuild at the ccache that the compiler cache action installed, by
   setting CONVOLVER_MSVC_CCACHE for the configure steps
-  (docs/develop/ci.md#compiler-cache, CI-133). Kept apart from the compiler
+  (docs/develop/ci.md#compiler-cache, CI-134). Kept apart from the compiler
   cache action, which only runs another party's action, so that a failed
   cache restore stays outside the project for the overnight CI.
 runs:
   using: composite
   steps:
-    # CI-133: the Visual Studio generator takes no compiler launcher, so
+    # CI-134: the Visual Studio generator takes no compiler launcher, so
     # MSBuild is pointed at a copy of ccache named cl.exe (CLToolExe and
     # CLToolPath), which finds the real cl.exe on the PATH MSBuild sets up.
     # MultiToolTask compiles each file in its own cl.exe, side by side, as
