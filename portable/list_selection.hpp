@@ -19,7 +19,7 @@ namespace convolver::detail {
 //   repeating its paths for each channel would;
 // - true_stereo: a four-channel IR file used directly, on two channels, is a
 //   true-stereo response in the order left to left, left to right, right to
-//   left, right to right (Steinberg's REVerence, SIR3, IR.lv2's convert4chan).
+//   left, right to right (the common order, as in IR.lv2's convert4chan).
 // as_is is an exact match. An exact match always wins over these, across a
 // whole list, so no list that played before plays another entry now.
 enum class FilterLayout { as_is, each_channel, true_stereo };

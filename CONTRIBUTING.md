@@ -65,7 +65,9 @@ pre-commit clean
 pre-commit run clang-format --all-files
 ```
 
-Run `pre-commit run --all-files` before every push. A formatter update can change
+Commit through the Git hook (`pre-commit install`), which runs the checks
+your files affect; [some cases](docs/develop/workflow.md#while-working) need
+more before a push. A formatter update can change
 layout; commit mechanical reformatting separately from behaviour changes.
 Historical and vendored sources remain excluded. CI uploads a `lint-fixes`
 patch when lint leaves changes, so formatting can also be reviewed and applied
@@ -110,14 +112,23 @@ out, so first-party code in a new subfolder would need this pattern
 widened. The script analyses the files side by side, one per CPU, prints
 each file's output whole and fails if any file did. `clang-tidy -p
 build/presets/release portable/FILE.cpp` checks one file. Before pushing a
-change, analyse only the portable sources it changed, as the
+change that touches only `.cpp` files in `portable/`, analyse just those, as
+the
 [verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
 asks, and leave the whole set to CI: on a 4-core cloud session the whole set
-took 116 s and one file 25 to 27 s (CI-135).
+took 116 s and one file 25 to 27 s (CI-135). This command compares the
+working folder, committed, staged and unstaged edits alike, with where the
+branch left `main`, and leaves out deleted files; `git add` a new source
+first, as it lists only files Git tracks:
 
 ```sh
-git diff --name-only origin/main... -- ':(glob)portable/*.cpp' | xargs -r run-clang-tidy.py -quiet -p build/presets/release
+git diff --name-only --diff-filter=ACMR "$(git merge-base origin/main HEAD)" -- ':(glob)portable/*.cpp' | xargs -r run-clang-tidy.py -quiet -p build/presets/release
 ```
+
+A header is analysed only through the sources that include it
+(`HeaderFilterRegex` in `.clang-tidy`), and the command above lists none for
+a change to a header alone, so a change to any header in `portable/` or
+`include/convolver/` needs the whole-set command.
 
 In a build with `-DCONVOLVER_BUILD_LV2=ON`, also run it on `plugins/lv2/plugin.cpp` (the
 [LV2 workflow](.github/workflows/lv2.yml) checks it). Match
@@ -217,8 +228,8 @@ The configuration runs the latest stable packaged clang-format on the portable C
 [formatting](#formatting-and-analysis)), ruff on the Python (see
 [Python formatting and lint](#python-formatting-and-lint)), ShellCheck,
 markdownlint-cli2, strict yamllint, actionlint with ShellCheck for Bash embedded in GitHub Actions
-workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`,
-`scripts/benchmarks/reaverb.lua` and `tests/plugins/`). pre-commit builds
+workflows, and Selene on the Lua that REAPER and Ardour run (`scripts/reaper/`
+and `tests/plugins/`). pre-commit builds
 Selene from crates.io with Rust the first time, installing Rust if it is
 missing, which takes a minute or two. That build reads only Lua 5.1's
 syntax, so these scripts keep to it, though REAPER runs Lua 5.4 and Ardour
@@ -238,8 +249,8 @@ exception: it always checks every portable C++ source, untracked ones included.
 
 The local hooks also check maintained Markdown links and the repository rules
 (TODO IDs, the documentation index, plan folders, paths named in agent
-guidance, licence lines and the top-level layout), and run both checkers'
-regression tests on every invocation. A further hook checks the
+guidance, licence lines and the top-level layout) on every invocation, and
+run a checker's own regression tests when the checker changes. A further hook checks the
 [permanent plug-in identities](docs/develop/plugin-identities.md#changing-the-registry),
 another the [VST trademark wording](packaging/trademarks/README.md), another tests which files let a pull request
 [skip the builds](docs/develop/ci.md#documentation-only-pull-requests),

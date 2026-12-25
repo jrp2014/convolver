@@ -184,6 +184,23 @@ for a VST3 and LV2 build, and the bounded build took 10 to 18% less time and
 a third of the memory (CI-135). `CMAKE_BUILD_PARALLEL_LEVEL` does not limit a
 bare `--parallel`; it sets the count only when `--parallel` is left out.
 
+### Faster rebuilds
+
+With LLVM's linker (LLD, of the same release as `clang++`) and ccache
+installed, add two options when you configure a new build folder:
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_SANITIZERS=ON -DCMAKE_LINKER_TYPE=LLD -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+```
+
+They change how fast the build runs, not what is compiled or tested. On a
+4-core cloud session, rebuilding after an edit to `portable/engine.cpp` took
+2.4 s instead of 6.2 s, and a clean build of a second worktree 18 s instead of
+76 s (25 December 2026; the first build of all still takes about 76 s).
+`CMAKE_LINKER_TYPE` needs CMake 3.29. Claude Code cloud sessions install both
+tools and let worktrees share the cache, so a compiler message or backtrace
+there may name a source file by its relative path.
+
 Use a separate Release build for timing and benchmarks. A plug-in built with
 sanitizers can be loaded only by programs built with the same sanitizers (the
 tests), not by a host or a validator such as `auval`.

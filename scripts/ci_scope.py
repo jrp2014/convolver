@@ -279,9 +279,6 @@ MANUAL = (
     'tests/reaper_check_tests.py',
     'scripts/mac_smoke.sh',
     'tests/mac_smoke_tests.py',
-    'scripts/benchmarks/compare_reaverb.py',
-    'scripts/benchmarks/reaverb.lua',
-    'tests/compare_reaverb_tests.py',
     'scripts/maintenance/delete_merged_branches.py',
     'scripts/maintenance/workspace.sh',
     'tests/maintenance_tests.py',
@@ -313,6 +310,9 @@ RECORD_CHECKS = (
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',
     'tests/helpers_tests.py',
+    # The runner of pre-commit's slowest test files (CI-130), and its test.
+    'scripts/run_tests_parallel.py',
+    'tests/run_tests_parallel_tests.py',
     # The overnight full CI and its watchdog (CI-98): only their own
     # workflows run the script, and lint's pre-commit its tests.
     'scripts/nightly.py',
