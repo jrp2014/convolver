@@ -19,6 +19,7 @@ opening comment, and has a test under [`tests/`](../tests/).
 | [`trademarks.py`](trademarks.py) | Checks, or writes with `--fix`, the VST trademark wording | `tests/trademarks_tests.py` |
 | [`build_user_site.py`](build_user_site.py) | Builds the [user-guide website](../docs/develop/documentation.md#the-user-guide-website) from `docs/use/` (`--check` keeps nothing); the site workflow publishes what it builds | `tests/user_site_tests.py` |
 | [`fold_changes.py`](fold_changes.py) | Checks the change fragments (`--check`), or folds them into the shared records ([change fragments](../docs/develop/workflow.md#change-fragments)) | `tests/fold_changes_tests.py` |
+| [`run_tests_parallel.py`](run_tests_parallel.py) | Runs one Python test file's tests side by side, one process for each processor; the slowest hooks use it | `tests/run_tests_parallel_tests.py` |
 
 ## CI
 

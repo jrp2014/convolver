@@ -93,7 +93,7 @@ whole.
 Verify in proportion to the change: the
 [verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
 says what prose, executable examples, tooling, code, DSP and plug-in changes
-each need. A prose-only change needs `pre-commit run --all-files` and a check that the
+each need. A prose-only change needs the Git hook's checks and a check that the
 commands it adds or changes still work, not a native build. Any change to C++, CMake or a test CTest runs uses the sanitizer build
 (all builds, presets and plug-in SDKs are in `docs/develop/build.md`):
 
@@ -118,8 +118,10 @@ the pull request when a failed step changed what you could run. The configuratio
 - `tests/regression/` compiles **historical** functions by slicing
   `historical/` source on text markers. If you edit those files, update the
   matching `tests/regression/*.py` in the same change.
-- Run `pre-commit run --all-files` before **every** push, draft commits
-  included. It formats the C++ and Python, and lint CI fails on any
+- Commit through the pre-commit Git hook, **every** time, draft commits
+  included; it runs the checks your files affect, and only
+  [these cases](docs/develop/workflow.md#while-working) need more before a
+  push. It formats the C++ and Python, and lint CI fails on any
   difference; it also runs the [lint checks](CONTRIBUTING.md#lint-checks), the
   [repository rules](docs/develop/workflow.md#automated-checks) included.
   Changed portable C++ sources must also pass clang-tidy
