@@ -47,6 +47,8 @@ TARGETS = {
         ('convolver-cli.pdb', 'bin/convolver.exe'),
         ('convolver-preset.pdb', 'bin/convolver-preset.exe'),
         ('convolver-equalizer-apo.pdb', 'bin/convolver-equalizer-apo.exe'),
+        # Convolver Doctor (DIAG-51), only in Windows packages.
+        ('convolver-doctor.pdb', 'bin/convolver-doctor.exe'),
     ),
 }
 

@@ -167,13 +167,23 @@ PlotAxis time_axis(double from, double to) {
 
 // --- Curves --------------------------------------------------------------------
 
-// The cells' power average over `half` cells each side (1/48 octave
-// each), as the summaries smooth.
+// A smoothing as the summaries take it: the cells' power average over
+// `half` cells each side (1/48 octave each), and its name in the words.
+SummarySmoothing summary_smoothing(Smoothing s) {
+    switch (s) {
+    case Smoothing::none:
+        return {0, "no smoothing"};
+    case Smoothing::twenty_fourth:
+        return {1, "1/24-octave smoothing"};
+    case Smoothing::sixth:
+        return {};
+    case Smoothing::third:
+        return {8, "1/3-octave smoothing"};
+    }
+    return {};
+}
 std::vector<double> smoothed(const std::vector<float>& db, Smoothing s) {
-    return power_smoothed(db, s == Smoothing::none            ? 0
-                              : s == Smoothing::twenty_fourth ? 1
-                              : s == Smoothing::sixth         ? 4
-                                                              : 8);
+    return power_smoothed(db, summary_smoothing(s).half);
 }
 
 struct Shown {
@@ -649,7 +659,9 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         std::ranges::any_of(shown.pairs, [](auto& p) { return p.paths.size() > 1; });
     c.bands_available = true;
 
-    const auto summaries = response_summaries(shown);
+    // PLUG-122: the words read at the smoothing the plot shows, so that a
+    // level in the finding is the one on the curve and its marks.
+    const auto summaries = response_summaries(shown, summary_smoothing(prefs.smoothing));
     const auto summary_of = [&](const PairResponse& p) -> const ResponseSummary& {
         const auto index = static_cast<std::size_t>(&p - shown.pairs.data());
         return summaries.at(index);
@@ -976,12 +988,22 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 headed(view_summary(summary_of(selected), c.view), selected, label(c.output));
             interpret(c.finding, c.view, selected, levels[c.output], cells, rate);
         }
+        // At another smoothing than the standard 1/6 octave, the standard
+        // reading first, behind More, as the command line gives it.
+        if (c.view == ResponseView::frequency && prefs.smoothing != Smoothing::sixth &&
+            !selected.silent) {
+            const auto index = static_cast<std::size_t>(&selected - shown.pairs.data());
+            c.finding.more.push_back(headed(frequency_summary(shown, index), selected,
+                                            label(c.output) + " at the standard smoothing"));
+        }
         for (const auto* p : pairs)
             if (p->output != c.output && !p->silent)
                 c.finding.more.push_back(
                     headed(view_summary(summary_of(*p), c.view), *p, label(p->output)));
         // The large bass boost, with the Frequency view's finding: the
-        // filter's own, whatever gain it plays at, and relative to its own
+        // filter's own, whatever gain it plays at, read at 1/6 octave
+        // whatever the plot's smoothing, so the warning does not come and go
+        // with a display setting, and relative to its own
         // middle (the median of 200 Hz to 2 kHz), so a filter that is louder
         // everywhere is not called a bass boost.
         const auto* own = find_pair(*source.response, c.input, c.output);

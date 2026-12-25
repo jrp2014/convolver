@@ -16,6 +16,9 @@ where to send it.
 - On macOS and Windows, press **Copy Diagnostics** in Convolver's window
   and paste it into the report. On Linux, where the plug-in has no
   window, attach the Convolver log file instead.
+- On Windows, if Convolver will not install, or a host does not find or
+  load it, also paste the report from
+  [Convolver Doctor](#convolver-doctor).
 - Say which system, host and version you used, how you loaded the filter,
   and whether the problem is in playback, an export or a reopened project.
 - For a question about setting up or using Convolver, rather than
@@ -117,6 +120,44 @@ Get-Content "$env:LOCALAPPDATA\Convolver\Convolver.log" | Set-Clipboard
 
 Also copy the plug-in's **Status** text, if your host shows it in its
 generic plug-in window or parameter list.
+
+#### Convolver Doctor
+
+Convolver Doctor describes Convolver on a Windows computer: Windows and
+its Visual C++ runtimes, the entries Convolver's installers made, every
+copy of the plug-in in the folders hosts scan (which kind of host each
+suits, its version and any library it lacks), which copy each kind of
+host finds, and the recent sessions in the Convolver log. It lists first
+what needs attention, such as two copies that the same kind of host can
+find. Having the x64 and 32-bit packages installed side by side is
+normal. It works even when the plug-in will not load, and it changes
+nothing. It checks that the libraries the plug-in needs are present, but
+not whether the Visual C++ runtime is new enough for it.
+
+1. Open `bin\convolver-doctor.exe` in the folder Convolver was installed
+   to (`C:\Program Files\Convolver`, or
+   `C:\Program Files (x86)\Convolver` for the 32-bit package, unless you
+   chose another). If Convolver will not install, download
+   `Convolver-Doctor-<version>-windows-x86-unsigned.exe` from the
+   [release page](https://github.com/jrp2014/convolver/releases) instead:
+   it runs on every Windows computer. Windows may ask you to confirm
+   before an unsigned program first runs.
+2. Press **Copy Report** and paste the report into the problem report, or
+   press **Save As…** and attach the file.
+
+The report shows your account's folders as `%USERPROFILE%` and
+`%LOCALAPPDATA%`, so it does not show your user name.
+
+To make the report without the window, for example in a script, give
+`--save FILE` to write it to a file, or `--text` to print it. The exit
+code is 0 when nothing needs attention, 1 when something does, and 2
+when it could not make or write the report. It is a window program, so
+in Command Prompt run it with `start /wait`, which waits for it and sets
+`%ERRORLEVEL%`:
+
+```bat
+start /wait "" "C:\Program Files\Convolver\bin\convolver-doctor.exe" --save report.txt
+```
 
 ### Linux
 

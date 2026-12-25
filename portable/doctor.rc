@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// DIAG-51: Convolver Doctor's manifest (doctor.manifest) as the program's
+// resource 1, for builds whose linker does not embed it (MinGW); MSVC builds
+// list the manifest itself as a source instead.
+1 24 "doctor.manifest"

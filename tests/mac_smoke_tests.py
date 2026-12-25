@@ -305,6 +305,34 @@ done
             check=False,
         )
 
+    def test_gain_checks_keep_escape_separate_from_closing_and_host_undo(self):
+        for host, steps, answers in (
+            ('GarageBand', 'return escape close', 'o\nf still -3\no -3\n'),
+            ('REAPER', 'return escape second undo close', 'o\nf still -3\nf\ns Close FX chain\no -3\n'),
+        ):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as folder:
+                run = self.ask(folder, f'gain_checks {host}\n', answers)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                results = (pathlib.Path(folder) / 'results').read_text(encoding='utf-8')
+                rows = [line.split('\t') for line in results.splitlines()]
+                self.assertEqual([row[1] for row in rows], [f'{host}.Q4.{step}' for step in steps.split()])
+                self.assertEqual(rows[1][2::2], ['fail', 'still -3'])
+                self.assertIn('Speakers or Outputs', run.stdout)
+                self.assertLess(run.stdout.index('Before moving focus'), run.stdout.index('Clear Peaks'))
+                if host == 'GarageBand':
+                    self.assertNotIn('Escape again', run.stdout)
+                    self.assertIn('Leave GarageBand project Undo alone', run.stdout)
+                else:
+                    self.assertLess(run.stdout.index('Escape again'), run.stdout.index('??? REAPER.Q4.escape'))
+                    undo, close = run.stdout.split('??? REAPER.Q4.second')[1].split('??? REAPER.Q4.undo')
+                    self.assertIn('Keep the FX chain open', undo)
+                    self.assertLess(undo.index('Note the latest entry'), undo.index('set -3 with Return'))
+                    self.assertIn('new Edit FX parameter', undo)
+                    self.assertIn('Otherwise skip', undo)
+                    self.assertIn('without Return', close)
+                    self.assertEqual(rows[-2][2::2], ['skip', 'Close FX chain'])
+                    self.assertEqual(rows[-1][2::2], ['ok', '-3'])
+
     def test_each_question_takes_one_answer_and_cannot_silently_skip(self):
         with tempfile.TemporaryDirectory() as folder:
             script = 'observe "Play it." G2 "Echo?" G2.rate "44100 Hz?" G2.window "Loaded?"\nask H1 "Echo?"\n'
@@ -454,8 +482,10 @@ CORE_QUESTIONS = [
     'F2',
     'F2.rate',
     'F2.window',
+    'REAPER.large',
     'G1.version',
     'G1.window',
+    'G1.size',
     'G2',
     'G2.rate',
     'G2.window',
@@ -471,8 +501,10 @@ CORE_QUESTIONS = [
     'J1',
 ]
 WINDOW_QUESTIONS = [
-    f'{host}.{step}' for host in ('REAPER', 'GarageBand') for step in ('Q1/Q2', 'Q3', 'Q4', 'Q5', 'Q6/Q7', 'Q8', 'M1')
-] + ['REAPER.M2']
+    f'{host}.{step}'
+    for host in ('REAPER', 'GarageBand')
+    for step in ('Q1/Q2', 'Q3', 'Q4.return', 'Q4.escape', 'Q4.close', 'Q5', 'Q6/Q7', 'Q8', 'M1')
+] + ['REAPER.Q4.second', 'REAPER.Q4.undo', 'REAPER.M2']
 EXTENDED_QUESTIONS = ['F3', 'I1', 'I2', 'I3', 'F4', 'F5', 'F6', 'G4', 'REAPER.Q7.restart', 'GarageBand.Q7.restart']
 
 

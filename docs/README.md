@@ -194,9 +194,9 @@ guides and TODO.
   program beside the plug-in, the trial of it, the steps and their checks,
   and the decisions for jrp.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
-  how Convolver compares with Altiverb, Reverberate, Space Designer, Hang Loose Convolver, CamillaDSP, X-MCFX,
-  the players Roon, JRiver, HQPlayer and Equalizer APO, and the convolution plug-ins on Linux,
-  the edges it already has, the ranked edges to build after the first
+  what users need from impulse-response reverbs and room correction, what
+  BruteFIR's users show and how open-source convolvers work,
+  the edges Convolver already has, the ranked edges to build after the first
   walkthrough, and the rules each keeps. The engine that adds no delay
   (0.13.2) and the idle after the tail (0.14.0) are built from it.
 - [Media Foundation transform](project/plans/2026-10-21-media-foundation-transform.md)

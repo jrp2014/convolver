@@ -424,14 +424,16 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | B–C | Save the previous release's echo at −3 dB, then upgrade using **Install for me only**. |
 | D | Run [REAPER from one command](#reaper-from-one-command) once with `auval` running alongside it ([repeat runs](#repeat-runs-for-a-silent-reopened-render)). |
 | E | Reopen the previous project, try Auto (Estimated) and bypass, then stay in REAPER. |
-| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. |
-| G | In GarageBand at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
+| F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. Last, make the window as large as the screen allows and reopen it: REAPER's frame and the top line stay on the screen (PLUG-120). |
+| G | In GarageBand check that the window opens at its first size, not REAPER's large one (AU-28); at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
 | H | Under Rosetta check REAPER's Kind, check the Intel VST3 version and echo, then remove it and check the Intel Audio Unit. Restore Apple silicon. |
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
 
 I1–I3 keep their old numbers so earlier reports are easy to compare.
 The version, the sample rate and what you hear each have an answer of
-their own; what else a step shows in the window shares one answer. Type
+their own. The [Gain check](#steps-in-every-host) (Q4) also separates
+Return, Escape, closing and the REAPER-only steps. Other observations
+in a window step share one answer. Type
 `ok`, `fail` or `skip`, or `o`, `f` or `s`, then any details after a space,
 for example `f Details showed the previous version`. When one of several
 things in a question is wrong, answer `fail` and name it. Say why you
@@ -841,46 +843,6 @@ Each run leaves its own `reaper-check-DATE-TIME/result.md`; send all four.
 A silent run's `result.md` records the meters while playing, whether
 Convolver was enabled and whether the track or item was muted, which shows
 whether REAPER played anything.
-
-### Compare the published plug-in with ReaVerb
-
-On an Apple-silicon Mac, download the macOS arm64 ZIP from the published
-preview and copy its SHA-256 from the release asset. From the checkout, run:
-
-```sh
-python3 scripts/benchmarks/compare_reaverb.py \
-  --archive "$archive" --sha256 "$digest" --out "$new_results" \
-  --profile "$benchmark_profile" --seconds 20 --copies 8
-```
-
-Use a new results directory each time. Keep the same dedicated benchmark
-profile between runs. The first run creates it and selects the default CoreAudio
-devices at 48 kHz and 64 frames. REAPER may request initial device selection or ask on a later launch
-whether the user is still evaluating. The benchmark batches all jobs in one private
-instance. Add `--cold-recall` for one additional fresh process for the handoff.
-An unresponsive host ends the run and leaves the completed results on disk.
-The runner never drives an evaluation dialog.
-
-The stereo, six-output routing and IR-editing jobs render signed impulses.
-Their outputs must have the expected length and differ from the reference by
-at most 0.00001 per sample. For the revised crossover the second output drops
-by 6.02 dB and the fifth is delayed by 48 samples. The monitoring job brackets
-each filter with two sample counters on the same live track; bypass and a
-137-sample delay check their readings. Each monitored copy must return the
-known wet markers. The underrun observation compares REAPER's last-underrun
-timestamps over the measured playback interval.
-
-The handoff moves a saved session with its dry input and checks a collected
-copy. It withholds Convolver's source IR and preset. For ReaVerb it then puts a
-different, signed IR at the collected path and checks which impulse actually
-plays. This distinguishes an external file reference from embedded audio
-without triggering a missing-file chooser.
-
-`results.json` records the release digest, host observations and numerical
-comparisons. `measurements.csv` summarises the cases. Saved projects, WAV
-files and per-stage logs stay beside them. Retain the private profile locally.
-The host-reported Convolver bundle must match the files in the supplied ZIP,
-including when REAPER selects a system-wide installation with the same ID.
 
 ### A long REAPER soak
 
@@ -1310,17 +1272,31 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    screen, scroll to the end.
    **Q3.** Could you tell there was more to scroll? Did the window stay
    on screen with Log reachable and the last line fully visible?
-4. Click the Gain box, type `-12` and press Return. Press **Clear Peaks**
-   on **Speakers**, then type `-3` in the Gain box and press Escape, then
-   Escape again. Open the window again, type `-3` in the Gain box, close
-   the window with its close button and open it again. Choose the host's
-   Undo, where it has one for plug-in settings. In REAPER, leave *Send all
-   keyboard input to plug-in* off.
-   **Q4.** Was the echo clearly quieter on Return, did the first Escape
-   put −12 back and leave the window open (on macOS it may not yet:
-   PLUG-115), and did the second close the window in REAPER? After the
-   close button, did Gain show −3 or −12? Did you hear the level return
-   on Undo?
+4. **Q4. Gain and Escape.** Leave *Send all keyboard input to plug-in*
+   off in REAPER. Record each answer separately.
+
+   - **Return.** With Echo playing, type `-12` in Gain and press Return.
+     Before moving focus, did the slider move to −12 and the echo get
+     quieter immediately? Then Clear Peaks on **Speakers** or **Outputs**.
+   - **Escape.** Replace the number with `-3` and press Escape once. Did
+     the box return to −12 with the slider still at −12 and the window open?
+   - **Second Escape (REAPER VST3).** Before moving focus or answering,
+     press Escape again. Did the FX chain close? Is Gain still −12 on
+     reopening?
+   - **Undo (REAPER).** Keep the FX chain open. Confirm Gain is −12,
+     setting it with Return if necessary. Note the latest entry and its
+     time in REAPER's Undo history. Type `-3` in Gain and press Return.
+     Undo once only if the slider moved to −3 and the latest entry is a
+     new *Edit FX parameter* for this Convolver. Otherwise skip Undo.
+     Record the entry name.
+     Did Undo restore both the box and slider to −12?
+     A *Close FX chain* entry can undo the closure without restoring Gain.
+   - **Close and reopen.** Set −12 with Return again if necessary. Type
+     `-3` and click the window's close button without pressing Return.
+     Reopen it. Do the box and slider agree? Record the value. A host
+     that moves focus first commits −3. Removing the view first leaves −12.
+     Leave GarageBand's project Undo alone. It can remove the entire insert.
+
 5. Click in the Gain box and press Tab until the focus is back there, then
    Shift-Tab. On macOS do it with Keyboard navigation on, as step 2 left
    it, then off (Tab then reaches only the plot and the text), then turn it
@@ -1395,7 +1371,7 @@ In each Mac host. Step 2 is in REAPER only.
 A Windows 11 on Arm virtual machine will do: it runs the x64 REAPER and
 plug-in under emulation. Install the release with its x64 setup as the
 [install guide](../use/install.md) says. Pair P1–P3 with the [REAPER steps](#steps-in-every-host)
-as above. Only P4 needs a second host.
+as above. Only P4 needs a second host, and P5 opens Convolver Doctor.
 
 1. In **Details**, tick **Show technical details** and scroll to its end.
    Click a line near the bottom: nothing should scroll under the pointer.
@@ -1433,6 +1409,17 @@ as above. Only P4 needs a second host.
    and play.
    **P4.** Which host and version? Did the window open whole, and did the
    echo play with Speakers' lines moving?
+5. Close the hosts. Open `bin\convolver-doctor.exe` in the folder the x64
+   setup installed to (`C:\Program Files\Convolver`), then the release
+   page's `Convolver-Doctor-X.Y.Z-windows-x86-unsigned.exe` from Downloads,
+   confirming Windows' warning about an unsigned program if it shows one. In each, press
+   **Copy Report** and paste the report into the results.
+   **P5.** Did each window open readable at your scaling, with Refresh,
+   Copy Report, Save As and Close working? Does the report name the
+   installed version, the copy each kind of host finds and the log's
+   recent sessions, list nothing under what needs attention that you
+   cannot explain, and show `%USERPROFILE%` and `%LOCALAPPDATA%` rather
+   than your user name (DIAG-51)?
 
 ### A newcomer's walkthrough of the window
 

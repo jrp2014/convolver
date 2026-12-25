@@ -102,6 +102,26 @@ install_newest_clang() {
   "${bin}/clang++" --version | head -1
 }
 
+# What makes a rebuild fast (docs/develop/build.md#faster-rebuilds): LLVM's
+# linker, from the same release as clang++, and a compiler cache. A failure
+# leaves builds as they were without the two options, so it only warns.
+install_build_speedups() {
+  command -v apt-get >/dev/null || return 0
+  local major SUDO=""
+  [ "$(id -u)" = 0 ] || SUDO="sudo"
+  major=$(clang++ -dumpversion 2>/dev/null | cut -d. -f1) || major=
+  if ! command -v ccache >/dev/null || ! clang++ -print-prog-name=ld.lld | grep -q /; then
+    $SUDO apt-get install -y --no-install-recommends ccache "lld-${major:-18}" >/dev/null 2>&1 || {
+      warn "Could not install ccache and LLD; leave out the faster-rebuild options (docs/develop/build.md)."
+      return 0
+    }
+  fi
+  # Share the cache between worktrees: paths count from each build folder.
+  mkdir -p "${HOME}/.config/ccache"
+  printf 'base_dir = /\nhash_dir = false\n' > "${HOME}/.config/ccache/ccache.conf"
+  echo "Faster rebuilds: add -DCMAKE_LINKER_TYPE=LLD -DCMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$status"
+}
+
 # Pedalboard loads the Release bundle in a separate Python environment.
 install_pedalboard() {
   local venv="${HOME}/.cache/convolver-pedalboard"
@@ -199,11 +219,15 @@ report_tools() {
   } >> "$status"
 }
 
-# No step may stop another or fail the session.
+# No step may stop another or fail the session. The PyPI steps run beside
+# apt's, which follow each other because apt takes one at a time. The host
+# test tools come last: they stay in the background, and nothing waits for them.
+{ install_newest_cmake || true; } &
+{ install_pedalboard || true; } &
+{ install_lint_hook || true; } &
 install_build_tools || true
-install_newest_cmake || true
 install_newest_clang || true
+install_build_speedups || true
+wait
 install_host_test_tools || true
-install_pedalboard || true
-install_lint_hook || true
 report_tools || true

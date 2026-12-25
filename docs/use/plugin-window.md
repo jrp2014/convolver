@@ -387,9 +387,10 @@ top, the window has:
     the input whose responses are drawn.
   - The legend above the plot names each speaker beside the colour and
     line pattern of its curve; choose one, or click its curve, to select
-    it. Each curve also carries its speaker's name at its end, so the plot
-    reads without colour. The selected speaker's curve is drawn on top and
-    the others fainter.
+    it. Each curve also carries its speaker's name at its end, in the text
+    colour after a short sample of the curve's line, so the plot reads
+    without colour. The selected speaker's curve is drawn on top and the
+    others fainter.
   - **Plot shows:** **Effective response** (the default) is the filter as
     each speaker receives it, at the gain it plays at with the current
     Gain and Gain mode; **Filter only** is the filter as designed, with its
@@ -411,11 +412,16 @@ top, the window has:
     the plot focused, Left and Right move it one step (Shift for ten),
     Home and End go to the ends.
   - Under the caption, the finding about the selected speaker, in bold,
-    with a suggestion after **Try:** where there is one, and a warning
+    read at the smoothing the plot shows (it names it), so its levels are
+    those of the curve and its Largest boost and cut marks; at another
+    smoothing than 1/6 octave, **More about this filter** gives the
+    1/6-octave reading too, the smoothing `--inspect --response` uses. A
+    suggestion follows after **Try:** where there is one, and a warning
     where the filter boosts the bass by more than 6 dB above its level
-    between 200 Hz and 2 kHz. **More about this filter** opens the rest
-    of what the analysis found, and **Decay times by band** the decay
-    times (EDT, T20, T30) for each octave band, or why one is not given.
+    between 200 Hz and 2 kHz, judged on the filter alone at 1/6 octave.
+    **More about this filter** opens the rest of what the analysis found,
+    and **Decay times by band** the decay times (EDT, T20, T30) for each
+    octave band, or why one is not given.
   - **Speaker:** at the bottom chooses the selected speaker too, with its
     level now as a bar and in words.
 
@@ -555,8 +561,10 @@ top, the window has:
     are set, with the rest of its range (down to −100 dB and up to +24 dB)
     at its ends; the setting itself, and what the host and its automation
     see, stays in decibels. Type a value in the box and press Return (or
-    move to another control) to set it exactly; a value beyond the range
-    stops at its end. Option-click a slider to put it back to its default
+    move to another control) to set it exactly. Press Escape while typing
+    to discard the edit and see the current setting again. On a Mac,
+    1.4.71 and earlier could leave the edit pending. A value beyond
+    the range stops at its end. Option-click a slider to put it back to its default
     (0 dB, 100% wet), as in Logic. Each slider and box says what it does
     when you hold the pointer over it.
     The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
@@ -585,7 +593,8 @@ top, the window has:
     settings are here. Moving a slider changes the setting and tells the
     host, and the sliders follow changes the host makes (automation, its own
     controls), except the one you are dragging. A drag is one change for
-    the host's undo and automation, from mouse down to mouse up, and every
+    the host's automation, and for its undo where the host has one for plug-in
+    settings ([GarageBand](plugin-hosts.md#garageband) has not), from mouse down to mouse up, and every
     other change (a typed value, a menu choice, Option-click) is one change
     of its own: the Audio Unit sends the parameter's begin and end gestures,
     as the VST3 window sends its edits.

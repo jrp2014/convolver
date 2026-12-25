@@ -68,6 +68,9 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 // too, as when the window closes: leaving the box later would otherwise set
 // it, perhaps once the host has disposed of the unit.
 - (void)dropAllTyping;
+// AppKit takes Escape even in an unchanged field. Let a VST3 host
+// handle it before it gets as far as the field editor.
+- (BOOL)leavesEscapeToHost:(NSEvent*)event focus:(NSView*)focus;
 // Each setting's row, without its "Name:" label, in the settings' order
 // (a joined setting's entry is the row it sits in).
 @property(readonly, nonatomic) NSArray<NSView*>* rows;

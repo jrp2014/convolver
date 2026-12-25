@@ -83,6 +83,7 @@ TOOL_SOURCES = {
     'convolver': ('portable/main.cpp', 'portable/inspection_cli.cpp', 'portable/compare_cli.cpp'),
     'convolver-preset': ('portable/preset_main.cpp',),
     'convolver-equalizer-apo': ('portable/equalizer_apo_main.cpp',),
+    'convolver-doctor': ('portable/doctor_main.cpp',),
 }
 # DOC-82: a tool whose reference is split by task lists every page; each
 # option must be described on one of them.
@@ -95,6 +96,7 @@ TOOL_GUIDES = {
     ),
     'convolver-preset': ('docs/use/presets.md',),
     'convolver-equalizer-apo': ('docs/use/equalizer-apo.md',),
+    'convolver-doctor': ('docs/use/report-a-problem.md',),
 }
 # The page that documents every CMake cache option.
 BUILD_GUIDE = 'docs/develop/build.md'

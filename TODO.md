@@ -90,7 +90,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99** | Make the two diagnostic buttons less prominent than Choose Filter on macOS | Check REAPER and GarageBand |
 | **VST3-47** | Keep Space, Return and Escape with the focused control in REAPER | [Mac W5 and Windows N3](docs/archive/reviews/2026-12-21-window-check-1.4.53.md) |
 | **VST3-48** | Check why Narrator misses a new refusal in REAPER | [Windows N7](docs/archive/reviews/2026-12-21-window-check-1.4.53.md#windows) |
-| **PLUG-115** | Escape puts a Mac setting back, as on Windows | Found with VST3-47 |
 | **AU-25** | Keys in the Audio Unit window in REAPER | A REAPER check on a Mac first |
 
 ### Order after 1.0
@@ -111,7 +110,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **PLUG-118**, **TEST-8**, **AU-28**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-116, PLUG-117 and AU-27 are done): PLUG-118 with PLUG-115 and PLUG-99 from Ready; TEST-8's macOS 2x and AU-28's GarageBand check; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-115 to PLUG-117, AU-27 and AU-28 are done): PLUG-118 with PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -411,12 +410,6 @@ done once for all three formats:
   changes workspaces, opens the disclosures and changes Gain mode, and the window's frame and every playback control
   stay where they were; and jrp has used it in REAPER, GarageBand and a
   Windows host at a laptop, a desktop and an ultrawide size.
-- [ ] **PLUG-115 — Escape puts a Mac setting back.** In the macOS
-  windows (VST3 and Audio Unit), Escape in the Gain or Mix box does not
-  put the setting back as it does on Windows: AppKit's field editor takes
-  it as completion (`complete:`). Noticed during VST3-47 (22 December
-  2026). **Done when** Escape there shows the setting again and sets
-  nothing, with a test in `vst3.editor` and `au.editor`.
 - [ ] **PLUG-114 — Shift+Page Down keeps the selection in Technical
   details.** Pressing Shift with Page Down in Technical details drops the
   text selection instead of extending it. Minor; noticed during #772
@@ -822,7 +815,7 @@ and the owner's decision its row names, and keeps its
   still needs to meet the load limits. The private processor runs the
   comparison pair continuously and warms a replacement while the current slot plays.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
-  the guides state PERF-3's workloads beside other convolvers and a
+  the guides state PERF-3's workloads beside open-source convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
   claims; after PERF-3. jrp (12 December 2026) would include real-world
   comparisons with BruteFIR. Effort S.
@@ -988,13 +981,6 @@ The next starts from `main` once the last has merged.
   check and `remote_view`'s least size (AU-26). **Remains:** macOS at 2x,
   which needs a 2x screen (CI's Macs have 1x ones). **Done when** that runs
   too.
-- [ ] **AU-28 — A window the host cannot resize opens on the screen.**
-  In Apple's out-of-process view hosting (AUHostingService, GarageBand's),
-  the window now opens at the first size whatever is remembered, checked
-  under that program name in `au.editor` and out of process in
-  `remote_view`. **Remains:** jrp's GarageBand check with a large
-  remembered size, in the next candidate's Mac smoke. **Done when** the
-  window opens wholly on the screen there.
 - [ ] **PLUG-121 — The Windows layout in parts.** `Editor::arrange()` in
   `plugins/vst3/editor_win.cpp` is one function of about 740 lines that measures
   every part, shares out the height and places the controls of all three
@@ -1211,6 +1197,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
+| Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
 | One VST3 input and output bus of 1–16 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
@@ -1251,6 +1238,49 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-115 — Escape puts a Mac setting back.** 24 December 2026,
+  PR #804 ([window tests](docs/develop/plugin-testing.md)).
+- [x] **AU-28 — A window the host cannot resize opens on the screen.**
+  24 December 2026: GarageBand 10.4.15 opened 1.4.80's window at its first
+  size, wholly on the screen, after a window as large as the screen in REAPER
+  ([record](docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md#host-smoke-test)).
+- [x] **DIAG-51 — Convolver Doctor.** 24 December 2026, PR #799
+  ([Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor)).
+- [x] **PLUG-123 — Response's curve labels are readable.**
+  24 December 2026
+  ([the plug-in window](docs/use/plugin-window.md)).
+- [x] **PLUG-122 — Response's finding agrees with its plot.**
+  24 December 2026
+  ([the plug-in window](docs/use/plugin-window.md)).
+- [x] **PLUG-120 — A remembered size leaves room for the host's frame.**
+  24 December 2026
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
+- [x] **AU-27 — The out-of-process Audio Unit test checks the content.**
+  24 December 2026
+  ([plug-in testing](docs/develop/plugin-testing.md#audio-unit-tests)).
+- [x] **REL-58 — Separate answers for what the evidence needs.**
+  24 December 2026 ([#795](https://github.com/jrp2014/convolver/pull/795),
+  [smoke test for a release](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **REL-57 — Smoke evidence names the candidate that played.**
+  24 December 2026 ([#795](https://github.com/jrp2014/convolver/pull/795),
+  [release evidence](docs/develop/releasing.md#drafting-the-release-evidence)).
+- [x] **REL-56 — Both Windows packages on one computer.** 23 December
+  2026, PR #789 ([candidates](docs/develop/releasing.md#candidates)).
+- [x] **HOST-27 — The 64-bit VSTHost in CI.** 23 December 2026, PR #789
+  ([VST3 tests](docs/develop/plugin-testing.md#vst3-tests)).
+- [x] **DIAG-50 — Which file and architecture a log session ran.**
+  23 December 2026, PR #789
+  ([the Convolver log](docs/use/plugin-status.md#the-convolver-log)).
+- [x] **HOST-28 — Move repeatable walkthrough checks into CI.**
+  23 December 2026 ([#790](https://github.com/jrp2014/convolver/pull/790), [host testing](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **REL-55 — Keep the working version when a Windows upgrade fails.**
+  24 December 2026, PR #792
+  ([upgrading on Windows](docs/use/install.md#upgrading-on-windows)).
+- [x] **PLUG-117 — Four kinds of change, each with its own effect.**
+  24 December 2026, PR #793
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
+- [x] **PLUG-116 — A top line that does not move.** 24 December 2026, PR #793
+  ([plug-in contract](docs/develop/plugin-contract.md#format-notes)).
 - [x] **AU-26 — Audio Unit window at its own size in GarageBand.** 23
   December 2026, PR #785. The 1.4.68 Mac smoke found GarageBand opening
   the window at 1123 by 162 points, only the top line showing; the next
