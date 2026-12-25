@@ -108,6 +108,14 @@ for target in "${targets[@]}"; do
   rm -f "$output/$target.status"
 done
 
+# ASan holds freed blocks back (its quarantine, 256 MB by default) to catch
+# use after free, and counts only the bytes each block asked for. An input
+# that frees many small blocks made a quarantine that size cost about 470 MB
+# of the 512 MB limit, so a campaign failed with nothing of Convolver's using
+# much memory (CI-137). 64 MB still covers far more than one input frees and
+# keeps the limit about Convolver's own memory. fuzz_keep_corpus.sh does the
+# same; options of the caller's own come later, so they win.
+export ASAN_OPTIONS="quarantine_size_mb=64${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
 echo "Running $limit campaigns at a time, $seconds seconds each."
 for target in "${targets[@]}"; do
   while [ "$(jobs -pr | wc -l)" -ge "$limit" ]; do
