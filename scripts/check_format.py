@@ -108,73 +108,55 @@ def chunks(names, workers):
     return groups
 
 
-def dry_run(binary, names, *, quiet):
-    """Run clang-format --dry-run --Werror on `names`, returning (ok, stderr)."""
-    if quiet:
-        result = subprocess.run(
-            [binary, '--dry-run', '--Werror', *names],
-            cwd=ROOT,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        return result.returncode == 0, result.stderr
-    result = subprocess.run([binary, '--dry-run', '--Werror', *names], cwd=ROOT, check=False)
-    return result.returncode == 0, ''
+def dry_run(binary, names):
+    """Capture diagnostics independently so parallel runs can report in source order."""
+    return subprocess.run(
+        [binary, '--dry-run', '--Werror', *names],
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        encoding='utf-8',
+        errors='replace',
+        check=False,
+    )
 
 
-def all_formatted(binary, names, *, quiet):
-    """Whether clang-format would leave every one of the files unchanged."""
-    workers = min(os.cpu_count() or 1, 16)
-    groups = chunks(names, workers)
+def failed_batches(binary, names):
+    groups = chunks(names, min(os.cpu_count() or 1, 16))
     if len(groups) == 1:
-        ok, _ = dry_run(binary, groups[0], quiet=quiet)
-        return ok
-    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-        results = list(pool.map(lambda group: dry_run(binary, group, quiet=True), groups))
-    if all(ok for ok, _ in results):
-        return True
-    if not quiet:
-        for ok, stderr in results:
-            if not ok and stderr:
-                sys.stderr.write(stderr)
-    return False
+        results = [dry_run(binary, groups[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+            results = list(pool.map(lambda group: dry_run(binary, group), groups))
+    return [(group, result.stderr) for group, result in zip(groups, results) if result.returncode]
 
 
 def unformatted_from_stderr(names, stderr):
-    """Extract files in `names` named at the start of a diagnostic line in `stderr`."""
-    known = {name.replace('\\', '/'): name for name in names}
+    """Match error locations, including drive letters and Windows separators."""
     found = set()
     for line in stderr.splitlines():
-        head = line.partition(':')[0].replace('\\', '/')
-        if head in known:
-            found.add(known[head])
-    return [name for name in names if name in found]
+        match = re.match(r'^(.+?):\d+:\d+:\s*error:', line)
+        if match:
+            found.add(match[1].replace('\\', '/'))
+    return [name for name in names if name.replace('\\', '/') in found]
 
 
-def find_unformatted(binary, names):
-    """Return (all_ok, changed_files, failed_groups) across parallel dry-run chunks."""
-    workers = min(os.cpu_count() or 1, 16)
-    groups = chunks(names, workers)
-    if len(groups) == 1:
-        results = [dry_run(binary, groups[0], quiet=True)]
-    else:
-        with ThreadPoolExecutor(max_workers=len(groups)) as pool:
-            results = list(pool.map(lambda group: dry_run(binary, group, quiet=True), groups))
+def files_to_fix(binary, failures):
     changed = []
-    failed_groups = []
-    all_ok = True
-    for group, (ok, stderr) in zip(groups, results):
-        if ok:
-            continue
-        all_ok = False
+    for group, stderr in failures:
         named = unformatted_from_stderr(group, stderr)
-        if named:
-            changed.extend(named)
-        else:
-            failed_groups.append(group)
-    return all_ok, changed, failed_groups
+        if not named:
+            # Resolve this batch before the next so recovered names keep their order.
+            named = [name for name in group if dry_run(binary, [name]).returncode]
+            if not named:
+                sys.stderr.write(stderr)
+                print(
+                    f'clang-format failed on the batch starting with {group[0]} '
+                    f'({len(group)} files), but each file passed individually.',
+                    file=sys.stderr,
+                )
+        changed.extend(named)
+    return changed
 
 
 def main(argv=None):
@@ -188,25 +170,14 @@ def main(argv=None):
     if not files:
         sys.exit('No C++ sources found')
 
+    failures = failed_batches(binary, files)
     if args.fix:
-        # Check across parallel chunks and parse unformatted paths from
-        # clang-format's stderr directly, avoiding a second pass over every file.
-        all_ok, changed, failed_groups = find_unformatted(binary, files)
-        if all_ok:
+        if not failures:
             print(f'clang-format: {len(files)} files already formatted')
             return 0
-        # If a batch failed without naming any file, fall back to per-file checks
-        # on that group alone so unexpected clang-format errors still report clearly.
-        for group in failed_groups:
-            changed.extend(name for name in group if not all_formatted(binary, [name], quiet=True))
+        changed = files_to_fix(binary, failures)
         if not changed:
-            # The batch failed but no single file did: let clang-format say why.
-            for group in failed_groups:
-                dry_run(binary, group, quiet=False)
-            print(
-                f'clang-format failed when given all {len(files)} files at once, but not for any one of them; '
-                'nothing was reformatted. Its output is above.'
-            )
+            print('Nothing was reformatted.')
             return 1
         subprocess.run([binary, '-i', *changed], cwd=ROOT, check=True)
         print(f'clang-format: reformatted {len(changed)} of {len(files)} files:')
@@ -215,7 +186,9 @@ def main(argv=None):
         print('Review the changes, then stage and commit them.')
         return 1
 
-    if not all_formatted(binary, files, quiet=False):
+    if failures:
+        for _, stderr in failures:
+            sys.stderr.write(stderr)
         print(
             'clang-format: the files above are not formatted. Run '
             "'python3 scripts/check_format.py --fix'\n"

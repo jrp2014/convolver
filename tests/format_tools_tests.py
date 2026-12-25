@@ -107,10 +107,82 @@ class FixTests(unittest.TestCase):
         self.assertEqual(calls, ['--dry-run --Werror a.cpp b.cpp c.hpp', '-i a.cpp c.hpp'])
 
     def test_a_batch_that_fails_for_no_single_file_says_so(self):
-        status, out, calls = self.run_fix([], batch_fails=True)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            status, out, calls = self.run_fix([], batch_fails=True)
         self.assertEqual(status, 1)
-        self.assertIn('failed when given all 3 files at once, but not for any one of them', out)
+        self.assertIn('too many files', err.getvalue())
+        self.assertIn('each file passed individually', err.getvalue())
+        self.assertIn('Nothing was reformatted', out)
         self.assertFalse([call for call in calls if call.startswith('-i')], calls)
+
+
+class ParallelTests(unittest.TestCase):
+    def setUp(self):
+        self.files = [f'{letter}.cpp' for letter in 'abcdefghi']
+
+    def run_check(self, *args, dirty=(), fail_first=False):
+        calls = []
+        fixes = []
+
+        def run(cmd, **kwargs):
+            if cmd[1] == '--version':
+                return subprocess.CompletedProcess(cmd, 0)
+            if cmd[1] == '-i':
+                fixes.append(cmd[2:])
+                return subprocess.CompletedProcess(cmd, 0)
+            self.assertEqual(cmd[1:3], ['--dry-run', '--Werror'])
+            self.assertEqual(kwargs.get('encoding'), 'utf-8')
+            self.assertEqual(kwargs.get('errors'), 'replace')
+            names = cmd[3:]
+            calls.append(names)
+            if fail_first and len(names) > 1 and names[0] == 'a.cpp':
+                return subprocess.CompletedProcess(cmd, 1, stderr='batch failed\n')
+            stderr = ''.join(f'{name}:2:3: error: format → here\n' for name in names if name in dirty)
+            return subprocess.CompletedProcess(cmd, int(bool(stderr)), stderr=stderr)
+
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(os, 'cpu_count', return_value=2), patch.object(
+            format_check, 'find_clang_format', return_value='clang-format'
+        ), patch.object(format_check, 'sources', return_value=self.files), patch.object(
+            subprocess, 'run', side_effect=run
+        ), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = format_check.main(list(args))
+        self.assertCountEqual([group for group in calls if len(group) > 1], [self.files[:5], self.files[5:]])
+        return status, out.getvalue(), err.getvalue(), fixes, [group[0] for group in calls if len(group) == 1]
+
+    def test_clean_chunks_in_both_modes(self):
+        for args in ([], ['--fix']):
+            with self.subTest(args=args):
+                status, _, err, fixes, retries = self.run_check(*args)
+                self.assertEqual((status, err, fixes, retries), (0, '', [], []))
+
+    def test_fix_across_chunks_needs_no_retries_for_named_files(self):
+        dirty = ['a.cpp', 'e.cpp', 'i.cpp']
+        status, _, err, fixes, retries = self.run_check('--fix', dirty=dirty)
+        self.assertEqual((status, err, fixes, retries), (1, '', [dirty], []))
+
+    def test_unresolved_batch_is_reported_alongside_dirty_files(self):
+        status, _, err, fixes, retries = self.run_check('--fix', dirty=['i.cpp'], fail_first=True)
+        self.assertEqual((status, fixes, retries), (1, [['i.cpp']], self.files[:5]))
+        self.assertIn('batch failed', err)
+        self.assertIn('a.cpp', err)
+
+    def test_recovered_files_keep_source_order(self):
+        dirty = ['b.cpp', 'h.cpp']
+        status, out, err, fixes, retries = self.run_check('--fix', dirty=dirty, fail_first=True)
+        self.assertEqual((status, err, fixes, retries), (1, '', [dirty], self.files[:5]))
+        self.assertIn('  b.cpp\n  h.cpp\n', out)
+
+    def test_check_prints_diagnostics_in_chunk_order_without_editing(self):
+        status, _, err, fixes, retries = self.run_check(dirty=['h.cpp', 'b.cpp'])
+        self.assertEqual((status, fixes, retries), (1, [], []))
+        self.assertTrue(err.startswith('b.cpp:2:3: error: format → here\nh.cpp:2:3: error: format → here\n'), err)
+
+    def test_only_error_locations_identify_files_including_windows_paths(self):
+        names = ['a.cpp', 'b.cpp', 'C:/src/c.cpp']
+        stderr = 'a.cpp: unrelated\nb.cpp:1:1: warning: note\nC:\\src\\c.cpp:1:2: error: format\n'
+        self.assertEqual(format_check.unformatted_from_stderr(names, stderr), [names[-1]])
 
 
 if __name__ == '__main__':
