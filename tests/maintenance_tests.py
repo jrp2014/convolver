@@ -10,6 +10,7 @@ and let a retired folder expire only once it holds what its backup recorded.
 """
 
 import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -19,6 +20,7 @@ import subprocess
 import tempfile
 import unittest
 import unittest.mock
+from multiprocessing.util import Finalize
 from pathlib import Path
 
 MAINTENANCE = Path(__file__).resolve().parents[1] / 'scripts' / 'maintenance'
@@ -153,6 +155,45 @@ class Classify(unittest.TestCase):
         self.assertIsNone(branches_script.repo_slug('/srv/git/convolver.git'))
 
 
+@functools.lru_cache(maxsize=1)
+def repository_template():
+    """Build once per process. The parallel runner starts a new suite for each method."""
+    temp = tempfile.TemporaryDirectory(prefix='convolver-maintenance-template-')
+    # Pool workers can exit without running normal atexit handlers.
+    Finalize(None, temp.cleanup, exitpriority=0)
+    template = Path(temp.name)
+    env = {**os.environ, **GIT_ENV, 'HOME': str(template / 'home')}
+    env.pop('RETIRE', None)
+    (template / 'home').mkdir()
+    origin = template / 'origin.git'
+    clone = template / 'home' / 'convolver'
+    subprocess.run(
+        ['git', 'init', '--bare', '-b', 'main', str(origin)],
+        cwd=template,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    subprocess.run(
+        ['git', 'clone', '--quiet', str(origin), str(clone)],
+        cwd=template,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    (clone / '.gitignore').write_text('build/\nfuzz-out/\n*.log\n', encoding='utf-8')
+    (clone / 'start').write_text('start', encoding='utf-8')
+    for args in (
+        ('add', '.'),
+        ('commit', '--quiet', '-m', 'start'),
+        ('push', '--quiet', 'origin', 'main'),
+    ):
+        subprocess.run(['git', *args], cwd=clone, env=env, text=True, capture_output=True, check=True)
+    return origin, clone
+
+
 class Repositories(unittest.TestCase):
     """A bare 'GitHub' with branches and pull request heads, and a clone of it."""
 
@@ -172,12 +213,11 @@ class Repositories(unittest.TestCase):
         self.env.pop('RETIRE', None)
         (self.root / 'home').mkdir()
         self.origin = self.root / 'origin.git'
-        self.git(self.root, 'init', '--bare', '-b', 'main', str(self.origin))
         self.clone = self.root / 'home' / 'convolver'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(self.clone))
-        (self.clone / '.gitignore').write_text('build/\nfuzz-out/\n*.log\n', encoding='utf-8')
-        self.commit('main', 'start')
-        self.git(self.clone, 'push', '--quiet', 'origin', 'main')
+        origin, clone = repository_template()
+        shutil.copytree(origin, self.origin)
+        shutil.copytree(clone, self.clone)
+        self.git(self.clone, 'remote', 'set-url', 'origin', self.origin.as_posix())
 
     def save_pulls(self):
         self.pulls_file.write_text(json.dumps({'repository': SLUG, 'pulls': self.pulls}), encoding='utf-8')
@@ -1070,6 +1110,111 @@ class Workspace(Repositories):
         result = self.workspace('retire-dir', str(outer), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0, 'a folder holding a checkout would move without its branches saved')
         self.assertTrue((outer / 'convolver-old' / '.git').exists())
+
+
+spec = importlib.util.spec_from_file_location('ci_flakes', MAINTENANCE / 'ci_flakes.py')
+flakes_script = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(flakes_script)
+
+
+class CiFlakes(unittest.TestCase):
+    """TEST-12: only a job that failed and passed on one commit is a flake;
+    its signature is what its log says failed, without the noise."""
+
+    @staticmethod
+    def run_record(number, sha, conclusion, attempt=1, name='Native and historical tests', branch='topic'):
+        return {
+            'id': number,
+            'name': name,
+            'head_sha': sha,
+            'head_branch': branch,
+            'event': 'pull_request',
+            'conclusion': conclusion,
+            'run_attempt': attempt,
+            'created_at': f'2026-12-2{number % 10}T00:00:00Z',
+            'html_url': f'https://example.invalid/runs/{number}',
+        }
+
+    @staticmethod
+    def job(number, name, conclusion, started='2026-12-24T00:00:00Z', failed_step=None):
+        steps = [{'name': failed_step, 'conclusion': 'failure'}] if failed_step else []
+        return {
+            'id': number,
+            'name': name,
+            'conclusion': conclusion,
+            'started_at': started,
+            'steps': steps,
+            'html_url': f'https://example.invalid/job/{number}',
+        }
+
+    def test_runs_worth_reading(self):
+        once_failed = self.run_record(1, 'a', 'failure')
+        rerun = self.run_record(2, 'b', 'success', attempt=2)
+        twice = [self.run_record(3, 'c', 'failure'), self.run_record(4, 'c', 'success')]
+        passed_twice = [self.run_record(5, 'd', 'success'), self.run_record(6, 'd', 'success')]
+        chosen = flakes_script.worth_reading([once_failed, rerun, *twice, *passed_twice])
+        self.assertEqual(sorted(run['id'] for run in chosen), [2, 3, 4])
+
+    def test_a_run_on_the_edge_of_two_windows_is_read_once(self):
+        # GitHub lists a run created on a window's last second in both windows.
+        edge = self.run_record(1, 'a', 'failure')
+        answer = {'total_count': 1, 'workflow_runs': [edge]}
+        with unittest.mock.patch.object(flakes_script, 'gh', return_value=answer):
+            start = flakes_script.dt.datetime(2026, 12, 24, tzinfo=flakes_script.dt.timezone.utc)
+            runs = flakes_script.runs_between('owner/name', start, start + 2 * flakes_script.WINDOW)
+        self.assertEqual([run['id'] for run in runs], [1])
+        self.assertEqual(flakes_script.worth_reading(runs), [])
+
+    def test_only_a_failure_and_a_pass_on_one_commit_is_a_pair(self):
+        first, second = self.run_record(1, 'a', 'failure'), self.run_record(2, 'a', 'success')
+        other = self.run_record(3, 'b', 'failure')
+        found = flakes_script.pairs(
+            [
+                (first, 1, self.job(10, 'linux', 'failure', '2026-12-24T01:00:00Z', 'Test')),
+                (first, 2, self.job(11, 'linux', 'failure', '2026-12-24T00:30:00Z', 'Test')),
+                (second, 1, self.job(12, 'linux', 'success')),
+                (first, 1, self.job(13, 'mac', 'failure')),  # Never passed: a defect, or not known.
+                (second, 1, self.job(14, 'mac', 'cancelled')),
+                (other, 1, self.job(15, 'linux', 'success')),  # Another commit.
+                (first, 1, self.job(16, 'windows', 'timed_out')),  # GitHub stopped it at its limit.
+                (second, 1, self.job(17, 'windows', 'success')),
+            ]
+        )
+        self.assertEqual(sorted(pair['job'] for pair in found), ['linux', 'windows'])
+        found = [pair for pair in found if pair['job'] == 'linux']
+        self.assertEqual((found[0]['job'], found[0]['job_id'], found[0]['failed_attempts']), ('linux', 11, 2))
+        self.assertEqual(found[0]['failed_steps'], 'Test')
+
+    def test_signature_names_what_failed_without_noise(self):
+        lines = [
+            '2026-12-24T00:00:00.0000000Z \x1b[36;1mctest --output-on-failure || echo FAILED: x\x1b[0m',
+            '2026-12-24T00:00:01.0000000Z 18/81 Test #19: native.load_timing_harness ***Failed   14.79 sec',
+            '2026-12-24T00:00:01.0000000Z mock  tiny  state          FAILED (2 runs)',
+            "2026-12-24T00:00:01.0000000Z         run 1 FAILED: first load: held the host's thread 70 ms",
+            '2026-12-24T00:00:01.0000000Z FAILED: quick adapter: 1 errors',
+            '2026-12-24T00:00:02.0000000Z \x1b[31;1mVSTHost did not report a session\x1b[0m',
+            '2026-12-24T00:00:02.0000000Z FAILED: quick adapter: 1 errors',
+            '2026-12-24T00:00:03.0000000Z Versioning failed: main has moved',
+            '2026-12-24T00:00:04.0000000Z ##[error]Process completed with exit code 8.',
+        ]
+        log = '\n'.join(lines)
+        self.assertEqual(
+            flakes_script.signature(log),
+            [
+                '18/81 Test #19: native.load_timing_harness ***Failed   14.79 sec',
+                'FAILED: quick adapter: 1 errors',
+                'VSTHost did not report a session',
+                'Versioning failed: main has moved',
+                '##[error]Process completed with exit code 8.',
+            ],
+        )
+        self.assertEqual(flakes_script.signature(None), [])
+
+    def test_main_and_version_tags(self):
+        self.assertTrue(flakes_script.on_main_or_tag('main'))
+        self.assertTrue(flakes_script.on_main_or_tag('v1.4.71'))
+        self.assertFalse(flakes_script.on_main_or_tag('v1.4'))
+        self.assertFalse(flakes_script.on_main_or_tag('claude/main'))
 
 
 if __name__ == '__main__':

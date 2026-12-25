@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -361,7 +362,14 @@ def home_tidy(installer, identities, version):
         receipts = listed.stdout.split()
         assert not set(receipts) & set(identities.values()), f'home receipts left: {receipts}'
         # The script alone decides, so its log is the account of what it did.
+        # The system's logger writes install.log and can still hold the
+        # script's last line when installer returns: once (15 December 2026)
+        # the tools were gone but their line was not yet there (TEST-12).
         report = tidy_report(version)
+        waited = time.monotonic() + 10
+        while not any(line.startswith('removed the tools') for line in report) and time.monotonic() < waited:
+            time.sleep(0.5)
+            report = tidy_report(version)
         for path in moved:
             assert any(line.startswith('moved ') and str(path) in line for line in report), report
         assert any(line.startswith('removed the tools') for line in report), report

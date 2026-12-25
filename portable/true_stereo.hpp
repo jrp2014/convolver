@@ -14,7 +14,7 @@ struct TrueStereoRoute {
     std::size_t input, output;
 };
 // The file's channel i, in order: left to left, left to right, right to left,
-// right to right (Steinberg's REVerence, SIR3, IR.lv2's convert4chan).
+// right to right (the common order, as in IR.lv2's convert4chan).
 inline constexpr std::array<TrueStereoRoute, 4> true_stereo_routes{
     {{0, 0}, {0, 1}, {1, 0}, {1, 1}}};
 // EDGE-1: whether `c` has the shape decode_audio_filter() gives an IR file
