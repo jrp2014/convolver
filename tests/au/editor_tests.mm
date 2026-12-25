@@ -2303,6 +2303,60 @@ void replace_analysis() {
     unit.uninitialize();
 }
 
+// PLUG-125: a speaker chosen in Response's legend keeps its button, and so
+// the keyboard focus on it, though the entries change their words and rows:
+// with more than eight speakers the one selected is always drawn, and the one
+// it replaces says that it is not.
+void response_legend_focus() {
+    Unit unit;
+    Configuration c{44100, 2, 10, 0, {}, {}, {}};
+    for (std::size_t o = 0; o < 10; ++o)
+        c.paths.push_back({{1.f}, {{0, 1}}, {{o, 1}}});
+    check(unit.load(state_of(c)), "ten speakers");
+    check(unit.configure(44100, 2, 10, 512), "ten speakers: formats");
+    check(unit.initialize(), "ten speakers: initialization");
+    Class factory_class = NSClassFromString(@CONVOLVER_TEXT(CONVOLVER_AU_VIEW_FACTORY));
+    id<AUCocoaUIBase> factory = [[factory_class alloc] init];
+    auto* view =
+        static_cast<CONVOLVER_DIAGNOSTIC_VIEW*>([factory uiViewForAudioUnit:unit.get()
+                                                                   withSize:NSMakeSize(0, 0)]);
+    NSWindow* host = [[NSWindow alloc] initWithContentRect:view.frame
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view showWorkspace:0];
+    CONVOLVER_RESPONSE_WORKSPACE* response = view.responseWorkspace;
+    for (int i = 0; i < 200 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [view refresh];
+    }
+    NSArray<NSButton*>* buttons = response.legendButtons;
+    require(response.content.message.empty() && buttons.count == 10,
+            "ten speakers: '" + response.content.message + "', " + std::to_string(buttons.count) +
+                " legend buttons");
+    NSButton* last = buttons[9];
+    const std::string before = text(last.title);
+    require(before != "Out 10", "ten speakers: the last is drawn at first");
+    require([host makeFirstResponder:last] && host.firstResponder == last,
+            "ten speakers: the legend's button takes no focus");
+    [last sendAction:last.action to:last.target];
+    std::size_t selected = 0;
+    for (NSButton* b in response.legendButtons)
+        selected += b.state == NSControlStateValueOn;
+    require(response.content.output == 9 && selected == 1 && last.state == NSControlStateValueOn &&
+                text(last.title) == "Out 10",
+            "ten speakers: chose Out " + std::to_string(response.content.output + 1) + ", " +
+                std::to_string(selected) + " selected, titled " + text(last.title));
+    require([response.legendButtons isEqualToArray:buttons] && last.window == host &&
+                host.firstResponder == last,
+            "ten speakers: the chosen speaker's button lost the focus to " +
+                text(NSStringFromClass([host.firstResponder class])));
+    [host close];
+    unit.uninitialize();
+}
+
 // EDGE-2 step 7: Response, the workspace the window opens on, reads the
 // unit's analysis through its properties (64006 to 64008) and shows the
 // plot, the legend, the finding and the Routing table from the shared
@@ -2886,6 +2940,7 @@ int main() {
             reservoir_reopen();
             responsive();
             response_workspace();
+            response_legend_focus();
             replace_analysis();
             usable_everywhere();
             hosting_service_size();
