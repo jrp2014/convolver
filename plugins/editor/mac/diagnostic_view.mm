@@ -2023,7 +2023,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // own button, and can route around the unit without setting its bypass
     // property) cannot say Active: the host may be bypassing the plug-in.
     // A bypass the plug-in does receive still reads Bypassed.
-    const bool loaded = !bypass_ && c.status == static_cast<int>(convolver::HostStatus::active);
+    const bool loaded = !bypass_ && c.status == convolver::HostStatus::active;
     NSString* status = loaded ? @(words::loaded) : ns(c.status_name);
     const BOOL reworded = ![_statusField.stringValue isEqualToString:status];
     _statusField.stringValue = status;
