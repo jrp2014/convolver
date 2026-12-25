@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -92,14 +93,88 @@ def sources():
     return sorted({name for name in out.split('\0') if name})
 
 
+def chunks(names, workers):
+    """Split file names into at most `workers` non-empty chunks, preserving order."""
+    if workers <= 1 or len(names) < 8:
+        return [names]
+    count = min(workers, len(names))
+    size, extra = divmod(len(names), count)
+    groups = []
+    start = 0
+    for index in range(count):
+        end = start + size + (1 if index < extra else 0)
+        groups.append(names[start:end])
+        start = end
+    return groups
+
+
+def dry_run(binary, names, *, quiet):
+    """Run clang-format --dry-run --Werror on `names`, returning (ok, stderr)."""
+    if quiet:
+        result = subprocess.run(
+            [binary, '--dry-run', '--Werror', *names],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        return result.returncode == 0, result.stderr
+    result = subprocess.run([binary, '--dry-run', '--Werror', *names], cwd=ROOT, check=False)
+    return result.returncode == 0, ''
+
+
 def all_formatted(binary, names, *, quiet):
-    """Whether clang-format would leave every one of the files unchanged, in
-    one run (its findings shown unless quiet)."""
-    output = subprocess.DEVNULL if quiet else None
-    result = subprocess.run(
-        [binary, '--dry-run', '--Werror', *names], cwd=ROOT, stdout=output, stderr=output, check=False
-    )
-    return result.returncode == 0
+    """Whether clang-format would leave every one of the files unchanged."""
+    workers = min(os.cpu_count() or 1, 16)
+    groups = chunks(names, workers)
+    if len(groups) == 1:
+        ok, _ = dry_run(binary, groups[0], quiet=quiet)
+        return ok
+    with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+        results = list(pool.map(lambda group: dry_run(binary, group, quiet=True), groups))
+    if all(ok for ok, _ in results):
+        return True
+    if not quiet:
+        for ok, stderr in results:
+            if not ok and stderr:
+                sys.stderr.write(stderr)
+    return False
+
+
+def unformatted_from_stderr(names, stderr):
+    """Extract files in `names` named at the start of a diagnostic line in `stderr`."""
+    known = {name.replace('\\', '/'): name for name in names}
+    found = set()
+    for line in stderr.splitlines():
+        head = line.partition(':')[0].replace('\\', '/')
+        if head in known:
+            found.add(known[head])
+    return [name for name in names if name in found]
+
+
+def find_unformatted(binary, names):
+    """Return (all_ok, changed_files, failed_groups) across parallel dry-run chunks."""
+    workers = min(os.cpu_count() or 1, 16)
+    groups = chunks(names, workers)
+    if len(groups) == 1:
+        results = [dry_run(binary, groups[0], quiet=True)]
+    else:
+        with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+            results = list(pool.map(lambda group: dry_run(binary, group, quiet=True), groups))
+    changed = []
+    failed_groups = []
+    all_ok = True
+    for group, (ok, stderr) in zip(groups, results):
+        if ok:
+            continue
+        all_ok = False
+        named = unformatted_from_stderr(group, stderr)
+        if named:
+            changed.extend(named)
+        else:
+            failed_groups.append(group)
+    return all_ok, changed, failed_groups
 
 
 def main(argv=None):
@@ -114,15 +189,20 @@ def main(argv=None):
         sys.exit('No C++ sources found')
 
     if args.fix:
-        # One run for the usual case, a clean tree; only when it finds
-        # something is each file checked, to name the ones that change.
-        if all_formatted(binary, files, quiet=True):
+        # Check across parallel chunks and parse unformatted paths from
+        # clang-format's stderr directly, avoiding a second pass over every file.
+        all_ok, changed, failed_groups = find_unformatted(binary, files)
+        if all_ok:
             print(f'clang-format: {len(files)} files already formatted')
             return 0
-        changed = [name for name in files if not all_formatted(binary, [name], quiet=True)]
+        # If a batch failed without naming any file, fall back to per-file checks
+        # on that group alone so unexpected clang-format errors still report clearly.
+        for group in failed_groups:
+            changed.extend(name for name in group if not all_formatted(binary, [name], quiet=True))
         if not changed:
             # The batch failed but no single file did: let clang-format say why.
-            all_formatted(binary, files, quiet=False)
+            for group in failed_groups:
+                dry_run(binary, group, quiet=False)
             print(
                 f'clang-format failed when given all {len(files)} files at once, but not for any one of them; '
                 'nothing was reformatted. Its output is above.'

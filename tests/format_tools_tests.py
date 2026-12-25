@@ -70,7 +70,10 @@ class FixTests(unittest.TestCase):
                 'case "$1" in --version) echo "clang-format version 99.1.0"; exit 0 ;;\n'
                 '  --dry-run) ;; *) exit 0 ;; esac\n'
                 'if [ -n "$BATCH_FAILS" ] && [ $# -gt 3 ]; then echo "too many files" >&2; exit 1; fi\n'
-                'for f; do case " $UNFORMATTED " in *" $f "*) echo "$f: not formatted" >&2; exit 1 ;; esac; done\n',
+                'rc=0\n'
+                'for f; do case " $UNFORMATTED " in *" $f "*) '
+                'echo "$f:1:1: error: not formatted" >&2; rc=1 ;; esac; done\n'
+                'exit $rc\n',
                 encoding='utf-8',
             )
             fake.chmod(0o755)
@@ -95,7 +98,13 @@ class FixTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('reformatted 1 of 3 files:\n  b.cpp\n', out)
         self.assertEqual(calls[-1], '-i b.cpp')
-        self.assertEqual(len(calls), 1 + 3 + 1, calls)
+        self.assertEqual(calls, ['--dry-run --Werror a.cpp b.cpp c.hpp', '-i b.cpp'])
+
+    def test_multiple_unformatted_files_are_found_in_one_dry_run(self):
+        status, out, calls = self.run_fix(['a.cpp', 'c.hpp'])
+        self.assertEqual(status, 1)
+        self.assertIn('reformatted 2 of 3 files:\n  a.cpp\n  c.hpp\n', out)
+        self.assertEqual(calls, ['--dry-run --Werror a.cpp b.cpp c.hpp', '-i a.cpp c.hpp'])
 
     def test_a_batch_that_fails_for_no_single_file_says_so(self):
         status, out, calls = self.run_fix([], batch_fails=True)
