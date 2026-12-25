@@ -30,15 +30,7 @@ void text_file(const fs::path& p, const std::string& s) {
     if (!f)
         throw std::runtime_error("fixture write failed");
 }
-// The message of the expected rejection, or failure if f succeeds.
-template <class F> std::string rejection(F f, const std::string& what) {
-    try {
-        f();
-    } catch (const std::exception& e) {
-        return e.what();
-    }
-    throw std::runtime_error("expected rejection: " + what);
-}
+using ::convolver::test::rejects;
 bool contains(const std::string& s, const char* part) {
     return s.find(part) != std::string::npos;
 }
@@ -316,7 +308,7 @@ void run(const fs::path& dir) {
         exact.resize(max_text_bytes, 'x');
         require(parse_configuration_text(exact, "t").configuration.paths.size() == 1,
                 "text of exactly 1 MiB is accepted");
-        rejection([&] { parse_configuration_text(exact + "x", "t"); }, "1 MiB + 1 byte");
+        rejects([&] { parse_configuration_text(exact + "x", "t"); }, "1 MiB + 1 byte");
         // PERF-46: read in pieces, up to one byte past the limit, whatever
         // the file's size relative to a piece.
         for (const std::size_t size : {std::size_t{0}, cfg.size(), std::size_t{64 * 1024},
@@ -347,7 +339,7 @@ void run(const fs::path& dir) {
         if (depth == max_list_depth)
             load();
         else
-            require(contains(rejection(load, "17 nesting levels"), "nesting/entry limit"),
+            require(contains(rejects(load, "17 nesting levels"), "nesting/entry limit"),
                     "nesting limit diagnostic");
     }
     // 4096 visits per resolution, counting the list itself.
@@ -361,7 +353,7 @@ void run(const fs::path& dir) {
         if (entries < max_list_visits)
             require(load().sample_rate == 48000, "4096 visits are accepted");
         else
-            require(contains(rejection(load, "4097 visits"), "nesting/entry limit"),
+            require(contains(rejects(load, "4097 visits"), "nesting/entry limit"),
                     "visit limit diagnostic");
     }
     // 16 Mi frames per delay, 64 Mi delay frames in total.
@@ -376,10 +368,10 @@ void run(const fs::path& dir) {
         const auto at_limit = parse_configuration_text(delays(2000, "8388608", 1), "t");
         require(at_limit.configuration.input_delays[0].frames == max_delay_frames,
                 "a delay of exactly 16 Mi frames is accepted");
-        rejection([&] { parse_configuration_text(delays(2000, "8388609", 1), "t"); },
-                  "delay beyond 16 Mi frames");
+        rejects([&] { parse_configuration_text(delays(2000, "8388609", 1), "t"); },
+                "delay beyond 16 Mi frames");
         parse_configuration_text(delays(2000, "8388608 8388608 8388608 8388608", 4), "t");
-        require(contains(rejection(
+        require(contains(rejects(
                              [&] {
                                  parse_configuration_text(
                                      delays(2000, "8388608 8388608 8388608 8388608 1", 5), "t");
@@ -397,7 +389,7 @@ void run(const fs::path& dir) {
         const auto big = dir / "declared-huge.wav";
         silent_u8_wave(big, frames);
         const auto started = std::chrono::steady_clock::now();
-        require(contains(rejection([&] { load_configuration(big); }, "64 Mi + 2 samples"),
+        require(contains(rejects([&] { load_configuration(big); }, "64 Mi + 2 samples"),
                          "64 Mi samples"),
                 "decoded sample limit diagnostic");
         require(std::chrono::steady_clock::now() - started < std::chrono::seconds(5),
@@ -422,7 +414,7 @@ void run(const fs::path& dir) {
         require(load_configuration(dir / "sixteen.txt", 48000).sample_rate == 48000,
                 "16 MB of text is accepted");
         for (const auto* name : {"seventeen.txt", "shared.txt"})
-            require(contains(rejection([&] { load_configuration(dir / name, 48000); }, name),
+            require(contains(rejects([&] { load_configuration(dir / name, 48000); }, name),
                              "exceeds 16 MiB"),
                     "aggregate text limit diagnostic");
         InspectionOptions all;
@@ -447,7 +439,7 @@ void run(const fs::path& dir) {
         // charges both references, so it is still rejected, at the second.
         text_file(dir / "twice.cfg",
                   "48000 2 2 0\n0 0\n0 0\nhalf.wav\n0\n0\n0\nhalf.wav\n0\n1\n1\n");
-        require(contains(rejection([&] { load_configuration(dir / "twice.cfg"); }, "twice.cfg"),
+        require(contains(rejects([&] { load_configuration(dir / "twice.cfg"); }, "twice.cfg"),
                          "twice.cfg:8:1: decoded impulse data exceeds 64 Mi samples"),
                 "a file named twice is charged twice");
         fs::remove(dir / "half.wav");
@@ -458,7 +450,7 @@ void run(const fs::path& dir) {
         text_file(dir / "thirds.cfg", "48000 3 3 0\n0 0 0\n0 0 0\n"
                                       "third.wav\n0\n0\n0\nthird.wav\n0\n1\n1\n"
                                       "third.wav\n0\n2\n2\n");
-        require(contains(rejection([&] { load_configuration(dir / "thirds.cfg"); }, "thirds.cfg"),
+        require(contains(rejects([&] { load_configuration(dir / "thirds.cfg"); }, "thirds.cfg"),
                          "thirds.cfg:12:1: decoded impulse data exceeds 64 Mi samples"),
                 "every reference to a shared file is charged");
         fs::remove(dir / "third.wav");
@@ -568,9 +560,7 @@ void run(const fs::path& dir) {
                                [&](const auto& d) { return d.code == code; });
         };
         require(!capped.valid && capped.configurations.size() == 1 &&
-                    has("diagnostics-truncated") && has("limit") &&
-                    std::any_of(capped.diagnostics.begin(), capped.diagnostics.end(),
-                                [](const auto& d) { return d.code == "limit"; }),
+                    has("diagnostics-truncated") && has("limit"),
                 "the limit error is kept past the diagnostic cap");
     }
     // ROBUST-2: a no-match message names at most ten of a list's rates.
@@ -583,7 +573,7 @@ void run(const fs::path& dir) {
         }
         text_file(dir / "rates.txt", list);
         const auto message =
-            rejection([&] { load_configuration(dir / "rates.txt", 48000); }, "no rate matches");
+            rejects([&] { load_configuration(dir / "rates.txt", 48000); }, "no rate matches");
         require(contains(message, "1000 Hz, 1001 Hz") &&
                     contains(message, "1009 Hz or one of "
                                       "the list's 2 other "
@@ -593,17 +583,18 @@ void run(const fs::path& dir) {
         list.erase(list.rfind("rate11.cfg"));
         text_file(dir / "rates11.txt", list);
         const auto eleven =
-            rejection([&] { load_configuration(dir / "rates11.txt", 48000); }, "eleven rates");
+            rejects([&] { load_configuration(dir / "rates11.txt", 48000); }, "eleven rates");
         require(contains(eleven, "1009 Hz or the list's one other rate"),
                 "one rate beyond the ten named is singular: " + eleven);
     }
     // 64 MiB of encoded host state.
     {
         std::vector<std::byte> state(max_host_state_bytes + 1);
-        rejection([&] { decode_host_state(state); }, "host state beyond 64 MiB");
+        const auto beyond = rejects([&] { decode_host_state(state); }, "host state beyond 64 MiB");
+        require(contains(beyond, "larger than Convolver's limit of 64 MiB"), beyond);
         state.resize(max_host_state_bytes);
-        const auto message = rejection([&] { decode_host_state(state); }, "zeroed 64 MiB state");
-        require(!contains(message, "exceeds limit"), "64 MiB state passes the size check");
+        const auto message = rejects([&] { decode_host_state(state); }, "zeroed 64 MiB state");
+        require(contains(message, "not saved by Convolver"), message);
     }
 }
 } // namespace

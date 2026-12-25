@@ -41,6 +41,7 @@ namespace fs = std::filesystem;
 using namespace convolver;
 using convolver::test::b_format_wave;
 namespace {
+using ::convolver::test::rejects;
 using ::convolver::test::require;
 bool has(const std::string& text, const std::string& part) {
     return text.find(part) != std::string::npos;
@@ -391,12 +392,10 @@ void run(const fs::path& dir) {
                 detail::advice_text(why.message));
 
     // The command line keeps its own advice.
-    try {
-        load_configuration(dir / "crossover.cfg", ConfigurationSelection{44100, 2, 2});
-        require(false, "crossover.cfg accepted for 2 outputs");
-    } catch (const std::runtime_error& e) {
-        require(has(e.what(), "--output-channels"), std::string("CLI advice: ") + e.what());
-    }
+    const auto cli = rejects(
+        [&] { load_configuration(dir / "crossover.cfg", ConfigurationSelection{44100, 2, 2}); },
+        "crossover.cfg for 2 outputs");
+    require(has(cli, "--output-channels"), "CLI advice: " + cli);
 
     // A rejection that carries no filter says only what is known.
     for (const auto kind : {HostFailureKind::channels, HostFailureKind::sample_rate}) {
@@ -559,11 +558,10 @@ void wider_bus(const fs::path& dir) {
                 "the window's reference lines do not name the list entry");
     }
     // The command line still selects exactly.
-    try {
-        load_configuration(dir / "wide-2x6.cfg", ConfigurationSelection{44100, 6, 6});
-        require(false, "the command line took a 2-in filter for 6 inputs");
-    } catch (const std::runtime_error&) {
-    }
+    const auto mismatch = rejects(
+        [&] { load_configuration(dir / "wide-2x6.cfg", ConfigurationSelection{44100, 6, 6}); },
+        "a 2-in filter for 6 inputs");
+    require(has(mismatch, "2 input channels, not 6"), "CLI channel refusal: " + mismatch);
 }
 
 // EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
