@@ -8,6 +8,7 @@ major step instead of a patch (DOC-20, docs/develop/versioning.md).
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,28 @@ def version_tuple(value):
     return version
 
 
+def superseded(source):
+    """TEST-12: whether a merge reached main after `source`, the commit this run
+    checked out, and before it could push. Each push to main starts this
+    workflow, and the runs are serialized, so the newer push's run versions
+    `source` with everything after it; this run then has nothing to do. The
+    local version commit and tag, if any, are dropped with the runner. A main
+    that no longer contains `source` (rewritten) is not superseded: the run
+    fails, as before. So does a run outside the workflow (manual recovery),
+    since no run may follow it: pull and run again."""
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        return False
+    newer = git('rev-parse', 'refs/remotes/origin/main')
+    if newer == source:
+        return False
+    if subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', source, newer], capture_output=True, check=False
+    ).returncode:
+        return False
+    print(f'main moved to {newer[:12]} while this run versioned {source[:12]}; the run for that push versions both')
+    return True
+
+
 def version_source(*, push=False, labels_from=None):
     if git('rev-parse', '--show-prefix'):
         raise ValueError('Run from the repository root')
@@ -92,6 +115,8 @@ def version_source(*, push=False, labels_from=None):
     if push:
         git('fetch', 'origin', 'main', '--tags')
         if git('rev-parse', 'HEAD') != git('rev-parse', 'refs/remotes/origin/main'):
+            if superseded(git('rev-parse', 'HEAD')):
+                return
             raise ValueError('main has moved; rerun the workflow from a fresh checkout')
 
     current = version_tuple(Path('VERSION').read_text(encoding='utf-8').strip())
@@ -130,7 +155,17 @@ def version_source(*, push=False, labels_from=None):
     git('tag', '-a', tag, '-m', 'Convolver ' + version + '\n\nSource: ' + source)
     if push:
         # A racing main push rejects the entire update, including the tag.
-        git('push', '--atomic', 'origin', 'HEAD:refs/heads/main', 'refs/tags/' + tag)
+        try:
+            git('push', '--atomic', 'origin', 'HEAD:refs/heads/main', 'refs/tags/' + tag)
+        except (helpers.GitError, subprocess.CalledProcessError) as rejected:
+            # A failed fetch must not hide why the push was rejected.
+            try:
+                git('fetch', 'origin', 'main')
+            except (helpers.GitError, subprocess.CalledProcessError):
+                raise rejected from None
+            if superseded(source):
+                return
+            raise
     print(tag + ' -> ' + git('rev-parse', 'HEAD'))
 
 

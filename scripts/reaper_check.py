@@ -191,9 +191,13 @@ def run_stage(reaper, name, arguments, folder, results, timeout, *, keep_awake=F
         while time.monotonic() - started < timeout:
             if read_results(results).get('done') == 'yes':
                 break
-            if process.poll() is not None:
+            # Keep checking for a completion record while REAPER is alive,
+            # but wake on exit even if it quits just after the last read.
+            try:
+                process.wait(timeout=0.5)
                 break
-            time.sleep(0.5)
+            except subprocess.TimeoutExpired:
+                continue
         recorded = read_results(results)
         outcome['finished'] = recorded.get('done') == 'yes'
         if process.poll() is not None and not outcome['finished']:
