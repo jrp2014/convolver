@@ -16,9 +16,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MAINTENANCE = Path(__file__).resolve().parents[1] / 'scripts' / 'maintenance'
@@ -156,6 +158,48 @@ class Classify(unittest.TestCase):
 class Repositories(unittest.TestCase):
     """A bare 'GitHub' with branches and pull request heads, and a clone of it."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._template_dir = tempfile.TemporaryDirectory(prefix='convolver-maintenance-template-')
+        template = Path(cls._template_dir.name)
+        env = {**os.environ, **GIT_ENV, 'HOME': str(template / 'home')}
+        env.pop('RETIRE', None)
+        (template / 'home').mkdir()
+        origin = template / 'origin.git'
+        clone = template / 'home' / 'convolver'
+        subprocess.run(
+            ['git', 'init', '--bare', '-b', 'main', str(origin)],
+            cwd=template,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        subprocess.run(
+            ['git', 'clone', '--quiet', str(origin), str(clone)],
+            cwd=template,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        (clone / '.gitignore').write_text('build/\nfuzz-out/\n*.log\n', encoding='utf-8')
+        (clone / 'start').write_text('start', encoding='utf-8')
+        for args in (
+            ('add', '.'),
+            ('commit', '--quiet', '-m', 'start'),
+            ('push', '--quiet', 'origin', 'main'),
+        ):
+            subprocess.run(['git', *args], cwd=clone, env=env, text=True, capture_output=True, check=True)
+        cls._template_origin = origin
+        cls._template_clone = clone
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._template_dir.cleanup()
+        super().tearDownClass()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix='convolver-maintenance-')
         self.addCleanup(temp.cleanup)
@@ -172,12 +216,14 @@ class Repositories(unittest.TestCase):
         self.env.pop('RETIRE', None)
         (self.root / 'home').mkdir()
         self.origin = self.root / 'origin.git'
-        self.git(self.root, 'init', '--bare', '-b', 'main', str(self.origin))
         self.clone = self.root / 'home' / 'convolver'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(self.clone))
-        (self.clone / '.gitignore').write_text('build/\nfuzz-out/\n*.log\n', encoding='utf-8')
-        self.commit('main', 'start')
-        self.git(self.clone, 'push', '--quiet', 'origin', 'main')
+        shutil.copytree(self._template_origin, self.origin)
+        shutil.copytree(self._template_clone, self.clone)
+        config = self.clone / '.git' / 'config'
+        config.write_text(
+            config.read_text(encoding='utf-8').replace(str(self._template_origin), str(self.origin)),
+            encoding='utf-8',
+        )
 
     def save_pulls(self):
         self.pulls_file.write_text(json.dumps({'repository': SLUG, 'pulls': self.pulls}), encoding='utf-8')
@@ -1072,5 +1118,54 @@ class Workspace(Repositories):
         self.assertTrue((outer / 'convolver-old' / '.git').exists())
 
 
+def run_parallel_main():
+    """Run process-mutating classes serially, then isolated Workspace tests in parallel.
+
+    Each Workspace test operates exclusively on its own TemporaryDirectory and
+    passes an isolated environment to bash/git subprocesses, so running them
+    across a worker pool preserves exact isolation while avoiding 30+ s of
+    serial shell startup. Standard `unittest` discovery still works unchanged.
+    """
+    if len(sys.argv) > 1:
+        unittest.main()
+        return
+    loader = unittest.defaultTestLoader
+    serial_suite = unittest.TestSuite(
+        [loader.loadTestsFromTestCase(cls) for cls in (Classify, DeleteMergedBranches, PushRepository)]
+    )
+    runner = unittest.TextTestRunner(verbosity=1)
+    serial_result = runner.run(serial_suite)
+    if not shutil.which('bash'):
+        sys.exit(0 if serial_result.wasSuccessful() else 1)
+
+    Workspace.setUpClass()
+    try:
+        names = loader.getTestCaseNames(Workspace)
+        workers = min(os.cpu_count() or 1, 16, len(names) or 1)
+
+        def run_one(name):
+            result = unittest.TestResult()
+            Workspace(name).run(result)
+            return name, result
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            outcomes = list(pool.map(run_one, names))
+    finally:
+        Workspace.tearDownClass()
+
+    failures = []
+    errors = []
+    total = 0
+    for _name, result in outcomes:
+        total += result.testsRun
+        failures.extend(result.failures)
+        errors.extend(result.errors)
+    for test, trace in failures + errors:
+        sys.stderr.write(f'\nFAIL/ERROR: {test}\n{trace}\n')
+    ok = serial_result.wasSuccessful() and not failures and not errors
+    sys.stderr.write(f'Ran {total} Workspace tests in parallel across {workers} workers\n')
+    sys.exit(0 if ok else 1)
+
+
 if __name__ == '__main__':
-    unittest.main()
+    run_parallel_main()
