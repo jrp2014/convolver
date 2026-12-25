@@ -244,11 +244,6 @@ std::string system_words(std::string_view reason);
 std::unique_ptr<SoundFile> open_stored_samples(const std::filesystem::path&,
                                                const StoredSamples& samples, bool headerless,
                                                std::string_view hint = {});
-// DIAG-1: what to do about a sound file that cannot be read because of its
-// content, added to the reason by both readers.
-inline constexpr std::string_view damaged_file_advice =
-    "the file is damaged or incomplete, or is not a sound file; export it again from the "
-    "program that made it";
 // A headerless file or stream whose length is not a whole number of frames.
 inline Advice raw_incomplete_frame() {
     return {

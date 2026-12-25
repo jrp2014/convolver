@@ -93,7 +93,7 @@ void output_route_tests() {
 void content_tests() {
     const auto fields = sample_report();
     const auto c = window_content(&fields, true, true);
-    require(c.available && c.status == static_cast<int>(HostStatus::load_failed), "status");
+    require(c.available && c.status == HostStatus::load_failed, "status");
     require(c.status_name == "Load failed" && c.tone == StatusTone::failure &&
                 c.symbol == StatusSymbol::failed,
             "status look");
@@ -268,7 +268,7 @@ void content_tests() {
 
     // No report: the window says so and how to recover.
     const auto none = window_content(nullptr, true, true);
-    require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
+    require(!none.available && !none.status && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
                 none.filter_note().empty(),
             "no report");
@@ -1207,8 +1207,8 @@ void meter_tests() {
     const auto playing = reader.read(m);
     require(playing.available && playing.over &&
                 playing.summary == "Peak +3.5 dBFS on Out 2 in 12 s; 14 samples over full scale" &&
-                playing.advice.find("Clip-safe") != std::string::npos &&
-                playing.advice.find("lower the level coming into the plug-in") != std::string::npos,
+                clip_advice().find("Clip-safe") != std::string::npos &&
+                clip_advice().find("lower the level coming into the plug-in") != std::string::npos,
             "summary: " + playing.summary);
     require(
         playing.rows.size() == 4 &&
@@ -1239,8 +1239,7 @@ void meter_tests() {
     m.outputs = {{}, {.peak = 0, .level = .5f, .overs = 0}};
     m.frames = 0;
     const auto reset = reader.read(m, now);
-    require(!reset.over && reset.advice.empty() &&
-                reset.summary == "No audio in 0.0 s; no samples over full scale" &&
+    require(!reset.over && reset.summary == "No audio in 0.0 s; no samples over full scale" &&
                 reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
     // Many outputs: the rest on one line.

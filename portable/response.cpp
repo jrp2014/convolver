@@ -775,41 +775,17 @@ PairResponse analyse_pair(const Configuration& c, std::size_t input, std::size_t
 
 // --- Words ------------------------------------------------------------------
 
-// A fixed-point decimal, with a sign when `sign` is set, in the C locale's
-// digits (the summaries never use a locale's separators).
-std::string fixed(double v, int decimals, bool sign = false) {
-    // The C locale's digits whatever locale a host runs with (PLUG-55).
-    return detail::fixed_text(v, decimals, sign);
-}
-std::string seconds(double s) {
-    if (std::abs(s) < 1)
-        return fixed(s * 1000, std::abs(s) < 0.01 ? 3 : 2) + " ms";
-    return fixed(s, 2) + " s";
-}
-std::string hertz(double f) {
-    if (f >= 999.5)
-        return fixed(f / 1000, f >= 9950 ? 0 : 1) + " kHz";
-    return fixed(f, f >= 99.5 ? 0 : 1) + " Hz";
-}
-std::string level(double db) {
-    return std::abs(db) < 0.05 ? "0.0 dB" : fixed(db, 1, true) + " dB";
-}
 std::string decibels(double db) {
-    return fixed(db, 0) + " dB";
+    return detail::fixed_text(db, 0) + " dB";
 }
 // A measured value beside the limit it failed: with as many decimals as it
 // takes to read differently from the limit, so that the refusal explains
 // itself (10.4993 against 10 reads 10.5, not 10).
 std::string beside(double value, double limit, int decimals) {
-    while (decimals < 6 && fixed(value, decimals) == fixed(limit, decimals))
+    while (decimals < 6 &&
+           detail::fixed_text(value, decimals) == detail::fixed_text(limit, decimals))
         ++decimals;
-    return fixed(value, decimals);
-}
-std::vector<double> centres(const std::vector<double>& edges) {
-    std::vector<double> c;
-    for (std::size_t i = 0; i + 1 < edges.size(); ++i)
-        c.push_back(std::sqrt(edges[i] * edges[i + 1]));
-    return c;
+    return detail::fixed_text(value, decimals);
 }
 std::size_t nearest_cell(const std::vector<double>& centre, double f) {
     std::size_t best = 0;
@@ -822,15 +798,15 @@ std::size_t nearest_cell(const std::vector<double>& centre, double f) {
 std::string impulse_words(const PairResponse& p, int rate) {
     const double r = rate;
     return pair_name(p) + ": first arrival at " +
-           seconds(static_cast<double>(p.first_arrival_frame) / r) + ", " +
+           seconds_text(static_cast<double>(p.first_arrival_frame) / r) + ", " +
            (p.first_arrival > 0 ? "positive" : "negative") + "; peak at " +
-           seconds(static_cast<double>(p.peak_frame) / r) + ", " +
+           seconds_text(static_cast<double>(p.peak_frame) / r) + ", " +
            (p.peak > 0 ? "positive" : "negative") + "; falls 60 dB below the peak by " +
-           seconds(static_cast<double>(p.end_60_db_frame) / r) + ".";
+           seconds_text(static_cast<double>(p.end_60_db_frame) / r) + ".";
 }
 std::string frequency_words(const PairResponse& p, const std::vector<double>& edges,
                             const SummarySmoothing& smoothing) {
-    const auto centre = centres(edges);
+    const auto centre = cell_centres(edges);
     const auto smooth = power_smoothed(p.magnitude_db, smoothing.half);
     const auto named = " (" + smoothing.name + ").";
     const double top_hz = std::min(20000.0, edges.back());
@@ -840,7 +816,7 @@ std::string frequency_words(const PairResponse& p, const std::vector<double>& ed
             shown.push_back(i);
     if (shown.empty())
         return pair_name(p) + ": no frequencies between 20 Hz and the Nyquist frequency.";
-    const auto range = "between 20 Hz and " + hertz(top_hz);
+    const auto range = "between 20 Hz and " + hertz_text(top_hz);
     auto high = shown.front(), low = shown.front();
     for (const auto i : shown) {
         if (smooth[i] > smooth[high])
@@ -850,10 +826,10 @@ std::string frequency_words(const PairResponse& p, const std::vector<double>& ed
     }
     std::string text = pair_name(p) + ": ";
     if (smooth[high] - smooth[low] < 0.1)
-        return text + "flat at " + level(smooth[high]) + " " + range + named;
+        return text + "flat at " + level_text(smooth[high]) + " " + range + named;
     const auto at = [&](std::size_t i) {
-        return std::isfinite(smooth[i]) ? level(smooth[i]) + " at " + hertz(centre[i])
-                                        : "silent at " + hertz(centre[i]);
+        return std::isfinite(smooth[i]) ? level_text(smooth[i]) + " at " + hertz_text(centre[i])
+                                        : "silent at " + hertz_text(centre[i]);
     };
     text += "from " + at(low) + " to " + at(high) + " " + range;
     // The longest run within 1 dB of 0 dB, if it spans a third of an octave.
@@ -873,19 +849,19 @@ std::string frequency_words(const PairResponse& p, const std::vector<double>& ed
         k = j;
     }
     if (best_length >= 16)
-        text += "; within 1 dB of 0 dB from " + hertz(centre[shown[best_from]]) + " to " +
-                hertz(centre[shown[best_from + best_length - 1]]);
+        text += "; within 1 dB of 0 dB from " + hertz_text(centre[shown[best_from]]) + " to " +
+                hertz_text(centre[shown[best_from + best_length - 1]]);
     // Where the level first falls 6 dB below its highest, each side of it.
     std::string down;
     const double limit = smooth[high] - 6;
     for (auto k = high; k-- > shown.front();)
         if (smooth[k] <= limit) {
-            down = hertz(centre[k]);
+            down = hertz_text(centre[k]);
             break;
         }
     for (auto k = high + 1; k <= shown.back(); ++k)
         if (smooth[k] <= limit) {
-            down += (down.empty() ? "" : " and ") + hertz(centre[k]);
+            down += (down.empty() ? "" : " and ") + hertz_text(centre[k]);
             break;
         }
     if (!down.empty())
@@ -893,7 +869,7 @@ std::string frequency_words(const PairResponse& p, const std::vector<double>& ed
     return text + named;
 }
 std::string phase_words(const PairResponse& p, const std::vector<double>& edges, int rate) {
-    const auto centre = centres(edges);
+    const auto centre = cell_centres(edges);
     std::string text = pair_name(p) + ": group delay";
     bool any = false;
     for (const double f : {1000.0, 100.0}) {
@@ -902,14 +878,14 @@ std::string phase_words(const PairResponse& p, const std::vector<double>& edges,
         const auto k = nearest_cell(centre, f);
         const double d = p.group_delay_ms[k];
         text += (any ? ", " : " ") +
-                (std::isfinite(d) ? seconds(d / 1000) : std::string("not shown (too quiet)")) +
-                " at " + hertz(f);
+                (std::isfinite(d) ? seconds_text(d / 1000) : std::string("not shown (too quiet)")) +
+                " at " + hertz_text(f);
         any = true;
     }
     if (!any)
         text += " not available below the Nyquist frequency";
     text += ", including the first arrival at " +
-            seconds(static_cast<double>(p.first_arrival_frame) / rate);
+            seconds_text(static_cast<double>(p.first_arrival_frame) / rate);
     if (p.phase_from_start)
         text += "; phase and group delay from 5 ms before to 50 ms after the first arrival, "
                 "since the decay lasts longer than 0.5 s";
@@ -925,7 +901,7 @@ std::string decay_times_words(const DecayCurve& curve) {
     const auto given = [&](std::size_t m) {
         const double s = *curve.times[m].seconds;
         return std::string(decay_intervals[m].name) + " " +
-               (s >= 0.0995 ? fixed(s, 2) + " s" : seconds(s));
+               (s >= 0.0995 ? detail::fixed_text(s, 2) + " s" : seconds_text(s));
     };
     constexpr std::size_t edt = 0, t20 = 1, t30 = 2;
     if (std::ranges::all_of(curve.times,
@@ -947,7 +923,9 @@ std::string decay_times_words(const DecayCurve& curve) {
 std::string decay_words(const PairResponse& p, int rate) {
     std::string text = pair_name(p) + ": ";
     const auto& broadband = p.decay[0];
-    const auto at = [&](std::size_t frames) { return seconds(static_cast<double>(frames) / rate); };
+    const auto at = [&](std::size_t frames) {
+        return seconds_text(static_cast<double>(frames) / rate);
+    };
     const double range = broadband.range_db.value_or(0);
     if (broadband.noise_floor == NoiseFloor::found)
         text += "the energy decays " + decibels(range) + " to the noise floor, which it meets at " +
@@ -971,7 +949,7 @@ std::string gain_words(double g) {
         return ", gain 0";
     if (g == -1)
         return ", inverted";
-    return ", " + level(20 * std::log10(std::abs(g))) + (g < 0 ? ", inverted" : "");
+    return ", " + level_text(20 * std::log10(std::abs(g))) + (g < 0 ? ", inverted" : "");
 }
 } // namespace
 
@@ -1017,7 +995,7 @@ std::string decay_time_reason(const DecayCurve& curve, std::size_t time, double 
             return "the curve steps across " + name + "'s whole range from one sample to the next";
         return "the curve falls " + beside(t.fit->step_db, decay_largest_step * width, 1) +
                " dB from one sample to the next, and " + name + " allows " +
-               fixed(decay_largest_step * width, 1) + " dB";
+               detail::fixed_text(decay_largest_step * width, 1) + " dB";
     case DecayIssue::end:
         return (curve.noise_floor == NoiseFloor::found
                     ? "the noise floor is too close to " + name +
@@ -1025,32 +1003,40 @@ std::string decay_time_reason(const DecayCurve& curve, std::size_t time, double 
                     : "the response's end is too close to " + name +
                           "'s range, so noise or a cut-off there may shape the curve") +
                " (margin " + beside(t.fit ? t.fit->end_margin_db : 0, decay_end_margin_db, 1) +
-               " dB, " + fixed(decay_end_margin_db, 0) + " dB needed)";
+               " dB, " + detail::fixed_text(decay_end_margin_db, 0) + " dB needed)";
     case DecayIssue::linearity:
         if (!t.fit || !std::isfinite(t.fit->seconds))
             return "the curve does not fall across " + name + "'s range";
         return "the curve is not a straight fall across " + name + "'s range (non-linearity " +
                beside(t.fit->nonlinearity, decay_most_nonlinearity, 0) + " per mille, at most " +
-               fixed(decay_most_nonlinearity, 0) + ")";
+               detail::fixed_text(decay_most_nonlinearity, 0) + ")";
     case DecayIssue::band:
-        return seconds(t.fit ? t.fit->seconds : 0) + " is too short a decay for the " +
-               hertz(centre_hz) + " band filter to measure (bandwidth times decay time under " +
-               fixed(decay_least_bandwidth_time, 0) + ")";
+        return seconds_text(t.fit ? t.fit->seconds : 0) + " is too short a decay for the " +
+               hertz_text(centre_hz) +
+               " band filter to measure (bandwidth times decay time under " +
+               detail::fixed_text(decay_least_bandwidth_time, 0) + ")";
     }
     return "";
 }
 
-std::string hertz_text(double hz) {
-    return hertz(hz);
-}
 std::string seconds_text(double s) {
-    return seconds(s);
+    if (std::abs(s) < 1)
+        return detail::fixed_text(s * 1000, std::abs(s) < 0.01 ? 3 : 2) + " ms";
+    return detail::fixed_text(s, 2) + " s";
+}
+std::string hertz_text(double f) {
+    if (f >= 999.5)
+        return detail::fixed_text(f / 1000, f >= 9950 ? 0 : 1) + " kHz";
+    return detail::fixed_text(f, f >= 99.5 ? 0 : 1) + " Hz";
 }
 std::string level_text(double db) {
-    return level(db);
+    return std::abs(db) < 0.05 ? "0.0 dB" : detail::fixed_text(db, 1, true) + " dB";
 }
 std::vector<double> cell_centres(const std::vector<double>& edges) {
-    return centres(edges);
+    std::vector<double> c;
+    for (std::size_t i = 0; i + 1 < edges.size(); ++i)
+        c.push_back(std::sqrt(edges[i] * edges[i + 1]));
+    return c;
 }
 std::vector<double> power_smoothed(const std::vector<float>& magnitude_db, std::ptrdiff_t half) {
     const auto n = static_cast<std::ptrdiff_t>(magnitude_db.size());
@@ -1197,8 +1183,9 @@ std::vector<std::string> routing_summary(const FilterResponse& f,
             line += gain_words(path.gain);
         }
         if (p.delay_frames)
-            line += "; delayed " + seconds(static_cast<double>(p.delay_frames) / f.sample_rate) +
-                    " (" + std::to_string(p.delay_frames) + " samples)";
+            line += "; delayed " +
+                    seconds_text(static_cast<double>(p.delay_frames) / f.sample_rate) + " (" +
+                    std::to_string(p.delay_frames) + " samples)";
         lines.push_back(line);
     }
     return lines;

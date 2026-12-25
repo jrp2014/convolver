@@ -1367,8 +1367,7 @@ Configuration load_configuration(const std::filesystem::path& path,
             return true;
         }
         const auto& parsed = leaf.document->configuration;
-        if (leaf.choose)
-            (*leaf.choose)();
+        (*leaf.choose)();
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
                                                      selection.raw_filter_encoding,
@@ -1521,8 +1520,7 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
             if (leaf.audio) {
                 e.filter = decode_audio_filter(*leaf.audio, budget, {leaf.path, 0, 0});
             } else {
-                if (leaf.choose)
-                    (*leaf.choose)();
+                (*leaf.choose)();
                 e.filter = configuration_graph(leaf.document->configuration);
                 decode_impulses(*leaf.document, e.filter, budget, files, {}, Chooser::host);
             }

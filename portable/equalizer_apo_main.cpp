@@ -201,7 +201,9 @@ int export_folder(const fs::path& input, const fs::path& folder) {
     }
 }
 
-template <class Char> int run(int argc, Char** argv) {
+} // namespace
+
+int convolver::cli::native_run(int argc, std::filesystem::path::value_type** argv) {
     if (argc == 2) {
         const fs::path option(argv[1]);
         if (option == "--help" || option == "-h") {
@@ -235,9 +237,4 @@ template <class Char> int run(int argc, Char** argv) {
             return 2;
         }
     return export_folder(argv[1], argv[2]);
-}
-} // namespace
-
-int convolver::cli::native_run(int argc, std::filesystem::path::value_type** argv) {
-    return run(argc, argv);
 }
