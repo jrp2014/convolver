@@ -76,9 +76,7 @@ def find_clang_format():
         version = major_version(binary)
         if version is not None:
             return binary
-        seen.append(
-            f'  {binary}: ' + (f'clang-format {version}' if version else 'could not be run, or is not clang-format')
-        )
+        seen.append(f'  {binary}: could not be run, or is not clang-format')
     if seen:
         sys.exit('A stable clang-format release is needed. Found:\n' + '\n'.join(seen) + '\n' + INSTALL_HINT)
     sys.exit('A stable clang-format was not found.\n' + INSTALL_HINT)

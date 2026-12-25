@@ -66,8 +66,6 @@ def main():
     args = parser.parse_args()
     text = args.source.read_text(encoding='latin-1')
     dither = args.source.with_name('dither.h').read_text(encoding='latin-1')
-    text = text.replace('\r\n', '\n')
-    dither = dither.replace('\r\n', '\n')
     scaffold = (Path(__file__).with_name('host_regressions.cpp')).read_text(encoding='utf-8')
     code = scaffold.replace('// INSERT_SOURCE_ADAPTERS', source_fragments(text, dither))
     compiler = shutil.which(os.environ.get('CXX', 'clang++'))

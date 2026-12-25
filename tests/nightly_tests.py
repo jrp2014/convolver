@@ -488,7 +488,6 @@ class OutsideTheProject(unittest.TestCase):
                 self.github.started[number]['conclusion'] = first[0]
                 self.github.jobs[number] = first[1]
                 self.github.reruns[number] = list(reruns)
-                self.number = number
             return answer
 
         self.github.write = fail
@@ -901,7 +900,6 @@ class Watch(unittest.TestCase):
         # A comment naming the run, but not the bot's, is no report.
         self.github.comments[1][0]['user'] = {'login': 'someone'}
         self.assertIsNotNone(self.watch())
-        self.github.issues = self.github.issues[:1]
         # A "missing" incident is no report of a failed night.
         self.github.issues = [incident(1, nightly.KIND_MISSING, created='2026-12-12T05:00:00Z')]
         self.assertIsNotNone(self.watch())
