@@ -1181,7 +1181,7 @@ a binary whose `minos` is newer than 15.0, but it cannot see a newer macOS
 API used without an availability check. See the
 [qualification record](releasing.md) for external gates.
 
-The `sources` job first runs the release scripts' contract tests: every
+When a package is due, the candidate workflow's `scope` job runs the release scripts' contract tests: every
 `tests/release/*_tests.py`, found by
 `python -m unittest discover -s tests/release -p '*_tests.py'` (CI-64), so a
 new file matching that pattern runs without a change to the workflow, and a
@@ -1195,7 +1195,7 @@ repository root:
 python3 -m unittest discover -s tests/release -p '*_tests.py'
 ```
 
-The `sources` job then assembles the corresponding source from a
+The same job then assembles the corresponding source from a
 clean checkout on Linux with `build_sources.py --latest`, and each candidate
 checks that archive against its own manifest and the dependency archives it
 builds against their records (no candidate builds FFTW, so only `build_sources.py`

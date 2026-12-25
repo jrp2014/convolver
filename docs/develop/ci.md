@@ -226,6 +226,12 @@ start the workflows by hand on the branch (Actions, then "Run workflow", or
 `gh workflow run vst3.yml --ref BRANCH`): a manual run tests the branch head
 on every platform.
 
+When a build is due, the VST3 workflow prepares the SDK lock and the
+candidate workflow checks the release contracts and prepares the source
+archive in their respective `scope` jobs (TEST-11). This saves a separate
+Linux runner wait in each workflow. Builds still depend on successful
+preparation and use the same artifact across platforms.
+
 **A later push carries a passed result forward** (CI-53). Each gated
 workflow looks up its own newest run on the same branch that passed and ran
 in full, which its `scope` job marks with the step "Full run: later pushes

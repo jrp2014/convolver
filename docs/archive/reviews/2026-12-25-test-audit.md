@@ -101,3 +101,44 @@ the last workflow finished after 925 s. The Linux Clang backend job spent
 102 s and 102 s of test time on the secondary backends. Tests overlap, so
 these times cannot simply be subtracted from wall time. See
 [PR #811](https://github.com/jrp2014/convolver/pull/811) for the paired results.
+
+## Where the wait moved
+
+On [the first revision](https://github.com/jrp2014/convolver/actions/runs/51700314924),
+the Linux Clang backend job fell from 904 s to 444 s. The two CTest
+runs took 145 s and 189 s, down from 373 s and 424 s. The FFTW job rose
+from 381 s to 592 s. Runners varied in speed, so one pair cannot isolate
+the savings from the changed test selection.
+
+The last of the seven workflows finished after 1,614 s, up from 925 s.
+The change to the root build file also triggered fuzz and candidate builds.
+Runner waits mattered even for the jobs common to both runs. In
+[VST3](https://github.com/jrp2014/convolver/actions/runs/51700314939)
+the SDK lock job waited 492 s after the scope check and ran for 8 s.
+The last job, Ardour, started 1,488 s after the workflow was created and
+ran for 125 s. In the
+[candidate workflow](https://github.com/jrp2014/convolver/actions/runs/51700314868)
+source preparation waited 696 s and ran for 45 s.
+
+The follow-up reuses the scope runner for both preparations when their
+respective builds are due. This removes two trips through the queue. The
+waits overlap, and the length of the next queue cannot be predicted from
+this pair.
+
+## Repeated local runs
+
+With the same test list, compiler and sanitizer configuration, and warnings
+as errors enabled for the revised build, all 770 results passed after the
+change. Ten runs took 2,322.22 s in total. The per-run median rose by
+3.20 s, so the total saving came from the first run. Both first runs
+shared the machine with other work. These runs establish no steady-state
+speedup or long-term flake rate.
+
+| Linux CTest wall time (seconds) | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 388.28 | 221.65 | 229.94 | 227.20 | 217.84 | 216.58 | 218.05 | 222.51 | 225.23 | 219.33 | 222.08 |
+| After | 298.94 | 226.92 | 231.71 | 230.35 | 231.54 | 223.63 | 218.01 | 220.29 | 221.64 | 219.19 | 225.28 |
+
+The median sum of individual test times rose from 882.69 s to 895.11 s.
+The repeated local runs exercise both kernel sets. The single-kernel
+reduction was checked separately in an Ooura Release build without AVX2.
