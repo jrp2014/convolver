@@ -10,6 +10,7 @@ and let a retired folder expire only once it holds what its backup recorded.
 """
 
 import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -19,6 +20,7 @@ import subprocess
 import tempfile
 import unittest
 import unittest.mock
+from multiprocessing.util import Finalize
 from pathlib import Path
 
 MAINTENANCE = Path(__file__).resolve().parents[1] / 'scripts' / 'maintenance'
@@ -153,6 +155,45 @@ class Classify(unittest.TestCase):
         self.assertIsNone(branches_script.repo_slug('/srv/git/convolver.git'))
 
 
+@functools.lru_cache(maxsize=1)
+def repository_template():
+    """Build once per process. The parallel runner starts a new suite for each method."""
+    temp = tempfile.TemporaryDirectory(prefix='convolver-maintenance-template-')
+    # Pool workers can exit without running normal atexit handlers.
+    Finalize(None, temp.cleanup, exitpriority=0)
+    template = Path(temp.name)
+    env = {**os.environ, **GIT_ENV, 'HOME': str(template / 'home')}
+    env.pop('RETIRE', None)
+    (template / 'home').mkdir()
+    origin = template / 'origin.git'
+    clone = template / 'home' / 'convolver'
+    subprocess.run(
+        ['git', 'init', '--bare', '-b', 'main', str(origin)],
+        cwd=template,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    subprocess.run(
+        ['git', 'clone', '--quiet', str(origin), str(clone)],
+        cwd=template,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    (clone / '.gitignore').write_text('build/\nfuzz-out/\n*.log\n', encoding='utf-8')
+    (clone / 'start').write_text('start', encoding='utf-8')
+    for args in (
+        ('add', '.'),
+        ('commit', '--quiet', '-m', 'start'),
+        ('push', '--quiet', 'origin', 'main'),
+    ):
+        subprocess.run(['git', *args], cwd=clone, env=env, text=True, capture_output=True, check=True)
+    return origin, clone
+
+
 class Repositories(unittest.TestCase):
     """A bare 'GitHub' with branches and pull request heads, and a clone of it."""
 
@@ -172,12 +213,11 @@ class Repositories(unittest.TestCase):
         self.env.pop('RETIRE', None)
         (self.root / 'home').mkdir()
         self.origin = self.root / 'origin.git'
-        self.git(self.root, 'init', '--bare', '-b', 'main', str(self.origin))
         self.clone = self.root / 'home' / 'convolver'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(self.clone))
-        (self.clone / '.gitignore').write_text('build/\nfuzz-out/\n*.log\n', encoding='utf-8')
-        self.commit('main', 'start')
-        self.git(self.clone, 'push', '--quiet', 'origin', 'main')
+        origin, clone = repository_template()
+        shutil.copytree(origin, self.origin)
+        shutil.copytree(clone, self.clone)
+        self.git(self.clone, 'remote', 'set-url', 'origin', self.origin.as_posix())
 
     def save_pulls(self):
         self.pulls_file.write_text(json.dumps({'repository': SLUG, 'pulls': self.pulls}), encoding='utf-8')
