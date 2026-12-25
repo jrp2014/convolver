@@ -909,6 +909,45 @@ class Workspace(Repositories):
         self.assertIn('Git cannot read it', result.stderr)
         self.assertTrue(orphan.exists())
 
+    def stage_only_in_index(self, clone):
+        # Neither a backup of the files on disk nor a bundle of commits has these bytes.
+        (clone / 'start').write_text('staged only', encoding='utf-8')
+        self.git(clone, 'add', 'start')
+        self.git(clone, 'restore', '--source=HEAD', '--worktree', 'start')
+        self.assertEqual((clone / 'start').read_text(encoding='utf-8'), 'start')
+
+    def test_retire_dir_refuses_a_clone_with_staged_changes(self):
+        old = self.root / 'home' / 'old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        self.stage_only_in_index(old)
+        result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('staged changes', result.stderr)
+        self.assertEqual(self.git(old, 'show', ':start').stdout, 'staged only')
+
+    def test_empty_retired_keeps_an_older_clones_staged_work(self):
+        retired = self.retire_to('2000-01-01')
+        old = self.root / 'home' / 'old clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        self.workspace('retire-dir', str(old), '--apply', answer='yes\n')
+        moved = retired / old.name
+        self.stage_only_in_index(moved)
+        self.assertIn('staged changes', self.workspace('verify-backup').stdout)
+        self.assertNotIn(f'DELETE {retired}', self.workspace('empty-retired').stdout)
+        self.workspace('empty-retired', '--apply', answer='yes\n')
+        self.assertEqual(self.git(moved, 'show', ':start').stdout, 'staged only')
+        self.workspace('empty-retired', '--apply', '--delete-local-work', answer='yes\n')
+        self.assertFalse(retired.exists())
+
+    def test_an_unreadable_retired_index_prevents_deletion_even_with_the_override(self):
+        retired = self.retire_to('2000-01-01')
+        old = retired / '.old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        (old / '.git/index').write_bytes(b'broken')
+        self.assertIn('index', self.verify_fails())
+        self.workspace('empty-retired', '--apply', '--delete-local-work', answer='yes\n')
+        self.assertTrue(old.exists())
+
     def test_retire_dir_refuses_a_worktree_with_staged_changes(self):
         linked = self.worktree('wt-staged', 'main', '--detach')
         (linked / 'start').write_text('staged only', encoding='utf-8')

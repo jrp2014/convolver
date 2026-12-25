@@ -23,6 +23,8 @@ Needs MkDocs NG (`pip install mkdocs-ng`).
 """
 
 import argparse
+import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -34,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
 from package_docs import DEFAULT_REPOSITORY, rewrite  # noqa: E402
 
+MANIFEST = '.convolver-site.json'
 PAGES = 'docs/use'
 SITE = ROOT / 'docs/site'
 CONFIG = SITE / 'mkdocs.yml'
@@ -159,6 +162,46 @@ def configured(config_text, docs_dir, site_dir):
     return f'{config_text}docs_dir: {docs_dir.as_posix()}\nsite_dir: {site_dir.as_posix()}\n'
 
 
+def site_manifest(root):
+    """Record the entire build, including empty folders. Never follow a link."""
+    files = {}
+    folders = [root]
+    while folders:
+        for path in folders.pop().iterdir():
+            name = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                sys.exit(f'Refusing a symbolic link in the site: {path}')
+            if path.is_dir():
+                files[name] = None
+                folders.append(path)
+            elif not path.is_file():
+                sys.exit(f'Unexpected file in the site: {path}')
+            elif name != MANIFEST:
+                files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return json.dumps(files, sort_keys=True).encode()
+
+
+def publish(built, requested):
+    """Only replace a previous build that still matches its manifest."""
+    path = Path.cwd() / requested
+    if any(part.is_symlink() for part in (path, *path.parents)):
+        sys.exit(f'Choose an output path without symbolic links: {path}')
+    output = path.resolve()
+    for source in (ROOT, Path.cwd()):
+        if output == source or output in source.parents:
+            sys.exit(f'Refusing to replace {output}, which contains {source}')
+    if ROOT / 'docs' in output.parents:
+        sys.exit(f'Choose an output folder outside the documentation sources: {output}')
+    if output.exists():
+        record = output / MANIFEST
+        if record.is_symlink() or not record.is_file() or record.read_bytes() != site_manifest(output):
+            sys.exit(f'{output} is not an unchanged user-guide build. Choose a new output folder.')
+        shutil.rmtree(output)
+    shutil.copytree(built, output)
+    (output / MANIFEST).write_bytes(site_manifest(built))
+    return output
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     where = parser.add_mutually_exclusive_group()
@@ -181,9 +224,7 @@ def main():
         if args.check:
             print(f'The user guide builds from its {len(pages)} pages')
             return
-        output = args.output.resolve()
-        shutil.rmtree(output, ignore_errors=True)
-        shutil.copytree(built, output)
+        output = publish(built, args.output)
     print(f'Built the user guide from {len(pages)} pages in {output}')
 
 

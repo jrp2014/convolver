@@ -145,8 +145,10 @@ two keep a backup, the last does not.
   there, which `tidy` prunes once the folder has moved. So `retire-dir`
   saves the worktree's HEAD instead, the branch it has checked out or its
   detached commit, in the same bundle, proves that it restores, and moves
-  nothing if it does not. It refuses a worktree with staged changes, which
-  only its index records (commit, stash or unstage them first). Afterwards
+  nothing if it does not. It refuses a clone or worktree with staged
+  changes. The index can hold a version missing from both the files on
+  disk and the bundle. Check `git diff --cached` and commit or stash that
+  work before retiring the folder. Afterwards
   `git worktree prune` in the main checkout, which `tidy` runs for its own
   checkout's worktrees, removes the stale registration; a locked one needs
   `git worktree unlock` first. A folder with a `.git` that Git cannot read,
@@ -166,8 +168,10 @@ two keep a backup, the last does not.
   bundle's header, so a damaged bundle can pass it. Every copied file must
   match the manifest (`NAME-kept/manifest.txt`). It names anything missing
   or changed, and after checking every folder exits with an error if
-  anything was. It also
-  names what the folder holds that exists nowhere else: commits neither on
+  anything was. It checks the index in each retired clone, including
+  clones retired by older versions. Staged changes count as local work.
+  An unreadable index fails verification and prevents deletion even with
+  `--delete-local-work`. It also names commits neither on
   GitHub nor in the checkout, copied files Git never saw, and the copied
   logs and results from build folders (a measurement from one machine or
   host session cannot be rebuilt). CTest's own run logs, under
