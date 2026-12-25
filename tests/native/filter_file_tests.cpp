@@ -1180,7 +1180,6 @@ void single_read(const fs::path& dir) {
         std::optional<HostState> state;
         FilterFileFailure why;
         std::vector<fs::path> opened;
-        std::size_t opens = 0;
         [[nodiscard]] std::size_t times(const std::string& name) const {
             return static_cast<std::size_t>(std::count(opened.begin(), opened.end(), name));
         }
@@ -1190,12 +1189,12 @@ void single_read(const fs::path& dir) {
         sound_files_opened.clear();
         r.state = read_filter_file(detail::utf8_string(dir / name), host, counting, r.why);
         r.opened = sound_files_opened;
-        r.opens = r.opened.size();
         return r;
     };
     const auto once = [&](const std::string& name, const HostLayout& host) {
         auto r = read(name, host);
-        require(r.opens == 1, name + " opened " + std::to_string(r.opens) + " times");
+        require(r.opened.size() == 1,
+                name + " opened " + std::to_string(r.opened.size()) + " times");
         return r;
     };
     const auto exact = once("once-stereo.wav", stereo);
@@ -1274,9 +1273,10 @@ void single_read(const fs::path& dir) {
     // No more than before EDGE-1: the list and each entry tried as a sound
     // file in a first walk that reads their headers, then again in a second
     // that decodes the entries kept and their IRs.
-    require(list.opens <= 7, "the list's files opened " + std::to_string(list.opens) + " times");
-    std::cout << "single read: each single file opened once; the list's entries " << list.opens
-              << " times\n";
+    require(list.opened.size() <= 7,
+            "the list's files opened " + std::to_string(list.opened.size()) + " times");
+    std::cout << "single read: each single file opened once; the list's entries "
+              << list.opened.size() << " times\n";
 }
 // DIAG-25: only the command line has --raw-filter-format; a plug-in
 // (plugin) and convolver-preset (options) explain a raw filter that cannot

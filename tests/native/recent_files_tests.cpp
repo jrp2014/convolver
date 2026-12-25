@@ -26,9 +26,6 @@ void set_variable(const char* name, const std::string& value) {
     setenv(name, value.c_str(), 1);
 #endif
 }
-void set_log_variable(const std::string& value) {
-    set_variable("CONVOLVER_LOG", value);
-}
 void unset_variable(const char* name) {
 #ifdef _WIN32
     _putenv_s(name, ""); // Setting a variable empty removes it on Windows.
@@ -36,7 +33,7 @@ void unset_variable(const char* name) {
     unsetenv(name);
 #endif
 }
-[[maybe_unused]] void write_text(const fs::path& path, const std::string& text) {
+void write_text(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << text;
@@ -108,7 +105,7 @@ void platform_folder(const fs::path& dir) {
 
 void run(const fs::path& dir) {
     // Beside the log, in a folder made when the first file is remembered.
-    set_log_variable((dir / "logs" / "convolver.log").string());
+    set_variable("CONVOLVER_LOG", (dir / "logs" / "convolver.log").string());
     require(recent_files_path() == dir / "logs" / "recent-filters.txt",
             "list file: " + recent_files_path().string());
     require(earlier_recent_files_path().empty(), "an earlier list file beside a chosen log");
@@ -172,7 +169,7 @@ void run(const fs::path& dir) {
     fs::create_directory_symlink(dir, list);
     require(!remember_recent_file("/filters/next.cfg") && fs::is_symlink(list),
             "replaced a list after a failed read");
-    set_log_variable("");
+    set_variable("CONVOLVER_LOG", "");
     require(recent_files_path().empty() && recent_files().empty() &&
                 !remember_recent_file("/filters/a.cfg"),
             "a list with the log turned off");

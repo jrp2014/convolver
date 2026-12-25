@@ -110,7 +110,6 @@ class NonUniform final : public Mono {
         std::vector<float> worker_re, worker_im, worker_out;
         std::atomic<std::uint64_t> requested{0}, claimed{0}, finished{0};
         std::atomic<bool> cancel{false};
-        std::size_t worker_slot = 0;
         std::uint64_t pending = 0; // job number awaiting its deadline (0: none)
         std::size_t deadline = 0;  // output time by which it must be committed
     };

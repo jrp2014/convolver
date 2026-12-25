@@ -566,15 +566,10 @@ void scheduler() {
     }).join();
 }
 
-// A folder of its own, so that builds testing at once do not share one.
-std::filesystem::path scratch() {
-    return ::convolver::test::private_temp("convolver-load-timing-harness");
-}
-
 timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false,
                    double probe_seconds = 0) {
     timing::Options o;
-    o.work_directory = scratch();
+    o.work_directory = ::convolver::test::create_temp_folder("convolver-load-timing-harness");
     o.enforce = true;
     o.attempts = attempts;
     o.warm = warm;

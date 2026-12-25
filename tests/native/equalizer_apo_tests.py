@@ -389,22 +389,20 @@ def run(*args, ok=True):
     return result
 
 
-def check(label, folder, rate, device, inputs, expected, used):
-    """Run the export on a device; channels beyond `used` must be silent."""
-    frames = len(expected[0]) if expected else len(inputs[0])
+def check(label, folder, rate, device, inputs, expected):
+    """Check the exported outputs and require silence on every remaining device channel."""
+    frames = len(expected[0])
     extra = [fixtures.noise(frames, 900 + c) for c in range(device - len(inputs))]
     padded = [c + [0.0] * (frames - len(c)) for c in inputs] + extra
     model = EqualizerApo(folder / 'convolver.txt', rate, device)
     actual = model.process(padded)
     wanted = [list(c) for c in expected]
-    wanted += [[0.0] * frames for _ in range(len(expected), used)]
-    wanted += [[0.0] * frames for _ in range(used, device)]
+    wanted += [[0.0] * frames for _ in range(len(expected), device)]
     error = fixtures.worst_error(actual, wanted)
     assert error <= TOLERANCE, f'{label}: worst error {error:.3g}'
     print(f'{label}: worst error {error:.3g}')
     if RUNTIME:
         RUNTIME.check(label, folder.resolve() / 'convolver.txt', rate, padded, wanted)
-    return error
 
 
 def silent(label, folder, rate, device, frames=200):
@@ -444,7 +442,7 @@ def test_first_use(work):
         expected = fixtures.read_float_wav(EXAMPLES / name / 'expected.wav')
         used = max(description['inputs'], description['outputs'])
         for device in (used, used + 2):
-            check(f'{name} on {device} channels', folder, fixtures.RATE, device, inputs, expected, used)
+            check(f'{name} on {device} channels', folder, fixtures.RATE, device, inputs, expected)
         # Another sample rate, or a device too large to silence channel by
         # channel, gets silence rather than unfiltered audio.
         for rate, device in ((44100, used), (fixtures.RATE, 33)):
@@ -492,7 +490,7 @@ def test_list(work):
         {'ir': a[0], 'inputs': [(0, 1.0)], 'outputs': [(0, 1.0)]},
         {'ir': a[1], 'inputs': [(1, 1.0)], 'outputs': [(1, 1.0)]},
     ]
-    check('list: a.cfg at 44.1 kHz', out, 44100, 2, x2, oracle(x2, a_paths, 2), 2)
+    check('list: a.cfg at 44.1 kHz', out, 44100, 2, x2, oracle(x2, a_paths, 2))
 
     x3 = signal(3, 400)
     b_paths = [
@@ -502,15 +500,15 @@ def test_list(work):
         {'ir': b[1], 'inputs': [(0, -1.0)], 'outputs': [(1, -0.125)]},
     ]
     b_expected = oracle(x3, b_paths, 2, [0, 24, 0], [48, 0])
-    check('list: b.cfg at 48 kHz, 3 channels', out, 48000, 3, x3, b_expected, 3)
+    check('list: b.cfg at 48 kHz, 3 channels', out, 48000, 3, x3, b_expected)
     # A 4-channel device has no exact match; b.cfg is the first that fits.
-    check('list: b.cfg at 48 kHz, 4 channels', out, 48000, 4, x3, b_expected, 3)
+    check('list: b.cfg at 48 kHz, 4 channels', out, 48000, 4, x3, b_expected)
 
     x1 = signal(1, 500)
     c_paths = [{'ir': c, 'inputs': [(0, 1.0)], 'outputs': [(0, 1.0)]}]
-    check('list: c.wav at 48 kHz, 1 channel', out, 48000, 1, x1, oracle(x1, c_paths, 1), 1)
+    check('list: c.wav at 48 kHz, 1 channel', out, 48000, 1, x1, oracle(x1, c_paths, 1))
     # Stereo at 48 kHz: c.wav fits (filters channel 1); channel 2 is silent.
-    check('list: c.wav at 48 kHz, 2 channels', out, 48000, 2, x1, oracle(x1, c_paths, 1), 1)
+    check('list: c.wav at 48 kHz, 2 channels', out, 48000, 2, x1, oracle(x1, c_paths, 1))
     # No entry at 96 kHz: silence.
     silent('list: 96 kHz', out, 96000, 2)
 
@@ -529,8 +527,8 @@ def test_choice_and_include(work):
     stereo, crossover = (fixtures.read_float_wav(EXAMPLES / n / 'expected.wav') for n in ('stereo', 'crossover'))
     inputs = fixtures.read_float_wav(EXAMPLES / 'stereo/input.wav')
     crossover_inputs = fixtures.read_float_wav(EXAMPLES / 'crossover/input.wav')
-    check('choice: 4 channels get the stereo entry', config / 'room', fixtures.RATE, 4, inputs, stereo, 2)
-    check('choice: 8 channels get the crossover', config / 'room', fixtures.RATE, 8, crossover_inputs, crossover, 6)
+    check('choice: 4 channels get the stereo entry', config / 'room', fixtures.RATE, 4, inputs, stereo)
+    check('choice: 8 channels get the crossover', config / 'room', fixtures.RATE, 8, crossover_inputs, crossover)
 
     # As installed: the export included from config.txt between other commands.
     write_cfg(config / 'config.txt', 'Channel: 1\nInclude: room\\convolver.txt\nPreamp: -6 dB\n')
