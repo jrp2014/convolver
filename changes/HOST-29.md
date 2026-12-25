@@ -9,4 +9,4 @@
 ## Done
 
 - [x] **HOST-29 — Wake the REAPER check when its child exits.**
-  25 December 2026 ([REAPER checks](../docs/develop/host-testing.md#reaper-from-one-command)).
+  25 December 2026, PR #808 ([REAPER checks](../docs/develop/host-testing.md#reaper-from-one-command)).
