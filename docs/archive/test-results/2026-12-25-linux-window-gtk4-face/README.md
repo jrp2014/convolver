@@ -70,7 +70,7 @@ its journey passed, so it is not there.
 
 | Measure | Qt 6 face | GTK 4 face |
 | --- | --- | --- |
-| Its own source | 538 lines | 535 lines |
+| Its own source | 538 lines | 563 lines |
 | From start to its window in the host's, GCC build, three rounds of 7 starts | 39 to 51 ms, medians 43 to 50 | 56 to 83 ms, medians 66 to 69 |
 | Memory a second later | 31 MB | 28 to 29 MB |
 | Threads | 3 | 6 |

@@ -236,11 +236,14 @@ void chosen(GtkDialog* dialog, int response, gpointer data) {
     // the window manager has had its turn, or its choice would follow this
     // one. Not when the dialog was closed for them (end_choice): they may
     // be anywhere.
+    // One wait at a time, and none left from a dialog before this one: a
+    // dialog the user closes starts the wait again, and one closed for
+    // them ends it, or a wait still due from the last dialog would take
+    // the keyboard after a restore.
+    if (face.looking)
+        g_source_remove(face.looking);
+    face.looking = 0;
     if (!face.closed_for_user) {
-        // One wait at a time: a dialog closed during the last one's wait
-        // starts it again.
-        if (face.looking)
-            g_source_remove(face.looking);
         face.wait = {};
         face.looking = g_timeout_add(KeyboardWait::apart, keyboard_back_here, &face);
     }
@@ -539,7 +542,8 @@ int main(int argc, char** argv) {
     // things (Mutter does, on a GNOME desktop). This window is not the
     // window manager's, so nothing would ever be said: the window showed
     // its first picture for good, while its controls went on working.
-    gdk_x11_surface_set_frame_sync_enabled(gtk_native_get_surface(GTK_NATIVE(face.window)), FALSE);
+    if (GdkSurface* surface = gtk_native_get_surface(GTK_NATIVE(face.window)))
+        gdk_x11_surface_set_frame_sync_enabled(surface, FALSE);
     const Window own = window_of(face.window);
     if (!size || !own || !convolver::window::place_in_host(face.x, own, face.parent)) {
         session.missed("the host's window is not there");

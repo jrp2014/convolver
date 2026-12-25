@@ -404,7 +404,7 @@ def first_words(program, env):
         try:
             while packet := ours.recv(1 << 17):
                 sent.append((int.from_bytes(packet[:4], 'little'), packet[4:].decode('utf-8', errors='replace')))
-        except TimeoutError:
+        except socket.timeout:  # A TimeoutError only since Python 3.10.
             process.kill()
             sent.append((0, 'the program neither ended nor closed its socket'))
         process.wait()
@@ -499,7 +499,7 @@ def told(program, env, screen):
             try:
                 while packet := ours.recv(1 << 17):
                     kinds.append(int.from_bytes(packet[:4], 'little'))
-            except TimeoutError:
+            except socket.timeout:  # A TimeoutError only since Python 3.10.
                 pass
             return kinds
 
@@ -533,7 +533,7 @@ def told(program, env, screen):
         )
         named = wait_for(
             lambda: process.poll() is not None or screen.find(face, LABELS, shown),
-            f'a name that is not UTF-8 to be shown as "{shown}":\n{screen.listing(face)}',
+            lambda: f'a name that is not UTF-8 to be shown as "{shown}":\n{screen.listing(face)}',
         )
         alive('told a name that is not UTF-8')
         require(named.get_description() == shown, f'its tooltip is offered as "{named.get_description()}"')
@@ -542,7 +542,12 @@ def told(program, env, screen):
             for node, _ in screen.walk(face)
             for line in (screen.text(node), *screen.typed(node).split('\n'), node.get_description() or '')
         ]
-        for words in (f'Problem: Could not load \u201c{shown}\u201d.', f'/tmp/{shown}: cannot read this file'):
+        for words in (
+            f'Problem: Could not load \u201c{shown}\u201d.',
+            f'/tmp/{shown}: cannot read this file',
+            f'Plays {shown}',
+            f'Plays the input, not {shown}',
+        ):
             require(
                 any(words in line for line in said),
                 f'a screen reader is not offered "{words}":\n{screen.listing(face)}',
@@ -559,6 +564,7 @@ def told(program, env, screen):
         wait_for(lambda: not screen.faces(), "the stand-in's face to leave the accessibility list")
     finally:
         ours.close()
+        theirs.close()  # Again does no harm.
         if process and process.poll() is None:
             process.kill()
             process.wait()
@@ -586,20 +592,22 @@ def announce_frames(env):
     if FRAMES_SHOWN not in names:
         # xprop sets one atom, not a list with one more: Xlib adds it.
         x11, display = xlib(env)
-        atoms = [
-            ctypes.c_ulong(x11.XInternAtom(display, name, 0)) for name in (b'_NET_SUPPORTED', FRAMES_SHOWN.encode())
-        ]
-        x11.XChangeProperty(
-            display,
-            ctypes.c_ulong(x11.XDefaultRootWindow(display)),
-            atoms[0],
-            ctypes.c_ulong(4),  # XA_ATOM
-            32,
-            2,  # PropModeAppend
-            ctypes.byref(atoms[1]),
-            1,
-        )
-        x11.XCloseDisplay(display)
+        try:
+            atoms = [
+                ctypes.c_ulong(x11.XInternAtom(display, name, 0)) for name in (b'_NET_SUPPORTED', FRAMES_SHOWN.encode())
+            ]
+            x11.XChangeProperty(
+                display,
+                ctypes.c_ulong(x11.XDefaultRootWindow(display)),
+                atoms[0],
+                ctypes.c_ulong(4),  # XA_ATOM
+                32,
+                2,  # PropModeAppend
+                ctypes.byref(atoms[1]),
+                1,
+            )
+        finally:
+            x11.XCloseDisplay(display)
     wait_for(lambda: FRAMES_SHOWN in (supported() or []), f'the screen to say {FRAMES_SHOWN}')
     require(set(names) <= set(supported()), 'the rest of what the window manager supports was lost')
 
@@ -1173,14 +1181,16 @@ def check(args, env, scratch, notes, host_libraries):
         tagged = scratch / ('<b>room.wav' if args.face == 'qt6' else '&#8203;room.wav')
         write_wav(tagged)
         choose(tagged)
-        wait_for(lambda: one.state('filter') == tagged.name, 'the filter with angle brackets in its name to load')
-        named = wait_for(lambda: screen.find(face, LABELS, tagged.name), 'the name with its angle brackets')
+        wait_for(lambda: one.state('filter') == tagged.name, 'the filter whose name markup would change to load')
+        named = wait_for(
+            lambda: screen.find(face, LABELS, tagged.name), 'the name that markup would change, letter for letter'
+        )
         require(named.get_description() == tagged.name, f'its tooltip is offered as "{named.get_description()}"')
         # What is drawn, which a screen reader's texts do not say: read as
         # HTML the name would be drawn as "room.wav", as wide as the first
         # filter's name is. The tooltip the same.
-        tagged_drawn = settled(lambda: drawn_width(pixels(named)), 'the name with its angle brackets to be drawn')
-        tagged_tip = tooltip('for a name with angle brackets', named, "the name's")
+        tagged_drawn = settled(lambda: drawn_width(pixels(named)), 'the name that markup would change to be drawn')
+        tagged_tip = tooltip('for a name that markup would change', named, "the name's")
         choose(good)
         wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter to load again')
         named = wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window again")
@@ -1361,6 +1371,9 @@ def check(args, env, scratch, notes, host_libraries):
         # behind it changes nothing. (The desktop's dialog in Qt's place
         # is another matter, and is not asked.)
         if not own_dialog:
+            # Clear of the host's window, so that it is the window that is
+            # clicked, wherever the window manager put the dialog.
+            xdo('windowmove', '--sync', str(window), '700', '800')
             was = one.state('bypass')
             click(bypass)
             time.sleep(0.3)
