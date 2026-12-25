@@ -10,4 +10,4 @@
 ## Done
 
 - [x] **HOST-30 — Write Mac smoke messages with Bash builtins.**
-  25 December 2026 ([Mac smoke test](../docs/develop/host-testing.md#smoke-test-for-a-release)).
+  25 December 2026, PR #809 ([Mac smoke test](../docs/develop/host-testing.md#smoke-test-for-a-release)).

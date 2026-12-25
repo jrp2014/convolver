@@ -326,7 +326,9 @@ and its macOS files are signed, run
 that has REAPER, GarageBand and Rosetta. It does the automatic checks
 itself, pauses at each step in a host and asks what you saw, and leaves
 `smoke-results.tsv`, `smoke-log.txt` and the session's Convolver log to send
-back. It is the host test that the
+back. The script writes each message directly to the terminal and log.
+If either write fails, it withholds the completion record and still
+runs the restoration steps (HOST-30). It is the host test that the
 [production gates](releasing.md#production-gates) ask of each installer. The
 rest of this section says what it needs, what it covers and how to do the
 same by hand.
