@@ -333,7 +333,7 @@ whoever he names) runs it from the command line:
    cmake -S . -B build-qualify -DCMAKE_BUILD_TYPE=Release \
      -DCONVOLVER_BUILD_VST3=ON -DCONVOLVER_VST3_SDK="$PWD/build/sources/vst3sdk" \
      -DCONVOLVER_BUILD_AU=ON -DCONVOLVER_AU_SDK="$PWD/build/sources/AudioUnitSDK"
-   cmake --build build-qualify --parallel
+   cmake --build build-qualify --parallel "$(getconf _NPROCESSORS_ONLN)"
    ```
 
 4. **The runs.** First from an empty instance, then from a full history

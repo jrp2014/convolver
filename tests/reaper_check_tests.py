@@ -508,6 +508,30 @@ class Underruns(unittest.TestCase):
         self.assertEqual(self.result(underrun_before='800 0 1000', underrun_after='800 0 9000'), 'no new underrun')
 
 
+class StageWait(unittest.TestCase):
+    def test_completion_before_quit_still_starts_the_shutdown_grace_period(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(subprocess, 'Popen') as launch:
+            folder = pathlib.Path(tmp)
+            results = folder / 'results'
+            child = launch.return_value
+            child.poll.return_value = None
+
+            def wait(timeout):
+                if timeout == 0.5:
+                    self.assertFalse(results.exists(), 'polled again after completion')
+                    results.write_text('done\tyes\n', encoding='utf-8')
+                    raise subprocess.TimeoutExpired('REAPER', timeout)
+                return 0
+
+            child.wait.side_effect = wait
+            with mock.patch.object(reaper_check.time, 'sleep', side_effect=AssertionError('unconditional sleep')):
+                outcome = reaper_check.run_stage('REAPER', 'first', [], folder, results, 10)
+            self.assertTrue(outcome['finished'])
+            self.assertTrue(outcome['quit_by_itself'])
+            self.assertEqual(child.wait.call_args_list, [mock.call(timeout=0.5), mock.call(timeout=30)])
+            child.terminate.assert_not_called()
+
+
 class Run(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
