@@ -214,6 +214,8 @@ jobs:
         uses: ./.github/actions/compiler-cache
         with:
           key: vst3-${{ matrix.os }}-${{ matrix.fft }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/msvc-ccache
       - name: Configure Unix
         if: runner.os != 'Windows'
         run: >-

@@ -12,9 +12,6 @@ inputs:
   max-size:
     description: The cache's largest size
     default: 1G
-  scratch-save:
-    description: Save on any branch (scratch measurements only; remove before merging)
-    default: 'false'
 runs:
   using: composite
   steps:
@@ -23,24 +20,6 @@ runs:
       with:
         key: ${{ inputs.key }}
         max-size: ${{ inputs.max-size }}
-        save: ${{ github.ref == 'refs/heads/main' || inputs.scratch-save == 'true' }}
+        save: ${{ github.ref == 'refs/heads/main' }}
         # Saves only what this job compiled or reused, not older versions.
         evict-old-files: job
-    # CI-133: the Visual Studio generator takes no compiler launcher, so
-    # MSBuild is pointed at a copy of ccache named cl.exe (CLToolExe and
-    # CLToolPath), which finds the real cl.exe on the PATH MSBuild sets up.
-    # MultiToolTask compiles each file in its own cl.exe, side by side, as
-    # ccache caches one source file per call; file tracking is off because
-    # MSBuild cannot follow ccache's child process. Configure steps pass
-    # CONVOLVER_MSVC_CCACHE to CMake as one argument.
-    - name: Let MSBuild compile through ccache
-      if: runner.os == 'Windows'
-      shell: pwsh
-      run: |
-        $ccache = (Get-Command ccache.exe -ErrorAction Stop).Source
-        $directory = Join-Path $env:RUNNER_TEMP 'msvc-ccache'
-        New-Item -ItemType Directory -Force -Path $directory | Out-Null
-        Copy-Item -Force $ccache (Join-Path $directory 'cl.exe')
-        & $ccache --version | Select-Object -First 1
-        $globals = "CLToolExe=cl.exe;CLToolPath=$directory;TrackFileAccess=false;UseMultiToolTask=true"
-        "CONVOLVER_MSVC_CCACHE=-DCMAKE_VS_GLOBALS=$globals" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append

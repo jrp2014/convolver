@@ -558,6 +558,7 @@ jobs:
         uses: ./.github/actions/compiler-cache
         with:
           key: native-windows-msvc
+      - uses: ./.github/actions/msvc-ccache
       - name: Configure MSVC
         run: >-
           cmake -S . -B build -A x64 "$env:CONVOLVER_MSVC_CCACHE"
