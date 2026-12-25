@@ -46,6 +46,7 @@ import hashlib
 import json
 import os
 import pathlib
+import platform
 import re
 import shutil
 import subprocess
@@ -181,7 +182,7 @@ def system():
             key, separator, value = line.partition('=')
             if separator:
                 fields[key] = value.strip().strip('"')
-    return f'{fields.get("ID", "unknown")}-{fields.get("VERSION_ID", "unknown")}-{os.uname().machine}'
+    return f'{fields.get("ID", "unknown")}-{fields.get("VERSION_ID", "unknown")}-{platform.machine()}'
 
 
 def cache_name(version, revision, prefix):
@@ -207,12 +208,17 @@ def restore(archive, prefix, run=None):
     packages = (prefix / 'runtime-packages.txt').read_text(encoding='utf-8').split()
     print(f'Restored {prefix} from {archive}')
     # dpkg-query names each installed package's state, and fails on any it does not know.
-    states = (run or subprocess.run)(
-        ['dpkg-query', '-W', '-f=${binary:Package} ${db:Status-Status}\n', *packages],
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout
+    # Given no package it would list every installed one, so an empty list asks nothing.
+    states = (
+        (run or subprocess.run)(
+            ['dpkg-query', '-W', '-f=${binary:Package} ${db:Status-Status}\n', *packages],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        if packages
+        else ''
+    )
     installed = {line.split()[0] for line in states.splitlines() if line.endswith(' installed')}
     # dpkg-query names a package of the machine's own architecture without its ":amd64".
     missing = [name for name in packages if name not in installed and name.split(':')[0] not in installed]
@@ -227,10 +233,14 @@ def keep(prefix, archive):
     """Adds a build to the cache folder, whole or not at all, as a concurrent reader may look."""
     archive = pathlib.Path(archive)
     archive.parent.mkdir(parents=True, exist_ok=True)
-    partial = archive.with_name(f'.{archive.name}.{os.getpid()}.partial')
+    # A name of its own: containers sharing one cache folder can have the same process IDs.
+    handle, name = tempfile.mkstemp(prefix=f'.{archive.name}.', suffix='.partial', dir=archive.parent)
+    os.close(handle)
+    partial = pathlib.Path(name)
     try:
         with tarfile.open(partial, 'w:gz', compresslevel=6) as bundle:
             bundle.add(prefix, arcname='prefix')
+        partial.chmod(0o644)  # mkstemp makes it readable by its owner only.
         partial.replace(archive)
     finally:
         partial.unlink(missing_ok=True)

@@ -273,6 +273,23 @@ class Build(unittest.TestCase):
                 ardour_build.restore(archive, pathlib.Path(folder) / 'prefix', query)
             self.assertIn('install --no-install-recommends liblo7:amd64 libvpl2\n', printed.getvalue())
 
+    def test_an_empty_package_list_asks_dpkg_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            built = pathlib.Path(folder) / 'built'
+            built.mkdir()
+            (built / 'runtime-packages.txt').write_text('', encoding='utf-8')
+            archive = pathlib.Path(folder) / 'build.tar.gz'
+            with contextlib.redirect_stdout(io.StringIO()):
+                ardour_build.keep(built, archive)
+
+            def query(command, **_):
+                self.fail('asked dpkg-query with no package, which lists every installed one')
+
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                ardour_build.restore(archive, pathlib.Path(folder) / 'prefix', query)
+            self.assertIn('Every Ubuntu package its programs load is installed.', printed.getvalue())
+
     def test_an_archive_serves_only_its_release_commit_and_prefix(self):
         name = ardour_build.cache_name('9.11', 'e' * 40, '/a')
         self.assertIn(f'-{ardour_build.system()}-', name)
