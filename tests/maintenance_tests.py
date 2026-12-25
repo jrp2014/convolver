@@ -1115,6 +1115,16 @@ class CiFlakes(unittest.TestCase):
         chosen = flakes_script.worth_reading([once_failed, rerun, *twice, *passed_twice])
         self.assertEqual(sorted(run['id'] for run in chosen), [2, 3, 4])
 
+    def test_a_run_on_the_edge_of_two_windows_is_read_once(self):
+        # GitHub lists a run created on a window's last second in both windows.
+        edge = self.run_record(1, 'a', 'failure')
+        answer = {'total_count': 1, 'workflow_runs': [edge]}
+        with unittest.mock.patch.object(flakes_script, 'gh', return_value=answer):
+            start = flakes_script.dt.datetime(2026, 12, 24, tzinfo=flakes_script.dt.timezone.utc)
+            runs = flakes_script.runs_between('owner/name', start, start + 2 * flakes_script.WINDOW)
+        self.assertEqual([run['id'] for run in runs], [1])
+        self.assertEqual(flakes_script.worth_reading(runs), [])
+
     def test_only_a_failure_and_a_pass_on_one_commit_is_a_pair(self):
         first, second = self.run_record(1, 'a', 'failure'), self.run_record(2, 'a', 'success')
         other = self.run_record(3, 'b', 'failure')

@@ -50,15 +50,16 @@ merged.
 
 | Signature | Seen | Cause | Fix |
 | --- | --- | --- | --- |
-| Version source changes: `main has moved` or `remote rejected HEAD -> main` | 26 November; 19, 21 and 24 December | Two merges seconds apart: the first merge's run found `main` already moved, or lost the push to the second merge. The second merge's run then versioned both, so only a red run was left | A run superseded by a newer merge now ends without a version and says so (`scripts/version_source.py`, `versioning_tests.py`) |
+| Version source changes: `main has moved` or `remote rejected HEAD -> main` | 26 of its 27 failed runs, on 14 days from 22 November to 24 December (the 27th left no log) | Two merges seconds apart: the first merge's run found `main` already moved, or lost the push to the second merge. The second merge's run then versioned both, so only a red run was left | A run superseded by a newer merge now ends without a version and says so (`scripts/version_source.py`, `versioning_tests.py`) |
 | `native.load_timing_harness`: `quick adapter: passed (hold passed, callbacks passed, 0 errors)` | 17 December, Intel Mac candidate | Not known: one check joined six conditions and the message named none of them | Each condition is checked apart, and a record out of order names its phase, callback and times |
 | VSTHost x86 did not report a session within 45 seconds, and wrote no log | 23 December, v1.4.71's tag run | Not known: VSTHost started but never loaded Convolver, which a dialog could cause | The failure now lists VSTHost's visible windows, dialogs included, and whether the log exists; TEST-9 stays open for the next one |
+| Signed Mac installer check: no `removed the tools` line in the tidy step's report | 15 December, v1.3.32's tag run ([job 152947461742](https://github.com/jrp2014/convolver/actions/runs/49575939339/job/152947461742)) | Suspected, not proven: the check had already found the account's tools removed, and the script writes that line straight after, so the line was most likely not yet in `/var/log/install.log`, which the system's logger writes, when the check read it | The check waits up to 10 seconds for the line (`tests/release/macos_installer.py`); not run here, as it needs a Mac |
 
 ## Outside Convolver
 
 | Signature | Seen | Cause | What to do |
 | --- | --- | --- | --- |
-| Intel Mac candidate: "The hosted runner lost communication with the server", no log | 25 and 26 November; 2, 3, 14, 18, 19 and 23 (twice) December | A stall of GitHub's `macos-26-intel` image during builds and tests, reported by other projects since April 2026 ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)); the job's successful build-and-test step takes 12 minutes (median, 23 at most) and the lost runs die in whichever step runs | jrp's choice: stay on the newest image and re-run, or move the Intel jobs to `macos-15-intel`, which those projects moved to |
+| Intel Mac candidate: "The hosted runner lost communication with the server", no log | 25 and 26 November; 2, 3, 14, 18, 19 and 23 (twice) December | A stall of GitHub's `macos-26-intel` image during builds and tests, reported by other projects since April 2026 ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)); the job's successful build-and-test step takes 12 minutes (median, 23 at most) and the lost runs die in whichever step runs | Outside Convolver. jrp chose on 25 December to stay on the newest image and run such a job again, rather than move the Intel jobs to `macos-15-intel` as those projects did |
 | `actions/upload-artifact`: `ENOTFOUND` or `ETIMEDOUT` | 29 and 30 November; 17, 19 and 22 December | GitHub's artifact service | Re-run |
 | apt mirrors: 503, `Mirror sync in progress?`, 404 for a superseded package | 26 November to 16 December | Ubuntu's mirrors | The apt helper's retries and mirror switch already cover what they can |
 | Signing: `security import failed`, notarytool gave no submission | 28 November, 9 December | The runner's keychain service, Apple's notary service | Re-run |
@@ -85,7 +86,3 @@ merged.
   so it does not explain the crash.
 - **TEST-7**, the 32-bit Windows window test's one 0xc0000409 end on 22
   December, keeps its item.
-- **The Mac installer's tidy step once named no account** (v1.3.32's
-  signed check, 15 December): `sudo installer` ran with `USER` set, and the
-  tidy script still saw neither `USER` nor `SUDO_USER`; the re-run passed.
-  Seen once; the script's line does not say what it saw.

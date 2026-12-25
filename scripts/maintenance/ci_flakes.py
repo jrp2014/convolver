@@ -10,8 +10,11 @@ job's signature, read from its log: the CTest tests and cases that failed,
 the first error lines, or GitHub's own note when the runner died and left
 no log. A failure that nobody re-ran is not listed, however likely a flake:
 the next commit may have fixed it, and only the same commit proves it did
-not. Failed jobs on main and on tags, where nobody pushes past a failure,
-are listed apart for the same reading.
+not. Two separate pull_request runs of one commit, not a re-run, build
+GitHub's merge commit with main as it was then, so a pair of those may
+differ in main's changes: check before calling it a flake. Failed jobs on
+main and on tags, where nobody pushes past a failure, are listed apart for
+the same reading.
 
 Needs the GitHub CLI, signed in: `gh api` reads the runs, jobs and logs.
 Run it from the root of a checkout; it changes nothing.
@@ -89,7 +92,10 @@ def runs_between(repository, start, end):
             page += 1
 
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        return [run for batch in pool.map(window, list(windows(start, end))) for run in batch]
+        batches = pool.map(window, list(windows(start, end)))
+        # GitHub's created=a..b includes both ends, so a run created on the
+        # second two windows share is listed by both.
+        return list({run['id']: run for batch in batches for run in batch}.values())
 
 
 def worth_reading(runs):

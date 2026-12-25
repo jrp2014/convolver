@@ -8,6 +8,7 @@ major step instead of a patch (DOC-20, docs/develop/versioning.md).
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -87,7 +88,10 @@ def superseded(source):
     `source` with everything after it; this run then has nothing to do. The
     local version commit and tag, if any, are dropped with the runner. A main
     that no longer contains `source` (rewritten) is not superseded: the run
-    fails, as before."""
+    fails, as before. So does a run outside the workflow (manual recovery),
+    since no run may follow it: pull and run again."""
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        return False
     newer = git('rev-parse', 'refs/remotes/origin/main')
     if newer == source:
         return False
@@ -153,8 +157,12 @@ def version_source(*, push=False, labels_from=None):
         # A racing main push rejects the entire update, including the tag.
         try:
             git('push', '--atomic', 'origin', 'HEAD:refs/heads/main', 'refs/tags/' + tag)
-        except (helpers.GitError, subprocess.CalledProcessError):
-            git('fetch', 'origin', 'main')
+        except (helpers.GitError, subprocess.CalledProcessError) as rejected:
+            # A failed fetch must not hide why the push was rejected.
+            try:
+                git('fetch', 'origin', 'main')
+            except (helpers.GitError, subprocess.CalledProcessError):
+                raise rejected from None
             if superseded(source):
                 return
             raise

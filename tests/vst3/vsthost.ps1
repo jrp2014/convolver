@@ -77,8 +77,10 @@ Write-Output "VSTHost $($exe.VersionInfo.FileVersion) $Architecture ($digest) lo
 
 # TEST-12: the visible top-level windows of a process, each as its class and
 # title, for the message when VSTHost does not start Convolver.
+# It never throws: a failure here must not hide the check's own message.
 function Get-ProcessWindows([int] $processId) {
-    if (-not ('ConvolverWindows' -as [type])) { Add-Type -TypeDefinition @'
+    try {
+        if (-not ('ConvolverWindows' -as [type])) { Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -108,7 +110,6 @@ public static class ConvolverWindows {
     }
 }
 '@ }
-    try {
         $windows = [ConvolverWindows]::Of([uint32] $processId)
     } catch {
         return "not listed ($($_.Exception.Message))"
@@ -149,7 +150,11 @@ try {
     # TEST-12: once (v1.4.71's tag run) VSTHost wrote no Convolver log in 45
     # seconds. Every window it shows, a dialog that holds it up included,
     # and whether the log exists, say where it stopped.
-    $seen = if (Test-Path -LiteralPath $log) { 'the log holds ' + (Get-Content -LiteralPath $log).Count + ' lines' } else { 'no log was written' }
+    $seen = try {
+        if (Test-Path -LiteralPath $log) { 'the log holds ' + @(Get-Content -LiteralPath $log).Count + ' lines' } else { 'no log was written' }
+    } catch {
+        "the log could not be read ($($_.Exception.Message))"
+    }
     throw ("VSTHost $Architecture (PID $($process.Id), window '$($process.MainWindowTitle)') did not report " +
         "a matching Convolver $ExpectedVersion session and stereo start for $modulePath within 45 seconds; " +
         "$seen. Its windows: $(Get-ProcessWindows $process.Id)")

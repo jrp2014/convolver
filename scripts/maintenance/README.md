@@ -38,8 +38,11 @@ python3 scripts/maintenance/ci_flakes.py --days 7 --output flakes.tsv
 A failure the same commit later passed is a flake: find its cause, or the
 open item that names it, as
 [intermittent failures](../../docs/develop/ci.md#intermittent-failures)
-says. A failure nobody ran again is listed apart, as only the same commit
-proves that the change did not cause it.
+says. Two separate `pull_request` runs of one commit (not a re-run) each
+build GitHub's merge commit with `main` as it was then, so check such a
+pair against what reached `main` in between. A failure nobody ran again is
+listed apart, as only the same commit proves that the change did not
+cause it.
 
 ## Merged branches on GitHub
 

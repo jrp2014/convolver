@@ -37,7 +37,7 @@ gets one patch version; several pushes arriving together can be collected in one
 version. All source changes since the preceding tag are included. A run that
 finds `main` moved on past the commit it checked out, before or as it pushes,
 ends without a version and says so: the run that the newer push started
-versions both. Re-running an
+versions both (in the workflow only; TEST-12). Re-running an
 already completed run does not increment again. Existing tags are never moved.
 
 Pull requests are built and tested without creating versions. Source tags identify
@@ -109,9 +109,11 @@ and `git fetch --tags` when looking up source versions.
 
 The workflow needs permission to write repository contents. Branch/tag rules must
 permit its version commit and new tag; no protection is bypassed. If publication
-is rejected or `main` moves during the run, neither ref is pushed partially. Run
-**Version source changes** again from Actions after resolving the cause; it starts
-with a fresh checkout and includes outstanding source changes.
+is rejected, neither ref is pushed partially. Run **Version source changes** again
+from Actions after resolving the cause; it starts with a fresh checkout and
+includes outstanding source changes. A run that `main` moved past needs nothing
+(see above). A manual run from a `main` that is behind `origin` fails instead,
+since no run follows it: pull, then run it again.
 
 To exercise the behavior without touching this repository's tags:
 
