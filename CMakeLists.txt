@@ -575,6 +575,13 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.decay_times convolver_decay_time_tests
             SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis)
+        # CI-127: response.cpp always uses the double-precision Ooura
+        # transform, independent of the engine FFT. Run this long suite
+        # in the full sanitizer build per platform and compiler. Keep Release
+        # coverage even on a portable PR where only VST3 runs on macOS.
+        if(CONVOLVER_SANITIZERS)
+            set_property(TEST native.decay_times APPEND PROPERTY LABELS backend-independent)
+        endif()
         convolver_native_test(native.response_worker convolver_response_worker_tests
             SOURCES tests/native/response_worker_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.response_view convolver_response_view_tests
@@ -1079,7 +1086,10 @@ if(CONVOLVER_BUILD_TESTS)
     # sanitizer build with Ooura); native.engine was raised to the 76 s it
     # took in Linux CI's Debug build with Ooura after PERF-35 (CI-92, 7
     # December 2026). TEST-2 halved native.engine_stress's (14 December
-    # 2026). Once a run is under way, CTest fills each CPU that comes free
+    # 2026). native.decay_times took 201 s and finished last on macOS
+    # (run 51687630841, 24 December 2026, CI-127). Give the fixture setup
+    # the first slot and decay times the next one.
+    # Once a run is under way, CTest fills each CPU that comes free
     # with the costliest ready test that fits in it, so a test that needs
     # two CPUs (PROCESSORS 2) and waits for a fixture, as the package
     # consumers do, gains nothing from a COST. packaging.consumer.install's
@@ -1087,7 +1097,7 @@ if(CONVOLVER_BUILD_TESTS)
     # one-CPU source-core consumer can follow at once (TEST-2). Fixture
     # setups still run before the tests that need them. A name not defined
     # in this build is skipped, so rename tests here too.
-    set(test_costs native.engine_stress 60 upgrade.cli 20 native.journeys.long_reverb_64 79
+    set(test_costs native.decay_times 199 native.engine_stress 60 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35
