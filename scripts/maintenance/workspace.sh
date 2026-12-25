@@ -142,7 +142,7 @@ own_checkout() {
 # The index can name content that neither the working files nor any
 # bundled commit holds. Check the checkout's own index, even in a hook.
 clean_index() (
-  unset GIT_INDEX_FILE
+  unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE
   git -C "$1" diff --cached --quiet --ignore-submodules=none -- 2>/dev/null
 )
 

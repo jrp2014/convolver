@@ -183,14 +183,22 @@ def site_manifest(root):
 
 def publish(built, requested):
     """Only replace a previous build that still matches its manifest."""
-    path = Path.cwd() / requested
-    if any(part.is_symlink() for part in (path, *path.parents)):
-        sys.exit(f'Choose an output path without symbolic links: {path}')
+    cwd = Path.cwd()
+    path = cwd / requested
+    # System folders such as macOS /tmp and the checkout itself may be
+    # aliases. Refuse redirects below the checkout or working directory,
+    # and always refuse a link at the destination itself.
+    inside = False
+    for part in (*reversed(path.parents), path):
+        if (inside or part == path) and part.is_symlink():
+            sys.exit(f'Choose an output path without symbolic links: {path}')
+        if not inside and part.resolve() in (ROOT, cwd):
+            inside = True
     output = path.resolve()
-    for source in (ROOT, Path.cwd()):
+    for source in (ROOT, cwd):
         if output == source or output in source.parents:
             sys.exit(f'Refusing to replace {output}, which contains {source}')
-    if ROOT / 'docs' in output.parents:
+    if output == ROOT / 'docs' or ROOT / 'docs' in output.parents:
         sys.exit(f'Choose an output folder outside the documentation sources: {output}')
     if output.exists():
         record = output / MANIFEST

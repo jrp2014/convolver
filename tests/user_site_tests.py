@@ -151,6 +151,26 @@ class Output(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual((self.output / 'index.html').read_text(encoding='utf-8'), 'first')
 
+    def test_docs_itself_is_protected_before_manifest_checks(self):
+        with self.assertRaisesRegex(SystemExit, 'documentation sources'):
+            self.build('--output', str(self.source / 'docs'))
+
+    def test_an_absolute_output_can_use_a_system_or_workspace_alias(self):
+        alias = self.root / 'alias'
+        alias.symlink_to(self.source, target_is_directory=True)
+        self.build('--output', str(alias / 'site'))
+        self.assertTrue((self.output / 'index.html').is_file())
+
+    def test_a_link_inside_the_checkout_cannot_redirect_output(self):
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.source)
+        link = self.source / 'redirect'
+        link.symlink_to(self.root, target_is_directory=True)
+        for target in ('redirect/site', str(link / 'site')):
+            with self.subTest(target=target), self.assertRaisesRegex(SystemExit, 'symbolic links'):
+                self.build('--output', target)
+        self.assertFalse((self.root / 'site').exists())
+
     def test_a_repeat_build_replaces_only_unchanged_output(self):
         self.build('--output', str(self.output))
         self.files = {'index.html': 'second'}

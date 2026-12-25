@@ -4,7 +4,7 @@
 ## For contributors
 
 - The user-guide site builder (ROBUST-27) replaces only an unchanged
-  previous build and refuses symbolic links in the output path.
+  previous build and refuses a symbolic link as its destination.
 - Workspace cleanup (ROBUST-27) refuses to retire a clone with staged
   changes. Staged changes in a previously retired clone count as local
   work, so deletion requires `--delete-local-work`.

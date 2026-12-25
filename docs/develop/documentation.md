@@ -321,8 +321,10 @@ python3 scripts/build_user_site.py --output site
 python3 -m http.server --directory site
 ```
 
-Choose a new output folder outside `docs/`, with no symbolic links in its
-path. The builder records the generated files in `.convolver-site.json`
+Choose a new output folder outside `docs/`. The folder itself cannot be a
+symbolic link. Avoid links below the checkout or working directory. An
+absolute path can use a system alias such as `/tmp` on macOS. The builder
+records the generated files in `.convolver-site.json`
 and replaces a previous build only if it still matches that record. If
 `site/` contains an older build without a record, or you have changed or
 added files, move it aside or choose another folder. Use `--check` to
