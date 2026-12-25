@@ -566,6 +566,50 @@ void wider_bus(const fs::path& dir) {
     }
 }
 
+// ROBUST-31: change a source between selection and decoding, keeping the
+// rate and channel counts the same. No timing or concurrent writer needed.
+void list_changes(const fs::path& dir) {
+    const auto list = dir / "changing-list.txt";
+    const auto entry = dir / "changing.wav";
+    const HostLayout stereo{48000, 2, 2};
+    const auto changed = [&](const std::string& what, const auto& replace) {
+        auto reader = detail::libsndfile_files();
+        int passes = 0;
+        reader.before_read = [&](const fs::path& path) {
+            if (path.filename() == list.filename() && ++passes == 2)
+                replace();
+        };
+        FilterFileFailure why;
+        std::vector<std::string> files;
+        const auto state = read_filter_file(detail::utf8_string(list), stereo, reader, why, &files);
+        require(!state && files.empty() && why.kind == HostFailureKind::filter_file &&
+                    has(why.message.problem, "configuration list changed while it was read"),
+                what + ": expected a changed list refusal, got " +
+                    detail::advice_text(why.message));
+    };
+    const auto stable = [&](std::size_t inputs) {
+        FilterFileFailure why;
+        const auto state =
+            read_filter_file(detail::utf8_string(list), stereo, detail::libsndfile_files(), why);
+        require(state && state->configuration && state->configuration->input_channels == inputs,
+                "wrong routing for an unchanged list: " + detail::advice_text(why.message));
+    };
+    std::ofstream(list) << "changing.wav\n";
+    impulse(entry, 48000, 4);
+    stable(2);
+    changed("B-format marking added", [&] { b_format_wave(entry); });
+    stable(4);
+    changed("B-format marking removed", [&] { impulse(entry, 48000, 4); });
+    changed("IR file replaced by a configuration", [&] {
+        std::ofstream(entry) << "48000 4 4 0\n0 0 0 0\n0 0 0 0\nmissing.wav\n0\n0\n0\n";
+    });
+    // The first entry wins every tie. Check the skipped entry too.
+    impulse(entry, 48000, 4);
+    impulse(dir / "other.wav", 48000, 4);
+    std::ofstream(list) << "changing.wav\nchanging.wav\n";
+    changed("skipped entry renamed", [&] { std::ofstream(list) << "changing.wav\nother.wav\n"; });
+}
+
 // EDGE-1 (jrp, 6 December 2026): a list's import keeps, in list order and
 // counting into nested lists, each entry that some host at a rate it names
 // with 1 to 16 inputs and outputs would play, and no other: not one after
@@ -1345,6 +1389,7 @@ int main() {
         {"non_ansi_names", [&] { non_ansi_names(dir); }},
         {"wider_bus", [&] { wider_bus(dir); }},
         {"list_import", [&] { list_import(dir); }},
+        {"list_changes", [&] { list_changes(dir); }},
         {"list_labels", [&] { list_labels(dir); }},
         {"before_host_settles", [&] { before_host_settles(dir); }},
         {"default_layouts", [&] { default_layouts(dir); }},

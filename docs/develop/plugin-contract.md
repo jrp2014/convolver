@@ -351,8 +351,10 @@ format changes without being chosen again.
   from 1 to the format's limit. VST3 and AU use 16. LV2 and
   `--pipewire-config` use the largest count on either side of any fixed
   layout (8), independent of the current instance. A second walk
-  decodes only those, as a chosen entry is decoded; a file that changed in
-  between refuses the list. So every entry file must be there and
+  decodes only the winners. Before skipping or decoding each entry it checks
+  the path, file kind (IR file or configuration), B-format marking, rate and
+  channel counts against the first walk. A difference in any of these or in
+  the number of entries refuses the list. So every entry file must be there and
   readable (the first walk reads each `.cfg` and each IR file used
   directly), but the IRs a `.cfg` names are opened only for an entry some
   host would play: those of a `.cfg` after another with the same rate and
@@ -419,7 +421,8 @@ format changes without being chosen again.
   playing filter's, then PLUG-38); an edited entry that does not play is
   saved and plays at the next start that chooses it.
 - Tests: `native.filter_file` `list_import` (which entries are kept,
-  which plays for each host, per-entry figures and estimates, the 256 cap)
+  which plays for each host, per-entry figures and estimates, the 256 cap),
+  `list_changes` (a different B-format marking, file kind or path between walks)
   and `before_host_settles`; `native.journeys` `list_after_rate_change`
   (48, 44.1, 96 and 48 kHz, then reopened without the files, with the
   window's List entry after each) and `list_reload` (what Auto-Reload
