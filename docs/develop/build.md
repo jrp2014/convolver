@@ -181,7 +181,7 @@ Give `--parallel` the CPU count, as these commands do. Without a number,
 CMake's default Makefile generator starts every compile it can at once: on a
 4-core, 16 GB cloud session that was up to 16 compiles for this build and 64
 for a VST3 and LV2 build, and the bounded build took 10 to 18% less time and
-a third of the memory (CI-133). `CMAKE_BUILD_PARALLEL_LEVEL` does not limit a
+a third of the memory (CI-135). `CMAKE_BUILD_PARALLEL_LEVEL` does not limit a
 bare `--parallel`; it sets the count only when `--parallel` is left out.
 
 Use a separate Release build for timing and benchmarks. A plug-in built with

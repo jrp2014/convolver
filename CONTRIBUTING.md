@@ -113,7 +113,7 @@ build/presets/release portable/FILE.cpp` checks one file. Before pushing a
 change, analyse only the portable sources it changed, as the
 [verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
 asks, and leave the whole set to CI: on a 4-core cloud session the whole set
-took 116 s and one file 25 to 27 s (CI-133).
+took 116 s and one file 25 to 27 s (CI-135).
 
 ```sh
 git diff --name-only origin/main... -- ':(glob)portable/*.cpp' | xargs -r run-clang-tidy.py -quiet -p build/presets/release
