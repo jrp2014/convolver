@@ -775,6 +775,9 @@ stereo example's `input.wav` on a track, with Convolver's VST3 loaded from
 moment, repeating the project's first seconds so that Status is read while
 the transport runs, then renders, saves the project and quits. The second time, REAPER
 reopens that project in a new process, plays, renders again and quits.
+The checker wakes when that process exits and reads the final record.
+While REAPER is running, it checks for completion every half second
+(HOST-29).
 `bin/convolver --compare` checks both renders against the example's
 `expected.wav`. REAPER must accept the preset (`TrackFX_SetPreset`
 succeeds), the second REAPER must report the project the first one saved,
