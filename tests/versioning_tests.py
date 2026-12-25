@@ -43,6 +43,10 @@ class GitFixture(unittest.TestCase):
         self.git('commit', '-m', 'Change fixture')
 
     def run_version(self, *args, ok=True, env=None):
+        if env is None:
+            # Tests choose whether a run is the workflow's (TEST-12), whatever
+            # runs them.
+            env = {name: value for name, value in os.environ.items() if name != 'GITHUB_ACTIONS'}
         result = subprocess.run(
             [sys.executable, str(SCRIPT), *args], cwd=self.repo, text=True, capture_output=True, check=False, env=env
         )
@@ -182,6 +186,69 @@ class VersioningTests(GitFixture):
         self.commit()
         self.run_version('--push', '--ignore-labels', ok=False)
         self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v0.2.2'), '')
+
+    def newer_merge(self):
+        """A remote whose main has this repository's source change, and then a
+        newer merge pushed by another clone: the race of TEST-12. Returns that
+        clone."""
+        remote = Path(self.temp.name) / 'remote.git'
+        self.git('init', '--bare', str(remote))
+        self.git('remote', 'add', 'origin', str(remote))
+        self.git('push', 'origin', 'main', '--tags')
+        self.write('portable/example.cpp', '// merged source\n')
+        self.commit()
+        self.git('push', 'origin', 'main')
+        clone = Path(self.temp.name) / 'other'
+        self.git('clone', '--branch', 'main', str(remote), str(clone))
+        (clone / 'portable/example.cpp').write_text('// next merge\n', encoding='utf-8')
+        identity = ['-c', 'user.name=Other', '-c', 'user.email=other@example.invalid', '-c', 'commit.gpgsign=false']
+        subprocess.run(
+            ['git', '-C', str(clone), *identity, 'commit', '-am', 'Next merge'], check=True, capture_output=True
+        )
+        return clone
+
+    def workflow_environment(self):
+        return {**os.environ, 'GITHUB_ACTIONS': 'true'}
+
+    def assert_superseded_then_versioned_once(self, result):
+        self.assertIn('the run for that push versions both', result.stdout)
+        self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v0.2.1'), '')
+        # That run, from the newer main, versions both changes once.
+        self.git('fetch', 'origin', 'main')
+        self.git('reset', '--hard', 'origin/main')
+        self.git('tag', '-d', 'v0.2.1', check=False)
+        self.run_version('--push', '--ignore-labels', env=self.workflow_environment())
+        self.assertIn(self.git('rev-parse', 'v0.2.1'), self.git('ls-remote', 'origin', 'refs/tags/v0.2.1'))
+        self.assertEqual(self.git('rev-parse', 'v0.2.1^{}^'), self.git('rev-parse', 'origin/main^'))
+
+    def test_run_superseded_by_a_newer_merge_succeeds_without_a_tag(self):
+        # TEST-12: a merge reaching main before this run fetched is versioned,
+        # with this run's change, by the run that merge starts.
+        clone = self.newer_merge()
+        subprocess.run(['git', '-C', str(clone), 'push', 'origin', 'main'], check=True, capture_output=True)
+        result = self.run_version('--push', '--ignore-labels', env=self.workflow_environment())
+        self.assertEqual(self.git('tag', '--list', 'v0.2.1'), '')
+        self.assert_superseded_then_versioned_once(result)
+
+    def test_push_rejected_by_a_newer_merge_succeeds_without_a_tag(self):
+        # TEST-12: the newer merge arrives while this run pushes, so the
+        # atomic push is rejected; a pre-push hook makes it land first, once.
+        clone = self.newer_merge()
+        hook = self.repo / '.git/hooks/pre-push'
+        with hook.open('w', encoding='utf-8', newline='\n') as stream:
+            stream.write(f'#!/bin/sh\nrm -- "$0"\ngit -C "{clone.as_posix()}" push -q origin main\n')
+        hook.chmod(0o755)
+        result = self.run_version('--push', '--ignore-labels', env=self.workflow_environment())
+        self.assertFalse(hook.exists(), 'the race did not happen')
+        self.assert_superseded_then_versioned_once(result)
+
+    def test_manual_run_behind_main_fails(self):
+        # Outside the workflow no run follows, so a main that moved on fails.
+        clone = self.newer_merge()
+        subprocess.run(['git', '-C', str(clone), 'push', 'origin', 'main'], check=True, capture_output=True)
+        result = self.run_version('--push', '--ignore-labels', ok=False)
+        self.assertIn('main has moved', result.stderr)
+        self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v0.2.1'), '')
 
     def test_server_rejection_cannot_publish_only_the_tag(self):
         remote = Path(self.temp.name) / 'remote.git'

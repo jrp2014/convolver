@@ -147,7 +147,7 @@ From the repository root:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
 ctest --test-dir build --output-on-failure
 ./build/convolver --version
 ```
@@ -175,9 +175,33 @@ historical regression tests too:
 
 ```sh
 cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_SANITIZERS=ON
-cmake --build build --parallel
+cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
 ctest --test-dir build --output-on-failure --parallel 4
 ```
+
+Give `--parallel` the CPU count, as these commands do. Without a number,
+CMake's default Makefile generator starts every compile it can at once: on a
+4-core, 16 GB cloud session that was up to 16 compiles for this build and 64
+for a VST3 and LV2 build, and the bounded build took 10 to 18% less time and
+a third of the memory (CI-135). `CMAKE_BUILD_PARALLEL_LEVEL` does not limit a
+bare `--parallel`; it sets the count only when `--parallel` is left out.
+
+### Faster rebuilds
+
+With LLVM's linker (LLD, of the same release as `clang++`) and ccache
+installed, add two options when you configure a new build folder:
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_SANITIZERS=ON -DCMAKE_LINKER_TYPE=LLD -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+```
+
+They change how fast the build runs, not what is compiled or tested. On a
+4-core cloud session, rebuilding after an edit to `portable/engine.cpp` took
+2.4 s instead of 6.2 s, and a clean build of a second worktree 18 s instead of
+76 s (25 December 2026; the first build of all still takes about 76 s).
+`CMAKE_LINKER_TYPE` needs CMake 3.29. Claude Code cloud sessions install both
+tools and let worktrees share the cache, so a compiler message or backtrace
+there may name a source file by its relative path.
 
 Use a separate Release build for timing and benchmarks. A plug-in built with
 sanitizers can be loaded only by programs built with the same sanitizers (the
@@ -542,7 +566,7 @@ python3 scripts/release/sources.py --latest --fetch --cache build/downloads \
   --destination build/sources audiounitsdk
 cmake -S . -B build-au -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_AU=ON \
   -DCONVOLVER_AU_SDK="$PWD/build/sources/AudioUnitSDK"
-cmake --build build-au --parallel
+cmake --build build-au --parallel "$(getconf _NPROCESSORS_ONLN)"
 ctest --test-dir build-au --output-on-failure
 ```
 
@@ -587,7 +611,7 @@ later. On Debian or Ubuntu:
 ```sh
 sudo apt-get install pkg-config lv2-dev liblilv-dev lilv-utils
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_LV2=ON
-cmake --build build --parallel
+cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
 ctest --test-dir build -L lv2 --output-on-failure
 ```
 
@@ -706,11 +730,11 @@ while the corresponding source bundle carries every dependency's archive (about
 0.4 MB more for lv2 and AudioUnitSDK), so one bundle serves every format.
 
 In CI each SDK is resolved once per workflow run (CI-7, from jrp's review of
-0.5.2): the VST3 and Audio Unit workflows' first `sdk` job writes a lock file
-with `resolve.py dependencies` and uploads it, and every build job of that
-run fetches exactly those releases with `sources.py --lock`, listing them in
-its own summary as before. The candidate workflow does the same through its
-`sources` job's corresponding source. Tools with one download per operating
+0.5.2): the VST3 workflow's `scope` job and the Audio Unit workflow's
+`sdk` job each write a lock file with `resolve.py dependencies` and upload
+it. Every build job in that run fetches exactly those releases with
+`sources.py --lock` and lists them in its summary. The candidate workflow
+does the same through the corresponding source its `scope` job prepares. Tools with one download per operating
 system (pluginval, lv2lint) are still resolved by each job that runs them.
 
 The VST3, LV2, Audio Unit and candidate workflows also run every Monday, so a
@@ -1003,9 +1027,9 @@ check a fresh build against SDKs and dependencies you supply. A failed validator
 build and test with every CPU, as CI does. On a machine with little memory
 for its CPU count, add `--jobs N` to any of them to run at most N compile or
 test jobs at once; `--jobs 2` matches the CMake presets. The `cmake --build`
-and `ctest` commands above take the same limit as `--parallel N`, or through
-the `CMAKE_BUILD_PARALLEL_LEVEL` and `CTEST_PARALLEL_LEVEL` environment
-variables.
+and `ctest` commands above take the same limit as `--parallel N`; the
+`CMAKE_BUILD_PARALLEL_LEVEL` and `CTEST_PARALLEL_LEVEL` environment
+variables set it for commands that leave `--parallel` out.
 
 On a Mac that rejects ad-hoc bundles, set `-DCONVOLVER_VST3_RUNTIME_VALIDATION=OFF`
 (or `--exclude-validator` for the source smoke). This disables **both** the SDK

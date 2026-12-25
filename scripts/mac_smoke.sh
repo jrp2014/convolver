@@ -49,7 +49,10 @@
 # removes any copy with its uninstaller: the one step that asks for your
 # password, after a line naming what it removes.
 LOG_FAILED=0
-say() { printf '%s\n' "$*" | tee -a "$LOG" || LOG_FAILED=1; }
+say() {
+  printf '%s\n' "$*" || LOG_FAILED=1
+  printf '%s\n' "$*" >>"$LOG" || LOG_FAILED=1
+}
 run() {
   say "\$ $*"
   "$@" 2>&1 | tee -a "$LOG"
@@ -203,7 +206,19 @@ installed() {
   check "$1" "$2" test "$ACTUAL_VERSION" = "$4"
 }
 version_of() { defaults read "$1/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || echo none; }
-find_one() { find "$DIR" -maxdepth 2 -name "$1" | head -n 1; }
+# gh puts each candidate in its own folder. A manual download may be flat.
+receipt() {
+  local path found=
+  for path in "$DIR/$1" "$DIR"/*/"$1"; do
+    [ -f "$path" ] && [ "${path%/*}" != "$WORK" ] || continue
+    if [ -n "$found" ]; then
+      echo "More than one $1 in $DIR. Use a fresh folder." >&2
+      return 1
+    fi
+    found=$path
+  done
+  printf '%s' "$found"
+}
 sha_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 reset_au_cache() { killall -9 AudioComponentRegistrar 2>/dev/null; sleep 2; }
 # auval's own process is left out: it makes calls on purpose that the Audio
@@ -327,7 +342,7 @@ on_exit() {
   if [ -n "$INTEL_INSTALLED" ]; then restore_arm || status=1; fi
   restore_parked || status=1
   if [ "$LOG_FAILED" -ne 0 ]; then
-    echo "The smoke log is incomplete. Could not write $LOG." >&2
+    echo "Smoke output is incomplete. Could not write to the terminal or $LOG." >&2
     status=1
   fi
   exit "$status"
@@ -392,6 +407,9 @@ FAILED=0
 FAILURES=""
 
 trap on_exit EXIT
+# A terminal pipe can close during a message. Keep the shell alive to
+# write the transcript and restore parked plug-ins, but withhold completion.
+trap 'LOG_FAILED=1' PIPE
 trap 'exit 130' INT TERM
 
 : >"$LOG" || exit 1
@@ -400,27 +418,30 @@ say "Walkthrough: $MODE"
 # Never leave a finished record from a previous attempt next to a new log.
 : >"$RESULTS" || exit 1
 
-if [ -n "$RUN_ID" ] && [ -z "$(find_one 'macos-arm64-candidate.json')" ]; then
+ARM_RECEIPT=$(receipt macos-arm64-candidate.json) || exit 1
+if [ -n "$RUN_ID" ] && [ -z "$ARM_RECEIPT" ]; then
   say ""
   say "== Downloading the candidates from run $RUN_ID"
-  run gh run download "$RUN_ID" -R "$REPO" -n candidate-macos-arm64 -n candidate-macos-x86_64 -D "$DIR"
+  run gh run download "$RUN_ID" -R "$REPO" -n candidate-macos-arm64 -n candidate-macos-x86_64 -D "$DIR" || exit 1
+  ARM_RECEIPT=$(receipt macos-arm64-candidate.json) || exit 1
 fi
-
-ARM_RECEIPT=$(find_one 'macos-arm64-candidate.json')
-X86_RECEIPT=$(find_one 'macos-x86_64-candidate.json')
-ARM_PKG=$(find_one 'Convolver-*-macos-arm64.pkg')
-X86_PKG=$(find_one 'Convolver-*-macos-x86_64.pkg')
-ARM_ZIP=$(find_one 'Convolver-*-macos-arm64.zip')
-X86_ZIP=$(find_one 'Convolver-*-macos-x86_64.zip')
-for needed in "$ARM_RECEIPT" "$X86_RECEIPT" "$ARM_PKG" "$X86_PKG" "$ARM_ZIP" "$X86_ZIP"; do
-  [ -n "$needed" ] || {
-    say "Both Mac candidates are needed in $DIR (receipt, .pkg and .zip of each)."
-    exit 1
-  }
-done
+X86_RECEIPT=$(receipt macos-x86_64-candidate.json) || exit 1
+missing_candidates() {
+  say "Both Mac candidates are needed in $DIR (receipt, .pkg and .zip of each)."
+  exit 1
+}
+[ -n "$ARM_RECEIPT" ] && [ -n "$X86_RECEIPT" ] || missing_candidates
 receipt_field() { /usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$1" "$2"; }
-VERSION=$(receipt_field "$ARM_RECEIPT" version)
-COMMIT=$(receipt_field "$ARM_RECEIPT" source_commit)
+VERSION=$(receipt_field "$ARM_RECEIPT" version) || exit 1
+COMMIT=$(receipt_field "$ARM_RECEIPT" source_commit) || exit 1
+# Never pick the previous installer left under work/ by an earlier walkthrough.
+ARM_PKG="${ARM_RECEIPT%/*}/Convolver-$VERSION-macos-arm64.pkg"
+X86_PKG="${X86_RECEIPT%/*}/Convolver-$VERSION-macos-x86_64.pkg"
+ARM_ZIP="${ARM_PKG%.pkg}.zip"
+X86_ZIP="${X86_PKG%.pkg}.zip"
+for needed in "$ARM_PKG" "$X86_PKG" "$ARM_ZIP" "$X86_ZIP"; do
+  [ -f "$needed" ] || missing_candidates
+done
 if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
   say "The candidate receipt does not identify a source commit."
   exit 1
@@ -456,11 +477,17 @@ record file "$(basename "$X86_PKG")" "$(sha_of "$X86_PKG")"
 say ""
 say "== A1. Local receipt checks and Gatekeeper"
 verify_receipt() {
-  /usr/bin/python3 - "$1" <<'PY'
+  /usr/bin/python3 - "$1" "$2" "$3" "$VERSION" "$COMMIT" <<'PY'
 import hashlib, json, pathlib, sys
 receipt_path = pathlib.Path(sys.argv[1])
 receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
 folder = receipt_path.parent
+names = [asset['name'] for asset in receipt['assets']]
+if (receipt['version'], receipt['source_commit']) != tuple(sys.argv[4:]):
+    sys.exit('The Mac receipts disagree on the version or source commit.')
+for selected in sys.argv[2:4]:
+    if names.count(pathlib.Path(selected).name) != 1:
+        sys.exit(f'Expected one receipt entry for {selected}')
 bad = 0
 for asset in receipt['assets']:
     path = folder / asset['name']
@@ -479,8 +506,9 @@ signed = platform.get('signed') and platform.get('notarized')
 sys.exit(1 if bad or not signed else 0)
 PY
 }
-check A.arm "arm64 files match their receipt, signed and notarized" verify_receipt "$ARM_RECEIPT"
-check A.intel "x86_64 files match their receipt, signed and notarized" verify_receipt "$X86_RECEIPT"
+check A.arm "arm64 files match their receipt, signed and notarized" verify_receipt "$ARM_RECEIPT" "$ARM_PKG" "$ARM_ZIP"
+check A.intel "x86_64 files match their receipt, signed and notarized" verify_receipt "$X86_RECEIPT" "$X86_PKG" "$X86_ZIP"
+[ "$FAILED" -eq 0 ] || exit 1
 for pkg in "$ARM_PKG" "$X86_PKG"; do
   check "A.quarantine.$(basename "$pkg")" "quarantine $(basename "$pkg") for Gatekeeper" xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$pkg"
   check "A.gatekeeper.$(basename "$pkg")" "Gatekeeper accepts $(basename "$pkg") as a Safari download" spctl --assess --type install -vv "$pkg"

@@ -196,7 +196,7 @@ jobs:
         run: |
           cmake --build build-accelerate
           ctest --test-dir build-accelerate --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent|response-analysis'
           version="$(./build-accelerate/convolver --version)"
           echo "$version"
           grep -q 'FFT backend: Accelerate' <<<"$version"
@@ -207,6 +207,8 @@ jobs:
       # this step is its core suite with the compiler of each native job
       # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
       # which ships Accelerate, Release without sanitizers since CI-86).
+      # TEST-11: response analysis uses its own FFT. FFTW already tested
+      # it with these flags on Linux. On macOS keep one Release run too.
       - name: Build and test the built-in PFFFT backend
         if: matrix.part != 'fftw'
         run: |
@@ -217,7 +219,7 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-pffft
           ctest --test-dir build-pffft --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent${{ runner.os == 'Linux' && '|response-analysis' || '' }}'
           version="$(./build-pffft/convolver --version)"
           echo "$version"
           pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
@@ -235,7 +237,7 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-ooura
           ctest --test-dir build-ooura --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent|response-analysis'
           ./build-ooura/convolver --version
       - name: Compare FFTW and Ooura output
         if: matrix.part != 'fftw'
@@ -552,9 +554,16 @@ jobs:
           Set-ItemProperty -Path 'HKLM:\SOFTWARE\EqualizerAPO' -Name EnableTrace -Value 'false'
           "EQUALIZER_APO_BENCHMARK=$(Join-Path $directory 'Benchmark.exe')" >> $env:GITHUB_ENV
           "EQUALIZER_APO_CONFIG=$config" >> $env:GITHUB_ENV
+      # CI-134: MSVC compiles through ccache too; every run restores main's
+      # cache and only runs on main save it (docs/develop/ci.md#compiler-cache).
+      - name: Compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: native-windows-msvc
+      - uses: ./.github/actions/msvc-ccache
       - name: Configure MSVC
         run: >-
-          cmake -S . -B build -A x64
+          cmake -S . -B build -A x64 "$env:CONVOLVER_MSVC_CCACHE"
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_LEGACY_TESTS=OFF
           "-DCONVOLVER_EQUALIZER_APO_BENCHMARK=$env:EQUALIZER_APO_BENCHMARK"
@@ -576,7 +585,7 @@ jobs:
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
 
-          cmake -S . -B build-ooura -A x64 -DCONVOLVER_FFT_BACKEND=OOURA
+          cmake -S . -B build-ooura -A x64 "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_FFT_BACKEND=OOURA
           -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -592,7 +601,7 @@ jobs:
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
 
-          cmake -S . -B build-doctor -A Win32 -DCONVOLVER_FFT_BACKEND=OOURA
+          cmake -S . -B build-doctor -A Win32 "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_FFT_BACKEND=OOURA
           -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
