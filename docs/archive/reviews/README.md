@@ -80,3 +80,4 @@ Archive copies retain the old assessments, including superseded recommendations
 and limitations. Only the archive notice, link locations and personal-name
 redaction were changed; no old test result is being presented as a fresh run.
 The 4.4 website archive and its preservation manifests remain unchanged.
+| [Test audit, 25 December 2026](2026-12-25-test-audit.md) | TEST-11, CI timing and regression coverage | [Testing](../../develop/testing.md) |

@@ -1873,7 +1873,8 @@ void trailing_zero_trimming() {
 // layout's idle_after_tail cases as tests of their own and the rest as
 // native.engine (PERF-49).
 int main(int argc, char** argv) {
-    // Oracle checks with the kernels this CPU selects, then with the baseline set.
+    // The selected kernels can be the baseline set too (e.g. on Apple silicon).
+    // On AVX2+FMA machines the two sets round differently, so both need the oracle.
     const auto* selected = detail::kernels().name;
     // The default layout, then small ones in which short filters reach
     // every stage (PERF-2).
