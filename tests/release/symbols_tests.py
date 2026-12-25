@@ -274,6 +274,11 @@ class SymbolTests(unittest.TestCase):
         dwarf.write_bytes(macho(uuid, 64))
         self.fails('Darwin', 'covers arm64', 'built for x86_64')
 
+    def test_darwin_universal_file_is_refused(self):
+        self.darwin()
+        self.write(self.stage / 'bin/convolver-preset', struct.pack('>II', 0xCAFEBABE, 2) + b'\0' * 4096)
+        self.fails('Darwin', 'convolver-preset is not a little-endian Mach-O file for one architecture')
+
     # Windows
 
     def windows(self, folder='x86_64-win', *, pe32=False):

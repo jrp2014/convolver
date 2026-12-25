@@ -178,7 +178,7 @@ def macho_facts(data, what):
     elif magic == 0xFEEDFACE:
         header, segment, section = 28, ('<16sIIIIiiII', LC_SEGMENT), ('<16s16sIII', 68)
     else:
-        raise SymbolError(f'{what} is not a little-endian Mach-O file')
+        raise SymbolError(f'{what} is not a little-endian Mach-O file for one architecture')
     cputype, _subtype, _filetype, ncmds = _unpack('<iiII', data, 4, what)
     offset, uuid, dwarf = header, None, 0
     for _ in range(ncmds):

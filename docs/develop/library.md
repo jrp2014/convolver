@@ -221,7 +221,10 @@ command line's [integer output](../use/command-line-formats.md#integer-formats-d
 describes what each does and when it can be heard. Unlike the library, the
 command line adds triangular dither by default below 20 bits and does not
 offer `rectangular`, `second_order` or `sony_sbm`, which the library keeps for
-compatibility and comparison with the historical engine. The noise-shaping
+compatibility and comparison with the historical engine. Another choice always
+does better: rectangular dither leaves noise that rises and falls with the
+signal, second-order shaping is within 1 dB of third-order, and the Sony SBM
+curve is at least 3 dB more audible than the best choice. The noise-shaping
 coefficients are in [io.hpp](../../include/convolver/io.hpp). `AudioWriter(path, info, format, {}, OutputMetadata{mask})`
 writes [speaker labels](../use/command-line-formats.md#speaker-labels); the default
 `OutputMetadata{}` keeps the plain header. `estimate_attenuation` in
