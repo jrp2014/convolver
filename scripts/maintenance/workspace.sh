@@ -139,6 +139,17 @@ own_checkout() {
   [ "$(cd "$_top" && pwd -P)" = "$(cd "$1" && pwd -P)" ]
 }
 
+# The index can name content that neither the working files nor any
+# bundled commit holds. Check the checkout's own index, even in a hook.
+clean_index() (
+  unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE
+  git -C "$1" diff --cached --quiet --ignore-submodules=none -- 2>/dev/null
+)
+
+require_clean_index() {
+  clean_index "$1" || die "$1 has staged changes or an unreadable index. Check git status and commit or stash staged work first"
+}
+
 # Files under DIR whose content is not in REPO's object store: possible
 # uncommitted work (ignored files such as fuzz crashes and logs included). Build folders, .git and
 # caches are skipped. Content Git knows (an older or newer committed
@@ -395,12 +406,8 @@ cmd_retire_dir() {
     main_git=$(cd "$d" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
     linked=yes
     [ "$(cd "$d" && cd "$(git rev-parse --git-dir)" && pwd -P)" != "$main_git" ] || linked=no
-    # Staged content is already in the shared object store, so it is not
-    # "a file Git has never seen", and the index that names it goes with
-    # the registration: it would be copied nowhere.
-    git -C "$d" diff --cached --quiet 2>/dev/null ||
-      die "$d has staged changes, which only its index (in $main_git) records; commit, stash or unstage them first"
   fi
+  if [ "$kind" != folder ]; then require_clean_index "$d"; fi
   header
   fetch
   name=$(basename "$d")
@@ -443,6 +450,8 @@ cmd_retire_dir() {
     bundle_refs "$d" "$keep/refs.bundle" head || { saved=no; say "(its HEAD names no commit yet)"; }
   fi
   n=$(keep_copies "$d" "$keep") || die "could not copy the files out of $d; it was not moved"
+  # A file may have been staged while awaiting confirmation or copying.
+  if [ "$kind" != folder ]; then require_clean_index "$d"; fi
   mv "$d" "$target"
   say "Moved to $target; $n file(s) copied to $keep."
   if [ "$kind" = worktree ] && [ "$linked" = yes ]; then
@@ -731,6 +740,21 @@ cmd_find_clones() {
   say "Another checkout: retire-dir --repo MAIN DIR keeps any unknown files, then moves it into the retired folder."
 }
 
+# Older retire-dir runs moved clones with staged changes. Include hidden
+# clones. A linked worktree's .git file points outside the retired folder,
+# where its registration might already have been pruned.
+verify_indexes() {
+  for _git in "$1"/*/.git "$1"/.[!.]*/.git "$1"/..?*/.git; do
+    [ -d "$_git" ] || continue
+    if clean_index "${_git%/.git}"; then continue
+    elif [ "$?" -eq 1 ]; then
+      add_line VERIFY_LOCAL "${_git%/.git} (staged changes)"
+    else
+      add_line VERIFY_MISSING "${_git%/.git}: could not check the Git index"
+    fi
+  done
+}
+
 # verify_folder DIR: check that a retired folder still holds what its backups
 # recorded. Sets VERIFY_MISSING (what is missing or changed) and VERIFY_LOCAL
 # (work found nowhere else: commits neither on GitHub nor in the checkout,
@@ -816,6 +840,7 @@ verify_folder() {
       esac
     done <"$_k/manifest.txt"
   done <"$TMPLIST.keptdirs"
+  verify_indexes "$1"
   VERIFY_SUMMARY="$_nb bundle(s), $_nf preserved file(s)"
 }
 
@@ -904,7 +929,15 @@ cmd_empty_retired() {
   [ -s "$TMPLIST.delete" ] || { say "Nothing to delete."; return; }
   if [ "$APPLY" = no ]; then say "Preview: nothing deleted. Add --apply to delete the folders marked DELETE."; return; fi
   confirm "Delete the folders marked DELETE permanently?" || die "nothing deleted"
-  while IFS= read -r r; do rm -rf "$r" && say "deleted $r"; done <"$TMPLIST.delete"
+  while IFS= read -r r; do
+    VERIFY_MISSING=""; VERIFY_LOCAL=""
+    verify_indexes "$r"
+    if [ -n "$VERIFY_MISSING" ] || { [ -n "$VERIFY_LOCAL" ] && [ "$DELETE_LOCAL_WORK" = no ]; }; then
+      say "kept $r: an index changed or became unreadable since the plan"
+      continue
+    fi
+    rm -rf "$r" && say "deleted $r"
+  done <"$TMPLIST.delete"
 }
 
 [ $# -gt 0 ] || { awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "$0"; exit 1; }
