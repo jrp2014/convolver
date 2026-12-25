@@ -95,16 +95,13 @@ The window has also outgrown the stop-gap that VSTGUI was chosen for in October.
 
 ## Other convolvers on Linux
 
-Neither BruteFIR nor Hang Loose Convolver uses a native Linux toolkit. Both are run as engines more than as plug-ins, and that shapes how they are controlled.
+BruteFIR, the open-source convolution engine, uses no Linux toolkit at all. It is run as an engine, not as a plug-in, and that shapes how it is controlled.
 
 | Program | How it is controlled on Linux | Source |
 | --- | --- | --- |
 | BruteFIR 1.0o (9 August 2016, its newest) | No window at all. A text configuration file starts it. Its `cli` module then takes typed commands to change filters, attenuation and delay, over a TCP port by telnet, a serial line, a pipe or a local socket. Other people's programs drive that interface. | Its own source and `brutefir.html`, from Ubuntu's source package |
-| Hang Loose Convolver | A JUCE program, so its window is drawn by JUCE on X11. The maker's pages say it runs with its own window, or headless with a browser page, or embedded, and has a REST interface. They list Ubuntu 20.04.5 and Raspberry Pi OS. | The maker's product pages, read through a search on 22 December 2026 |
 
-I could not open the Hang Loose pages directly from here, and could not confirm that its VST3 plug-in ships for Linux.
-
-The lesson is about the engine, not the plug-in. People who run a convolver all day on a Linux box reach it through a browser page or a text interface. Convolver already has that start: the experimental `convolver-stream` takes commands over a socket and has a browser page (EDGE-21). A plug-in inside a host is a different case, because the host owns the window.
+The lesson is about the engine, not the plug-in. A convolver that runs all day on a Linux box is reached through a text interface, as BruteFIR is, or through a page in a browser. Convolver already has that start: the experimental `convolver-stream` takes commands over a socket and has a browser page (EDGE-21). A plug-in inside a host is a different case, because the host owns the window.
 
 ### Convolution plug-ins with a window
 
@@ -357,7 +354,7 @@ Routes 1 and 2 share everything except the face: the same process, the same mess
 
 The priorities put robustness first and maintainability last, so the recommendation is native controls for the plug-in window. That is a judgement jrp may weigh differently: if reviewing the Linux window from the Mac, or one page shared with the stream tool, matters more than native feel and speed, route 2 is sound and the trial supports it.
 
-Route 3 is the right interface where there is no host window at all: `convolver-stream`, a PipeWire filter, a box with no screen. That is what Hang Loose Convolver does when headless. It is EDGE-21's work and already has a first page. It does not give someone in REAPER or Ardour a plug-in window, so it complements routes 1 and 2 and does not replace them.
+Route 3 is the right interface where there is no host window at all: `convolver-stream`, a PipeWire filter, a box with no screen. It is EDGE-21's work and already has a first page. It does not give someone in REAPER or Ardour a plug-in window, so it complements routes 1 and 2 and does not replace them.
 
 Step 1 keeps both faces, so the choice between routes 1 and 2 can be made on evidence from real hosts.
 
@@ -506,7 +503,6 @@ Read on 22 December 2026.
 - [steinbergmedia/vstgui](https://github.com/steinbergmedia/vstgui) at commit `1dceb34`, cloned: `README.md`, `vstgui/CMakeLists.txt`, `vstgui/lib/platform/linux/`, the tags and the commit history.
 - [steinbergmedia/vst3_pluginterfaces](https://github.com/steinbergmedia/vst3_pluginterfaces) at commit `4f547e8` (VST 3.8.1), cloned: `gui/iplugview.h` and `gui/iwaylandframe.h`.
 - [BruteFIR 1.0o source](http://archive.ubuntu.com/ubuntu/pool/universe/b/brutefir/brutefir_1.0o.orig.tar.gz) from Ubuntu's archive: `CHANGES`, `brutefir.html` and `bflogic_cli.c`. Its own site could not be reached from here.
-- Hang Loose Convolver: the maker's pages [HLC Application](https://accuratesound.ca/hlc-application/) and [HLC Embedded](https://accuratesound.ca/hlc-embedded/), and its [JUCE Marketplace entry](https://marketplace.juce.com/products/hang_loose_dsp_software_suite), read through a web search only. The sites could not be opened from here.
 - [VST 3.8.0 release notes](https://steinbergmedia.github.io/vst3_dev_portal/pages/Versions/Version+3.8.0.html), through a web search: Wayland support contributed with Studio One.
 - GTK's plans, through a web search: [the X11 backend's deprecation in GTK 4.18](https://www.phoronix.com/news/GTK-X11-Now-Deprecated), and [GTK 4 keeping X11 until its end of life](https://discourse.gnome.org/t/deprecated-x11-backend/30510). GNOME's [X11 session removal](https://blogs.gnome.org/alatiera/2025/06/08/the-x11-session-removal/).
 - For the chooser proposal, read on 21 December 2026: `x42/zconvo.lv2` at `05405cb`, `HiFi-LoFi/KlangFalter` at `a91da61`, `kronihias/mcfx` at `d7d7d4c`, `lsp-plugins/lsp-plugins-impulse-responses` at `048e3eb` and `lv2/lv2` at `3c57dae`.

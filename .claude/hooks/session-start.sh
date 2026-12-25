@@ -114,14 +114,14 @@ install_pedalboard() {
 }
 
 # The plug-in host tests' tools: xvfb and ALSA for pluginval (JUCE needs an X
-# server), and Qt 6 with the X11 test tools for the Linux window prototype
+# server), and Qt 6 and GTK 4 with the X11 test tools for the Linux window prototype
 # (PLUG-112). They install in the background. The Ardour test needs Ardour's
 # newest release, which no package has: a session that needs it builds it
 # (about 20 minutes; docs/develop/plugin-testing.md#ardour-headless).
 install_host_test_tools() {
   command -v apt-get >/dev/null || return 0
   if command -v xvfb-run >/dev/null && command -v xdotool >/dev/null &&
-     dpkg -s qt6-base-dev >/dev/null 2>&1; then
+     dpkg -s qt6-base-dev >/dev/null 2>&1 && dpkg -s libgtk-4-dev >/dev/null 2>&1; then
     return 0
   fi
   SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"

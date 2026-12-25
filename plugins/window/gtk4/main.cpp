@@ -58,7 +58,9 @@ struct Face {
     bool closed_for_user = false; // end_choice() closed the dialog, not the user.
     bool showing = false;         // refresh() is setting Bypass: not the user's change.
     bool done = false;
-    int put_back = 0; // Times running that the window was put back at the host's top left.
+    int put_back = 0;  // Times running that the window was put back at the host's top left.
+    KeyboardWait wait; // The looks for the keyboard since the dialog closed.
+    guint looking = 0; // The timer of the next look; 0 when none is due.
 };
 
 Window window_of(GtkWidget* widget) {
@@ -181,8 +183,10 @@ convolver::window::Size needs(const Face& face) {
 // it.
 void take(Face& face, convolver::window::Area size) {
     const int scale = whole_scale(face);
-    gtk_window_set_default_size(GTK_WINDOW(face.window), static_cast<int>(size.width) / scale,
-                                static_cast<int>(size.height) / scale);
+    // At least 1: to GTK, 0 asks for the size it would choose itself.
+    gtk_window_set_default_size(GTK_WINDOW(face.window),
+                                std::max(1, static_cast<int>(size.width) / scale),
+                                std::max(1, static_cast<int>(size.height) / scale));
     // GTK's whole units do not reach every size in pixels on a scaled
     // desktop (an odd one at 200%): the window itself is given the host's
     // size exactly.
@@ -195,25 +199,18 @@ void take(Face& face, convolver::window::Area size) {
 // the dialog's, and with a window of another program's it stays there.
 // When the window looks, and what it does about what it finds, is
 // KeyboardWait's.
-struct Looking {
-    Face* face;
-    KeyboardWait wait;
-};
 gboolean keyboard_back_here(gpointer data) {
-    auto* looking = static_cast<Looking*>(data);
-    Face& face = *looking->face;
+    auto& face = *static_cast<Face*>(data);
+    face.looking = 0;
     if (!face.dialog && !face.done && face.own && gtk_widget_get_mapped(face.window)) {
-        const auto next = looking->wait.found(convolver::window::keyboard_holder(
+        const auto next = face.wait.found(convolver::window::keyboard_holder(
             face.x, convolver::window::host_window(face.x, face.parent), face.own,
             id_mask(face.x)));
-        if (next.then == KeyboardWait::Then::take) {
+        if (next.then == KeyboardWait::Then::take)
             convolver::window::take_keyboard(face.x, face.own, 0 /* CurrentTime */);
-        } else if (next.then == KeyboardWait::Then::look) {
-            g_timeout_add(static_cast<guint>(next.after), keyboard_back_here, looking);
-            return G_SOURCE_REMOVE;
-        }
+        else if (next.then == KeyboardWait::Then::look)
+            face.looking = g_timeout_add(static_cast<guint>(next.after), keyboard_back_here, &face);
     }
-    delete looking;
     return G_SOURCE_REMOVE;
 }
 
@@ -239,8 +236,14 @@ void chosen(GtkDialog* dialog, int response, gpointer data) {
     // the window manager has had its turn, or its choice would follow this
     // one. Not when the dialog was closed for them (end_choice): they may
     // be anywhere.
-    if (!face.closed_for_user)
-        g_timeout_add(KeyboardWait::apart, keyboard_back_here, new Looking{&face, {}});
+    if (!face.closed_for_user) {
+        // One wait at a time: a dialog closed during the last one's wait
+        // starts it again.
+        if (face.looking)
+            g_source_remove(face.looking);
+        face.wait = {};
+        face.looking = g_timeout_add(KeyboardWait::apart, keyboard_back_here, &face);
+    }
 }
 
 void choose(GtkButton*, gpointer data) {
@@ -484,15 +487,15 @@ int main(int argc, char** argv) {
     // since GTK 4.16, a word in `GDK_DEBUG` before it.
     ::setenv("GDK_BACKEND", "x11", 1);
     ::setenv("GSK_RENDERER", "cairo", 0);
-    if (std::string_view(std::getenv("GSK_RENDERER")) == "cairo") {
-        if (gtk_get_major_version() > 4 || gtk_get_minor_version() >= 16) {
-            ::setenv("GDK_DISABLE", "gl", 0);
-        } else {
-            const char* debug = std::getenv("GDK_DEBUG");
-            const std::string words =
-                debug && *debug ? std::string(debug) + ",gl-disable" : std::string("gl-disable");
-            ::setenv("GDK_DEBUG", words.c_str(), 1);
-        }
+    if (const char* renderer = std::getenv("GSK_RENDERER");
+        renderer && std::string_view(renderer) == "cairo") {
+        // Added to what the variable holds already, which stands.
+        const bool newer = gtk_get_major_version() > 4 || gtk_get_minor_version() >= 16;
+        const char* name = newer ? "GDK_DISABLE" : "GDK_DEBUG";
+        const char* held = std::getenv(name);
+        const std::string word = newer ? "gl" : "gl-disable";
+        const std::string words = held && *held ? std::string(held) + "," + word : word;
+        ::setenv(name, words.c_str(), 1);
     }
     g_log_set_writer_func(written, nullptr, nullptr);
     // What a screen reader calls the program (GTK gives it the program's
