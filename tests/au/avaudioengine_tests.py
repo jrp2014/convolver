@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Render the first-use fixtures through the installed Audio Unit with AVAudioEngine.
 
-  avaudioengine_tests.py <convolver-preset>
+  avaudioengine_tests.py <convolver-preset> [compiled-renderer]
 
 AVAudioEngine and AVAudioUnitEffect are Apple's own hosting stack, which
 other Apple-platform hosts build on, and share no code with Convolver's tests
@@ -115,14 +115,17 @@ def render(renderer, preset_tool, directory, number, name, filter_name, block, p
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     preset_tool = sys.argv[1]
     with tempfile.TemporaryDirectory() as temporary:
         directory = pathlib.Path(temporary)
-        renderer = directory / 'avaudioengine_render'
-        source = pathlib.Path(__file__).with_name('avaudioengine_render.swift')
-        subprocess.run(['xcrun', 'swiftc', '-O', '-o', str(renderer), str(source)], check=True)
+        if len(sys.argv) == 3:
+            renderer = pathlib.Path(sys.argv[2])
+        else:
+            renderer = directory / 'avaudioengine_render'
+            source = pathlib.Path(__file__).with_name('avaudioengine_render.swift')
+            subprocess.run(['xcrun', 'swiftc', '-O', '-o', str(renderer), str(source)], check=True)
         worst = max(render(str(renderer), preset_tool, directory, number, *case) for number, case in enumerate(CASES))
     print(f'AVAudioEngine render: worst error against the oracle {worst:.3g}')
 

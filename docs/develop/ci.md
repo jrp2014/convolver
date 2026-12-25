@@ -751,7 +751,7 @@ format's whole test label, with the CLI for the `examples.first_use` fixture:
 | Target | Built by | Tests |
 | --- | --- | --- |
 | `convolver_vst3_suite` | VST3 on Linux (Release, and Debug with ASan and UBSan) | `ctest -L vst3` (with `CONVOLVER_PACKAGE_PLUGINS`, also what `release.stage` installs) |
-| `convolver_au_suite` | Audio Unit with sanitizers | `ctest -L au` |
+| `convolver_au_suite` | Audio Unit Release (also builds `convolver_preset_tool` for AVAudioEngine), ASan and UBSan, and PFFFT | `ctest -L au` |
 | `convolver_lv2_tests` | LV2 with ASan and UBSan, and the upstream lilv check | `examples.first_use` and `lv2.*` |
 
 The LV2 and VST3 ThreadSanitizer jobs, the Audio Unit job's ThreadSanitizer build, the lv2lint bundle and the fuzz

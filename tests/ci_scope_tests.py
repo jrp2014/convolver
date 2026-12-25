@@ -832,6 +832,10 @@ class Workflows(unittest.TestCase):
             'Configure the ThreadSanitizer build (Debug)',
         ):
             self.assertIn("env.FULL == 'true'", steps[name], name)
+        build = steps['Build the component, CLI and tests']
+        self.assertIn('--target convolver_au_suite convolver_preset_tool', build)
+        self.assertEqual(au.count('tests/au/avaudioengine_render.swift'), 1)
+        self.assertIn('-L au', steps['AU adapter and PLUG-2 harness'])
         configure = steps['Configure the PFFFT build (Release)']
         self.assertIn("steps.setup.outcome == 'success' && needs.scope.outputs.pffft == 'true'", configure)
         self.assertNotIn('github.event_name', configure)
