@@ -154,6 +154,38 @@ class ScriptText(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode != 0, bool(expected), lines)
 
+    def test_messages_match_on_screen_and_in_the_transcript(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = (
+                SOURCE
+                + """LOG=log
+say '100% wet' 'two  spaces'
+say ''
+say '-n'
+"""
+            )
+            output = subprocess.check_output(['bash', '-uc', script], cwd=folder)
+            self.assertEqual(output, b'100% wet two  spaces\n\n-n\n')
+            self.assertEqual((pathlib.Path(folder) / 'log').read_bytes(), output)
+
+    def test_closed_output_pipe_still_writes_the_log_and_runs_cleanup(self):
+        # With no candidates this stops before any host or installer runs.
+        with tempfile.TemporaryDirectory() as folder:
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, 'wb') as pipe:
+                result = subprocess.run(
+                    ['bash', str(SCRIPT), folder],
+                    env=dict(os.environ, HOME=folder, CONVOLVER_SMOKE='core'),
+                    stdout=pipe,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                    timeout=10,
+                )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(b'Smoke output is incomplete. Could not write to the terminal or ', result.stderr)
+            self.assertIn('Both Mac candidates', (pathlib.Path(folder) / 'smoke-log.txt').read_text(encoding='utf-8'))
+
     def test_failed_transcript_does_not_prevent_restoration(self):
         stubs = """
 LOG=log VERSION=1 ARM_PKG=arm.pkg USER_VST3=vst USER_AU=au INTEL_INSTALLED=yes
@@ -172,7 +204,7 @@ restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e
     def test_transient_log_failure_withholds_completion_even_when_writes_resume(self):
         end = 'finish\n'
         setup = 'LOG=log RESULTS=results PASSED=0 FAILED=0 FAILURES="" DIR=. SAVED=old PREVIOUS=1 SHOTS=shots\n'
-        failure = 'tee() { cat >/dev/null; return 1; }\nsay "FAIL  missing"\nunset -f tee\n'
+        failure = 'LOG=.\nsay "FAIL  missing"\nLOG=log\n'
         for lost in (False, True):
             with self.subTest(lost=lost), tempfile.TemporaryDirectory() as folder:
                 script = SOURCE + setup + (failure if lost else '') + end

@@ -26,7 +26,7 @@ From a fresh build directory:
 ```sh
 cmake -S . -B build-core -DCMAKE_BUILD_TYPE=Release \
   -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
-cmake --build build-core --parallel
+cmake --build build-core --parallel "$(getconf _NPROCESSORS_ONLN)"
 ctest --test-dir build-core --output-on-failure
 cmake --install build-core --prefix /path/to/convolver-install
 ```

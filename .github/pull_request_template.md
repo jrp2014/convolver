@@ -30,7 +30,7 @@ Open as a draft when you start; that is the claim. See docs/develop/workflow.md.
 - [ ] Verification for each kind of change (docs/develop/workflow.md#verification-for-each-kind-of-change): rows followed and what ran; for code, the local sanitizer build's command and CTest result (portable code runs only Linux and one Mac in CI):
 - [ ] DSP change: oracle tests pass; worst error relative to peak (with its group and B):
 - [ ] Plug-in change: validator, PLUG-2 comparisons, pluginval where it applies
-- [ ] `pre-commit run --all-files` (includes clang-format), and clang-tidy when portable C++ changed
+- [ ] Every commit passed the pre-commit Git hook (includes clang-format), and clang-tidy when portable C++ changed
 
 ## Documentation and tracking
 

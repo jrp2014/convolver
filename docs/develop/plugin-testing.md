@@ -1275,7 +1275,12 @@ or empty folder, to inspect. To build the newest Ardour into a folder (with
 its build dependencies installed: on Ubuntu, enable `deb-src`, then run
 `sudo apt-get build-dep ardour` and `sudo apt-get install libjpeg-dev`, which
 Ardour's bundled toolkit needs), then run the test on the LV2 bundle and on
-the VST3 bundle of a [VST3 build](build.md#vst3):
+the VST3 bundle of a [VST3 build](build.md#vst3). Building takes 20 to 33
+minutes on four cores; on a machine that starts empty, such as a cloud
+session, add `--cache DIR` with a folder that outlives it: the build is kept
+there as an archive, and the next `build` with the same release, prefix and
+script unpacks it in seconds and prints the Ubuntu packages its programs
+load (`runtime-packages.txt`) instead of building again (CI-136):
 
 ```sh
 python3 tests/plugins/ardour_build.py build --prefix "$HOME/.cache/convolver-ardour"
