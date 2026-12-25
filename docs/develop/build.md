@@ -168,7 +168,9 @@ Build and test every change to C++, CMake or the tests CTest runs this way
 before pushing; prose and tooling changes need less
 ([verification for each kind of change](workflow.md#verification-for-each-kind-of-change)).
 It instruments the native
-targets with AddressSanitizer and UndefinedBehaviorSanitizer and runs the
+targets with AddressSanitizer and UndefinedBehaviorSanitizer (at `-O1` in
+`Debug` builds, keeping frame pointers and `assert()` checks active so
+long-running numerical and decay-time tests finish much faster) and runs the
 historical regression tests too:
 
 ```sh
