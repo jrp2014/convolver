@@ -1545,8 +1545,12 @@ How each adapter meets the contract where its format differs:
   (`port_status()` in `plugin.hpp`; Active, Waiting for host and Bypassed are
   all 0, running, as is Silent (DIAG-40), and Mismatch is 2, Load failed; PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
   made itself over that, Load failed first; the path
-  it reports and saves follows the installed filter. The design, with the full
-  lifecycle, is in the archived formats plan's
+  it reports and saves follows the installed filter. If the host refuses
+  `respond()` after working a file request, the worker keeps the newest
+  refused answer in a fixed buffer. Each `run()` takes at most one such
+  answer without waiting and applies the same generation checks as
+  `work_response()` (ROBUST-30). The design, with the full lifecycle, is in
+  the archived formats plan's
   [worker and state lifecycle](../archive/plans/2026-10-21-plugin-formats.md#lv2-adapter-design).
   Settings (LV2-7) are the control inputs `gain` (dB), `mix` (percent) and
   `latency_frames` (an enumeration of `host_latencies`, `pprops:notAutomatic`

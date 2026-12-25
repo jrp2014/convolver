@@ -234,7 +234,7 @@ failed; `lifecycle::parse` turns it into a fixed regression.
 | `native.host_lifecycle` | `HostFilter` and `HostProcessor` with only what the contract asks of an adapter ([`host_lifecycle_tests.cpp`](../../tests/native/host_lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, Gain and Latency |
 | `vst3.lifecycle` | The processor through its SDK interfaces ([`lifecycle_tests.cpp`](../../tests/vst3/lifecycle_tests.cpp)) | The same, bypass and the settings saved with the state, and state holding settings |
 | `au.lifecycle` | The unit through the Audio Unit API, macOS only ([`lifecycle_tests.cpp`](../../tests/au/lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, and Gain; formats bind once the unit has rendered |
-| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker |
+| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker. The audio-thread guard checks that taking a refused reply neither allocates nor locks (ROBUST-30) |
 
 **Length.** `CONVOLVER_LIFECYCLE_LENGTH` sets how many operations are enumerated
 after each start: 4, or 3 in sanitizer builds, where a sequence is ten to
@@ -1072,7 +1072,10 @@ states from the release's own unit.
   for the tests only); presets written by `convolver-preset` and lilv's own
   state round trip; long `run()` calls; filter files through the worker, run
   on a thread, synchronously (as when a host free-wheels) and with answers
-  delivered inside `run()`, without a worker, and with scheduling that fails;
+  delivered inside `run()`, without a worker, and with scheduling that fails.
+  `refused_responses` checks status, notifications, saved paths and audio
+  when the host accepts work but refuses the answers, including after a
+  restore or with requests worked out of order (ROBUST-30). Other cases cover
   failed files of every kind; a file chosen again while its filter plays,
   whose tail rings on exactly as without it, and the same name with changed
   contents, which loads, and state carrying a VST3 state's settings, which
