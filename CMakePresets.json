@@ -93,36 +93,44 @@
   "buildPresets": [
     {
       "name": "release",
-      "configurePreset": "release"
+      "configurePreset": "release",
+      "jobs": 2
     },
     {
       "name": "debug-sanitizers",
-      "configurePreset": "debug-sanitizers"
+      "configurePreset": "debug-sanitizers",
+      "jobs": 2
     },
     {
       "name": "core-only",
-      "configurePreset": "core-only"
+      "configurePreset": "core-only",
+      "jobs": 2
     },
     {
       "name": "accelerate",
-      "configurePreset": "accelerate"
+      "configurePreset": "accelerate",
+      "jobs": 2
     },
     {
       "name": "accelerate-debug",
-      "configurePreset": "accelerate-debug"
+      "configurePreset": "accelerate-debug",
+      "jobs": 2
     },
     {
       "name": "pffft",
-      "configurePreset": "pffft"
+      "configurePreset": "pffft",
+      "jobs": 2
     },
     {
       "name": "ooura",
-      "configurePreset": "ooura"
+      "configurePreset": "ooura",
+      "jobs": 2
     },
     {
       "name": "release-vst3",
       "configurePreset": "release-vst3",
-      "configuration": "Release"
+      "configuration": "Release",
+      "jobs": 2
     }
   ],
   "testPresets": [
@@ -133,7 +141,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -143,7 +151,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -153,7 +161,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -163,7 +171,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -173,7 +181,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -183,7 +191,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -193,7 +201,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     },
     {
@@ -204,7 +212,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "jobs": 4
+        "jobs": 2
       }
     }
   ]
