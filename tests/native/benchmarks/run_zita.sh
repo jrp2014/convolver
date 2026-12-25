@@ -20,7 +20,7 @@ for backend in FFTW PFFFT; do
     cmake -S "$root" -B "$build/$backend" -DCMAKE_BUILD_TYPE=Release \
         -DBUILD_TESTING=OFF -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_BENCHMARKS=ON \
         -DCONVOLVER_BENCHMARK_ZITA=ON "$@" >&2
-    cmake --build "$build/$backend" --target convolver_zita_benchmark --parallel >&2
+    cmake --build "$build/$backend" --target convolver_zita_benchmark --parallel "$(getconf _NPROCESSORS_ONLN)" >&2
 done
 
 fftw=$build/FFTW/convolver_zita_benchmark
