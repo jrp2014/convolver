@@ -135,6 +135,10 @@ These still apply to new work:
   projects report too
   ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)),
   not a step of Convolver's. Run the job again.
+- An Ardour job whose `ardour9-new_session` or `ardour9-lua` ends with
+  exit code -11 straight after "Falling back to Reasonable Synth for Midi
+  Audition" has met Ardour 9.11's crash as it starts, which TEST-13 tracks:
+  run the job again once.
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one

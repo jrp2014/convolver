@@ -52,7 +52,7 @@ merged.
 | --- | --- | --- | --- |
 | Version source changes: `main has moved` or `remote rejected HEAD -> main` | 26 November; 19, 21 and 24 December | Two merges seconds apart: the first merge's run found `main` already moved, or lost the push to the second merge. The second merge's run then versioned both, so only a red run was left | A run superseded by a newer merge now ends without a version and says so (`scripts/version_source.py`, `versioning_tests.py`) |
 | `native.load_timing_harness`: `quick adapter: passed (hold passed, callbacks passed, 0 errors)` | 17 December, Intel Mac candidate | Not known: one check joined six conditions and the message named none of them | Each condition is checked apart, and a record out of order names its phase, callback and times |
-| VSTHost x86 did not report a session within 45 seconds, and wrote no log | 23 December, v1.4.71's tag run | Not known: VSTHost started but never loaded Convolver, which a dialog could cause | The failure now lists VSTHost's visible windows, dialogs included, and whether the log exists |
+| VSTHost x86 did not report a session within 45 seconds, and wrote no log | 23 December, v1.4.71's tag run | Not known: VSTHost started but never loaded Convolver, which a dialog could cause | The failure now lists VSTHost's visible windows, dialogs included, and whether the log exists; TEST-9 stays open for the next one |
 
 ## Outside Convolver
 
@@ -67,10 +67,22 @@ merged.
 
 ## Still open
 
-- **Ardour 9.11 crashes now and then.** `ardour9-new_session` ended with
-  signal 11 before Convolver was in the session twice on #777's branch (23
-  December), and `ardour9-lua` with signal 11 while reopening the LV2
-  crossover session at Latency 256 on 25 December (`claude/project-thread-nm2b3a-build`).
+- **Ardour 9.11 crashes now and then as its tools start (TEST-13).**
+  `ardour9-new_session` ended with signal 11 before Convolver was in the
+  session twice on #777's branch (23 December), and `ardour9-lua` with
+  signal 11 while reopening the LV2 crossover session at Latency 256 on
+  25 December (`claude/project-thread-nm2b3a-build`), each straight after
+  Ardour's "Falling back to Reasonable Synth for Midi Audition" warning: 3
+  of 444 Ardour jobs from 22 to 25 December. The tool that loads no plug-in
+  crashes the same way, so the fault is most likely Ardour's own. It did not
+  come back in 4,052 reopenings (3,778 of the crossover at Latency 256) and
+  1,845 session creations with Ardour 9.11 on Ubuntu 24.04, 4 to 32 at once,
+  so no backtrace exists. Valgrind found no invalid read or write with
+  Convolver in the stack; it found the reopening script releasing Ardour's
+  track and plug-in after the session, as the script ended, and Ardour
+  reading freed memory then (36 invalid reads in 6 runs; none once
+  TEST-12 releases them first). That comes after the step that crashed,
+  so it does not explain the crash.
 - **TEST-7**, the 32-bit Windows window test's one 0xc0000409 end on 22
   December, keeps its item.
 - **The Mac installer's tidy step once named no account** (v1.3.32's

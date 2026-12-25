@@ -22,7 +22,11 @@
   failure on the Intel Mac candidate said only that one of six conditions
   failed. The x86 and x64 VSTHost checks name VSTHost's visible windows and
   whether it wrote a log when Convolver does not start in 45 seconds, as
-  v1.4.71's tag run once saw.
+  v1.4.71's tag run once saw (TEST-9).
+- The Ardour checks' reopening script (TEST-12) releases Ardour's track
+  and plug-in before closing the session: held to the end, they were
+  freed after it, and Valgrind showed Ardour reading freed memory as the
+  script ended.
 
 ## Done
 
