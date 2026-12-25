@@ -34,7 +34,10 @@ records the source commit it versions.
 
 Runs are serialized and use the latest `main`. Normally each merged source change
 gets one patch version; several pushes arriving together can be collected in one
-version. All source changes since the preceding tag are included. Re-running an
+version. All source changes since the preceding tag are included. A run that
+finds `main` moved on past the commit it checked out, before or as it pushes,
+ends without a version and says so: the run that the newer push started
+versions both. Re-running an
 already completed run does not increment again. Existing tags are never moved.
 
 Pull requests are built and tested without creating versions. Source tags identify

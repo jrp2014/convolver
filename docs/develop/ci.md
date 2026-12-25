@@ -90,9 +90,14 @@ a failed step of the project's or a time limit
 recognised flake, a failure signature that an open TODO item or an upstream
 issue already names as unfixed, the failed job may be re-run once, on the
 current commit; if the signature differs or the failure recurs, investigate
-it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). The causes found
+it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). To find them,
+list the jobs that failed and passed on the same commit
+([`ci_flakes.py`](../../scripts/maintenance/README.md#intermittent-failures-in-ci));
+a failure nobody ran again counts only once the same commit is seen to
+pass, as a later commit may have fixed it. The causes found
 so far, from CI-22's survey of 1 November 2026 onwards, each with its fix, are
-[archived](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026).
+archived: [to 6 November](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026)
+and [to 25 December 2026](../archive/reviews/2026-12-25-flake-hunt.md) (TEST-12).
 These still apply to new work:
 
 - A Windows build that fails now and then with "The process cannot access
@@ -121,6 +126,15 @@ These still apply to new work:
   from a constructor that delegates to another, so that the destructor runs
   if the start throws, as `Heard` in `tests/vst3/editor_win_tests.cpp` does
   (TEST-6).
+- A check that joins several conditions in one message cannot say which
+  failed when it fails once on a busy runner: check each apart, and name
+  the record that broke it (TEST-12, `native.load_timing_harness`).
+- The Intel Mac candidate's runner dies now and then with "The hosted
+  runner lost communication with the server", leaving no log, in whichever
+  step runs then: a stall of GitHub's `macos-26-intel` image that other
+  projects report too
+  ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)),
+  not a step of Convolver's. Run the job again.
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one

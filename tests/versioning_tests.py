@@ -183,6 +183,33 @@ class VersioningTests(GitFixture):
         self.run_version('--push', '--ignore-labels', ok=False)
         self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v0.2.2'), '')
 
+    def test_run_superseded_by_a_newer_merge_succeeds_without_a_tag(self):
+        # TEST-12: a merge reaching main while this run versions is versioned,
+        # with this run's change, by the run that merge starts.
+        remote = Path(self.temp.name) / 'remote.git'
+        self.git('init', '--bare', str(remote))
+        self.git('remote', 'add', 'origin', str(remote))
+        self.git('push', 'origin', 'main', '--tags')
+        self.write('portable/example.cpp', '// merged source\n')
+        self.commit()
+        self.git('push', 'origin', 'main')
+        clone = Path(self.temp.name) / 'other'
+        self.git('clone', '--branch', 'main', str(remote), str(clone))
+        (clone / 'portable/example.cpp').write_text('// next merge\n', encoding='utf-8')
+        identity = ['-c', 'user.name=Other', '-c', 'user.email=other@example.invalid', '-c', 'commit.gpgsign=false']
+        subprocess.run(
+            ['git', '-C', str(clone), *identity, 'commit', '-am', 'Next merge'], check=True, capture_output=True
+        )
+        subprocess.run(['git', '-C', str(clone), 'push', 'origin', 'main'], check=True, capture_output=True)
+        result = self.run_version('--push', '--ignore-labels')
+        self.assertIn('the run for that push versions both', result.stdout)
+        self.assertEqual(self.git('ls-remote', 'origin', 'refs/tags/v0.2.1'), '')
+        self.assertEqual(self.git('tag', '--list', 'v0.2.1'), '')
+        # That run, from the newer main, versions both changes once.
+        self.git('pull', '--ff-only', 'origin', 'main')
+        self.run_version('--push', '--ignore-labels')
+        self.assertIn(self.git('rev-parse', 'v0.2.1'), self.git('ls-remote', 'origin', 'refs/tags/v0.2.1'))
+
     def test_server_rejection_cannot_publish_only_the_tag(self):
         remote = Path(self.temp.name) / 'remote.git'
         self.git('init', '--bare', str(remote))
