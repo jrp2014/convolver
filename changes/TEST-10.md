@@ -9,4 +9,4 @@
 ## Done
 
 - [x] **TEST-10 — Run synthetic repository checks in the test process.**
-  25 December 2026 ([repository checks](../docs/develop/workflow.md#automated-checks)).
+  25 December 2026, PR #807 ([repository checks](../docs/develop/workflow.md#automated-checks)).

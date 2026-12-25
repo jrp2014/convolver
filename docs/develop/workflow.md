@@ -598,7 +598,12 @@ and IDs already defined on the base branch, so two follow-ups to the same
 item can proceed. This read-only GitHub check runs only in CI. If GitHub
 cannot supply the records, Lint fails and you can re-run it.
 
-`scripts/check_repository.py` runs in pre-commit and lint CI. It checks that:
+The repository checker runs in pre-commit and lint CI. Its tests run
+synthetic trees in one Python process and compare the results with the
+command line for a passing and a failing tree. The Git tests use real
+repositories (TEST-10).
+
+`scripts/check_repository.py` checks that:
 
 - every TODO ID mentioned in the maintained documentation or a
   [change fragment](#change-fragments) is defined in TODO, ticked in a
