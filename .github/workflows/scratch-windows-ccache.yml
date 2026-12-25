@@ -1,0 +1,83 @@
+---
+# SPDX-License-Identifier: GPL-2.0-or-later
+# CI-133 scratch measurement, removed before the pull request is ready: the
+# native Windows build cold and warm through ccache, and without it.
+name: Scratch Windows ccache
+'on':
+  push:
+    branches: [claude/ci-windows-ccache-1766625000]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: without ccache, cache: false, round: 1}
+          - {name: ccache cold, cache: true, round: 1}
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/use-every-cpu
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: ./.github/actions/vcpkg-cache
+        with:
+          triplet: x64-windows
+          workflow: .github/workflows/regression.yml
+      - name: Install native dependencies
+        run: vcpkg install 'fftw3[core,sse2,avx,avx2]:x64-windows' 'libsndfile[core]:x64-windows'
+      - name: Compiler cache
+        if: matrix.cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: scratch-native-windows-msvc-${{ github.run_id }}
+          scratch-save: 'true'
+      - name: Configure MSVC
+        run: >-
+          cmake -S . -B build -A x64 "$env:CONVOLVER_MSVC_CCACHE"
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_LEGACY_TESTS=OFF
+      - name: Build
+        run: cmake --build build --config Release
+      - name: ccache statistics
+        if: matrix.cache
+        run: ccache -s -v
+      - name: A few tests
+        run: ctest --test-dir build -C Release --output-on-failure -R 'native\.(fft|engine|config)'
+  warm:
+    needs: build
+    name: ccache warm
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/use-every-cpu
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: ./.github/actions/vcpkg-cache
+        with:
+          triplet: x64-windows
+          workflow: .github/workflows/regression.yml
+      - name: Install native dependencies
+        run: vcpkg install 'fftw3[core,sse2,avx,avx2]:x64-windows' 'libsndfile[core]:x64-windows'
+      - name: Compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: scratch-native-windows-msvc-${{ github.run_id }}
+      - name: Configure MSVC
+        run: >-
+          cmake -S . -B build -A x64 "$env:CONVOLVER_MSVC_CCACHE"
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_LEGACY_TESTS=OFF
+      - name: Build
+        run: cmake --build build --config Release
+      - name: ccache statistics
+        run: ccache -s -v
+      - name: A few tests
+        run: ctest --test-dir build -C Release --output-on-failure -R 'native\.(fft|engine|config)'

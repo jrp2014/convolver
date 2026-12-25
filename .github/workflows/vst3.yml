@@ -209,11 +209,11 @@ jobs:
           fi
       # Compiler cache: every run restores main's; only runs on main save it
       # (docs/develop/ci.md#compiler-cache).
+      # CI-133: on Windows, MSBuild compiles through ccache as well.
       - name: Compiler cache
-        if: runner.os != 'Windows'
         uses: ./.github/actions/compiler-cache
         with:
-          key: vst3-${{ matrix.os }}-${{ matrix.fft }}
+          key: vst3-${{ matrix.os }}-${{ matrix.fft }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
       - name: Configure Unix
         if: runner.os != 'Windows'
         run: >-
@@ -227,7 +227,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: >-
-          cmake -S . -B build-vst3 -A ${{ matrix.arch || 'x64' }} -DCONVOLVER_BUILD_VST3=ON
+          cmake -S . -B build-vst3 -A ${{ matrix.arch || 'x64' }} "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_BUILD_VST3=ON
           "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}"
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet || 'x64-windows-static-md' }} -DCONVOLVER_LEGACY_TESTS=OFF
