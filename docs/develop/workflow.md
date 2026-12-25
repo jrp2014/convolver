@@ -213,8 +213,9 @@ full run on the commit you intend to merge, with the runners kept busy.
    give a new hand-run script's tests a hook in Lint's pre-commit. A ready
    pull request that changes only portable code runs the Linux jobs and the
    Apple silicon VST3 job, adding the AU PFFFT suite for FFT and
-   convolution changes. The post-merge run on `main` tests the other
-   platforms ([portable code](ci.md#portable-code-on-a-ready-pull-request)).
+   convolution changes. The overnight full CI on `main` tests the other
+   platforms after the merge
+   ([portable code](ci.md#portable-code-on-a-ready-pull-request)).
    Its local sanitizer run stands in for them, so **record that run in the
    pull request**: the command, the CTest result and, for a DSP change, the
    worst oracle error. The scope is decided file by file, so a change inside
