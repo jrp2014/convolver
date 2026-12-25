@@ -126,18 +126,32 @@ def failed_steps(job):
     return '; '.join(named) or '(none named)'
 
 
-def never_passed(runs):
+def passed_once(listed):
+    """The ids of runs with an attempt that passed, from (run, [(attempt,
+    job)]): a run's conclusion is its latest attempt's, so a pass that a
+    failed re-run followed shows only here."""
+    passed = set()
+    for run, jobs in listed:
+        attempts = collections.defaultdict(set)
+        for attempt, job in jobs:
+            attempts[attempt].add(job['conclusion'])
+        if any('success' in outcomes and outcomes <= {'success', 'skipped'} for outcomes in attempts.values()):
+            passed.add(run['id'])
+    return passed
+
+
+def never_passed(runs, passed=frozenset()):
     """For each workflow and commit on main or a tag that failed and never
     passed, its latest run and how many runs failed: not a flake as far as CI
     shows, so a defect until shown otherwise. A pass of the same commit under
-    any branch name counts."""
+    any branch name counts, as does an earlier attempt of a run in `passed`."""
     groups = collections.defaultdict(list)
     for run in runs:
         groups[(run['name'], run['head_sha'])].append(run)
     found = []
     for group in groups.values():
         failed = [run for run in group if run['conclusion'] in FAILED and on_main_or_tag(run['head_branch'] or '')]
-        if failed and all(run['conclusion'] != 'success' for run in group):
+        if failed and all(run['conclusion'] != 'success' and run['id'] not in passed for run in group):
             found.append((max(failed, key=lambda run: run['created_at']), len(failed)))
     return sorted(found, key=lambda pair: pair[0]['created_at'])
 
@@ -245,7 +259,7 @@ def main(argv=None):
         print(f'    {row["job_url"]}')
         for line in row['signature'].split(' | '):
             print(f'    {line}')
-    failing = never_passed(runs)
+    failing = never_passed(runs, passed_once(listed))
     print(f'\n{len(failing)} workflows that failed on a commit of main or a tag and never passed on it:\n')
     for run, failures in failing:
         where = f'({run["head_branch"]}, {run["head_sha"][:10]}, {failures} failed)'
