@@ -243,10 +243,16 @@ results stand (that run's commit, and on a pull request the `main` commit
 it was merged into), read from GitHub because CI checks out only the last
 two commits; when those texts cannot be read, the candidates run (CI-69).
 Comparing with the commit before this one instead let a result carry past
-a commit that removed an image. On `main`, any change other than
-documentation runs every workflow in full as before, so every merge that changes code or tests gets the full
-post-merge run, but for the candidates; a merge of documentation alone (packaged pages included,
-unless the candidates need them) runs Lint. The candidates run on `main`
+a commit that removed an image. On `main`, a merge runs what its ready
+pull request ran (CI-132): the files the merge changes, against its first
+parent, choose the workflows and platforms by the pull request rules, so a
+merge of portable code runs the Linux jobs and the Apple silicon VST3 job,
+a merge of one platform's code or of shared build files runs every
+platform, and a merge of documentation alone (packaged pages included,
+unless the candidates need them) runs Lint. The
+[overnight full CI](#overnight-full-ci) runs every platform each night that
+code changed. A push that adds more than one commit, or whose files cannot
+be listed, runs every workflow in full as before CI-132. The candidates run on `main`
 only when a pull request with the files changed since their last full run
 on `main` would build them ([below](#when-pull-requests-build-the-candidates), CI-101). The version bot's `VERSION`
 commit after each merge starts no run, so it is left out of that
@@ -286,10 +292,11 @@ jrp, 6 December 2026: "a local pass gives you most of what running on
 different platforms will, as we are largely relying on SDKs"). That job
 builds the core with Accelerate and loads the plug-in in the validator,
 which a second Linux run cannot. The native macOS and Windows jobs, the
-Windows VST3 jobs and the full Audio Unit workflow run on `main` after the merge
-([later pushes](#drafts-and-later-pushes)) and on each release's tag, so a
-break only one of those platforms shows is found on `main` and fixed
-forward. The pull request records its local sanitizer run instead
+Windows VST3 jobs and the full Audio Unit workflow run in the
+[overnight full CI](#overnight-full-ci) after the merge (CI-132; on `main`
+straight after it before then) and on each release's tag, so a break only
+one of those platforms shows is found by the next night, reported as an
+incident, and fixed forward. The pull request records its local sanitizer run instead
 ([full CI runs](workflow.md#full-ci-runs)).
 
 CI-115 adds the [Audio Unit Release PFFFT suite](plugin-testing.md#plug-in-format-tests)
@@ -700,7 +707,10 @@ The nightly ran alongside the full post-merge run for a week before
 anything was taken off `main` (jrp): from 13 to 19 December 2026 all eight
 nights passed in full, none needed an incident or a rerun, and the
 candidates then stopped building after merges that do not need them
-([CI-101](#when-pull-requests-build-the-candidates)). The incidents are issues opened
+([CI-101](#when-pull-requests-build-the-candidates)). From CI-132 a merge
+to `main` runs its pull request's scope, and the night is where every
+platform runs: a fault that only one platform's job shows, after a merge of
+portable code, is found by the next night instead of by the post-merge run. The incidents are issues opened
 by `github-actions[bot]` whose text holds `<!-- nightly-ci -->`;
 [`nightly.py`](../../scripts/nightly.py) finds them by that, and its tests
 are `tests/nightly_tests.py`. To run a night by hand, start "Overnight full

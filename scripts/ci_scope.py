@@ -876,6 +876,24 @@ def changed_files():
     return [line for line in output.splitlines() if line]
 
 
+def merged_files(payload):
+    """Files one merge to main changes (CI-132): the pushed commit against its
+    first parent, when the push added that one commit (the event's "before"
+    is the parent). Returns None for any other push, or when that cannot be
+    worked out, so the run tests everything as before."""
+    if os.environ.get('GITHUB_REF') != 'refs/heads/main':
+        return None
+    before = payload.get('before') or ''
+    try:
+        parent = git('rev-parse', 'HEAD^1').strip()
+        if not before or before != parent:
+            return None
+        output = git('-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD')
+    except (OSError, GitError):
+        return None
+    return [line for line in output.splitlines() if line]
+
+
 def fuzz_sources(lines, root):
     """Check the source paths compiled into the fuzz targets (one per line,
     as llvm-dwarfdump --show-sources prints them) against FUZZED. Returns the
@@ -1154,6 +1172,16 @@ def main(argv=None):
     full = full_run(args.event, payload)
     if args.paths:
         paths, reason = args.paths, 'paths given on the command line'
+    elif args.event == 'push':
+        # CI-132: a merge to main runs what the pull request's own scope
+        # would; the overnight full CI runs every platform each night that
+        # code changed.
+        paths = merged_files(payload)
+        reason = (
+            'not a single merge to main, so everything is tested'
+            if paths is None
+            else f'{len(paths)} file(s) changed by this merge to main (CI-132)'
+        )
     elif args.event != 'pull_request':
         paths, reason = None, f'"{args.event or "local"}" runs always test everything'
     else:
@@ -1162,7 +1190,10 @@ def main(argv=None):
     answer = decide(paths, args.workflow) if paths is not None else {'build': True, 'package': True}
     # CI-84: a ready pull request that changes only portable code runs the
     # Linux jobs and the entries marked "ready"; the rest waits for main.
-    ready = full and args.event == 'pull_request' and paths is not None and bool(needed(paths)) and light(paths)
+    # CI-132: a merge to main that changes only portable code runs the same.
+    ready = (
+        full and args.event in ('pull_request', 'push') and paths is not None and bool(needed(paths)) and light(paths)
+    )
     if ready:
         full = False
 
@@ -1224,8 +1255,18 @@ def main(argv=None):
                 lines.append(f'This workflow ({args.workflow}) needs them, so it runs.')
     # A portable ready run is still partial. Only the AU workflow needs
     # the extra build and only when it cannot carry an earlier pass.
-    pffft = args.event != 'pull_request' or au_pffft(paths)
-    if ready:
+    pffft = paths is None or args.event not in ('pull_request', 'push') or au_pffft(paths)
+    if ready and args.event == 'push':
+        lines.append(
+            'Only portable code, tests and documentation changed: this merge runs the Linux jobs and the '
+            'Apple silicon VST3 job, as its ready pull request did (CI-84, CI-132).'
+        )
+        if pffft and args.workflow != 'au':
+            lines.append('These files also select the Audio Unit Release PFFFT suite (CI-115).')
+        lines.append(
+            'The other platforms run in the overnight full CI; to run them now, start the workflows by hand on main.'
+        )
+    elif ready:
         lines.append(
             'Only portable code, tests and documentation changed: this ready pull request runs the Linux jobs '
             'and the Apple silicon VST3 job (CI-84).'
@@ -1233,8 +1274,8 @@ def main(argv=None):
         if pffft and args.workflow != 'au':
             lines.append('These files also select the Audio Unit Release PFFFT suite (CI-115).')
         lines.append(
-            'The other platforms run on main after the merge; to run them sooner, start the workflows by hand '
-            'on the branch.'
+            'The other platforms run in the overnight full CI after the merge; to run them sooner, start the '
+            'workflows by hand on the branch.'
         )
     elif not full:
         lines.append(

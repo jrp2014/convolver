@@ -1812,6 +1812,8 @@ class CarryForward(unittest.TestCase):
             environment = {'GITHUB_EVENT_PATH': str(payload), 'GITHUB_STEP_SUMMARY': ''}
             with mock.patch.dict(os.environ, environment), mock.patch.object(
                 ci_scope, 'changed_files', return_value=changed
+            ), mock.patch.object(
+                ci_scope, 'merged_files', return_value=changed if event == 'push' else None
             ), mock.patch.object(ci_scope, 'carried_from', return_value=carried), mock.patch('sys.stdout'):
                 ci_scope.main(['--event', event, '--workflow', workflow, '--github-output', str(output)])
             return dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
@@ -1969,6 +1971,55 @@ class CarryForward(unittest.TestCase):
                 )
         self.assertEqual(self.answer('push', None, None)['proving'], 'true')
 
+    def test_a_merge_to_main_runs_its_pull_requests_scope(self):
+        """CI-132: a merge to main runs what its ready pull request ran; the
+        overnight full CI runs every platform each night that code changed.
+        Without the merge's files (None), everything runs as before."""
+        portable = ['portable/host.cpp', 'TODO.md']
+        self.assertEqual(
+            self.answer('push', portable, None),
+            {'build': 'true', 'package': 'false', 'full': 'false', 'proving': 'false'},
+        )
+        # One platform's code, or shared build files: every platform.
+        for changed in (['plugins/vst3/editor_win.cpp'], ['CMakeLists.txt'], ['.github/workflows/vst3.yml']):
+            with self.subTest(changed=changed):
+                result = self.answer('push', changed, None)
+                self.assertEqual((result['build'], result['full'], result['proving']), ('true', 'true', 'true'))
+        # Another format's files: this workflow is skipped, that one runs.
+        self.assertEqual(self.answer('push', ['plugins/au/adapter.mm'], None)['build'], 'false')
+        self.assertEqual(self.answer('push', ['plugins/au/adapter.mm'], None, 'au')['build'], 'true')
+        # Documentation alone: Lint.
+        self.assertEqual(self.answer('push', ['TODO.md'], None)['build'], 'false')
+        # The candidates only when a pull request would build them.
+        self.assertEqual(self.answer('push', portable, None, 'release')['build'], 'false')
+        self.assertEqual(self.answer('push', ['scripts/release/candidate.py'], None, 'release')['build'], 'true')
+        # Portable DSP keeps the Audio Unit Release PFFFT suite.
+        self.assertEqual(self.answer('push', ['portable/engine.cpp'], None, 'au')['pffft'], 'true')
+        self.assertEqual(self.answer('push', ['portable/window_model.cpp'], None, 'au')['pffft'], 'false')
+        self.assertEqual(self.answer('push', None, None)['full'], 'true')
+
+    def test_merged_files_only_for_one_commit_pushed_to_main(self):
+        parent = 'd' * 40
+
+        def git(*args, binary=False):
+            if args[:2] == ('rev-parse', 'HEAD^1'):
+                return parent + '\n'
+            return 'portable/host.cpp\nTODO.md\n'
+
+        with mock.patch.object(ci_scope, 'git', git):
+            self.assertEqual(ci_scope.merged_files({'before': parent}), ['portable/host.cpp', 'TODO.md'])
+            # Several commits pushed at once, or no "before": everything runs.
+            self.assertIsNone(ci_scope.merged_files({'before': 'e' * 40}))
+            self.assertIsNone(ci_scope.merged_files({}))
+            with mock.patch.dict(os.environ, {'GITHUB_REF': 'refs/heads/other'}):
+                self.assertIsNone(ci_scope.merged_files({'before': parent}))
+
+        def broken(*args, binary=False):
+            raise ci_scope.GitError('no parent')
+
+        with mock.patch.object(ci_scope, 'git', broken):
+            self.assertIsNone(ci_scope.merged_files({'before': parent}))
+
     def test_main_builds_the_candidates_only_when_a_pull_request_would(self):
         """CI-101 (jrp, 19 December 2026): after a merge, main builds the
         candidates only when the files changed since their last full run
@@ -2024,7 +2075,7 @@ class CarryForward(unittest.TestCase):
                     ci_scope.main(['--event', 'pull_request', '--workflow', workflow, path])
             return printed.getvalue()
 
-        hint = 'The other platforms run on main after the merge; to run them sooner, start the workflows by hand'
+        hint = 'The other platforms run in the overnight full CI after the merge; to run them sooner, start the'
         for workflow, path in (
             ('vst3', 'portable/engine.cpp'),
             ('au', 'portable/engine.cpp'),
