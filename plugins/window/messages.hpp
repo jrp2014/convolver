@@ -89,9 +89,8 @@ std::optional<Size> read_size(std::string_view payload);
 // plays, what was refused, why and how to recover always arrive, however
 // long the filter list behind them.
 struct Summary {
-    // Changes when the opening starts, when the project is restored and
-    // when a file choice has been dealt with: a request from the window
-    // says which number it was made under.
+    // Changes on opening, hiding the editor, restoring the project or
+    // handling a file choice. Each request carries the number it saw.
     std::uint64_t request = 0;
     bool bypass = false;
     std::string filter;      // The heading: the filter's name, or "No filter loaded".

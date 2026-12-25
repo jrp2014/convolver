@@ -296,6 +296,10 @@ unsigned long Holder::window() const noexcept {
     return x_->holder;
 }
 
+bool Holder::hidden() const noexcept {
+    return !x_->hidden.empty();
+}
+
 Holder::Seen Holder::look() {
     Seen seen;
     Connection& x = *x_;
@@ -304,6 +308,11 @@ Holder::Seen Holder::look() {
         return seen;
     }
     const Functions& f = x.f;
+    // XReparentWindow unmaps a mapped window, reparents it, then maps
+    // it again. Keep those moves out of the host's closes, without
+    // missing a close followed by an immediate reopen.
+    const bool was_hidden = hidden();
+    std::vector<xcb_window_t> unmapped_here;
     for (;;) {
         const Answer<xcb_generic_event_t> event(f.xcb_poll_for_event(x.c));
         if (!event)
@@ -324,8 +333,10 @@ Holder::Seen Holder::look() {
         case XCB_UNMAP_NOTIFY: {
             const auto* unmapped = reinterpret_cast<const xcb_unmap_notify_event_t*>(event.get());
             if (unmapped->event == unmapped->window && x.watched(unmapped->window) &&
-                std::find(x.hidden.begin(), x.hidden.end(), unmapped->window) == x.hidden.end())
+                std::find(x.hidden.begin(), x.hidden.end(), unmapped->window) == x.hidden.end()) {
                 x.hidden.push_back(unmapped->window);
+                unmapped_here.push_back(unmapped->window);
+            }
             break;
         }
         case XCB_MAP_NOTIFY: {
@@ -333,9 +344,12 @@ Holder::Seen Holder::look() {
             // host showing its window for the first time, after it has
             // attached the view, is not that.
             const auto* mapped = reinterpret_cast<const xcb_map_notify_event_t*>(event.get());
-            if (mapped->event == mapped->window && std::erase(x.hidden, mapped->window) > 0 &&
-                x.hidden.empty())
-                seen.shown = true;
+            if (mapped->event == mapped->window && std::erase(x.hidden, mapped->window) > 0) {
+                if (std::erase(unmapped_here, mapped->window) > 0)
+                    seen.closed = true;
+                if (x.hidden.empty())
+                    seen.shown = true;
+            }
             break;
         }
         case XCB_DESTROY_NOTIFY: {
@@ -351,8 +365,10 @@ Holder::Seen Holder::look() {
             // The host, or a window manager taking the host's outer window
             // into a frame, has put a watched window somewhere else.
             const auto* moved = reinterpret_cast<const xcb_reparent_notify_event_t*>(event.get());
-            if (moved->event == moved->window && x.watched(moved->window) && x.holder)
+            if (moved->event == moved->window && x.watched(moved->window) && x.holder) {
+                std::erase(unmapped_here, moved->window);
                 x.watch_above();
+            }
             break;
         }
         case XCB_EXPOSE: {
@@ -376,6 +392,9 @@ Holder::Seen Holder::look() {
         seen.lost = true;
         return seen;
     }
+    // A window manager can also unframe a window that stays hidden.
+    if (!was_hidden && hidden())
+        seen.closed = true;
     f.xcb_flush(x.c);
     return seen;
 }

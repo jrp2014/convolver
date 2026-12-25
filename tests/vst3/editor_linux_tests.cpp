@@ -112,6 +112,10 @@ class HostWindow {
         XMapWindow(x_, outer ? top_ : area_);
         XSync(x_, False);
     }
+    void dock(const HostWindow& into) {
+        XReparentWindow(x_, area_, into.top_, 0, 40);
+        XSync(x_, False);
+    }
     void resize(unsigned width, unsigned height) {
         XResizeWindow(x_, top_, width, height + 40);
         XResizeWindow(x_, area_, width, height);
@@ -1641,8 +1645,8 @@ void late_choice(bool refreshed) {
     require(saved(plug) == project.processor,
             "a choice made before the restore changed what the project saves");
     require(logged(plug, "A filter chosen in Convolver's window was not loaded, because the "
-                         "project was restored or another filter chosen after its file dialog "
-                         "opened: " +
+                         "window closed, the project was restored or another filter was chosen "
+                         "after its file dialog opened: " +
                              third.string()),
             plug.c.diagnostics());
     // The window is told what the restored project plays, and a choice
@@ -1653,6 +1657,47 @@ void late_choice(bool refreshed) {
                 turn);
     shut(view, host);
     require(children().empty(), "a program was left");
+    convolver::forget_recent_files();
+}
+
+// The host closes its window without removing the view. The choice is
+// already in the socket and the host services it before the X11 handler.
+// Even a quick hide and show must retire the old dialog's request.
+void hidden_choice(bool reopen) {
+    Files files;
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nload " + files.good.string() +
+                    "\nnote queued\nexpect summary\ngate again\nload " + files.good.string() +
+                    "\nnote fresh\n");
+    IPlugView* view = open(plug, host);
+    const auto before = saved(plug);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted queued", 1, [] {});
+    if (reopen) {
+        window.hide();
+        window.show();
+    } else {
+        window.hide(false); // Just the area given to the view.
+    }
+    host.events.back().first->onFDIsSet(host.events.back().second);
+    require(saved(plug) == before, "a choice for the closed window changed the saved project");
+    require(logged(plug, files.good.string()), "the discarded choice was not logged");
+    script.wait_for("summary ", 2, turn);
+    if (!reopen)
+        window.show(false);
+    script.open("again");
+    script.wait_for("noted fresh", 1, [] {});
+    // Moving the area between host windows unmaps and remaps it too.
+    // That move must leave the new choice valid.
+    HostWindow docked;
+    window.dock(docked);
+    host.events.back().first->onFDIsSet(host.events.back().second);
+    require(filter_of(plug) == "room one.wav", "docking discarded a fresh choice after reopening");
+    shut(view, host);
     convolver::forget_recent_files();
 }
 
@@ -2238,6 +2283,8 @@ const std::map<std::string, void (*)()> cases{
     {"large-filter", large_filter},
     {"late-choice", [] { late_choice(false); }},
     {"late-choice-refreshed", [] { late_choice(true); }},
+    {"hidden-choice", [] { hidden_choice(false); }},
+    {"reopened-choice", [] { hidden_choice(true); }},
     {"late-bypass", late_bypass},
     {"second-answer", second_answer},
     {"together", together},

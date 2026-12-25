@@ -38,6 +38,7 @@ using convolver::window::Shown;
 // windows' least width and a height for the top line and a short message.
 constexpr int least_width = 560;
 constexpr int least_height = 220;
+constexpr int margin = 12;
 // How often running the window is put back where it belongs (x_event()).
 constexpr int most_put_back = 8;
 
@@ -183,6 +184,12 @@ convolver::window::Size needs(const Face& face) {
 // it.
 void take(Face& face, convolver::window::Area size) {
     const int scale = whole_scale(face);
+    // A host may briefly give us a single pixel. GTK subtracts the
+    // margins before allocating the box, which would leave a negative
+    // size. Keep the X11 window in place until its contents fit again.
+    const auto border = static_cast<unsigned>(2 * margin * scale);
+    gtk_widget_set_visible(gtk_window_get_child(GTK_WINDOW(face.window)),
+                           size.width > border && size.height > border);
     // At least 1: to GTK, 0 asks for the size it would choose itself.
     gtk_window_set_default_size(GTK_WINDOW(face.window),
                                 std::max(1, static_cast<int>(size.width) / scale),
@@ -271,8 +278,8 @@ void choose(GtkButton*, gpointer data) {
     gtk_window_present(GTK_WINDOW(face.dialog));
 }
 
-// The project the open dialog was for has been replaced: the dialog goes,
-// since its answer would be discarded.
+// The host closed the editor or replaced the project. The old dialog's
+// answer would be discarded.
 void end_choice(Face& face) {
     if (!face.dialog)
         return;
@@ -395,7 +402,7 @@ void build(Face& face) {
     GtkWidget* column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     for (const auto set : {gtk_widget_set_margin_top, gtk_widget_set_margin_bottom,
                            gtk_widget_set_margin_start, gtk_widget_set_margin_end})
-        set(column, 12);
+        set(column, margin);
     GtkWidget* top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     face.choose = gtk_button_new_with_label("Choose Filter…");
     gtk_widget_set_tooltip_text(

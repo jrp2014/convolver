@@ -31,6 +31,8 @@
   failure stays with its own opening unless it is evidence about the whole
   host, the window is sent a bounded summary instead of the whole report,
   and a file choice made before a project was restored is discarded.
+  Hiding the editor also closes its file dialog and invalidates any
+  pending choice, even if the host has already shown the editor again.
   The plug-in itself keeps one plain X11 window in the host's for as long
   as the view is attached
   ([the holder](../docs/project/plans/2026-12-22-linux-plugin-window.md#the-holder)),

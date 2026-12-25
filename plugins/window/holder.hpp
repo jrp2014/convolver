@@ -59,10 +59,16 @@ class Holder {
     // host's window has gone and the holder with it.
     unsigned long window() const noexcept;
 
+    // The host has hidden the window and has not shown it again.
+    bool hidden() const noexcept;
+
     // Deals with what the X server has said, without waiting: keeps the
     // holder the size of the host's window, draws the note again where it
     // was covered, and says what the owner acts on.
     struct Seen {
+        // A host hide, even if the window came back in the same turn.
+        // Reparenting a mapped window also unmaps it briefly.
+        bool closed = false;
         // The host has shown its window again: the host's window or one
         // above it was hidden while this holder was there, and every
         // window seen hidden has now been shown. The first showing of a

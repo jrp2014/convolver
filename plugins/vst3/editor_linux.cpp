@@ -265,7 +265,7 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
         return kResultFalse;
     const IPtr<Editor> self(this); // As in onFDIsSet(): the log and the report may call the host.
     detach();                      // A host that attaches again without removing first.
-    Opening& o = opening_.emplace();
+    Opening& o = opening_.emplace(Opening{});
     o.loop = FUnknownPtr<Linux::IRunLoop>(plugFrame);
     if (!o.loop) {
         opening_.reset();
@@ -392,6 +392,10 @@ void Editor::look() {
     }
     if (seen.gone)
         o.nowhere = true;
+    // The view stays attached in a host that only hides its window.
+    // The next summary closes any dialog opened before the hide.
+    if (seen.closed)
+        ++o.request;
     if (!seen.shown || state_ != State::stopped || o.nowhere)
         return;
     // Not where no window can be shown in this host's run at all.
@@ -605,12 +609,10 @@ void Editor::handle(const window::Message& message) {
         if (!asked || asked->what.empty())
             return stop("sent a file choice that cannot be read");
         note_restore();
-        if (asked->number != o.request) {
-            // Its file dialog opened before the project was restored or
-            // before another choice was dealt with.
+        if (o.nowhere || o.holder->hidden() || asked->number != o.request) {
             controller_.log("A filter chosen in Convolver's window was not loaded, because the "
-                            "project was restored or another filter chosen after its file dialog "
-                            "opened: " +
+                            "window closed, the project was restored or another filter was chosen "
+                            "after its file dialog opened: " +
                             asked->what);
             return send_summary();
         }
@@ -669,7 +671,12 @@ void Editor::read() {
     for (int left = most_messages; left > 0 && opening_ && opening_->program; --left) {
         switch (opening_->program->receive(message)) {
         case window::Received::message:
-            handle(message);
+            // The host may service the socket before the display, with
+            // both a choice and the unmap already waiting.
+            if (message.kind == window::Kind::load)
+                look();
+            if (opening_ && opening_->program)
+                handle(message);
             break;
         case window::Received::nothing:
             return;

@@ -29,6 +29,7 @@
 //   attach     make the window again and attach the view
 //   save       keep the plug-in's state, as a host saves a project
 //   restore    give the kept state back, as a host reopens the project
+//   restore-now   restore just as the view's refresh timer falls due
 //   setenv NAME VALUE
 //              for the window programs started from here on (a desktop
 //              whose scale has changed)
@@ -263,8 +264,12 @@ struct Instance {
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;
-        } else if (command == "restore") {
+        } else if (command == "restore" || command == "restore-now") {
             restore(plug, project);
+            // A restore during the previous dialog's 100 ms keyboard
+            // wait must reach the face before that wait expires.
+            if (command == "restore-now" && !host.timers.empty())
+                host.timers.front().handler->onTimer();
             std::cout << prefix << "restored" << std::endl;
         }
     }

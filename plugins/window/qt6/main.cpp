@@ -191,6 +191,8 @@ class Window final : public QWidget {
         column->addLayout(top);
         column->addWidget(explanation_, 1);
         column->addStretch(0); // Takes the room when there is nothing to explain.
+        looking_.setSingleShot(true);
+        connect(&looking_, &QTimer::timeout, this, [this] { keyboard_back_here(); });
         connect(choose_, &QPushButton::clicked, this, [this] { choose(); });
         // toggled(), not clicked(): a screen reader's toggle changes the box
         // without a click. refresh() shows the plug-in's value without
@@ -258,6 +260,9 @@ class Window final : public QWidget {
             dialog_->activateWindow();
             return;
         }
+        // A previous dialog's wait must not outlive a new dialog that
+        // the host closes for the user.
+        looking_.stop();
         // The desktop's own dialog where Qt has one, any file (a list may
         // have any name), one at a time; in front of the host's window.
         dialog_ = new QFileDialog(nullptr, QStringLiteral("Choose Filter"));
@@ -286,9 +291,10 @@ class Window final : public QWidget {
         // them (end_choice): they may be anywhere.
         closed_for_user_ = false;
         connect(dialog_, &QDialog::finished, this, [this] {
-            if (!closed_for_user_)
-                QTimer::singleShot(convolver::window::KeyboardWait::apart, this,
-                                   [this] { keyboard_back_here({}); });
+            if (!closed_for_user_) {
+                wait_ = {};
+                looking_.start(convolver::window::KeyboardWait::apart);
+            }
         });
         dialog_->open();
     }
@@ -299,22 +305,22 @@ class Window final : public QWidget {
     // from the window manager's own choice of one, and loses the keyboard
     // to this window.) When it looks, and what it does about what it
     // finds, is KeyboardWait's.
-    void keyboard_back_here(convolver::window::KeyboardWait wait) {
+    void keyboard_back_here() {
         using Then = convolver::window::KeyboardWait::Then;
         auto* x = display();
         if (!x || dialog_ || !isVisible())
             return;
-        const auto next = wait.found(convolver::window::keyboard_holder(
+        const auto next = wait_.found(convolver::window::keyboard_holder(
             x, convolver::window::host_window(x, parent_), winId(), id_mask()));
         if (next.then == Then::take)
             convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
         else if (next.then == Then::look)
-            QTimer::singleShot(next.after, this, [this, wait] { keyboard_back_here(wait); });
+            looking_.start(next.after);
     }
 
   public:
-    // The project the open dialog was for has been replaced: the dialog
-    // goes, since its answer would be discarded.
+    // The host closed the editor or replaced the project. The old
+    // dialog's answer would be discarded.
     void end_choice() {
         if (!dialog_)
             return;
@@ -331,6 +337,8 @@ class Window final : public QWidget {
     QCheckBox* bypass_ = nullptr;
     Explanation* explanation_ = nullptr; // The description, a problem and its explanation.
     bool showing_ = false;               // refresh() is setting Bypass: not the user's change.
+    convolver::window::KeyboardWait wait_;
+    QTimer looking_;
     QPointer<QFileDialog> dialog_;
     bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.
     QPointer<QWindow> host_;

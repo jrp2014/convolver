@@ -54,9 +54,8 @@ class Session {
         // shown() differs from what the window shows: from the last
         // summary, with the user's own Bypass change since then.
         bool content = false;
-        // The project was restored, or another choice dealt with, while a
-        // file dialog was open: its answer would be discarded, so the face
-        // closes it.
+        // The host hid the editor, restored a project or dealt with another
+        // choice. The face closes the old dialog because its answer is stale.
         bool choice_over = false;
         // The plug-in has gone, or is another version: the program exits.
         bool ended = false;

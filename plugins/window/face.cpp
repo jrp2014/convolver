@@ -111,7 +111,7 @@ void Session::choosing() {
     asked_ = request_;
 }
 void Session::choose(const std::string& path) {
-    // No number: the dialog's project was replaced while it was open.
+    // No number: the plug-in has already retired this dialog.
     if (asked_ && !path.empty() && path.size() <= most_payload - 8)
         send(socket_, Kind::load, request(*asked_, path), Wait::for_room);
     asked_.reset();
