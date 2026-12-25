@@ -63,7 +63,7 @@ def main(arguments=None):
         print(f'{options.file} defines no tests', file=sys.stderr)
         return 1
     with ProcessPoolExecutor(max(1, options.jobs), initializer=load, initargs=(options.file,)) as pool:
-        results = dict(zip(names, pool.map(run, names), strict=True))
+        results = dict(zip(names, pool.map(run, names)))  # map() keeps the order and length.
     failed = [name for name, (_, _, passed, _) in results.items() if not passed]
     for name in failed:
         print(f'{name}\n{results[name][3]}', file=sys.stderr)
