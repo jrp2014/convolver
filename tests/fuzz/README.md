@@ -31,12 +31,14 @@ cmake -S . -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Debug \
   -DCONVOLVER_LEGACY_TESTS=OFF -DCONVOLVER_DOCUMENTATION_TESTS=OFF
 cmake --build build-fuzz --target fuzz_config_text
 mkdir -p corpus && cp tests/fuzz/seeds/config_text/* corpus/
-build-fuzz/fuzz_config_text corpus tests/fuzz/regressions/config_text \
+ASAN_OPTIONS=quarantine_size_mb=64 build-fuzz/fuzz_config_text corpus tests/fuzz/regressions/config_text \
   -max_total_time=600 -max_len=65536 -timeout=2 -rss_limit_mb=512
 ```
 
 Fuzz into a scratch corpus directory, not `seeds/`, so libFuzzer's new inputs do
-not end up in the repository. CI (`.github/workflows/fuzz.yml`) runs each target
+not end up in the repository. The smaller ASan quarantine stops ASan's own hold
+on freed memory from reaching the memory limit
+([why](../../docs/develop/testing.md#fuzz-smoke-tests-and-longer-campaigns)). CI (`.github/workflows/fuzz.yml`) runs each target
 with these options, side by side through `scripts/fuzz_campaigns.sh`: for 60
 seconds on `main` and on the pull requests that change what the targets are
 built from ([when](../../docs/develop/ci.md#when-pull-requests-run-the-fuzz-targets)),

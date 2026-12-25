@@ -456,6 +456,22 @@ approve or merge; jrp does that.
 
 - jrp reviews and merges. Agents never merge, approve, push to `main`, or
   move tags.
+- For a quick overview of up to 20 open pull requests, ask GitHub once
+  for their numbers, head commits, draft flags and check counts (CI-125).
+  The last column is empty if GitHub reports no checks.
+
+  ```sh
+  gh pr list -R jrp2014/convolver --limit 20 \
+    --json number,headRefOid,isDraft,statusCheckRollup \
+    --jq '.[] | [
+      .number, .headRefOid[:8], (if .isDraft then "draft" else "in review" end),
+      ([.statusCheckRollup[] | (.conclusion | select(. != "")) // .status // .state // "UNKNOWN"]
+        | group_by(.) | map("\(.[0])=\(length)") | join(" "))
+    ] | @tsv'
+  ```
+
+  Use this snapshot to decide where to look next. It can omit checks,
+  and another push can replace the commit. Verify the current head below.
 - Before calling a pull request green, list its jobs by name on the head
   commit: a draft's runs show success while the macOS, Windows and Audio
   Unit jobs were skipped.
@@ -616,7 +632,12 @@ and IDs already defined on the base branch, so two follow-ups to the same
 item can proceed. This read-only GitHub check runs only in CI. If GitHub
 cannot supply the records, Lint fails and you can re-run it.
 
-`scripts/check_repository.py` runs in pre-commit and lint CI. It checks that:
+The repository checker runs in pre-commit and lint CI. Its tests run
+synthetic trees in one Python process and compare the results with the
+command line for a passing and a failing tree. The Git tests use real
+repositories (TEST-10).
+
+`scripts/check_repository.py` checks that:
 
 - every TODO ID mentioned in the maintained documentation or a
   [change fragment](#change-fragments) is defined in TODO, ticked in a
