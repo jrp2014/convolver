@@ -36,8 +36,8 @@ ASAN_OPTIONS=quarantine_size_mb=64 build-fuzz/fuzz_config_text corpus tests/fuzz
 ```
 
 Fuzz into a scratch corpus directory, not `seeds/`, so libFuzzer's new inputs do
-not end up in the repository. The smaller ASan quarantine keeps the memory
-limit about the harness's own use
+not end up in the repository. The smaller ASan quarantine stops ASan's own hold
+on freed memory from reaching the memory limit
 ([why](../../docs/develop/testing.md#fuzz-smoke-tests-and-longer-campaigns)). CI (`.github/workflows/fuzz.yml`) runs each target
 with these options, side by side through `scripts/fuzz_campaigns.sh`: for 60
 seconds on `main` and on the pull requests that change what the targets are

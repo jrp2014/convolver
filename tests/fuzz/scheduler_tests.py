@@ -297,11 +297,13 @@ class KeepCorpusTests(unittest.TestCase):
         for name, size in inputs.items():
             (folder / name).write_bytes(name.encode()[:1] * size)
 
-    def keep(self, *targets, max_kib='4', merge='pass'):
+    def keep(self, *targets, max_kib='4', merge='pass', asan=None):
         command = ['bash', str(KEEP), '--build', str(self.build), '--output', str(self.output)]
         command += ['--kept', str(self.kept), '--max-kib', max_kib, *targets]
         environment = dict(os.environ, RECORD=str(self.record), MERGE=merge)
         environment.pop('ASAN_OPTIONS', None)
+        if asan is not None:
+            environment['ASAN_OPTIONS'] = asan
         return subprocess.run(command, capture_output=True, text=True, env=environment, timeout=60, check=False)
 
     def kept_sizes(self, target):
@@ -331,6 +333,15 @@ class KeepCorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             (self.record / 'fuzz_alpha.merge-asan').read_text(encoding='utf-8').strip(), 'quarantine_size_mb=64'
+        )
+
+    def test_merge_puts_callers_asan_options_last(self):
+        self.corpus('alpha', {'a': 10})
+        result = self.keep('alpha', asan='quarantine_size_mb=16')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (self.record / 'fuzz_alpha.merge-asan').read_text(encoding='utf-8').strip(),
+            'quarantine_size_mb=64:quarantine_size_mb=16',
         )
 
     def test_drops_the_largest_inputs_to_fit_the_bound(self):
