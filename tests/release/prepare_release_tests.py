@@ -218,48 +218,48 @@ class Fixture(unittest.TestCase):
     OLDER_TAG_LACKS = ()
     MACOS_BASELINE = 'macOS 15'
 
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.temp = Path(temp.name)
-        self.version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-        self.tag = 'v' + self.version
-        # A checkout of the tag: VERSION and the release policy, committed.
-        self.tagged = self.temp / 'tagged'
-        (self.tagged / 'packaging').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'VERSION', self.tagged / 'VERSION')
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._template_dir = tempfile.TemporaryDirectory(prefix='convolver-prepare-template-')
+        template = Path(cls._template_dir.name)
+        cls._version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+        cls._tag = 'v' + cls._version
+        tagged = template / 'tagged'
+        (tagged / 'packaging').mkdir(parents=True)
+        shutil.copyfile(ROOT / 'VERSION', tagged / 'VERSION')
         # Every tag before REL-1 has a policy without production rules.
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform.pop('production', None)
             if platform['os'] == 'Darwin':
-                platform['baseline_candidate'] = self.MACOS_BASELINE
-        policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in self.OLDER_TAG_LACKS]
-        (self.tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2), encoding='utf-8')
-        git(self.tagged, 'init', '-q')
-        git(self.tagged, 'add', '.')
-        git(self.tagged, '-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', 'fixture')
-        self.commit = git(self.tagged, 'rev-parse', 'HEAD')
-        self.policy = load_policy(self.tagged / 'packaging/release-policy.json')
+                platform['baseline_candidate'] = cls.MACOS_BASELINE
+        policy['platforms'] = [p for p in policy['platforms'] if p['id'] not in cls.OLDER_TAG_LACKS]
+        (tagged / 'packaging/release-policy.json').write_text(json.dumps(policy, indent=2), encoding='utf-8')
+        git(tagged, 'init', '-q')
+        git(tagged, 'add', '.')
+        git(tagged, '-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', 'fixture')
+        cls._commit = git(tagged, 'rev-parse', 'HEAD')
+        cls._policy = load_policy(tagged / 'packaging/release-policy.json')
         # The complete-preview-candidate files, as collect_candidate.py leaves them.
-        self.root = self.temp / 'candidate'
-        self.root.mkdir()
-        assets = [self.asset('Convolver-source.tar.gz', 'source')]
+        root = template / 'candidate'
+        root.mkdir()
+        assets = [cls._make_asset(root, 'Convolver-source.tar.gz', 'source')]
         platforms = []
-        for platform in self.policy['platforms']:
-            name = platform['artifact'].format(version=self.version)
-            assets.append(self.asset(name, 'binary'))
+        for platform in cls._policy['platforms']:
+            name = platform['artifact'].format(version=cls._version)
+            assets.append(cls._make_asset(root, name, 'binary'))
             installers = []
             if platform['os'] in ('Darwin', 'Windows'):
                 suffix = '-unsigned.pkg' if platform['os'] == 'Darwin' else '-unsigned-setup.exe'
                 installers = [name.replace('.zip', suffix)]
-                assets.append(self.asset(installers[0], 'installer'))
-            assets.append(self.asset(platform['id'] + '-artifact-manifest.json', 'manifest'))
+                assets.append(cls._make_asset(root, installers[0], 'installer'))
+            assets.append(cls._make_asset(root, platform['id'] + '-artifact-manifest.json', 'manifest'))
             platforms.append(
                 {
                     'id': platform['id'],
                     'artifact': name,
-                    'source_commit': self.commit,
+                    'source_commit': cls._commit,
                     'formats': platform['formats'],
                     'source': 'Convolver-source.tar.gz',
                     'notices': ['licenses/Convolver.txt'],
@@ -268,15 +268,41 @@ class Fixture(unittest.TestCase):
             )
         candidate = {
             'schema': 1,
-            'version': self.version,
-            'source_commit': self.commit,
+            'version': cls._version,
+            'source_commit': cls._commit,
             'assets': assets,
             'platforms': platforms,
         }
-        (self.root / 'candidate.json').write_text(json.dumps(candidate), encoding='utf-8')
-        (self.root / 'SHA256SUMS').write_text(
+        (root / 'candidate.json').write_text(json.dumps(candidate), encoding='utf-8')
+        (root / 'SHA256SUMS').write_text(
             ''.join(f'{a["sha256"]}  {a["name"]}\n' for a in sorted(assets, key=lambda a: a['name'])), encoding='utf-8'
         )
+        cls._template_tagged = tagged
+        cls._template_root = root
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._template_dir.cleanup()
+        super().tearDownClass()
+
+    @staticmethod
+    def _make_asset(root, name, kind):
+        path = root / name
+        path.write_bytes(name.encode() * 3)
+        return {'name': name, 'sha256': sha256(path), 'kind': kind}
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+        self.version = self._version
+        self.tag = self._tag
+        self.tagged = self.temp / 'tagged'
+        self.root = self.temp / 'candidate'
+        shutil.copytree(self._template_tagged, self.tagged)
+        shutil.copytree(self._template_root, self.root)
+        self.commit = self._commit
+        self.policy = load_policy(self.tagged / 'packaging/release-policy.json')
         self.run_record = {
             'id': 42,
             'path': '.github/workflows/release.yml',
@@ -289,9 +315,7 @@ class Fixture(unittest.TestCase):
         self.output = self.temp / 'out'
 
     def asset(self, name, kind):
-        path = self.root / name
-        path.write_bytes(name.encode() * 3)
-        return {'name': name, 'sha256': sha256(path), 'kind': kind}
+        return self._make_asset(self.root, name, kind)
 
 
 class PrepareReleaseTests(Fixture):
