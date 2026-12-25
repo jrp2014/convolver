@@ -110,7 +110,7 @@ commands from the source directory.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHMARKS=ON
-cmake --build build --parallel
+cmake --build build --parallel "$(getconf _NPROCESSORS_ONLN)"
 ```
 
 Check the build with the same stereo example.
