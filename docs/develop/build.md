@@ -334,7 +334,7 @@ x64:
 | `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
-| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the Qt 6 window program where Qt 6 is installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
+| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the Qt 6 and GTK 4 window programs where those toolkits are installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
 | `CONVOLVER_PLUGINVAL`, `CONVOLVER_PLUGINVAL_ARGS` | empty | Optional pluginval executable and extra options for the host-compatibility tests |
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
@@ -620,6 +620,11 @@ has no window on Linux. With it, on Linux:
   window program `convolver-window-qt6` is built and copied beside the
   plug-in's library in its bundle, also when the plug-in alone is built
   (`--target convolver_vst3`);
+- where GTK 4 with its X11 backend (`libgtk-4-dev`) and libX11-xcb
+  (`libx11-xcb-dev`) are installed, the window program
+  `convolver-window-gtk4` is built and copied the same way. The plug-in
+  starts the Qt 6 program when both are there; the environment's
+  `CONVOLVER_WINDOW_FACE=gtk4` names the other;
 - CTest gains `window.program` (the messages, starting, stopping and
   collecting a program, and the holder's refusals without a display), which
   needs no display, and `vst3.editor` (the view with a test as the host and
@@ -635,15 +640,22 @@ has no window on Linux. With it, on Linux:
   the plug-in's library names no desktop library, and in a build without
   sanitizers the VST3 SDK's validator scans and plays it with no display
   while the dynamic linker loads none;
-- CTest gains `window.face.qt6.100`, `.150` and `.200`: the Qt 6 program in
-  a real X11 window at those desktop scales, used through the accessibility
-  interface, the pointer and the keyboard
+- CTest gains `window.face.qt6.100`, `.150` and `.200`, and the same for
+  `gtk4`: each window program in a real X11 window at those desktop scales,
+  used through the accessibility interface, the pointer and the keyboard
   ([`tests/window/faces_test.py`](../../tests/window/faces_test.py) lists
   what it checks). Each starts a virtual display, a window manager and the
   accessibility bus of its own, so it needs `xvfb`, `openbox`, `xdotool`,
-  `x11-utils`, `dbus`, `at-spi2-core`, `python3-gi` and
+  `x11-utils`, `x11-xserver-utils` (for `xrdb`, which sets the text's size
+  as a desktop does for GTK), `dbus`, `at-spi2-core`, `python3-gi` and
   `gir1.2-atspi-2.0`, and `imagemagick` for the picture it keeps in
-  `window/faces/` of the build folder and for measuring what is drawn;
+  `window/faces/` of the build folder and for comparing what is drawn;
+- where GNOME's window manager is installed (`mutter`), CTest gains
+  `window.face.qt6.mutter` and `window.face.gtk4.mutter`: the same journey
+  at 100% under Mutter, which composes the screen and tells a toolkit when
+  it has shown a picture. Openbox does neither, and the GTK 4 program's
+  window stayed at its first picture under Mutter until it was told not to
+  wait;
 - where Qt's GTK platform theme is installed (`qt6-gtk-platformtheme`),
   CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
   GTK's file dialog, which Qt shows in place of its own on a GNOME

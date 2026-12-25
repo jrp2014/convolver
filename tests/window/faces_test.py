@@ -15,7 +15,10 @@ second instance in the same host whose program is killed while the first
 goes on, the host closing its window first, reopening at once with another
 size, reopening on a desktop whose scale has changed, the program ended
 from outside, and the host killed with its window open. With --scale it
-starts on a scaled desktop. With --dialog gtk3 the file dialog is GTK's,
+starts on a scaled desktop. With --window-manager the window manager is
+GNOME's (Mutter, which composes the screen and tells a toolkit when it has
+shown a picture) or KDE's (KWin) in place of Openbox. With --dialog gtk3 the
+file dialog is GTK's,
 which Qt shows in place of its own on a GNOME desktop (through its GTK
 platform theme, qt6-gtk-platformtheme): the same journey, without the one
 step whose order of events a dialog on a connection of its own cannot be
@@ -24,7 +27,8 @@ given.
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
 
-Needs Xvfb, openbox, xdotool, xwininfo and xprop (x11-utils), dbus-daemon,
+Needs Xvfb, openbox (or the window manager asked for), xdotool, xwininfo, xprop and xev (x11-utils), xrdb
+(x11-xserver-utils), dbus-daemon,
 the AT-SPI bus launcher (at-spi2-core) and PyGObject with the Atspi
 introspection data (python3-gi, gir1.2-atspi-2.0); import, identify and
 convert (ImageMagick) for the pictures and what is drawn.
@@ -45,7 +49,7 @@ from pathlib import Path
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
 # How long after its file dialog closes the window takes the keyboard back
-# (keyboard_back in plugins/window/qt6/main.cpp), in seconds.
+# (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
 
 
@@ -262,6 +266,7 @@ class Screen:
                 name
                 for name, state in (
                     ('focusable', self.atspi.StateType.FOCUSABLE),
+                    ('has the keyboard', self.atspi.StateType.FOCUSED),
                     ('checked', self.atspi.StateType.CHECKED),
                     ('showing', self.atspi.StateType.SHOWING),
                 )
@@ -271,6 +276,17 @@ class Screen:
             if self.role(node) == 'text' and self.typed(node):
                 lines += [f'{"  " * (depth + 1)}| {line}' for line in self.typed(node).split('\n')]
         return '\n'.join(lines)
+
+    def focused(self, application):
+        """The control that has the keyboard, in any of the application's windows."""
+        for node, _ in self.walk(application):
+            try:
+                node.clear_cache()
+                if node.get_state_set().contains(self.atspi.StateType.FOCUSED):
+                    return node
+            except Exception:  # noqa: BLE001, S112, PERF203
+                continue
+        return None
 
     def focused_entry(self, application):
         """The text box that has the keyboard, in any of the application's windows."""
@@ -296,10 +312,7 @@ class Screen:
 
     def press(self, node):
         """Does the control's first action, as a screen reader's user would."""
-        require(
-            node.get_action_iface() is not None and node.get_n_actions() >= 1,
-            f'"{self.text(node)}" offers a screen reader no action',
-        )
+        require(self.has_action(node), f'"{self.text(node)}" offers a screen reader no action')
         require(self.atspi.Action.do_action(node, 0), 'the control refused its action')
 
     def process(self, application):
@@ -309,11 +322,14 @@ class Screen:
         node.clear_cache()
         return node.get_state_set().contains(self.atspi.StateType.CHECKED)
 
-    def box(self, node):
-        """Where the node says it is on the screen: left, top, width, height."""
+    def box(self, node, *, in_window=False):
+        """Where the node says it is, on the screen or within its window: left, top, width, height."""
         node.clear_cache()
-        box = node.get_extents(self.atspi.CoordType.SCREEN)
+        box = node.get_extents(self.atspi.CoordType.WINDOW if in_window else self.atspi.CoordType.SCREEN)
         return box.x, box.y, box.width, box.height
+
+    def has_action(self, node):
+        return node.get_action_iface() is not None and node.get_n_actions() >= 1
 
 
 CHOOSE = 'Choose Filter…'
@@ -329,6 +345,12 @@ GTK_ROUNDS = 8
 # Programs that draw a window manager's frames, by the name in WM_CLASS.
 FRAMES = ('mutter-x11-frames',)
 REOPEN = "Close and reopen the plug-in's window to start it again."
+# How each window manager is started.
+WINDOW_MANAGERS = {
+    'openbox': ['openbox'],
+    'mutter': ['mutter', '--x11', '--sm-disable'],
+    'kwin': ['kwin_x11'],
+}
 
 
 def write_wav(path):
@@ -389,20 +411,40 @@ def root_children(env):
     for number, width, height, x, y in re.findall(
         r'^\s+(0x[0-9a-f]+) .*?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)', out, re.MULTILINE
     ):
-        if int(width) > 8 and int(height) > 8:
+        # A toolkit may keep a window it has taken off the screen (GTK keeps
+        # its tooltip's), so each is asked whether it is shown.
+        if (
+            int(width) > 8
+            and int(height) > 8
+            and 'Map State: IsViewable' in run(['xwininfo', '-id', number], env).stdout
+        ):
             found[int(number, 16)] = (int(x), int(y), int(width), int(height))
     return found
 
 
+def text_resolution(env, scale):
+    """Sets the text's size for the programs that start from now on, as a desktop does: 96 dots to the inch is 100%."""
+    subprocess.run(
+        ['xrdb', '-nocpp', '-merge'], env=env, input=f'Xft.dpi: {round(96 * scale)}\n', text=True, check=True
+    )
+
+
 def kept_name(args):
     """What this run's files in --keep are called."""
-    return f'{args.face}-scale-{args.scale:g}' + ('' if args.dialog == 'qt' else f'-{args.dialog}-dialog')
+    return (
+        f'{args.face}-scale-{args.scale:g}'
+        + ('' if args.dialog == 'qt' else f'-{args.dialog}-dialog')
+        + ('' if args.window_manager == 'openbox' else f'-{args.window_manager}')
+    )
 
 
-def check(args, env, scratch, notes, own_libraries):
+def check(args, env, scratch, notes, host_libraries):
     screen = Screen()
     scale = args.scale
     own_dialog = args.dialog != 'qt'  # The desktop's own file dialog, not Qt's.
+    gtk_dialog = own_dialog or args.face == 'gtk4'  # GTK's file dialog, whoever shows it.
+    # GTK scales its windows by whole numbers only, and enlarges its text by the rest.
+    whole = max(1, int(scale))
     kept_as = kept_name(args)
     least = (round(560 * scale), round(220 * scale))
     good, bad, third = scratch / 'room.wav', scratch / 'notes.wav', scratch / 'hall.wav'
@@ -476,12 +518,12 @@ def check(args, env, scratch, notes, own_libraries):
         )
         return int(counted.stdout or 0)
 
-    def drawn_width(node, units):
-        """How wide what is drawn in a node's box is, in pixels: the box without the plain edges around it.
+    def drawn_width(box):
+        """How wide what is drawn in a control's box is, in pixels: the box without the plain edges around it.
 
-        `units` is how many pixels one unit of the node's box is.
+        `box` is where the control is on the screen, in pixels.
         """
-        left, top, width, height = (round(n * units) for n in screen.box(node))
+        left, top, width, height = box
         if width <= 0 or height <= 0:
             return 0
         picture = subprocess.run(
@@ -501,6 +543,36 @@ def check(args, env, scratch, notes, own_libraries):
         # One colour: nothing is drawn there, and trimming leaves the whole box.
         return int(found[0]) if len(found) == 2 and int(found[1]) > 1 else 0
 
+    def settled(read, what):
+        """What `read` gives once it gives the same twice, a moment apart, and not nothing.
+
+        A picture taken as a control's words change may still show the
+        words from before: a window manager that composes the screen
+        (Mutter) shows a change a frame or two later.
+        """
+        last = [None]
+
+        def same():
+            now = read()
+            agreed = now and now == last[0]
+            last[0] = now
+            if not agreed:
+                time.sleep(0.15)
+            return agreed and now
+
+        return wait_for(same, what)
+
+    def picture(box):
+        """What is drawn in a box on the screen, as the user sees it: a number for the picture."""
+        left, top, width, height = box
+        taken = subprocess.run(
+            ['import', '-window', 'root', '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'rgb:-'],
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        return hash(taken.stdout) if taken.stdout else None
+
     def holder_alone(area):
         """The holder is in the plug-in's area, with nothing in it."""
         inside = geometry(env, area)[1]
@@ -518,9 +590,7 @@ def check(args, env, scratch, notes, own_libraries):
     # display named at all it says "failed", which stops the window being
     # offered in this host's run. (It said "failed" for both.)
     program = str(Path(args.host).parent / f'convolver-window-{args.face}')
-    alone = {key: value for key, value in env.items() if key not in ('DISPLAY', 'LD_LIBRARY_PATH')}
-    if own_libraries:
-        alone['LD_LIBRARY_PATH'] = own_libraries
+    alone = {key: value for key, value in env.items() if key != 'DISPLAY'}
     said = first_words(program, dict(alone, DISPLAY=':convolver-no-such-display'))
     require(
         [kind for kind, _ in said] == [1, 21]
@@ -533,7 +603,7 @@ def check(args, env, scratch, notes, own_libraries):
         f'with no display named, the face sent {said}',
     )
 
-    host = Host(args.host, env, scratch / 'host.txt')
+    host = Host(args.host, dict(env, LD_LIBRARY_PATH=host_libraries), scratch / 'host.txt')
     one, two = Instance(host), Instance(host, 2)
     killed = False
     try:
@@ -570,19 +640,53 @@ def check(args, env, scratch, notes, own_libraries):
             return x0 <= box[0] and box[0] + box[2] <= x0 + size[0] and y0 <= box[1] and box[1] + box[3] <= y0 + size[1]
 
         scaled = tuple(round(n * scale) for n in said)
-        require(
-            within(said, left, upper) or within(scaled, left, upper),
-            f'Bypass is said to be at {said} on the screen; its window is at {left}, {upper}',
-        )
-        units = 1 if within(said, left, upper) else scale
-        notes.append(
-            'Positions offered to a screen reader or magnifier: on the screen, in '
-            + ("the screen's pixels." if units == 1 else f"the toolkit's units of {units:g} pixels.")
-        )
+        # A toolkit that says only where a control is within its window
+        # (GTK 4): the place of the window is added here, as a screen reader
+        # or a magnifier would have to and cannot.
+        in_window = not (within(said, left, upper) or within(scaled, left, upper))
+        if in_window:
+            inside = tuple(n * whole for n in screen.box(bypass, in_window=True))
+            require(
+                args.face == 'gtk4' and within(inside, 0, 0),
+                f'Bypass is said to be at {said} on the screen and {inside} in its window, which is at {left}, {upper}',
+            )
+            units = whole
+            notes.append(
+                'Positions offered to a screen reader or magnifier: within the window only. On the screen, '
+                f'Bypass is said to be at {said[0]}, {said[1]}; it is at {left + inside[0]}, {upper + inside[1]}.'
+            )
+        else:
+            units = 1 if within(said, left, upper) else scale
+            notes.append(
+                'Positions offered to a screen reader or magnifier: on the screen, in '
+                + ("the screen's pixels." if units == 1 else f"the toolkit's units of {units:g} pixels.")
+            )
+
+        def window_place(node):
+            """Where on the screen the window of a face's control is: the place of the plug-in's area it fills."""
+            process = node.get_process_id()
+            for instance in (one, two):
+                found = instance.windows()
+                if not found:
+                    continue
+                for holder in geometry(env, found[1])[1]:
+                    for own in geometry(env, holder[0])[1]:
+                        if f'= {process}\n' in run(['xprop', '-id', str(own[0]), '_NET_WM_PID'], env).stdout:
+                            return place_of(found[1])
+            raise Failure(f"no window of process {process} in a plug-in's area")
+
+        def pixels(node, by=None):
+            """Where a control is on the screen, in pixels: left, top, width, height."""
+            by = units if by is None else by
+            if not in_window:
+                return tuple(round(n * by) for n in screen.box(node))
+            box = tuple(round(n * by) for n in screen.box(node, in_window=True))
+            left, upper = window_place(node)
+            return left + box[0], upper + box[1], box[2], box[3]
 
         def centre(node, by=None):
             """The middle of a control on the screen, in pixels, for the pointer."""
-            box = tuple(round(n * (units if by is None else by)) for n in screen.box(node))
+            box = pixels(node, by)
             return box[0] + box[2] // 2, box[1] + box[3] // 2
 
         def click(node, by=None):
@@ -601,11 +705,27 @@ def check(args, env, scratch, notes, own_libraries):
             return x, y
 
         # Bypass through the accessibility interface, as a screen reader's
-        # user sets it.
-        screen.press(bypass)
+        # user sets it. Where the toolkit offers no action for a check box
+        # (GTK 4.14), the record says so and the pointer sets it.
+        unchecked = settled(lambda: picture(pixels(bypass)), 'Bypass to be drawn')
+        if args.face == 'qt6' or screen.has_action(bypass):
+            screen.press(bypass)
+            notes.append('Bypass can be set through the accessibility interface.')
+        else:
+            notes.append(
+                'Bypass offers the accessibility interface no action: it is set by the keyboard or the pointer only.'
+            )
+            click(bypass)
         wait_for(lambda: one.state('bypass') == '1', 'Bypass to reach the plug-in')
         wait_for(lambda: screen.checked(bypass), 'the check box to show Bypass on')
         xdo('mousemove', '5', '5')
+        # And the user sees it: what a screen reader is told is not what is
+        # drawn. (A window whose picture stayed as it first was passed every
+        # other step here.)
+        wait_for(
+            lambda: (now := settled(lambda: picture(pixels(bypass)), 'Bypass to be drawn')) != unchecked and now,
+            'the check box to be drawn checked: its picture on the screen is as it was before',
+        )
 
         # A tooltip appears by the pointer, not elsewhere on the screen.
         # The answer is how wide it was.
@@ -659,6 +779,39 @@ def check(args, env, scratch, notes, own_libraries):
         wait_for(lambda: one.state('bypass') == '1', 'Space on Bypass, with the pointer outside the window')
         require(host.count('host-key') == 0, "the host got the window's key press")
 
+        # Tab goes round the window's controls and stays in the window: from
+        # Bypass it reaches Choose Filter and comes back, and the host gets
+        # none of the keys.
+        def keyboard_x():
+            return run(['xdotool', 'getwindowfocus', '-f'], env).stdout.strip()
+
+        def with_focus():
+            found = screen.focused(face)
+            return found and f'{screen.role(found)} "{screen.text(found)}"'
+
+        start = wait_for(with_focus, 'a control with the keyboard after a click on Bypass')
+        require('Bypass' in start, f'after a click on Bypass the keyboard is with {start}')
+        stops = []
+        for _ in range(8):
+            before = with_focus()
+            xdo('key', 'Tab')
+            stops.append(
+                wait_for(
+                    lambda before=before: (now := with_focus()) != before and now,
+                    lambda before=before: (
+                        f'Tab to move on from {before}, after {stops}: the keyboard is with {with_focus()}; '
+                        f'the X server says window {keyboard_x()}\n{screen.listing(face)}'
+                    ),
+                    limit=5,
+                )
+            )
+            if stops[-1] == start:
+                break
+        require(stops[-1] == start, f'Tab from {start} went to {", ".join(stops)} and did not come back')
+        require(any(CHOOSE in stop for stop in stops), f'Tab from {start} did not reach Choose Filter: {stops}')
+        require(host.count('host-key') == 0, "the host got the window's Tab keys")
+        notes.append('Tab from Bypass goes to: ' + ', then '.join(stops) + '.')
+
         # Choose Filter: the dialog belongs to the host's window and gets
         # the keyboard.
         def dialog_since(before):
@@ -680,11 +833,21 @@ def check(args, env, scratch, notes, own_libraries):
                 lambda: run(['xdotool', 'getwindowfocus'], env).stdout.strip() == str(window),
                 'the file dialog to get the keyboard',
             )
-            if own_dialog:
+            if gtk_dialog:
                 # GTK's dialog shows its box for a name at the first letter typed.
                 xdo('type', '--delay', '8', str(path))
                 entry = wait_for(lambda: screen.focused_entry(dialog()), "the file dialog's box for a name")
-                wait_for(lambda: screen.typed(entry) == str(path), 'the typed path')
+                # Letters typed while the box is coming up can go astray:
+                # typed again over what is there, as a person would.
+                for attempt in range(3):
+                    try:
+                        wait_for(lambda: screen.typed(entry) == str(path), 'the typed path', limit=3)
+                        break
+                    except Failure:
+                        require(attempt < 2, f'the file dialog shows "{screen.typed(entry)}", not the typed path')
+                        notes.append(f'The file dialog showed "{screen.typed(entry)}" for "{path}": typed again.')
+                        xdo('key', 'ctrl+a')
+                        xdo('type', '--delay', '8', str(path))
             else:
                 entry = wait_for(lambda: screen.focused_entry(face), "the file dialog's box for a name")
                 for attempt in range(3):
@@ -745,7 +908,7 @@ def check(args, env, scratch, notes, own_libraries):
 
         def stays_in_host(when):
             require(fills(area) == size, f"{when}, the face's window is {fills(area)} in an area of {size}")
-            box = tuple(round(n * units) for n in screen.box(bypass))
+            box = pixels(bypass)
             require(within(box, *place_of(area)), f'{when}, Bypass is at {box}, outside the area at {place_of(area)}')
             for _ in range(2):
                 wanted = '0' if one.state('bypass') == '1' else '1'
@@ -780,18 +943,21 @@ def check(args, env, scratch, notes, own_libraries):
         # What is drawn, which a screen reader's texts do not say: read as
         # HTML the name would be drawn as "room.wav", as wide as the first
         # filter's name is. The tooltip the same.
-        tagged_drawn = wait_for(lambda: drawn_width(named, units), 'the name with its angle brackets to be drawn')
+        tagged_drawn = settled(lambda: drawn_width(pixels(named)), 'the name with its angle brackets to be drawn')
         tagged_tip = tooltip('for a name with angle brackets', named, "the name's")
         choose(good)
         wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter to load again')
         named = wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window again")
-        plain_drawn = wait_for(lambda: drawn_width(named, units), "the first filter's name to be drawn")
+        plain_drawn = settled(lambda: drawn_width(pixels(named)), "the first filter's name to be drawn")
         plain_tip = tooltip("for the first filter's name", named, "the name's")
         brackets = round(BRACKETS * scale)
         # A name that does not fit is shortened, and says nothing here: the
         # desktop's own look may leave the name less room than Qt's.
-        room = round(screen.box(named)[2] * units) - plain_drawn
-        require(room >= 4 * brackets or own_dialog, f'"room.wav" has {room} pixels to spare: too few to compare names')
+        room = pixels(named)[2] - plain_drawn
+        require(
+            room >= 4 * brackets or own_dialog or args.face != 'qt6',
+            f'"room.wav" has {room} pixels to spare: too few to compare names',
+        )
         if room >= 4 * brackets:
             require(
                 tagged_drawn >= plain_drawn + brackets,
@@ -860,7 +1026,7 @@ def check(args, env, scratch, notes, own_libraries):
         # The desktop's own dialog takes a varying time to go, and the
         # window must wait for it each time: several times over, since the
         # earlier code got the keyboard back about every second time.
-        for time_round in range(GTK_ROUNDS if own_dialog else 1):
+        for time_round in range(GTK_ROUNDS if gtk_dialog else 1):
             try:
                 wait_for(lambda: keyboard() == str(inside[0]), 'the keyboard', limit=5)
             except Failure:
@@ -1025,7 +1191,8 @@ def check(args, env, scratch, notes, own_libraries):
             wait_for(lambda given=given: fills(area) == given, f"the face's window to become {given}")
         # A host that resizes its window and tells the view nothing: the
         # program takes its size from the host's window all the same.
-        bare = (least[0] + 130, least[1] + 50)
+        # An odd size: at 200% a toolkit's whole units do not reach it.
+        bare = (least[0] + 131, least[1] + 51)
         one.done(f'area {bare[0]} {bare[1]}', 'sized ')
         wait_for(lambda: fills(area) == bare, f"the face's window to follow the host's to {bare}")
         require(screen.find(face, CHECKS, 'Bypass') is not None, 'the controls went with the resize')
@@ -1053,7 +1220,7 @@ def check(args, env, scratch, notes, own_libraries):
             if not now:
                 return False
             left, upper = place_of(area)
-            box = tuple(round(n * units) for n in screen.box(bypass))
+            box = pixels(bypass)
             return (
                 left <= box[0]
                 and box[0] + box[2] <= left + now[0]
@@ -1065,7 +1232,7 @@ def check(args, env, scratch, notes, own_libraries):
             bypass_in_area,
             lambda: (
                 'the face to say where Bypass is after the host moved its area to another window and the user '
-                f'moved that: it says {screen.box(bypass)}, and the area is at {place_of(area)}'
+                f'moved that: it says {pixels(bypass)}, and the area is at {place_of(area)}'
             ),
         )
         tooltip("after the host moved the plug-in's area to another window")
@@ -1181,7 +1348,11 @@ def check(args, env, scratch, notes, own_libraries):
         one.done('remove', 'removed')
         wait_for(lambda: not programs(), 'the program to go with the window')
         one.done('area 560 220', 'sized ')
-        host.say(f'setenv QT_SCALE_FACTOR {after:g}')
+        if args.face == 'qt6':
+            host.say(f'setenv QT_SCALE_FACTOR {after:g}')
+        else:
+            host.say(f'setenv GDK_SCALE {after:g}')
+            text_resolution(env, 1.0)
         asked = one.count('asked ')
         one.say('attach')
         wait_for(lambda: one.windows() != (top, area), 'the host window at the new scale')
@@ -1201,8 +1372,7 @@ def check(args, env, scratch, notes, own_libraries):
         notes.append(f'Reopened at scale {after:g}: {resized[0]} x {resized[1]} pixels.')
         bypass = screen.find(face, CHECKS, 'Bypass')
         size = resized
-        box = screen.box(bypass)
-        by = 1 if within(box, *place_of(area)) else after
+        by = after if in_window or not within(screen.box(bypass), *place_of(area)) else 1
         click(bypass, by)
         wait_for(lambda: one.state('bypass') == '1', 'a click on Bypass at the new scale')
 
@@ -1268,13 +1438,19 @@ def check(args, env, scratch, notes, own_libraries):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--host', required=True, help='the test host program (convolver_vst3_x11_host)')
-    parser.add_argument('--face', required=True, choices=('qt6',))
+    parser.add_argument('--face', required=True, choices=('qt6', 'gtk4'))
     parser.add_argument('--scale', type=float, default=1.0, help='the desktop scale to imitate')
     parser.add_argument(
         '--dialog',
         choices=('qt', 'gtk3'),
         default='qt',
         help="the file dialog: Qt's own, or GTK's, which Qt shows on a GNOME desktop (needs Qt's gtk3 platform theme)",
+    )
+    parser.add_argument(
+        '--window-manager',
+        choices=tuple(WINDOW_MANAGERS),
+        default='openbox',
+        help="the window manager: Openbox, GNOME's Mutter (which composes the screen) or KDE's KWin",
     )
     parser.add_argument('--keep', help='a folder for the picture and the accessibility list')
     args = parser.parse_args()
@@ -1285,11 +1461,12 @@ def main():
         tool
         for tool in (
             'Xvfb',
-            'openbox',
+            WINDOW_MANAGERS[args.window_manager][0],
             'xdotool',
             'xwininfo',
             'xprop',
             'xev',
+            'xrdb',
             'dbus-daemon',
             'import',
             'identify',
@@ -1319,6 +1496,7 @@ def main():
             # Toolkits offer their controls to AT-SPI only when asked or
             # when a screen reader runs; the test asks.
             QT_LINUX_ACCESSIBILITY_ALWAYS_ON='1',
+            GTK_A11Y='atspi',
             # The faces link the sanitizers' runtime in a sanitizer build;
             # the toolkits leak by design at exit.
             ASAN_OPTIONS=os.environ.get('ASAN_OPTIONS', 'detect_leaks=0'),
@@ -1329,18 +1507,23 @@ def main():
         # program is started without the host's library settings, and so
         # loads the system's.
         (scratch / 'host-libraries').mkdir()
-        for name in ('libQt6Core.so.6', 'libQt6Gui.so.6', 'libQt6Widgets.so.6'):
+        for name in ('libQt6Core.so.6', 'libQt6Gui.so.6', 'libQt6Widgets.so.6', 'libgtk-4.so.1'):
             (scratch / 'host-libraries' / name).write_text('Not a library.\n', encoding='utf-8')
-        own_libraries = env.get('LD_LIBRARY_PATH')  # What this test itself was started with.
-        env['LD_LIBRARY_PATH'] = os.pathsep.join(
+        # The host alone is given that folder: the window manager and the
+        # desktop's own programs load the same toolkits (Mutter draws its
+        # frames with GTK 4).
+        host_libraries = os.pathsep.join(
             part for part in (str(scratch / 'host-libraries'), env.get('LD_LIBRARY_PATH')) if part
         )
         if args.dialog == 'gtk3':
             # As on a GNOME desktop: Qt takes the desktop's look and its file dialog from GTK.
             env.update(QT_QPA_PLATFORMTHEME='gtk3')
+        whole = max(1, int(args.scale))
         if args.scale != 1:
-            # As a desktop sets a scale for the toolkit.
-            env.update(QT_SCALE_FACTOR=f'{args.scale:g}')
+            # As a desktop sets a scale for each toolkit. GTK scales its X11
+            # windows by whole numbers only; the rest of a fractional scale
+            # is the text's resolution (text_resolution(), below).
+            env.update(QT_SCALE_FACTOR=f'{args.scale:g}', GDK_SCALE=str(whole))
         try:
             read, write = os.pipe()
             xvfb = subprocess.Popen(
@@ -1362,17 +1545,23 @@ def main():
             )
             started.append(bus)
             env['DBUS_SESSION_BUS_ADDRESS'] = bus.stdout.readline().strip()
-            started.append(subprocess.Popen(['openbox'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            started.append(
+                subprocess.Popen(
+                    WINDOW_MANAGERS[args.window_manager], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
+            )
             started.append(
                 subprocess.Popen(
                     [launcher, '--launch-immediately'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
             )
+            if args.face == 'gtk4':
+                text_resolution(env, args.scale / whole)
             time.sleep(1.0)
             os.environ.update(
                 {key: env[key] for key in ('DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'HOME')}
             )
-            check(args, env, scratch, notes, own_libraries)
+            check(args, env, scratch, notes, host_libraries)
         except Failure as error:
             failure = str(error)
         finally:
@@ -1384,7 +1573,11 @@ def main():
                 except subprocess.TimeoutExpired:  # noqa: PERF203
                     process.kill()
     record = '\n\n'.join(notes)
-    ran = f'{args.face}, scale {args.scale:g}' + ('' if args.dialog == 'qt' else f", {args.dialog}'s file dialog")
+    ran = (
+        f'{args.face}, scale {args.scale:g}'
+        + ('' if args.dialog == 'qt' else f", {args.dialog}'s file dialog")
+        + ('' if args.window_manager == 'openbox' else f', under {args.window_manager}')
+    )
     if args.keep:
         (Path(args.keep) / f'{kept_name(args)}.txt').write_text(record + '\n', encoding='utf-8')
     if failure:

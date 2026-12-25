@@ -45,6 +45,17 @@
   window now waits for the dialog to go, and `window.face.qt6.gtk-dialog`
   runs the journey with it where Qt's GTK platform theme is installed.
 
+- The prototype has a second window program, drawn with GTK 4
+  (`convolver-window-gtk4`, built where GTK 4 is installed and started
+  when `CONVOLVER_WINDOW_FACE=gtk4` names it), to the same messages and
+  behaviour as the Qt 6 one, and the same journey runs against both in
+  CI. The journey gained three steps for both: Tab goes round the
+  window's controls, the host's window at an odd size at 200%, and what
+  is drawn following a control; and each face runs once under GNOME's
+  window manager, where the GTK 4 window had stopped at its first
+  picture. [The record](../docs/archive/test-results/2026-12-25-linux-window-gtk4-face/README.md)
+  has the two side by side.
+
 - A pull request that changes only the Linux window's folders
   (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
   ready one stays on the Linux jobs
@@ -118,3 +129,10 @@
   user it would help runs Ardour's package with a Qt found through
   `LD_LIBRARY_PATH` alone. The log says what happened if anyone does, and
   the rule can be looked at again then.
+- **24 December 2026.** The GTK 4 face is added to the prototype before
+  the Qt 6 window program is merged. Asked what should happen next to its
+  pull request, with three reviews answered and its checks passed, jrp
+  chose that over readying it for merge as it was and over keeping it a
+  draft until someone tries it on a real desktop. It stays a draft; the
+  face is still to pick, now with
+  [both side by side](../docs/project/plans/2026-12-22-linux-plugin-window.md#the-two-faces-side-by-side).

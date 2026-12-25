@@ -400,6 +400,26 @@ if(CONVOLVER_BUILD_TESTS)
                         LABELS "vst3;window;real-libraries" TIMEOUT 240)
                 endforeach()
             endforeach()
+            # Each face once more under GNOME's window manager where it is
+            # installed: Mutter composes the screen and tells a toolkit when
+            # it has shown a picture, which Openbox does not, and a toolkit
+            # that waits to be told draws nothing more in a window that is
+            # not the window manager's (the GTK 4 face did).
+            find_program(convolver_mutter mutter)
+            if(convolver_mutter)
+                foreach(face IN LISTS convolver_window_faces)
+                    string(REPLACE "convolver_window_" "" face_name "${face}")
+                    add_test(NAME window.face.${face_name}.mutter
+                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                            --window-manager mutter
+                            --keep "${Convolver_BINARY_DIR}/window/faces")
+                    set_tests_properties(window.face.${face_name}.mutter PROPERTIES
+                        LABELS "vst3;window;real-libraries" TIMEOUT 240)
+                endforeach()
+            else()
+                message(STATUS "Linux window prototype: no test under GNOME's window manager (needs mutter)")
+            endif()
             # The Qt 6 face once more with GTK's file dialog, which Qt shows
             # on a GNOME desktop: another library's dialog on a connection
             # of its own to the X server, in the same process.

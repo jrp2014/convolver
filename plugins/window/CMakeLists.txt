@@ -4,8 +4,8 @@
 # CONVOLVER_BUILD_LINUX_WINDOW. The plug-in's side (messages.cpp, program.cpp,
 # summary.cpp, holder.cpp) links no desktop library; the face of the window
 # program is a program of its own with its toolkit, built when that toolkit's development
-# files are installed. Qt 6 is the first face; GTK 4 and a web page follow
-# it (the plan's Decisions).
+# files are installed. Qt 6 is the first face and GTK 4 the second; a web
+# page follows them (the plan's Decisions).
 
 # The messages, for both sides.
 add_library(convolver_window_messages STATIC messages.cpp)
@@ -101,6 +101,21 @@ if(Qt6_FOUND AND X11_FOUND AND TARGET X11::xcb)
     set(convolver_window_qt6_gtk3_dialog "${convolver_window_qt6_gtk3_dialog}" PARENT_SCOPE)
 else()
     message(STATUS "Linux window prototype: no Qt 6 face (needs Qt 6.2 Widgets, Xlib and libxcb development files)")
+endif()
+# The GTK 4 face. GTK's X11 calls need its X11 backend (gtk4-x11), and the
+# face reads what GDK's connection to the X server says of itself through
+# libX11-xcb (Xlib does not say it).
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(convolver_gtk4 QUIET IMPORTED_TARGET gtk4>=4.6 gtk4-x11>=4.6)
+endif()
+if(convolver_gtk4_FOUND AND X11_FOUND AND TARGET X11::xcb AND TARGET X11::X11_xcb)
+    add_executable(convolver_window_gtk4 gtk4/main.cpp)
+    target_link_libraries(convolver_window_gtk4 PRIVATE PkgConfig::convolver_gtk4
+        convolver_window_embed_x11 X11::X11_xcb X11::xcb)
+    convolver_window_face_program(gtk4)
+else()
+    message(STATUS "Linux window prototype: no GTK 4 face (needs GTK 4.6 with its X11 backend, Xlib, libxcb and libX11-xcb development files)")
 endif()
 set(convolver_window_faces "${convolver_window_faces}" PARENT_SCOPE)
 set(convolver_window_face_dir "${convolver_window_face_dir}" PARENT_SCOPE)

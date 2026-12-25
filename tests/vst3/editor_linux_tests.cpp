@@ -1156,7 +1156,7 @@ void keyboard_waits() {
     // One answer decides nothing: a second is asked for 20 ms later.
     for (const Keyboard one : {free, another, leaving}) {
         const Went went = after({one});
-        require(went.then == Then::look && went.after == KeyboardWait::twice,
+        require(went.then == Then::look && went.after == 20,
                 "one answer decided, or the second was not asked for 20 ms later");
     }
     require(after({free, free}).then == Then::take, "free twice: the keyboard is taken");
@@ -1173,7 +1173,7 @@ void keyboard_waits() {
                                                               {leaving, another},
                                                               {leaving, leaving}}) {
         const Went went = after({pair.first, pair.second});
-        require(went.then == Then::look && went.after == KeyboardWait::twice + KeyboardWait::apart,
+        require(went.then == Then::look && went.after == 20 + 100,
                 "two answers that settle nothing: looked at again 100 ms later");
     }
     // The first of the next look is not compared with the last of this one.
@@ -1184,14 +1184,15 @@ void keyboard_waits() {
             "the dialog gone at the third look: the keyboard is taken");
     require(after({leaving, leaving, another, another}).then == Then::leave,
             "the user went to another program as the dialog went: the keyboard stays");
-    // A dialog that never goes: 21 looks of two, and nothing more.
+    // A dialog that never goes: 21 looks of two, and nothing more. The
+    // numbers are written out here, so that a change to the class's is a
+    // change to this case and to the plan, which gives them.
     const Went never = after({leaving}, 1000);
-    require(never.then == Then::leave && never.asked == 2 * (KeyboardWait::looks + 1) &&
-                never.after == (KeyboardWait::looks + 1) * KeyboardWait::twice +
-                                   KeyboardWait::looks * KeyboardWait::apart,
+    require(never.then == Then::leave && never.asked == 42 && never.after == 2420,
             "a dialog that stays is looked at " + std::to_string(never.asked) + " times over " +
-                std::to_string(never.after) + " ms");
-    require(never.after + KeyboardWait::apart < 3000, "the wait is longer than the plan says");
+                std::to_string(never.after) + " ms, not 42 times over 2420 ms");
+    require(KeyboardWait::apart == 100,
+            "the first look is not a tenth of a second after the dialog");
 }
 #endif
 
