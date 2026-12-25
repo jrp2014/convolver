@@ -2,14 +2,26 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Behaviour tests for scripts/fold_changes.py (DOC-20), on small synthetic trees."""
 
+import contextlib
+import importlib.util
+import io
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+# A commit hook can point fixture Git commands at the caller's index or worktree.
+for key in [key for key in os.environ if key.startswith('GIT_')]:
+    del os.environ[key]
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'fold_changes.py'
+SPEC = importlib.util.spec_from_file_location('fold_changes', SCRIPT)
+fold_changes = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(fold_changes)
 SPDX_MD = '<!-- SPDX-License-Identifier: GPL-2.0-or-later -->\n'
 
 CHANGELOG = SPDX_MD + (
@@ -32,19 +44,40 @@ def fragment(title, body):
 
 
 class FoldChanges(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._template_dir = tempfile.TemporaryDirectory(prefix='convolver-fold-template-')
+        template = Path(cls._template_dir.name)
+        for name, text in (
+            ('CHANGELOG.md', CHANGELOG),
+            ('TODO.md', TODO),
+            ('docs/project/decisions.md', DECISIONS),
+            ('changes/README.md', SPDX_MD + '# Change fragments\n'),
+        ):
+            path = template / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding='utf-8')
+        stamp = {**os.environ, 'GIT_AUTHOR_DATE': '2026-11-01T00:00:00Z', 'GIT_COMMITTER_DATE': '2026-11-01T00:00:00Z'}
+        for args in (
+            ('init', '-b', 'main'),
+            ('config', 'user.name', 'Fold test'),
+            ('config', 'user.email', 'fold@example.invalid'),
+            ('config', 'commit.gpgsign', 'false'),
+            ('add', '.'),
+            ('commit', '-m', 'Records'),
+        ):
+            subprocess.run(['git', *args], cwd=template, text=True, capture_output=True, check=True, env=stamp)
+        cls._template = template
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._template_dir.cleanup()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='convolver-fold-')
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.write('CHANGELOG.md', CHANGELOG)
-        self.write('TODO.md', TODO)
-        self.write('docs/project/decisions.md', DECISIONS)
-        self.write('changes/README.md', SPDX_MD + '# Change fragments\n')
-        self.git('init', '-b', 'main')
-        self.git('config', 'user.name', 'Fold test')
-        self.git('config', 'user.email', 'fold@example.invalid')
-        self.git('config', 'commit.gpgsign', 'false')
-        self.commit('Records', '2026-11-01T00:00:00Z')
+        self.root = Path(self.temp.name) / 'repo'
+        shutil.copytree(self._template, self.root)
 
     def git(self, *args, env=None):
         return subprocess.run(['git', *args], cwd=self.root, text=True, capture_output=True, check=True, env=env)
@@ -63,11 +96,34 @@ class FoldChanges(unittest.TestCase):
         return (self.root / name).read_text(encoding='utf-8')
 
     def run_fold(self, *args, ok=True):
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT), '--root', str(self.root), *args], capture_output=True, text=True, check=False
-        )
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = 0
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(sys, 'argv', [str(SCRIPT), '--root', str(self.root), *args]))
+            stack.enter_context(contextlib.redirect_stdout(stdout))
+            stack.enter_context(contextlib.redirect_stderr(stderr))
+            try:
+                status = fold_changes.main()
+                if isinstance(status, int):
+                    code = status
+            except SystemExit as stop:
+                if isinstance(stop.code, int):
+                    code = stop.code
+                elif stop.code:
+                    stderr.write(str(stop.code) + '\n')
+                    code = 1
+        result = subprocess.CompletedProcess([str(SCRIPT), *args], code, stdout.getvalue(), stderr.getvalue())
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
+
+    def test_cli_subprocess_entrypoint(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), '--root', str(self.root), '--check'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_no_fragments_changes_nothing(self):
         self.run_fold('--check')
