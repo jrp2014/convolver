@@ -1136,9 +1136,12 @@ class CiFlakes(unittest.TestCase):
                 (first, 1, self.job(13, 'mac', 'failure')),  # Never passed: a defect, or not known.
                 (second, 1, self.job(14, 'mac', 'cancelled')),
                 (other, 1, self.job(15, 'linux', 'success')),  # Another commit.
+                (first, 1, self.job(16, 'windows', 'timed_out')),  # GitHub stopped it at its limit.
+                (second, 1, self.job(17, 'windows', 'success')),
             ]
         )
-        self.assertEqual(len(found), 1)
+        self.assertEqual(sorted(pair['job'] for pair in found), ['linux', 'windows'])
+        found = [pair for pair in found if pair['job'] == 'linux']
         self.assertEqual((found[0]['job'], found[0]['job_id'], found[0]['failed_attempts']), ('linux', 11, 2))
         self.assertEqual(found[0]['failed_steps'], 'Test')
 

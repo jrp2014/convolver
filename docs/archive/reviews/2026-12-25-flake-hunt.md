@@ -71,10 +71,12 @@ merged.
 - **Ardour 9.11 crashes now and then as its tools start (TEST-13).**
   `ardour9-new_session` ended with signal 11 before Convolver was in the
   session twice on #777's branch (23 December), and `ardour9-lua` with
-  signal 11 while reopening the LV2 crossover session at Latency 256 on
-  25 December (`claude/project-thread-nm2b3a-build`), each straight after
-  Ardour's "Falling back to Reasonable Synth for Midi Audition" warning: 3
-  of 444 Ardour jobs from 22 to 25 December. The tool that loads no plug-in
+  signal 11 while reopening a session twice on 25 December: the LV2
+  crossover at Latency 256 (`claude/project-thread-nm2b3a-build`) and the
+  VST3 stereo session at Latency 1024 on `main` at 0350b6a. Each came
+  straight after Ardour's "Falling back to Reasonable Synth for Midi
+  Audition" warning: 3 of 444 Ardour jobs from 22 to 25 December before
+  the one on `main`. The tool that loads no plug-in
   crashes the same way, so the fault is most likely Ardour's own. It did not
   come back in 4,052 reopenings (3,778 of the crossover at Latency 256) and
   1,845 session creations with Ardour 9.11 on Ubuntu 24.04, 4 to 32 at once,

@@ -37,6 +37,8 @@ REPOSITORY = 'jrp2014/convolver'
 # The runs API answers at most 1,000 runs for one query, so each query
 # covers a window short enough to stay below it.
 WINDOW = dt.timedelta(hours=6)
+# A job that GitHub stopped at its time limit can conclude timed_out.
+FAILED = {'failure', 'timed_out'}
 # Lines of a job's log that say what failed. A step's own commands, echoed
 # with an ANSI colour before they run, are left out.
 SIGNATURE = re.compile(
@@ -107,7 +109,7 @@ def worth_reading(runs):
     chosen = []
     for group in groups.values():
         rerun = any(run['run_attempt'] > 1 for run in group)
-        failed = any(run['conclusion'] == 'failure' for run in group)
+        failed = any(run['conclusion'] in FAILED for run in group)
         if rerun or (failed and len(group) > 1):
             chosen += group
     return chosen
@@ -137,8 +139,8 @@ def pairs(runs_with_jobs):
     found = []
     for (workflow, name, sha), tries in seen.items():
         outcomes = {job['conclusion'] for _, _, job in tries}
-        if 'failure' in outcomes and 'success' in outcomes:
-            failed = [t for t in tries if t[2]['conclusion'] == 'failure']
+        if outcomes & FAILED and 'success' in outcomes:
+            failed = [t for t in tries if t[2]['conclusion'] in FAILED]
             run, attempt, job = min(failed, key=lambda t: t[2].get('started_at') or t[0]['created_at'])
             found.append(
                 {
@@ -222,7 +224,7 @@ def main(argv=None):
     unretried = [
         run
         for run in runs
-        if run['conclusion'] == 'failure' and run['id'] not in read and on_main_or_tag(run['head_branch'] or '')
+        if run['conclusion'] in FAILED and run['id'] not in read and on_main_or_tag(run['head_branch'] or '')
     ]
     print(f'\n{len(unretried)} failed runs on main or a tag that were not run again on the same commit:\n')
     for run in sorted(unretried, key=lambda r: r['created_at']):
