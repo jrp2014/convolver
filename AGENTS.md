@@ -109,7 +109,8 @@ Claude Code cloud sessions install it, the newest Clang and CMake and the
 latest stable Clang tools through `.claude/hooks/session-start.sh`, which
 writes what it installed and each step that failed to
 `~/.cache/convolver-setup.txt`: read that file before building, and say in
-the pull request when a failed step changed what you could run. The configurations CI runs are in
+the pull request when a failed step changed what you could run. There, add
+the [faster-rebuild options](docs/develop/build.md#faster-rebuilds). The configurations CI runs are in
 [CI](docs/develop/ci.md#which-configurations-run-which-tests).
 
 - Every DSP change must pass the direct double-precision oracle tests in
