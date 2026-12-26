@@ -139,7 +139,6 @@ goes first whenever one is found.
 | **VST3-49** | The Mac window test's Tab check on macOS 27 | CI's `macos-latest` becoming macOS 27, unless fixed before |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
-| **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
 | **TEST-13** | Ardour 9.11's headless tools ending with a segmentation fault as they start, 23 and 25 December 2026, once on `main` | The same failure again, with a backtrace |
@@ -1169,17 +1168,6 @@ A smaller note from jrp's outside review of the 1.4.31 release
   **Done when** such a merge runs Lint alone, a later failure of the run it
   carried shows on the carrying commit, a merge after a failed or cancelled
   run still runs in full, and `tests/ci_scope_tests.py` covers them.
-
-- [ ] **CI-100 — Keep or drop the Linux Clang split.** Since 12 December
-  2026 the native Linux Clang Debug job runs as two parts side by side
-  ([which configurations](docs/develop/ci.md#which-configurations-run-which-tests)),
-  from the outside CI analysis of 11 December: the one job finished last in
-  all 24 passed Linux-only pull request runs of 7 to 11 December, at a
-  median 10.8 minutes, and the parts should take about 5 and 6.5. That is
-  an estimate. **Done when** the native workflow's time to a result on
-  Linux-only pull request runs, with warm compiler caches, is compared
-  with that baseline over about two weeks, Linux runner waits are checked,
-  and jrp has the result to keep or drop the split.
 
 ## Documented limitations
 
