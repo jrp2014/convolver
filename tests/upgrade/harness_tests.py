@@ -351,5 +351,29 @@ class ReaperProject(unittest.TestCase):
         self.assertEqual(len(preset), list_at + 8 + 20)
 
 
+class EstimatedReaperProject(unittest.TestCase):
+    def test_a_project_saved_in_estimated_is_compared_at_its_level(self):
+        # capture_reaper.py records Gain mode by name; none retained uses
+        # Estimated yet, so the first one would have failed for its level.
+        folder = HERE / '1.4.31'
+        case = json.loads((folder / 'reaper.json').read_text(encoding='utf-8'))['cases'][0]
+        expected = run_upgrade.fixtures.read_float_wav(folder / case['check']['expected'])
+
+        def check(gain_mode, gain):
+            class Rendered(run_upgrade.Renders):
+                def get(self, key, make, label):
+                    actual = [[sample * gain for sample in channel] for channel in expected]
+                    return 0, f'latency {case["check"]["latency"]}', actual
+
+            changed = dict(case, preset=case['project'], settings=dict(case['settings'], gain_mode=gain_mode))
+            with contextlib.redirect_stdout(io.StringIO()):
+                return run_upgrade.check_vst3(folder, changed, case['check'], 'render', 'bundle', None, {}, Rendered())
+
+        self.assertIsNone(check('Manual', 1.0))
+        self.assertIsNotNone(check('Manual', 1.02))
+        self.assertIsNone(check('Estimated', 1.02))
+        self.assertIsNotNone(check('Estimated', 10.0))
+
+
 if __name__ == '__main__':
     unittest.main()
