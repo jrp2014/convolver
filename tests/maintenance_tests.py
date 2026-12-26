@@ -106,12 +106,8 @@ class Classify(unittest.TestCase):
             asked.append(path)
             return pages[len(asked) - 1]
 
-        saved = branches_script.api
-        branches_script.api = api
-        try:
+        with unittest.mock.patch.object(branches_script, 'api', api):
             pulls = branches_script.fetch_pulls(SLUG)
-        finally:
-            branches_script.api = saved
         self.assertEqual(len(pulls), 201, 'a pull request on a later page must not be missed')
         self.assertEqual(len(asked), 3, 'reading stops at the first short page')
 
@@ -129,20 +125,18 @@ class Classify(unittest.TestCase):
     def test_the_stand_in_names_the_default_branch(self):
         # ROBUST-12: the tests' stand-in for GitHub answers this too, so no
         # test asks GitHub for the repository's default branch.
-        saved = branches_script.api
-        branches_script.api = lambda path: self.fail(f'GitHub was asked for {path}')
-        try:
-            with tempfile.TemporaryDirectory() as folder:
-                stand_in = Path(folder) / 'pulls.json'
-                for document, expected in (
-                    ({'repository': SLUG, 'pulls': []}, 'main'),
-                    ({'repository': SLUG, 'pulls': [], 'default_branch': 'trunk'}, 'trunk'),
-                ):
-                    stand_in.write_text(json.dumps(document), encoding='utf-8')
-                    with unittest.mock.patch.dict(os.environ, {'CONVOLVER_PULLS_JSON': str(stand_in)}):
-                        self.assertEqual(branches_script.default_branch(SLUG), expected)
-        finally:
-            branches_script.api = saved
+        def api(path):
+            self.fail(f'GitHub was asked for {path}')
+
+        with unittest.mock.patch.object(branches_script, 'api', api), tempfile.TemporaryDirectory() as folder:
+            stand_in = Path(folder) / 'pulls.json'
+            for document, expected in (
+                ({'repository': SLUG, 'pulls': []}, 'main'),
+                ({'repository': SLUG, 'pulls': [], 'default_branch': 'trunk'}, 'trunk'),
+            ):
+                stand_in.write_text(json.dumps(document), encoding='utf-8')
+                with unittest.mock.patch.dict(os.environ, {'CONVOLVER_PULLS_JSON': str(stand_in)}):
+                    self.assertEqual(branches_script.default_branch(SLUG), expected)
 
     def test_github_remote_urls(self):
         for url in (
@@ -554,14 +548,7 @@ class Workspace(Repositories):
     def test_a_failed_copy_removes_nothing(self):
         done = self.root / 'home' / 'done'
         self.finished_worktree(done, 'finished', 1, 'results')
-        shim = self.root / 'shim'
-        shim.mkdir()
-        real_cp = shutil.which('cp')
-        (shim / 'cp').write_text(
-            f'#!/bin/sh\ncase "$*" in *bench.log*) exit 1 ;; esac\nexec {real_cp} "$@"\n', encoding='utf-8'
-        )
-        (shim / 'cp').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+        self.failing_shim('cp', '*bench.log*')
         self.tidy('--apply', answer='yes\n')
         self.assertTrue((done / 'bench.log').exists(), 'a worktree whose files could not be copied must be kept')
         self.assertIn('finished', self.local_branches(), 'the branch of a kept worktree must be kept')
@@ -694,7 +681,7 @@ class Workspace(Repositories):
     def test_a_backup_that_cannot_hold_the_stashes_stops(self):
         (self.clone / 'start').write_text('stashed only here', encoding='utf-8')
         self.git(self.clone, 'stash', '--quiet')
-        self.git_shim(r'*retired-stash/\**')
+        self.failing_shim('git', r'*retired-stash/\**')
         result = self.workspace('backup', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup must not report stashes it could not save')
         self.assertNotIn('Saved', result.stdout)
@@ -791,20 +778,15 @@ class Workspace(Repositories):
     def test_a_backup_that_does_not_restore_stops(self):
         self.commit('merged', 'a')
         self.push('merged', 1)
-        shim = self.root / 'shim'
-        shim.mkdir()
         real_git = shutil.which('git')
-        (shim / 'git').write_text(
-            '#!/bin/sh\n'
+        self.shim(
+            'git',
             f'{real_git} "$@"; s=$?\n'
             'case "$*" in *"bundle create "*) ;; *) exit $s ;; esac\n'
             'f=; next=; for a; do if [ -n "$next" ]; then f=$a; break; fi; [ "$a" != create ] || next=1; done\n'
             'n=$(wc -c <"$f"); head -c $((n - 30)) "$f" >"$f.cut" && mv "$f.cut" "$f"\n'
             'exit $s\n',
-            encoding='utf-8',
         )
-        (shim / 'git').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
         result = self.workspace('tidy', '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup that does not restore must stop tidy')
         self.assertIn('does not restore', result.stderr)
@@ -869,15 +851,17 @@ class Workspace(Repositories):
         self.assertIn('not there now', result.stderr)
         self.assertTrue((old / '.git').exists())
 
-    def git_shim(self, failing):
-        """Put a git first on PATH that fails (exit 1) when its arguments match the case pattern FAILING."""
-        shim = self.root / 'shim'
-        shim.mkdir()
-        (shim / 'git').write_text(
-            f'#!/bin/sh\ncase "$*" in {failing}) exit 1 ;; esac\nexec {shutil.which("git")} "$@"\n', encoding='utf-8'
-        )
-        (shim / 'git').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+    def shim(self, name, body):
+        """Put a shell script called `name` first on PATH."""
+        folder = self.root / 'shim'
+        folder.mkdir()
+        (folder / name).write_text('#!/bin/sh\n' + body, encoding='utf-8')
+        (folder / name).chmod(0o755)
+        self.env['PATH'] = f'{folder}{os.pathsep}{self.env["PATH"]}'
+
+    def failing_shim(self, name, pattern):
+        """Make the command `name` fail (exit 1) when its arguments match the shell case pattern."""
+        self.shim(name, f'case "$*" in {pattern}) exit 1 ;; esac\nexec {shutil.which(name)} "$@"\n')
 
     def test_retire_dir_saves_a_linked_worktrees_detached_commit(self):
         # ROBUST-13: a linked worktree's .git is a file, and its HEAD lives only
@@ -919,7 +903,7 @@ class Workspace(Repositories):
         linked = self.worktree('wt-linked', 'main', '--detach')
         self.git(linked, 'rm', '--quiet', 'start')
         self.git(linked, 'commit', '--quiet', '-m', 'detached work in a worktree')
-        self.git_shim('*"bundle create "*')
+        self.failing_shim('git', '*"bundle create "*')
         result = self.workspace('retire-dir', str(linked), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('could not create the bundle', result.stderr)
@@ -996,7 +980,7 @@ class Workspace(Repositories):
         self.git(old, 'switch', '--quiet', '--detach')
         (old / 'start').write_text('stashed only here', encoding='utf-8')
         self.git(old, 'stash', '--quiet')
-        self.git_shim('*"update-ref refs/retired-stash/"*')
+        self.failing_shim('git', '*"update-ref refs/retired-stash/"*')
         result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(old.exists())
@@ -1004,7 +988,7 @@ class Workspace(Repositories):
         self.assertEqual(left, '', 'a stopped run must remove the refs it made')
 
     def test_a_backup_whose_hash_cannot_be_recorded_fails(self):
-        self.git_shim('*"hash-object --no-filters -- "*.bundle')
+        self.failing_shim('git', '*"hash-object --no-filters -- "*.bundle')
         result = self.workspace('backup', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup without its content hash cannot be checked later')
         self.assertIn('could not record the content hash', result.stderr)

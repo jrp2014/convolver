@@ -19,8 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import generate_fixtures as fixtures
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+import generate_fixtures
+from fixtures import read_float_wav
 
 PLATFORM = 'windows' if os.name == 'nt' else 'posix'
 
@@ -45,22 +46,6 @@ def wave_channel_mask(path):
             return struct.unpack_from('<I', data, pos + 28)[0] if fmt == 0xFFFE else None
         pos += 8 + size + (size & 1)
     raise AssertionError('missing fmt chunk')
-
-
-def read_float_wav(path):
-    data = Path(path).read_bytes()
-    assert data[:4] in (b'RIFF', b'RF64') and data[8:12] == b'WAVE', 'not a WAV file'
-    pos, channels, payload = 12, None, None
-    while pos + 8 <= len(data):
-        tag, size = struct.unpack_from('<4sI', data, pos)
-        if tag == b'fmt ':
-            fmt, channels = struct.unpack_from('<HH', data, pos + 8)
-            assert fmt in (3, 65534), f'expected float WAV output, format {fmt}'
-        elif tag == b'data':
-            payload = data[pos + 8 : pos + 8 + size]
-        pos += 8 + size + (size & 1)
-    assert channels and payload is not None, 'missing fmt or data chunk'
-    return channels, struct.unpack(f'<{len(payload) // 4}f', payload)
 
 
 def ir_samples(case, name, channel):
@@ -103,15 +88,14 @@ def reference(case, inputs):
 
 def compare(case_id, actual, expected, frames, offset):
     channels = len(expected)
-    assert len(actual) == (frames + offset) * channels, (
-        f'{case_id}: {len(actual) // channels} output frames, expected {frames + offset}'
-    )
+    assert len(actual) == channels, f'{case_id}: {len(actual)} output channels'
+    assert len(actual[0]) == frames + offset, f'{case_id}: {len(actual[0])} output frames, expected {frames + offset}'
     for values in expected:
         for t, v in enumerate(values[frames:]):
             assert abs(v) < 1e-12, f'{case_id}: reference signal beyond declared frame count at {frames + t}'
     for t in range(frames + offset):
         for ch in range(channels):
-            a = actual[t * channels + ch]
+            a = actual[ch][t]
             e = expected[ch][t - offset] if t >= offset and t - offset < len(expected[ch]) else 0.0
             bound = 2e-5 * (1 + max(abs(a), abs(e)))
             assert math.isfinite(a) and abs(a - e) <= bound, (
@@ -219,7 +203,7 @@ def check_case(exe, manifest, case, root):
     expect = case.get('platform_expect', {}).get(PLATFORM, case['expect'])
     expect = case.get('filesystem_expect', {}).get(filesystem_case(root.parent), expect)
     case = dict(case, expect=expect)
-    inputs = fixtures.generate_case(case, root)
+    inputs = generate_fixtures.generate_case(case, root)
     cwd = root / case.get('cwd', 'elsewhere')
     if case.get('filter_arg') == 'relative':
         filter_arg = os.path.relpath(root / case['filter'], cwd)
@@ -227,8 +211,6 @@ def check_case(exe, manifest, case, root):
         filter_arg = str((root / case['filter']).resolve())
     output = root / 'elsewhere' / 'output.wav'
     if 'error' in expect:
-        if output.exists():
-            output.unlink()
         p = run(exe, ['--filter', filter_arg, '--input', str(root / 'input.wav'), '--output', str(output)], cwd)
         stderr = p.stderr.decode('utf-8', 'replace')
         pattern = manifest['error_patterns'][expect['error']]
@@ -272,7 +254,9 @@ def check_case(exe, manifest, case, root):
                     case['stdin_chunk_bytes'],
                 )
                 assert p.returncode == 0, '{}: {}'.format(case['id'], p.stderr.decode('utf-8', 'replace'))
-                actual = struct.unpack(f'<{len(p.stdout) // 4}f', p.stdout)
+                samples = struct.unpack(f'<{len(p.stdout) // 4}f', p.stdout)
+                outputs = expect['output_channels']
+                actual = [samples[c::outputs] for c in range(outputs)]
             else:
                 p = run(
                     exe,
@@ -280,8 +264,7 @@ def check_case(exe, manifest, case, root):
                     cwd,
                 )
                 assert p.returncode == 0, f'{case["id"]} block {block}: {p.stderr.decode("utf-8", "replace")}'
-                channels, actual = read_float_wav(output)
-                assert channels == expect['output_channels'], f'{case["id"]}: {channels} output channels'
+                actual = read_float_wav(output)
             compare(f'{case["id"]} block {block} {mode}', actual, expected, expect['frames'], offset)
             runs += 1
     if case.get('speaker_map'):
@@ -303,7 +286,7 @@ def check_case(exe, manifest, case, root):
         assert p.returncode == 0, '{} speaker map: {}'.format(case['id'], p.stderr.decode())
         mask = wave_channel_mask(output)
         assert mask == expect['channel_mask'], '{}: speaker mask {!r}'.format(case['id'], mask)
-        compare('{} speaker map'.format(case['id']), read_float_wav(output)[1], expected, expect['frames'], 0)
+        compare('{} speaker map'.format(case['id']), read_float_wav(output), expected, expect['frames'], 0)
         runs += 1
     elif output.exists():
         assert wave_channel_mask(output) is None, '{}: unrequested speaker mask'.format(case['id'])
@@ -316,7 +299,7 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     exe = str(Path(argv[1]).resolve())
-    manifest = fixtures.load_manifest()
+    manifest = generate_fixtures.load_manifest()
     wanted = set(argv[2:])
     ids = [c['id'] for c in manifest['cases']]
     assert len(ids) == len(set(ids)), 'duplicate case ids'

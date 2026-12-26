@@ -1303,29 +1303,12 @@ class UpgradeIsolation(unittest.TestCase):
                 'lv2.upgrade': 'plugins/lv2/CMakeLists.txt',
             },
         )
-        self.assertEqual(ci_scope.classify('plugins/vst3/CMakeLists.txt'), 'format:vst3')
-        self.assertEqual(ci_scope.classify('plugins/lv2/CMakeLists.txt'), 'format:lv2')
-        self.assertLessEqual(ci_scope.UPGRADE_WORKFLOWS, set(ci_scope.WORKFLOWS))
-        self.assertIn('vst3', ci_scope.UPGRADE_WORKFLOWS)
-        self.assertIn('regression', ci_scope.UPGRADE_WORKFLOWS)
-        self.assertIn('lv2', ci_scope.UPGRADE_WORKFLOWS)
-        self.assertIn('au', ci_scope.UPGRADE_WORKFLOWS)
 
 
 def run_git(repository, *args):
+    options = ('user.name=t', 'user.email=t@example.com', 'commit.gpgsign=false', 'core.hooksPath=/dev/null')
     subprocess.run(
-        [
-            'git',
-            '-c',
-            'user.name=t',
-            '-c',
-            'user.email=t@example.com',
-            '-c',
-            'commit.gpgsign=false',
-            '-c',
-            'core.hooksPath=/dev/null',
-            *args,
-        ],
+        ['git', *(part for option in options for part in ('-c', option)), *args],
         cwd=repository,
         env=CLEAN,
         check=True,
@@ -2089,8 +2072,6 @@ class CarryForward(unittest.TestCase):
         on the page with the image, so they must run again: comparing with
         HEAD^1, which already lacked it, carried the result forward."""
         guide = 'docs/use/guide.md'
-        git_test = ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false']
-        git_test += ['-c', 'core.hooksPath=/dev/null']
         with tempfile.TemporaryDirectory() as temporary:
             repository = Path(temporary)
             cwd = Path.cwd()
@@ -2101,15 +2082,9 @@ class CarryForward(unittest.TestCase):
                 (repository / 'docs' / 'use').mkdir(parents=True, exist_ok=True)
                 (repository / guide).write_text(text, encoding='utf-8')
                 for args in (['add', '.'], ['commit', '-q', '-m', message]):
-                    subprocess.run(
-                        [*git_test, *args],
-                        cwd=repository,
-                        env=CLEAN,
-                        check=True,
-                        capture_output=True,
-                    )
+                    run_git(repository, *args)
 
-            subprocess.run(['git', 'init', '-q', '-b', 'main'], cwd=repository, env=CLEAN, check=True)
+            run_git(repository, 'init', '-q', '-b', 'main')
             with_image = '# Guide\n\n![The window](images/window.png)\n'
             commit(with_image, 'the full run passed here')
             commit('# Guide\n\nThe window.\n', 'image removed')

@@ -15,7 +15,7 @@ import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
-from fixtures import wav_header
+from fixtures import riff_chunks, wav_header
 
 EXE = str(Path(sys.argv[1]).resolve())
 
@@ -29,19 +29,10 @@ def pcm(path, values, channels=1, rate=48000):
 
 
 def floats(path):
-    data = Path(path).read_bytes()
-    assert data[:4] in (b'RIFF', b'RF64') and data[8:12] == b'WAVE'
-    pos = 12
-    payload = None
-    while pos + 8 <= len(data):
-        tag, size = struct.unpack_from('<4sI', data, pos)
-        if tag == b'fmt ':
-            fmt, channels, rate = struct.unpack_from('<HHI', data, pos + 8)
-            assert fmt in (3, 65534), fmt
-        if tag == b'data':
-            payload = data[pos + 8 : pos + 8 + size]
-        pos += 8 + size + (size & 1)
-    assert payload is not None
+    chunks = riff_chunks(path, rf64=True)
+    fmt, channels, rate = struct.unpack_from('<HHI', chunks[b'fmt '])
+    assert fmt in (3, 65534), fmt
+    payload = chunks[b'data']
     return channels, rate, list(struct.unpack(f'<{len(payload) // 4}f', payload))
 
 
@@ -51,22 +42,14 @@ def wav_audio(path):
     Other chunks (libsndfile's PEAK chunk records the second the file was
     written) are incidental metadata, not part of the audio.
     """
-    data = Path(path).read_bytes()
-    assert data[:4] == b'RIFF' and data[8:12] == b'WAVE', path  # RF64 sizes are in ds64; not read here.
-    pos, fmt, payload = 12, None, None
-    while pos + 8 <= len(data):
-        tag, size = struct.unpack_from('<4sI', data, pos)
-        if tag == b'fmt ':
-            tag_code, channels, rate, _, align, bits = struct.unpack_from('<HHIIHH', data, pos + 8)
-            valid = bits
-            if tag_code == 65534:
-                valid = struct.unpack_from('<H', data, pos + 26)[0]
-                tag_code = struct.unpack_from('<H', data, pos + 32)[0]
-            fmt = {'format': tag_code, 'channels': channels, 'rate': rate, 'bits': bits, 'valid bits': valid}
-        if tag == b'data':
-            payload = data[pos + 8 : pos + 8 + size]
-        pos += 8 + size + (size & 1)
-    assert fmt is not None and payload is not None, path
+    chunks = riff_chunks(path)
+    header, payload = chunks[b'fmt '], chunks[b'data']
+    code, channels, rate, _, align, bits = struct.unpack_from('<HHIIHH', header)
+    valid = bits
+    if code == 65534:
+        valid = struct.unpack_from('<H', header, 18)[0]
+        code = struct.unpack_from('<H', header, 24)[0]
+    fmt = {'format': code, 'channels': channels, 'rate': rate, 'bits': bits, 'valid bits': valid}
     assert (fmt['format'], fmt['bits']) in {(1, 8), (1, 16), (1, 24), (1, 32), (3, 32)}, (path, fmt)
     width = fmt['bits'] // 8
     fmt['frames'] = len(payload) // align
@@ -100,10 +83,24 @@ def same_audio(a, b, label):
         raise AssertionError((label, detail))
 
 
+def convolve(x, h):
+    y = [0.0] * (len(x) + len(h) - 1)
+    for i, v in enumerate(x):
+        for j, w in enumerate(h):
+            y[i + j] += v * w
+    return y
+
+
 def near(actual, expected):
     assert len(actual) == len(expected), (len(actual), len(expected))
     for i, (a, b) in enumerate(zip(actual, expected)):
         assert math.isfinite(a) and math.isfinite(b) and abs(a - b) <= 3e-5 + 3e-5 * abs(b), (i, a, b)
+
+
+def raw_pipe(filter_file, *extra, source='-'):
+    """The arguments that filter mono 48 kHz raw samples from `source` to raw float on stdout."""
+    raw = ['--input', source, '--raw-input', '48000', '1', '--output', '-', '--output-format', 'raw-float']
+    return ['--filter', filter_file, *raw, *extra]
 
 
 def call(args, *, ok=True, data=None, timeout=None):
@@ -114,33 +111,17 @@ def call(args, *, ok=True, data=None, timeout=None):
 
 def channel_mask(path):
     """dwChannelMask from an extensible fmt chunk, parsed without libsndfile; None if plain."""
-    data = Path(path).read_bytes()
-    pos = 12
-    while pos + 8 <= len(data):
-        tag, size = struct.unpack_from('<4sI', data, pos)
-        if tag == b'fmt ':
-            fmt = struct.unpack_from('<H', data, pos + 8)[0]
-            return struct.unpack_from('<I', data, pos + 28)[0] if fmt == 0xFFFE else None
-        pos += 8 + size + (size & 1)
-    raise AssertionError('no fmt chunk')
+    fmt = riff_chunks(path, rf64=True)[b'fmt ']
+    return struct.unpack_from('<I', fmt, 20)[0] if fmt[:2] == b'\xfe\xff' else None
 
 
 def wave_fields(path):
     """(format tag, container bits, valid bits, mask, raw sample bytes) without libsndfile."""
-    data = Path(path).read_bytes()
-    pos = 12
-    fields = None
-    payload = None
-    while pos + 8 <= len(data):
-        tag, size = struct.unpack_from('<4sI', data, pos)
-        if tag == b'fmt ':
-            fmt, _, _, _, _, bits = struct.unpack_from('<HHIIHH', data, pos + 8)
-            valid, mask = struct.unpack_from('<HI', data, pos + 26) if fmt == 0xFFFE else (bits, 0)
-            fields = (fmt, bits, valid, mask)
-        if tag == b'data':
-            payload = data[pos + 8 : pos + 8 + size]
-        pos += 8 + size + (size & 1)
-    return (*fields, payload)
+    chunks = riff_chunks(path, rf64=True)
+    header = chunks[b'fmt ']
+    fmt, _, _, _, _, bits = struct.unpack_from('<HHIIHH', header)
+    valid, mask = struct.unpack_from('<HI', header, 18) if fmt == 0xFFFE else (bits, 0)
+    return fmt, bits, valid, mask, chunks[b'data']
 
 
 def float_wave(path, frames, channels=1, rate=48000):
@@ -385,10 +366,7 @@ def other_writers_tests(d):
     values = [12000, -6000, 3000, 1500, -750, 0, 375]
     pcm(other, values)
     out = d / 'odd-out.wav'
-    expected = [0.0] * (len(values) + len(taps) - 1)
-    for i, v in enumerate(values):
-        for j, w in enumerate(taps):
-            expected[i + j] += v / 32768 * w / 8388608
+    expected = convolve([v / 32768 for v in values], [w / 8388608 for w in taps])
     for filter_file, input_file in ((odd, other), (other, odd)):
         call(['--filter', filter_file, '--input', input_file, '--output', out])
         channels, rate, y = floats(out)
@@ -440,13 +418,6 @@ def default_layout_tests(d):
     dst = d / 'dl-out.wav'
     pcm(src, [8192, -4096, 4096, 2048, -8192, 1024], channels=2)
     left, right = [8192 / 32768, 4096 / 32768, -8192 / 32768], [-4096 / 32768, 2048 / 32768, 1024 / 32768]
-
-    def convolve(x, h):
-        y = [0.0] * (len(x) + len(h) - 1)
-        for i, v in enumerate(x):
-            for j, w in enumerate(h):
-                y[i + j] += v * w
-        return y
 
     def interleave(a, b):
         return [v for pair in zip(a, b) for v in pair]
@@ -570,7 +541,7 @@ def automatic_gain_tests(d):
         db = float(re.search(r'(?:no-clip|optimum) gain (-?[0-9.]+) dB', err).group(1))
         assert abs(db - 12.04) < 0.02, err
         _, _, out = floats(dst)
-        near(out, [v / 32768 * 0.25 * 10 ** (db / 20) for v in values]) if mode == 'no-clip' else None
+        near(out, [v / 32768 * 0.25 * 10 ** (db / 20) for v in values])
     call(['--filter', ir, '--input', src, '--output', dst, '--gain-db', 'loud'], ok=False)
     # GAIN-2: no-clip takes the bound without filtering noise. Its gain must be
     # -20 log10 of the largest output any full-scale input can give (per output,
@@ -879,29 +850,29 @@ def piped_filter_tests(d):
     temporary.mkdir()
     env = {**os.environ, 'TMPDIR': str(temporary)}
 
-    def same_as_file(source, filter_args, label):
+    def same_as_file(source, label):
         reference, out = d / 'pf-reference.wav', d / 'pf-out.wav'
-        call([*filter_args(source), '--input', src, '--output', reference])
-        through_fd(source, [*filter_args('{fd}'), '--input', src, '--output', out], env=env)
+        call(['--filter', source, '--input', src, '--output', reference])
+        through_fd(source, ['--filter', '{fd}', '--input', src, '--output', out], env=env)
         assert floats(out) == floats(reference), f'{label} from a pipe must filter as the file does'
         assert not any(temporary.iterdir()), f'the copy of {label} from a pipe must be removed'
 
     # A mono IR on a stereo input plays on each channel, which reads it twice.
-    same_as_file(ir, lambda f: ['--filter', f], 'a mono IR on a stereo input')
+    same_as_file(ir, 'a mono IR on a stereo input')
     four = d / 'pf-four.wav'
     pcm(four, [16384, 0, 0, 8192, -4096, 2048, 1024, 0], channels=4)
-    same_as_file(four, lambda f: ['--filter', f], 'a four-channel IR played as true stereo')
+    same_as_file(four, 'a four-channel IR played as true stereo')
     absolute = d / 'pf-absolute.cfg'
     absolute.write_text(f'48000 2 2 0\n0 0\n0 0\n{ir.resolve()}\n0\n0\n0\n{ir.resolve()}\n0\n1\n1\n', encoding='utf-8')
-    same_as_file(absolute, lambda f: ['--filter', f], 'a .cfg naming its IR by full path')
+    same_as_file(absolute, 'a .cfg naming its IR by full path')
     listed = d / 'pf-list.txt'
     listed.write_text(f'{absolute.resolve()}\n', encoding='utf-8')
-    same_as_file(listed, lambda f: ['--filter', f], 'a configuration list')
+    same_as_file(listed, 'a configuration list')
     flac = b'(FLAC output available)' in call(['--version']).stdout
     if flac:
         flac_ir = d / 'pf-ir.flac'
         call(['--filter', ir, '--input', ir, '--output', flac_ir, '--output-format', 'flac-pcm16'])
-        same_as_file(flac_ir, lambda f: ['--filter', f], 'a FLAC IR')
+        same_as_file(flac_ir, 'a FLAC IR')
         # A FLAC input cannot be read from a pipe; the message says so.
         call(['--filter', ir, '--input', src, '--output', d / 'pf-in.flac', '--output-format', 'flac-pcm16'])
         errors = through_fd(
@@ -1191,10 +1162,7 @@ def offline_latency_tests(d):
     x = [(i * 104729) % 30001 - 15000 for i in range(3000)]
     pcm(ir, h)
     pcm(src, x)
-    expected = [0.0] * (len(x) + len(h) - 1)
-    for i, v in enumerate(x):
-        for j, w in enumerate(h):
-            expected[i + j] += v * w / (32768.0**2)
+    expected = convolve([v / 32768 for v in x], [w / 32768 for w in h])
     base = ['--filter', ir, '--input', src, '--output', out]
     renders = {}
     for extra in ([], ['--keep-latency'], ['--block-size', '0'], ['--block-size', '0', '--keep-latency']):
@@ -1489,21 +1457,7 @@ def container_tests(d):
         p = call([*base, '--output', '-', '--output-format', name, *plain], data=raw)
         assert len(p.stdout) == 4 * size, (name, len(p.stdout))
         back = call(
-            [
-                '--filter',
-                ir,
-                '--raw-input',
-                '48000',
-                '1',
-                '--raw-format',
-                fmt,
-                '--input',
-                '-',
-                '--output',
-                '-',
-                '--output-format',
-                'raw-float',
-            ],
+            raw_pipe(ir, '--raw-format', fmt),
             data=p.stdout,
         )
         near(struct.unpack('<4f', back.stdout), [0.125, -0.0625, 0.03125, -0.25])  # filtered twice
@@ -1519,25 +1473,13 @@ def container_tests(d):
         f.write_bytes(
             b''.join(((i % 7 - 3) << (8 * width - 4)).to_bytes(width, 'little', signed=True) for i in range(n))
         )
-        args = [
-            '--filter',
-            ir,
-            '--raw-input',
-            '48000',
-            '1',
-            '--raw-format',
-            fmt,
-            '--output',
-            '-',
-            '--output-format',
-            'raw-float',
-        ]
-        p = call([*args, '--input', f])
+        p = call(raw_pipe(ir, '--raw-format', fmt, source=f))
         assert len(p.stdout) == 4 * n, (fmt, len(p.stdout))
         with Path(f).open('rb') as seekable:  # stdin redirected from a file
-            p = subprocess.run([EXE, *map(str, args), '--input', '-'], stdin=seekable, capture_output=True, check=False)
+            args = raw_pipe(ir, '--raw-format', fmt)
+            p = subprocess.run([EXE, *map(str, args)], stdin=seekable, capture_output=True, check=False)
         assert p.returncode == 0 and len(p.stdout) == 4 * n, (fmt, p.returncode, len(p.stdout))
-        call([*args, '--input', '-'], data=f.read_bytes() + b'\0', ok=False)  # incomplete frame
+        call(args, data=f.read_bytes() + b'\0', ok=False)  # incomplete frame
     # Big-endian input in each type.
     for fmt, packed in (
         ('s16be', struct.pack('>4h', 16384, -8192, 4096, -32768)),
@@ -1547,21 +1489,7 @@ def container_tests(d):
         ('s24be', b''.join(v.to_bytes(3, 'big', signed=True) for v in (1 << 22, -(1 << 21), 1 << 20, -(1 << 23)))),
     ):
         p = call(
-            [
-                '--filter',
-                ir,
-                '--raw-input',
-                '48000',
-                '1',
-                '--raw-format',
-                fmt,
-                '--input',
-                '-',
-                '--output',
-                '-',
-                '--output-format',
-                'raw-float',
-            ],
+            raw_pipe(ir, '--raw-format', fmt),
             data=packed,
         )
         near(struct.unpack('<4f', p.stdout), [0.25, -0.125, 0.0625, -0.5])
@@ -1616,7 +1544,7 @@ def container_tests(d):
     cfg = d / 'ct-raw.cfg'
     cfg.write_text('48000 1 1 0\n0\n0\nct.pcm\n0\n0\n0\n', encoding='utf-8')
     p = call(
-        ['--filter', cfg, '--raw-input', '48000', '1', '--input', '-', '--output', '-', '--output-format', 'raw-float'],
+        raw_pipe(cfg),
         data=raw,
     )
     near(struct.unpack('<5f', p.stdout), [0.25, 0.0, 0.0, -0.46875, -0.25])
@@ -1625,21 +1553,7 @@ def container_tests(d):
     assert b'--raw-filter-format' in p.stderr, p.stderr
     (d / 'ct.pcm').write_bytes(struct.pack('<2h', 16384, 8192))
     p = call(
-        [
-            '--filter',
-            cfg,
-            '--raw-filter-format',
-            's16le',
-            '--raw-input',
-            '48000',
-            '1',
-            '--input',
-            '-',
-            '--output',
-            '-',
-            '--output-format',
-            'raw-float',
-        ],
+        raw_pipe(cfg, '--raw-filter-format', 's16le'),
         data=raw,
     )
     near(struct.unpack('<5f', p.stdout), [0.25, 0.0, 0.0, -0.46875, -0.25])
@@ -1652,7 +1566,7 @@ def container_tests(d):
     two = d / 'ct-two.cfg'
     two.write_text('48000 1 1 0\n0\n0\nct-a/x.pcm\n0\n0\n0\nct-b/x.pcm\n0\n0\n0\n', encoding='utf-8')
     p = call(
-        ['--filter', two, '--raw-input', '48000', '1', '--input', '-', '--output', '-', '--output-format', 'raw-float'],
+        raw_pipe(two),
         data=raw,
     )
     assert b"'ct-a/x.pcm'" in p.stderr and b"'ct-b/x.pcm'" in p.stderr, p.stderr
@@ -1662,21 +1576,7 @@ def container_tests(d):
     )
     assert b'--raw-filter-format has no effect' in p.stderr, p.stderr
     p = call(
-        [
-            '--filter',
-            cfg,
-            '--raw-filter-format',
-            's16',
-            '--raw-input',
-            '48000',
-            '1',
-            '--input',
-            '-',
-            '--output',
-            '-',
-            '--output-format',
-            'raw-float',
-        ],
+        raw_pipe(cfg, '--raw-filter-format', 's16'),
         ok=False,
         data=raw,
     )
@@ -1684,7 +1584,7 @@ def container_tests(d):
     # A WAV that happens to be named .pcm is still read through its header.
     pcm(d / 'ct.pcm', [16384, 8192])
     p = call(
-        ['--filter', cfg, '--raw-input', '48000', '1', '--input', '-', '--output', '-', '--output-format', 'raw-float'],
+        raw_pipe(cfg),
         data=raw,
     )
     near(struct.unpack('<5f', p.stdout), [0.25, 0.0, 0.0, -0.46875, -0.25])
@@ -1698,23 +1598,7 @@ def paths(d):
 
 def raw_float_pipe(ir):
     """Three float samples, and the arguments that filter them with `ir` from stdin to stdout as raw float."""
-    raw = struct.pack('<3f', 0.25, -0.5, 0.75)
-    args = [
-        '--filter',
-        ir,
-        '--input',
-        '-',
-        '--raw-input',
-        '48000',
-        '1',
-        '--output',
-        '-',
-        '--output-format',
-        'raw-float',
-        '--block-size',
-        '2',
-    ]
-    return raw, args
+    return struct.pack('<3f', 0.25, -0.5, 0.75), raw_pipe(ir, '--block-size', '2')
 
 
 def version_tests(_d):
@@ -1736,10 +1620,7 @@ def basic_filtering_tests(d):
         h = [16384, -8192, 4096, 0, 2048, 0, 1024]
         pcm(src, x)
         pcm(ir, h)
-        expected = [0.0] * (count + len(h) - 1) if count else []
-        for i, v in enumerate(x):
-            for j, w in enumerate(h):
-                expected[i + j] += v * w / (32768.0**2)
+        expected = convolve([v / 32768 for v in x], [w / 32768 for w in h]) if count else []
         base = ['--filter', ir, '--input', src, '--output', dst, '--block-size', '8']
         call(base)
         channels, rate, y = floats(dst)
@@ -1751,11 +1632,12 @@ def basic_filtering_tests(d):
     pcm(ir, [16384, 8192])
     pcm(src, [8192, 4096, -4096, 2048], channels=2)
     cfg = d / 'matrix.cfg'
-    cfg.write_text('48000 2 3 0\n0 0.020833333333333333\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
+    cfg.write_text('48000 2 3 0\n0 0.03\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
     call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
     ch, rate, y = floats(dst)
     assert ch == 3
-    # Exact delay truncation belongs to parser tests; use a zero-delay config here.
+    # 0.03 ms is one whole frame, so the second input is a frame late.
+    near(y, [-0.125, 0, -0.0625, 0.03125, 0, 0.015625, 0.0625, 0, 0.03125, 0.0078125, 0, 0.00390625])
     cfg.write_text('48000 2 3 0\n0 0\n0 0 0\nir.wav\n0\n-0 1.5\n0 2.5\n', encoding='utf-8')
     call(['--filter', cfg, '--input', src, '--output', dst, '--block-size', '3'])
     mixed = [-0.25 + 0.5 * 0.125, 0.125 + 0.5 * 0.0625]
