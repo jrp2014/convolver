@@ -159,35 +159,24 @@ target_include_directories(convolver_vst3_moduleinfo_parser SYSTEM PRIVATE "${SD
 add_executable(convolver_vst3_moduleinfo_reader "${CMAKE_CURRENT_SOURCE_DIR}/moduleinfo_reader.cpp"
     $<TARGET_OBJECTS:convolver_vst3_moduleinfo_parser>)
 set_target_properties(convolver_vst3_moduleinfo_reader PROPERTIES OUTPUT_NAME convolver-moduleinfo-reader)
-# Neither links a library that asks for C++20 (the SDK's parser needs
-# std::optional and std::variant), so each asks for itself: a compiler whose
-# default is older, such as Apple Clang, would otherwise build them as C++98.
 target_compile_features(convolver_vst3_moduleinfo_parser PRIVATE cxx_std_20)
-target_compile_features(convolver_vst3_moduleinfo_reader PRIVATE cxx_std_20)
-if(MINGW)
-    # Its wide entry point (wmain), which MSVC finds by itself.
-    target_link_options(convolver_vst3_moduleinfo_reader PRIVATE -municode)
-endif()
-if(CONVOLVER_SANITIZERS)
-    # convolver_sanitize (below) instruments it; the other programs get the
-    # runtimes from Convolver::host, which it does not link.
-    target_link_options(convolver_vst3_moduleinfo_reader PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
-endif()
 # REL-55: the Windows installer's check that no program holds a file an
 # upgrade is about to remove (install_probe.cpp). Built with every VST3
 # build, as the reader is, so vst3.install_probe runs everywhere, though only
 # Windows refuses to remove a file in use and only its installers carry it.
 add_executable(convolver_vst3_install_probe "${CMAKE_CURRENT_SOURCE_DIR}/install_probe.cpp")
 set_target_properties(convolver_vst3_install_probe PROPERTIES OUTPUT_NAME convolver-install-probe)
-target_compile_features(convolver_vst3_install_probe PRIVATE cxx_std_20)
-if(MINGW)
-    target_link_options(convolver_vst3_install_probe PRIVATE -municode)
-endif()
-if(CONVOLVER_SANITIZERS)
-    # Instrumented by convolver_sanitize (below), and like the reader it
-    # links nothing that brings the runtimes.
-    target_link_options(convolver_vst3_install_probe PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
-endif()
+# Neither program links Convolver::host, which would bring C++20 and the
+# sanitizer runtimes. MinGW also needs the wide entry point selected explicitly.
+foreach(tool IN ITEMS convolver_vst3_moduleinfo_reader convolver_vst3_install_probe)
+    target_compile_features(${tool} PRIVATE cxx_std_20)
+    if(MINGW)
+        target_link_options(${tool} PRIVATE -municode)
+    endif()
+    if(CONVOLVER_SANITIZERS)
+        target_link_options(${tool} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
+    endif()
+endforeach()
 get_target_property(vst3_bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
 if(APPLE)
     set(vst3_bundle "$<TARGET_BUNDLE_DIR:convolver_vst3>")
@@ -260,13 +249,7 @@ if(CONVOLVER_BUILD_TESTS)
             COMPILE_DEFINITIONS "${vst3_view_classes}"
             INCLUDE_DIRECTORIES "${mac_editor}")
         target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting)
-        # PLUG-45: the Try an Example filters, to list and load.
-        target_compile_definitions(convolver_vst3_editor_tests PRIVATE
-            "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
-        add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
-        add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
-            "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.png")
-        set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
+        set(editor_picture vst3-editor.png)
     elseif(WIN32)
         # VST3-12: the window, attached to a host's window on the desktop,
         # read and pressed through its controls and UI Automation, and kept
@@ -274,12 +257,15 @@ if(CONVOLVER_BUILD_TESTS)
         convolver_vst3_test_program(convolver_vst3_editor_tests
             "${PROJECT_SOURCE_DIR}/tests/vst3/editor_win_tests.cpp")
         target_link_libraries(convolver_vst3_editor_tests PRIVATE sdk_hosting gdi32 user32)
+        set(editor_picture vst3-editor.bmp)
+    endif()
+    if(TARGET convolver_vst3_editor_tests)
         # PLUG-45: the Try an Example filters, to list and load.
         target_compile_definitions(convolver_vst3_editor_tests PRIVATE
             "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
         add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
-            "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.bmp")
+            "${CMAKE_CURRENT_BINARY_DIR}/${editor_picture}")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     endif()
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
