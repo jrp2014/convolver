@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "version": "1.4.71",
+  "captured": {
+    "date": "2026-12-26",
+    "by": "tests/upgrade/capture_reaper.py",
+    "saved": "jrp, 26 December 2026, in the 1.4.99 smoke test (part B): REAPER 7.86 on an Apple silicon Mac with the published 1.4.71 installed for him only by its installer; a 48 kHz project with the packaged transients clip on a stereo track, Convolver with the packaged 48 kHz echo .vstpreset loaded through REAPER's API, Gain -3 dB, saved as saved-with-1.4.71.rpp",
+    "host": "7.86/macOS-arm64",
+    "original_sha256": "c727a01d03f52bf25f9a313c707c621db6eb1f3455abda9c6002cca9a7f888de",
+    "edited": "each media FILE path cut to its file name; nothing else changed",
+    "rendered_by": "Convolver-1.4.71-linux-x86_64.zip (its VST3 plug-in, through convolver_vst3_render)",
+    "machine": "Ubuntu 24.04.5 LTS, glibc 2.39, x86_64",
+    "reference": {
+      "case": "echo-48000-stereo",
+      "gain_db": -2.9999964237213135,
+      "largest_difference": 1.0729512001095287e-08,
+      "bound": 1e-05
+    }
+  },
+  "files": {
+    "reaper/saved-with-1.4.71.rpp": "81c86c89685fdd3b5fcfda486457d48ca3364780604fc052beeeacddf3b9f119",
+    "expected/reaper-saved-with-1.4.71.wav": "d9dc7a5e5b522f0b9ba269b7e283c6b60e9a6684b1bd8a2b45ea20d4fdaa7fc7"
+  },
+  "cases": [
+    {
+      "name": "reaper-saved-with-1.4.71",
+      "project": "reaper/saved-with-1.4.71.rpp",
+      "fx": 0,
+      "filter_name": "echo-48000-stereo",
+      "settings": {
+        "gain_db": -2.9999964237213135,
+        "mix": 1.0,
+        "latency_frames": 0,
+        "gain_mode": "Manual"
+      },
+      "rate": 48000,
+      "inputs": 2,
+      "outputs": 2,
+      "input": "inputs/48000-2ch.wav",
+      "check": {
+        "renderer": "vst3",
+        "expected": "expected/reaper-saved-with-1.4.71.wav",
+        "latency": 0
+      }
+    }
+  ]
+}
