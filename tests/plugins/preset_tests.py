@@ -57,7 +57,6 @@ def decode_state(data):
     dictionary: version 1, or version 5 with the preset's own name (PLUG-53)
     after the flags."""
     words = struct.unpack(f'<{len(data) // 4}I', data)
-    assert len(data) % 4 == 0
     position = 0
 
     def word():

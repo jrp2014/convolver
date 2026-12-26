@@ -320,6 +320,10 @@ def main(argv):
     wanted = set(argv[2:])
     ids = [c['id'] for c in manifest['cases']]
     assert len(ids) == len(set(ids)), 'duplicate case ids'
+    unknown = wanted.difference(ids)
+    if unknown:
+        print('Unknown case IDs: ' + ', '.join(sorted(unknown)), file=sys.stderr)
+        return 2
     labels = {'spec-derived', 'current-behavior', 'consumer-verified'}
     failures = 0
     with tempfile.TemporaryDirectory(prefix='convolver-corpus-') as temp:

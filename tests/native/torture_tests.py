@@ -119,10 +119,6 @@ def dirac(length, at=0):
     return h
 
 
-def dc(length):
-    return array('f', [1.0]) * length
-
-
 # The checks.
 
 
@@ -231,7 +227,7 @@ def full_scale_dc_tests(exe, d):
     within full scale, blaming any float rounding on rounding, not on the
     input; integer output with no-clip clips nothing."""
     n = 9600
-    ir = float_wave(d / 'dc.wav', dc(n))
+    ir = float_wave(d / 'dc.wav', array('f', [1.0]) * n)
     x = array('d', [1.0]) * 20000 + array('d', [-1.0]) * 20000
     source = float_wave(d / 'dc-in.wav', x)
     # The exact response: a running sum of the input over n frames.

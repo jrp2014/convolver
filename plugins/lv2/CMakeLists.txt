@@ -99,7 +99,11 @@ if(CONVOLVER_BUILD_TESTS)
             if(name STREQUAL "lifecycle")
                 target_sources(convolver_lv2_lifecycle PRIVATE "${PROJECT_SOURCE_DIR}/tests/lv2/host.cpp")
                 target_link_libraries(convolver_lv2_lifecycle PRIVATE ${lv2_test_libraries}
-                    convolver_test_lifecycle convolver_test_load_timing)
+                    convolver_test_lifecycle convolver_test_load_timing ${CMAKE_DL_LIBS})
+                # The plug-in library must resolve operator new and
+                # pthread_mutex_lock to the guard's definitions.
+                set_target_properties(convolver_lv2_lifecycle PROPERTIES ENABLE_EXPORTS ON)
+                target_compile_definitions(convolver_lv2_lifecycle PRIVATE CONVOLVER_AUDIO_GUARD)
             else()
                 target_link_libraries(convolver_lv2_${name} PRIVATE convolver_lv2_test_host)
             endif()
@@ -109,13 +113,6 @@ if(CONVOLVER_BUILD_TESTS)
             convolver_sanitize(convolver_lv2_${name})
             # CI-47: the plug-in's warnings for its tests too.
             convolver_warnings(convolver_lv2_${name})
-            if(name STREQUAL "lifecycle")
-                # The plug-in library must resolve operator new and
-                # pthread_mutex_lock to the guard's definitions.
-                set_target_properties(convolver_lv2_${name} PROPERTIES ENABLE_EXPORTS ON)
-                target_compile_definitions(convolver_lv2_${name} PRIVATE CONVOLVER_AUDIO_GUARD)
-                target_link_libraries(convolver_lv2_${name} PRIVATE ${CMAKE_DL_LIBS})
-            endif()
             add_dependencies(convolver_lv2_${name} convolver_lv2)
             add_dependencies(check convolver_lv2_${name})
         endforeach()
@@ -158,11 +155,7 @@ if(CONVOLVER_BUILD_TESTS)
         add_dependencies(check convolver_lv2_render)
         add_test(NAME lv2.upgrade COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
             "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/upgrade/run_upgrade.py"
-            --lv2-render "$<TARGET_FILE:convolver_lv2_render>" --lv2-bundle "${lv2_bundle_dir}"
-            --lv2-backend "${fft_backend}" --kernels-from "$<TARGET_FILE:convolver_cli>"
-            --compiler "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" --configuration "$<CONFIG>"
-            # As the package manifest records them; "=" keeps a leading "-" a value.
-            "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
+            --lv2-render "$<TARGET_FILE:convolver_lv2_render>" --lv2-bundle "${lv2_bundle_dir}")
         set_tests_properties(lv2.upgrade PROPERTIES LABELS "lv2;real-libraries;upgrade" TIMEOUT 300)
         # Everything the lv2.* tests and examples.first_use (the harness's
         # fixtures) run, so CI can build these alone rather than every test.

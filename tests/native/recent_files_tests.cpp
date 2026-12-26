@@ -4,6 +4,7 @@
 // names and none when it turns the log off. PLUG-29: otherwise in the
 // platform's application-data folder, on macOS taking the list from the
 // log's folder, where 1.2 kept it, once.
+#include "editor_log.hpp"
 #include "recent_files.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
@@ -26,9 +27,6 @@ void set_variable(const char* name, const std::string& value) {
     setenv(name, value.c_str(), 1);
 #endif
 }
-void set_log_variable(const std::string& value) {
-    set_variable("CONVOLVER_LOG", value);
-}
 void unset_variable(const char* name) {
 #ifdef _WIN32
     _putenv_s(name, ""); // Setting a variable empty removes it on Windows.
@@ -36,7 +34,7 @@ void unset_variable(const char* name) {
     unsetenv(name);
 #endif
 }
-[[maybe_unused]] void write_text(const fs::path& path, const std::string& text) {
+void write_text(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << text;
@@ -106,9 +104,49 @@ void platform_folder(const fs::path& dir) {
 #endif
 }
 
+// The editor tests clear both files. Direct runs must get a fresh folder
+// even when a host's log was inherited. CTest keeps its evidence path.
+void editor_preferences(const fs::path& dir) {
+    for (const auto* name : {"au.editor", "vst3.editor"}) {
+        for (const auto& inherited : {fs::path(), dir / "personal.log"}) {
+            if (inherited.empty())
+                unset_variable("CONVOLVER_LOG");
+            else
+                set_variable("CONVOLVER_LOG", inherited.string());
+            const auto original = recent_files_path();
+            test::isolate_editor_preferences(name);
+            const auto folder = host_log_path().parent_path();
+            require(recent_files_path() != original && fs::is_empty(folder),
+                    "the editor test needs a private folder");
+            const auto base = test::editor_test_base(host_log_path());
+            const auto previous = fs::current_path();
+            fs::current_path(base);
+            test::isolate_editor_preferences(name);
+            fs::current_path(previous);
+            require(host_log_path().parent_path() == folder, "child lost the isolated preferences");
+            fs::remove(folder);
+            fs::remove(folder.parent_path());
+            fs::remove(base);
+        }
+    }
+    const auto log = fs::current_path() / "test-logs" / "vst3.editor" / "convolver-tests.log";
+    set_variable("CONVOLVER_LOG", log.string());
+    test::isolate_editor_preferences("vst3.editor");
+    require(host_log_path() == log, "the editor test changed CTest's log");
+    auto build = fs::current_path() / ".";
+#ifndef _WIN32
+    build = dir / "alias";
+    fs::create_directory_symlink(fs::current_path(), build);
+#endif
+    const auto au = build / "test-logs" / "au.editor" / "convolver-tests.log";
+    set_variable("CONVOLVER_LOG", au.string());
+    test::isolate_editor_preferences("au.editor");
+    require(host_log_path() == au, "lost the AU log through a build directory alias");
+}
+
 void run(const fs::path& dir) {
     // Beside the log, in a folder made when the first file is remembered.
-    set_log_variable((dir / "logs" / "convolver.log").string());
+    set_variable("CONVOLVER_LOG", (dir / "logs" / "convolver.log").string());
     require(recent_files_path() == dir / "logs" / "recent-filters.txt",
             "list file: " + recent_files_path().string());
     require(earlier_recent_files_path().empty(), "an earlier list file beside a chosen log");
@@ -172,7 +210,7 @@ void run(const fs::path& dir) {
     fs::create_directory_symlink(dir, list);
     require(!remember_recent_file("/filters/next.cfg") && fs::is_symlink(list),
             "replaced a list after a failed read");
-    set_log_variable("");
+    set_variable("CONVOLVER_LOG", "");
     require(recent_files_path().empty() && recent_files().empty() &&
                 !remember_recent_file("/filters/a.cfg"),
             "a list with the log turned off");
@@ -186,6 +224,7 @@ int main() {
     try {
         dir = ::convolver::test::create_temp_folder("convolver-recent-files");
         platform_folder(dir);
+        editor_preferences(dir);
         run(dir);
         std::cout << "recent files checks passed\n";
     } catch (const std::exception& e) {

@@ -545,7 +545,42 @@ HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::
     return header;
 }
 namespace {
-Configuration read_filter(Reader& r);
+Configuration read_filter(Reader& r) {
+    Configuration c;
+    auto rate = r.word();
+    if (rate > static_cast<std::uint32_t>(max_sample_rate))
+        throw std::invalid_argument("its filter's sample rate, " + std::to_string(rate) +
+                                    " Hz, is above Convolver's limit of " +
+                                    std::to_string(max_sample_rate) + " Hz");
+    c.sample_rate = static_cast<int>(rate);
+    c.input_channels = r.word();
+    c.output_channels = r.word();
+    c.channel_mask = r.word();
+    for (auto* delays : {&c.input_delays, &c.output_delays}) {
+        auto n = r.count(max_channel_count);
+        delays->reserve(n);
+        while (n--)
+            delays->push_back(r.word());
+    }
+    auto paths = r.count(4096, 12);
+    c.paths.reserve(paths);
+    while (paths--) {
+        FilterPath p;
+        r.samples(p.impulse, r.count(max_host_state_bytes / 4));
+        for (auto* routes : {&p.inputs, &p.outputs}) {
+            auto count = r.count(4096, 8);
+            routes->reserve(count);
+            while (count--) {
+                auto channel = r.word();
+                auto gain = r.sample();
+                routes->push_back({channel, gain});
+            }
+        }
+        c.paths.push_back(std::move(p));
+    }
+    validate_configuration(c);
+    return c;
+}
 HostState decode(Reader& r) {
     auto header = read_header(r);
     HostState state;
@@ -582,44 +617,6 @@ HostState decode(Reader& r) {
         throw std::invalid_argument(more_than_needed);
     state.validated_list = state.list; // read_filter() validated each filter.
     return state;
-}
-Configuration read_filter(Reader& r) {
-    {
-        Configuration c;
-        auto rate = r.word();
-        if (rate > static_cast<std::uint32_t>(max_sample_rate))
-            throw std::invalid_argument("its filter's sample rate, " + std::to_string(rate) +
-                                        " Hz, is above Convolver's limit of " +
-                                        std::to_string(max_sample_rate) + " Hz");
-        c.sample_rate = static_cast<int>(rate);
-        c.input_channels = r.word();
-        c.output_channels = r.word();
-        c.channel_mask = r.word();
-        for (auto* delays : {&c.input_delays, &c.output_delays}) {
-            auto n = r.count(max_channel_count);
-            delays->reserve(n);
-            while (n--)
-                delays->push_back(r.word());
-        }
-        auto paths = r.count(4096, 12);
-        c.paths.reserve(paths);
-        while (paths--) {
-            FilterPath p;
-            r.samples(p.impulse, r.count(max_host_state_bytes / 4));
-            for (auto* routes : {&p.inputs, &p.outputs}) {
-                auto count = r.count(4096, 8);
-                routes->reserve(count);
-                while (count--) {
-                    auto channel = r.word();
-                    auto gain = r.sample();
-                    routes->push_back({channel, gain});
-                }
-            }
-            c.paths.push_back(std::move(p));
-        }
-        validate_configuration(c);
-        return c;
-    }
 }
 } // namespace
 HostState decode_host_state(std::span<const std::byte> bytes) {

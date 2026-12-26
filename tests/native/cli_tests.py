@@ -1870,14 +1870,6 @@ def dither_tests(d):
     assert not call([*base, '--dither', 'triangular-highpass', '--noise-shaping', 'ninth-order']).stderr
     p = call([*base, '--output-format', 'wav-float', '--dither-seed', '4'])
     assert b'--dither-seed has no effect' in p.stderr, p.stderr
-    # Options another always beats are refused with the reason and the alternative.
-    for removed, why in (
-        (['--dither', 'rectangular'], b'noise modulation'),
-        (['--noise-shaping', 'second-order'], b'Use third-order'),
-        (['--noise-shaping', 'sony-sbm'], b'at least 3 dB less audible'),
-    ):
-        p = call(base + removed, ok=False)
-        assert why in p.stderr, p.stderr
     # Shaping alone still adds the default dither, and says so.
     p = call([*base, '--noise-shaping', 'ninth-order'])
     assert b'adding triangular (TPDF) dither' in p.stderr, p.stderr

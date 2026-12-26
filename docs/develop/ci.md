@@ -90,9 +90,14 @@ a failed step of the project's or a time limit
 recognised flake, a failure signature that an open TODO item or an upstream
 issue already names as unfixed, the failed job may be re-run once, on the
 current commit; if the signature differs or the failure recurs, investigate
-it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). The causes found
+it instead ([full CI runs](workflow.md#full-ci-runs), rule 4). To find them,
+list the jobs that failed and passed on the same commit
+([`ci_flakes.py`](../../scripts/maintenance/README.md#intermittent-failures-in-ci));
+a failure nobody ran again counts only once the same commit is seen to
+pass, as a later commit may have fixed it. The causes found
 so far, from CI-22's survey of 1 November 2026 onwards, each with its fix, are
-[archived](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026).
+archived: [to 6 November](../archive/reviews/2026-11-08-testing-guide-evidence.md#causes-of-intermittent-failures-found-to-6-november-2026)
+and [to 25 December 2026](../archive/reviews/2026-12-25-flake-hunt.md) (TEST-12).
 These still apply to new work:
 
 - A Windows build that fails now and then with "The process cannot access
@@ -121,6 +126,19 @@ These still apply to new work:
   from a constructor that delegates to another, so that the destructor runs
   if the start throws, as `Heard` in `tests/vst3/editor_win_tests.cpp` does
   (TEST-6).
+- A check that joins several conditions in one message cannot say which
+  failed when it fails once on a busy runner: check each apart, and name
+  the record that broke it (TEST-12, `native.load_timing_harness`).
+- The Intel Mac candidate's runner dies now and then with "The hosted
+  runner lost communication with the server", leaving no log, in whichever
+  step runs then: a stall of GitHub's `macos-26-intel` image that other
+  projects report too
+  ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)),
+  not a step of Convolver's. Run the job again.
+- An Ardour job whose `ardour9-new_session` or `ardour9-lua` ends with
+  exit code -11 straight after "Falling back to Reasonable Synth for Midi
+  Audition" has met Ardour 9.11's crash as it starts, which TEST-13 tracks:
+  run the job again once.
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
@@ -225,6 +243,12 @@ Unit workflow are skipped. Marking the pull request ready
 start the workflows by hand on the branch (Actions, then "Run workflow", or
 `gh workflow run vst3.yml --ref BRANCH`): a manual run tests the branch head
 on every platform.
+
+When a build is due, the VST3 workflow prepares the SDK lock and the
+candidate workflow checks the release contracts and prepares the source
+archive in their respective `scope` jobs (TEST-11). This saves a separate
+Linux runner wait in each workflow. Builds still depend on successful
+preparation and use the same artifact across platforms.
 
 **A later push carries a passed result forward** (CI-53). Each gated
 workflow looks up its own newest run on the same branch that passed and ran
@@ -392,7 +416,9 @@ except:
   unchanged: the packages hold it and the candidates check it there, so a
   new page builds them only for a marked command or an image of its own
   (CI-84). A page that is new, removed or unreadable runs it when any
-  version has a marked command or such an image. Other edits to a guide,
+  version has a marked command or such an image. The scope check reads
+  other guides only when it needs to decide whether a changed image
+  already appears elsewhere (CI-124). Other edits to a guide,
   even beside its commands and images, are left to Lint
   ([below](#when-pull-requests-build-the-candidates)).
 
@@ -721,20 +747,28 @@ another job runs only its own format's tests. The CTest labels select them.
 | `repository` label: `versioning`, `identities`, `examples.fixtures`, `documentation` (no build option changes them) | Native full builds with Clang on Linux and macOS and with MSVC on Windows; the release candidates, except `versioning` | Native g++, PFFFT, Ooura and Accelerate builds; VST3; Audio Unit; `versioning` in the candidates (it builds disposable Git repositories, which nothing in the source archive changes; pre-commit also runs it when its files change, CI-86) |
 | `backend-independent` label: `native.load_timing_harness` (the load-timing harness's self-test on made-up records and a mock adapter; no FFT backend, build type, file library or core-only shape changes it, and it takes 15 to 29 s on the macOS runner) | The full build of each native job; VST3 for 32-bit Windows, as no native job is 32-bit; the candidates. The Release load-timing tests (`vst3.load_timing`, `au.load_timing`) run the harness's code on macOS | The Accelerate, PFFFT and Ooura builds; every core-only build; VST3 on macOS and 64-bit Windows; Audio Unit (CI-41, CI-86) |
 | `consumer` label: `packaging.consumer.*` (the CMake development package) | Every native build | VST3, Audio Unit and the release candidates (none of them ships that package; the candidates' ZIP has its own relocation and smoke tests) |
-| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except the `backend-independent` label, above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the Mac job common to ready portable pull requests), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
+| `response-analysis` label (TEST-11) | As for the core suite below, including FFTW Debug and macOS PFFFT Release | Secondary Linux PFFFT and Ooura builds, macOS Accelerate Debug and Ooura Release |
+| Core and CLI suite (`native.*`, `compatibility.corpus`, `upgrade.cli`, `export.*`, `plugins.presets`, `examples.first_use`, `fuzz.replay.*`) | Every native build (except as listed above; on macOS the PFFFT and Ooura builds are Release without sanitizers, as the Mac ships neither and native Clang on Linux runs both with ASan and UBSan; PFFFT's NEON code so runs only in Release), VST3 on macOS (Release Accelerate on `macos-latest`; the Mac job common to ready portable pull requests), VST3 on Windows (Release MSVC with PFFFT and I/O, for x64 and for 32-bit x86), the candidates; `native.ffmpeg_pipe` only in native g++ Release on Linux, the one job that installs FFmpeg | VST3 on Linux (Release with PFFFT has the compiler, flags and image of native g++ Release's PFFFT build; Debug with sanitizers and FFTW those of native Clang Debug); Audio Unit (its Release Accelerate build on `macos-26` is the VST3 macOS job's configuration, on the same image while `macos-latest` is macOS 26, CI-86) |
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
 
-Native Clang Debug on Linux runs as two jobs side by side (CI-100): `fftw`
-(the full build's suite, the core-only preset and the portable analysis)
-and `backends` (the PFFFT and Ooura builds and their analysis, and their
-output compared with the FFTW command-line tool it builds alone). Every
-test, flag, sanitizer and comparison is as before; on the 90 passed runs of
-7 to 11 December the one job took a median 10.8 minutes and finished last
-in all 24 passed pull request runs that ran Linux jobs alone; its parts about 5
-and 6.5 minutes by the same steps' times. This is a trial: keep it if
-Linux-scoped pull requests' feedback improves without costing Linux runner
-waits.
+`native.response` and `native.decay_times` use the analysis library's
+double-precision Ooura transform whichever FFT the engine uses. Run them
+once per compiler and build type in the native backend matrix. Keep
+`native.comparison` on every backend because it renders through the engine.
+CTest starts the longer analyses early on a fresh build
+([measurements](../archive/reviews/2026-12-25-test-audit.md)).
+
+Native Clang Debug on Linux runs each FFT backend on a separate runner
+(CI-128). The FFTW job runs the full suite. The PFFFT and Ooura jobs each
+build the FFTW CLI for their comparison, run their own suite and check their
+adapter with clang-tidy. PFFFT also checks the portable sources using the
+FFTW compilation database, after its own tests. Ooura runs the core-only
+preset. Before this, a two-job split (CI-100) paired PFFFT and Ooura on one
+runner: over 335 passed Linux-only pull request runs of 12 to 25 December
+2026 its slower job took a median 9.0 minutes, against 10.8 for the single
+job it replaced, and the longest wait for a Linux runner was a median 18
+seconds, but over 8 minutes in one run in ten.
 
 CTest still runs a fixture's setup when a selected test needs it, so
 `ctest -L vst3` runs `examples.first_use` before `vst3.harness`. A new CI
@@ -794,10 +828,11 @@ compiles, one file per CPU, and fails if any file did
 
 ### Compiler cache
 
-The Linux and macOS jobs of the native, VST3, Audio Unit and fuzz workflows,
+The Linux, macOS and Windows jobs of the native, VST3, Audio Unit and fuzz workflows,
 and the LV2 sanitizer jobs, compile through [ccache](https://ccache.dev/), set up by
 [ccache-action](https://github.com/hendrikmuhs/ccache-action) and passed to
-CMake as the compiler launcher. ccache's own hash covers the compiler, every
+CMake as the compiler launcher, or on Windows to MSBuild as its compiler
+(below). ccache's own hash covers the compiler, every
 flag and every included header, so a cached object is reused only for an
 identical compilation; the cache key (workflow, job and matrix entry) only
 chooses which earlier cache to start from. Every run restores the cache that
@@ -829,8 +864,18 @@ compilations and the Linux Clang job, whose cache was under half full, 40 to
 85 %, both rising and falling with how much code had changed.
 
 The Windows jobs use the Visual Studio generator, which takes no compiler
-launcher, and the release candidates are built without a cache, from the
-corresponding source alone. Setting `CL=/MP` for their build commands, so
+launcher, so the [MSVC through ccache action](../../.github/actions/msvc-ccache/action.yml)
+copies ccache as `cl.exe` into a folder of its own and the configure steps
+point MSBuild at it (`CMAKE_VS_GLOBALS`: `CLToolExe`, `CLToolPath`, with
+`UseMultiToolTask`, which runs one `cl.exe` per file side by side, as ccache
+caches one source file per call, and file tracking off, as MSBuild cannot
+follow ccache's own child process; CI-134). ccache finds the real `cl.exe`
+on the `PATH` MSBuild sets up. Their Release builds carry no debugging
+information, which ccache could not cache from a shared PDB. On 25 December
+2026 a scratch run of the native Windows job's main build took 3 min 6 s
+without ccache, 4 min 19 s filling an empty cache and 26 s from a full one
+(97 of 97 compilations cached and reused). The release candidates are built
+without a cache, from the corresponding source alone. Setting `CL=/MP` for their build commands, so
 the compiler also builds a project's files side by side, was tried on 16
 November 2026 and dropped: the native Windows build was about 25 s faster and
 the VST3 one slower, within the runners' variation (CI-38).

@@ -751,6 +751,14 @@ class InstallerTests(unittest.TestCase):
             for name in ('bin', 'docs', 'examples', 'licenses', 'VERSION.txt', 'artifact-manifest.json', 'presets'):
                 self.assertIn(f'"{name}"', previous)
 
+    def test_silent_windows_installs_never_wait_for_an_answer(self):
+        # REL-61: with /S, NSIS still shows a message box that gives no
+        # answer of its own (/SD), and nobody may be there to close it.
+        nsis = (ROOT / 'packaging/windows/installer.nsi').read_text(encoding='utf-8')
+        boxes = [line.strip() for line in nsis.splitlines() if line.strip().startswith('MessageBox ')]
+        self.assertTrue(boxes)
+        self.assertEqual([box for box in boxes if not box.endswith(' /SD IDOK')], [])
+
     @unittest.skipIf(sys.platform == 'win32', 'symbolic links may require administrator rights on Windows')
     def test_macos_uninstall_refuses_link_to_other_scope(self):
         with tempfile.TemporaryDirectory() as temporary:

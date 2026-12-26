@@ -19,6 +19,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "../native/editor_log.hpp"
 #include "../native/usable_sizes.hpp"
 #include "editor_win.hpp"
 #include "host_log.hpp"
@@ -1007,7 +1008,7 @@ void window(const fs::path& picture) {
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk, "activate");
 
-    // The recent files beside this test's log (CMake sets CONVOLVER_LOG).
+    // The recent files beside this test's isolated log.
     convolver::forget_recent_files();
     // EDGE-2: the Response view's remembered choices start afresh, whatever
     // an earlier run left.
@@ -3097,6 +3098,107 @@ void plot_options(const fs::path& picture) {
     session.close();
 }
 
+// PLUG-125: Tab reaches every radio button, the ones not chosen included. A
+// speaker chosen in Response's legend from the keyboard keeps the focus, and
+// Tab goes on from it; when the legend changes to other speakers, Tab still
+// finds the window's controls.
+void radio_keys() {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session; // In 1 reaches Out 1, 3 and 5, and In 2 the others.
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "legend: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "legend: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "legend: no window");
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+    const auto entry = [&](int i) { return item(shown, win::response_legend_first + i); };
+    HWND first = entry(0), second = entry(1), third = entry(2);
+    require(IsWindowVisible(second) && checked(first) && !checked(second),
+            "legend: the first speaker is not the one selected");
+    SetFocus(second);
+    SendMessageW(second, WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(second, WM_KEYUP, VK_SPACE, static_cast<LPARAM>(0xC0000001u));
+    pump();
+    require(text(item(shown, win::response_headline)).starts_with(L"Out 3: "),
+            "legend: Space chose " + utf8(text(item(shown, win::response_headline))));
+    require(entry(1) == second && GetFocus() == second,
+            "legend: the chosen speaker's button lost the focus");
+    require(checked(second) && !checked(first) && !checked(third),
+            "legend: more than the chosen speaker is selected, or not that one");
+    SendMessageW(second, WM_KEYDOWN, VK_TAB, 0);
+    pump();
+    require(GetFocus() == third, "legend: Tab from the chosen speaker");
+
+    SetFocus(item(shown, win::response_input));
+    for (HWND next : {first, second, third}) {
+        SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+        pump();
+        require(GetFocus() == next, "legend: Tab does not reach every speaker");
+    }
+    require(checked(second) && !checked(first) && !checked(third) &&
+                text(item(shown, win::response_headline)).starts_with(L"Out 3: "),
+            "legend: Tab alone chose " + utf8(text(item(shown, win::response_headline))));
+
+    // In 2 reaches other speakers: their buttons replace the focused one.
+    HWND inputs = item(shown, win::response_input);
+    SendMessageW(inputs, CB_SETCURSEL, 1, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_input, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(inputs));
+    pump();
+    require(!IsWindow(third) && text(entry(0)) == L"Out 2" && checked(entry(0)),
+            "legend: Input 2's speakers: " + utf8(text(entry(0))));
+    HWND left = GetFocus();
+    require(left != nullptr, "legend: the focus left the window");
+    SendMessageW(left, WM_KEYDOWN, VK_TAB, 0);
+    require(GetFocus() == GetNextDlgTabItem(shown, nullptr, FALSE),
+            "legend: Tab after the focused speaker went");
+
+    // Impulse's Start and Whole are two such buttons.
+    HWND views = item(shown, win::response_view), start = item(shown, win::response_start);
+    SendMessageW(views, CB_SETCURSEL,
+                 static_cast<WPARAM>(std::ranges::find(convolver::view::response_views,
+                                                       convolver::view::ResponseView::impulse) -
+                                     convolver::view::response_views.begin()),
+                 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
+    pump();
+    HWND whole = item(shown, win::response_whole);
+    SetFocus(start);
+    SendMessageW(start, WM_KEYDOWN, VK_TAB, 0);
+    pump();
+    require(IsWindowVisible(start) && GetFocus() == whole, "legend: Tab from Start to Whole");
+    require(checked(start) && !checked(whole), "legend: Tab alone chose Whole");
+    click(whole);
+    require(checked(whole) && !checked(start) && checked(entry(0)),
+            "legend: Whole cleared the chosen speaker");
+    // So are the bar's workspaces.
+    HWND bar = item(shown, win::workspace_first);
+    SetFocus(bar);
+    for (int i = 1; i < static_cast<int>(convolver::view::workspaces.size()); ++i) {
+        SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+        pump();
+        require(GetFocus() == item(shown, win::workspace_first + i),
+                "Tab does not reach workspace " + std::to_string(i + 1));
+    }
+    require(checked(bar) && IsWindowVisible(start), "Tab alone changed the workspace");
+
+    require(view->removed() == kResultOk, "legend: remove");
+    view->release();
+    DestroyWindow(host);
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // EDGE-2: the user resizes the window where the host lets them. The host
 // asks checkSizeConstraint() for each size while the edge is dragged, then
 // gives it (onSize): the window takes a width of 560 units or more and
@@ -3435,6 +3537,7 @@ int main(int argc, char** argv) {
         check();
     };
     try {
+        convolver::test::isolate_editor_preferences("vst3.editor");
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
         step("mix_note", mix_note);
@@ -3443,6 +3546,7 @@ int main(int argc, char** argv) {
         step("closed_window_lets_go", closed_window_lets_go);
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });
+        step("radio_keys", radio_keys);
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("window_resizing", window_resizing);
         std::cout << "VST3 window checks passed\n";

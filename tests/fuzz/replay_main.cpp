@@ -22,6 +22,10 @@ int main(int argc, char** argv) {
             inputs.emplace_back(argv[i]);
         for (const auto& input : inputs) {
             std::ifstream file(input, std::ios::binary);
+            if (!file) {
+                std::cerr << "cannot open fuzz input " << input << '\n';
+                return 1;
+            }
             const std::vector<char> bytes((std::istreambuf_iterator<char>(file)),
                                           std::istreambuf_iterator<char>());
             LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t*>(bytes.data()),

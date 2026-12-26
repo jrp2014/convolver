@@ -32,11 +32,6 @@ class Descriptor(ctypes.Structure):
     _fields_ = [('URI', ctypes.c_char_p)]
 
 
-def package_version(bundle):
-    """X.Y.Z from the VERSION.txt of the package that holds the bundle."""
-    return package_version_at(bundle.parents[1])
-
-
 def package_version_at(root):
     """X.Y.Z from the package's VERSION.txt (\"Convolver X.Y.Z\" on its first line)."""
     first = (Path(root) / 'VERSION.txt').read_text(encoding='utf-8').splitlines()[0]
@@ -68,7 +63,7 @@ def check(bundle, version=None):
     assert names == sorted([libraries[0].name, 'convolver.ttl', 'manifest.ttl']), f'{bundle}: unexpected files {names}'
     manifest = (bundle / 'manifest.ttl').read_text(encoding='utf-8')
     listed = re.findall(r'^<(https:[^>]*)>$', manifest, re.MULTILINE)
-    version = version or package_version(bundle)
+    version = version or package_version_at(bundle.parents[1])
     if as_numbers(version) < as_numbers(checkout_version()) and listed and listed == expected[: len(listed)]:
         # LV2-16: a publish dry run checks a package built before layouts were added.
         expected = listed

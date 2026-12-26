@@ -174,7 +174,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) try {
         auto* status = new StringListParameter(STR16("Status"), status_id, nullptr,
                                                ParameterInfo::kIsReadOnly | ParameterInfo::kIsList,
                                                kRootUnitId, STR16("Status"));
-        for (const auto* name : status_names) {
+        for (const auto* name : host_status_names) {
             String128 text{};
             to_string128(name, text);
             status->appendString(text);

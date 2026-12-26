@@ -111,8 +111,26 @@ compile is skipped. Only files directly in `portable/` match: its one subfolder,
 out, so first-party code in a new subfolder would need this pattern
 widened. The script analyses the files side by side, one per CPU, prints
 each file's output whole and fails if any file did. `clang-tidy -p
-build/presets/release portable/FILE.cpp` checks one file. In a build with
-`-DCONVOLVER_BUILD_LV2=ON`, also run it on `plugins/lv2/plugin.cpp` (the
+build/presets/release portable/FILE.cpp` checks one file. Before pushing a
+change that touches only `.cpp` files in `portable/`, analyse just those, as
+the
+[verification table](docs/develop/workflow.md#verification-for-each-kind-of-change)
+asks, and leave the whole set to CI: on a 4-core cloud session the whole set
+took 116 s and one file 25 to 27 s (CI-135). This command compares the
+working folder, committed, staged and unstaged edits alike, with where the
+branch left `main`, and leaves out deleted files; `git add` a new source
+first, as it lists only files Git tracks:
+
+```sh
+git diff --name-only --diff-filter=ACMR "$(git merge-base origin/main HEAD)" -- ':(glob)portable/*.cpp' | xargs -r run-clang-tidy.py -quiet -p build/presets/release
+```
+
+A header is analysed only through the sources that include it
+(`HeaderFilterRegex` in `.clang-tidy`), and the command above lists none for
+a change to a header alone, so a change to any header in `portable/` or
+`include/convolver/` needs the whole-set command.
+
+In a build with `-DCONVOLVER_BUILD_LV2=ON`, also run it on `plugins/lv2/plugin.cpp` (the
 [LV2 workflow](.github/workflows/lv2.yml) checks it). Match
 the analyzer to the compiler/SDK headers: older analyzers may not parse newer
 Apple SDKs. CI upgrades the standalone clang-tidy package before each analysis

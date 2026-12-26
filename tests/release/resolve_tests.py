@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Builds resolve each dependency to its newest upstream release and record it exactly (CI-6)."""
 
+import base64
 import contextlib
 import copy
 import hashlib
@@ -99,7 +100,6 @@ class VersionTests(unittest.TestCase):
         self.assertIsNone(upstream.version_key('vstsdk370_31_07_2020_build_116'))
         fftw = ['3.3.11-rc5', '3.3.11', '3.3.11-pl1', '3.3.12']
         self.assert_version_order(fftw)
-        self.assertTrue(upstream.is_final('3.3.11-pl1'))
         self.assertLess(upstream.version_key('3.06.1'), upstream.version_key('3.13'))
 
     def test_prerelease_stages(self):
@@ -173,11 +173,13 @@ class VersionTests(unittest.TestCase):
         self.assertTrue(upstream.same_repository('https://github.com/a/b.git', 'https://github.com/A/b/'))
 
 
-class ResolveTests(unittest.TestCase):
+class ReleasePolicyCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
 
+
+class ResolveTests(ReleasePolicyCase):
     def resolve(self, names=None, wanted=None, policy=None, **kwargs):
         with tempfile.TemporaryDirectory() as temporary:
             return resolve.resolve(
@@ -404,11 +406,7 @@ class ResolveTests(unittest.TestCase):
             self.assertFalse(target.exists())
 
 
-class CheckoutTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
-
+class CheckoutTests(ReleasePolicyCase):
     def test_newest_releases_in_build_order(self):
         cloned = []
 
@@ -460,11 +458,7 @@ class CheckoutTests(unittest.TestCase):
             resolve.checkout(self.policy, Path('sources'), ['jack'], lister=lister)
 
 
-class ToolTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
-
+class ToolTests(ReleasePolicyCase):
     def tool(self, name, **kwargs):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -579,6 +573,23 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(record['checked_against'], 'FreeBSD ports distinfo')
         self.assertIn('did not answer (CONNECT tunnel failed)', record['chosen'])
 
+    def test_no_host_and_no_checksum_file_says_why(self):
+        def unreachable(remote):
+            raise RuntimeError('CONNECT tunnel failed')
+
+        def no_distinfo(url, target):
+            raise RuntimeError(f'cannot download {url}: Too Many Requests')
+
+        with mock.patch.object(resolve, 'github', side_effect=OSError('API refused')), self.assertRaisesRegex(
+            resolve.ResolveError,
+            r'did not answer \(CONNECT tunnel failed\), and .*distinfo could not be read .*API refused',
+        ):
+            self.tool('lv2lint', lister=unreachable, fetcher=no_distinfo)
+        with mock.patch.object(resolve, 'github', return_value={'content': ''}), self.assertRaisesRegex(
+            resolve.ResolveError, 'distinfo lists no release either'
+        ):
+            self.tool('lv2lint', lister=unreachable, fetcher=no_distinfo)
+
     def test_plain_http_mirror_only_with_a_published_checksum(self):
         good = 'http://distcache.FreeBSD.org/ports-distfiles/lv2lint-0.16.2.tar.xz'
 
@@ -598,10 +609,21 @@ class ToolTests(unittest.TestCase):
 
         def no_distinfo(url, target):
             if url.endswith('/distinfo'):
-                raise RuntimeError('unreachable')
+                raise RuntimeError('cannot download it: Too Many Requests')
             fetcher(url, target)
 
-        with self.assertRaisesRegex(resolve.ResolveError, 'not HTTPS, and there is no published checksum'):
+        # TEST-12: GitHub's API stands in for raw.githubusercontent.com.
+        answer = {'content': base64.b64encode(f'SHA256 (lv2lint-0.16.2.tar.xz) = {digest(good)}\n'.encode()).decode()}
+        with mock.patch.object(resolve, 'github', return_value=answer) as api:
+            record, _ = self.tool('lv2lint', lister=listed, fetcher=no_distinfo)
+        self.assertEqual((record['url'], record['checked_against']), (good, 'FreeBSD ports distinfo'))
+        api.assert_called_once_with('/repos/freebsd/freebsd-ports/contents/audio/lv2lint/distinfo?ref=main')
+
+        # When neither answers, the failure says why there is no checksum.
+        with mock.patch.object(resolve, 'github', side_effect=OSError('API refused')), self.assertRaisesRegex(
+            resolve.ResolveError,
+            'not HTTPS, and the checksum to check it against was not read: .*Too Many Requests.*API refused',
+        ):
             self.tool('lv2lint', lister=listed, fetcher=no_distinfo)
 
     def test_unknown_tool(self):

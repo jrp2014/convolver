@@ -29,9 +29,6 @@ namespace fs = std::filesystem;
 using namespace convolver;
 using namespace std::string_literals;
 namespace {
-const detail::SoundFiles& under_test() {
-    return detail::audio_toolbox_files();
-}
 using ::convolver::test::require;
 void text_file(const fs::path& p, const std::string& s) {
     std::ofstream f(p, std::ios::binary);
@@ -183,7 +180,7 @@ std::string outcome(const fs::path& path, const detail::SoundFiles& files) {
 
 void run(const fs::path& dir) {
     const auto& reference = detail::libsndfile_files();
-    const auto& reader = under_test();
+    const auto& reader = detail::audio_toolbox_files();
     struct Case {
         const char* name;
         OutputEncoding encoding;

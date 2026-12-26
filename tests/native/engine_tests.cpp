@@ -139,14 +139,13 @@ void report_oracle_errors() {
     const auto name = [](const OracleError& e) { return std::string(e.group) + ", " + e.kernels; };
     out << "Worst error against the double oracle, relative to the output peak, by group of "
            "cases and kernel set:\n";
-    const OracleError* worst = nullptr;
+    const OracleError* worst = &group_worst.front();
     for (const auto& e : group_worst) {
         line(name(e), e);
-        if (!worst || e.relative > worst->relative)
+        if (e.relative > worst->relative)
             worst = &e;
     }
-    if (worst)
-        line("overall: " + name(*worst), *worst);
+    line("overall: " + name(*worst), *worst);
     line("largest absolute: " + name(worst_absolute), worst_absolute);
     out << "  (Absolute errors grow with the signal level; compare the relative figures.)\n";
     std::cout << out.str();
@@ -1528,7 +1527,7 @@ void attenuation() {
 // whose outputs mix both inputs, and four outputs that each peak in the
 // run. Prints the largest difference.
 void estimate_against_noise() {
-    constexpr double pi = 3.14159265358979323846;
+    using std::numbers::pi;
     std::mt19937 random(0x87a1);
     std::normal_distribution<double> normal;
     const auto room = [&](std::size_t taps, double decay) {
@@ -1627,11 +1626,6 @@ void estimate_against_noise() {
 // over odd lengths (vector remainders) and values with a wide range of exponents.
 // The layout functions do no arithmetic beyond one scaling, so they must still
 // agree bit for bit (signed zeros and NaN payloads included).
-bool same(const std::vector<float>& a, const std::vector<float>& b) {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](float p, float q) {
-        return std::bit_cast<std::uint32_t>(p) == std::bit_cast<std::uint32_t>(q);
-    });
-}
 // Exact (double) real and imaginary sums and the sums of absolute terms, per bin.
 struct Exact {
     std::vector<double> re, im, re_size, im_size;
@@ -1676,10 +1670,10 @@ void kernels_agree() {
         std::vector<float> a(2 * bins), b(2 * bins);
         fast.deinterleave(interleaved.data(), a.data(), bins, 0.37f);
         base.deinterleave(interleaved.data(), b.data(), bins, 0.37f);
-        require(same(a, b), "deinterleave kernels differ");
+        require(same_bits(a, b), "deinterleave kernels differ");
         fast.interleave(x.data(), x.data() + bins, a.data(), bins);
         base.interleave(x.data(), x.data() + bins, b.data(), bins);
-        require(same(a, b), "interleave kernels differ");
+        require(same_bits(a, b), "interleave kernels differ");
         Exact exact(bins);
         exact.add(x.data(), h.data(), bins);
         fast.multiply(a.data(), a.data() + bins, x.data(), h.data(), bins);
@@ -1693,7 +1687,7 @@ void kernels_agree() {
         }
         within_bound(a, exact, "multiply-accumulate (selected set) outside the error bound");
         within_bound(b, exact, "multiply-accumulate (baseline) outside the error bound");
-        if (!same(a, b))
+        if (!same_bits(a, b))
             ++fused_differs;
         // A ring of five spectra, starting at each slot, summed over three partitions.
         std::vector<float> ring(5 * 2 * bins), filters(3 * 2 * bins);
@@ -1717,7 +1711,8 @@ void kernels_agree() {
                                     filters.data(), split, split, bins);
                     set->accumulate(parts.data(), parts.data() + bins, ring.data(), head, 5,
                                     filters.data(), split, 3, bins);
-                    require(same(parts, whole), "partition sums in ranges differ from the whole");
+                    require(same_bits(parts, whole),
+                            "partition sums in ranges differ from the whole");
                 }
             }
             Exact sum(bins);
@@ -1743,19 +1738,20 @@ void kernels_agree() {
             std::vector<float> a(frames, 1e30f), b(frames, 1e30f);
             fast.direct(a.data(), chunk, h.data(), taps, frames);
             base.direct(b.data(), chunk, h.data(), taps, frames);
-            require(same(a, b), "direct sum kernels differ");
+            require(same_bits(a, b), "direct sum kernels differ");
         }
         for (const auto* set : {&fast, &base}) {
             std::vector<float> whole(64, 1e30f), halves(64, 1e30f);
             set->direct(whole.data(), chunk, h.data(), taps, 64);
             set->direct(halves.data(), chunk, h.data(), taps, 32);
             set->direct(halves.data() + 32, chunk + 32, h.data(), taps, 32);
-            require(same(whole, halves), "a full direct-sum chunk differs from two halves");
+            require(same_bits(whole, halves), "a full direct-sum chunk differs from two halves");
         }
     }
     // The bound must not be vacuous: with FMA some results do differ.
-    if (std::string(fast.name) != base.name)
-        require(fused_differs > 0, "FMA kernels gave the baseline's results bit for bit");
+    if (&fast == &base)
+        return;
+    require(fused_differs > 0, "FMA kernels gave the baseline's results bit for bit");
     // A whole engine with long, shared and cross-routed paths renders within
     // float rounding of the baseline set (native.kernel_divergence measures
     // room-correction workloads; the oracle cases above check both sets).
@@ -1873,7 +1869,8 @@ void trailing_zero_trimming() {
 // layout's idle_after_tail cases as tests of their own and the rest as
 // native.engine (PERF-49).
 int main(int argc, char** argv) {
-    // Oracle checks with the kernels this CPU selects, then with the baseline set.
+    // The selected kernels can be the baseline set too (e.g. on Apple silicon).
+    // On AVX2+FMA machines the two sets round differently, so both need the oracle.
     const auto* selected = detail::kernels().name;
     // The default layout, then small ones in which short filters reach
     // every stage (PERF-2).
@@ -1890,6 +1887,8 @@ int main(int argc, char** argv) {
     for (const detail::PartitionLayout* layout :
          {static_cast<const detail::PartitionLayout*>(nullptr), &small[0], &small[1], &small[2]})
         for (bool baseline : {false, true}) {
+            if (baseline && !CONVOLVER_AVX2_KERNELS)
+                continue;
             const auto where =
                 std::string(" (") + (baseline ? "baseline" : "selected") + " kernels, " +
                 (layout ? "layout " + std::to_string(layout->first) + "/" +

@@ -74,6 +74,9 @@ void messages() {
     s.filter_name = "room.cfg";
     require(response_content(s, ch).message == "Analysing room.cfg\u2026", "analysing");
     s.state = State::failed;
+    const auto failed = response_content(s, ch);
+    require(failed.message == "Out of memory" && !plot_options_shown(failed),
+            "an analysis failure without details still hides the plot");
     s.failure = "Convolver ran out of memory analysing this filter. It still plays.";
     require(response_content(s, ch).message == s.failure, "the failure, whole");
     FilterResponse empty;
@@ -95,6 +98,16 @@ void frequency_view() {
     require(c.legend.size() == 2 && c.legend[0].label == "Woofer" && c.legend[1].label == "Out 2",
             "the legend names speakers, else outputs");
     require(c.legend[1].selected && !c.legend[0].selected && c.output == 1, "the selection");
+    // PLUG-125: another selection or note keeps a window's buttons; other
+    // speakers do not.
+    auto other = c.legend;
+    other[0].selected = !other[0].selected;
+    other[0].note = "silent";
+    require(same_speakers(c.legend, other), "the same speakers, another selected");
+    other[0].label = "Tweeter";
+    require(!same_speakers(c.legend, other), "a renamed speaker");
+    other.pop_back();
+    require(!same_speakers(c.legend, other), "a speaker fewer");
     require(c.legend[0].dash != c.legend[1].dash && c.legend[0].colour != c.legend[1].colour,
             "curves differ by more than colour");
     require(c.panels.size() == 1, "one panel");

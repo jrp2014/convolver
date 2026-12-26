@@ -566,15 +566,10 @@ void scheduler() {
     }).join();
 }
 
-// A folder of its own, so that builds testing at once do not share one.
-std::filesystem::path scratch() {
-    return ::convolver::test::private_temp("convolver-load-timing-harness");
-}
-
 timing::Result run(Mock& mock, int attempts, Ms limit = 100ms, bool warm = false,
                    double probe_seconds = 0) {
     timing::Options o;
-    o.work_directory = scratch();
+    o.work_directory = ::convolver::test::create_temp_folder("convolver-load-timing-harness");
     o.enforce = true;
     o.attempts = attempts;
     o.warm = warm;
@@ -617,15 +612,27 @@ void integration() {
             return !r.records.empty();
         };
         // Each callback's times in order, and its CPU time (where measured)
-        // within the call, allowing for the clock reads around it.
-        const auto records_consistent = [&] {
+        // within the call, allowing for the clock reads around it. TEST-12:
+        // empty, or the first callback that is not, with its times, as a
+        // failure on 17 December 2026 (Intel Mac candidate) said only that
+        // one of the conditions below did not hold.
+        const auto inconsistent_record = [&]() -> std::string {
             for (const auto& rec : r.records)
                 for (const auto& p : rec.phases)
-                    for (const auto& c : p.callbacks)
+                    for (std::size_t i = 0; i < p.callbacks.size(); ++i) {
+                        const auto& c = p.callbacks[i];
                         if (!(c.due <= c.woke && c.woke <= c.entered && c.entered <= c.returned) ||
-                            (c.cpu != -1 && (c.cpu < 0 || c.cpu > c.returned - c.entered + 0.002)))
-                            return false;
-            return true;
+                            (c.cpu != -1 &&
+                             (c.cpu < 0 || c.cpu > c.returned - c.entered + 0.002))) {
+                            std::ostringstream o;
+                            o.precision(9);
+                            o << p.name << " callback " << i << ": due " << c.due << ", woke "
+                              << c.woke << ", entered " << c.entered << ", returned " << c.returned
+                              << " s, CPU " << c.cpu << " s";
+                            return o.str();
+                        }
+                    }
+            return {};
         };
         for (const auto& p : r.records.at(0).phases) {
 #if defined(_WIN32)
@@ -641,10 +648,22 @@ void integration() {
         check(r.probes.size() == at::available().size() && !r.scheduling.empty(),
               "quick adapter: " + std::to_string(r.probes.size()) +
                   " bare scheduler probes; audio thread: " + r.scheduling);
-        check(r.errors == 0 && r.runs.size() == 1 && r.records.size() == 1 &&
-                  r.records[0].phases.size() == 5 && every_phase_heard() && records_consistent() &&
-                  r.runs[0].hold == timing::Verdict::passed,
-              "quick adapter: " + text(r.runs.at(0)));
+        // TEST-12: each condition apart, so that a failure says which.
+        check(r.errors == 0, "quick adapter: " + std::to_string(r.errors) + " errors");
+        check(r.runs.size() == 1 && r.records.size() == 1,
+              "quick adapter: " + std::to_string(r.runs.size()) + " runs, " +
+                  std::to_string(r.records.size()) + " records, not 1 of each");
+        if (r.runs.size() == 1 && r.records.size() == 1) {
+            check(r.records[0].phases.size() == 5,
+                  "quick adapter: " + std::to_string(r.records[0].phases.size()) +
+                      " phases, not 5");
+            check(every_phase_heard(), "quick adapter: a phase with no callbacks");
+            const auto inconsistent = inconsistent_record();
+            check(inconsistent.empty(), "quick adapter: times out of order, or CPU time longer "
+                                        "than the call: " +
+                                            inconsistent);
+            check(r.runs[0].hold == timing::Verdict::passed, "quick adapter: " + text(r.runs[0]));
+        }
     }
     {
         // Over its limit on each of two runs: both kept, the entry fails.

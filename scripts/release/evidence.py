@@ -437,7 +437,6 @@ def draft(candidate, policy, *, run, jobs, tag_runs, machines, smoke=None, recor
     )
     notes['after_review'] = production_problems(with_evidence(candidate, reviewed, policy), policy)
     notes['missing'] = missing
-    notes['ci_problems'] = ci_problems
     return evidence, notes
 
 

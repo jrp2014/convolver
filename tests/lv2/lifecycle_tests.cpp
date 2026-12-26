@@ -281,6 +281,23 @@ class Lv2 final : public lc::Driver {
         return {saved_path() == path.string(), held};
     }
 
+    // ROBUST-30: taking an answer the host refused is audio-thread work.
+    void check_refused_response(const lc::Host& h, const fs::path& path) {
+        create(h, true);
+        start();
+        plugin_->responses_fail = true;
+        choose_file(path, false);
+        work();
+        guard::take();
+        plugin_->run_empty();
+        const auto seen = guard::take();
+        if (seen.allocations || seen.locks)
+            throw std::runtime_error("taking a refused worker answer allocated or locked");
+        if (plugin_->notified != std::vector{path.string()})
+            throw std::runtime_error("run() did not report the file after a refused answer");
+        destroy();
+    }
+
     // The guard must see the plug-in's own allocations and locks, which only
     // happens if the plug-in library resolves them to this executable.
     // LV2-13: AddressSanitizer on macOS interposes operator new for every
@@ -402,6 +419,8 @@ int main(int argc, char** argv) {
             for (const auto worker : {host::Worker::deferred, host::Worker::none}) {
                 Lv2 driver(world, worker);
                 driver.check_guard();
+                if (worker == host::Worker::deferred && guard_sees_plugin)
+                    driver.check_refused_response(h, filters.a_file);
                 auto o = options;
                 if (worker == host::Worker::none)
                     o.length = std::min<std::size_t>(o.length, 2);

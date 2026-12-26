@@ -39,13 +39,14 @@ import AppKit
 import ApplicationServices
 import AudioToolbox
 import CoreAudioKit
+import Darwin
 import Foundation
 import ScreenCaptureKit
 import Vision
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
-    Preferences.restore()
     FileHandle.standardError.write(Data(("remote_view: " + message + "\n").utf8))
+    Preferences.restore()
     exit(code)
 }
 
@@ -58,33 +59,55 @@ func fourCharacterCode(_ text: String) -> OSType {
 enum Preferences {
     static let file = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Convolver/response-view.txt")
-    nonisolated(unsafe) static var before: Data?
+    static let backup = file.appendingPathExtension("remote-view-" + UUID().uuidString)
+    nonisolated(unsafe) static var saved = false
     nonisolated(unsafe) static var changed = false
 
-    // Keeps the other preferences, with the window's size as `width` by `height`.
+    // Keep the original file beside the probe's copy so that even a failed
+    // restore leaves it recoverable. Never interpret a failed read as empty.
     static func remember(width: Int, height: Int) {
-        before = try? Data(contentsOf: file)
-        let kept = (before.flatMap { String(data: $0, encoding: .utf8) } ?? "")
-            .split(separator: "\n")
+        let before: Data?
+        do {
+            before = try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            before = nil
+        } catch {
+            fail("cannot read \(file.path): \(error)")
+        }
+        guard let original = String(data: before ?? Data(), encoding: .utf8) else {
+            fail("invalid UTF-8 in \(file.path)")
+        }
+        let kept = original.split(separator: "\n")
             .filter { !$0.hasPrefix("width=") && !$0.hasPrefix("height=") }
         let text = (kept + ["width=\(width)", "height=\(height)"]).joined(separator: "\n") + "\n"
         do {
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(text.utf8).write(to: file)
+            if before != nil {
+                try FileManager.default.moveItem(at: file, to: backup)
+                saved = true
+            }
+            try Data(text.utf8).write(to: file, options: .withoutOverwriting)
             changed = true
         } catch {
-            fail("cannot write \(file.path): \(error)")
+            fail("cannot prepare \(file.path): \(error)")
         }
     }
 
     static func restore() {
-        guard changed else { return }
-        changed = false
-        if let before = before {
-            try? before.write(to: file)
-        } else {
-            try? FileManager.default.removeItem(at: file)
+        if saved {
+            saved = false
+            changed = false
+            if rename(backup.path, file.path) != 0 {
+                fail("cannot restore \(file.path) from \(backup.path): \(String(cString: strerror(errno)))")
+            }
+        } else if changed {
+            changed = false
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch {
+                fail("cannot remove \(file.path): \(error)")
+            }
         }
     }
 }

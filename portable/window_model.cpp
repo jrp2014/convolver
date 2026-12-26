@@ -23,39 +23,34 @@
 
 namespace convolver::view {
 namespace {
-constexpr int status_number(HostStatus status) {
-    return static_cast<int>(status);
-}
-
-StatusTone tone_of(int status) {
+StatusTone tone_of(HostStatus status) {
     switch (status) {
-    case status_number(HostStatus::active):
+    case HostStatus::active:
         return StatusTone::positive;
-    case status_number(HostStatus::load_failed):
+    case HostStatus::load_failed:
         return StatusTone::failure;
-    case status_number(HostStatus::fault):
-    case status_number(HostStatus::mismatch): // DIAG-28: it plays silence.
-    case status_number(HostStatus::silent):   // DIAG-40: so does this.
+    case HostStatus::fault:
+    case HostStatus::mismatch: // DIAG-28: it plays silence.
+    case HostStatus::silent:   // DIAG-40: so does this.
         return StatusTone::warning;
     default:
         return StatusTone::plain;
     }
 }
 
-StatusSymbol symbol_of(int status) {
+StatusSymbol symbol_of(HostStatus status) {
     switch (status) {
-    case status_number(HostStatus::active):
+    case HostStatus::active:
         return StatusSymbol::active;
-    case status_number(HostStatus::load_failed):
+    case HostStatus::load_failed:
         return StatusSymbol::failed;
-    case status_number(HostStatus::unchecked):
-    case status_number(HostStatus::mismatch):
+    case HostStatus::unchecked:
+    case HostStatus::mismatch:
         return StatusSymbol::waiting;
-    case status_number(HostStatus::fault):
-    case status_number(
-        HostStatus::silent): // DIAG-40: the warning symbol, as Active with a problem.
+    case HostStatus::fault:
+    case HostStatus::silent: // DIAG-40: the warning symbol, as Active with a problem.
         return StatusSymbol::fault;
-    case status_number(HostStatus::bypassed):
+    case HostStatus::bypassed:
         return StatusSymbol::bypassed;
     default:
         return StatusSymbol::empty;
@@ -65,34 +60,34 @@ StatusSymbol symbol_of(int status) {
 // PLUG-52: what each status word means and when it clears, in the order of
 // HostStatus. DIAG-17: what No filter and Bypassed play follows the report's
 // bypass_silence, as Status does, rather than naming both cases.
-std::string status_help_of(int status, const std::string& silence) {
+std::string status_help_of(HostStatus status, const std::string& silence) {
     const bool passes = silence.empty();
     switch (status) {
-    case status_number(HostStatus::active):
+    case HostStatus::active:
         return "Active: the filter processes audio on this track.";
-    case status_number(HostStatus::no_filter):
+    case HostStatus::no_filter:
         return (passes ? std::string(
                              "No filter: the input passes through at the current Gain and Mix.")
                        : std::string("No filter: the outputs are silent, as ") + silence + ".") +
                " Choose a filter or drop its file here.";
-    case status_number(HostStatus::load_failed):
+    case HostStatus::load_failed:
         return "Load failed: Convolver could not load or start the filter. Check the message "
                "to see what is playing and how to fix it.";
-    case status_number(HostStatus::unchecked):
+    case HostStatus::unchecked:
         return "Waiting for host: Convolver will check the filter when the host sends its "
                "sample rate and channels.";
-    case status_number(HostStatus::mismatch):
+    case HostStatus::mismatch:
         return "Mismatch: Convolver stays silent even at 0% Mix or with its bypass on. Match the "
                "host's sample rate and channels to the filter or choose another filter.";
-    case status_number(HostStatus::fault):
+    case HostStatus::fault:
         return "Audio fault: Convolver silenced output that grew too large, invalid input "
                "samples or an audio block that did not match the host's setup. "
                "Check the message and use Copy Diagnostics to report the problem. "
                "Reloading the filter or restarting the plug-in clears the warning.";
-    case status_number(HostStatus::silent):
+    case HostStatus::silent:
         return "Silent: the filter produces no sound and Mix passes no dry signal. "
                "Check the IR files and Gain mode.";
-    case status_number(HostStatus::bypassed):
+    case HostStatus::bypassed:
         return passes ? std::string("Bypassed: the input plays unfiltered until bypass is "
                                     "turned off.")
                       : std::string("Bypassed: the outputs are silent, as ") + silence +
@@ -141,16 +136,16 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
         c.available = true;
         const bool refused = !r.refusal_advice.empty();
         const auto status = refused ? r.playback_status : r.status.status;
-        c.status = status_number(status);
+        c.status = status;
         static_cast<HostWindowFacts&>(c) = r;
         // DIAG-28: a refusal that leaves nothing playing reads Load failed,
         // as the Status parameter does, not a word of the window's own.
         const bool silent = refused && status == HostStatus::load_failed;
         c.status_name = host_status_names.at(static_cast<std::size_t>(status));
-        c.status_help = silent ? r.plays : status_help_of(c.status, r.bypass_silence);
+        c.status_help = silent ? r.plays : status_help_of(status, r.bypass_silence);
         c.bypass_help = bypass_help_of(r.bypass_silence);
-        c.tone = tone_of(c.status);
-        c.symbol = symbol_of(c.status);
+        c.tone = tone_of(status);
+        c.symbol = symbol_of(status);
         c.problem = r.problem;
         // PLUG-52: a kept filter that does not suit the host is Mismatch
         // (DIAG-28), drawn in the warning colour by tone_of(); Waiting for
@@ -160,24 +155,22 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
         // has its own red box. DIAG-39: so a problem is never boxed in
         // green, and Active then shows the warning symbol.
         if (!refused && !c.problem.empty()) {
-            if (c.status == status_number(HostStatus::active))
+            if (c.status == HostStatus::active)
                 c.symbol = StatusSymbol::fault;
-            if (c.status == status_number(HostStatus::active) ||
-                c.status == status_number(HostStatus::unchecked))
+            if (c.status == HostStatus::active || c.status == HostStatus::unchecked)
                 c.tone = StatusTone::warning;
         }
         c.plays = r.plays;
+        c.cause = r.cause;
         if (refused) {
             // DIAG-28: why the file was refused and the quickest fix, in the
             // box; the whole explanation stays under the details. DIAG-33,
             // DIAG-39: its cause too, also beside a fix for the host's rate
             // or channels, which says what to choose but not why; the report
             // leaves it out once the host's settings have changed since.
-            c.cause = r.cause;
             c.fix = r.refusal_advice;
             c.reference.insert(c.reference.begin(), {"Failed load details", r.explanation});
         } else {
-            c.cause = r.cause;
             c.fix = r.fix;
             c.note = r.note;
         }
@@ -300,9 +293,6 @@ std::string choice_help(std::string_view name) {
 
 const char* const value_box_help = "Type a value and press Return to set it exactly; a value "
                                    "beyond the range stops at its end.";
-const char* const facts_help = "The filter's own sample rate, channels and length. Host and "
-                               "signal gives the host's, which need not be the same.";
-
 double message_height(double text, double most) {
     return std::min(std::max(text, 0.0), most);
 }
@@ -999,8 +989,6 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
     content.summary += (time.empty() ? std::string() : " in " + time) + "; " +
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
-    if (content.over)
-        content.advice = clip_advice();
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
     for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
         const auto& o = m.outputs[c];
@@ -1152,7 +1140,7 @@ std::string filter_description(const WindowContent& c) {
     if (!c.facts_shown)
         return {};
     auto text = c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
-    if (c.status == status_number(HostStatus::mismatch))
+    if (c.status == HostStatus::mismatch)
         text = "Filter: " + text;
     if (!c.filter_speakers.empty())
         text += " · " + c.filter_speakers;

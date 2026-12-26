@@ -45,12 +45,9 @@ inline constexpr Steinberg::Vst::ParamID bypass_id = identity::vst3_bypass_param
 // its text the instance's HostStatusLine, which the controller reads from the
 // processor (link.hpp).
 inline constexpr Steinberg::Vst::ParamID status_id = identity::vst3_status_parameter_id;
-// The Status parameter's values, in HostStatus order, and a status as the
-// parameter's normalized value.
-inline constexpr auto& status_names = host_status_names;
 constexpr Steinberg::Vst::ParamValue normalized_status(HostStatus status) {
     return static_cast<Steinberg::Vst::ParamValue>(status) /
-           static_cast<Steinberg::Vst::ParamValue>(status_names.size() - 1);
+           static_cast<Steinberg::Vst::ParamValue>(host_status_names.size() - 1);
 }
 // The status value nearest `value`: a host that keeps normalized values as
 // float hands back 4/7 (Fault, since DIAG-40 added Silent) as 0.5714286.
@@ -58,7 +55,8 @@ constexpr Steinberg::Vst::ParamValue normalized_status(HostStatus status) {
 // (ROBUST-21); not a number reads as the first.
 inline long status_index(Steinberg::Vst::ParamValue value) {
     const auto clamped = value > 0 ? std::min(value, Steinberg::Vst::ParamValue{1}) : 0.0;
-    return std::lround(clamped * static_cast<Steinberg::Vst::ParamValue>(status_names.size() - 1));
+    return std::lround(clamped *
+                       static_cast<Steinberg::Vst::ParamValue>(host_status_names.size() - 1));
 }
 // PLUG-22: the controller state (ControllerState, encode_controller_state
 // and decode_controller_state) is in vst3_controller_state.hpp, which

@@ -5,9 +5,11 @@ repository, README.md becomes the index, and each run of macOS, Windows and
 Linux sections is wrapped for the tab script while its headings stay
 ordinary Markdown headings."""
 
+import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,6 +102,90 @@ class Staging(unittest.TestCase):
             for asset in site.ASSETS:
                 self.assertTrue((target / 'site-assets' / asset).is_file(), asset)
             self.assertTrue(any((target / 'images').iterdir()))
+
+
+class Output(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.source = self.root / 'source'
+        guides = self.source / site.PAGES
+        guides.mkdir(parents=True)
+        (guides / 'README.md').write_text('# Guide', encoding='utf-8')
+        self.config = self.source / 'mkdocs.yml'
+        self.config.write_text('nav:\n  - Guide: index.md\n', encoding='utf-8')
+        self.output = self.source / 'site'
+        self.files = {'index.html': 'first', 'old.html': 'obsolete'}
+
+    def build(self, *args):
+        def mkdocs(command, **kwargs):
+            built = Path(command[-1]).parent / 'site'
+            built.mkdir()
+            for name, data in self.files.items():
+                (built / name).write_text(data, encoding='utf-8')
+
+        with unittest.mock.patch.multiple(site, ROOT=self.source, CONFIG=self.config), unittest.mock.patch.object(
+            sys, 'argv', ['build_user_site.py', *args]
+        ), unittest.mock.patch.object(site.subprocess, 'run', mkdocs):
+            site.main()
+
+    def test_output_cannot_replace_the_source_or_an_unrelated_directory(self):
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.source)
+        self.output.mkdir()
+        sentinel = self.output / 'notes'
+        sentinel.write_text('keep', encoding='utf-8')
+        for target in ('.', site.PAGES, 'site'):
+            with self.subTest(target=target), self.assertRaises(SystemExit):
+                self.build('--output', target)
+            self.assertEqual(sentinel.read_text(encoding='utf-8'), 'keep')
+
+    def test_output_cannot_follow_a_symlink_even_to_a_previous_build(self):
+        self.build()
+        link = self.root / 'link'
+        link.symlink_to(self.output, target_is_directory=True)
+        self.files = {'index.html': 'replacement'}
+        with self.assertRaises(SystemExit):
+            self.build('--output', str(link))
+        self.assertTrue(link.is_symlink())
+        self.assertEqual((self.output / 'index.html').read_text(encoding='utf-8'), 'first')
+
+    def test_docs_itself_is_protected_before_manifest_checks(self):
+        with self.assertRaisesRegex(SystemExit, 'documentation sources'):
+            self.build('--output', str(self.source / 'docs'))
+
+    def test_an_absolute_output_can_use_a_system_or_workspace_alias(self):
+        alias = self.root / 'alias'
+        alias.symlink_to(self.source, target_is_directory=True)
+        self.build('--output', str(alias / 'site'))
+        self.assertTrue((self.output / 'index.html').is_file())
+
+    def test_a_link_inside_the_checkout_cannot_redirect_output(self):
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.source)
+        link = self.source / 'redirect'
+        link.symlink_to(self.root, target_is_directory=True)
+        for target in ('redirect/site', str(link / 'site')):
+            with self.subTest(target=target), self.assertRaisesRegex(SystemExit, 'symbolic links'):
+                self.build('--output', target)
+        self.assertFalse((self.root / 'site').exists())
+
+    def test_a_repeat_build_replaces_only_unchanged_output(self):
+        self.build('--output', str(self.output))
+        self.files = {'index.html': 'second'}
+        self.build()
+        self.assertFalse((self.output / 'old.html').exists())
+        page = self.output / 'index.html'
+        self.assertEqual(page.read_text(encoding='utf-8'), 'second')
+        for name in ('notes', 'index.html'):
+            local = self.output / name
+            local.write_text('local work', encoding='utf-8')
+            self.build('--check')
+            with self.assertRaises(SystemExit):
+                self.build()
+            self.assertEqual(local.read_text(encoding='utf-8'), 'local work')
+            local.unlink()
 
 
 if __name__ == '__main__':

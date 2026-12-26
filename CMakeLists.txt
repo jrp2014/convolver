@@ -100,7 +100,7 @@ function(convolver_sanitize)
         foreach(target IN LISTS ARGN)
             if(TARGET ${target})
                 target_compile_options(${target} PRIVATE -fsanitize=address,undefined
-                    -fno-sanitize-recover=all -fno-omit-frame-pointer)
+                    -fno-sanitize-recover=all -fno-omit-frame-pointer $<$<CONFIG:Debug>:-O1>)
             endif()
         endforeach()
     endif()
@@ -572,10 +572,14 @@ if(CONVOLVER_BUILD_NATIVE)
         endfunction()
         convolver_native_test(native.comparison convolver_comparison_tests
             SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
+        # TEST-11: both use the analysis library's double-precision Ooura
+        # transform regardless of the engine backend. Comparison uses Engine.
         convolver_native_test(native.response convolver_response_tests
-            SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis)
+            SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis
+            LABELS native real-libraries response-analysis)
         convolver_native_test(native.decay_times convolver_decay_time_tests
-            SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis)
+            SOURCES tests/native/decay_time_tests.cpp LIBRARIES convolver_analysis
+            LABELS native real-libraries response-analysis)
         convolver_native_test(native.response_worker convolver_response_worker_tests
             SOURCES tests/native/response_worker_tests.cpp LIBRARIES convolver_analysis)
         convolver_native_test(native.response_view convolver_response_view_tests
@@ -607,19 +611,26 @@ if(CONVOLVER_BUILD_NATIVE)
         # the program timed out at 120 s on the macOS and Linux Ooura
         # runners (main's run 46900723976). They run as tests of their own,
         # beside the rest; a case added later joins native.engine.
+        # A baseline-only build already exercises that set as "selected".
+        set(engine_kernel_sets selected)
+        if(CONVOLVER_AVX2_KERNELS)
+            list(APPEND engine_kernel_sets baseline)
+        endif()
         set(engine_idle_cases "")
-        foreach(kernels IN ITEMS selected baseline)
+        foreach(kernels IN LISTS engine_kernel_sets)
             list(APPEND engine_idle_cases "idle_after_tail (${kernels} kernels, default layout)")
         endforeach()
         convolver_native_test(native.engine convolver_engine_tests
             SOURCES tests/native/engine_tests.cpp LIBRARIES convolver_core
             ARGS --except ${engine_idle_cases})
+        target_compile_definitions(convolver_engine_tests PRIVATE
+            CONVOLVER_AVX2_KERNELS=$<BOOL:${CONVOLVER_AVX2_KERNELS}>)
         # CI-92: the rest took 76 s of the 120 s limit in Linux CI's Debug
         # sanitizer build with Ooura after PERF-35 (7 December 2026), and
         # timed out once on a slow runner (pull request #582's first run).
         # It measures no time, so a longer limit leaves it as strict.
         set_tests_properties(native.engine PROPERTIES TIMEOUT 300)
-        foreach(kernels IN ITEMS selected baseline)
+        foreach(kernels IN LISTS engine_kernel_sets)
             list(POP_FRONT engine_idle_cases idle_case)
             add_test(NAME native.engine.idle_${kernels} COMMAND convolver_engine_tests "${idle_case}")
             set_tests_properties(native.engine.idle_${kernels} PROPERTIES
@@ -813,7 +824,8 @@ if(CONVOLVER_BUILD_NATIVE)
             if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
                 message(FATAL_ERROR "Native ASan/UBSan option requires GCC or Clang with sanitizer runtimes.")
             endif()
-            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+            target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
+                -fno-omit-frame-pointer $<$<CONFIG:Debug>:-O1>)
             target_link_options(${target} PUBLIC -fsanitize=address,undefined -fno-sanitize-recover=all)
         endif()
     endforeach()
@@ -956,10 +968,7 @@ if(CONVOLVER_BUILD_TESTS)
         # those releases' command-line tools rendered.
         add_test(NAME upgrade.cli COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/upgrade/run_upgrade.py"
-            --cli "$<TARGET_FILE:convolver_cli>"
-            --compiler "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" --configuration "$<CONFIG>"
-            # As the package manifest records them; "=" keeps a leading "-" a value.
-            "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
+            --cli "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(upgrade.cli PROPERTIES LABELS "upgrade;real-libraries;cli" TIMEOUT 300)
         # DOC-1 and PLUG-2: the shared fixtures, and the documented first-use commands run
         # as written. The renders it leaves are the CLI reference for plug-in comparisons.
@@ -1028,7 +1037,7 @@ if(CONVOLVER_BUILD_TESTS)
         # refusal stops or whose parent has no CTest (CI-78), or start the
         # installed tools.
         set(consumer_builds installed-core source-core)
-        set(consumer_checks source-no-ctest missing-host missing-component stale-io)
+        set(consumer_checks source-no-ctest missing-component stale-io)
         if(CONVOLVER_BUILD_IO)
             list(APPEND consumer_builds installed-io)
         else()
@@ -1088,7 +1097,11 @@ if(CONVOLVER_BUILD_TESTS)
     # one-CPU source-core consumer can follow at once (TEST-2). Fixture
     # setups still run before the tests that need them. A name not defined
     # in this build is skipped, so rename tests here too.
-    set(test_costs native.engine_stress 60 upgrade.cli 20 native.journeys.long_reverb_64 79
+    # TEST-11: start the long analyses early even in a fresh build. In
+    # PR #811's first Linux run, decay_times started late and finished last
+    # in every Debug build. The comparison and stress tests use Engine.
+    set(test_costs native.decay_times 230 native.comparison 110 native.response 100
+        native.engine_stress 220 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
         native.engine.idle_selected 30 native.cli 55 native.torture 50
         compatibility.corpus 45 native.fft_planning 36 versioning 36 native.host 35

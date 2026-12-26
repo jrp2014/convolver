@@ -11,8 +11,7 @@ its expectations are written by hand, while these come from a release.
 ```sh
 python3 tests/upgrade/run_upgrade.py --cli build/convolver
 python3 tests/upgrade/run_upgrade.py --vst3-render build-vst3/plugins/vst3/convolver_vst3_render \
-  --vst3-bundle build-vst3/VST3/Release/Convolver.vst3 --vst3-backend OOURA --kernels-from build-vst3/convolver \
-  --compiler "GNU 11.4.0" --configuration Release "--flags= -O3 -DNDEBUG -g"
+  --vst3-bundle build-vst3/VST3/Release/Convolver.vst3
 ```
 
 CTest runs them as `upgrade.cli` (whenever the CLI is built),
@@ -22,7 +21,7 @@ LV2 builds with tests, which build the CLI too). By hand, the LV2 check is:
 
 ```sh
 python3 tests/upgrade/run_upgrade.py --lv2-render build/.../convolver_lv2_render \
-  --lv2-bundle build/.../convolver.lv2 --lv2-backend OOURA --kernels-from build/convolver
+  --lv2-bundle build/.../convolver.lv2
 ```
 
 The Audio Unit check is a step of the Audio Unit workflow's Release job, not
@@ -176,24 +175,13 @@ For each case, `run_upgrade.py`:
   build's installed unit through AVAudioEngine, renders the input in blocks
   of the size `au.json` records and drops the latency the unit reports,
   which must be the release's; every sample before it must be finite and
-  within the bound, and the audio within the bound after it (never
-  identical samples: the expected files come from Linux);
+  within the bound, and the audio within the bound after it;
 - requires the same rate, channel count and frame count, and samples within
   the bound: 1e-5 (the PLUG-2 oracle tolerance), times the expected file's
   peak when it is louder than full scale, since float rounding grows with the
   level. A newer compiler may change the samples within it (jrp's
-  [decision](../../docs/project/decisions.md#releases)).
-- requires identical samples only when this build is the captured
-  release's own version (its CLI's `Convolver portable X.Y.Z` line, as a
-  build from the release's source archive reports it; a Git checkout adds
-  `+g<commit>` to the version and is held to the bound) and compiles and
-  runs as the capture did: the same compiler and version, configuration,
-  compiler flags (as the package manifest records them), FFT backend and
-  CPU kernels (PERF-4); the block sizes always are. A later version's engine may round
-  differently within the bound, as PERF-52 did between 0.22.27 and 0.22.33
-  (jrp, 1 December 2026). CTest passes the compiler, configuration and
-  flags; run by hand without all three, the check uses the bound. Each run
-  prints which rule applies.
+  [decision](../../docs/project/decisions.md#releases)), and so may a later
+  version's engine, as PERF-52 did between 0.22.27 and 0.22.33;
 - prints, for each check that is not identical, the first differing sample,
   the largest difference as a share of the bound and in float epsilons of the
   peak, and at the end the largest share of any check, so a drift towards
@@ -269,12 +257,6 @@ release evidence) passed `upgrade.cli`, `vst3.upgrade` (the REAPER
 projects included) and `lv2.upgrade` on them, the largest difference
 again 1.8% of the bound (0.22.27's first-use stereo CLI render in blocks
 of 256).
-
-An identical-samples failure that stays within the bound means the audio is
-still compatible but something that changes rounding differs from the
-capture without the check knowing (a different libm, which computes Ooura's
-twiddle factors, or a per-target flag), or the build's source is not the
-release's; the message says so.
 
 ## Rules
 

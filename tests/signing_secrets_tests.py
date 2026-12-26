@@ -11,8 +11,8 @@ on standard input, only after every check passed and the user typed yes;
 no secret value is ever printed or put on gh's command line; and the secret
 names are the ones the signing step reads.
 
-The `security`, `openssl` and `gh` programs are small fakes on PATH, so the
-tests run anywhere; what the real tools print is not checked here.
+The tests fake discovery and execution of `security`, `openssl` and `gh`
+in process. They do not require the real tools or check what they print.
 """
 
 import ast
@@ -20,7 +20,7 @@ import base64
 import contextlib
 import io
 import json
-import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -36,74 +36,85 @@ TEAM = json.loads((ROOT / 'packaging' / 'release-policy.json').read_text(encodin
 APPLICATION = f'Developer ID Application: Test Person ({TEAM})'
 INSTALLER = f'Developer ID Installer: Test Person ({TEAM})'
 
-# A fake .p12 is JSON naming its password and identity; anything else is
-# "Unknown format", as the real tool says of an OpenSSL 3 export.
-FAKE_SECURITY = r"""
-import json, os, sys
-from pathlib import Path
-log = Path(os.environ['FAKE_DIR']) / 'security.log'
-with log.open('a') as f:
-    f.write(json.dumps(sys.argv[1:]) + '\n')
-command, args = sys.argv[1], sys.argv[2:]
-if command == 'create-keychain':
-    Path(args[-1]).write_text('[]')
-elif command == 'import':
-    tools = ('/usr/bin/codesign', '/usr/bin/productsign')
-    if args[args.index('-f') + 1] != 'pkcs12' or args[args.index('-T') + 1] not in tools:
-        sys.exit('fake security: import needs -f pkcs12 and -T codesign or productsign')
-    keychain = Path(args[args.index('-k') + 1])
-    password = args[args.index('-P') + 1]
-    try:
-        p12 = json.loads(Path(args[0]).read_text())
-    except ValueError:
-        sys.exit('security: SecKeychainItemImport: Unknown format in import.')
-    if p12['password'] != password:
-        sys.exit('security: SecKeychainItemImport: MAC verification failed during PKCS12 import (wrong password?)')
-    keychain.write_text(json.dumps(json.loads(keychain.read_text()) + p12['identities']))
-elif command == 'find-identity':
-    # On a real Mac, -p codesigning leaves out the Installer identity.
-    if args[args.index('-p') + 1] != 'basic':
-        sys.exit('fake security: find-identity needs -p basic')
-    identities = json.loads(Path(args[-1]).read_text())
-    valid = [i for i in identities if not i.startswith('!')]
-    if '-v' in args:
-        for number, name in enumerate(valid, 1):
-            print(f'  {number}) {"AB" * 20} "{name}"')
-        print(f'     {len(valid)} valid identities found')
+
+def run_fake_tool(folder, argv, *, stdin=None, gh_error=None):
+    """In-process stand-ins for security, openssl and gh (identical contract to the CLI fakes)."""
+    tool_name = Path(argv[0]).name
+    args = list(argv[1:])
+    out, err = io.StringIO(), io.StringIO()
+    returncode = 0
+    if tool_name == 'security':
+        with (folder / 'security.log').open('a', encoding='utf-8') as f:
+            f.write(json.dumps(args) + '\n')
+        command, rest = args[0], args[1:]
+        if command == 'create-keychain':
+            Path(rest[-1]).write_text('[]', encoding='utf-8')
+        elif command == 'import':
+            tools = ('/usr/bin/codesign', '/usr/bin/productsign')
+            if rest[rest.index('-f') + 1] != 'pkcs12' or rest[rest.index('-T') + 1] not in tools:
+                err.write('fake security: import needs -f pkcs12 and -T codesign or productsign\n')
+                returncode = 1
+            else:
+                keychain = Path(rest[rest.index('-k') + 1])
+                password = rest[rest.index('-P') + 1]
+                try:
+                    p12 = json.loads(Path(rest[0]).read_text(encoding='utf-8'))
+                except (ValueError, UnicodeDecodeError):
+                    err.write('security: SecKeychainItemImport: Unknown format in import.\n')
+                    returncode = 1
+                else:
+                    if p12['password'] != password:
+                        err.write(
+                            'security: SecKeychainItemImport: MAC verification failed during PKCS12 import '
+                            '(wrong password?)\n'
+                        )
+                        returncode = 1
+                    else:
+                        existing = json.loads(keychain.read_text(encoding='utf-8'))
+                        keychain.write_text(json.dumps(existing + p12['identities']), encoding='utf-8')
+        elif command == 'find-identity':
+            if rest[rest.index('-p') + 1] != 'basic':
+                err.write('fake security: find-identity needs -p basic\n')
+                returncode = 1
+            else:
+                identities = json.loads(Path(rest[-1]).read_text(encoding='utf-8'))
+                valid = [i for i in identities if not i.startswith('!')]
+                if '-v' in rest:
+                    for number, name in enumerate(valid, 1):
+                        out.write(f'  {number}) {"AB" * 20} "{name}"\n')
+                    out.write(f'     {len(valid)} valid identities found\n')
+                else:
+                    for number, name in enumerate(identities, 1):
+                        text, _, reason = name.lstrip('!').partition('|')
+                        out.write(f'  {number}) {"AB" * 20} "{text}"' + (f' ({reason})' if reason else '') + '\n')
+        elif command == 'find-certificate':
+            out.write('-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n')
+        elif command == 'delete-keychain':
+            Path(rest[-1]).unlink()
+    elif tool_name == 'openssl':
+        out.write('notAfter=Nov 28 12:00:00 2031 GMT\n')
+    elif tool_name == 'gh':
+        if gh_error is not None:
+            err.write(gh_error + '\n')
+            returncode = 1
+        else:
+            with (folder / 'gh.log').open('a', encoding='utf-8') as f:
+                f.write(json.dumps(args) + '\n')
+            if args[:2] == ['repo', 'view']:
+                out.write('owner/convolver\n')
+            elif args[:2] == ['secret', 'list']:
+                name = 'environment-secrets.json' if '--env' in args else 'repository-secrets.json'
+                out.write((folder / name).read_text(encoding='utf-8') + '\n')
+            elif args[0] == 'api':
+                name = 'policies.json' if args[1].endswith('deployment-branch-policies') else 'environment.json'
+                out.write((folder / name).read_text(encoding='utf-8') + '\n')
+            elif args[:2] == ['secret', 'set']:
+                with (folder / 'set.log').open('a', encoding='utf-8') as f:
+                    f.write(json.dumps({'name': args[2], 'args': args, 'value': stdin or ''}) + '\n')
     else:
-        for number, name in enumerate(identities, 1):
-            text, _, reason = name.lstrip('!').partition('|')
-            print(f'  {number}) {"AB" * 20} "{text}"' + (f' ({reason})' if reason else ''))
-elif command == 'find-certificate':
-    print('-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----')
-elif command == 'delete-keychain':
-    Path(args[-1]).unlink()
-"""
+        raise AssertionError(f'unexpected tool {argv!r}')
+    return subprocess.CompletedProcess(argv, returncode, stdout=out.getvalue(), stderr=err.getvalue())
 
-FAKE_OPENSSL = r"""
-import sys
-sys.stdin.read()
-print('notAfter=Nov 28 12:00:00 2031 GMT')
-"""
-
-FAKE_GH = r"""
-import json, os, sys
-from pathlib import Path
-folder = Path(os.environ['FAKE_DIR'])
-args = sys.argv[1:]
-with (folder / 'gh.log').open('a') as f:
-    f.write(json.dumps(args) + '\n')
-if args[:2] == ['repo', 'view']:
-    print('owner/convolver')
-elif args[:2] == ['secret', 'list']:
-    print((folder / ('environment-secrets.json' if '--env' in args else 'repository-secrets.json')).read_text())
-elif args[0] == 'api':
-    name = 'policies.json' if args[1].endswith('deployment-branch-policies') else 'environment.json'
-    print((folder / name).read_text())
-elif args[:2] == ['secret', 'set']:
-    with (folder / 'set.log').open('a') as f:
-        f.write(json.dumps({'name': args[2], 'args': args, 'value': sys.stdin.read()}) + '\n')
-"""
 
 GOOD_ENVIRONMENT = {
     'protection_rules': [{'type': 'required_reviewers', 'reviewers': [{'reviewer': {'login': 'jrp2014'}}]}],
@@ -122,12 +133,7 @@ class SigningSecrets(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='convolver-signing-secrets-')
         self.dir = Path(self.tmp.name)
-        bin_dir = self.dir / 'bin'
-        bin_dir.mkdir()
-        for name, source in (('security', FAKE_SECURITY), ('openssl', FAKE_OPENSSL), ('gh', FAKE_GH)):
-            path = bin_dir / name
-            path.write_text(f'#!{sys.executable}\n{source}', encoding='utf-8')
-            path.chmod(0o755)
+        self.gh_error = None
         self.application = self.p12('application.p12', 'app-secret', [APPLICATION])
         self.installer = self.p12('installer.p12', 'inst-secret', [INSTALLER])
         self.key = self.dir / 'AuthKey.p8'
@@ -140,8 +146,11 @@ class SigningSecrets(unittest.TestCase):
         )
         self.passwords = {}
         patches = [
-            unittest.mock.patch.dict(
-                os.environ, {'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}', 'FAKE_DIR': str(self.dir)}
+            unittest.mock.patch.object(signing_secrets.shutil, 'which', side_effect=lambda name: name),
+            unittest.mock.patch.object(
+                signing_secrets,
+                'run',
+                lambda *args, stdin=None: run_fake_tool(self.dir, args, stdin=stdin, gh_error=self.gh_error),
             ),
             unittest.mock.patch.object(signing_secrets.sys, 'platform', 'darwin'),
             unittest.mock.patch.object(signing_secrets.getpass, 'getpass', self.typed_password),
@@ -420,9 +429,7 @@ class SigningSecrets(unittest.TestCase):
 
     def test_check_reports_files_when_github_is_unreachable(self):
         self.passwords = {'application.p12': 'typo'}
-        (self.dir / 'bin' / 'gh').write_text(
-            f'#!{sys.executable}\nimport sys\nsys.exit("not logged in")\n', encoding='utf-8'
-        )
+        self.gh_error = 'not logged in'
         status, output = self.run_script('check', '--application', str(self.application))
         self.assertEqual(status, 1)
         self.assertIn('MAC verification failed', output)

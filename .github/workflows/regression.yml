@@ -64,16 +64,16 @@ jobs:
             [
               # Checks of the repository itself (CTest label "repository") run in
               # one full build per OS; see docs/develop/ci.md#which-configurations-run-which-tests.
-              # CI-100: the Linux Clang job, the last to finish on every
-              # Linux-scoped pull request, runs as two parts side by side with
-              # the same builds, tests and analysis: "fftw" (the FFTW build's
-              # full suite, the core-only preset and the portable analysis)
-              # and "backends" (the PFFFT and Ooura builds, their adapters'
-              # analysis and the comparisons with the FFTW CLI it builds).
+              # CI-128: one sanitizer suite per runner. PFFFT also checks
+              # portable sources against the FFTW compilation database.
+              # Ooura runs the core-only preset. Both compare against the
+              # FFTW CLI they build, without waiting for the full suite.
               {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
                "part": "fftw"},
               {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
-               "part": "backends"},
+               "part": "pffft"},
+              {"os": "ubuntu-latest", "cxx": "clang++", "build": "Debug", "sanitizers": "ON", "full_tests": "",
+               "part": "ooura"},
               # FFMPEG-1: native.ffmpeg_pipe runs where FFmpeg is installed.
               {"os": "ubuntu-latest", "cxx": "g++", "build": "Release", "sanitizers": "OFF",
                "full_tests": "-LE repository", "packages": "ffmpeg"},
@@ -144,14 +144,14 @@ jobs:
           -DCONVOLVER_FFT_BACKEND=${{ matrix.fft || 'AUTO' }} -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           ${{ matrix.legacy && format('-DCONVOLVER_LEGACY_TESTS={0}', matrix.legacy) || '' }}
       - name: Build production targets and tests
-        if: matrix.part != 'backends'
+        if: matrix.part == 'fftw' || !matrix.part
         run: cmake --build build
-      # CI-100: the backends part builds only the FFTW CLI it compares with.
+      # Both comparisons need the FFTW CLI and its generated headers.
       - name: Build the FFTW command-line tool for the comparisons
-        if: matrix.part == 'backends'
+        if: matrix.part == 'pffft' || matrix.part == 'ooura'
         run: cmake --build build --target convolver_cli
       - name: Test
-        if: matrix.part != 'backends'
+        if: matrix.part == 'fftw' || !matrix.part
         run: ctest --test-dir build --output-on-failure --output-junit junit.xml ${{ matrix.full_tests }}
       # FFMPEG-1: CMake registers native.ffmpeg_pipe only where it finds
       # FFmpeg, so the job that installs it checks that the test exists.
@@ -159,23 +159,10 @@ jobs:
         if: contains(matrix.packages, 'ffmpeg')
         run: >-
           ctest --test-dir build -N -R '^native\.ffmpeg_pipe$' | grep -q 'Total Tests: 1$'
-      # Formatting is checked by the lint workflow (pre-commit), not here.
-      - name: Portable static analysis
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'backends'
-        run: |
-          python -m pip install --upgrade clang-tidy
-          clang-tidy --version
-          # CI-40: every source directly in portable/ that this build
-          # compiles, chosen from its compile_commands.json, so a new file is
-          # analysed without editing a list; the vendored code in
-          # portable/third_party/ (Ooura's FFT) is below it and left
-          # out. The same command
-          # is in CONTRIBUTING.md.
-          run-clang-tidy.py -quiet -p build "^$PWD/portable/[^/]+\.cpp$"
       - name: Linked versions
         run: ./build/convolver --version
       - name: Core-only preset without file or Python dependencies
-        if: matrix.part != 'backends'
+        if: matrix.part == 'ooura' || !matrix.part
         run: |
           cmake --preset core-only -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -196,7 +183,7 @@ jobs:
         run: |
           cmake --build build-accelerate
           ctest --test-dir build-accelerate --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent|response-analysis'
           version="$(./build-accelerate/convolver --version)"
           echo "$version"
           grep -q 'FFT backend: Accelerate' <<<"$version"
@@ -207,8 +194,10 @@ jobs:
       # this step is its core suite with the compiler of each native job
       # (SSE on Linux, with that job's flags and sanitizers; NEON on macOS,
       # which ships Accelerate, Release without sanitizers since CI-86).
+      # TEST-11: response analysis uses its own FFT. FFTW already tested
+      # it with these flags on Linux. On macOS keep one Release run too.
       - name: Build and test the built-in PFFFT backend
-        if: matrix.part != 'fftw'
+        if: matrix.part == 'pffft' || !matrix.part
         run: |
           cmake -S . -B build-pffft -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
@@ -217,16 +206,16 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-pffft
           ctest --test-dir build-pffft --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent${{ runner.os == 'Linux' && '|response-analysis' || '' }}'
           version="$(./build-pffft/convolver --version)"
           echo "$version"
           pffft_version=$(jq -r .version build-pffft/_deps/pffft/.convolver-source.json)
           grep -Fq "FFT backend: PFFFT / $pffft_version, " <<<"$version"
       - name: Compare FFTW and PFFFT output
-        if: matrix.part != 'fftw'
+        if: matrix.part == 'pffft' || !matrix.part
         run: python tests/native/backend_equivalence.py build/convolver build-pffft/convolver
       - name: Build and test the dependency-free Ooura backend
-        if: matrix.part != 'fftw'
+        if: matrix.part == 'ooura' || !matrix.part
         run: |
           cmake -S . -B build-ooura -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=${{ matrix.backend_build || matrix.build }} \
@@ -235,23 +224,34 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           cmake --build build-ooura
           ctest --test-dir build-ooura --output-on-failure --output-junit junit.xml \
-            -LE 'repository|backend-independent'
+            -LE 'repository|backend-independent|response-analysis'
           ./build-ooura/convolver --version
       - name: Compare FFTW and Ooura output
-        if: matrix.part != 'fftw'
+        if: matrix.part == 'ooura' || !matrix.part
         run: python tests/native/backend_equivalence.py build/convolver build-ooura/convolver
-      # The analysis above covers the FFTW build; the built-in backends'
-      # adapters are compiled only in their own builds.
-      - name: Static analysis of the built-in FFT backends
-        if: runner.os == 'Linux' && matrix.cxx == 'clang++' && matrix.part != 'fftw'
+      # Formatting is checked by the lint workflow (pre-commit), not here.
+      - name: Portable static analysis
+        if: matrix.part == 'pffft'
         run: |
-          # The same newest clang-tidy as the portable analysis, which the
-          # backends part does not run (CI-100).
-          if [ '${{ matrix.part }}' = backends ]; then
-            python -m pip install --upgrade clang-tidy
-            clang-tidy --version
-          fi
-          run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
+          python -m pip install --upgrade clang-tidy
+          clang-tidy --version
+          # CI-40: every source directly in portable/ that this build
+          # compiles, chosen from its compile_commands.json, so a new file is
+          # analysed without editing a list; the vendored code in
+          # portable/third_party/ (Ooura's FFT) is below it and left
+          # out. The same command
+          # is in CONTRIBUTING.md.
+          run-clang-tidy.py -quiet -p build "^$PWD/portable/[^/]+\.cpp$"
+      # The portable analysis uses the FFTW build. Each built-in
+      # adapter needs its own compilation database.
+      - name: Static analysis of the PFFFT adapter
+        if: matrix.part == 'pffft'
+        run: run-clang-tidy.py -quiet -p build-pffft "^$PWD/portable/fft_pffft\.cpp$"
+      - name: Static analysis of the Ooura adapter
+        if: matrix.part == 'ooura'
+        run: |
+          python -m pip install --upgrade clang-tidy
+          clang-tidy --version
           run-clang-tidy.py -quiet -p build-ooura "^$PWD/portable/fft_ooura\.cpp$"
       # DIAG-1: a failed run keeps CTest's full output (sanitizer reports and
       # lifecycle reproductions included), JUnit results and build identity.
@@ -552,9 +552,16 @@ jobs:
           Set-ItemProperty -Path 'HKLM:\SOFTWARE\EqualizerAPO' -Name EnableTrace -Value 'false'
           "EQUALIZER_APO_BENCHMARK=$(Join-Path $directory 'Benchmark.exe')" >> $env:GITHUB_ENV
           "EQUALIZER_APO_CONFIG=$config" >> $env:GITHUB_ENV
+      # CI-134: MSVC compiles through ccache too; every run restores main's
+      # cache and only runs on main save it (docs/develop/ci.md#compiler-cache).
+      - name: Compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: native-windows-msvc
+      - uses: ./.github/actions/msvc-ccache
       - name: Configure MSVC
         run: >-
-          cmake -S . -B build -A x64
+          cmake -S . -B build -A x64 "$env:CONVOLVER_MSVC_CCACHE"
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows -DCONVOLVER_LEGACY_TESTS=OFF
           "-DCONVOLVER_EQUALIZER_APO_BENCHMARK=$env:EQUALIZER_APO_BENCHMARK"
@@ -576,7 +583,7 @@ jobs:
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
 
-          cmake -S . -B build-ooura -A x64 -DCONVOLVER_FFT_BACKEND=OOURA
+          cmake -S . -B build-ooura -A x64 "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_FFT_BACKEND=OOURA
           -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
@@ -592,7 +599,7 @@ jobs:
         run: >-
           $PSNativeCommandUseErrorActionPreference = $true
 
-          cmake -S . -B build-doctor -A Win32 -DCONVOLVER_FFT_BACKEND=OOURA
+          cmake -S . -B build-doctor -A Win32 "$env:CONVOLVER_MSVC_CCACHE" -DCONVOLVER_FFT_BACKEND=OOURA
           -DCONVOLVER_BUILD_IO=OFF -DCONVOLVER_BUILD_CLI=OFF
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverFFTW=ON
           -DCMAKE_DISABLE_FIND_PACKAGE_ConvolverSndFile=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
