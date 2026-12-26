@@ -1978,6 +1978,9 @@ void awaiting_validation() {
     require(contains(partial.plays, "Convolver plays silence.") &&
                 !contains(partial.plays, "dry signal"),
             partial.plays);
+    // Status agrees, also once the host's settings are no longer known.
+    s = host_status(restored, std::nullopt, true, {0, .5});
+    require(s.text.rfind("Silent: ", 0) == 0, "the same, its host no longer known: " + s.text);
     // DIAG-28 (the independent review): a file refused while a chosen filter
     // waits out a placeholder start (PLUG-27) leaves the badge at Waiting
     // for host, plain, not Mismatch: that start judges nothing.

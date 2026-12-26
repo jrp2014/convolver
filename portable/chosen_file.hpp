@@ -25,7 +25,7 @@ struct ChosenFileCheck {
 ChosenFileCheck chosen_file_check(const HostFilter&, HostLoadCheck check,
                                   std::optional<HostLayout> host) noexcept;
 // PLUG-71: a file chosen in the window, as VST3 and the Audio Unit read it
-// with read_chosen_file() for `check`: the chosen file's request (with the
+// with read_chosen_request() for `check`: the chosen file's request (with the
 // files read, a wider bus's entry and a preset's filter file name, PLUG-53),
 // and the state to load, or none with `failure` saying why, for
 // HostFilter::reject(). May throw std::bad_alloc.

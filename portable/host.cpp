@@ -1657,8 +1657,6 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
     const auto dry_rule = dry_signal_rule(filter, host);
     const bool dry_known = host && dry_rule == HostDrySignal::present;
     const auto& failure = filter.shown_failure();
-    const bool dry_unknown =
-        !host && dry_rule != HostDrySignal::failed_load && clamp_mix(settings.mix) < 1;
     // Which status, in the one order host_status_value() gives; then its words.
     line.status = host_status_value(filter, host, settings, bypassed);
     const auto& f = failure;
@@ -1669,11 +1667,9 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text = "Silent: an earlier load failed." + std::string(details);
             break;
         }
-        // Activation: a filter the adapter could not start has no processor.
-        line.text = (!f->silent ? "Load failed, previous filter kept: "
-                     : f->kind != HostFailureKind::activation && dry_unknown
-                         ? "Load failed, no filter plays: "
-                         : "Silent: ") +
+        // Silent whatever Mix: no failure that leaves no filter playing has a
+        // dry signal (dry_signal_rule()).
+        line.text = (f->silent ? "Silent: " : "Load failed, previous filter kept: ") +
                     short_reason(*f, host) + details;
         break;
     case HostStatus::fault:
