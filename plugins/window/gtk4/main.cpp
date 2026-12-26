@@ -500,6 +500,15 @@ int main(int argc, char** argv) {
         const std::string word = newer ? "gl" : "gl-disable";
         const std::string words = held && *held ? std::string(held) + "," + word : word;
         ::setenv(name, words.c_str(), 1);
+        // The plain renderer redraws only where it finds a change, and
+        // with some fonts (Noto Sans, Ubuntu's own, at 100%) it leaves a
+        // pixel or two of a line's earlier words beside the new ones: a
+        // plain GTK 4.22 window does the same. The window is small and
+        // changes seldom, so it is drawn whole each time.
+        const char* drawing = std::getenv("GSK_DEBUG");
+        const std::string whole = "full-redraw";
+        ::setenv("GSK_DEBUG",
+                 (drawing && *drawing ? std::string(drawing) + "," + whole : whole).c_str(), 1);
     }
     g_log_set_writer_func(written, nullptr, nullptr);
     // What a screen reader calls the program (GTK gives it the program's

@@ -159,7 +159,7 @@ install_host_test_tools() {
       DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=300 \
         qt6-base-dev qt6-gtk-platformtheme libgtk-4-dev libx11-dev libx11-xcb-dev \
         openbox mutter xdotool x11-utils x11-xserver-utils dbus at-spi2-core python3-gi \
-        gir1.2-atspi-2.0 imagemagick
+        gir1.2-atspi-2.0 imagemagick fonts-noto-core
     }
     install || { apt-get update -qq -o DPkg::Lock::Timeout=300 && install; } ||
       echo "Could not install xvfb and ALSA; the pluginval tests need them." >&2

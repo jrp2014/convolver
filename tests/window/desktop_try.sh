@@ -172,9 +172,10 @@ to open its window. Start with the volume low.
  7. Resizing. Drag Ardour's plug-in window larger, then smaller. Does
     Convolver's window follow, with nothing cut off or left blank?
  8. Closing with the dialog open. Choose Filter..., then close Ardour's
-    plug-in window by its title bar, if the desktop lets you. Is the dialog
-    gone too? Double-click Convolver again: is the window back, still
-    naming echo.txt, with no old dialog?
+    plug-in window by its title bar. GNOME does not let you while the
+    dialog is open: say so and go on. Where the desktop does let you, is
+    the dialog gone too? Double-click Convolver again: is the window back,
+    still naming echo.txt, with no old dialog?
  9. Scaling. In Settings > Displays set Scale to 200%, and to a fractional
     scale such as 125% if it is offered. Close and reopen Convolver's
     window at each. Are the controls and text the right size and sharp?

@@ -76,6 +76,20 @@
   left (sound, a real pointer and keyboard, the desktop's own scaling,
   Orca speaking), prints the steps and gathers a report.
 
+- That script was run on 26 December 2026 on an Ubuntu 26.04 desktop
+  (GNOME on Wayland, 64-bit Arm, in a virtual machine) with Ardour 9
+  ([the record](../docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md)).
+  Both window programs played the filter, took **Bypass** by a click and
+  by Space, got the keyboard back after the file dialog five times in
+  five, and reopened a saved session as it was. Two automated tests of
+  the GTK 4 program failed there. The cause: with the desktop's font
+  (Noto Sans) GTK's Cairo renderer leaves a pixel or two of a line's
+  earlier words beside the new ones. The GTK 4 program now draws its
+  window whole each time, the journey checks for such leftovers, and CI's
+  window job installs that font. The journey also ends the helper
+  programs that a desktop's file services start through its session bus,
+  which had kept two tests waiting.
+
 - A pull request that changes only the Linux window's folders
   (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
   ready one stays on the Linux jobs

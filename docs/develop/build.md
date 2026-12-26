@@ -675,7 +675,11 @@ has no window on Linux. With it, on Linux:
   `x11-utils`, `x11-xserver-utils` (for `xrdb`, which sets the text's size
   as a desktop does for GTK), `dbus`, `at-spi2-core`, `python3-gi` and
   `gir1.2-atspi-2.0`, and `imagemagick` for the picture it keeps in
-  `window/faces/` of the build folder and for comparing what is drawn;
+  `window/faces/` of the build folder and for comparing what is drawn.
+  The font the toolkits draw with matters to it: with Ubuntu's desktop
+  font (`fonts-noto-core`) GTK's Cairo renderer left pixels of earlier
+  words behind, and with DejaVu Sans it did not, so CI's window job
+  installs that font and the journey's notes name the font it ran with;
 - where GNOME's window manager is installed and can manage an X11 screen
   (`mutter` before version 50, so Ubuntu 24.04 and not 26.04 or CI),
   CTest gains `window.face.qt6.mutter` and `window.face.gtk4.mutter`: the

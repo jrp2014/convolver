@@ -1,0 +1,21 @@
+The recordings uploaded with the report (extracts of the virtual machine's stereo output monitor,
+48 kHz, 16-bit), measured on 26 December 2026: left channel, 10 ms bins, peaks above 20.
+Each entry is the start in seconds and the peak in 16-bit units. The Orca clips hold speech and
+are not listed.
+
+02-echo.wav (3.1 s):
+  0.14 2048  0.44 1024  0.74 512  1.04 256  2.14 2048  2.44 1024  2.74 512  3.04 256
+03-active.wav (3.1 s):
+  1.07 2048  1.37 1024  1.67 512  1.97 256  2.07 2048  2.37 1024  2.67 512  2.97 256
+03-bypassed.wav (3.0 s):
+  0.29 4096  1.29 4096  2.29 4096
+05-after-refusal.wav (3.1 s):
+  0.14 2048  0.44 1024  0.74 512  1.04 256  2.14 2048  2.44 1024  2.74 512  3.04 256
+10-before-save.wav (3.1 s):
+  0.11 2048  0.41 1024  0.71 512  1.01 256  1.11 2048  1.41 1024  1.71 512  2.01 256  2.11 2048  2.41 1024  2.71 512  3.01 256
+11-restored.wav (3.1 s):
+  0.08 2048  0.38 1024  0.68 512  0.98 256  1.08 2048  1.38 1024  1.68 512  1.98 256  2.08 2048  2.38 1024  2.68 512  2.98 256
+12-gtk-bypassed.wav (4.1 s):
+  0.18 4096  2.18 4096  3.18 4096
+12-gtk-echo.wav (3.1 s):
+  0.09 2048  0.39 1024  0.69 512  0.99 256  1.09 2048  1.39 1024  1.69 512  1.99 256  2.09 2048  2.39 1024  2.69 512  2.99 256

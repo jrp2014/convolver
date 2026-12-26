@@ -193,4 +193,5 @@ real window.
 
 [`tests/window/desktop_try.sh`](../../../../tests/window/desktop_try.sh)
 prepares an Ubuntu desktop for the first two groups and prints the steps
-to do by hand there.
+to do by hand there. [The trial on an Ubuntu desktop](../2026-12-26-linux-window-ubuntu-vm/README.md),
+the same day, is what came of it.

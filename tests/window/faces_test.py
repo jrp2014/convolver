@@ -917,6 +917,11 @@ def check(args, env, scratch, notes, host_libraries):
             'the view did not ask the host once, and only for a larger opening size',
         )
         notes.append(f'Opening size at scale {scale:g}: {size[0]} x {size[1]} pixels.')
+        # Which font a toolkit draws with decides what a renderer's fault
+        # looks like: one showed with a desktop's font and not with CI's.
+        if shutil.which('fc-match'):
+            font = subprocess.run(['fc-match', 'sans'], env=env, capture_output=True, text=True, check=False)
+            notes.append('The font for "sans" on this machine: ' + (font.stdout.strip() or 'not said') + '.')
 
         # Where the window is on the screen, and where the face tells a
         # screen reader or a magnifier that Bypass is.
@@ -1243,6 +1248,23 @@ def check(args, env, scratch, notes, host_libraries):
         named = wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the first filter's name in the window again")
         plain_drawn = settled(lambda: drawn_width(pixels(named)), "the first filter's name to be drawn")
         plain_tip = tooltip("for the first filter's name", named, "the name's")
+        # Nothing of the longer name is left beside the shorter one that
+        # follows it. GTK's plain renderer redraws only where it finds a
+        # change, and with Noto Sans at 100% it left a pixel of the old
+        # name at its far end (seen on an Ubuntu desktop on 26 December
+        # 2026; CI's machine had no such font). A window that changes size
+        # is drawn afresh.
+        held = fills(area)
+        one.done(f'area {held[0] + 2} {held[1]}', 'sized ')
+        wait_for(lambda: fills(area) == (held[0] + 2, held[1]), "the face's window to be drawn afresh, a little wider")
+        fresh_drawn = settled(lambda: drawn_width(pixels(named)), "the first filter's name to be drawn afresh")
+        one.done(f'area {held[0]} {held[1]}', 'sized ')
+        wait_for(lambda: fills(area) == held, "the face's window to return to its size")
+        require(
+            plain_drawn == fresh_drawn,
+            f'"room.wav" is drawn {plain_drawn} wide after a longer name and {fresh_drawn} when drawn afresh: '
+            'something of the longer name is still drawn beside it',
+        )
         brackets = round(BRACKETS * scale)
         # A name that does not fit is shortened, and says nothing here: the
         # desktop's own look may leave the name less room than Qt's.
@@ -1861,6 +1883,7 @@ def main():
         return 2
 
     started = []
+    bus = None
     notes = []
     failure = None
     with tempfile.TemporaryDirectory(prefix='convolver-faces-') as folder:
@@ -1931,11 +1954,16 @@ def main():
                 os.close(write)
                 with os.fdopen(read) as number:
                     env['DISPLAY'] = ':' + number.readline().strip()
+            # In a process group of its own, with every service it starts
+            # for a toolkit: a desktop's file services start helpers that
+            # outlive the bus (gvfs's `wsdd`), and one left behind keeps
+            # this test's output open, so that CTest waits for it.
             bus = subprocess.Popen(
                 ['dbus-daemon', '--session', '--nofork', '--print-address=1'],
                 env=env,
                 stdout=subprocess.PIPE,
                 text=True,
+                start_new_session=True,
             )
             started.append(bus)
             env['DBUS_SESSION_BUS_ADDRESS'] = bus.stdout.readline().strip()
@@ -2008,6 +2036,14 @@ def main():
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:  # noqa: PERF203
                     process.kill()
+            if bus:
+                # What the session bus started and did not take with it.
+                for sent in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        os.killpg(bus.pid, sent)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(0.2)
     record = '\n\n'.join(notes)
     ran = (
         f'{args.face}, scale {args.scale:g}'
