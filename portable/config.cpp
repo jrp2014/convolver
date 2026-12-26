@@ -444,7 +444,6 @@ std::string resample_note(bool list) {
                  : " A configuration list can hold one configuration per sample rate and "
                    "picks the matching one automatically.");
 }
-// Adds a sentence to an advice part.
 // `who` chose the wanted properties (explain_no_match()). For a plug-in host
 // the advice names the host's settings, not command-line options. It names no
 // window: the LV2 plug-in has none, and its host's file chooser loads the file.

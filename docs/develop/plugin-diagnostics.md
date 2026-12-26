@@ -122,9 +122,8 @@ format.
   configuration is known it is Waiting for host and names the filter's rate and
   channels ("waiting for audio settings from the host"). Adapters with [settings](plugin-contract.md#settings) pass them, so that the
   line says what is heard when no filter plays (jrp's review of 0.5.5): the
-  input at the level Gain and Mix give it when no filter is loaded, and only
-  the dry signal, not "Silent", when an instance with no filter shows a
-  refusal at a Mix below 1 and there is a dry signal ([bypass](plugin-contract.md#bypass)).
+  input at the level Gain and Mix give it when no filter is loaded
+  ([bypass](plugin-contract.md#bypass)).
   A kept filter that does not suit the host has no dry signal (PLUG-84,
   jrp, 6 December 2026), so it reads "Silent, waiting for …" at any Mix.
   While bypassed the line keeps a failure visible but describes what bypass
