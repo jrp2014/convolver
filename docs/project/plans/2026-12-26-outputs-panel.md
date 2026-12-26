@@ -347,22 +347,34 @@ user confirms it.
   crossfade between filters, so an ordinary crossfade would play the old
   filter without its trims for a few milliseconds. This one change therefore
   fades to silence, swaps the filter and the settings together, and fades in.
-  If the user chooses the copy by hand
-  instead, Convolver finds that it equals the filter before with the present
-  settings written in, and does the same with a notice. That holds even where
-  **Use the Copy** would not be offered: the notice then says what could not
-  be kept, the level or the alignment of unfiltered sound.
-- **The copy plays at the level you aligned at.** Its trims are now in the
-  filter, so its own calculated gains differ: cut every output by 6 dB, and
-  Clip-safe would raise the copy by the same 6 dB. In Auto or Clip-safe,
-  taking over the copy therefore sets Gain mode to Manual and Gain to the
-  gain that was playing, as changing to Manual does (PLUG-119). The note under
-  Gain says so ("Gain is Manual at −3.0 dB, the level you aligned at. Clip-safe
-  would play the copy 6.0 dB louder."). Full-scale input still cannot clip
-  where it could not before. In Manual, Gain stays as it is. With **Match
-  levels** on, the filters are matched afresh from the copies, and Gain is set
-  so that the one playing keeps its level. If Gain's range cannot hold that
-  level, **Use the Copy** says why and changes nothing.
+  If the user chooses the copy by hand instead, Convolver finds that it equals
+  the filter before with the present settings written in, and does the same
+  with a notice. Where **Use the Copy** would be refused, so is this: what
+  plays stays, and the notice gives the reason and the way on, a copy of each
+  filter or **Reset Alignment…** first.
+- **Every loaded filter keeps the gain it was playing at,** the version kept
+  for Before and Now included. The trims are now in the filter, so its own
+  calculated gains differ: cut every output by 6 dB, and Clip-safe would raise
+  the copy by the same 6 dB. In Auto or Clip-safe, taking over the copy
+  therefore sets Gain mode to Manual and Gain to the gain that was playing, as
+  changing to Manual does (PLUG-119). The note under Gain says so ("Gain is
+  Manual at −3.0 dB, the level you aligned at. Clip-safe would play the copy
+  6.0 dB louder."). Full-scale input still cannot clip where it could not
+  before.
+- **Gain is shared, so one value alone could make the other filter louder.**
+  Convolver first notes what each filter plays at: its Gain mode's gain, its
+  own offset and any **Match levels** reduction. Gain becomes the highest of
+  these, and each other filter keeps the rest as its
+  [own offset](2026-12-12-filter-banks-outputs-and-display.md#level-matching-and-blind-mode),
+  a reduction that version 7 already saves. With A at −6 dB and B at −12 dB in
+  Clip-safe, Gain becomes −6 dB and B's own offset −6 dB, so B still plays at
+  −12 dB. **Match levels** is turned off if it was on, because it would work
+  new levels out from the copies; the levels it gave are kept, the notice says
+  so, and ticking it again matches the copies afresh. In Manual with no
+  matching, nothing changes.
+- **If any filter's gain cannot be kept, nothing changes.** Where Gain's range
+  (−100 to +24 dB) or an own offset's (−200 to 0 dB) cannot hold one of them,
+  **Use the Copy** is refused and says which filter and why.
 - **Unfiltered sound loses the alignment,** because it is now in the filter.
   Where some of it is playing, with Mix below 100% or with **No filter** as a
   side of the comparison, the copy cannot sound the same, so **Use the Copy**
@@ -373,7 +385,8 @@ user confirms it.
 - **The copy is checked** by loading it and comparing its output with the
   panel's: delays exact to the sample, levels within the rounding of the
   written numbers, in every Gain mode. The `.cfg` reader cuts a delay down to
-  whole samples, so each is written as a number that reads back as the sample count playing.
+  whole samples, so each is written as a number that reads back as the sample
+  count playing.
 
 A route holds a gain below 1 in one number, so a cut needs only that number to
 change.
@@ -448,9 +461,11 @@ the engine's is.
    values, refusals, 16 outputs at 560 × 640, and Reset asking first.
 10. **Save Aligned Copy…:** the copy sounds as the panel did, in all three
     Gain modes, with every output cut by the same amount and with only the
-    loudest cut, and with **Match levels** on and off; the original
-    keeps its bytes, and an alignment never applies twice, whichever way the
-    copy is loaded, nor is it missing for a moment while the copy takes over.
+    loudest cut; with two filters whose calculated gains differ, each plays at
+    the gain it had, with **Match levels** on and off, and a gain that cannot
+    be kept refuses the change whole; the original keeps its bytes, and an
+    alignment never applies twice, whichever way the copy is loaded, nor is it
+    missing for a moment while the copy takes over.
 11. **jrp's check:** one crossover in REAPER through the shipped example, with
     the change heard and seen on the meters.
 
@@ -479,7 +494,7 @@ All on 26 December 2026:
 | A preset or undo without output settings | Leaves the present ones alone, with a prominent notice |
 | Delays finer than a sample | Not now; the saved format has room |
 | **Save Aligned Copy…** | The last step; never overwrites the original or applies an alignment twice |
-| Gain when the copy takes over | Manual, at the gain that was playing. Told to jrp as going ahead unless he objects |
+| Gain when the copy takes over | Manual, at the gain that was playing. Every loaded filter keeps its own gain, or the change is refused |
 | How long Solo lasts | Until it is cleared or the project reopens, with a warning in every view |
 | What Linux gets first | The settings in words, Reset and the box, then the full panel. Told to jrp as going ahead unless he objects |
 

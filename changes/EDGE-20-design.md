@@ -25,6 +25,8 @@
   prominent notice: a protective mute comes before an exact undo. Solo lasts
   until it is cleared or the project reopens, exports included, with a warning
   in every view. **Save Aligned Copy…** is the panel's last step; it never
-  overwrites the original or applies an alignment twice. Output delays are
-  whole samples, and EDGE-9 is deferred. See
+  overwrites the original or applies an alignment twice. When the copy takes
+  over, Gain mode becomes Manual and every loaded filter keeps the gain it was
+  playing at, or the change is refused. Output delays are whole samples, and
+  EDGE-9 is deferred. See
   [the plan](../docs/project/plans/2026-12-26-outputs-panel.md#jrps-choices).
