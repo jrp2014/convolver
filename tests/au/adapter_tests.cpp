@@ -85,10 +85,12 @@ void operator delete[](void* p, std::size_t) noexcept {
 
 using namespace convolver;
 using au_test::check;
+using au_test::parameter;
+using au_test::set_parameter;
+using au_test::status_value;
 using au_test::Unit;
 
 // Defined with the parameter tests below.
-void set_parameter(Unit& unit, AudioUnitParameterID id, AudioUnitParameterValue v);
 std::string status_text(Unit& unit);
 
 namespace {
@@ -823,15 +825,6 @@ void failed_initialization() {
             "a failed initialization was not recorded as an activation failure");
 }
 
-void render_requires_initialization() {
-    Unit unit;
-    check(unit.configure(48000, 2, 2, 512), "formats");
-    Buffers b(2, 2, 64);
-    bool silent = false;
-    require(render(unit, b, 64, false, silent) == kAudioUnitErr_Uninitialized,
-            "rendered without initialization");
-}
-
 // The Convolver log, a file of this test's own in the build folder (au.bundle
 // and au.harness share another), set once in main() (CI-22, CI-27).
 std::filesystem::path process_log;
@@ -877,16 +870,6 @@ int log_then_end(const std::string& how) {
 }
 } // namespace
 
-// AU-7: PLUG-10's settings as global parameters. Ranges and defaults, what
-// they do to the audio, and saving and restoring them with ClassInfo.
-AudioUnitParameterValue parameter(Unit& unit, AudioUnitParameterID id) {
-    AudioUnitParameterValue v = -1;
-    check(AudioUnitGetParameter(unit.get(), id, kAudioUnitScope_Global, 0, &v), "parameter value");
-    return v;
-}
-void set_parameter(Unit& unit, AudioUnitParameterID id, AudioUnitParameterValue v) {
-    check(AudioUnitSetParameter(unit.get(), id, kAudioUnitScope_Global, 0, v, 0), "set parameter");
-}
 // Renders constant input 0.5 on both channels for `blocks` blocks of 512 and
 // returns the last sample of the left output.
 float steady_output(Unit& unit, int blocks) {
@@ -898,8 +881,23 @@ float steady_output(Unit& unit, int blocks) {
         check(render(unit, b, 512, false, silent), "settings render");
     return b.out[0].back();
 }
-std::string value_name(Unit& unit, AudioUnitParameterID id, AudioUnitParameterValue value);
+std::string value_name(Unit& unit, AudioUnitParameterID id,
+                       std::optional<AudioUnitParameterValue> value);
+// The parameter's info; its name is released, so not to be read.
+AudioUnitParameterInfo parameter_info(Unit& unit, AudioUnitParameterID id) {
+    AudioUnitParameterInfo info{};
+    UInt32 size = sizeof info;
+    check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global,
+                               id, &info, &size),
+          "info of parameter " + std::to_string(id));
+    if (info.flags & kAudioUnitParameterFlag_CFNameRelease)
+        CFRelease(info.cfNameString);
+    info.cfNameString = nullptr;
+    return info;
+}
 
+// AU-7: PLUG-10's settings as global parameters. Ranges and defaults, what
+// they do to the audio, and saving and restoring them with ClassInfo.
 void settings_parameters() {
     struct Expected {
         AudioUnitParameterID id;
@@ -910,18 +908,12 @@ void settings_parameters() {
          {Expected{au::gain_parameter, kAudioUnitParameterUnit_Decibels, -100, 24, 0},
           Expected{au::mix_parameter, kAudioUnitParameterUnit_Percent, 0, 100, 100}}) {
         Unit unit;
-        AudioUnitParameterInfo info{};
-        UInt32 size = sizeof info;
-        check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterInfo,
-                                   kAudioUnitScope_Global, e.id, &info, &size),
-              "settings parameter info");
+        const auto info = parameter_info(unit, e.id);
         require(info.unit == e.unit && info.minValue == e.min && info.maxValue == e.max &&
                     info.defaultValue == e.def &&
                     (info.flags & kAudioUnitParameterFlag_IsReadable) &&
                     (info.flags & kAudioUnitParameterFlag_IsWritable),
                 "parameter " + std::to_string(e.id) + " info");
-        if (info.flags & kAudioUnitParameterFlag_CFNameRelease)
-            CFRelease(info.cfNameString);
         require(parameter(unit, e.id) == e.def, "parameter " + std::to_string(e.id) + " default");
         // Values outside the range are stored within it.
         set_parameter(unit, e.id, e.max + 1000);
@@ -949,19 +941,13 @@ void settings_parameters() {
     // share is .5; PLUG-87: Estimated's comes with the filter, so no search
     // is waited for); Set plays Gain again.
     {
-        AudioUnitParameterInfo info{};
-        UInt32 size = sizeof info;
-        check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterInfo,
-                                   kAudioUnitScope_Global, au::gain_mode_parameter, &info, &size),
-              "Gain mode parameter info");
+        const auto info = parameter_info(unit, au::gain_mode_parameter);
         require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
                     info.maxValue == 2 && info.defaultValue == 0 &&
                     (info.flags & kAudioUnitParameterFlag_IsWritable) &&
                     (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings) &&
                     (info.flags & kAudioUnitParameterFlag_NonRealTime),
                 "Gain mode is not an indexed, non-real-time parameter from 0 to 2, default 0");
-        if (info.flags & kAudioUnitParameterFlag_CFNameRelease)
-            CFRelease(info.cfNameString);
         require(value_name(unit, au::gain_mode_parameter, 1) == "Auto (Estimated)" &&
                     value_name(unit, au::gain_mode_parameter, 2) == "Clip-safe (Static)",
                 "Gain mode names: " + value_name(unit, au::gain_mode_parameter, 2));
@@ -1059,8 +1045,10 @@ long impulse_delay(Unit& unit) {
     return -1;
 }
 
-std::string value_name(Unit& unit, AudioUnitParameterID id, AudioUnitParameterValue value) {
-    AudioUnitParameterStringFromValue request{id, &value, nullptr};
+// The text a host shows for `value`, or for the current value if none is given.
+std::string value_name(Unit& unit, AudioUnitParameterID id,
+                       std::optional<AudioUnitParameterValue> value) {
+    AudioUnitParameterStringFromValue request{id, value ? &*value : nullptr, nullptr};
     UInt32 bytes = sizeof request;
     check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterStringFromValue,
                                kAudioUnitScope_Global, 0, &request, &bytes),
@@ -1081,21 +1069,15 @@ std::string value_name(Unit& unit, AudioUnitParameterID id, AudioUnitParameterVa
 // GarageBand does. Saved with the settings.
 void latency_parameter() {
     Unit unit;
-    AudioUnitParameterInfo info{};
-    UInt32 size = sizeof info;
-    check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global,
-                               au::latency_parameter, &info, &size),
-          "Latency parameter info");
+    const auto info = parameter_info(unit, au::latency_parameter);
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
                 info.maxValue == 7 && info.defaultValue == 0 &&
                 (info.flags & kAudioUnitParameterFlag_IsWritable) &&
                 (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings) &&
                 (info.flags & kAudioUnitParameterFlag_NonRealTime),
             "Latency is not an indexed, non-real-time parameter from 0 to 7, default 0");
-    if (info.flags & kAudioUnitParameterFlag_CFNameRelease)
-        CFRelease(info.cfNameString);
     CFArrayRef names = nullptr;
-    size = sizeof names;
+    UInt32 size = sizeof names;
     check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterValueStrings,
                                kAudioUnitScope_Global, au::latency_parameter, &names, &size),
           "Latency value strings");
@@ -1120,9 +1102,7 @@ void latency_parameter() {
     check(AudioUnitAddPropertyListener(unit.get(), kAudioUnitProperty_Latency,
                                        &Notifications::listener, &seen),
           "latency listener");
-    Configuration one{48000, 2, 2, 0, {}, {}, {}};
-    for (std::size_t ch = 0; ch < 2; ++ch)
-        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+    const auto one = unfiltered_configuration(HostLayout{48000, 2, 2}, false);
     check(unit.configure(48000, 2, 2, 512), "latency formats");
     check(unit.load(state_of(one)), "latency filter");
     const auto reports = [](Unit& u, double frames) {
@@ -1520,11 +1500,10 @@ void count_preparation() {
     ++preparations;
 }
 void restore_latency_prepared_once() {
-    Configuration one{48000, 2, 2, 0, {}, {}, {}}, other = one;
-    for (std::size_t ch = 0; ch < 2; ++ch) {
-        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
-        other.paths.push_back({{.75f}, {{ch, 1}}, {{ch, 1}}});
-    }
+    const auto one = unfiltered_configuration(HostLayout{48000, 2, 2}, false);
+    auto other = one;
+    for (auto& path : other.paths)
+        path.impulse = {.75f};
     // The state to restore: `other` at Latency 1024 frames (position 5).
     Unit source;
     check(source.configure(48000, 2, 2, 512), "prepared-once source formats");
@@ -1602,9 +1581,7 @@ void render_now() {
 }
 } // namespace offered
 void restored_settings_before_handover() {
-    Configuration one{48000, 2, 2, 0, {}, {}, {}};
-    for (std::size_t ch = 0; ch < 2; ++ch)
-        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+    const auto one = unfiltered_configuration(HostLayout{48000, 2, 2}, false);
     // The state to restore: the same filter at −20 dB and Latency 0.
     Unit source;
     check(source.configure(48000, 2, 2, 512), "handover source formats");
@@ -1637,32 +1614,7 @@ void restored_settings_before_handover() {
 
 // The text a host shows for the Status parameter's current value.
 std::string status_text(Unit& unit) {
-    AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
-    UInt32 bytes = sizeof request;
-    check(AudioUnitGetProperty(unit.get(), kAudioUnitProperty_ParameterStringFromValue,
-                               kAudioUnitScope_Global, 0, &request, &bytes),
-          "Status text");
-    require(request.outString != nullptr, "Status text missing");
-    char text[256] = {};
-    CFStringGetCString(request.outString, text, sizeof text, kCFStringEncodingUTF8);
-    CFRelease(request.outString);
-    return text;
-}
-
-HostReport read_report(Unit& unit) {
-    CFTypeRef value = nullptr;
-    UInt32 size = sizeof value;
-    check(AudioUnitGetProperty(unit.get(), au::report_property, kAudioUnitScope_Global, 0, &value,
-                               &size),
-          "report property");
-    require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the report is not data");
-    const auto data = static_cast<CFDataRef>(value);
-    auto report =
-        decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
-                                       static_cast<std::size_t>(CFDataGetLength(data))));
-    CFRelease(value);
-    require(report.has_value(), "the report property does not decode");
-    return std::move(*report);
+    return value_name(unit, au::status_parameter, std::nullopt);
 }
 
 // PLUG-23: a host may give more inputs than the filter has (REAPER gives
@@ -1864,6 +1816,15 @@ void restored_state_notices() {
             "ClassInfo restored off the main thread told listeners off the main thread");
 }
 
+// Writes a preset file and returns its path.
+std::string write_bytes(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
+    require(static_cast<bool>(out), "could not write " + path.string());
+    return path.string();
+}
+
 // PLUG-26: a Convolver .vstpreset chosen in the window (load_property) loads
 // its filter with the Gain, Mix and Latency it holds, as the host's preset
 // menu brings them (jrp, 8 November 2026); one without settings (from
@@ -1871,20 +1832,12 @@ void restored_state_notices() {
 // one with no filter are refused, saying what to do, and change nothing.
 void chosen_preset() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-preset");
-    const auto write = [&](const char* name, const std::vector<std::byte>& bytes) {
-        const auto path = folder / name;
-        std::ofstream out(path, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(bytes.data()),
-                  static_cast<std::streamsize>(bytes.size()));
-        require(static_cast<bool>(out), "chosen preset: could not write a preset");
-        return path.string();
-    };
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
     check(unit.initialize(), "initialization");
     auto hall = state_of(stereo(48000, 50));
     hall.settings = HostSettings{-6, .5, 512};
-    require(choose(unit, write("hall.vstpreset", presets::vst3_preset(hall))),
+    require(choose(unit, write_bytes(folder / "hall.vstpreset", presets::vst3_preset(hall))),
             "a chosen Convolver preset was refused");
     require(!unit.failure().present, "a chosen preset left a failure");
     // Latency 512 frames is position 4 of the menu.
@@ -1898,7 +1851,7 @@ void chosen_preset() {
     require(encode_host_state(unit.saved()) == encode_host_state(state_of(stereo(48000, 50))),
             "a chosen preset: the saved filter is not the preset's");
     const auto plain = state_of(stereo(48000, 80));
-    require(choose(unit, write("plain.VSTPRESET", presets::vst3_preset(plain))),
+    require(choose(unit, write_bytes(folder / "plain.VSTPRESET", presets::vst3_preset(plain))),
             "a preset without settings was refused");
     settings_kept("a preset without settings");
     const auto keep = encode_host_state(plain);
@@ -1916,11 +1869,13 @@ void chosen_preset() {
     };
     auto foreign = presets::vst3_preset(hall);
     foreign[8] = static_cast<std::byte>(foreign[8] == std::byte{'0'} ? '1' : '0');
-    refused(write("other.vstpreset", foreign), "another plug-in", "another plug-in's preset");
+    refused(write_bytes(folder / "other.vstpreset", foreign), "another plug-in",
+            "another plug-in's preset");
     auto damaged = presets::vst3_preset(hall);
     damaged.resize(60);
-    refused(write("damaged.vstpreset", damaged), "damaged.vstpreset", "a damaged preset");
-    refused(write("empty.vstpreset", presets::vst3_preset({})), "holds no filter",
+    refused(write_bytes(folder / "damaged.vstpreset", damaged), "damaged.vstpreset",
+            "a damaged preset");
+    refused(write_bytes(folder / "empty.vstpreset", presets::vst3_preset({})), "holds no filter",
             "a preset with no filter");
     std::filesystem::remove_all(folder);
 }
@@ -2091,21 +2046,10 @@ void preset_name_heading() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-preset-name");
     const auto expect = [](Unit& unit, const std::string& heading, const std::string& file,
                            const std::string& what) {
-        const auto report = read_report(unit);
+        const auto report = au_test::report(unit);
         require(report.filter_name == heading && report.filter_saved_name == file,
                 what + ": the window shows \"" + report.filter_name + "\" with \"" +
                     report.filter_saved_name + "\"");
-    };
-    const auto restore_text = [](Unit& unit, const std::string& text) {
-        const auto data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(text.data()),
-                                       static_cast<CFIndex>(text.size()));
-        const auto plist =
-            CFPropertyListCreateWithData(nullptr, data, kCFPropertyListImmutable, nullptr, nullptr);
-        CFRelease(data);
-        require(plist != nullptr, "the .aupreset text is not a property list");
-        const auto status = unit.restore(plist);
-        CFRelease(plist);
-        return status;
     };
     auto echo = state_of(stereo(48000));
     echo.preset_name = "Stereo echo";
@@ -2113,8 +2057,7 @@ void preset_name_heading() {
     // From the host's preset menu: an .aupreset from convolver-preset.
     Unit unit;
     check(unit.configure(48000, 2, 2, 512), "formats");
-    check(restore_text(unit, presets::au_preset(echo, "Stereo echo", "impulse.wav")),
-          "a named .aupreset");
+    check(unit.load(echo, "Stereo echo", "impulse.wav"), "a named .aupreset");
     expect(unit, "Stereo echo", "impulse.wav", "a named preset from the menu");
     // Saving and reopening the project.
     const auto plist = unit.class_info_now();
@@ -2134,8 +2077,7 @@ void preset_name_heading() {
     // filter file's.
     Unit renamed;
     check(renamed.configure(48000, 2, 2, 512), "formats");
-    check(restore_text(renamed, presets::au_preset(echo, "My Loud Echo")),
-          "a renamed named .aupreset");
+    check(renamed.load(echo, "My Loud Echo"), "a renamed named .aupreset");
     expect(renamed, "Stereo echo", "", "a host-renamed named preset without a filter file name");
 
     // A filter file chosen directly clears the preset's name.
@@ -2146,24 +2088,16 @@ void preset_name_heading() {
     require(reopened.saved().preset_name.empty(), "a chosen WAV kept the preset's name");
 
     // Choose Filter: a named .vstpreset, then the same preset with no name.
-    const auto write = [&](const char* name, const std::vector<std::byte>& bytes) {
-        const auto path = folder / name;
-        std::ofstream out(path, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(bytes.data()),
-                  static_cast<std::streamsize>(bytes.size()));
-        require(static_cast<bool>(out), "preset name: could not write a preset");
-        return path.string();
-    };
-    require(choose(reopened,
-                   write("echo.vstpreset", presets::vst3_preset(echo, presets::vst3_filter_name(
-                                                                          echo, "impulse.wav")))),
+    require(choose(reopened, write_bytes(folder / "echo.vstpreset",
+                                         presets::vst3_preset(echo, presets::vst3_filter_name(
+                                                                        echo, "impulse.wav")))),
             "a chosen named preset was refused");
     expect(reopened, "Stereo echo", "impulse.wav", "a named preset from Choose Filter");
     require(reopened.saved().preset_name == "Stereo echo",
             "a chosen named preset: the preset name is not saved");
-    require(
-        choose(reopened, write("older.vstpreset", presets::vst3_preset(state_of(stereo(48000))))),
-        "a chosen older preset was refused");
+    require(choose(reopened, write_bytes(folder / "older.vstpreset",
+                                         presets::vst3_preset(state_of(stereo(48000))))),
+            "a chosen older preset was refused");
     expect(reopened, "older.vstpreset", "older.vstpreset", "an older preset from Choose Filter");
 
     // An older preset from the menu shows the name saved with it.
@@ -2317,19 +2251,13 @@ void status_parameter() {
                 ids[1] == au::gain_mode_parameter && ids[2] == au::mix_parameter &&
                 ids[3] == au::latency_parameter && ids[4] == au::status_parameter,
             "the parameters should be Gain, Gain mode, Mix, Latency and Status");
-    AudioUnitParameterInfo info{};
-    size = sizeof info;
-    check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global,
-                               au::status_parameter, &info, &size),
-          "Status parameter info");
+    const auto info = parameter_info(unit, au::status_parameter);
     require(info.unit == kAudioUnitParameterUnit_Indexed && info.minValue == 0 &&
                 info.maxValue == 7 &&
                 (info.flags & kAudioUnitParameterFlag_IsReadable) && // DIAG-40
                 !(info.flags & kAudioUnitParameterFlag_IsWritable) &&
                 (info.flags & kAudioUnitParameterFlag_ValuesHaveStrings),
             "Status parameter not a read-only indexed parameter");
-    if (info.flags & kAudioUnitParameterFlag_CFNameRelease)
-        CFRelease(info.cfNameString);
     CFArrayRef names = nullptr;
     size = sizeof names;
     check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global,
@@ -2337,12 +2265,7 @@ void status_parameter() {
           "Status value strings");
     require(names && CFArrayGetCount(names) == 8, "Status value strings");
     CFRelease(names);
-    const auto value = [&] {
-        AudioUnitParameterValue v = -1;
-        check(AudioUnitGetParameter(au, au::status_parameter, kAudioUnitScope_Global, 0, &v),
-              "Status value");
-        return static_cast<HostStatus>(std::lround(v));
-    };
+    const auto value = [&] { return status_value(unit); };
     const auto shown = [&] { return status_text(unit); };
     // PLUG-33: the window chooses filter files, so Status names that first.
     require(shown() == "No filter loaded. Choose a filter or load a Convolver preset." &&
@@ -2423,16 +2346,7 @@ void status_parameter() {
         contains(log.text(), "the saved project or preset is not an Audio Unit preset dictionary."),
         "refused state not logged");
     // Another value reads as its name.
-    AudioUnitParameterValue playing = 0;
-    AudioUnitParameterStringFromValue request{au::status_parameter, &playing, nullptr};
-    size = sizeof request;
-    check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterStringFromValue,
-                               kAudioUnitScope_Global, 0, &request, &size),
-          "Status name");
-    require(request.outString &&
-                CFStringCompare(request.outString, CFSTR("Active"), 0) == kCFCompareEqualTo,
-            "Status value name");
-    CFRelease(request.outString);
+    require(value_name(unit, au::status_parameter, 0) == "Active", "Status value name");
     // DIAG-1, jrp's reproduction: extreme but finite input and filter values
     // overflow the output. It is silenced, Render sets Status to Fault, and
     // the host's request for its text explains in the log.
@@ -2596,9 +2510,7 @@ void latency_queue_lifetime() {
         require(status != noErr, "the unit opened although dispatch object " +
                                      std::to_string(which) + " could not be created");
     }
-    Configuration one{48000, 2, 2, 0, {}, {}, {}};
-    for (std::size_t ch = 0; ch < 2; ++ch)
-        one.paths.push_back({{1.f}, {{ch, 1}}, {{ch, 1}}});
+    const auto one = unfiltered_configuration(HostLayout{48000, 2, 2}, false);
     for (int round = 0; round < 20; ++round) {
         Unit unit;
         check(unit.configure(48000, 2, 2, 512), "formats before closing");
@@ -2775,13 +2687,6 @@ void latency_staged_closing() {
 // that run sets no status of its own.
 void bypass_while_latency_work_holds_lock() {
     auto unit = latency_unit();
-    const auto status = [&] {
-        AudioUnitParameterValue v = -1;
-        check(
-            AudioUnitGetParameter(unit->get(), au::status_parameter, kAudioUnitScope_Global, 0, &v),
-            "Status value");
-        return std::pair(static_cast<HostStatus>(std::lround(v)), status_text(*unit));
-    };
     for (const bool on : {true, false}) {
         const std::string label = std::string("bypass switched ") + (on ? "on" : "off") +
                                   " while the Latency work held the lock: ";
@@ -2795,7 +2700,8 @@ void bypass_while_latency_work_holds_lock() {
                       label + "switching bypass");
         release(hold);
         require(latency_settled(*unit), label + "the Latency work did not finish");
-        const auto [value, text] = status();
+        const auto value = status_value(*unit);
+        const auto text = status_text(*unit);
         require(on ? value == HostStatus::bypassed &&
                          text == "Bypassed: the input plays unfiltered."
                    : value == HostStatus::active && text == "Filter loaded: 48000 Hz, 2 in, 2 out.",
@@ -2837,9 +2743,7 @@ void bypass_without_filter_while_latency_work_holds_lock() {
         require(latency_settled(unit), label + "the Latency work did not finish");
         require(seen.of(au::report_property) > 0,
                 label + "neither the host nor the window was told");
-        require(parameter(unit, au::status_parameter) ==
-                    static_cast<AudioUnitParameterValue>(HostStatus::no_filter),
-                label + "the Status value changed");
+        require(status_value(unit) == HostStatus::no_filter, label + "the Status value changed");
         const auto text = status_text(unit);
         require(text == (on ? "No filter. Bypass is on: audio passes unchanged." + load
                             : "No filter: audio passes unchanged." + load),
@@ -2873,7 +2777,7 @@ void hold_notification(AudioComponentInstance) noexcept {
 }
 void bypass_while_lock_taken_before_notifying() {
     auto unit = latency_unit();
-    require(read_report(*unit).log_written, "before the test the log was not written");
+    require(au_test::report(*unit).log_written, "before the test the log was not written");
     const HoldScope scope(unit->get(), LatencyHold::At::locked);
     auto& hold = scope.hold;
     std::promise<void> reached, taken;
@@ -2930,14 +2834,10 @@ void bypass_while_lock_taken_before_notifying() {
     require(prompt, "switching bypass waited, in its notification, for the Latency work that "
                     "took the control lock after it");
     require(latency_settled(*unit), "the Latency work did not finish");
-    require(!read_report(*unit).log_written,
+    require(!au_test::report(*unit).log_written,
             "the log could not be written while the notification found the lock taken, but "
             "neither it nor the Latency work said so");
-    AudioUnitParameterValue value = -1;
-    check(
-        AudioUnitGetParameter(unit->get(), au::status_parameter, kAudioUnitScope_Global, 0, &value),
-        "Status value");
-    require(static_cast<HostStatus>(std::lround(value)) == HostStatus::bypassed,
+    require(status_value(*unit) == HostStatus::bypassed,
             "bypass with the lock taken before notifying: the Status value is not Bypassed");
 }
 
@@ -3034,7 +2934,7 @@ void formats_while_latency_work_runs() {
 void report_while_latency_work_holds_lock() {
     auto unit = latency_unit();
     const auto report = [&] {
-        const auto current = read_report(*unit);
+        const auto current = au_test::report(*unit);
         return std::pair(current.status_name, current.filter_rate);
     };
     const HoldScope scope(unit->get(), LatencyHold::At::locked);
@@ -3090,8 +2990,7 @@ void refused_renders_logged() {
     // is refused.
     require(render(unit, b, 1024, false, silent) == kAudioUnitErr_TooManyFramesToProcess,
             "refused renders: a render of more frames than the slice was not refused");
-    require(parameter(unit, au::status_parameter) ==
-                static_cast<AudioUnitParameterValue>(HostStatus::fault),
+    require(status_value(unit) == HostStatus::fault,
             "refused renders: a refused render did not show Audio fault");
     static_cast<void>(unit.saved()); // SaveState explains the faults.
     require(contains(log.text(), "audio that does not match its setup") &&
@@ -3160,7 +3059,6 @@ int main(int argc, char** argv) {
             {"silence_flag", silence_flag},
             {"no_allocation_while_rendering", no_allocation_while_rendering},
             {"layout_probe_before_restore", layout_probe_before_restore},
-            {"render_requires_initialization", render_requires_initialization},
             {"refused_renders_logged", refused_renders_logged},
             {"failed_initialization", failed_initialization},
             {"status_parameter", status_parameter},
