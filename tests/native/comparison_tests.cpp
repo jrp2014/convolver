@@ -380,22 +380,13 @@ void identical() {
     for (std::size_t i = 0; i < in.size(); ++i)
         in[i] = static_cast<float>(i % 31) / 32;
     Engine(a).process(in, reference, in.size());
+    constexpr std::size_t frame = 2501;
+    const std::array<std::pair<std::size_t, std::size_t>, 1> selections{{{frame, 1}}};
     for (std::size_t block : {1u, 77u, 600u}) {
         PreparedComparison bank(filters);
-        std::size_t at = 0;
-        for (std::size_t end : {2501u, 6000u}) {
-            while (at < end) {
-                const auto n = std::min(block, end - at);
-                require(bank.process(std::span(in).subspan(at), std::span(out).subspan(at), n),
-                        "linear-phase render");
-                at += n;
-            }
-            if (at == 2501) {
-                require(std::equal(out.begin(), out.begin() + 2501, reference.begin()),
-                        "unmatched unity slot changed engine output");
-                require(bank.select(1), "identical slot refused");
-            }
-        }
+        require(render(bank, in, out, block, selections), "linear-phase switch to identical slot");
+        require(std::equal(out.begin(), out.begin() + frame, reference.begin()),
+                "unmatched unity slot changed engine output");
         require(out == reference, "identical switch changed the uninterrupted signal");
     }
 }
