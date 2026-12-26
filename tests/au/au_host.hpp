@@ -7,20 +7,20 @@
 #include "convolver/host.hpp"
 #include "convolver_identities.hpp"
 #include "effect.hpp"
+#include "host_report.hpp"
 #include "plugins/test_log.hpp"
 #include "presets.hpp"
 #include <AudioToolbox/AudioToolbox.h>
 #include <AudioUnitSDK/AUPlugInDispatch.h>
-#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <functional>
-#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace convolver::au_test {
@@ -206,12 +206,12 @@ class Unit {
     void reset() {
         check(AudioUnitReset(unit_, kAudioUnitScope_Global, 0), "reset");
     }
-    // One render: planar host buffers (inputs and outputs may be the same
-    // memory). `silent_input` marks the pulled input with OutputIsSilence.
-    // Returns the status; `silent_output` tells whether the unit flagged its output.
     // Called inside the input callback, during the unit's Render, as a
     // host's own code there might call back into the unit.
     std::function<void()> while_pulling;
+    // One render: planar host buffers (inputs and outputs may be the same
+    // memory). `silent_input` marks the pulled input with OutputIsSilence.
+    // Returns the status; `silent_output` tells whether the unit flagged its output.
     OSStatus render(std::span<const float* const> in, std::span<float* const> out, UInt32 frames,
                     bool silent_input, bool& silent_output) {
         inputs_ = in;
@@ -262,6 +262,42 @@ class Unit {
     bool silent_input_ = false;
     Float64 sample_time_ = 0;
 };
+
+// A global parameter's value, set and read as a host does.
+inline AudioUnitParameterValue parameter(Unit& unit, AudioUnitParameterID id,
+                                         const std::string& what = "parameter value") {
+    AudioUnitParameterValue v = -1;
+    check(AudioUnitGetParameter(unit.get(), id, kAudioUnitScope_Global, 0, &v), what);
+    return v;
+}
+inline void set_parameter(Unit& unit, AudioUnitParameterID id, AudioUnitParameterValue v,
+                          const std::string& what = "set parameter") {
+    check(AudioUnitSetParameter(unit.get(), id, kAudioUnitScope_Global, 0, v, 0), what);
+}
+inline HostStatus status_value(Unit& unit) {
+    return static_cast<HostStatus>(
+        std::lround(parameter(unit, au::status_parameter, "Status value")));
+}
+
+// PLUG-39 step 5: the report property holds encode_report()'s bytes.
+inline HostReport report(Unit& unit) {
+    CFTypeRef value = nullptr;
+    UInt32 size = sizeof value;
+    check(AudioUnitGetProperty(unit.get(), au::report_property, kAudioUnitScope_Global, 0, &value,
+                               &size),
+          "report property");
+    if (!value || CFGetTypeID(value) != CFDataGetTypeID())
+        throw std::runtime_error("the report is not data");
+    const auto data = static_cast<CFDataRef>(value);
+    auto decoded =
+        decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                                       static_cast<std::size_t>(CFDataGetLength(data))));
+    CFRelease(value);
+    if (!decoded)
+        throw std::runtime_error("the report property does not decode");
+    return std::move(*decoded);
+}
+
 // The test process's Convolver log, shared with the VST3 tests (CI-28).
 using test_log::LogSince;
 using test_log::use_test_log;

@@ -8,25 +8,19 @@ configurations of the first-use examples were played through PipeWire
 
 import json
 import re
-import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
-from fixtures import wav_header
+from fixtures import write_float_wav
 
 EXE = str(Path(sys.argv[1]).resolve())
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples' / 'first-use'
 BASE = json.loads((Path(__file__).resolve().parents[2] / 'plugins' / 'identities.json').read_text(encoding='utf-8'))[
     'lv2'
 ]['base_uri']
-
-
-def wav(path, values, rate=48000, channels=1):
-    data = struct.pack(f'<{len(values)}f', *values)
-    path.write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
 
 
 def call(args, code, cwd=None):
@@ -120,7 +114,7 @@ def examples():
 def made_here():
     with tempfile.TemporaryDirectory(prefix='convolver-pipewire-') as directory:
         d = Path(directory)
-        wav(d / 'ir.wav', [1.0, 0.0])
+        write_float_wav(d / 'ir.wav', 48000, [[1.0, 0.0]])
         # A relative name is written as an absolute path: PipeWire starts elsewhere.
         (d / 'mono.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
         out = config(['mono.cfg'], cwd=d)

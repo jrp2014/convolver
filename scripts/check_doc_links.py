@@ -31,13 +31,13 @@ def prose_lines(text):
     """Yield physical line numbers outside fenced code blocks."""
     fence = None
     for number, line in enumerate(text.splitlines(), 1):
-        marker = re.match(r'^\s{0,3}(`{3,}|~{3,})', line)
+        marker = re.match(r'^\s{0,3}(`{3,}|~{3,})(.*)', line)
         if marker:
-            run = marker.group(1)
+            run, rest = marker.groups()
             if fence is None:
                 fence = run
-            elif run[0] == fence[0] and len(run) >= len(fence):
-                fence = None
+            elif run[0] == fence[0] and len(run) >= len(fence) and not rest.strip():
+                fence = None  # Only a bare marker closes a fence.
             continue
         if fence is None:
             yield number, line

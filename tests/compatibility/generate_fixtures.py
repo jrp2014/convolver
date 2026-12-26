@@ -14,6 +14,9 @@ import struct
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
+from fixtures import wav_header
+
 MANIFEST = Path(__file__).resolve().with_name('cases.json')
 
 
@@ -33,36 +36,18 @@ def write_wav(path, rate, channels, fmt):
     frames = max((len(c) for c in channels), default=0)
     data = [c[f] if f < len(c) else 0 for f in range(frames) for c in channels]
     if fmt == 'pcm16':
-        tag, width, payload = 1, 2, struct.pack(f'<{len(data)}h', *data)
+        tag, bits, payload = 1, 16, struct.pack(f'<{len(data)}h', *data)
     elif fmt == 'float':
-        tag, width, payload = 3, 4, struct.pack(f'<{len(data)}f', *data)
+        tag, bits, payload = 3, 32, struct.pack(f'<{len(data)}f', *data)
     else:
         raise ValueError('unknown fixture format: ' + fmt)
-    count = len(channels)
-    header = struct.pack(
-        '<4sI4s4sIHHIIHH4sI',
-        b'RIFF',
-        36 + len(payload),
-        b'WAVE',
-        b'fmt ',
-        16,
-        tag,
-        count,
-        rate,
-        rate * count * width,
-        count * width,
-        width * 8,
-        b'data',
-        len(payload),
-    )
+    header = wav_header(rate, len(channels), tag=tag, bits=bits, data_size=len(payload))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(header + payload)
 
 
 def signal(spec, channels):
     """Deterministic per-channel test input; values are exact in float32."""
-    if 'samples' in spec:
-        return [list(c) for c in spec['samples']]
     frames, kind = spec['frames'], spec.get('signal', 'noise')
     result = []
     for c in range(channels):
@@ -98,8 +83,6 @@ def generate_case(case, root):
             if spec.get('bom'):
                 data = b'\xef\xbb\xbf' + data
             path.write_bytes(data)
-        elif 'directory' in spec:
-            path.mkdir(parents=True, exist_ok=True)
         else:
             write_wav(path, spec['rate'], spec['channels'], spec['format'])
     spec = case['input']

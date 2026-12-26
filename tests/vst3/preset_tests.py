@@ -56,8 +56,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert [chunk for chunk, _ in chunks(preset)] == [b'Comp', b'Cont']
     impulse.unlink()
     subprocess.run([ADAPTER, '--preset', str(preset), impulse.name], check=True)
-    result = subprocess.run([TOOL, str(root / 'missing.wav'), str(preset)], capture_output=True, check=False)
-    assert result.returncode != 0 and preset.read_bytes() == original
+    # A failed conversion writes nothing (one onto an existing file is refused above).
+    unwritten = root / 'none.vstpreset'
+    result = subprocess.run([TOOL, str(root / 'missing.wav'), str(unwritten)], capture_output=True, check=False)
+    assert result.returncode != 0 and b'missing.wav' in result.stderr and not unwritten.exists()
     print('Preset embeds filters and survives removal of original IR')
 
     # Configuration lists select by rate and channel counts; layouts up to 16 channels.

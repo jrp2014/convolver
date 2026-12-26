@@ -142,12 +142,10 @@ struct Parser {
             if (ms < 0 || frames > static_cast<double>(max_delay_frames)) {
                 // DIAG-26: the limit in milliseconds at this rate, and a Fix
                 // that suits the side the delay is out on.
-                const auto most =
-                    rate > 0 ? std::to_string(static_cast<std::uint64_t>(
-                                   static_cast<double>(max_delay_frames) * 1000.0 / rate)) +
-                                   " ms at " + std::to_string(rate) + " Hz (" +
-                                   std::to_string(max_delay_frames) + " frames)"
-                             : std::to_string(max_delay_frames) + " frames at the sample rate";
+                const auto most = std::to_string(static_cast<std::uint64_t>(
+                                      static_cast<double>(max_delay_frames) * 1000.0 / rate)) +
+                                  " ms at " + std::to_string(rate) + " Hz (" +
+                                  std::to_string(max_delay_frames) + " frames)";
                 const auto at = " on line " + std::to_string(line.number) + ".";
                 fail(line.number, field.column,
                      Advice{.problem = "the delay " + field.text + " ms is out of range",
@@ -171,12 +169,10 @@ struct Parser {
         return result;
     }
     std::vector<ParsedRoute> routes(const Line& line, std::size_t channels) const {
-        if (line.tokens.empty() || line.tokens.size() > max_routes)
+        if (line.tokens.size() > max_routes)
             fail(line.number, line.column,
                  Advice{.problem = "line " + std::to_string(line.number) + " names " +
-                                   (line.tokens.empty()
-                                        ? std::string("no channels")
-                                        : std::to_string(line.tokens.size()) + " channels"),
+                                   std::to_string(line.tokens.size()) + " channels",
                         .cause = "Each route line names 1 to " + std::to_string(max_routes) +
                                  " channels, numbered from 0.",
                         .fix = "Write the channel numbers this filter path uses on that line."});
@@ -296,7 +292,7 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
         text.remove_prefix(3);
     std::vector<Line> result;
     std::size_t number = 0;
-    while (!text.empty() || number == 0) {
+    while (!text.empty()) {
         ++number;
         const auto end = text.find('\n');
         auto raw = text.substr(0, end);
@@ -310,8 +306,6 @@ std::vector<Line> logical_lines(std::string_view text, const Parser& p) {
             const auto body = raw.substr(first, last - first + 1);
             result.push_back({std::string(body), number, first + 1, split(body, first + 1)});
         }
-        if (end == std::string_view::npos)
-            break;
     }
     if (result.empty())
         p.fail(0, 0,

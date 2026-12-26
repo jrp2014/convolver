@@ -15,6 +15,7 @@ No third-party Python packages are required.
 """
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -65,7 +66,8 @@ def github(path, body=None, method=None):
     an answer with no content (204) is None.
 
     Raises urllib.error.HTTPError for an error answer and OSError when
-    GitHub cannot be reached or does not answer within 30 seconds.
+    GitHub cannot be reached, does not answer within 30 seconds or stops
+    part way through its answer.
     """
     url = os.environ.get('GITHUB_API_URL', 'https://api.github.com') + path
     headers = {
@@ -82,8 +84,12 @@ def github(path, body=None, method=None):
         headers['Content-Type'] = 'application/json'
         method = method or 'POST'
     request = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310 (GitHub's API URL)
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        content = response.read()
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+            content = response.read()
+    except http.client.HTTPException as error:
+        # Not an OSError of its own, so callers with a fallback would miss it.
+        raise OSError(f'GitHub did not answer in full: {error!r}') from error
     return json.loads(content) if content else None
 
 

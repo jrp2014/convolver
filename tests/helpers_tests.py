@@ -3,6 +3,7 @@
 """Tests for scripts/helpers.py (CI-93), the helpers several scripts share."""
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -129,6 +130,15 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual((request.get_method(), request.full_url), ('GET', 'https://api.example.invalid/repos/o/n'))
         self.assertEqual(request.get_header('Authorization'), 'Bearer token')
         self.assertIsNone(request.data)
+
+    def test_an_answer_cut_short_is_an_oserror(self):
+        class Response(io.BytesIO):
+            def read(self, *_):
+                raise http.client.IncompleteRead(b'{"na', 11)
+
+        with mock.patch('urllib.request.urlopen', lambda *_, **__: Response()), self.assertRaises(OSError) as raised:
+            helpers.github('/repos/o/n')
+        self.assertIn('IncompleteRead', str(raised.exception))
 
     def test_body_is_sent_as_json(self):
         result, request = self.request(b'', body={'ref': 'main'})

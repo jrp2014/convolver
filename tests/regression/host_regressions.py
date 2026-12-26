@@ -6,15 +6,13 @@ This tests conversion and frame transfer, not a native Windows/VST plug-in.
 NoDither/NoNoiseShape and their scales are actual source; Boost's Floor boundary
 is replaced by checked std::floor for the tested finite, in-range values.
 The extracted adapters use the review branch small input-delay-line API.
-Use --source to test another sample.h with the same API.
 """
 
-import argparse
-import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+from harness_build import compile_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,16 +59,10 @@ template<int validBits> struct Pcm{bits}Adapter {{
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, default=ROOT / 'historical/convolution/sample.h')
-    args = parser.parse_args()
-    text = args.source.read_text(encoding='latin-1')
-    dither = args.source.with_name('dither.h').read_text(encoding='latin-1')
+    text = (ROOT / 'historical/convolution/sample.h').read_text(encoding='latin-1')
+    dither = (ROOT / 'historical/convolution/dither.h').read_text(encoding='latin-1')
     scaffold = (Path(__file__).with_name('host_regressions.cpp')).read_text(encoding='utf-8')
     code = scaffold.replace('// INSERT_SOURCE_ADAPTERS', source_fragments(text, dither))
-    compiler = shutil.which(os.environ.get('CXX', 'clang++'))
-    if compiler is None:
-        parser.error('Clang is required; set CXX to its executable path')
     failures = 0
     cases = [
         'pcm24',
@@ -94,21 +86,7 @@ def main():
         source.write_text(code, encoding='utf-8')
         for build, options in [('debug', []), ('release', ['-DNDEBUG'])]:
             executable = Path(temp) / build
-            subprocess.run(
-                [
-                    compiler,
-                    '-std=c++11',
-                    '-O1',
-                    '-g',
-                    '-fsanitize=address,undefined',
-                    '-fno-sanitize-recover=all',
-                    *options,
-                    str(source),
-                    '-o',
-                    str(executable),
-                ],
-                check=True,
-            )
+            compile_harness([source], executable, *options)
             for case in cases:
                 result = subprocess.run([str(executable), case], capture_output=True, text=True, check=False)
                 status = 'PASS' if result.returncode == 0 else 'FAIL'

@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-105: screen readers for Convolver's Windows window
 // (editor_win_access.hpp).
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0A00 // Windows 10, as editor_win.cpp.
-#endif
-#ifndef WINVER
-#define WINVER _WIN32_WINNT
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include "editor_win_target.hpp"
+
 #include "editor_win_access.hpp"
 
 #include <initguid.h>
@@ -363,27 +356,22 @@ IRawElementProviderSimple* ScreenReaders::element(HWND control) const {
 }
 
 void ScreenReaders::slider(HWND control, const std::wstring& words) {
-    if (!control)
-        return;
-    name(control, words); // MSAA's too, which NVDA may read.
-    auto* own = static_cast<Element*>(element(control));
-    if (!own) {
-        own = own_element(control, Element::Kind::slider);
-        if (!own)
-            return;
-        elements_.emplace_back(control, own);
-    }
-    own->name(words);
+    name_element(control, words, false);
 }
 
 void ScreenReaders::menu_button(HWND control, const std::wstring& words) {
+    name_element(control, words, true);
+}
+
+void ScreenReaders::name_element(HWND control, const std::wstring& words, bool menu) {
     if (!control)
         return;
     name(control, words); // MSAA's name and role too, which NVDA may read.
-    role(control, ROLE_SYSTEM_BUTTONMENU);
+    if (menu)
+        role(control, ROLE_SYSTEM_BUTTONMENU);
     auto* own = static_cast<Element*>(element(control));
     if (!own) {
-        own = own_element(control, Element::Kind::menu_button);
+        own = own_element(control, menu ? Element::Kind::menu_button : Element::Kind::slider);
         if (!own)
             return;
         elements_.emplace_back(control, own);

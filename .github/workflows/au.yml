@@ -158,7 +158,7 @@ jobs:
           "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/sources/AudioUnitSDK" -DCONVOLVER_LEGACY_TESTS=OFF
       - name: Build the component, CLI and tests
         if: env.FULL == 'true'
-        run: cmake --build build-au
+        run: cmake --build build-au --target convolver_au_suite convolver_preset_tool
       - name: AU adapter and PLUG-2 harness
         if: env.FULL == 'true'
         # CI-86: the core and CLI suite runs in the VST3 workflow's macOS job,
@@ -209,7 +209,9 @@ jobs:
       # with Latency chosen while running, and after a ClassInfo round trip.
       - name: AVAudioEngine renders the first-use examples in the hosts' orders
         if: env.FULL == 'true'
-        run: python tests/au/avaudioengine_tests.py build-au/convolver-preset
+        run: |
+          xcrun swiftc -O -o "$RUNNER_TEMP/avaudioengine_render" tests/au/avaudioengine_render.swift
+          python tests/au/avaudioengine_tests.py build-au/convolver-preset "$RUNNER_TEMP/avaudioengine_render"
       # AU-26: the window as GarageBand opens it, through AUAudioUnit's
       # requestViewController with the unit in another process (and in
       # this one, as a contrast): it opens at the view's own size and keeps
@@ -229,7 +231,6 @@ jobs:
       - name: Restores the published previews' Audio Unit state
         if: env.FULL == 'true'
         run: |
-          xcrun swiftc -O -o "$RUNNER_TEMP/avaudioengine_render" tests/au/avaudioengine_render.swift
           python tests/upgrade/run_upgrade.py --au-render "$RUNNER_TEMP/avaudioengine_render"
       # AU-3: pluginval, a JUCE host, on the installed component, with its
       # editor tests opening the window. The formal check uses the newest

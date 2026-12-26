@@ -636,6 +636,26 @@ Contents: [direction](#direction) · [releases](#releases) ·
 
 ## Releases
 
+- **25 December 2026.** The upgrade check's identical-samples mode is removed:
+  every retained file is held to the 1e-5 bound, whichever version, compiler
+  and machine reproduces it (jrp, answering "No" to keeping the mode in the
+  code audit; COMPAT-1, TEST-19). This replaces the 1 December 2026 rule and
+  the part of the 9 November 2026 rule that required identical samples. See
+  [the checks](../../tests/upgrade/README.md#the-checks).
+- **25 December 2026.** No universal Mac package is planned: the Intel and
+  Apple silicon packages stay separate, and the symbol check reads one
+  architecture from each file (jrp, answering "No" when the code audit asked
+  whether one was still planned; REL-62). See
+  [candidates](../develop/releasing.md#candidates).
+- **25 December 2026.** CMake no longer explains what became of the `host`
+  component, which previews up to 0.19 installed (REL-19); asking for it
+  gives the message for any unknown component (jrp, answering "No" to keeping
+  the explanation in the code audit; REL-62). See
+  [package guide](../develop/library.md).
+- **25 December 2026.** The next full release waits until the work in
+  progress has landed, so that one smoke test covers it all (jrp). Until then
+  "we can issue 82 as a preview": 1.4.82 goes out as a preview, without the
+  Mac smoke test.
 - **24 December 2026.** 1.4.80 is not published: the Mac's Escape key is
   fixed first (PLUG-115), "particularly because a supposedly cancelled edit
   can still change the sound" (jrp). GarageBand's Undo is no blocker: it
@@ -2251,6 +2271,11 @@ were recorded in the repository; this log is their first written record.
   and up to 20% slower with ClangCL. See
   [plain arithmetic in the AVX2 kernels](../develop/fft-measurements.md#plain-arithmetic-in-the-avx2-kernels)
   (PERF-83).
+- **25 December 2026.** The command line no longer explains the dither and
+  noise-shaping names it dropped on 25 October 2026; it refuses them as it
+  does any unknown name (jrp, answering "No" to keeping the messages in the
+  code audit; IO-26). See [integer
+  formats](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping).
 
 ## Diagnostics
 
@@ -2591,6 +2616,13 @@ were recorded in the repository; this log is their first written record.
 - **24 December 2026.** Convolver Doctor may ship with Microsoft's C++
   runtime linked in (`/MT`), so that it runs where that runtime is missing
   (jrp). Every other Windows file uses the one installed on the computer.
+- **25 December 2026.** The Intel Mac jobs stay on GitHub's newest Intel
+  image, `macos-26-intel`, although its runners sometimes lose contact
+  during long builds
+  ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)):
+  such a job is run again, rather than moved to the older `macos-15-intel`
+  (decision card: "Stay on newest, re-run stalls"). See
+  [intermittent failures](../develop/ci.md#intermittent-failures).
 
 ## Documentation
 
@@ -2722,3 +2754,21 @@ were recorded in the repository; this log is their first written record.
 - **19 December 2026.** jrp chose to let each page lead with what its
   readers need. Audience statements and summaries are optional under the
   [writing rules](../develop/documentation.md#writing-rules).
+- **24 December 2026.** Five rules join the agent guidance, adapted from
+  jrp's wording to Convolver's own surfaces: separate observations from
+  root causes, preserve diagnostics and verify the real user path; tie
+  asynchronous callbacks and timers to their owner's lifetime, ignore stale
+  completions and apply each check alike on every surface; never change a
+  feature in isolation, but update every connected workflow and surface;
+  land focused behavioural changes with no unrelated formatting or
+  line-ending churn; and keep public material about Convolver and
+  open-source projects, never naming or comparing proprietary competing
+  products or describing investigations of them. See
+  [rules](../../AGENTS.md#rules).
+- **24 December 2026.** Pages that already name proprietary convolution
+  products are neutralised under the public neutrality rule: current
+  pages, scripts and tests drop the names, the comparisons and the
+  investigations, and the REAPER comparison with a bundled convolution
+  reverb is retired. Commits, merged pull requests, published release
+  notes, the changelog and the archive stay as they are (decision card:
+  "Neutralise current pages"). See [rules](../../AGENTS.md#rules).

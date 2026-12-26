@@ -112,15 +112,38 @@ Section "Convolver" SecMain
   ; Names in the previous folder are given from inside it, so the command
   ; stays short whatever the folder's name.
   StrCpy $0 ""
+  ; REL-65: a previous folder that is there but that Windows will not list or
+  ; enter looks empty from here, its uninstaller included, so the check ends
+  ; as it does for a file it cannot open.
+  StrCpy $1 ""
   ${If} $PreviousInstallDir != ""
-  ${AndIf} ${FileExists} "$PreviousInstallDir\*.*"
-    !include "${GENERATED}\previous-files.nsh"
-    StrCpy $0 '$0 --movable "Uninstall.exe"'
-    SetOutPath "$PreviousInstallDir"
+    ${If} ${FileExists} "$PreviousInstallDir\*.*"
+      !include "${GENERATED}\previous-files.nsh"
+      StrCpy $0 '$0 --movable "Uninstall.exe"'
+      ClearErrors
+      SetOutPath "$PreviousInstallDir"
+      ${If} ${Errors}
+        StrCpy $1 2
+      ${EndIf}
+    ${Else}
+      ; Its attributes, which ${FileExists} could not read were the folder
+      ; above it closed too. Not a file, nor a link whose target is gone.
+      System::Call 'kernel32::GetFileAttributesW(w "$PreviousInstallDir") i .r1'
+      ${If} $1 != -1
+        IntOp $1 $1 & 0x410 ; FILE_ATTRIBUTE_DIRECTORY, _REPARSE_POINT
+      ${EndIf}
+      ${If} $1 = 16
+        StrCpy $1 2
+      ${Else}
+        StrCpy $1 ""
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
-  nsExec::ExecToStack '"$PLUGINSDIR\install-probe.exe" --whole "${CONVOLVER_COMMON_BUNDLE}" $0'
-  Pop $1
-  Pop $2
+  ${If} $1 == ""
+    nsExec::ExecToStack '"$PLUGINSDIR\install-probe.exe" --whole "${CONVOLVER_COMMON_BUNDLE}" $0'
+    Pop $1
+    Pop $2
+  ${EndIf}
   ; Out of the folder the previous uninstaller removes.
   SetOutPath "$PLUGINSDIR"
   ${If} $1 != 0
@@ -132,7 +155,7 @@ Section "Convolver" SecMain
     ${If} $1 == 1
       MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 A program is using this file or folder, in a place the installation has to change:$\r$\n$2$\r$\nClose your plug-in hosts and any program using it, or restart Windows, and run this setup again." /SD IDOK
     ${Else}
-      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not finish checking whether a program is using the files it has to replace (the check ended with $1): it could not open one of the folders, or could not run the check at all. Make sure your account can open the Convolver folders and ${CONVOLVER_COMMON_BUNDLE}, and run this setup again." /SD IDOK
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not finish checking whether a program is using the files it has to replace (the check ended with $1): it could not open one of the files or folders, or could not run the check at all. Make sure your account can open the Convolver folders and ${CONVOLVER_COMMON_BUNDLE}, and run this setup again." /SD IDOK
     ${EndIf}
     SetErrorLevel 1
     Abort

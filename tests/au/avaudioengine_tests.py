@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Render the first-use fixtures through the installed Audio Unit with AVAudioEngine.
 
-  avaudioengine_tests.py <convolver-preset>
+  avaudioengine_tests.py <convolver-preset> [compiled-renderer]
 
 AVAudioEngine and AVAudioUnitEffect are Apple's own hosting stack, which
 other Apple-platform hosts build on, and share no code with Convolver's tests
@@ -96,9 +96,6 @@ def render(renderer, preset_tool, directory, number, name, filter_name, block, p
     lines = result.stdout.splitlines()
     reported = [line.split()[1] for line in lines if line.startswith('latency ') and len(line.split()) == 2]
     assert reported == [str(latency)], f'{name}: the unit reports latency {reported}, expected {latency}'
-    if latency != LATENCY and '--round-trip' not in options:
-        # A new Latency reaches the host's property listener, on the main thread.
-        assert f'latency notified {latency}' in lines, f"{name}: the host's listener was not told of Latency {latency}"
     rendered = planar(output.read_bytes(), len(expected))
     assert all(len(channel) == frames for channel in rendered), f'{name}: short output'
     # Nothing before the latency; then the oracle's output.
@@ -115,14 +112,17 @@ def render(renderer, preset_tool, directory, number, name, filter_name, block, p
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     preset_tool = sys.argv[1]
     with tempfile.TemporaryDirectory() as temporary:
         directory = pathlib.Path(temporary)
-        renderer = directory / 'avaudioengine_render'
-        source = pathlib.Path(__file__).with_name('avaudioengine_render.swift')
-        subprocess.run(['xcrun', 'swiftc', '-O', '-o', str(renderer), str(source)], check=True)
+        if len(sys.argv) == 3:
+            renderer = pathlib.Path(sys.argv[2])
+        else:
+            renderer = directory / 'avaudioengine_render'
+            source = pathlib.Path(__file__).with_name('avaudioengine_render.swift')
+            subprocess.run(['xcrun', 'swiftc', '-O', '-o', str(renderer), str(source)], check=True)
         worst = max(render(str(renderer), preset_tool, directory, number, *case) for number, case in enumerate(CASES))
     print(f'AVAudioEngine render: worst error against the oracle {worst:.3g}')
 

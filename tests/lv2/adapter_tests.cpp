@@ -36,9 +36,7 @@
 #include <lv2/presets/presets.h>
 #include <lv2/resize-port/resize-port.h>
 #include <lv2/worker/worker.h>
-#include <random>
 #include <span>
-#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <tuple>
@@ -66,9 +64,6 @@ void finish_within(std::future<void>&& step, const std::string& what) {
         std::_Exit(1);
     }
     step.get();
-}
-void finish_within(std::future<void>& step, const std::string& what) {
-    finish_within(std::move(step), what);
 }
 
 std::vector<float> read_audio(const fs::path& path) {
@@ -100,19 +95,9 @@ Configuration too_wide(Configuration c) {
         c.input_delays.resize(c.input_channels, 0);
     return c;
 }
-// Another valid filter: two frames later, inverted and scaled.
-Configuration other(Configuration c) {
-    for (auto& p : c.paths) {
-        p.impulse.insert(p.impulse.begin(), 2, 0.f);
-        for (auto& v : p.impulse)
-            v *= -.75f;
-    }
-    return c;
-}
-std::vector<std::byte> state_of(const std::optional<Configuration>& c, bool failed = false) {
+std::vector<std::byte> state_of(const std::optional<Configuration>& c) {
     HostState s;
     s.configuration = c;
-    s.failed = failed;
     return encode_host_state(s);
 }
 bool same(const std::optional<Configuration>& a, const std::optional<Configuration>& b) {
@@ -296,15 +281,9 @@ void bundle(host::World& world) {
                      {std::tuple{in_group, ni, lv2::first_audio_port, input_group, "in"},
                       std::tuple{out_group, no, lv2::first_audio_port + ni, output_group, "out"}}) {
                     const bool ambisonic = layout.input == identity::Meaning::ambisonic;
+                    const auto order = std::to_string(count == 4 ? 1 : count == 9 ? 2 : 3);
                     const std::string ambisonic_group = std::string(LV2_PORT_GROUPS_PREFIX) +
-                                                        "AmbisonicBH" +
-                                                        std::to_string(count == 4   ? 1
-                                                                       : count == 9 ? 2
-                                                                                    : 3) +
-                                                        "P" +
-                                                        std::to_string(count == 4   ? 1
-                                                                       : count == 9 ? 2
-                                                                                    : 3) +
+                                                        "AmbisonicBH" + order + "P" + order +
                                                         "Group";
                     LilvNode* kind = node(ambisonic    ? ambisonic_group.c_str()
                                           : count == 1 ? LV2_PORT_GROUPS__MonoGroup
@@ -869,201 +848,6 @@ void callback_sizes(host::World& world, const Fixture& f) {
           f.name + ": calls longer than the default capacity are split exactly");
 }
 
-// --- Lifecycle sequences ------------------------------------------------------------
-// One instance goes through a seeded sequence of host operations. A small model
-// says after each step what must be saved, what the status port shows and, at
-// each fresh start (activation is LV2's reset), exactly what plays.
-struct Model {
-    std::optional<Configuration> saved;
-    bool failed = false, error = false, bypass = false;
-    // PLUG-84: the saved filter is kept although it does not suit the
-    // instance: silent, bypassed or not, and shown as Load failed.
-    bool unsuited = false;
-    // PLUG-8: requests made to this instance, and the failure it keeps.
-    std::uint64_t requests = 0;
-    std::optional<HostFailureKind> kind;
-    std::uint64_t failed_request = 0;
-    bool kind_silent = false; // Whether the failure kept says nothing plays.
-    std::string path;         // The file the saved filter came from, if it did.
-    lv2::Status status() const {
-        if (error)
-            return lv2::Status::load_failed;
-        return saved ? lv2::Status::running : lv2::Status::no_filter;
-    }
-};
-
-// Operation codes: 0 load A, 1 load B, 2 a load for another rate (kept,
-// PLUG-84), 3 audio, 4 toggle bypass,
-// 5 reset, 6 save and reopen, 7 restore an empty map (LV2's reset to defaults:
-// an empty instance again), 8 choose A's file
-// (through the worker, synchronously as when a host free-wheels), 9 choose a
-// missing file. Seed 0 plays `script` instead of random steps.
-void lifecycle(host::World& world, const Fixture& f, unsigned seed,
-               const std::vector<int>& script = {}) {
-    const auto& a = f.filter;
-    const auto b = other(a);
-    const HostLayout layout{a.sample_rate, a.input_channels, a.output_channels};
-    const auto ni = a.input_channels, no = a.output_channels;
-    const auto frames = f.input.size() / ni;
-    std::mt19937 random(seed);
-    auto p = instance(world, a);
-    p->activate();
-    Model m;
-    std::ostringstream trace;
-    const auto label = [&] {
-        return f.name + " seed " + std::to_string(seed) + " after" + trace.str();
-    };
-    // What a fresh start plays: the saved filter, or what an instance without
-    // one plays (identity for equal counts, silence otherwise or after a
-    // failure), wet or bypassed. Bypass passes the input only with equal
-    // counts, and not after a failed load with no filter kept, with one
-    // output too (PLUG-23, jrp, 7 November 2026), nor with a kept filter
-    // that does not suit (PLUG-84), which plays silence.
-    const auto fresh_output_ok = [&] {
-        if (m.unsuited)
-            return silent(render(*p, f.input, frames + 2 * latency, 300));
-        const auto c = m.saved ? *m.saved : unfiltered_configuration(layout, m.failed);
-        const auto length = frames + test::tail(c) + 2 * latency;
-        const auto out = render(*p, f.input, length, 300);
-        if (m.bypass) {
-            std::vector<double> dry(out.size());
-            if (ni == no && (m.saved || !m.failed))
-                for (std::size_t t = latency; t < length && t - latency < frames; ++t)
-                    for (std::size_t ch = 0; ch < no; ++ch)
-                        dry[t * no + ch] = f.input[(t - latency) * ni + ch];
-            return matches(out, dry);
-        }
-        if (!m.saved && (m.failed || ni != no))
-            return silent(out);
-        return matches(out, test::oracle(c, f.input, latency));
-    };
-    const auto steps = script.empty() ? std::size_t(40) : script.size();
-    for (std::size_t step = 0; step < steps; ++step) {
-        const int op =
-            script.empty() ? std::uniform_int_distribution<int>(0, 9)(random) : script[step];
-        switch (op) {
-        case 0:
-        case 1: { // A valid load (A or B).
-            const auto& c = op == 0 ? a : b;
-            trace << (op == 0 ? " load-A" : " load-B");
-            check(p->restore(state_of(c), chunk(world)) == LV2_STATE_SUCCESS,
-                  label() + ": accepted");
-            m.saved = c;
-            m.failed = m.error = m.unsuited = false;
-            ++m.requests;
-            m.kind.reset();
-            m.path.clear(); // From state alone: no file.
-            break;
-        }
-        case 8: // A's file, through the worker.
-            trace << " file-A";
-            p->set_filter(f.source.string());
-            p->run_empty(); // The synchronous worker loads it inside this run().
-            m.saved = a;
-            m.failed = m.error = m.unsuited = false;
-            ++m.requests;
-            m.kind.reset();
-            m.path = f.source.string();
-            break;
-        case 9: // A file that does not exist.
-            trace << " file-missing";
-            p->set_filter((f.source.parent_path() / "missing.cfg").string());
-            p->run_empty();
-            ++m.requests;
-            // The contract's refusals: from Kept, the record still says why the kept
-            // filter is silent; the log gives the refusal.
-            if (m.unsuited)
-                break;
-            m.failed = !m.saved;
-            m.error = true;
-            m.kind = HostFailureKind::filter_file;
-            m.kind_silent = !m.saved;
-            m.failed_request = m.requests;
-            break;
-        case 2: // A load that does not suit the host: kept (PLUG-84).
-            trace << " load-wrong-rate";
-            check(p->restore(state_of(wrong_rate(a)), chunk(world)) == LV2_STATE_SUCCESS,
-                  label() + ": kept");
-            m.saved = wrong_rate(a);
-            m.failed = false;
-            m.error = m.unsuited = true;
-            m.kind = HostFailureKind::sample_rate;
-            m.kind_silent = true;
-            m.failed_request = ++m.requests;
-            m.path.clear();
-            break;
-        case 3: // Some audio, which may start a crossfade.
-            trace << " process";
-            render(*p, f.input, 700, 61);
-            break;
-        case 4:
-            m.bypass = !m.bypass;
-            trace << (m.bypass ? " bypass-on" : " bypass-off");
-            p->enabled = m.bypass ? 0.f : 1.f;
-            break;
-        case 5: // Reset (deactivate and activate), then check what plays.
-            trace << " reset";
-            p->deactivate();
-            p->activate();
-            check(fresh_output_ok(), label() + ": output after a fresh start");
-            p->deactivate();
-            p->activate();
-            break;
-        case 6: { // Save, close and reopen the session.
-            trace << " reopen";
-            const auto saved = p->save();
-            p = instance(world, a);
-            p->enabled = m.bypass ? 0.f : 1.f; // The host restores its port values.
-            check(p->restore(saved.all) == LV2_STATE_SUCCESS, label() + ": reopened");
-            // A saved failure is reported again, and a kept filter that does
-            // not suit is judged again; a kept filter that suits is not.
-            m.error = m.failed || m.unsuited;
-            m.requests = 1; // A new instance, whose first request is the restore.
-            m.kind = m.failed     ? std::optional(HostFailureKind::saved_failure)
-                     : m.unsuited ? std::optional(HostFailureKind::sample_rate)
-                                  : std::nullopt;
-            m.kind_silent = true;
-            m.failed_request = 1;
-            check(p->log.contains(LV2_LOG__Error, "had failed to load when it was saved") ==
-                      m.failed,
-                  label() + ": a reopened failure is explained in the log, and only then");
-            p->activate();
-            break;
-        }
-        default: // An empty map: the host resets the plug-in to its defaults.
-            trace << " restore-nothing";
-            check(p->restore_empty() == LV2_STATE_SUCCESS, label() + ": empty restore");
-            m.saved.reset();
-            m.failed = m.error = m.unsuited = false;
-            ++m.requests;
-            m.kind.reset();
-            m.path.clear();
-            break;
-        }
-        const auto saved = p->save();
-        const auto s = decode_host_state(saved.bytes);
-        check(same(s.configuration, m.saved) && s.failed == m.failed, label() + ": saved state");
-        const auto path =
-            saved.filter ? std::string(reinterpret_cast<const char*>(saved.filter->value.data()))
-                         : std::string();
-        check(path == m.path,
-              label() + ": saved path \"" + path + "\", expected \"" + m.path + "\"");
-        p->run_empty();
-        check(p->status == static_cast<float>(m.status()),
-              label() + ": status " + std::to_string(p->status) + ", expected " +
-                  std::to_string(static_cast<int>(m.status())));
-        check(p->latency == latency, label() + ": latency");
-        const auto r = p->failure();
-        check(r.has_value() == m.kind.has_value() &&
-                  (!r || (r->kind == *m.kind && r->request.number == m.failed_request &&
-                          r->silent == m.kind_silent)),
-              label() + ": failure record");
-    }
-    p->deactivate();
-    p->activate();
-    check(fresh_output_ok(), label() + ": final output");
-}
-
 // --- Loading filter files through the worker (LV2-2) --------------------------------
 // A 2-in, 2-out instance at 48 kHz and filters that only scale the input, so
 // the output of a constant input shows which filter plays: the original at
@@ -1112,10 +896,7 @@ Files worker_files(const fs::path& work) {
 std::unique_ptr<host::Plugin> worker_instance(host::World& world, host::Worker mode) {
     host::Features features;
     features.worker = mode;
-    auto p = std::make_unique<host::Plugin>(world, world.plugin(2, 2), 48000, features);
-    if (!p->instantiated())
-        throw std::runtime_error("instantiation failed");
-    return p;
+    return instance(world, {48000, 2, 2, 0, {}, {}, {}}, features);
 }
 // Lets the worker finish and its answers arrive, then reads the ports again
 // (answers are delivered after a run(), so the second run shows them).
@@ -1124,6 +905,23 @@ void settle(host::Plugin& p) {
     p.wait_for_worker();
     p.run_empty();
     p.run_empty();
+}
+// An active instance that has loaded, or refused, `file`.
+std::unique_ptr<host::Plugin> with_file(host::World& world, host::Worker mode,
+                                        const fs::path& file) {
+    auto p = worker_instance(world, mode);
+    p->activate();
+    p->set_filter(file.string());
+    settle(*p);
+    return p;
+}
+// Chooses `file` and returns once the worker's load of it has reached `point`,
+// where it waits for resume().
+void hold_at(host::Plugin& p, lv2::WorkerPoint point, const fs::path& file) {
+    p.pause_at(point);
+    p.set_filter(file.string());
+    p.run_empty();
+    p.wait_until_paused();
 }
 float status_of(host::Plugin& p) {
     p.run_empty();
@@ -1142,11 +940,7 @@ std::vector<float> play_constant(host::Plugin& p, std::size_t frames) {
     return left;
 }
 std::string saved_path(host::Plugin& p) {
-    const auto s = p.save();
-    if (!s.filter)
-        return "";
-    const auto* text = reinterpret_cast<const char*>(s.filter->value.data());
-    return std::string(text, strnlen(text, s.filter->value.size()));
+    return p.save().path();
 }
 // The path that patch:Get reports now.
 std::string reported(host::Plugin& p) {
@@ -1263,10 +1057,7 @@ void worker_loads(host::World& world, const fs::path& work) {
 
     // Failures: each is recorded, logged, shown, and leaves the original playing.
     {
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(files.missing.string());
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, files.missing);
         check(p->status == as_float(Status::load_failed), "missing file: status load failed");
         // LV2-14: unasked, the notify port names the file that plays (none
         // yet), so a host's chooser leaves the refused file.
@@ -1370,10 +1161,7 @@ void worker_loads(host::World& world, const fs::path& work) {
     // The preparation window (the plan's regression tests). A is paused
     // inside work() while B is requested.
     const auto with_original = [&] {
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(original);
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, original);
         play_constant(*p, 1024);
         return p;
     };
@@ -1383,10 +1171,7 @@ void worker_loads(host::World& world, const fs::path& work) {
     {
         auto p = with_original();
         p->log.messages.clear();
-        p->pause_at(WorkerPoint::prepared);
-        p->set_filter(a);
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, WorkerPoint::prepared, a);
         std::vector<float> invalid(2 * 256);
         invalid[0] = std::numeric_limits<float>::quiet_NaN();
         static_cast<void>(render(*p, invalid, 256, 256));
@@ -1409,10 +1194,7 @@ void worker_loads(host::World& world, const fs::path& work) {
         const auto label =
             std::string("paused after preparation, B ") + (b_valid ? "valid" : "invalid") + ": ";
         auto p = with_original();
-        p->pause_at(WorkerPoint::prepared);
-        p->set_filter(a);
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, WorkerPoint::prepared, a);
         p->pause_at(WorkerPoint::prepared); // B pauses too, so A's answer arrives first.
         p->set_filter(b_valid ? b : files.missing.string());
         auto out = play_constant(*p, 512);
@@ -1446,10 +1228,7 @@ void worker_loads(host::World& world, const fs::path& work) {
         const auto label =
             std::string("paused after the last check, B ") + (b_valid ? "valid" : "invalid") + ": ";
         auto p = with_original();
-        p->pause_at(WorkerPoint::checked);
-        p->set_filter(a);
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, WorkerPoint::checked, a);
         p->pause_at(WorkerPoint::prepared);
         p->set_filter(b_valid ? b : files.missing.string());
         play_constant(*p, 512);
@@ -1485,10 +1264,7 @@ void worker_loads(host::World& world, const fs::path& work) {
         const std::string label = "A's read fails after B is requested: ";
         auto p = worker_instance(world, Worker::threaded);
         p->activate();
-        p->pause_at(WorkerPoint::read);
-        p->set_filter(files.missing.string());
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, WorkerPoint::read, files.missing);
         p->pause_at(WorkerPoint::prepared);
         p->set_filter(b);
         auto out = play_constant(*p, 512);
@@ -1513,10 +1289,7 @@ void worker_loads(host::World& world, const fs::path& work) {
     {
         const std::string label = "scheduling failure for B while A is paused after its check: ";
         auto p = with_original();
-        p->pause_at(WorkerPoint::checked);
-        p->set_filter(a);
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, WorkerPoint::checked, a);
         p->scheduling_fails = true;
         p->set_filter(b);
         p->run_empty();
@@ -1541,10 +1314,8 @@ void worker_loads(host::World& world, const fs::path& work) {
         p->set_filter(a);
         p->run_empty();
         p->wait_for_worker(); // A is installed; its answer is not yet delivered.
-        HostState state;
-        state.configuration = load_configuration(files.b);
         // restore() runs between run() calls, and A's answer comes after it.
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+        check(p->restore(state_of(load_configuration(files.b)), chunk(world)) == LV2_STATE_SUCCESS,
               label + "restored");
         p->notified.clear();
         p->run_empty();
@@ -1561,11 +1332,10 @@ void worker_loads(host::World& world, const fs::path& work) {
         auto p = with_original();
         // Read before the load starts: this program has its own copy of the
         // reader, and libsndfile's globals are not guarded across copies.
-        HostState state;
-        state.configuration = load_configuration(files.b);
+        const auto state = state_of(load_configuration(files.b));
         p->set_filter(a);
         p->run_empty();
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+        check(p->restore(state, chunk(world)) == LV2_STATE_SUCCESS,
               "restore during a load: restored");
         settle(*p);
         check(p->status == as_float(Status::running) && reported(*p).empty() &&
@@ -1576,10 +1346,7 @@ void worker_loads(host::World& world, const fs::path& work) {
     // Saving on another thread while files load: each save is whole, its
     // filter and path from the same load.
     {
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(original);
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, original);
         const std::vector<std::pair<std::string, Configuration>> known{
             {original, load_configuration(files.original)},
             {a, load_configuration(files.a)},
@@ -1590,12 +1357,11 @@ void worker_loads(host::World& world, const fs::path& work) {
         std::thread saver([&] {
             while (!done.load()) {
                 const auto saved = p->save();
-                const auto* text =
-                    saved.filter ? reinterpret_cast<const char*>(saved.filter->value.data()) : "";
+                const auto chosen = saved.path();
                 const auto s = decode_host_state(saved.bytes);
                 bool ok = false;
                 for (const auto& [path, c] : known)
-                    ok = ok || (path == text && same(s.configuration, c));
+                    ok = ok || (path == chosen && same(s.configuration, c));
                 inconsistent += ok ? 0 : 1;
                 ++saves;
             }
@@ -1653,17 +1419,14 @@ void worker_loads(host::World& world, const fs::path& work) {
     for (const auto& [point, name] : points) {
         const std::string label = std::string("deactivated with A held at ") + name + ": ";
         auto p = with_original();
-        p->pause_at(point);
-        p->set_filter(a);
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, point, a);
         check(near(play_constant(*p, 1024).back(), .5f),
               label + "the original plays while A is held");
         auto* host = p.get();
         auto deactivated = std::async(std::launch::async, [host] { host->deactivate(); });
         held_while_deactivating(*p, deactivated, label);
         p->resume();
-        finish_within(deactivated, label + "deactivation");
+        finish_within(std::move(deactivated), label + "deactivation");
         finish_within(std::async(std::launch::async, [host] { host->wait_for_worker(); }),
                       label + "the worker");
         p->activate();
@@ -1681,17 +1444,14 @@ void worker_loads(host::World& world, const fs::path& work) {
     for (const auto& [point, name] : points) {
         const std::string label = std::string("closed with A held at ") + name + ": ";
         auto p = with_original();
-        p->pause_at(point);
-        p->set_filter(a);
-        p->run_empty();
-        p->wait_until_paused();
+        hold_at(*p, point, a);
         p->set_filter(b);
         p->run_empty();
         auto* host = p.get();
         auto deactivated = std::async(std::launch::async, [host] { host->deactivate(); });
         held_while_deactivating(*p, deactivated, label);
         p->resume();
-        finish_within(deactivated, label + "deactivation");
+        finish_within(std::move(deactivated), label + "deactivation");
         finish_within(std::async(std::launch::async, [&p] { p.reset(); }), label + "teardown");
     }
     // A host that drops queued work on deactivation: the original keeps
@@ -1700,9 +1460,7 @@ void worker_loads(host::World& world, const fs::path& work) {
     // check it (LV2-8 found no host that drops requests and reactivates).
     {
         const std::string label = "a load dropped at deactivation: ";
-        host::Features features;
-        features.worker = Worker::deferred;
-        auto p = std::make_unique<host::Plugin>(world, world.plugin(2, 2), 48000, features);
+        auto p = worker_instance(world, Worker::deferred);
         p->activate();
         p->set_filter(original);
         p->run_empty();
@@ -1812,10 +1570,7 @@ void oversized_files(host::World& world, const fs::path& work) {
               label + "refused as too large to save, and explained");
     };
     {
-        auto p = worker_instance(world, host::Worker::threaded);
-        p->activate();
-        p->set_filter(files.original.string());
-        settle(*p);
+        auto p = with_file(world, host::Worker::threaded, files.original);
         const auto before = p->save().bytes;
         refused(*p, false, "oversized replacement: ");
         check(near(play_constant(*p, 1024).back(), .5f) &&
@@ -1906,10 +1661,7 @@ void damaged_messages(host::World& world, const fs::path& work) {
         put(c, urid);
         damaged.push_back(sequence(object, static_cast<std::uint32_t>(c.size()), c));
     }
-    auto p = worker_instance(world, host::Worker::threaded);
-    p->activate();
-    p->set_filter(files.original.string());
-    settle(*p);
+    auto p = with_file(world, host::Worker::threaded, files.original);
     for (std::size_t i = 0; i < damaged.size(); ++i) {
         p->log.messages.clear();
         p->send_raw(damaged[i]);
@@ -1968,9 +1720,7 @@ void refused_first_loads(host::World& world, const fs::path& work) {
         p->activate();
         check(all_zero_from(play_constant(*p, 2048), 0), label + "silent after a restart");
         // A filter accepted later plays; the refusal does not outlive it.
-        HostState state;
-        state.configuration = load_configuration(files.b);
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+        check(p->restore(state_of(load_configuration(files.b)), chunk(world)) == LV2_STATE_SUCCESS,
               label + "a later restore is accepted");
         check(near(play_constant(*p, 4096).back(), .75f), label + "the restored filter plays");
     }
@@ -1979,9 +1729,8 @@ void refused_first_loads(host::World& world, const fs::path& work) {
         const auto label =
             std::string(no_worker ? "no worker" : "worker queue full") + ", replacement: ";
         auto p = worker_instance(world, no_worker ? Worker::none : Worker::threaded);
-        HostState state;
-        state.configuration = load_configuration(files.original);
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+        check(p->restore(state_of(load_configuration(files.original)), chunk(world)) ==
+                  LV2_STATE_SUCCESS,
               label + "restored");
         p->activate();
         play_constant(*p, 1024);
@@ -2001,10 +1750,8 @@ void refused_first_loads(host::World& world, const fs::path& work) {
         auto p = worker_instance(world, Worker::threaded);
         p->activate();
         play_constant(*p, 1024);
-        p->pause_at(lv2::WorkerPoint::checked);
-        p->set_filter(files.a.string());
-        p->run_empty();
-        p->wait_until_paused(); // A passed its last check; it publishes on resume.
+        // A has passed its last check; it publishes on resume.
+        hold_at(*p, lv2::WorkerPoint::checked, files.a);
         p->resume();
         p->wait_for_worker(); // Published, not yet heard.
         p->scheduling_fails = true;
@@ -2220,12 +1967,11 @@ void empty_state_resets(host::World& world, const fs::path& work) {
         // jrp's reproduction: a gain-of-two filter, then an empty map.
         const std::string label = "empty map over a filter: ";
         auto p = worker_instance(world, Worker::threaded);
-        HostState state;
-        state.configuration = load_configuration(files.original);
-        for (auto& path : state.configuration->paths)
+        auto gain_two = load_configuration(files.original);
+        for (auto& path : gain_two.paths)
             for (auto& v : path.impulse)
                 v *= 4; // .5 to 2.
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+        check(p->restore(state_of(gain_two), chunk(world)) == LV2_STATE_SUCCESS,
               label + "restored");
         p->activate();
         check(near(play_constant(*p, 2048).back(), 2.f), label + "gain two plays");
@@ -2234,10 +1980,7 @@ void empty_state_resets(host::World& world, const fs::path& work) {
     }
     {
         const std::string label = "empty map over a file: ";
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(files.original.string());
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, files.original);
         check(saved_path(*p) == files.original.string(), label + "file loaded");
         p->notified.clear();
         check(p->restore_empty() == LV2_STATE_SUCCESS, label + "empty map accepted");
@@ -2248,10 +1991,7 @@ void empty_state_resets(host::World& world, const fs::path& work) {
     }
     {
         const std::string label = "empty map after a failed first load: ";
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(files.missing.string());
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, files.missing);
         check(p->failure() && silent(play_constant(*p, 1024)), label + "failed and silent");
         check(p->restore_empty() == LV2_STATE_SUCCESS, label + "empty map accepted");
         is_empty_instance(*p, label);
@@ -2273,10 +2013,7 @@ void empty_state_resets(host::World& world, const fs::path& work) {
     }
     for (int i = 0; i < 4; ++i) {
         const std::string label = "empty map during a load: ";
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(files.original.string());
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, files.original);
         p->set_filter(files.a.string());
         p->run_empty();
         check(p->restore_empty() == LV2_STATE_SUCCESS, label + "empty map accepted");
@@ -2286,11 +2023,9 @@ void empty_state_resets(host::World& world, const fs::path& work) {
     {
         // Unequal counts: an empty instance is silent.
         const std::string label = "empty map, 2 to 6: ";
-        HostState state;
-        state.configuration = Configuration{48000, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
-        auto p = instance(world, *state.configuration);
-        check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
-              label + "restored");
+        const Configuration filter{48000, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
+        auto p = instance(world, filter);
+        check(p->restore(state_of(filter), chunk(world)) == LV2_STATE_SUCCESS, label + "restored");
         p->activate();
         check(p->restore_empty() == LV2_STATE_SUCCESS && !p->failure() &&
                   !decode_host_state(p->save().bytes).configuration,
@@ -2328,9 +2063,7 @@ void path_state(host::World& world, const fs::path& work) {
         settle(*p);
         const auto saved = p->save();
         check(saved.properties == 2 && saved.filter && saved.filter->type == atom_path &&
-                  std::string(reinterpret_cast<const char*>(saved.filter->value.data())) ==
-                      "b.cfg" &&
-                  p->paths_freed() > 0,
+                  saved.path() == "b.cfg" && p->paths_freed() > 0,
               "the path is saved mapped (relative to the state folder), freed with freePath");
         auto q = worker_instance(world, host::Worker::synchronous);
         q->set_state_folder(folder);
@@ -2360,10 +2093,7 @@ void path_state(host::World& world, const fs::path& work) {
     // snapshot was taken, and the next save has the restored filter and its
     // path. (The settings are ports, which the host saves itself.)
     {
-        auto p = worker_instance(world, host::Worker::synchronous);
-        p->activate();
-        p->set_filter(files.a.string());
-        settle(*p);
+        auto p = with_file(world, host::Worker::synchronous, files.a);
         const auto before = p->save();
         bool restored = false;
         p->during_save = [&] {
@@ -2371,17 +2101,13 @@ void path_state(host::World& world, const fs::path& work) {
                 p->restore({path_property(files.b.string(), atom_path)}) == LV2_STATE_SUCCESS;
         };
         const auto saved = p->save();
-        const auto text = [](const std::optional<host::Property>& property) {
-            return property ? std::string(reinterpret_cast<const char*>(property->value.data()))
-                            : std::string{};
-        };
         check(restored && saved.status == LV2_STATE_SUCCESS && saved.properties == 2 &&
                   saved_path(*p) == files.b.string(),
               "a restore during a save lands");
-        check(saved.bytes == before.bytes && text(saved.filter) == files.a.string(),
+        check(saved.bytes == before.bytes && saved.path() == files.a.string(),
               "a save overlapping a restore keeps its filter and path from one snapshot");
         const auto next = p->save();
-        check(next.bytes != before.bytes && text(next.filter) == files.b.string() &&
+        check(next.bytes != before.bytes && next.path() == files.b.string() &&
                   near(play_constant(*p, 2048).back(), .75f),
               "the next save has the restored filter and its path");
     }
@@ -2446,10 +2172,7 @@ void path_state(host::World& world, const fs::path& work) {
         check(restored->restore({path_property(list.string(), atom_path)}) == LV2_STATE_SUCCESS,
               "restore a list with an unreachable entry wider than every layout");
         restored->activate();
-        auto chosen = worker_instance(world, host::Worker::threaded);
-        chosen->activate();
-        chosen->set_filter(list.string());
-        settle(*chosen);
+        auto chosen = with_file(world, host::Worker::threaded, list);
         for (auto* plugin : {restored.get(), chosen.get()})
             check(near(play_constant(*plugin, 2048).back(), .25f) &&
                       same(decode_host_state(plugin->save().bytes).configuration,
@@ -2460,10 +2183,8 @@ void path_state(host::World& world, const fs::path& work) {
     // file when the file (a list) has an entry that suits; otherwise the copy
     // is kept, explained once, and saved.
     {
-        HostState other_rate;
-        other_rate.configuration =
-            Configuration{44100, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
-        const auto copy = host::Property{state_key, chunk(world), encode_host_state(other_rate), 0};
+        const Configuration other_rate{44100, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
+        const auto copy = host::Property{state_key, chunk(world), state_of(other_rate), 0};
         const auto list = folder / "rates.txt";
         write_text(list, "44100.cfg\na.cfg\n");
         auto p = worker_instance(world, host::Worker::none);
@@ -2481,7 +2202,7 @@ void path_state(host::World& world, const fs::path& work) {
         check(q->failure() && q->failure()->kind == HostFailureKind::sample_rate &&
                   q->failure()->silent && status_of(*q) == as_float(lv2::Status::load_failed) &&
                   silent(play_constant(*q, 1024)) &&
-                  same(decode_host_state(q->save().bytes).configuration, other_rate.configuration),
+                  same(decode_host_state(q->save().bytes).configuration, other_rate),
               "a copy and a file both for another rate: the copy is kept, silent, and saved");
         check(q->log.contains(LV2_LOG__Error, "saves it with the session") &&
                   !q->log.contains(LV2_LOG__Error, "Not loaded"),
@@ -2489,10 +2210,7 @@ void path_state(host::World& world, const fs::path& work) {
     }
     // lilv saves the path in its own state files and maps it back.
     {
-        auto p = worker_instance(world, host::Worker::synchronous);
-        p->activate();
-        p->set_filter(files.b.string());
-        settle(*p);
+        auto p = with_file(world, host::Worker::synchronous, files.b);
         // As Jalv does: scratch, copy, link and save folders, so lilv links
         // to the file from the saved state.
         const auto save_dir = fs::absolute(work / "lilv-state");
@@ -2546,10 +2264,7 @@ void settings_ports(host::World& world, const fs::path& work) {
     using host::Worker;
     const auto from_db = [](double db) { return std::pow(10.0, db / 20); };
     {
-        auto p = worker_instance(world, Worker::threaded);
-        p->activate();
-        p->set_filter(original);
-        settle(*p);
+        auto p = with_file(world, Worker::threaded, original);
         check(close_to(play_constant(*p, 4096).back(), .5),
               "settings: the defaults play as before");
         // PLUG-10: the meter ports follow what the outputs play.
@@ -2666,10 +2381,7 @@ void settings_ports(host::World& world, const fs::path& work) {
     }
     // Free-wheeling (work() inside run()): the new Latency plays from the next call.
     {
-        auto p = worker_instance(world, Worker::synchronous);
-        p->activate();
-        p->set_filter(original);
-        settle(*p);
+        auto p = with_file(world, Worker::synchronous, original);
         p->latency_frames = 128;
         p->run_empty();
         p->run_empty();
@@ -2794,10 +2506,7 @@ void estimate_offline(host::World& world, const fs::path& work) {
         writer.close();
     }
     const auto render_with = [&](float mode) {
-        auto p = worker_instance(world, host::Worker::synchronous);
-        p->activate();
-        p->set_filter(path.string());
-        settle(*p);
+        auto p = with_file(world, host::Worker::synchronous, path);
         play_constant(*p, 1024);
         p->gain_mode = mode;
         return play_constant(*p, 4096);
@@ -2817,10 +2526,7 @@ void estimate_offline(host::World& world, const fs::path& work) {
 // pauses there, after logging. A new Gain mode plays at once (PLUG-87).
 void pending_settings_stay_active(host::World& world, const fs::path& work) {
     const auto files = worker_files(work);
-    auto p = worker_instance(world, host::Worker::threaded);
-    p->activate();
-    p->set_filter(files.original.string());
-    settle(*p);
+    auto p = with_file(world, host::Worker::threaded, files.original);
     check(p->status == as_float(lv2::Status::running), "pending: the filter plays");
 
     p->pause_at(lv2::WorkerPoint::latency_built);
@@ -2959,10 +2665,7 @@ void fault_reports_once_each(host::World& world, const fs::path& work) {
          {host::Worker::synchronous, host::Worker::immediate, host::Worker::threaded}) {
         const auto label =
             "fault reports, worker mode " + std::to_string(static_cast<int>(mode)) + ": ";
-        auto p = worker_instance(world, mode);
-        p->activate();
-        p->set_filter(files.original.string());
-        settle(*p);
+        auto p = with_file(world, mode, files.original);
         {
             const std::lock_guard lock(p->log.mutex);
             p->log.messages.clear();
@@ -3053,20 +2756,6 @@ int main(int argc, char** argv) {
             cases.push_back({"status_and_log/" + f.name, [&] { status_and_log(world, f); }});
             cases.push_back({"presets/" + f.name, [&] { presets(world, f, tool, work); }});
             cases.push_back({"callback_sizes/" + f.name, [&] { callback_sizes(world, f); }});
-            cases.push_back({"lifecycle/" + f.name, [&] {
-                                 // Scripted first: a failed first load saved,
-                                 // reopened and reset; then a failed replacement
-                                 // across reopen, reset and bypass.
-                                 lifecycle(world, f, 0, {2, 6, 5, 3, 0, 3, 2, 5, 6, 4,
-                                                         5, 3, 1, 2, 6, 4, 5, 7, 2, 6});
-                                 // Files: a missing first file reopened, a file
-                                 // saved and reopened (the embedded copy wins), a
-                                 // state load clearing the path.
-                                 lifecycle(world, f, 0, {9, 6, 5, 8, 3, 6, 5, 2, 6, 1,
-                                                         8, 9, 6, 5, 7, 0, 6, 8, 4, 5});
-                                 for (unsigned seed = 1; seed <= 4; ++seed)
-                                     lifecycle(world, f, seed);
-                             }});
         }
         std::vector<const char*> names{argv[0]};
         names.insert(names.end(), argv + 5, argv + argc);

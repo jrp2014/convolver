@@ -3,13 +3,10 @@
 #include "advice.hpp"
 #include "bounded_read.hpp"
 #include "host_log.hpp"
+#include "replace_file.hpp"
 #include "utf8.hpp"
 #include <algorithm>
-#include <chrono>
-#include <cstdint>
 #include <cstdlib>
-#include <fstream>
-#include <random>
 #include <stdexcept>
 #include <system_error>
 
@@ -37,53 +34,15 @@ void forget_earlier_list() noexcept {
     }
 }
 
-// Writes `files` as the whole list, through a file beside it renamed over it.
+// Writes `files` as the whole list.
 bool save(const std::vector<std::string>& files) {
     const auto path = recent_files_path();
     if (path.empty())
         return false;
-    std::error_code ec;
-    if (path.has_parent_path())
-        std::filesystem::create_directories(path.parent_path(), ec);
-    if (ec)
-        throw std::system_error(ec, "cannot create Recent Filters folder");
-    auto temporary = path;
-    // ROBUST-14: std::random_device may throw (no entropy source); the clock
-    // then stands in, as in figure_cache.cpp, rather than the list going
-    // unsaved.
-    std::uint64_t number = 0;
-    try {
-        number = std::random_device{}();
-    } catch (...) {
-    }
-    number ^=
-        static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    const auto nonce = std::to_string(number);
-    temporary += "." + nonce + ".tmp";
-    {
-        errno = 0;
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        if (!out)
-            throw std::system_error(detail::file_error(),
-                                    "cannot open temporary Recent Filters file");
-        for (const auto& file : files) {
-            if (!(out << file << '\n'))
-                break;
-        }
-        const auto error = out ? std::error_code{} : detail::file_error();
-        out.close();
-        if (!out) {
-            const auto code = error ? error : detail::file_error();
-            std::filesystem::remove(temporary, ec);
-            throw std::runtime_error("cannot write Recent Filters" + detail::system_detail(code));
-        }
-    }
-    std::filesystem::rename(temporary, path, ec);
-    if (ec) {
-        const auto code = ec;
-        std::filesystem::remove(temporary, ec);
-        throw std::system_error(code, "cannot replace Recent Filters");
-    }
+    std::string text;
+    for (const auto& file : files)
+        text += file + '\n';
+    detail::replace_text_file(path, text, "Recent Filters");
     forget_earlier_list();
     return true;
 }

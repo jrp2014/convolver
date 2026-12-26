@@ -128,12 +128,15 @@ def failed_steps(job):
 
 def passed_once(repository, runs, reader=None):
     """The ids of runs with an earlier attempt that passed: a run's
-    conclusion is its latest attempt's, so a pass that a failed re-run
-    followed shows only in that attempt's own conclusion (a job allowed to
-    fail does not fail its attempt, so the jobs cannot say)."""
+    conclusion is its latest attempt's, so a pass that a failed, cancelled
+    or unfinished re-run followed shows only in that attempt's own
+    conclusion (a job allowed to fail does not fail its attempt, so the jobs
+    cannot say)."""
     reader = reader or gh
     passed = set()
     for run in runs:
+        if run['conclusion'] == 'success':
+            continue
         for attempt in range(1, run['run_attempt']):
             answer = reader(f'repos/{repository}/actions/runs/{run["id"]}/attempts/{attempt}') or {}
             if answer.get('conclusion') == 'success':
@@ -261,8 +264,7 @@ def main(argv=None):
         print(f'    {row["job_url"]}')
         for line in row['signature'].split(' | '):
             print(f'    {line}')
-    rerun = [run for run in runs if run['run_attempt'] > 1 and run['conclusion'] in FAILED]
-    failing = never_passed(runs, passed_once(args.repository, rerun))
+    failing = never_passed(runs, passed_once(args.repository, runs))
     print(f'\n{len(failing)} workflows that failed on a commit of main or a tag and never passed on it:\n')
     for run, failures in failing:
         where = f'({run["head_branch"]}, {run["head_sha"][:10]}, {failures} failed)'

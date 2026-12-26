@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 #ifdef _WIN32
 #include <cstdio>
 #else
@@ -208,10 +209,26 @@ inline Advice state_cut_short() {
         .fix = "Load the filter again, then save the project."};
 }
 
-// The parts as one text, leaving out empty ones. The problem is a phrase
-// that follows "file:line: " or "error: ", so it starts in lower case
-// (unless it starts with a name) and has no full stop; the other parts are
-// whole sentences.
+// `parts` as one text, `separator` between them.
+inline std::string joined(const std::vector<std::string>& parts, std::string_view separator) {
+    std::string text;
+    for (const auto& part : parts) {
+        if (!text.empty())
+            text += separator;
+        text += part;
+    }
+    return text;
+}
+// Adds `sentence`, if any, to a part, after a space when the part holds one.
+inline void append(std::string& part, std::string_view sentence) {
+    if (sentence.empty())
+        return;
+    if (!part.empty())
+        part += ' ';
+    part += sentence;
+}
+
+// The parts as one text, leaving out empty ones.
 inline std::string advice_text(const Advice& a) {
     std::string text = a.problem;
     const std::string* parts[] = {&a.cause, &a.fix, &a.note};

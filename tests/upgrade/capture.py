@@ -46,7 +46,7 @@ def machine():
     """The capture's system: Ooura's twiddle factors come from this libm."""
     try:
         system = platform.freedesktop_os_release().get('PRETTY_NAME', platform.system())
-    except OSError:
+    except (AttributeError, OSError):  # Python 3.9 and older have no such function.
         system = platform.system()
     libc = ' '.join(platform.libc_ver())
     return f'{system}, {libc}, {platform.machine()}'

@@ -106,12 +106,8 @@ class Classify(unittest.TestCase):
             asked.append(path)
             return pages[len(asked) - 1]
 
-        saved = branches_script.api
-        branches_script.api = api
-        try:
+        with unittest.mock.patch.object(branches_script, 'api', api):
             pulls = branches_script.fetch_pulls(SLUG)
-        finally:
-            branches_script.api = saved
         self.assertEqual(len(pulls), 201, 'a pull request on a later page must not be missed')
         self.assertEqual(len(asked), 3, 'reading stops at the first short page')
 
@@ -129,20 +125,18 @@ class Classify(unittest.TestCase):
     def test_the_stand_in_names_the_default_branch(self):
         # ROBUST-12: the tests' stand-in for GitHub answers this too, so no
         # test asks GitHub for the repository's default branch.
-        saved = branches_script.api
-        branches_script.api = lambda path: self.fail(f'GitHub was asked for {path}')
-        try:
-            with tempfile.TemporaryDirectory() as folder:
-                stand_in = Path(folder) / 'pulls.json'
-                for document, expected in (
-                    ({'repository': SLUG, 'pulls': []}, 'main'),
-                    ({'repository': SLUG, 'pulls': [], 'default_branch': 'trunk'}, 'trunk'),
-                ):
-                    stand_in.write_text(json.dumps(document), encoding='utf-8')
-                    with unittest.mock.patch.dict(os.environ, {'CONVOLVER_PULLS_JSON': str(stand_in)}):
-                        self.assertEqual(branches_script.default_branch(SLUG), expected)
-        finally:
-            branches_script.api = saved
+        def api(path):
+            self.fail(f'GitHub was asked for {path}')
+
+        with unittest.mock.patch.object(branches_script, 'api', api), tempfile.TemporaryDirectory() as folder:
+            stand_in = Path(folder) / 'pulls.json'
+            for document, expected in (
+                ({'repository': SLUG, 'pulls': []}, 'main'),
+                ({'repository': SLUG, 'pulls': [], 'default_branch': 'trunk'}, 'trunk'),
+            ):
+                stand_in.write_text(json.dumps(document), encoding='utf-8')
+                with unittest.mock.patch.dict(os.environ, {'CONVOLVER_PULLS_JSON': str(stand_in)}):
+                    self.assertEqual(branches_script.default_branch(SLUG), expected)
 
     def test_github_remote_urls(self):
         for url in (
@@ -187,8 +181,9 @@ def repository_template():
     (clone / 'start').write_text('start', encoding='utf-8')
     for args in (
         ('add', '.'),
-        ('commit', '--quiet', '-m', 'start'),
-        ('push', '--quiet', 'origin', 'main'),
+        # Neither copytree source can have detached maintenance changing its lock.
+        ('-c', 'maintenance.auto=false', 'commit', '--quiet', '-m', 'start'),
+        ('push', '--quiet', '--receive-pack=git -c receive.autogc=false receive-pack', 'origin', 'main'),
     ):
         subprocess.run(['git', *args], cwd=clone, env=env, text=True, capture_output=True, check=True)
     return origin, clone
@@ -395,6 +390,11 @@ class Workspace(Repositories):
         self.git(self.clone, 'worktree', 'add', '--quiet', *options, str(path), branch)
         return path
 
+    def old_clone(self):
+        old = self.root / 'home' / 'old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        return old
+
     def retired(self):
         folders = list((self.root / 'home').glob('convolver-retired-*'))
         self.assertEqual(len(folders), 1)
@@ -548,14 +548,7 @@ class Workspace(Repositories):
     def test_a_failed_copy_removes_nothing(self):
         done = self.root / 'home' / 'done'
         self.finished_worktree(done, 'finished', 1, 'results')
-        shim = self.root / 'shim'
-        shim.mkdir()
-        real_cp = shutil.which('cp')
-        (shim / 'cp').write_text(
-            f'#!/bin/sh\ncase "$*" in *bench.log*) exit 1 ;; esac\nexec {real_cp} "$@"\n', encoding='utf-8'
-        )
-        (shim / 'cp').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+        self.failing_shim('cp', '*bench.log*')
         self.tidy('--apply', answer='yes\n')
         self.assertTrue((done / 'bench.log').exists(), 'a worktree whose files could not be copied must be kept')
         self.assertIn('finished', self.local_branches(), 'the branch of a kept worktree must be kept')
@@ -586,8 +579,7 @@ class Workspace(Repositories):
         self.assertEqual(len(bundles), 2, 'a second backup must not overwrite the first')
 
     def test_retire_dir_keeps_branches_and_stashes_that_github_lacks(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '-c', 'secret')
         (old / 'work.txt').write_text('committed only here', encoding='utf-8')
         self.git(old, 'add', '.')
@@ -689,14 +681,7 @@ class Workspace(Repositories):
     def test_a_backup_that_cannot_hold_the_stashes_stops(self):
         (self.clone / 'start').write_text('stashed only here', encoding='utf-8')
         self.git(self.clone, 'stash', '--quiet')
-        shim = self.root / 'shim'
-        shim.mkdir()
-        real_git = shutil.which('git')
-        (shim / 'git').write_text(
-            f'#!/bin/sh\ncase "$*" in *retired-stash/\\**) exit 1 ;; esac\nexec {real_git} "$@"\n', encoding='utf-8'
-        )
-        (shim / 'git').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+        self.failing_shim('git', r'*retired-stash/\**')
         result = self.workspace('backup', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup must not report stashes it could not save')
         self.assertNotIn('Saved', result.stdout)
@@ -726,8 +711,7 @@ class Workspace(Repositories):
         self.assertTrue(self.clone.exists())
 
     def test_retire_dir_refuses_a_clone_with_linked_worktrees(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         linked = self.root / 'home' / 'old-linked'
         self.git(old, 'worktree', 'add', '--quiet', '-b', 'side', str(linked), 'main')
         result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
@@ -794,28 +778,22 @@ class Workspace(Repositories):
     def test_a_backup_that_does_not_restore_stops(self):
         self.commit('merged', 'a')
         self.push('merged', 1)
-        shim = self.root / 'shim'
-        shim.mkdir()
         real_git = shutil.which('git')
-        (shim / 'git').write_text(
-            '#!/bin/sh\n'
+        self.shim(
+            'git',
             f'{real_git} "$@"; s=$?\n'
             'case "$*" in *"bundle create "*) ;; *) exit $s ;; esac\n'
             'f=; next=; for a; do if [ -n "$next" ]; then f=$a; break; fi; [ "$a" != create ] || next=1; done\n'
             'n=$(wc -c <"$f"); head -c $((n - 30)) "$f" >"$f.cut" && mv "$f.cut" "$f"\n'
             'exit $s\n',
-            encoding='utf-8',
         )
-        (shim / 'git').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
         result = self.workspace('tidy', '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup that does not restore must stop tidy')
         self.assertIn('does not restore', result.stderr)
         self.assertIn('merged', self.local_branches(), 'nothing may be removed after a failed backup')
 
     def test_a_retired_clones_detached_commit_is_saved_as_local_work(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '--detach')
         self.git(old, 'rm', '--quiet', 'start')
         self.git(old, 'commit', '--quiet', '-m', 'detached work')
@@ -861,8 +839,7 @@ class Workspace(Repositories):
         self.assertTrue(retired.exists())
 
     def test_retire_dir_refuses_a_clone_whose_linked_worktree_is_not_there(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         usb = self.root / 'home' / 'usb-worktree'
         self.git(old, 'worktree', 'add', '--quiet', '--detach', str(usb), 'main')
         self.git(usb, 'rm', '--quiet', 'start')
@@ -874,15 +851,17 @@ class Workspace(Repositories):
         self.assertIn('not there now', result.stderr)
         self.assertTrue((old / '.git').exists())
 
-    def git_shim(self, failing):
-        """Put a git first on PATH that fails (exit 1) when its arguments match the case pattern FAILING."""
-        shim = self.root / 'shim'
-        shim.mkdir()
-        (shim / 'git').write_text(
-            f'#!/bin/sh\ncase "$*" in {failing}) exit 1 ;; esac\nexec {shutil.which("git")} "$@"\n', encoding='utf-8'
-        )
-        (shim / 'git').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+    def shim(self, name, body):
+        """Put a shell script called `name` first on PATH."""
+        folder = self.root / 'shim'
+        folder.mkdir()
+        (folder / name).write_text('#!/bin/sh\n' + body, encoding='utf-8')
+        (folder / name).chmod(0o755)
+        self.env['PATH'] = f'{folder}{os.pathsep}{self.env["PATH"]}'
+
+    def failing_shim(self, name, pattern):
+        """Make the command `name` fail (exit 1) when its arguments match the shell case pattern."""
+        self.shim(name, f'case "$*" in {pattern}) exit 1 ;; esac\nexec {shutil.which(name)} "$@"\n')
 
     def test_retire_dir_saves_a_linked_worktrees_detached_commit(self):
         # ROBUST-13: a linked worktree's .git is a file, and its HEAD lives only
@@ -924,7 +903,7 @@ class Workspace(Repositories):
         linked = self.worktree('wt-linked', 'main', '--detach')
         self.git(linked, 'rm', '--quiet', 'start')
         self.git(linked, 'commit', '--quiet', '-m', 'detached work in a worktree')
-        self.git_shim('*"bundle create "*')
+        self.failing_shim('git', '*"bundle create "*')
         result = self.workspace('retire-dir', str(linked), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('could not create the bundle', result.stderr)
@@ -957,8 +936,7 @@ class Workspace(Repositories):
         self.assertEqual((clone / 'start').read_text(encoding='utf-8'), 'start')
 
     def test_retire_dir_refuses_a_clone_with_staged_changes(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.stage_only_in_index(old)
         result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0)
@@ -998,12 +976,11 @@ class Workspace(Repositories):
         self.assertTrue(linked.exists())
 
     def test_a_stopped_backup_leaves_no_temporary_refs(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '--detach')
         (old / 'start').write_text('stashed only here', encoding='utf-8')
         self.git(old, 'stash', '--quiet')
-        self.git_shim('*"update-ref refs/retired-stash/"*')
+        self.failing_shim('git', '*"update-ref refs/retired-stash/"*')
         result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(old.exists())
@@ -1011,7 +988,7 @@ class Workspace(Repositories):
         self.assertEqual(left, '', 'a stopped run must remove the refs it made')
 
     def test_a_backup_whose_hash_cannot_be_recorded_fails(self):
-        self.git_shim('*"hash-object --no-filters -- "*.bundle')
+        self.failing_shim('git', '*"hash-object --no-filters -- "*.bundle')
         result = self.workspace('backup', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup without its content hash cannot be checked later')
         self.assertIn('could not record the content hash', result.stderr)
@@ -1058,8 +1035,7 @@ class Workspace(Repositories):
         self.assertTrue(retired.exists(), 'a folder whose bundle is gone must be kept')
 
     def test_empty_retired_keeps_the_only_copy_of_local_work(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '-c', 'secret')
         (old / 'work.txt').write_text('committed only here', encoding='utf-8')
         self.git(old, 'add', '.')
@@ -1075,8 +1051,7 @@ class Workspace(Repositories):
         self.assertFalse(retired.exists(), '--delete-local-work lets it go')
 
     def test_empty_retired_keeps_a_kept_build_result(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         (old / 'build').mkdir()
         (old / 'build' / 'CMakeCache.txt').write_text('cache', encoding='utf-8')
         (old / 'build' / 'results.csv').write_text('host,load ms\nREAPER,412\n', encoding='utf-8')
@@ -1099,8 +1074,7 @@ class Workspace(Repositories):
         self.assertFalse(retired.exists(), '--delete-local-work lets it go')
 
     def test_a_ctest_run_log_alone_does_not_hold_a_retired_folder(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         temporary = old / 'build' / 'Testing' / 'Temporary'
         temporary.mkdir(parents=True)
         (old / 'build' / 'CMakeCache.txt').write_text('cache', encoding='utf-8')
@@ -1125,6 +1099,48 @@ class Workspace(Repositories):
         self.assertTrue(followup.exists(), "a merged branch's upstream says nothing about new work started from it")
         self.assertLessEqual({'followup', 'followup2'}, self.local_branches())
 
+    def test_tidy_keeps_an_absent_worktrees_commit_that_is_nowhere_else(self):
+        # An unplugged disk, say: the registration alone holds the commit.
+        self.commit('topic', 'a')
+        away = self.worktree('wt-away', 'topic', '--detach')
+        self.git(away, 'commit', '--quiet', '--allow-empty', '-m', 'only here')
+        commit = self.git(away, 'rev-parse', 'HEAD').stdout.strip()
+        elsewhere = away.with_name('unplugged')
+        away.rename(elsewhere)
+        result = self.tidy('--apply', answer='yes\n')
+        self.assertIn(commit[:9], result)
+        self.assertIn('found nowhere else', result)
+        elsewhere.rename(away)
+        self.assertEqual(self.git(away, 'rev-parse', 'HEAD').stdout.strip(), commit)
+        # With the commit in a branch, the absent folder is forgotten.
+        self.git(self.clone, 'branch', 'saved', commit)
+        away.rename(elsewhere)
+        result = self.tidy('--apply', answer='yes\n')
+        self.assertIn('Forgotten registrations', result)
+        self.assertNotIn('wt-away', self.git(self.clone, 'worktree', 'list').stdout)
+
+    def test_tidy_keeps_the_branch_of_an_absent_locked_worktree(self):
+        # The preview must not list a branch that --apply then keeps.
+        self.commit('finished', 'a')
+        self.push('finished', 1)
+        away = self.worktree('wt-away', 'finished')
+        self.git(self.clone, 'worktree', 'lock', str(away))
+        away.rename(away.with_name('unplugged'))
+        result = self.tidy('--verbose')
+        self.assertIn('Remove: 0', result)
+        self.assertIn('locked, and its folder is not there now', result)
+
+    def test_find_clones_goes_on_past_a_checkout_with_no_commit(self):
+        home = self.root / 'home'
+        for name in ('a-new', 'b-old'):
+            self.git(self.root, 'init', '--quiet', str(home / name))
+            self.git(home / name, 'remote', 'add', 'origin', 'https://github.com/jrp2014/convolver.git')
+        self.git(home / 'b-old', 'commit', '--quiet', '--allow-empty', '-m', 'first')
+        result = self.workspace('find-clones', '--under', str(home))
+        self.assertIn('last commit none yet', result.stdout)
+        for expected in ('a-new', 'b-old', 'Retired folders'):
+            self.assertIn(expected, result.stdout)
+
     def test_a_detached_worktree_is_only_for_review(self):
         self.commit('finished', 'a')
         self.push('finished', 1)
@@ -1133,8 +1149,7 @@ class Workspace(Repositories):
         self.assertTrue(detached.exists(), 'a detached HEAD names no branch for a merged pull request to account for')
 
     def test_retire_dir_keeps_build_logs_and_refuses_nested_checkouts(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         for build in ('aa', 'build', 'zz-build'):  # whichever find lists last must not stop the script
             (old / build).mkdir()
             (old / build / 'CMakeCache.txt').write_text('cache', encoding='utf-8')
@@ -1288,6 +1303,24 @@ class CiFlakes(unittest.TestCase):
         self.assertEqual(len(flakes_script.never_passed([run])), 1)
         # Earlier attempts that failed or were cancelled did not pass.
         self.assertEqual(flakes_script.passed_once('owner/name', [run], attempts(['failure', 'cancelled', 'x'])), set())
+
+    def test_an_attempt_that_passed_before_a_cancelled_rerun(self):
+        # The commit's other run failed; the pass is in the cancelled run's first attempt.
+        runs = [
+            self.run_record(1, 'a', 'cancelled', attempt=2, branch='main'),
+            self.run_record(2, 'a', 'failure', branch='main'),
+        ]
+
+        def answer(path):
+            if '/jobs' in path:
+                return {'jobs': []}
+            if '/attempts/' in path:
+                return {'conclusion': 'success'}
+            return {'total_count': 2, 'workflow_runs': runs}
+
+        with unittest.mock.patch.object(flakes_script, 'gh', answer), contextlib.redirect_stdout(io.StringIO()) as out:
+            flakes_script.main(['--days', '0.01'])
+        self.assertIn('0 workflows that failed on a commit of main', out.getvalue())
 
     def test_failed_steps_of_a_job_stopped_at_its_limit(self):
         def job(*steps):

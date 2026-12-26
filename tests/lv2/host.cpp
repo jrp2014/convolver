@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <lv2/atom/atom.h>
 #include <lv2/atom/forge.h>
 #include <lv2/atom/util.h>
@@ -17,16 +18,7 @@
 #include <lv2/patch/patch.h>
 #include <stdexcept>
 #include <utility>
-// LV2-13: AddressSanitizer on macOS, whose builds keep the plug-in loaded.
-#if defined(__APPLE__) && defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define CONVOLVER_LV2_KEEP_LOADED 1
-#endif
-#endif
-#if defined(__APPLE__) && defined(__SANITIZE_ADDRESS__)
-#define CONVOLVER_LV2_KEEP_LOADED 1
-#endif
-#if defined(CONVOLVER_LV2_KEEP_LOADED)
+#if defined(CONVOLVER_LV2_ASAN_ON_MACOS)
 #include <dlfcn.h>
 #endif
 
@@ -150,7 +142,7 @@ namespace {
 // more and never close it, and every instance shares the one copy. Other
 // builds load and unload it as hosts do.
 void keep_loaded([[maybe_unused]] const LilvPlugin* plugin) {
-#if defined(CONVOLVER_LV2_KEEP_LOADED)
+#if defined(CONVOLVER_LV2_ASAN_ON_MACOS)
     char* path =
         lilv_file_uri_parse(lilv_node_as_uri(lilv_plugin_get_library_uri(plugin)), nullptr);
     if (!path)
@@ -347,25 +339,24 @@ void Plugin::wait_for_worker() {
     std::unique_lock lock(work_mutex_);
     work_changed_.wait(lock, [&] { return jobs_.empty() && !busy_; });
 }
+// Works one queued request, whose answer goes to `answer`; false if none is queued.
+bool Plugin::work_one(LV2_Handle handle, LV2_Worker_Respond_Function answer, bool newest) {
+    std::vector<std::byte> job;
+    {
+        std::lock_guard lock(work_mutex_);
+        if (jobs_.empty())
+            return false;
+        const auto next = newest ? std::prev(jobs_.end()) : jobs_.begin();
+        job = std::move(*next);
+        jobs_.erase(next);
+    }
+    worker_->work(handle, answer, this, static_cast<std::uint32_t>(job.size()), job.data());
+    return true;
+}
 std::size_t Plugin::run_deferred_work(std::size_t count, bool newest_first) {
     std::size_t ran = 0;
-    for (; ran < count; ++ran) {
-        std::vector<std::byte> job;
-        {
-            std::lock_guard lock(work_mutex_);
-            if (jobs_.empty())
-                break;
-            if (newest_first) {
-                job = std::move(jobs_.back());
-                jobs_.pop_back();
-            } else {
-                job = std::move(jobs_.front());
-                jobs_.pop_front();
-            }
-        }
-        worker_->work(lilv_instance_get_handle(instance_), respond, this,
-                      static_cast<std::uint32_t>(job.size()), job.data());
-    }
+    while (ran < count && work_one(lilv_instance_get_handle(instance_), respond, newest_first))
+        ++ran;
     return ran;
 }
 std::size_t Plugin::queued_work() {
@@ -385,17 +376,7 @@ std::size_t Plugin::free_before_queued_work() {
     auto* handle = lilv_instance_get_handle(instance_);
     std::thread late([this, handle] {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        for (;;) {
-            std::vector<std::byte> job;
-            {
-                std::lock_guard lock(work_mutex_);
-                if (jobs_.empty())
-                    return;
-                job = std::move(jobs_.front());
-                jobs_.pop_front();
-            }
-            worker_->work(handle, refuse, nullptr, static_cast<std::uint32_t>(job.size()),
-                          job.data());
+        while (work_one(handle, refuse, false)) {
         }
     });
     lilv_instance_free(instance_);
@@ -464,6 +445,11 @@ void Plugin::send_raw(std::vector<std::uint8_t> sequence) {
 }
 void Plugin::write_messages() {
     auto& u = world_.urids();
+    // The notify port: an empty buffer of this capacity, as hosts pass it.
+    auto* out = reinterpret_cast<LV2_Atom*>(notify_.data());
+    out->type = u.map(LV2_ATOM__Chunk);
+    out->size =
+        static_cast<std::uint32_t>(notify_.size() * sizeof(std::uint64_t) - sizeof(LV2_Atom));
     if (!raw_.empty()) {
         raw_buffer_ = std::make_unique<std::uint8_t[]>(raw_.size());
         std::memcpy(raw_buffer_.get(), raw_.data(), raw_.size());
@@ -473,13 +459,8 @@ void Plugin::write_messages() {
         lilv_instance_connect_port(instance_, control_port_, control_.data());
         raw_buffer_.reset();
     }
-    if (raw_buffer_) {
-        auto* out = reinterpret_cast<LV2_Atom*>(notify_.data());
-        out->type = u.map(LV2_ATOM__Chunk);
-        out->size =
-            static_cast<std::uint32_t>(notify_.size() * sizeof(std::uint64_t) - sizeof(LV2_Atom));
+    if (raw_buffer_)
         return;
-    }
     LV2_Atom_Forge forge;
     lv2_atom_forge_init(&forge, u.map_feature());
     lv2_atom_forge_set_buffer(&forge, reinterpret_cast<std::uint8_t*>(control_.data()),
@@ -506,11 +487,6 @@ void Plugin::write_messages() {
         throw std::runtime_error("patch messages do not fit the control port's buffer");
     lv2_atom_forge_pop(&forge, &sequence);
     messages_.clear();
-    // The notify port: an empty buffer of this capacity, as hosts pass it.
-    auto* out = reinterpret_cast<LV2_Atom*>(notify_.data());
-    out->type = u.map(LV2_ATOM__Chunk);
-    out->size =
-        static_cast<std::uint32_t>(notify_.size() * sizeof(std::uint64_t) - sizeof(LV2_Atom));
 }
 void Plugin::read_notifications() {
     auto& u = world_.urids();
@@ -590,18 +566,13 @@ void Plugin::connect_meters(bool connected) {
 }
 
 void Plugin::run_empty() {
-    for (std::size_t c = 0; c < inputs_.size(); ++c)
-        lilv_instance_connect_port(instance_, inputs_[c], &scratch_[c]);
-    for (std::size_t c = 0; c < outputs_.size(); ++c)
-        lilv_instance_connect_port(instance_, outputs_[c], &scratch_[inputs_.size() + c]);
-    write_messages();
-    {
-        AUDIO_GUARD_SCOPE;
-        lilv_instance_run(instance_, 0);
-    }
-    read_notifications();
-    if (worker_)
-        deliver_responses();
+    std::vector<const float*> in(inputs_.size());
+    std::vector<float*> out(outputs_.size());
+    for (std::size_t c = 0; c < in.size(); ++c)
+        in[c] = &scratch_[c];
+    for (std::size_t c = 0; c < out.size(); ++c)
+        out[c] = &scratch_[in.size() + c];
+    run(in, out, 0);
 }
 
 namespace {
@@ -673,6 +644,12 @@ LV2_State_Status Plugin::restore(const std::vector<Property>& properties) {
     return state_->restore(lilv_instance_get_handle(instance_), retrieve,
                            const_cast<std::vector<Property>*>(&properties), 0,
                            state_folder_.empty() ? nullptr : with_paths);
+}
+std::string Plugin::Saved::path() const {
+    if (!filter)
+        return {};
+    const auto* text = reinterpret_cast<const char*>(filter->value.data());
+    return {text, strnlen(text, filter->value.size())};
 }
 Plugin::Saved Plugin::save() {
     if (!state_)

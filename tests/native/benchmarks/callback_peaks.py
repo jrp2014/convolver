@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
+import workloads
+
 KEY = ('backend', 'taps', 'inputs', 'outputs', 'paths', 'latency')
 METRICS = ('peak', 'mean', 'p99', 'p999')
 FIELDS = (*KEY, *(f'{metric}_{suffix}' for metric in METRICS for suffix in ('before', 'after', 'change')))
@@ -31,20 +33,6 @@ def read_rows(lines, backend):
     if len(rows) != 12:
         raise ValueError(f'Expected 12 workloads, got {len(rows)}')
     return rows
-
-
-def processor():
-    if platform.system() == 'Darwin':
-        return subprocess.check_output(['sysctl', '-n', 'machdep.cpu.brand_string'], text=True).strip()
-    if platform.system() == 'Windows':
-        import winreg
-
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
-            return winreg.QueryValueEx(key, 'ProcessorNameString')[0].strip()
-    for line in Path('/proc/cpuinfo').read_text(encoding='utf-8').splitlines():
-        if line.startswith('model name'):
-            return line.partition(':')[2].strip()
-    return platform.machine()
 
 
 def main():
@@ -75,7 +63,7 @@ def main():
             trials.append(rows)
 
     arch = os.getenv('ARCH', platform.machine())
-    print(f'### PERF-68 on {processor()} ({platform.system()}, {arch}, {args.backend})')
+    print(f'### PERF-68 on {workloads.cpu_name()} ({platform.system()}, {arch}, {args.backend})')
     print(f'\nCommit {os.getenv("GITHUB_SHA", "local")}. Bit-identical output in the model run.')
     print(f'\nMedian paired change (%) over {args.rounds} trials of {args.cycles} cycles, 64 frames at 48 kHz.')
     print('Negative means faster. Peak is the busiest recurring callback.\n')

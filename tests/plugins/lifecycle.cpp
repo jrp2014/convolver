@@ -23,8 +23,9 @@ constexpr double changed_gain_db = -6, state_gain_db = -12;
 constexpr std::size_t max_latency = state_latency;
 // A replacement's warm-up (the latency) and crossfade (256 frames).
 constexpr std::size_t transition = max_latency + 256;
-constexpr std::size_t ramp = 64;   // Bypass and mute ramps.
-constexpr double tolerance = 1e-5; // PLUG-2's tolerance against the oracle.
+constexpr std::size_t ramp = 64;         // Bypass and mute ramps.
+constexpr std::size_t play_frames = 150; // Op::play.
+constexpr double tolerance = 1e-5;       // PLUG-2's tolerance against the oracle.
 
 constexpr std::array<std::pair<Op, const char*>, 28> names{{
     {Op::state_a, "state-A"},
@@ -648,9 +649,11 @@ class Runner {
         case Op::state_malformed_starved:
             return starved_failure(x, m, op);
         case Op::play:
-            // Long enough to finish a ramp, short enough to stop inside a
-            // replacement's crossfade (256 frames of warm-up, then 256).
-            render(m, noise(300, m.host.inputs), 300);
+            // Long enough to finish a ramp (64 frames), short enough to stop
+            // inside a replacement's crossfade at the default Latency 0
+            // (235 frames at 44.1 kHz, 256 at 48 kHz), so that the next
+            // operation meets it.
+            render(m, noise(play_frames, m.host.inputs), play_frames);
             break;
         case Op::listen:
             return listen(x, m); // Updates the model as apply() would.

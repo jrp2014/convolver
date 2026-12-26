@@ -30,6 +30,17 @@
 #include <utility>
 #include <vector>
 
+// LV2-13: AddressSanitizer on macOS, which takes the plug-in's operator new
+// and needs the plug-in kept loaded.
+#if defined(__APPLE__) && defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CONVOLVER_LV2_ASAN_ON_MACOS 1
+#endif
+#endif
+#if defined(__APPLE__) && defined(__SANITIZE_ADDRESS__)
+#define CONVOLVER_LV2_ASAN_ON_MACOS 1
+#endif
+
 namespace convolver::lv2_test {
 class UridMap {
   public:
@@ -61,8 +72,8 @@ struct Log {
     std::vector<Message> messages;
     UridMap* urids = nullptr;
     LV2_Log_Log feature{};
-    // PLUG-74: the plug-in also logs from its estimate's own thread (after
-    // a restore), so a message is added under `mutex`, which contains() takes.
+    // The plug-in's work() logs from the worker's thread, so a message is
+    // added under `mutex`, which contains() takes.
     mutable std::mutex mutex;
     bool contains(const std::string& type, const std::string& text) const;
 };
@@ -171,6 +182,7 @@ class Plugin {
         std::size_t properties = 0;
         std::optional<Property> filter; // Under <base>filter.
         std::vector<Property> all;
+        std::string path() const; // The filter property's, or empty without one.
     };
     Saved save();
     // save() with a store function that refuses every property, as a host
@@ -241,6 +253,7 @@ class Plugin {
     void read_notifications();
     void stop_worker();
     static LV2_Worker_Status schedule(LV2_Worker_Schedule_Handle, std::uint32_t, const void*);
+    bool work_one(LV2_Handle, LV2_Worker_Respond_Function, bool newest);
     static LV2_Worker_Status respond(LV2_Worker_Respond_Handle, std::uint32_t, const void*);
     static LV2_Worker_Status refuse(LV2_Worker_Respond_Handle, std::uint32_t, const void*);
     static void pause_hook(void*, lv2::WorkerPoint);

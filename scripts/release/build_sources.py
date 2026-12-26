@@ -9,6 +9,7 @@ tag, commit, URL and checksum of each archive."""
 import argparse
 import gzip
 import json
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -75,21 +76,23 @@ def assemble(policy_path, cache, output, *, fetch=False, revision='HEAD', lock=N
         (source / 'convolver/SOURCE_COMMIT').write_bytes(commit.encode() + b'\n')
         archives = source / 'dependencies'
         archives.mkdir()
-        inventory = {}
-        for name, dependency in policy['dependencies'].items():
+        inventory = policy['dependencies']
+        for dependency in inventory.values():
             archive = acquire(dependency, cache, fetch=fetch)
             target = archives / dependency['archive']
-            target.write_bytes(archive.read_bytes())
-            if sha256(target) != dependency['sha256']:
+            shutil.copyfile(archive, target)
+        files = {p.relative_to(source).as_posix(): sha256(p) for p in sorted(source.rglob('*')) if p.is_file()}
+        for name, dependency in inventory.items():
+            target = archives / dependency['archive']
+            if files[target.relative_to(source).as_posix()] != dependency['sha256']:
                 raise ValueError(f'{name}: archive changed while being copied')
-            inventory[name] = dependency
         manifest = {
             'schema': 2,
             'source_commit': commit,
             'version': policy['version'],
             'resolved_at': resolved_at,
             'dependencies': inventory,
-            'files': {p.relative_to(source).as_posix(): sha256(p) for p in sorted(source.rglob('*')) if p.is_file()},
+            'files': files,
         }
         (source / 'source-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         output.parent.mkdir(parents=True, exist_ok=True)

@@ -2,9 +2,12 @@
 // EDGE-2 step 7: see response_view.hpp.
 #include "response_view.hpp"
 #include "decimal_text.hpp"
+#include "host_log.hpp"
 #include "recent_files.hpp"
+#include "replace_file.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -12,8 +15,6 @@
 #include <functional>
 #include <limits>
 #include <map>
-#include <numbers>
-#include <span>
 #include <system_error>
 #include <utility>
 
@@ -25,18 +26,14 @@ constexpr std::size_t most_curves = 8; // Up to eight curves (the plan's "What i
 constexpr double long_decay_s = 0.5;
 constexpr const char* minus = "\u2212";
 
-// "−6" with a true minus sign, as the window writes negative figures.
-std::string signed_text(const std::string& ascii) {
-    return ascii.starts_with('-') ? minus + ascii.substr(1) : ascii;
-}
 std::string number(double v, int places) {
-    return signed_text(detail::fixed_text(v, places));
+    return detail::signed_text(detail::fixed_text(v, places));
 }
 std::string level(double db) {
-    return signed_text(level_text(db));
+    return detail::signed_text(level_text(db));
 }
 std::string seconds(double s) {
-    return signed_text(seconds_text(s));
+    return detail::signed_text(seconds_text(s));
 }
 // The summaries' minus signs, which are ASCII, as the window writes them.
 std::string window_text(std::string text) {
@@ -272,20 +269,13 @@ void interpret(Finding& f, ResponseView v, const PairResponse& p, const std::vec
     switch (v) {
     case ResponseView::frequency: {
         const auto e = extremes(level, s);
-        if (e.boost && (!e.cut || level[*e.boost] >= -level[*e.cut])) {
-            const auto at = hertz_text(s.centre[*e.boost]);
+        const bool louder = e.boost && (!e.cut || level[*e.boost] >= -level[*e.cut]);
+        if (const auto cell = louder ? e.boost : e.cut) {
+            const auto at = hertz_text(s.centre[*cell]);
             f.try_line =
                 "Switch Bypass on and off during music with plenty of sound near " + at + ".";
-            f.might_mean = "Sound near " + at + " is louder than the input by up to " +
-                           level_text_plain(level[*e.boost]) +
-                           ". How much you hear it depends on your speakers and room, which "
-                           "the filter alone cannot show.";
-        } else if (e.cut) {
-            const auto at = hertz_text(s.centre[*e.cut]);
-            f.try_line =
-                "Switch Bypass on and off during music with plenty of sound near " + at + ".";
-            f.might_mean = "Sound near " + at + " is quieter than the input by up to " +
-                           level_text_plain(-level[*e.cut]) +
+            f.might_mean = "Sound near " + at + " is " + (louder ? "louder" : "quieter") +
+                           " than the input by up to " + level_text_plain(level[*cell]) +
                            ". How much you hear it depends on your speakers and room, which "
                            "the filter alone cannot show.";
         } else {
@@ -445,39 +435,47 @@ ResponsePreferences read_response_preferences(const std::filesystem::path& file)
     return p;
 }
 
-bool write_response_preferences(const std::filesystem::path& file, const ResponsePreferences& p) {
-    if (file.empty())
-        return false;
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    auto temporary = file;
-    temporary += ".new";
-    {
-        std::ofstream out(temporary, std::ios::trunc);
-        if (!out)
-            return false;
-        const auto flag = [](bool b) { return b ? "1" : "0"; };
-        if (p.view)
-            out << "view=" << response_view_name(*p.view) << '\n';
-        out << "smoothing=" << smoothing_name(p.smoothing) << '\n'
-            << "impulse=" << (p.impulse == ImpulseScale::whole ? words::whole : words::start)
-            << '\n'
-            << "filter only=" << flag(p.filter_only) << '\n'
-            << "cursor=" << flag(p.cursor) << '\n'
-            << "paths=" << flag(p.paths) << '\n'
-            << "bands=" << flag(p.bands) << '\n'
-            << "decay times=" << flag(p.decay_times) << '\n';
-        if (p.window_width > 0)
-            out << "width=" << p.window_width << '\n';
-        if (p.window_height > 0)
-            out << "height=" << p.window_height << '\n';
-        if (!out.flush())
-            return false;
+namespace {
+// Once: every choice in Response saves them again.
+void unsaved_preferences(const std::exception& error) noexcept {
+    static std::atomic<bool> logged{false};
+    if (logged.exchange(true))
+        return;
+    try {
+        host_log("Editor", std::string("Response settings not saved. ") + error.what());
+    } catch (...) { // Out of memory for the line too.
     }
-    std::filesystem::rename(temporary, file, error);
-    if (error)
-        std::filesystem::remove(temporary, error);
-    return !error;
+}
+} // namespace
+
+bool write_response_preferences(const std::filesystem::path& file,
+                                const ResponsePreferences& p) noexcept {
+    try {
+        if (file.empty())
+            return false;
+        const auto line = [](std::string_view key, std::string_view value) {
+            return std::string(key) + '=' + std::string(value) + '\n';
+        };
+        const auto flag = [](bool b) { return b ? "1" : "0"; };
+        std::string text;
+        if (p.view)
+            text += line("view", response_view_name(*p.view));
+        text += line("smoothing", smoothing_name(p.smoothing)) +
+                line("impulse", p.impulse == ImpulseScale::whole ? words::whole : words::start) +
+                line("filter only", flag(p.filter_only)) + line("cursor", flag(p.cursor)) +
+                line("paths", flag(p.paths)) + line("bands", flag(p.bands)) +
+                line("decay times", flag(p.decay_times));
+        if (p.window_width > 0)
+            text += line("width", std::to_string(p.window_width));
+        if (p.window_height > 0)
+            text += line("height", std::to_string(p.window_height));
+        detail::replace_text_file(file, text, "Response settings");
+        return true;
+    } catch (const std::exception& error) {
+        unsaved_preferences(error);
+    } catch (...) {
+    }
+    return false;
 }
 
 ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p) {
@@ -836,11 +834,12 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 linear_ticks(-top, top, step, [&](double v) { return number(v, places); });
             for (auto& t : panel.y.ticks)
                 t.heavy = t.value == 0;
-            panel.marks.push_back(
-                {static_cast<double>(selected.first_arrival_frame) / rate,
-                 static_cast<double>(selected.first_arrival),
-                 "First arrival " +
-                     seconds(static_cast<double>(selected.first_arrival_frame) / rate)});
+            if (!selected.silent)
+                panel.marks.push_back(
+                    {static_cast<double>(selected.first_arrival_frame) / rate,
+                     static_cast<double>(selected.first_arrival),
+                     "First arrival " +
+                         seconds(static_cast<double>(selected.first_arrival_frame) / rate)});
             c.note = "From 5 ms before the first arrival to 50 ms after it.";
         } else {
             double to = 0, low = 0;
@@ -939,20 +938,19 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         const FilterResponse& designed = *source.response;
         const auto lines = routing_summary(designed);
         std::vector<std::size_t> outs;
-        std::vector<std::size_t> ins = inputs;
         for (const auto& p : designed.pairs)
             if (std::ranges::find(outs, p.output) == outs.end())
                 outs.push_back(p.output);
         std::ranges::sort(outs);
-        for (const auto i : ins)
+        for (const auto i : inputs)
             c.routing.rows.push_back("In " + std::to_string(i + 1));
         for (const auto o : outs)
             c.routing.columns.push_back(output_label(source.outputs, o));
-        c.routing.cells.assign(ins.size(), std::vector<std::string>(outs.size()));
+        c.routing.cells.assign(inputs.size(), std::vector<std::string>(outs.size()));
         for (std::size_t n = 0; n < designed.pairs.size(); ++n) {
             const auto& p = designed.pairs[n];
             const auto row =
-                static_cast<std::size_t>(std::ranges::find(ins, p.input) - ins.begin());
+                static_cast<std::size_t>(std::ranges::find(inputs, p.input) - inputs.begin());
             const auto col =
                 static_cast<std::size_t>(std::ranges::find(outs, p.output) - outs.begin());
             const auto prefix = pair_name(p) + ": ";

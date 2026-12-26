@@ -9,8 +9,12 @@ inline std::filesystem::path private_temp(const char* name) {
            (std::string(name) + "-" + std::to_string(std::random_device{}()));
 }
 inline std::filesystem::path create_temp_folder(const char* name) {
-    for (;;) {
-        auto path = private_temp(name);
+    // Retry by suffix even if random_device repeats the same value.
+    const auto base = private_temp(name);
+    for (unsigned n = 0;; ++n) {
+        auto path = base;
+        if (n)
+            path += "-" + std::to_string(n);
         if (std::filesystem::create_directory(path))
             return path;
     }

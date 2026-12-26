@@ -67,9 +67,7 @@ constexpr std::array<std::size_t, 7> earlier_latencies{64, 128, 256, 512, 1024, 
 constexpr std::size_t earlier_default = 256;
 
 CFStringRef latency_key() {
-    static const CFStringRef key = CFStringCreateWithBytes(
-        nullptr, reinterpret_cast<const UInt8*>(latency_frames_key.data()),
-        static_cast<CFIndex>(latency_frames_key.size()), kCFStringEncodingUTF8, false);
+    static const CFStringRef key = cf_string(latency_frames_key).release();
     return key;
 }
 
@@ -107,16 +105,12 @@ void current_latency_position(
 }
 
 CFStringRef state_key() {
-    static const CFStringRef key = CFStringCreateWithBytes(
-        nullptr, reinterpret_cast<const UInt8*>(presets::au_state_key.data()),
-        static_cast<CFIndex>(presets::au_state_key.size()), kCFStringEncodingUTF8, false);
+    static const CFStringRef key = cf_string(presets::au_state_key).release();
     return key;
 }
 // PLUG-53: the filter file's name, beside the standard preset name.
 CFStringRef filter_name_key() {
-    static const CFStringRef key = CFStringCreateWithBytes(
-        nullptr, reinterpret_cast<const UInt8*>(presets::au_filter_name_key.data()),
-        static_cast<CFIndex>(presets::au_filter_name_key.size()), kCFStringEncodingUTF8, false);
+    static const CFStringRef key = cf_string(presets::au_filter_name_key).release();
     return key;
 }
 
@@ -245,8 +239,6 @@ bool Effect::silence_failed_first_load() noexcept {
     return publish_timing();
 }
 
-// ROBUST-7: a request that failed before its failure could be recorded
-// (memory ran out building the message) still fails a first load.
 void Effect::fail_unrecorded() noexcept {
     try {
         bool latency = false;
@@ -505,8 +497,6 @@ OSStatus Effect::RestoreState(CFPropertyListRef plist) {
     return noErr;
 }
 
-// Hosts and generic views reread the settings, which a restored state or a
-// chosen preset has set.
 void Effect::settings_changed() noexcept {
     AudioUnitEvent event{};
     event.mEventType = kAudioUnitEvent_ParameterValueChange;
@@ -516,8 +506,6 @@ void Effect::settings_changed() noexcept {
     }
 }
 
-// RestoreState's checks and decoding, before anything changes. Returns false
-// after recording why the state was refused.
 bool Effect::read_state(CFPropertyListRef plist, HostState& next,
                         std::optional<SavedSettings>& saved, bool& settings_unreadable) {
     if (!plist || CFGetTypeID(plist) != CFDictionaryGetTypeID()) {
@@ -540,9 +528,6 @@ bool Effect::read_state(CFPropertyListRef plist, HostState& next,
                         "host."});
         const auto data = static_cast<CFDataRef>(value);
         const auto size = static_cast<std::size_t>(CFDataGetLength(data));
-        if (size > max_host_state_bytes)
-            throw std::length_error("it is larger than Convolver's limit of " +
-                                    std::to_string(max_host_state_bytes / (1024 * 1024)) + " MiB");
         next = decode_host_state(
             std::span(reinterpret_cast<const std::byte*>(CFDataGetBytePtr(data)), size));
     } catch (const NewerHostState& e) {

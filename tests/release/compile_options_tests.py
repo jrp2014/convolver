@@ -10,14 +10,19 @@ way an option can reach the compiler: the check refuses or accepts what
 the compiler gets, whatever the CMake that put it there looks like.
 """
 
+import contextlib
 import importlib.util
+import itertools
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -240,27 +245,77 @@ class CompileOptions(unittest.TestCase):
     def setUpClass(cls):
         cls.verifier = importlib.util.module_from_spec(SPEC)
         SPEC.loader.exec_module(cls.verifier)
+        cls.pool_dir = tempfile.TemporaryDirectory(prefix='convolver-compile-options-')
+        cls.free_workspaces = {}
+        cls.numbers = itertools.count()
+        cls.lock = threading.Lock()
 
-    def record(self, case, folder, configuration='Release', subdirectory=('', '')):
-        """Configure the project with one case and read what it records."""
-        source, build = folder / 'source', folder / 'build'
-        (source / 'portable').mkdir(parents=True, exist_ok=True)
-        (source / 'sub').mkdir()
-        for name in ('cli.cpp', 'portable/kernels.cpp', 'portable/kernels_avx2.cpp', 'objects.cpp', 'sub/sdk.cpp'):
-            (source / name).write_text('int f() { return 0; }\n', encoding='utf-8')
-        (source / 'fft.c').write_text('int g(void) { return 0; }\n', encoding='utf-8')
-        (source / 'CMakeLists.txt').write_text(PROJECT.format(case='\n'.join(case)), encoding='utf-8')
+    @classmethod
+    def tearDownClass(cls):
+        cls.pool_dir.cleanup()
+
+    def configure(self, source, build, configuration, case=(), subdirectory=('', '')):
+        """Write one case into a workspace and run CMake on it."""
         flags, imported = subdirectory
+        (source / 'CMakeLists.txt').write_text(PROJECT.format(case='\n'.join(case)), encoding='utf-8')
         (source / 'sub/CMakeLists.txt').write_text(
             SUBDIRECTORY.format(flags=flags, imported=imported), encoding='utf-8'
         )
-        self.verifier.request_compile_options(build)
         options = generator() or [f'-DCMAKE_BUILD_TYPE={configuration}']
         configured = subprocess.run(
             ['cmake', '-S', str(source), '-B', str(build), *options], capture_output=True, text=True, check=False
         )
         self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
-        return self.verifier.recorded_compile_options(build, configuration, ['convolver'])
+
+    def new_workspace(self, name, configuration):
+        folder = Path(self.pool_dir.name) / name
+        source, build, baseline = folder / 'source', folder / 'build', folder / 'CMakeCache.baseline'
+        (source / 'portable').mkdir(parents=True)
+        (source / 'sub').mkdir()
+        for path in ('cli.cpp', 'portable/kernels.cpp', 'portable/kernels_avx2.cpp', 'objects.cpp', 'sub/sdk.cpp'):
+            (source / path).write_text('int f() { return 0; }\n', encoding='utf-8')
+        (source / 'fft.c').write_text('int g(void) { return 0; }\n', encoding='utf-8')
+        self.configure(source, build, configuration)
+        shutil.copyfile(build / 'CMakeCache.txt', baseline)
+        return source, build, baseline
+
+    @contextlib.contextmanager
+    def workspace(self, configuration='Release'):
+        """Borrow a (source, build) pair that CMake has already configured once.
+
+        Finding the C and C++ compilers once per worker instead of once per
+        case is what saves the time; each case still runs CMake and reads its
+        own file-API reply. With a multi-config generator, one workspace
+        serves both Release and Debug.
+        """
+        key = 'multi' if generator() else configuration
+        with self.lock:
+            free = self.free_workspaces.setdefault(key, [])
+            workspace = free.pop() if free else None
+            name = f'w{next(self.numbers)}-{key}'
+        source, build, baseline = workspace or self.new_workspace(name, configuration)
+        try:
+            shutil.copyfile(baseline, build / 'CMakeCache.txt')
+            shutil.rmtree(build / '.cmake/api/v1/reply', ignore_errors=True)
+            self.verifier.request_compile_options(build)
+            yield source, build
+        finally:
+            with self.lock:
+                free.append((source, build, baseline))
+
+    def record(self, case, configuration='Release', subdirectory=('', '')):
+        """Configure the project with one case and read what it records."""
+        with self.workspace(configuration) as (source, build):
+            self.configure(source, build, configuration, case, subdirectory)
+            return self.verifier.recorded_compile_options(build, configuration, ['convolver'])
+
+    def record_all(self, cases):
+        """Yield each case's name and a function that returns its record, or
+        raises what went wrong, so that the caller's subTest names the case."""
+        with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 6)) as pool:
+            futures = {name: pool.submit(self.record, *arguments) for name, arguments in cases.items()}
+        for name, future in futures.items():
+            yield name, future.result
 
     def check(self, recorded):
         build = {'configuration': 'Release', 'flags': '-O3 -DNDEBUG', 'compile_options': recorded}
@@ -271,47 +326,53 @@ class CompileOptions(unittest.TestCase):
             'Release flags of a subdirectory': ('-march=x86-64-v3', ''),
             'imported library of a subdirectory': ('', '-mbmi2'),
         }
-        for name, (case, scope) in REFUSED.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
-                recorded = self.record(case, Path(temporary), subdirectory=subdirectories.get(name, ('', '')))
+
+        cases = {
+            name: (case, 'Release', subdirectories.get(name, ('', ''))) for name, (case, _scope) in REFUSED.items()
+        }
+        for name, result in self.record_all(cases):
+            scope = REFUSED[name][1]
+            with self.subTest(name):
+                recorded = result()
                 pattern = scope.pattern if isinstance(scope, re.Pattern) else re.escape(scope)
                 with self.assertRaisesRegex(ValueError, f'on {pattern}'):
                     self.check(recorded)
 
     def test_accepted(self):
-        for name, case in ACCEPTED.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
-                recorded = self.record(case, Path(temporary))
+        for name, result in self.record_all({name: (case,) for name, case in ACCEPTED.items()}):
+            with self.subTest(name):
+                recorded = result()
                 self.check(recorded)
                 self.assertIn('-mavx2 -mfma', recorded['convolver_core portable/kernels_avx2.cpp'])
 
     def test_debug_records_its_own_options(self):
         """What Release leaves out is in Debug's record, so the record is resolved, not missing."""
-        with tempfile.TemporaryDirectory() as temporary:
-            recorded = self.record(ACCEPTED['processor options for Debug only'], Path(temporary), 'Debug')
+        recorded = self.record(ACCEPTED['processor options for Debug only'], 'Debug')
         self.assertIn('-march=native -mavx2', recorded['convolver cli.cpp'])
         self.assertIn('-march=native', recorded['debug_code objects.cpp'])
 
     def test_a_prebuilt_object_is_refused(self):
         """Code compiled outside the build, with options nobody can see."""
-        with tempfile.TemporaryDirectory() as temporary:
-            folder = Path(temporary)
-            (folder / 'source').mkdir()
-            (folder / 'source/prebuilt.o').write_bytes(b'')
-            case = ['target_sources(convolver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/prebuilt.o)']
-            with self.assertRaisesRegex(ValueError, r'convolver: no target makes \S*prebuilt\.o'):
-                self.record(case, folder)
+        case = ['target_sources(convolver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/prebuilt.o)']
+        with self.workspace() as (source, build):
+            prebuilt = source / 'prebuilt.o'
+            prebuilt.write_bytes(b'')
+            try:
+                self.configure(source, build, 'Release', case)
+                with self.assertRaisesRegex(ValueError, r'convolver: no target makes \S*prebuilt\.o'):
+                    self.verifier.recorded_compile_options(build, 'Release', ['convolver'])
+            finally:
+                prebuilt.unlink()
 
     def test_nothing_recorded_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, 'no file API reply'):
             self.verifier.recorded_compile_options(Path(temporary), 'Release', ['convolver'])
 
     def test_a_packaged_target_missing_from_the_model_is_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            folder = Path(temporary)
-            self.record([], folder)
+        with self.workspace() as (source, build):
+            self.configure(source, build, 'Release')
             with self.assertRaisesRegex(ValueError, 'not in the CMake code model: convolver_vst3'):
-                self.verifier.recorded_compile_options(folder / 'build', 'Release', ['convolver', 'convolver_vst3'])
+                self.verifier.recorded_compile_options(build, 'Release', ['convolver', 'convolver_vst3'])
 
 
 class VisualStudioModel(unittest.TestCase):

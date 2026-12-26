@@ -69,7 +69,7 @@ CALLBACK_SETTING = (48000, 0, 64)  # rate, Latency, callback frames
 ORACLE = re.compile(r'^\s*overall: (.+?)\s+(\S+) of peak', re.MULTILINE)
 
 
-def parse_variant(spec, source, *, no_avx2=False):
+def parse_variant(spec, source):
     name, _, rest = spec.partition('=')
     flags, *extras = rest.split('|')
     for extra in [e for e in extras if e.startswith('source=')]:
@@ -83,7 +83,7 @@ def parse_variant(spec, source, *, no_avx2=False):
         'flags': flags,
         'source': source,
         'lto': 'lto' in extras,
-        'avx2': not (no_avx2 or 'baseline' in extras),
+        'avx2': 'baseline' not in extras,
     }
 
 
@@ -265,8 +265,6 @@ def main():
     parser.add_argument(
         '--variant', action='append', help='NAME=FLAGS[|lto][|baseline][|source=DIR]; replaces the defaults'
     )
-    parser.add_argument('--msvc', action='store_true', help='default to MSVC variants (the default on Windows)')
-    parser.add_argument('--no-avx2-kernels', action='store_true', help='configure with CONVOLVER_AVX2_KERNELS=OFF')
     parser.add_argument('--callback', action='store_true', help='callback workloads and the oracle (PERF-65)')
     parser.add_argument('--cases', default='10,11,12,13,14,15,16,17,18', help='convolver_benchmark cases')
     parser.add_argument(
@@ -286,12 +284,12 @@ def main():
         parser.error('use at least three rounds and a positive duration')
     if args.variant:
         specs = args.variant
-    elif args.msvc or os.name == 'nt':
+    elif os.name == 'nt':
         specs = MSVC_VARIANTS
     else:
         specs = PORTABLE_VARIANTS if args.callback else DEFAULT_VARIANTS
     try:
-        variants = [parse_variant(spec, args.source, no_avx2=args.no_avx2_kernels) for spec in specs]
+        variants = [parse_variant(spec, args.source) for spec in specs]
     except ValueError as error:
         parser.error(str(error))
     targets = ['convolver_callback_benchmark', 'convolver_engine_tests'] if args.callback else ['convolver_benchmark']

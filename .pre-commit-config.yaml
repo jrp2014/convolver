@@ -314,7 +314,7 @@ repos:
         entry: python tests/native/benchmarks/callback_peaks_tests.py
         language: python
         pass_filenames: false
-        files: ^tests/native/benchmarks/callback_peaks(_tests)?\.(cpp|py)$
+        files: ^tests/native/benchmarks/(callback_peaks(_tests)?\.(cpp|py)|workloads\.py)$
       - id: compiler-flags-tests
         name: Compiler flag comparison's reading and summary (PERF-65)
         entry: python tests/native/benchmarks/compiler_flags_tests.py

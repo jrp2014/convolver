@@ -132,5 +132,8 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
     ):
         run(*args, ok=False)
         assert not (root / 'invalid.txt').exists()
+    # Options that contradict each other are a usage error, as for filtering.
+    refused = run('--tune-fft', root / 'invalid.txt', '--fft-plan', 'estimate', ok=False)
+    assert refused.returncode == 2, refused
 
 print('FFT planning, wisdom persistence, direct convolution and error handling passed')

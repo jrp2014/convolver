@@ -15,14 +15,9 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
-from fixtures import TOLERANCE, read_float_wav, wav_header, worst_error
+from fixtures import TOLERANCE, read_float_wav, worst_error, write_float_wav
 
 EXE = str(Path(sys.argv[1]).resolve())
-
-
-def wav(path, values, rate=48000, channels=1):
-    data = struct.pack(f'<{len(values)}f', *values)
-    path.write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(data)) + data)
 
 
 def call(args, code, cwd=None):
@@ -62,8 +57,8 @@ def damaged_audio_reports():
     # A failed direct sound-file leaf must not abort JSON or its valid sibling.
     with tempfile.TemporaryDirectory(prefix='convolver-damaged-') as t:
         d = Path(t)
-        wav(d / 'bad.wav', [float('nan')])
-        wav(d / 'good.wav', [1])
+        write_float_wav(d / 'bad.wav', 48000, [[float('nan')]])
+        write_float_wav(d / 'good.wav', 48000, [[1]])
         (d / 'inner.txt').write_text('bad.wav\ngood.wav\n', encoding='utf-8')
         (d / 'outer.txt').write_text('inner.txt\n', encoding='utf-8')
         r = report(['--inspect', 'bad.wav'], 1, d)
@@ -90,7 +85,7 @@ def filesystem_error_reports():
     with tempfile.TemporaryDirectory(prefix='convolver-symlink-') as t:
         d = Path(t)
         (d / 'loop.cfg').symlink_to('loop.cfg')
-        wav(d / 'good.wav', [1])
+        write_float_wav(d / 'good.wav', 48000, [[1]])
         (d / 'inner.txt').write_text('loop.cfg\ngood.wav\n', encoding='utf-8')
         (d / 'outer.txt').write_text('inner.txt\n', encoding='utf-8')
         r = report(['--inspect', 'loop.cfg'], 1, d)
@@ -113,7 +108,7 @@ def filesystem_error_reports():
         assert len(r['diagnostics']) == 1, r['diagnostics']
         # PERF-46 (jrp, 1 December 2026): passed over, it stops nothing, as
         # a missing IR would not.
-        wav(d / 'ok48.wav', [1])
+        write_float_wav(d / 'ok48.wav', 48000, [[1]])
         (d / 'ir44.cfg').write_text('44100 1 1 0\n0\n0\nloop.cfg\n0\n0\n0\n', encoding='utf-8')
         (d / 'rates.txt').write_text('ir44.cfg\nok48.wav\n', encoding='utf-8')
         r = report(['--inspect', 'rates.txt', '--sample-rate', '48000'], 0, d)
@@ -146,7 +141,7 @@ def raw_filter_reports():
         d = Path(t)
         (d / 'drc.pcm').write_bytes(struct.pack('<2f', 0.5, 0.25))
         (d / 'raw.cfg').write_text('48000 1 1 0\n0\n0\ndrc.pcm\n0\n0\n0\n', encoding='utf-8')
-        wav(d / 'ir.wav', [1])
+        write_float_wav(d / 'ir.wav', 48000, [[1]])
         (d / 'wav.cfg').write_text('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n', encoding='utf-8')
         path = report(['--inspect', 'raw.cfg'], 0, d)['configurations'][0]['paths'][0]['ir']
         assert path['raw_format'] == 'f32le' and path['frames'] == 2, path
@@ -197,7 +192,7 @@ def response_reports():
     with tempfile.TemporaryDirectory(prefix='convolver-response-') as t:
         d = Path(t)
         taps = [0.0, 0.0, 1.0, -0.5, 0.25]
-        wav(d / 'ir.wav', taps)
+        write_float_wav(d / 'ir.wav', 48000, [taps])
         # Input 1 reaches output 1 inverted ("-0") and input 2 at 0.25; input 2 is delayed 0.5 ms.
         (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n', encoding='utf-8')
         plain = report(['--inspect', str(d / 'room.cfg')])
@@ -243,7 +238,7 @@ def response_reports():
             text
         )
         # Silence, and a mono filter played on each of two channels.
-        wav(d / 'silent.wav', [0.0] * 64)
+        write_float_wav(d / 'silent.wav', 48000, [[0.0] * 64])
         silent = report(['--inspect', str(d / 'silent.wav'), '--response'])['configurations'][0]['response']['pairs'][0]
         assert silent['silent'] and all(v is None for v in silent['magnitude_db'])
         assert 'silent' in silent['summary']['frequency']
@@ -282,7 +277,7 @@ def decay_ends():
     rate = 48000
 
     def analyse(d, name, taps):
-        wav(d / name, taps, rate)
+        write_float_wav(d / name, rate, [taps])
         pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
         for band in pair['decay']:
             assert band['range_db'] is None or band['range_db'] >= 0, (name, band['centre_hz'], band['range_db'])
@@ -383,7 +378,7 @@ def decay_times(d, rate):
                     assert time['fit']['nonlinearity_per_mille'] <= 10, (name, time)
 
     def analyse(name, taps):
-        wav(d / name, taps, rate)
+        write_float_wav(d / name, rate, [taps])
         pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
         consistent(pair)
         return pair, pair['decay'][0]
@@ -413,7 +408,7 @@ def decay_times(d, rate):
     cut = [noise.gauss(0, 1) * 10 ** (-3 * n / rate / 0.3) for n in range(rate * 15 // 100)]
     pair, broadband = analyse('cut_noise.wav', cut)
     assert broadband['t20']['seconds'] is None and broadband['t30']['seconds'] is None, broadband
-    assert broadband['t20']['not_given']['check'] in ('end', 'range', 'incomplete'), broadband['t20']
+    assert broadband['t20']['not_given']['check'] == 'end', broadband['t20']
 
 
 def main():
@@ -425,21 +420,21 @@ def main():
     assert b'--syntax-only' in call(['--inspect', '-h'], 0).stdout  # IO-18
     with tempfile.TemporaryDirectory(prefix='convolver-inspect-') as t:
         d = Path(t)
-        wav(d / 'ir.wav', [1, -0.5, 0.25])
-        wav(d / 'ir44.wav', [1], rate=44100)
+        write_float_wav(d / 'ir.wav', 48000, [[1, -0.5, 0.25]])
+        write_float_wav(d / 'ir44.wav', 44100, [[1]])
         (d / 'room.cfg').write_text('48000 2 2 0\n0 0.5\n0 0\nir.wav\n0\n-0 1.25\n1\n', encoding='utf-8')
         (d / 'absent.cfg').write_text('// header\n48000 1 1 0\n0\n0\nmissing.wav\n0\n0\n0\n', encoding='utf-8')
         (d / 'list.txt').write_text('ir44.wav\nabsent.cfg\nroom.cfg\n', encoding='utf-8')
-        wav(d / 'silent.wav', [-0.0] * 16384)
+        write_float_wav(d / 'silent.wav', 48000, [[-0.0] * 16384])
         silent = report(['--inspect', str(d / 'silent.wav'), '--block-size', '128'])['configurations'][0]
         assert silent['resources']['fft_frames'] == 0 and silent['paths'][0]['partitions'] == 0
         assert silent['timing'] == {'latency_frames': 128, 'tail_frames': 16383}
-        wav(d / 'padded.wav', [0.0] * 64 + [0.5] + [-0.0] * (16384 - 65))
+        write_float_wav(d / 'padded.wav', 48000, [[0.0] * 64 + [0.5] + [-0.0] * (16384 - 65)])
         padded = report(['--inspect', str(d / 'padded.wav'), '--block-size', '0'])['configurations'][0]
         assert padded['resources']['fft_frames'] == 128 and padded['paths'][0]['partitions'] == 1
         assert padded['paths'][0]['ir']['frames'] == 16384
         # Declared length still counts against the storage limit.
-        wav(d / 'dense.wav', [0.5] * 16384)
+        write_float_wav(d / 'dense.wav', 48000, [[0.5] * 16384])
         dense = report(['--inspect', str(d / 'dense.wav'), '--block-size', '128'])['configurations'][0]
         assert dense['resources']['accounted_buffer_bytes'] == silent['resources']['accounted_buffer_bytes']
         before = sorted(d.rglob('*'))
@@ -576,9 +571,7 @@ def main():
             assert '�' in data['selection']['path']
             assert any(x['code'] == 'invalid-utf8' for x in data['diagnostics'])
             Path(os.fsdecode(bad)).unlink()
-            (d / (odd + '.cfg')).unlink()
-        else:
-            (d / (odd + '.cfg')).unlink()
+        (d / (odd + '.cfg')).unlink()
 
         # No output, wisdom or other files were created.
         assert sorted(d.rglob('*')) == before, set(d.rglob('*')) ^ set(before)

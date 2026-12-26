@@ -8,12 +8,16 @@
 #include "recent_files.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -200,6 +204,42 @@ void run(const fs::path& dir) {
     }
     require(forget_recent_files() && recent_files().empty(), "Clear Menu");
 
+#ifdef _WIN32
+    // PLUG-129: another program that reads the list for a moment, sharing
+    // reading and writing but not deletion as std::ifstream does, only
+    // delays a save.
+    require(remember_recent_file("/filters/a.cfg"), "remembering");
+    {
+        const std::ifstream held(recent_files_path());
+        require(held.is_open(), "holding the list");
+        require(!remember_recent_file("/filters/held.cfg"), "a held list was replaced");
+    }
+    // The reader lets go 10 ms after the save has written its own file, so a
+    // save that asked once would be refused. More than one try, as a busy
+    // machine can keep the reader past the save's wait.
+    const auto folder = recent_files_path().parent_path();
+    bool saved = false;
+    for (int attempt = 0; attempt < 3 && !saved; ++attempt) {
+        std::ifstream held(recent_files_path());
+        std::atomic<bool> done{false};
+        std::thread reader([&] {
+            const auto writing = [&] {
+                return std::ranges::any_of(fs::directory_iterator(folder), [](const auto& entry) {
+                    return entry.path().extension() == ".tmp";
+                });
+            };
+            while (!done && !writing())
+                std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            held.close();
+        });
+        saved = remember_recent_file("/filters/b.cfg");
+        done = true;
+        reader.join();
+    }
+    require(saved && recent_files().front() == "/filters/b.cfg",
+            "a list held for a moment was not saved: " + joined(recent_files()));
+#endif
 #ifndef _WIN32 // Setting a variable empty removes it on Windows.
     const auto list = recent_files_path();
     fs::remove(list);

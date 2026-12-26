@@ -902,6 +902,25 @@ class WorkCall {
     Instance& p_;
 };
 
+// A request of run()'s that needs no answer: `act` under the control lock,
+// unless the instance is stopping, then `queued` is cleared, last, so that
+// what run() asks for meanwhile (a setting chosen after `act` read it) is
+// queued again. `what` it could not do, for the log.
+LV2_Worker_Status settle(Instance& p, const char* what, std::atomic<bool>& queued,
+                         const auto& act) noexcept {
+    try {
+        std::lock_guard lock(p.control);
+        p.retire();
+        if (!p.stopping.load(std::memory_order_relaxed))
+            act();
+    } catch (const std::exception& e) { // The lock could not be taken.
+        p.log_error(
+            [&] { return "The LV2 worker could not " + std::string(what) + ". " + e.what(); });
+    }
+    queued.store(false, std::memory_order_release);
+    return LV2_WORKER_SUCCESS;
+}
+
 LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
                        LV2_Worker_Respond_Handle target, std::uint32_t size, const void* data) {
     auto& p = *static_cast<Instance*>(handle);
@@ -910,56 +929,17 @@ LV2_Worker_Status work(LV2_Handle handle, LV2_Worker_Respond_Function respond,
     if (size < sizeof r)
         return LV2_WORKER_ERR_UNKNOWN;
     std::memcpy(&r, data, sizeof r);
-    if (r.kind == RequestKind::faults) { // DIAG-1: run()'s fault report; no answer.
-        try {
-            std::lock_guard lock(p.control);
-            p.retire();
+    if (r.kind == RequestKind::faults) // DIAG-1: run()'s fault report.
+        return settle(p, "report audio faults", p.fault_report_queued, [&]() noexcept {
             // Faults counted since run() asked are covered too.
-            if (!p.stopping.load(std::memory_order_relaxed))
-                p.faults_reported.store(p.log_faults(), std::memory_order_relaxed);
-        } catch (const std::exception& e) {
-            p.log_error([&] {
-                return std::string("The LV2 worker could not report audio faults. ") + e.what();
-            });
-        } catch (...) {
-            p.log_error("The LV2 worker could not report audio faults.");
-        }
-        p.fault_report_queued.store(false, std::memory_order_release);
-        return LV2_WORKER_SUCCESS;
-    }
-    if (r.kind == RequestKind::gain_mode) { // PLUG-10; no answer.
-        try {
-            std::lock_guard lock(p.control);
-            p.retire();
-            if (!p.stopping.load(std::memory_order_relaxed))
-                apply_gain_mode(p);
-        } catch (const std::exception& e) {
-            p.log_error([&] {
-                return std::string("The LV2 worker could not apply Gain mode. ") + e.what();
-            });
-        } catch (...) {
-            p.log_error("The LV2 worker could not apply Gain mode.");
-        }
-        // After `gain_mode_setting.settled`: a mode chosen meanwhile asks again.
-        p.gain_mode_setting.queued.store(false, std::memory_order_release);
-        return LV2_WORKER_SUCCESS;
-    }
-    if (r.kind == RequestKind::latency) { // LV2-7; no answer.
-        try {
-            std::lock_guard lock(p.control);
-            p.retire();
-            if (!p.stopping.load(std::memory_order_relaxed))
-                apply_latency(p);
-        } catch (const std::exception& e) {
-            p.log_error(
-                [&] { return std::string("The LV2 worker could not apply Latency. ") + e.what(); });
-        } catch (...) {
-            p.log_error("The LV2 worker could not apply Latency.");
-        }
-        // After `latency_setting.settled`: a Latency chosen meanwhile asks again.
-        p.latency_setting.queued.store(false, std::memory_order_release);
-        return LV2_WORKER_SUCCESS;
-    }
+            p.faults_reported.store(p.log_faults(), std::memory_order_relaxed);
+        });
+    if (r.kind == RequestKind::gain_mode) // PLUG-10
+        return settle(p, "apply Gain mode", p.gain_mode_setting.queued,
+                      [&]() noexcept { apply_gain_mode(p); });
+    if (r.kind == RequestKind::latency) // LV2-7
+        return settle(p, "apply Latency", p.latency_setting.queued,
+                      [&]() noexcept { apply_latency(p); });
     if (r.kind != RequestKind::file || r.generation == 0)
         return LV2_WORKER_ERR_UNKNOWN;
     // A damaged request is still answered, as a failure, so the status does
@@ -1076,18 +1056,18 @@ void request_file(Instance& p, const LV2_Atom* value) {
         refuse_request(p, generation, false);
 }
 
-// ROBUST-18: the value of `key` among the properties of an object that lie
-// in `bytes` from offset `first` to `last` (the end of the object's body),
-// or null, read only where every property up to it lies wholly inside the
-// object, whatever sizes the host's bytes claim (lv2_atom_object_get()
-// checks only where each property starts). It walks the host's buffer, not
-// the object's struct, as read_messages() does.
 // An atom's size rounded up to 8 bytes, as lv2_atom_pad_size() does, but
 // in 64 bits, where a size near 4 GiB cannot wrap to 0 (ROBUST-21).
 constexpr std::uint64_t padded(std::uint64_t size) noexcept {
     return (size + 7U) & ~std::uint64_t{7};
 }
 
+// ROBUST-18: the value of `key` among the properties of an object that lie
+// in `bytes` from offset `first` to `last` (the end of the object's body),
+// or null, read only where every property up to it lies wholly inside the
+// object, whatever sizes the host's bytes claim (lv2_atom_object_get()
+// checks only where each property starts). It walks the host's buffer, not
+// the object's struct, as read_messages() does.
 const LV2_Atom* object_value(const std::uint8_t* bytes, std::size_t first, std::size_t last,
                              LV2_URID key) noexcept {
     std::size_t at = first;
@@ -1178,11 +1158,6 @@ void write_notification(Instance& p) {
     lv2_atom_forge_pop(&forge, &sequence);
 }
 
-// The processor's fault total, while it exists.
-std::uint64_t fault_total(const Instance& p) {
-    return p.playing ? p.playing->faults().total() : 0;
-}
-
 Status shown_status(const Instance& p) {
     if (p.requested.load(std::memory_order_relaxed) > p.answered)
         return Status::loading;
@@ -1201,7 +1176,7 @@ Status shown_status(const Instance& p) {
 // schedule_work(), so a work() that runs inside it, or on a quick worker
 // thread, stores last (faults_reported, DIAG-46).
 void report_faults(Instance& p) {
-    const auto total = fault_total(p);
+    const auto total = p.playing ? p.playing->faults().total() : 0;
     const auto previous = p.faults_reported.load(std::memory_order_relaxed);
     // Only for faults no report was scheduled for yet.
     if (!p.schedule || !p.playing || !p.playing->faults_since_clear() || total <= previous ||

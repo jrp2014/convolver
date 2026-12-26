@@ -284,8 +284,12 @@ AUVAL_PID=""
 INTEL_INSTALLED=""
 stop_auval() {
   [ -n "$AUVAL_PID" ] || return 0
+  # The loop is held still while its auval is ended: otherwise it could start
+  # another one in between, which nothing would then stop.
+  kill -STOP "$AUVAL_PID" 2>/dev/null
   pkill -P "$AUVAL_PID" 2>/dev/null
   kill "$AUVAL_PID" 2>/dev/null
+  kill -CONT "$AUVAL_PID" 2>/dev/null
   wait "$AUVAL_PID" 2>/dev/null
   AUVAL_PID=""
 }

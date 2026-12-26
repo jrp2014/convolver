@@ -143,22 +143,6 @@ std::string vst3_class_id() {
 }
 
 namespace {
-// PERF-28: each container is built from the state's encoded bytes, so one
-// encoding serves every format a preset is written in (PresetData).
-std::vector<std::byte> component_bytes(std::span<const std::byte> encoded) {
-    std::vector<std::byte> out;
-    out.reserve(encoded.size() + 4);
-    append_le32(out, static_cast<std::uint32_t>(encoded.size()));
-    out.insert(out.end(), encoded.begin(), encoded.end());
-    return out;
-}
-} // namespace
-
-std::vector<std::byte> vst3_component_state(const HostState& state) {
-    return component_bytes(encode_host_state(state));
-}
-
-namespace {
 bool storable_filter_name(std::string_view file_name) {
     return !file_name.empty() && file_name.size() <= max_filter_name_bytes &&
            valid_preset_text(file_name);
@@ -193,8 +177,7 @@ std::vector<std::byte> vst3_file(std::span<const std::byte> encoded,
     // stream, and a controller stream when there is a name, writes exactly
     // these bytes.
     // PERF-36: the component state (its length, then the encoded state) goes
-    // straight into the file's buffer, as component_bytes() would give it,
-    // rather than through a second whole-filter copy.
+    // straight into the file's buffer to avoid a second whole-filter copy.
     const std::size_t component = 4 + encoded.size();
     const auto controller = name.name.empty() || name.identity.empty()
                                 ? std::string()
@@ -441,12 +424,11 @@ std::string base64(std::span<const std::byte> data) {
 namespace {
 std::string au_text(std::span<const std::byte> encoded, std::string_view name,
                     std::string_view filter_file_name) {
-    const bool named =
-        !filter_file_name.empty() && filter_file_name.size() <= max_filter_name_bytes &&
-        valid_preset_text(filter_file_name) && std::ranges::none_of(filter_file_name, [](char c) {
-            // VST3-31: DEL too, as every other name check here.
-            return static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
-        });
+    const bool named = storable_filter_name(filter_file_name) &&
+                       std::ranges::none_of(filter_file_name, [](char c) {
+                           // VST3-31: DEL too, as every other name check here.
+                           return static_cast<unsigned char>(c) < 0x20 || c == 0x7F;
+                       });
     auto code = [](std::string_view four) {
         return std::to_string(static_cast<std::int32_t>(identity::four_char(four)));
     };

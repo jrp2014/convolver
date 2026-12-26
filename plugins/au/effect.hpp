@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -286,7 +285,7 @@ class Effect final : public ausdk::AUBase {
     // (memory ran out building the message) still fails a first load, as
     // silence_failed_first_load() says; then notifies. Takes the control lock.
     void fail_unrecorded() noexcept;
-    void timing_changed();
+    void timing_changed() noexcept;
     // AU-17: tells the host's property listeners about the unit's own
     // changes (the `notice_*` bits), on the main thread. AUBase keeps its
     // listeners in a plain vector that hosts change on their main thread
@@ -299,6 +298,13 @@ class Effect final : public ausdk::AUBase {
     static constexpr std::uintptr_t notice_latency = 1, notice_tail = 2, notice_report = 4,
                                     notice_class_info = 8, notice_present_preset = 16,
                                     notice_load = 32;
+    static constexpr std::array<std::pair<AudioUnitPropertyID, std::uintptr_t>, 6> told_on_main{
+        {{kAudioUnitProperty_Latency, notice_latency},
+         {kAudioUnitProperty_TailTime, notice_tail},
+         {report_property, notice_report},
+         {kAudioUnitProperty_ClassInfo, notice_class_info},
+         {kAudioUnitProperty_PresentPreset, notice_present_preset},
+         {load_property, notice_load}}};
     void tell_listeners(std::uintptr_t notices) noexcept;
     void deliver_notices(std::uintptr_t notices) noexcept;
     // ROBUST-19: writes a line to the Convolver log (HostLines::add(),
@@ -468,8 +474,10 @@ class Effect final : public ausdk::AUBase {
     std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
     std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
         refused_outputs_{0}, refused_bus_{0};
-    std::atomic<std::uint64_t> refused_renders_{0}; // Each refusal recorded above.
-    std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control lock.
+    // A sequence lock over the record above, with one writer, the audio
+    // thread, as VST3's (AU-24): odd while the figures change.
+    std::atomic<std::uint32_t> refusal_sequence_{0};
+    std::uint32_t refusal_explained_ = 0; // The sequence last logged; control lock.
     detail::SkippedCalls<1> skipped_;
     // Audio thread: Render ran in the render in progress (render_entry()),
     // so an error from it is Render's own, already counted.

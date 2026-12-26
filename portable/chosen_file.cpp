@@ -15,28 +15,39 @@ namespace {
 constexpr const char* use_instead =
     "Choose a .vstpreset that a VST3 host saved from Convolver or that convolver-preset made, "
     "or choose the filter itself (an IR file, .cfg or configuration list).";
-} // namespace
-
+// As read_filter_file(), and for a .vstpreset (by its name's ending, in any
+// letter case): its filter, with the Gain, Mix and Latency it holds in
+// HostState::settings for the adapter to apply when the filter is accepted
+// (none in a preset from convolver-preset or, until PLUG-35, one saved at
+// the default settings, so the current ones stay). Its bypass flag is
+// cleared: the host's Bypass stays as it is. `host`, `settled` and
+// `keep_unsuited` as for read_filter_file() (PLUG-27, PLUG-42). The preset is not checked
+// against `host` here: the adapter's HostFilter::load() checks it as for a
+// preset from the host's menu. `files` receives the preset alone. A
+// preset that cannot be read, belongs to another plug-in, is damaged or
+// holds no filter is refused with `failure` saying what to do. PLUG-53:
+// the preset's own name stays in HostState::preset_name, and `filter_name`
+// receives the filter file's name its controller state keeps (empty when it
+// keeps none, and for any file that is not a .vstpreset), for the window to
+// show beside the preset's name.
 std::optional<HostState> read_chosen_file(const std::string& path,
                                           const std::optional<HostLayout>& host,
                                           const detail::SoundFiles& reader,
                                           FilterFileFailure& failure,
-                                          std::vector<std::string>* files, bool settled,
-                                          bool keep_unsuited, std::string* filter_name) {
-    if (filter_name)
-        filter_name->clear();
+                                          std::vector<std::string>& files, bool settled,
+                                          bool keep_unsuited, std::string& filter_name) {
+    filter_name.clear();
     std::filesystem::path file;
     try {
         file = detail::utf8_path(path);
     } catch (const std::exception&) {
         // Not a name this system can use (a damaged Recent entry):
         // read_filter_file() refuses it with its explanation.
-        return read_filter_file(path, host, reader, failure, files, settled, keep_unsuited);
+        return read_filter_file(path, host, reader, failure, &files, settled, keep_unsuited);
     }
     if (presets::format_for(file) != presets::Format::vst3)
-        return read_filter_file(path, host, reader, failure, files, settled, keep_unsuited);
-    if (files)
-        files->clear();
+        return read_filter_file(path, host, reader, failure, &files, settled, keep_unsuited);
+    files.clear();
     failure = {};
     HostState state;
     std::string kept_name;
@@ -86,12 +97,11 @@ std::optional<HostState> read_chosen_file(const std::string& path,
         return std::nullopt;
     }
     state.bypass = false;
-    if (files)
-        files->push_back(path);
-    if (filter_name)
-        *filter_name = std::move(kept_name);
+    files.push_back(path);
+    filter_name = std::move(kept_name);
     return state;
 }
+} // namespace
 
 ChosenFileCheck chosen_file_check(const HostFilter& filter, HostLoadCheck check,
                                   std::optional<HostLayout> host) noexcept {
@@ -122,8 +132,8 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
         if (inserted)
             entry->second = detail::file_stamp(file);
     };
-    chosen.state = read_chosen_file(path, check.host, observed, chosen.failure, &r.files,
-                                    check.settled, check.keep_unsuited, &r.name);
+    chosen.state = read_chosen_file(path, check.host, observed, chosen.failure, r.files,
+                                    check.settled, check.keep_unsuited, r.name);
     if (chosen.state) {
         r.stamps.reserve(r.files.size());
         for (const auto& file : r.files)

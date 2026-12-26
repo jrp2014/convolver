@@ -37,17 +37,15 @@ inline constexpr std::string_view au_filter_name_key = "convolver-filter-name";
 inline constexpr std::string_view lv2_state_suffix = "state";
 std::string lv2_state_uri();
 
-// VST3: what IComponent::getState writes (a little-endian length, then the
-// encoded state), and a complete .vstpreset holding it as the 'Comp' chunk,
-// byte-identical to Steinberg's PresetFile::savePreset.
 std::string vst3_class_id(); // 32 uppercase hex digits, as in .vstpreset headers
-std::vector<std::byte> vst3_component_state(const HostState&);
 // PLUG-31: the controller state that names the filter of `state` as the
 // window does after a file is chosen (PLUG-22): `file_name` (the filter
 // file's name with its extension, never its folder) with the filter's
 // identity. None (two empty strings) without a filter, or for a name that is
 // empty, not valid UTF-8, or longer than max_filter_name_bytes.
 vst3::ControllerState vst3_filter_name(const HostState&, std::string_view file_name);
+// A .vstpreset holds the little-endian length and encoded state in 'Comp',
+// byte-identical to Steinberg's PresetFile::savePreset.
 // With a name, the preset also holds it as the 'Cont' chunk (the controller
 // state), as savePreset writes it with a controller stream.
 std::vector<std::byte> vst3_preset(const HostState&, const vst3::ControllerState& name = {});

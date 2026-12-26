@@ -31,11 +31,10 @@ class ResponsePlot {
     // The window class, registered by the first window and removed by the last.
     static void register_class(HMODULE module);
     static void unregister_class(HMODULE module);
-    // Takes over `window`, a child of plot_class made by the editor (so it
-    // has the editor's keyboard handling); `font` for its figures, `scale`
-    // the window's pixels per 1/96 inch.
+    // The editor creates this child window and handles its keyboard input.
     void attach(HWND window, Hooks hooks);
     void detach();
+    // The font for the figures and the window's pixels per 1/96 inch.
     void set_style(HFONT font, double scale, bool contrast);
     void show(const view::ResponseContent& content);
     // Show Cursor; the cursor also shows while the plot has the focus.

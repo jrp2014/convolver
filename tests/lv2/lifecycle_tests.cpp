@@ -29,14 +29,6 @@ using namespace convolver;
 namespace lc = convolver::plugin_test::lifecycle;
 namespace guard = convolver::plugin_test::audio_guard;
 // LV2-13: whether the guard sees the plug-in library's allocations (below).
-#if defined(__APPLE__) && defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define CONVOLVER_LV2_ASAN_ON_MACOS 1
-#endif
-#endif
-#if defined(__APPLE__) && defined(__SANITIZE_ADDRESS__)
-#define CONVOLVER_LV2_ASAN_ON_MACOS 1
-#endif
 #if defined(CONVOLVER_LV2_ASAN_ON_MACOS)
 constexpr bool guard_sees_plugin = false;
 #else
@@ -211,6 +203,10 @@ class Lv2 final : public lc::Driver {
         set_bypass(bypass); // The host restores its port values.
         plugin_->gain = gain;
         const bool accepted = plugin_->restore(saved.all) == LV2_STATE_SUCCESS;
+        if (plugin_->log.contains(LV2_LOG__Error, "had failed to load when it was saved") !=
+            decode_host_state(saved.bytes).failed)
+            throw std::runtime_error(
+                "the log explains a saved failure when a session is reopened, and only then");
         if (active)
             plugin_->activate();
         return accepted;
@@ -219,12 +215,7 @@ class Lv2 final : public lc::Driver {
         return decode_host_state(plugin_->save().bytes);
     }
     std::string saved_path() override {
-        const auto saved = plugin_->save();
-        if (!saved.filter)
-            return {};
-        const auto& v = saved.filter->value;
-        return {reinterpret_cast<const char*>(v.data()),
-                strnlen(reinterpret_cast<const char*>(v.data()), v.size())};
+        return plugin_->save().path();
     }
     void refresh() override {
         // The first run() delivers the worker's answers after it, the
@@ -396,6 +387,9 @@ int main(int argc, char** argv) {
              {"start state-A play state-empty file-refused listen",
               "start state-A play empty-map file-refused listen",
               "start file-A state-empty file-refused listen",
+              // PLUG-23: bypass after a failed load is silent, not dry. The
+              // shorter enumerations never reach it.
+              "start state-failed bypass reset listen",
               // Out of memory at each allocation of a state
               // restore: first load, replacement, inactive,
               // and over a filter file.
@@ -407,7 +401,12 @@ int main(int argc, char** argv) {
             if (guard_sees_plugin || std::string_view(s).find("starved") == std::string_view::npos)
                 options.fixed.push_back(lc::parse(s));
         std::size_t failures = 0;
-        for (const lc::Host h : {lc::Host{48000, 2, 2}, lc::Host{48000, 1, 2}}) {
+        // The last two layouts, one operation shorter for time: one output, which
+        // bypass treats differently after a failed load (PLUG-23), and more
+        // outputs than inputs by far.
+        for (const auto& [h, shorter] :
+             {std::pair{lc::Host{48000, 2, 2}, 0U}, std::pair{lc::Host{48000, 1, 2}, 0U},
+              std::pair{lc::Host{48000, 1, 1}, 1U}, std::pair{lc::Host{48000, 2, 6}, 1U}}) {
             auto filters = lc::make_filters(h);
             const auto folder =
                 work / ("lifecycle-" + std::to_string(h.inputs) + "-" + std::to_string(h.outputs));
@@ -422,6 +421,7 @@ int main(int argc, char** argv) {
                 if (worker == host::Worker::deferred && guard_sees_plugin)
                     driver.check_refused_response(h, filters.a_file);
                 auto o = options;
+                o.length = std::max<std::size_t>(o.length, shorter + 1) - shorter;
                 if (worker == host::Worker::none)
                     o.length = std::min<std::size_t>(o.length, 2);
                 else

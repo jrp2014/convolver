@@ -95,12 +95,18 @@ class JackServer:
                 api.lib.jack_client_close(client)
                 return
             if self.process.poll() is not None or time.monotonic() > deadline:
-                self.stop()
+                self.end_process()
                 self.log.seek(0)
-                raise AssertionError(f'jackd did not start:\n{self.log.read()}')
+                reason = self.log.read()
+                self.log.close()
+                raise AssertionError(f'jackd did not start:\n{reason}')
             time.sleep(0.2)
 
     def stop(self):
+        self.end_process()
+        self.log.close()
+
+    def end_process(self):
         if self.process.poll() is None:
             self.process.terminate()
             try:
@@ -108,7 +114,6 @@ class JackServer:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
-        self.log.close()
 
 
 def play(server, sources, sinks, sound, frames):

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PERF-2 experiment (7 November 2026): ways of making long reverbs cheaper,
-// including zero latency, measured beside today's uniform engine and
+// including zero latency, measured beside convolver::Engine and
 // KlangFalter's two-stage engine. Nothing here is used by the product.
 //
 // Candidates, all single input to single output per path:
-//   engine       convolver::Engine: uniform partitions of the Latency block B,
-//                latency B (today's product).
+//   engine       This build's convolver::Engine: uniform partitions of the
+//                Latency block B, latency B, when the figures of 7 November
+//                were taken; non-uniform since 0.13.2.
 //   nonuniform   Partitions that grow from a small first block to a largest
 //                block (Gardner 1995; Garcia 2002), built from the same FFT
 //                and multiply-accumulate kernels as the engine. With latency 0

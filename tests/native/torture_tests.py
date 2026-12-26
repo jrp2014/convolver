@@ -22,19 +22,19 @@ from array import array
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugins'))
-from fixtures import wav_header
+from fixtures import riff_chunks, to_float32, wav_header
 
 RATE = 48000
 FLT_MIN = 2.0**-126  # The smallest normal float.
 
 
-def float_wave(path, samples, channels=1, rate=RATE):
-    """A canonical 32-bit float WAV of interleaved `samples`."""
+def float_wave(path, samples, rate=RATE):
+    """A canonical mono 32-bit float WAV of `samples`."""
     data = array('f', samples)
     if sys.byteorder != 'little':
         data.byteswap()
     payload = data.tobytes()
-    Path(path).write_bytes(wav_header(rate, channels, tag=3, bits=32, data_size=len(payload)) + payload)
+    Path(path).write_bytes(wav_header(rate, 1, tag=3, bits=32, data_size=len(payload)) + payload)
     return path
 
 
@@ -50,21 +50,12 @@ def pcm_wave(path, values, bits, channels=1, rate=RATE):
 def read_wave(path):
     """(format tag, bits, channels, rate, samples): float samples as an array
     of doubles, integer ones as a tuple of ints. Other chunks are skipped."""
-    data = Path(path).read_bytes()
-    assert data[:4] == b'RIFF' and data[8:12] == b'WAVE', path
-    pos, fmt, payload = 12, None, None
-    while pos + 8 <= len(data):
-        tag, size = struct.unpack_from('<4sI', data, pos)
-        if tag == b'fmt ':
-            code, channels, rate, _, _, bits = struct.unpack_from('<HHIIHH', data, pos + 8)
-            if code == 0xFFFE:
-                code = struct.unpack_from('<H', data, pos + 32)[0]
-            fmt = (code, bits, channels, rate)
-        elif tag == b'data':
-            payload = data[pos + 8 : pos + 8 + size]
-        pos += 8 + size + (size & 1)
-    assert fmt is not None and payload is not None, path
-    code, bits, _, _ = fmt
+    chunks = riff_chunks(path)
+    header, payload = chunks[b'fmt '], chunks[b'data']
+    code, channels, rate, _, _, bits = struct.unpack_from('<HHIIHH', header)
+    if code == 0xFFFE:
+        code = struct.unpack_from('<H', header, 24)[0]
+    fmt = (code, bits, channels, rate)
     if code == 3:
         values = array('f')
         values.frombytes(payload)
@@ -85,11 +76,6 @@ def render(exe, ir, source, out, *extra):
     text = p.stderr.decode(errors='replace').replace('\r\n', '\n')
     assert p.returncode == 0, (args, p.returncode, text)
     return text
-
-
-def to_float(x):
-    """x rounded to single precision, as a float WAV stores it."""
-    return struct.unpack('<f', struct.pack('<f', x))[0]
 
 
 # The filters. Each is deterministic, so a failure reproduces.
@@ -178,7 +164,7 @@ def unit_impulse_tests(exe, d):
     size; the padding adds exact silence. A delayed impulse is a pure delay
     within float rounding, the last tap of a 10 s filter included."""
     r = random.Random(0xD1AC)
-    x = array('d', (to_float(r.uniform(-1, 1)) for _ in range(20000)))
+    x = array('d', (to_float32(r.uniform(-1, 1)) for _ in range(20000)))
     x[0], x[1], x[2] = 1.0, -1.0, FLT_MIN  # Full scale both ways, and the smallest normal float.
     source = float_wave(d / 'dirac-in.wav', x)
     out = d / 'dirac-out.wav'

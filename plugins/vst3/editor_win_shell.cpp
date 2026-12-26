@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-105: the Windows shell for Convolver's Windows window
 // (editor_win_shell.hpp).
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0A00 // Windows 10, as editor_win.cpp.
-#endif
-#ifndef WINVER
-#define WINVER _WIN32_WINNT
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include "editor_win_target.hpp"
+
 #include "editor_win_shell.hpp"
+
 #include "editor_win_resources.hpp"
 
 #include <shlobj.h>

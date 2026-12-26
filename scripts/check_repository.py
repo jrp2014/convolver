@@ -112,6 +112,10 @@ TODO_DEFINITION = re.compile(r'^- \[([ xX])\] \*\*([A-Z][A-Z0-9]*-\d+) — ', re
 # files counts as defined and done. The files are dated records, so an ID may
 # appear in more than one of them.
 TODO_ARCHIVE = 'docs/archive/todo/'
+# Parked, dormant and conditional items moved out of TODO.md (DOC-107).
+# An unticked line here counts as defined and open without needing a row in
+# the Execution priorities of TODO.md.
+TODO_DEFERRED = 'docs/project/deferred.md'
 # Change fragments (DOC-20): each pull request's entries for the changelog,
 # the done list and the decisions log, until scripts/fold_changes.py folds
 # them in. A ticked line in one counts as defined and done.
@@ -195,6 +199,20 @@ def check_todo_ids(root, files, errors):
         if identifier in defined:
             errors.append(f'TODO.md: {identifier} is defined more than once; IDs must be unique')
         defined[identifier] = done
+    if (root / TODO_DEFERRED).exists():
+        for match in TODO_DEFINITION.finditer(read(root, TODO_DEFERRED)):
+            done, identifier = match.group(1) != ' ', match.group(2)
+            if done:
+                errors.append(
+                    f'{TODO_DEFERRED}: {identifier} is ticked; finished items belong in a fragment or {TODO_ARCHIVE}'
+                )
+            elif identifier in defined:
+                errors.append(
+                    f'{TODO_DEFERRED}: {identifier} is already defined in TODO.md or {TODO_DEFERRED}; '
+                    'IDs must be unique'
+                )
+            else:
+                defined[identifier] = False
     archived = set()
     for name in files:
         if name.startswith(TODO_ARCHIVE) and name.endswith('.md'):
@@ -220,8 +238,8 @@ def check_todo_ids(root, files, errors):
                 errors.append(f'{name}: {identifier} is not ticked; a fragment lists only finished items')
             elif identifier in defined:
                 errors.append(
-                    f'{name}: {identifier} is already defined in TODO.md or {TODO_ARCHIVE}; '
-                    'remove its open item from TODO.md, or give reopened work a new ID'
+                    f'{name}: {identifier} is already defined in TODO.md, {TODO_DEFERRED} or {TODO_ARCHIVE}; '
+                    'remove its open item from TODO.md or deferred.md, or give reopened work a new ID'
                 )
             else:
                 defined[identifier] = True
@@ -279,13 +297,19 @@ def claims(title, records, known):
 
 def base_ids(root):
     """The first parent of the PR merge is the base, before this PR's claims."""
-    names = git('ls-tree', '-rz', '--name-only', 'HEAD^1', '--', 'TODO.md', FRAGMENTS, TODO_ARCHIVE, cwd=root)
+    names = git(
+        'ls-tree', '-rz', '--name-only', 'HEAD^1', '--', 'TODO.md', TODO_DEFERRED, FRAGMENTS, TODO_ARCHIVE, cwd=root
+    )
     ids = set()
     for name in names.split('\0'):
-        if name == 'TODO.md' or is_fragment(name) or (name.startswith(TODO_ARCHIVE) and name.endswith('.md')):
+        if (
+            name in ('TODO.md', TODO_DEFERRED)
+            or is_fragment(name)
+            or (name.startswith(TODO_ARCHIVE) and name.endswith('.md'))
+        ):
             text = git('show', 'HEAD^1:' + name, cwd=root)
             for match in TODO_DEFINITION.finditer(done_section(text) if is_fragment(name) else text):
-                if name == 'TODO.md' or match.group(1) != ' ':
+                if name in ('TODO.md', TODO_DEFERRED) or match.group(1) != ' ':
                     ids.add(match.group(2))
     return ids
 
@@ -311,7 +335,7 @@ def pull_records(repo, number):
     records = {}
     for item in pages(f'/repos/{repo}/pulls/{number}/files?', limit=3000):
         name = item['filename']
-        if item['status'] == 'removed' or not (name == 'TODO.md' or is_fragment(name)):
+        if item['status'] == 'removed' or not (name in ('TODO.md', TODO_DEFERRED) or is_fragment(name)):
             continue
         blob = github(f'/repos/{repo}/git/blobs/{item["sha"]}')
         if blob['encoding'] != 'base64':

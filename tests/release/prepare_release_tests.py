@@ -756,11 +756,15 @@ class ProductionTests(Fixture):
         before jrp authorizes a release (true since 1.0's, 6 December 2026)."""
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         policy['production_enabled'] = False
-        requirements = self.temp / 'disabled'
-        (requirements / 'packaging').mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
-        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy), encoding='utf-8')
-        return requirements / 'packaging/release-policy.json'
+        return self.checkout_with(policy)
+
+    def checkout_with(self, policy):
+        """The release policy's path in a stand-in for this checkout that holds `policy`."""
+        path = self.temp / 'requirements/packaging/release-policy.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'VERSION', path.parents[1] / 'VERSION')
+        path.write_text(json.dumps(policy), encoding='utf-8')
+        return path
 
     def test_refuses_while_production_is_disabled(self):
         # production_enabled is false until jrp authorizes a release.
@@ -818,11 +822,7 @@ class ProductionTests(Fixture):
         policy = json.loads((self.tagged / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         for platform in policy['platforms']:
             platform['production'] = {'signed': True, 'unverified': []}
-        requirements = self.temp / 'requirements'
-        (requirements / 'packaging').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
-        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy), encoding='utf-8')
-        _, problems = self.production(dry_run=True, requirements=requirements / 'packaging/release-policy.json')
+        _, problems = self.production(dry_run=True, requirements=self.checkout_with(policy))
         self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip: not signed', problems)
         _, problems = self.production(dry_run=True)
         self.assertNotIn(f'Convolver-{self.version}-windows-x86_64.zip: not signed', problems)
@@ -830,11 +830,7 @@ class ProductionTests(Fixture):
     def test_a_platform_without_requirements_is_listed(self):
         policy = json.loads((ROOT / 'packaging/release-policy.json').read_text(encoding='utf-8'))
         del policy['platforms'][0]['production']
-        requirements = self.temp / 'requirements'
-        (requirements / 'packaging').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'VERSION', requirements / 'VERSION')
-        (requirements / 'packaging/release-policy.json').write_text(json.dumps(policy), encoding='utf-8')
-        _, problems = self.production(dry_run=True, requirements=requirements / 'packaging/release-policy.json')
+        _, problems = self.production(dry_run=True, requirements=self.checkout_with(policy))
         self.assertIn(
             f'Convolver-{self.version}-windows-x86_64.zip: the release policy gives no production rules '
             'for windows-x86_64',

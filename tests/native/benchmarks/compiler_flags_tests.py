@@ -7,16 +7,14 @@ so these check what it reads and writes: the engine tests' worst oracle
 error, the variants it builds, and a summary that names a failed oracle.
 """
 
-import importlib.util
 import pathlib
 import sys
 import unittest
 
 sys.dont_write_bytecode = True
+import compiler_flags as flags  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location('compiler_flags', HERE / 'compiler_flags.py')
-flags = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(flags)
 
 # convolver_engine_tests' report (tests/native/engine_tests.cpp), each line cut short.
 REPORT = (
@@ -54,7 +52,6 @@ class Variants(unittest.TestCase):
             {'name': 'O3-lto', 'flags': '-O3 -DNDEBUG', 'source': source, 'lto': True, 'avx2': True},
         )
         self.assertFalse(flags.parse_variant('O3-baseline=-O3|baseline', source)['avx2'])
-        self.assertFalse(flags.parse_variant('O3=-O3', source, no_avx2=True)['avx2'])
         with self.assertRaisesRegex(ValueError, 'unknown variant option pgo'):
             flags.parse_variant('O3=-O3|pgo', source)
 

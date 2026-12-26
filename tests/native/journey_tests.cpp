@@ -74,17 +74,21 @@ void choose(Loaded& into, const fs::path& path, const HostLayout& host) {
         std::move(request));
     require(into.playback.has_value(), path.filename().string() + " was not installed");
 }
-// What the window's List entry line says for `host` (HOST-17 (2)): empty
-// when the filter is not a list.
-std::string list_entry(const HostFilter& f, const HostLayout& host) {
+HostReport journey_report(const HostFilter& filter, const HostLayout& host,
+                          std::size_t max_frames = 0) {
     HostReportFacts facts;
     facts.format = "Journey #1";
     facts.host = host;
-    facts.max_frames = 64;
+    facts.max_frames = max_frames;
     facts.running = true;
+    return host_report(filter, facts);
+}
+// What the window's List entry line says for `host` (HOST-17 (2)): empty
+// when the filter is not a list.
+std::string list_entry(const HostFilter& f, const HostLayout& host) {
     // Named first: MSVC does not extend the life of a temporary whose base
     // class member a range-for walks.
-    const auto report = host_report(f, facts);
+    const auto report = journey_report(f, host, 64);
     for (const auto& [label, value] : report.reference)
         if (label == "List entry")
             return value;
@@ -262,31 +266,23 @@ void long_reverb_small_buffers(const fs::path& dir, std::size_t block) {
     }
 }
 
-// Plays one impulse on each input, input c at frame 50c with value c + 1,
-// for `frames` frames at 64-frame callbacks.
-std::vector<Taps> impulses(std::size_t inputs) {
-    std::vector<Taps> in(inputs);
-    for (std::size_t c = 0; c < inputs; ++c)
-        in[c][50 * c] = static_cast<float>(c + 1);
-    return in;
-}
-// Checks `out` against what `paths` give for impulses(inputs): each path is
-// its taps, its input and output channel, a gain and a delay in frames.
+// Distinguish the two inputs by both the frame and the amplitude of their impulses.
+const std::vector<Taps> impulses{{{0, 1.f}}, {{50, 2.f}}};
+// Each route gives the taps, input and output channel, gain and delay in frames.
 struct Leg {
     const Taps* taps;
     std::size_t input, output;
     float gain = 1;
     std::size_t delay = 0;
 };
-void check_routes(const std::vector<std::vector<float>>& out, std::size_t inputs,
-                  const std::vector<Leg>& routes, const std::string& what) {
-    const auto in = impulses(inputs);
+void check_routes(const std::vector<std::vector<float>>& out, const std::vector<Leg>& routes,
+                  const std::string& what) {
     for (std::size_t o = 0; o < out.size(); ++o) {
         Taps expected;
         for (const auto& r : routes)
             if (r.output == o) {
                 Taps delayed;
-                for (const auto& [t, v] : in[r.input])
+                for (const auto& [t, v] : impulses[r.input])
                     delayed[t + r.delay] = v;
                 add_response(expected, delayed, *r.taps, r.gain);
             }
@@ -315,7 +311,7 @@ void list_after_rate_change(const fs::path& dir) {
     require(l.filter.list() && l.filter.list()->size() == 2, "the list not kept whole");
     const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
     const std::vector<Leg> slow_routes{{&slow[0], 0, 0}, {&slow[1], 1, 1}};
-    check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
+    check_routes(play(*l.playback, at48, impulses, 200, 64), fast_routes,
                  "the list chosen at 48 kHz");
     const std::string slow_entry = "slow.wav (entry 1; the list keeps 2 entries)",
                       fast_entry = "fast.wav (entry 2; the list keeps 2 entries)";
@@ -330,7 +326,7 @@ void list_after_rate_change(const fs::path& dir) {
                            const std::string& what) {
         auto started = f.activation(host);
         require(!started.failure, what + ": refused");
-        check_routes(play(started.playback, host, impulses(2), 200, 64), 2, routes, what);
+        check_routes(play(started.playback, host, impulses, 200, 64), routes, what);
         f.activate(std::move(started));
         require(f.filter()->sample_rate == host.sample_rate,
                 what + ": the entry recorded is for another rate");
@@ -341,7 +337,7 @@ void list_after_rate_change(const fs::path& dir) {
         require(started.failure && started.failure->kind == HostFailureKind::sample_rate &&
                     started.failure->silent && started.failure->list,
                 what + ": a start did not explain the rate");
-        const auto out = play(started.playback, host, impulses(2), 200, 64);
+        const auto out = play(started.playback, host, impulses, 200, 64);
         for (const auto& c : out)
             require(std::all_of(c.begin(), c.end(), [](float v) { return v == 0; }),
                     what + ": not silent");
@@ -391,11 +387,7 @@ void list_reload(const fs::path& dir) {
     require(!l.playback->playing, "a first choice counted as the filter playing on");
     // What Auto-Reload watches: the list, the inactive entry's .cfg and its
     // IR, and the playing entry's IR file.
-    HostReportFacts facts;
-    facts.format = "Journey #1";
-    facts.host = at48;
-    facts.running = true;
-    const auto watched = host_report(l.filter, facts).filter_files;
+    const auto watched = journey_report(l.filter, at48).filter_files;
     for (const auto* name : {"rates.txt", "slow.cfg", "slow.wav", "fast.wav"})
         require(std::any_of(
                     watched.begin(), watched.end(),
@@ -409,7 +401,7 @@ void list_reload(const fs::path& dir) {
     choose(l, dir / "rates.txt", at48);
     require(l.playback->playing, "an edit to an entry that does not play cut the tail");
     const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
-    check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, fast_routes,
+    check_routes(play(*l.playback, at48, impulses, 200, 64), fast_routes,
                  "the list reloaded at 48 kHz");
     // A list with a kept entry's IR gone is refused when read, so a reload
     // then has nothing to replace the list with.
@@ -431,7 +423,7 @@ void list_reload(const fs::path& dir) {
     auto started = reopened.activation(at44);
     require(!started.failure, "the reopened list refused 44.1 kHz");
     const std::vector<Leg> edited_routes{{&edited[0], 0, 0}, {&edited[1], 1, 1}};
-    check_routes(play(started.playback, at44, impulses(2), 200, 64), 2, edited_routes,
+    check_routes(play(started.playback, at44, impulses, 200, 64), edited_routes,
                  "the reloaded list's edited entry at 44.1 kHz");
     // An edit to the entry that plays: it starts afresh, louder.
     wave(dir / "slow.wav", 44100, edited, 32);
@@ -441,7 +433,7 @@ void list_reload(const fs::path& dir) {
     choose(l, dir / "rates.txt", at48);
     require(!l.playback->playing, "an edit to the playing entry kept its old history");
     const std::vector<Leg> louder_routes{{&louder[0], 0, 0}, {&louder[1], 1, 1}};
-    check_routes(play(*l.playback, at48, impulses(2), 200, 64), 2, louder_routes,
+    check_routes(play(*l.playback, at48, impulses, 200, 64), louder_routes,
                  "the edited playing entry at 48 kHz");
 }
 
@@ -585,14 +577,9 @@ void boosting_impulse(const fs::path& dir) {
     Loaded l;
     choose(l, dir / "boost.wav", host);
     // The window's advice in Manual at 0 dB.
-    HostReportFacts facts;
-    facts.format = "Journey #1";
-    facts.host = host;
-    facts.max_frames = 64;
-    facts.running = true;
     std::string note;
     {
-        const auto report = host_report(l.filter, facts);
+        const auto report = journey_report(l.filter, host, 64);
         for (const auto& line : report.audio)
             if (line.label == "Theoretical peak")
                 note = line.note;
@@ -677,8 +664,8 @@ void moved_library(const fs::path& dir) {
     const HostLayout host{rate, 2, 2};
     Loaded l;
     choose(l, library / "room.cfg", host);
-    const auto first = play(*l.playback, host, impulses(2), 1000, 64);
-    check_routes(first, 2, {{&left[0], 0, 0}, {&right[0], 1, 1}}, "the room as chosen");
+    const auto first = play(*l.playback, host, impulses, 1000, 64);
+    check_routes(first, {{&left[0], 0, 0}, {&right[0], 1, 1}}, "the room as chosen");
     const auto saved = encode_host_state(l.filter.snapshot().view());
     fs::rename(library, moved);
     FilterFileFailure why;
@@ -690,7 +677,7 @@ void moved_library(const fs::path& dir) {
     reopened.load(decode_host_state(saved), host, [&](const HostPlayback& p) { installed = p; });
     require(installed && host_status(reopened, host).status == HostStatus::active,
             "the reopened project does not play its filter");
-    require(play(*installed, host, impulses(2), 1000, 64) == first,
+    require(play(*installed, host, impulses, 1000, 64) == first,
             "the reopened project does not play the same output");
 }
 
@@ -704,14 +691,14 @@ void routing(const fs::path& dir) {
     wave(dir / "each.wav", rate, each, 8);
     Loaded mono;
     choose(mono, dir / "each.wav", stereo);
-    check_routes(play(*mono.playback, stereo, impulses(2), 200, 64), 2,
+    check_routes(play(*mono.playback, stereo, impulses, 200, 64),
                  {{&each[0], 0, 0}, {&each[0], 1, 1}}, "a mono filter on each channel");
     // Channels left to left, left to right, right to left, right to right.
     const std::vector<Taps> hall{{{1, .5f}}, {{2, .25f}}, {{3, -.125f}}, {{4, .0625f}}};
     wave(dir / "true-stereo.wav", rate, hall, 8);
     Loaded four;
     choose(four, dir / "true-stereo.wav", stereo);
-    check_routes(play(*four.playback, stereo, impulses(2), 200, 64), 2,
+    check_routes(play(*four.playback, stereo, impulses, 200, 64),
                  {{&hall[0], 0, 0}, {&hall[1], 0, 1}, {&hall[2], 1, 0}, {&hall[3], 1, 1}},
                  "a four-channel file as true stereo");
     // Two inputs to three outputs: a from input 1 to output 1; b from input
@@ -729,7 +716,7 @@ void routing(const fs::path& dir) {
     const HostLayout wide{rate, 2, 3};
     Loaded matrix;
     choose(matrix, dir / "matrix.cfg", wide);
-    check_routes(play(*matrix.playback, wide, impulses(2), 400, 64), 2,
+    check_routes(play(*matrix.playback, wide, impulses, 400, 64),
                  {{&a[0], 0, 0},
                   {&b[0], 0, 1},
                   {&b[0], 1, 1, .5f, 96},
@@ -743,16 +730,10 @@ void routing(const fs::path& dir) {
 // Arguments choose the cases (select_cases()): CTest runs each 30 s reverb
 // case as a test of its own and the rest as native.journeys (CI-74).
 int main(int argc, char** argv) {
-    // A new directory for each run, so that runs side by side never share
-    // one: create_directory() makes it only if no other run has.
-    const auto base = ::convolver::test::private_temp("convolver-journeys");
     fs::path dir;
     std::vector<convolver::test::Case> cases;
     try {
-        for (int n = 0; dir.empty(); ++n)
-            if (const auto tried = fs::path(base.string() + "-" + std::to_string(n));
-                fs::create_directory(tried))
-                dir = tried;
+        dir = convolver::test::create_temp_folder("convolver-journeys");
         cases = convolver::test::select_cases(
             {
                 {"comparison_refuses_nonfinite", [&] { comparison_refuses_nonfinite(dir); }},

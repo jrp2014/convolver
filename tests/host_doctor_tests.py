@@ -216,11 +216,13 @@ class Doctor(unittest.TestCase):
         # A bundle named Convolver whose identity cannot be read is a problem,
         # not an installation.
         broken = self.vst3('0.19.21')
-        (broken / 'Contents' / 'Info.plist').write_text('not a plist', encoding='utf-8')
-        status, text = self.run_doctor('--expect', '1.0.0')
-        self.assertEqual(status, 1, text)
-        self.assertIn('Convolver.vst3: named Convolver, but its identity cannot be read', text)
-        self.assertIn("No plug-in with Convolver's identity is installed", text)
+        for unreadable in ('not a plist', '<?xml version="1.0"?>\n<plist version="1.0"><dict><key>CFBundle'):
+            with self.subTest(unreadable=unreadable):
+                (broken / 'Contents' / 'Info.plist').write_text(unreadable, encoding='utf-8')
+                status, text = self.run_doctor('--expect', '1.0.0')
+                self.assertEqual(status, 1, text)
+                self.assertIn('Convolver.vst3: named Convolver, but its identity cannot be read', text)
+                self.assertIn("No plug-in with Convolver's identity is installed", text)
 
     def test_another_bundle_still_loaded_is_not_a_problem(self):
         # HOST-16 (second audit of 0.22.0): a host still running an earlier

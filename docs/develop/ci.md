@@ -170,10 +170,11 @@ default of six hours.
 
 When a test job fails, its summary lists the failed tests (or that another
 step failed) with the run attempt, and its evidence artifact's name ends in
-`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). When a job
-passes on a re-run, it says so in its summary and with a "Passed on retry"
-warning linking the earlier attempt (`.github/actions/note-retry`). A pass on
-re-run means the cause is unresolved, not that there was none.
+`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). Most native,
+VST3, LV2 and Audio Unit test jobs that pass on a re-run say so in their
+summary and with a "Passed on retry" warning linking the earlier attempt
+(`.github/actions/note-retry`); for the other jobs, GitHub's attempt number
+is the sign. A pass on re-run means the cause is unresolved, not that there was none.
 
 CTest lists a skipped test under "The following tests did not run"; that
 is not a failure. `vst3.pluginval.acceptance` skips itself with pluginval 1
@@ -786,7 +787,7 @@ format's whole test label, with the CLI for the `examples.first_use` fixture:
 | Target | Built by | Tests |
 | --- | --- | --- |
 | `convolver_vst3_suite` | VST3 on Linux (Release, and Debug with ASan and UBSan) | `ctest -L vst3` (with `CONVOLVER_PACKAGE_PLUGINS`, also what `release.stage` installs) |
-| `convolver_au_suite` | Audio Unit with sanitizers | `ctest -L au` |
+| `convolver_au_suite` | Audio Unit Release (also builds `convolver_preset_tool` for AVAudioEngine), ASan and UBSan, and PFFFT | `ctest -L au` |
 | `convolver_lv2_tests` | LV2 with ASan and UBSan, and the upstream lilv check | `examples.first_use` and `lv2.*` |
 
 The LV2 and VST3 ThreadSanitizer jobs, the Audio Unit job's ThreadSanitizer build, the lv2lint bundle and the fuzz

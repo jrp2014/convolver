@@ -236,6 +236,9 @@ jobs:
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python scripts/release/resolve.py explain-failure
+      - name: Note a pass on re-run
+        if: success() && github.run_attempt != '1'
+        uses: ./.github/actions/note-retry
 
   # HOST-5, HOST-9: a full DAW, Ardour, hosts the plug-in headless. Its LV2
   # host is its own code, not lilv's or JUCE's: it loads a preset from its
@@ -446,10 +449,23 @@ jobs:
           cmake -S . -B build-lv2 -G Ninja -DCMAKE_BUILD_TYPE=Debug \
             -DCONVOLVER_BUILD_LV2=ON ${{ matrix.configure }}
           cmake --build build-lv2 --parallel --target ${{ matrix.targets }}
+      # As in the VST3 workflow: an uninstrumented run would pass without
+      # checking anything, so the test program must link the runtime and the
+      # plug-in's own code must call into it.
+      - name: Check that the test is instrumented for ThreadSanitizer
+        if: matrix.tsan
+        run: |
+          test_program=$(find build-lv2 -type f -perm -u+x -name convolver_lv2_adapter | head -n 1)
+          test -n "$test_program"
+          nm "$test_program" | grep -c '__tsan_func_entry'
+          object=$(find build-lv2 -path '*convolver_lv2.dir*' -name 'plugin.cpp.o' | head -n 1)
+          test -n "$object"
+          nm "$object" | grep -c ' U __tsan_func_entry'
+      # A test renamed away from the selection fails rather than passing unrun.
       - name: Test
         run: >-
           ctest --test-dir build-lv2 --output-on-failure --output-junit junit.xml
-          -R '${{ matrix.tests }}'
+          --no-tests=error -R '${{ matrix.tests }}'
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python scripts/release/resolve.py explain-failure

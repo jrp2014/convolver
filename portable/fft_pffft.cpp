@@ -7,7 +7,6 @@
 #include "convolver/engine.hpp"
 #include "fft_ooura_transform.hpp"
 #include "fft_setup_cache.hpp"
-#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -34,12 +33,6 @@ const char* fft_backend_version() noexcept {
 }
 namespace detail {
 namespace {
-struct SetupFree {
-    void operator()(PFFFT_Setup* p) const noexcept {
-        if (p)
-            pffft_destroy_setup(p);
-    }
-};
 using SharedSetup = std::shared_ptr<PFFFT_Setup>;
 
 bool pffft_takes(std::size_t n) noexcept {
@@ -51,17 +44,13 @@ SharedSetup make_setup(std::size_t length) {
     PFFFT_Setup* raw = pffft_new_setup(static_cast<int>(length), PFFFT_REAL);
     if (!raw)
         throw std::bad_alloc();
-    return SharedSetup(raw, SetupFree{});
+    return SharedSetup(raw, pffft_destroy_setup);
 }
 
 } // namespace
-std::size_t fft_storage(std::size_t n) noexcept {
-    // time, shared spectrum (frequency/sum) and work; setup tables are shared (PERF-43).
-    return n ? n + 2 * (n + 2) : 0;
+std::size_t fft_work(std::size_t n) noexcept {
+    return n + 2;
 }
-FftScratch::FftScratch(std::size_t max_length)
-    : max_length_(max_length), time_(max_length), spectrum_(max_length ? max_length + 2 : 0),
-      work_(max_length ? max_length + 2 : 0) {}
 
 struct RealFft::Impl {
     std::size_t n;

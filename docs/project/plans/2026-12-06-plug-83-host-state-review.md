@@ -344,7 +344,7 @@ them.
 
 | State or value | Why it exists | Verdict |
 | --- | --- | --- |
-| Initialize, Uninitialize and Reset fed to `HostSettling` | The format's own calls; JUCE's 44.1 kHz layout probe. `au.adapter` `layout_probe_before_restore`, `render_requires_initialization` | Keep |
+| Initialize, Uninitialize and Reset fed to `HostSettling` | The format's own calls; JUCE's 44.1 kHz layout probe. `au.adapter` `layout_probe_before_restore`, `refused_renders_logged` | Keep |
 | `reset_requested_` | The host's Reset is passed to the processor by the next render, which owns it | Candidate (PLUG-89): compare with how VST3 resets |
 | `applied_gain_mode_` | The Gain mode the queue last applied and logged | Candidate (PLUG-89): the same record as LV2's `gain_mode_settled` |
 | `MainNotices` | AU-17: listeners must be told on the main queue. `au.adapter` `listeners_on_main_thread` | Keep |

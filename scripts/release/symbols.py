@@ -98,6 +98,7 @@ def elf_sections(data, what):
     headers = [_unpack(entry, data, shoff + i * shentsize, what) for i in range(shnum)]
     names_offset, names_size = headers[shstrndx][4], headers[shstrndx][5]
     names = data[names_offset : names_offset + names_size]
+    view = memoryview(data)
     sections = {}
     for name_index, kind, _flags, _addr, offset, size, *_ in headers:
         end = names.find(b'\0', name_index)
@@ -109,7 +110,7 @@ def elf_sections(data, what):
         else:
             if offset + size > len(data):
                 raise SymbolError(f'{what}: section {name} lies outside the file')
-            sections[name] = (kind, data[offset : offset + size])
+            sections[name] = (kind, view[offset : offset + size])
     return sections
 
 
@@ -142,7 +143,7 @@ def check_elf(binary, debug):
     link = binary_sections.get('.gnu_debuglink')
     if link is None or link[1] is None:
         raise SymbolError(f'the packaged {binary.name} has no .gnu_debuglink naming its symbols')
-    contents = link[1]
+    contents = bytes(link[1])
     end = contents.find(b'\0')
     if end < 0:
         raise SymbolError(f'the packaged {binary.name} has a malformed .gnu_debuglink')

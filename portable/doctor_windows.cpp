@@ -91,23 +91,13 @@ std::wstring environment(const wchar_t* name) {
     return value;
 }
 
-std::wstring system_folder(UINT (*get)(LPWSTR, UINT)) {
+std::wstring system_folder(UINT(WINAPI* get)(LPWSTR, UINT)) {
     std::wstring folder(MAX_PATH, L'\0');
     const UINT size = get(folder.data(), static_cast<UINT>(folder.size()));
     if (size == 0 || size >= folder.size())
         return {};
     folder.resize(size);
     return folder;
-}
-
-UINT system_directory(LPWSTR buffer, UINT size) {
-    return GetSystemDirectoryW(buffer, size);
-}
-UINT wow64_directory(LPWSTR buffer, UINT size) {
-    return GetSystemWow64DirectoryW(buffer, size);
-}
-UINT windows_directory(LPWSTR buffer, UINT size) {
-    return GetSystemWindowsDirectoryW(buffer, size);
 }
 
 // The machine Windows itself runs on, whichever build of the Doctor asks.
@@ -205,36 +195,36 @@ Computer this_computer(const Registry& registry) {
 
 Places this_account_places(const Computer& computer) {
     Places places;
-    const auto path = [](const std::wstring& text) { return fs::path(text); };
     const bool doctor_64 = sizeof(void*) == 8;
     if (computer.windows_64) {
         auto common64 = environment(L"CommonProgramW6432");
         if (common64.empty() && doctor_64)
             common64 = environment(L"CommonProgramFiles");
         if (!common64.empty())
-            places.common_vst3_64 = path(common64) / "VST3";
+            places.common_vst3_64 = fs::path(common64) / "VST3";
         if (const auto common32 = environment(L"CommonProgramFiles(x86)"); !common32.empty())
-            places.common_vst3_32 = path(common32) / "VST3";
+            places.common_vst3_32 = fs::path(common32) / "VST3";
     } else if (const auto common = environment(L"CommonProgramFiles"); !common.empty())
-        places.common_vst3_32 = path(common) / "VST3";
+        places.common_vst3_32 = fs::path(common) / "VST3";
     const auto local = environment(L"LOCALAPPDATA");
     if (!local.empty()) {
-        places.user_vst3 = path(local) / "Programs" / "Common" / "VST3";
-        places.older_copies = path(local) / "Convolver" / "Older copies";
-        places.log = path(local) / "Convolver" / "Convolver.log";
+        places.user_vst3 = fs::path(local) / "Programs" / "Common" / "VST3";
+        places.older_copies = fs::path(local) / "Convolver" / "Older copies";
+        places.log = fs::path(local) / "Convolver" / "Convolver.log";
     }
     // The plug-in's own choice of log file (portable/host_log.cpp).
     if (const auto chosen = environment(L"CONVOLVER_LOG"); !chosen.empty())
-        places.log = path(chosen);
+        places.log = fs::path(chosen);
     // Where each kind of program finds Windows' libraries. A 32-bit program
     // on 64-bit Windows sees SysWOW64 as System32, and System32 itself only
     // as Sysnative.
     if (computer.windows_64) {
-        places.system_32 = path(system_folder(wow64_directory));
-        places.system_64 = doctor_64 ? path(system_folder(system_directory))
-                                     : path(system_folder(windows_directory)) / "Sysnative";
+        places.system_32 = fs::path(system_folder(GetSystemWow64DirectoryW));
+        places.system_64 = doctor_64
+                               ? fs::path(system_folder(GetSystemDirectoryW))
+                               : fs::path(system_folder(GetSystemWindowsDirectoryW)) / "Sysnative";
     } else
-        places.system_32 = path(system_folder(system_directory));
+        places.system_32 = fs::path(system_folder(GetSystemDirectoryW));
     for (const auto& [name, shown] :
          {std::pair{L"LOCALAPPDATA", "%LOCALAPPDATA%"}, std::pair{L"APPDATA", "%APPDATA%"},
           std::pair{L"USERPROFILE", "%USERPROFILE%"}}) {

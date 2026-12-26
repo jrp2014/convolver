@@ -89,18 +89,24 @@ def write_float_wav(path, rate, channels):
     Path(path).write_bytes(float_wav_bytes(rate, channels))
 
 
-def read_float_wav(path, *, with_rate=False):
-    """Planar samples of a 32-bit float WAV, including WAVE_FORMAT_EXTENSIBLE."""
+def riff_chunks(path, *, rf64=False):
+    """A WAV file's chunks, from tag to bytes; an RF64 file's `data` then runs to the end of the file."""
     data = Path(path).read_bytes()
-    assert data[:4] == b'RIFF' and data[8:12] == b'WAVE', path
+    assert data[:4] in ((b'RIFF', b'RF64') if rf64 else (b'RIFF',)) and data[8:12] == b'WAVE', path
     chunks = {}
     offset = 12
     while offset + 8 <= len(data):
-        identifier = data[offset : offset + 4]
-        size = struct.unpack('<I', data[offset + 4 : offset + 8])[0]
-        assert offset + 8 + size <= len(data), f'{path}: truncated {identifier!r} chunk'
+        identifier, size = struct.unpack_from('<4sI', data, offset)
+        complete = offset + 8 + size <= len(data)
+        assert complete or data[:4] == b'RF64', f'{path}: truncated {identifier!r} chunk'
         chunks[identifier] = data[offset + 8 : offset + 8 + size]
         offset += 8 + size + (size & 1)
+    return chunks
+
+
+def read_float_wav(path, *, with_rate=False):
+    """Planar samples of a 32-bit float WAV, including WAVE_FORMAT_EXTENSIBLE."""
+    chunks = riff_chunks(path)
     tag, channels, rate, _, _, bits = struct.unpack('<HHIIHH', chunks[b'fmt '][:16])
     if tag == 0xFFFE:
         tag = struct.unpack('<H', chunks[b'fmt '][24:26])[0]

@@ -2,21 +2,18 @@
 // The Audio Unit's parameters and properties: Gain, Mix, Latency and Status, property
 // dispatch, the window's report and diagnostics, status notifications and
 // the Convolver log (see effect.cpp).
-#include "chosen_file.hpp"
 #include "convolver/io.hpp"
 #include "core_foundation.hpp"
 #include "effect.hpp"
 #include "host_log.hpp"
-#include "recent_files.hpp"
 #include "response_codec.hpp"
 #include <AudioToolbox/AudioUnitUtilities.h>
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstring>
 #include <dlfcn.h>
 #include <optional>
-#include <string_view>
+#include <string>
 
 namespace convolver::au {
 namespace {
@@ -46,6 +43,20 @@ std::optional<AudioUnitParameterValue> clamped(AudioUnitParameterID id,
     if (id == gain_mode_parameter)
         return static_cast<AudioUnitParameterValue>(gain_mode_at(value));
     return std::nullopt;
+}
+
+// Core Foundation data holding `bytes`; null if out of memory.
+CFDataRef data_of(const std::string& bytes) noexcept {
+    return CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
+                        static_cast<CFIndex>(bytes.size()));
+}
+
+// Gives the host a property's value, which it then releases.
+OSStatus hand_over(CFTypeRef value, void* data) noexcept {
+    if (!value)
+        return kAudioUnitErr_InvalidPropertyValue;
+    std::memcpy(data, &value, sizeof value);
+    return noErr;
 }
 
 // A path from the window as the file system spells it; empty if it has none.
@@ -147,16 +158,28 @@ bool Effect::observe_faults(bool now) noexcept {
     std::string line;
     try {
         // ROBUST-17: what the last render refused before it played held,
-        // which the shared explanation cannot know. Read by its own count:
-        // the fault count is read without ordering against it, so a refusal
-        // may be explained one control call before the fault line counts it.
-        const auto refused = refused_renders_.load(std::memory_order_acquire);
-        if (refused != refused_logged_) {
-            refused_logged_ = refused;
+        // which the shared explanation cannot know. Each record once, read
+        // whole (AU-24, as VST3's): the fault count is read without ordering
+        // against it, so a refusal may be explained one control call before
+        // the fault line counts it.
+        for (int attempt = 0; attempt < 8; ++attempt) {
             constexpr auto relaxed = std::memory_order_relaxed;
-            const auto frames = std::to_string(refused_frames_.load(relaxed));
-            const auto outputs = refused_outputs_.load(relaxed);
-            switch (render_refusal_.load(relaxed)) {
+            const auto sequence = refusal_sequence_.load(std::memory_order_acquire);
+            if (sequence & 1U)
+                continue; // Being written.
+            const auto why = render_refusal_.load(relaxed), status = refused_status_.load(relaxed);
+            const auto frame_count = refused_frames_.load(relaxed),
+                       largest = refused_largest_.load(relaxed),
+                       inputs = refused_inputs_.load(relaxed),
+                       outputs = refused_outputs_.load(relaxed), bus = refused_bus_.load(relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (refusal_sequence_.load(relaxed) != sequence)
+                continue; // Written meanwhile: read the newer record.
+            if (sequence == refusal_explained_)
+                break; // Explained already.
+            refusal_explained_ = sequence;
+            const auto frames = std::to_string(frame_count);
+            switch (why) {
             case refused_unconnected:
                 line = "The last render it refused had no input connected: connect "
                        "Convolver's input in the host.";
@@ -164,10 +187,9 @@ bool Effect::observe_faults(bool now) noexcept {
             case refused_pull:
                 line = "The last render it refused could not get its input: the "
                        "host's source returned error " +
-                       std::to_string(refused_status_.load(relaxed)) + ".";
+                       std::to_string(status) + ".";
                 break;
-            case refused_buffers: {
-                const auto inputs = refused_inputs_.load(relaxed);
+            case refused_buffers:
                 line = inputs == 0 || outputs == 0
                            ? "The last render it refused had no input or "
                              "no output buffers from the host."
@@ -176,11 +198,10 @@ bool Effect::observe_faults(bool now) noexcept {
                                  " output buffers; Convolver takes up to " +
                                  std::to_string(max_channels) + " of each.";
                 break;
-            }
             case refused_frames:
                 line = "The last render it refused had " + frames +
-                       " frames; the host had set up slices of up to " +
-                       std::to_string(refused_largest_.load(relaxed)) + ".";
+                       " frames; the host had set up slices of up to " + std::to_string(largest) +
+                       ".";
                 break;
             case refused_format:
                 line = "The last render it refused had " + std::to_string(outputs) +
@@ -189,8 +210,8 @@ bool Effect::observe_faults(bool now) noexcept {
                        " frames, for the output format the host had set.";
                 break;
             case refused_bus:
-                line = "The last render it refused asked for output bus " +
-                       std::to_string(refused_bus_.load(relaxed)) + "; Convolver has only bus 0.";
+                line = "The last render it refused asked for output bus " + std::to_string(bus) +
+                       "; Convolver has only bus 0.";
                 break;
             case refused_incomplete:
                 line = "The last render it refused came without its time stamp or "
@@ -206,6 +227,7 @@ bool Effect::observe_faults(bool now) noexcept {
             default:
                 break;
             }
+            break;
         }
     } catch (...) { // Out of memory for the message: the status still shows it.
     }
@@ -548,7 +570,8 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
     // Convolver's own properties are all global.
     if (scope != kAudioUnitScope_Global)
         return AUBase::GetPropertyInfo(id, scope, element, size, writable);
-    if (id == kAudioUnitProperty_BypassEffect || id == kAudioUnitProperty_OfflineRender) {
+    if (id == kAudioUnitProperty_BypassEffect || id == kAudioUnitProperty_OfflineRender ||
+        id == reset_meters_property || id == stop_response_property) {
         size = sizeof(UInt32);
         writable = true;
         return noErr;
@@ -563,7 +586,8 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = false;
         return noErr;
     }
-    if (id == report_property || id == diagnostics_property || id == report_count_property) {
+    if (id == report_property || id == diagnostics_property || id == report_count_property ||
+        id == meters_property || id == response_state_property || id == response_property) {
         size = sizeof(CFTypeRef);
         writable = false;
         return noErr;
@@ -571,16 +595,6 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
     if (id == load_property) {
         size = sizeof(CFStringRef);
         writable = true;
-        return noErr;
-    }
-    if (id == reset_meters_property || id == stop_response_property) {
-        size = sizeof(UInt32);
-        writable = true;
-        return noErr;
-    }
-    if (id == meters_property || id == response_state_property || id == response_property) {
-        size = sizeof(CFDataRef);
-        writable = false;
         return noErr;
     }
     if (id == kAudioUnitProperty_CocoaUI) {
@@ -630,8 +644,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             if (id == report_property) {
                 // PLUG-39 step 5: the report encoded once (encode_report()).
                 const auto bytes = encode_report(r);
-                value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
-                                     static_cast<CFIndex>(bytes.size()));
+                value = data_of(bytes);
             } else {
                 // PLUG-10: the output meters too, or a line saying they
                 // could not be read while a load held the lock.
@@ -641,10 +654,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             }
         } catch (...) { // Out of memory.
         }
-        if (!value)
-            return kAudioUnitErr_InvalidPropertyValue;
-        std::memcpy(data, &value, sizeof value); // The caller releases it.
-        return noErr;
+        return hand_over(value, data);
     }
     if (id == meters_property) {
         CFDataRef value = nullptr;
@@ -653,14 +663,10 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             const auto m = meters(busy);
             const auto bytes = m ? encode_meters(*m) : std::string();
             if (!busy)
-                value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
-                                     static_cast<CFIndex>(bytes.size()));
+                value = data_of(bytes);
         } catch (...) { // Out of memory.
         }
-        if (!value)
-            return kAudioUnitErr_InvalidPropertyValue;
-        std::memcpy(data, &value, sizeof value); // The caller releases it.
-        return noErr;
+        return hand_over(value, data);
     }
     if (id == response_state_property || id == response_property) {
         CFDataRef value = nullptr;
@@ -672,14 +678,10 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
             else if (answer && answer->response)
                 bytes = encode_response(*answer->response, answer->identity);
             if (!bytes.empty())
-                value = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
-                                     static_cast<CFIndex>(bytes.size()));
+                value = data_of(bytes);
         } catch (...) { // Out of memory.
         }
-        if (!value)
-            return kAudioUnitErr_InvalidPropertyValue;
-        std::memcpy(data, &value, sizeof value); // The caller releases it.
-        return noErr;
+        return hand_over(value, data);
     }
     if (id == report_count_property) {
         SInt64 count = 0;
@@ -688,11 +690,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         } catch (...) { // Out of memory.
             return kAudioUnitErr_InvalidPropertyValue;
         }
-        const CFNumberRef value = CFNumberCreate(nullptr, kCFNumberSInt64Type, &count);
-        if (!value)
-            return kAudioUnitErr_InvalidPropertyValue;
-        std::memcpy(data, &value, sizeof value); // The caller releases it.
-        return noErr;
+        return hand_over(CFNumberCreate(nullptr, kCFNumberSInt64Type, &count), data);
     }
     if (id == load_property) {
         std::string path;
@@ -703,11 +701,7 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         } catch (...) {
             return kAudioUnitErr_InvalidPropertyValue;
         }
-        const CFStringRef value = cf_string(path).release();
-        if (!value)
-            return kAudioUnitErr_InvalidPropertyValue;
-        std::memcpy(data, &value, sizeof value); // The caller releases it.
-        return noErr;
+        return hand_over(cf_string(path).release(), data);
     }
     if (id == kAudioUnitProperty_CocoaUI) {
         const auto bundle = view_bundle();
@@ -795,8 +789,8 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
     return AUBase::GetProperty(id, scope, element, data);
 }
 
-// Bypass is stored for Render to apply with HostProcessor::set_bypass: a 64-
-// sample ramp to the input delayed by the latency (equal counts) or to silence
+// Bypass is stored for Render to apply with HostProcessor::set_bypass: a 1.33 ms
+// ramp to the input delayed by the latency (equal counts) or to silence
 // (unequal counts), with the filter running on underneath. Never a reset.
 OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element,
                              const void* data, UInt32 size) {

@@ -7,7 +7,7 @@
 // reports as alloc-dealloc-mismatch (CI-30: GCC's library calls the sized
 // forms). The nothrow forms call these in GCC's and LLVM's libraries; the
 // aligned forms (std::align_val_t) stay the runtime's, which pairs its own
-// aligned new and delete.
+// aligned new and delete, unless the test replaces them too (engine_tests.cpp).
 #pragma once
 #include <cstddef>
 #include <new>

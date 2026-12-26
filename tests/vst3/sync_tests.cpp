@@ -1093,9 +1093,13 @@ int main(int argc, char** argv) {
         table.open(*tsv);
         table << "sequence\tresult\n";
     }
+    const auto judged = [](std::string_view steps, const Variant& v) {
+        // Late automation over an accepted restore: the host's mistake.
+        return v.flush || steps.find_first_of("RQ") == std::string_view::npos;
+    };
     const auto one = [&](std::string_view steps, const Variant& v) {
-        if (!v.flush && steps.find_first_of("RQ") != std::string_view::npos)
-            return; // Late automation over an accepted restore: the host's mistake.
+        if (!judged(steps, v))
+            return;
         const auto how = describe(v, steps);
         std::vector<std::string> failed;
         try {
@@ -1139,6 +1143,10 @@ int main(int argc, char** argv) {
             steps += random_alphabet[random() % random_alphabet.size()];
         const auto variants = every_variant(1);
         auto v = variants[random() % variants.size()];
+        // Late automation over an accepted restore is not judged (`one`):
+        // draw again, so that every sequence counted here is run.
+        while (!judged(steps, v))
+            v = variants[random() % variants.size()];
         if (v.connection == Connection::delaying)
             for (std::size_t i = 1; i < length; ++i)
                 v.after.push_back(static_cast<Delivery>(random() % 4));
