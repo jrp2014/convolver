@@ -185,6 +185,9 @@ guides and TODO.
   kept beside the revised one), per-output trim, delay, polarity, mute and
   solo, a display of what a filter does (impulse, frequency, phase, decay
   and routing), and a processing-load line.
+- [The Outputs panel](project/plans/2026-12-26-outputs-panel.md): mute, solo,
+  trim, delay and polarity for each output, how they keep a tweeter safe,
+  what every surface shows, the steps and the choices for jrp.
 - [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
   fourth adapter would reuse and add, its latency rule, the window,
   packages, tests and host checks, the steps and the decisions for jrp.

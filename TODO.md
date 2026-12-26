@@ -210,7 +210,7 @@ and preserves its
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
   graphical peak/level bars and an input peak/clip indicator
-  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel)).
+  ([design](docs/project/plans/2026-12-26-outputs-panel.md)).
 - [ ] **EDGE-9 — Delays finer than a sample.** Opt-in fractional delay baked
   into the filter, cost/bandwidth/error verified independently and shown in
   samples and milliseconds; `.cfg` delays stay whole samples.
