@@ -37,7 +37,9 @@ inline void replace_text_file(const std::filesystem::path& path, std::string_vie
     }
     number ^=
         static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    temporary += "." + std::to_string(number) + ".tmp";
+    temporary += ".";
+    temporary += std::to_string(number);
+    temporary += ".tmp";
     {
         errno = 0;
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
