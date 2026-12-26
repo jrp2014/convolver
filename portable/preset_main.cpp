@@ -253,17 +253,21 @@ int make_presets(const fs::path& named_input, const std::vector<fs::path>& outpu
         }
         auto advice = advice_of(e);
         if (!kept.empty())
-            advice.note += std::string(advice.note.empty() ? "" : " ") +
-                           "These presets from this run could not be removed: " + kept +
-                           "; remove them before retrying.";
+            convolver::detail::append(advice.note,
+                                      "These presets from this run could not be removed: " + kept +
+                                          "; remove them before retrying.");
         else if (!created.empty())
-            advice.note +=
-                std::string(advice.note.empty() ? "" : " ") + "No presets were kept from this run.";
+            convolver::detail::append(advice.note, "No presets were kept from this run.");
         std::cerr << cli_error("convolver-preset", advice_text(advice));
         // DIAG-35: 2 for a mistake on the command line itself, as the option
         // errors in run() give; 1 for a file or filter problem.
         return dynamic_cast<const convolver::detail::UsageError*>(&e) ? 2 : 1;
     }
+}
+
+int usage_error(const convolver::detail::Advice& advice) {
+    std::cerr << cli_error("convolver-preset", advice_text(advice)) << usage;
+    return 2;
 }
 
 } // namespace
@@ -289,71 +293,44 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
             positional.push_back(i);
             continue;
         }
-        if (i + 1 >= argc) {
-            const bool known = option == "--sample-rate" || option == "--input-channels" ||
-                               option == "--output-channels" || option == "--name";
-            std::cerr << cli_error(
-                             "convolver-preset",
-                             known ? advice_text({.problem = option + " needs a value",
-                                                  .fix = "Write the value after it, such as " +
-                                                         option +
-                                                         (option == "--name"          ? " \"Room\""
-                                                          : option == "--sample-rate" ? " 48000"
-                                                                                      : " 2") +
-                                                         "."})
-                                   : advice_text({.problem = "invalid option: " + option,
-                                                  .fix = "Use one of the options listed below."}))
-                      << usage;
-            return 2;
-        }
+        const bool rate = option == "--sample-rate", named = option == "--name";
+        if (!rate && !named && option != "--input-channels" && option != "--output-channels")
+            return usage_error({.problem = "invalid option: " + option,
+                                .fix = "Use one of the options listed below."});
+        if (i + 1 >= argc)
+            return usage_error({.problem = option + " needs a value",
+                                .fix = "Write the value after it, such as " + option +
+                                       (named  ? " \"Room\""
+                                        : rate ? " 48000"
+                                               : " 2") +
+                                       "."});
         auto value_text = ascii(argv[++i]);
-        unsigned long value = 0;
-        if (option == "--name") {
+        if (named) {
             try {
                 name = utf8_string(fs::path(argv[i]));
             } catch (const std::exception&) { // Windows: unpaired UTF-16 surrogates
                 name.clear();
             }
-            if (name.empty()) {
-                std::cerr << cli_error(
-                                 "convolver-preset",
-                                 advice_text({.problem = "--name needs a name in Unicode text",
-                                              .fix = "Write the preset's name after --name."}))
-                          << usage;
-                return 2;
-            }
+            if (name.empty())
+                return usage_error({.problem = "--name needs a name in Unicode text",
+                                    .fix = "Write the preset's name after --name."});
             continue;
         }
-        if (option == "--sample-rate" && positive(value_text, convolver::max_sample_rate, value))
+        const auto limit = rate ? static_cast<std::size_t>(convolver::max_sample_rate)
+                                : convolver::max_channel_count;
+        unsigned long value = 0;
+        if (!positive(value_text, limit, value))
+            return usage_error({.problem = option + " " + value_text +
+                                           " is not a whole number from 1 to " +
+                                           std::to_string(limit),
+                                .fix = "Write a whole number in that range, such as " + option +
+                                       (rate ? " 48000" : " 2") + "."});
+        if (rate)
             selection.sample_rate = static_cast<int>(value);
-        else if (option == "--input-channels" &&
-                 positive(value_text, convolver::max_channel_count, value))
+        else if (option == "--input-channels")
             selection.input_channels = value;
-        else if (option == "--output-channels" &&
-                 positive(value_text, convolver::max_channel_count, value))
+        else
             selection.output_channels = value;
-        else {
-            const bool numeric = option == "--sample-rate" || option == "--input-channels" ||
-                                 option == "--output-channels";
-            const auto limit = option == "--sample-rate"
-                                   ? static_cast<std::size_t>(convolver::max_sample_rate)
-                                   : convolver::max_channel_count;
-            std::cerr << cli_error(
-                             "convolver-preset",
-                             numeric
-                                 ? advice_text(
-                                       {.problem = option + " " + value_text +
-                                                   " is not a whole number from 1 to " +
-                                                   std::to_string(limit),
-                                        .fix = "Write a whole number in that range, such "
-                                               "as " +
-                                               option +
-                                               (option == "--sample-rate" ? " 48000" : " 2") + "."})
-                                 : advice_text({.problem = "invalid option: " + option,
-                                                .fix = "Use one of the options listed below."}))
-                      << usage;
-            return 2;
-        }
         selected = true;
     }
     if (positional.size() < 2) {

@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Private: --inspect / --validate command line, human and JSON report output.
 #pragma once
-#include "convolver/inspection.hpp"
-#include <iosfwd>
-#include <string>
 
 namespace convolver::cli {
 // True when argv selects an inspection mode, which run_inspection then handles.

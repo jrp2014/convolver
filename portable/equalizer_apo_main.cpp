@@ -82,15 +82,8 @@ std::vector<eapo::Source> load(const fs::path& input) {
     std::vector<eapo::Source> sources;
     for (std::size_t i = 0; i < report.configurations.size(); ++i) {
         const auto& c = report.configurations[i];
-        sources.push_back({i < decoded.size() && decoded[i] ? std::move(*decoded[i])
-                                                            : convolver::load_configuration(c.file),
-                           utf8_string(c.file.filename())});
+        sources.push_back({std::move(decoded.at(i).value()), utf8_string(c.file.filename())});
     }
-    if (sources.empty())
-        throw convolver::detail::AdvisedError<std::runtime_error>(
-            {.problem = utf8_string(input) + " holds no configuration to export",
-             .cause = "The configuration list names no configuration or IR file.",
-             .fix = "Add the filters to the list, or export a .cfg or IR file directly."});
     return sources;
 }
 
@@ -112,8 +105,6 @@ int export_folder(const fs::path& input, const fs::path& folder) {
                           ". To use it, put this folder in Equalizer APO's",
                       "config folder and add this line to config.txt:",
                       "  Include: " + folder_name + '\\' + eapo::text_file_name});
-        if (result.filters.empty())
-            throw std::runtime_error("nothing to export from " + utf8_string(input));
         // Equalizer APO builds each IR path in a MAX_PATH buffer and plays a path
         // whose IR it cannot open unfiltered, so refuse names that would not fit
         // in its usual config folder.
@@ -192,12 +183,11 @@ int export_folder(const fs::path& input, const fs::path& folder) {
         }
         auto advice = convolver::detail::advice_of(e);
         if (kept)
-            advice.note += std::string(advice.note.empty() ? "" : " ") + "The folder " +
-                           utf8_string(folder) +
-                           " from this run could not be removed; remove it before retrying.";
+            convolver::detail::append(
+                advice.note, "The folder " + utf8_string(folder) +
+                                 " from this run could not be removed; remove it before retrying.");
         else if (created)
-            advice.note +=
-                std::string(advice.note.empty() ? "" : " ") + "Nothing was kept from this run.";
+            convolver::detail::append(advice.note, "Nothing was kept from this run.");
         std::cerr << convolver::detail::cli_error("convolver-equalizer-apo", advice_text(advice));
         return 1;
     }

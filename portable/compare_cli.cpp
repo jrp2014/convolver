@@ -38,9 +38,6 @@ Exit status: 0 the files match, 1 mismatch or read/write failure, 2 invalid usag
 constexpr std::size_t max_samples = std::size_t{1} << 26;
 constexpr std::size_t block_frames = 65536;
 constexpr auto limit_words = "0.0001 of the expected peak, -80 dB, or two 16-bit steps";
-struct Usage : std::invalid_argument {
-    using std::invalid_argument::invalid_argument;
-};
 struct TooLong : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -71,13 +68,16 @@ using detail::fixed_text;
 using detail::general_text;
 using detail::utf8_path;
 using detail::utf8_string;
+std::string channels_text(std::size_t n) {
+    return std::to_string(n) + (n == 1 ? " channel" : " channels");
+}
 std::string milliseconds(std::size_t frames, int rate) {
     return fixed_text(1000.0 * static_cast<double>(frames) / rate, 2) + " ms";
 }
 
 std::unique_ptr<AudioReader> open(const std::filesystem::path& path) {
     if (path == "-")
-        throw Usage("--compare needs two files, not standard input");
+        throw detail::UsageError({.problem = "--compare needs two files, not standard input"});
     // IO-23: /dev/stdin or /dev/fd/N open on a file reads as the file, as
     // rendering does (IO-17); on macOS the descriptor's shared position
     // otherwise made a valid WAV read as an unknown format.
@@ -194,11 +194,8 @@ int run_comparison(int argc, char** argv) {
         // opened and read whole before the next, as before PERF-39. A
         // missing path, a directory or "-" is not one: opening it fails at
         // once, before the other file is read.
-        const auto stream = [](const std::filesystem::path& path) {
-            std::error_code ignored;
-            return std::filesystem::is_other(readable_path(path), ignored);
-        };
-        const bool streams = stream(output_path) || stream(expected_path);
+        const bool streams =
+            is_stream(readable_path(output_path)) || is_stream(readable_path(expected_path));
         std::unique_ptr<AudioReader> output_reader, expected_reader;
         std::optional<Sound> output_held, expected_held;
         if (streams) {
@@ -211,8 +208,7 @@ int run_comparison(int argc, char** argv) {
         const auto output_info = streams ? output_held->info : output_reader->info();
         const auto expected_info = streams ? expected_held->info : expected_reader->info();
         const auto describe = [](AudioInfo info, std::optional<std::size_t> frames) {
-            return std::to_string(info.sample_rate) + " Hz, " + std::to_string(info.channels) +
-                   (info.channels == 1 ? " channel" : " channels") +
+            return std::to_string(info.sample_rate) + " Hz, " + channels_text(info.channels) +
                    (frames ? ", " + std::to_string(*frames) + " frames (" +
                                  milliseconds(*frames, info.sample_rate) + ")"
                            : std::string());
@@ -243,11 +239,8 @@ int run_comparison(int argc, char** argv) {
             return 1;
         }
         if (output_info.channels != expected_info.channels) {
-            const auto count = [](std::size_t n) {
-                return std::to_string(n) + (n == 1 ? " channel" : " channels");
-            };
-            std::cout << "Different: the output has " << count(output_info.channels)
-                      << " and the expected file " << count(expected_info.channels)
+            std::cout << "Different: the output has " << channels_text(output_info.channels)
+                      << " and the expected file " << channels_text(expected_info.channels)
                       << ". Render the same channels as the expected file.\n";
             return 1;
         }
@@ -421,7 +414,7 @@ int run_comparison(int argc, char** argv) {
         std::cout << "Check that the output was rendered from the example's input.wav with its "
                      "filter, and that nothing else on the track changed the sound.\n";
         return 1;
-    } catch (const Usage& error) {
+    } catch (const detail::UsageError& error) {
         std::cerr << detail::cli_error("convolver", error.what());
         return 2;
     } catch (const std::exception& error) {
