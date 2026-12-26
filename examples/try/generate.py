@@ -25,23 +25,6 @@ from pathlib import Path
 # more than double both.
 RATES = (44100, 48000, 88200, 96000)
 
-# (file stem, name, what it does to the sound), in menu order: the window's
-# submenu shows "Echo — three fading repeats" from the same table
-# (view::try_examples in portable/window_model.hpp), which
-# tests/native/try_examples_tests.cpp compares with examples.json.
-EXAMPLES = (
-    ('echo', 'Echo', 'three fading repeats'),
-    ('ping-pong', 'Ping-pong', 'repeats that bounce between left and right'),
-    ('small-room', 'Small room', 'a short, close room'),
-    ('concert-hall', 'Concert hall', 'a large hall with a 2.2-second decay'),
-    ('cathedral', 'Cathedral', 'a vast stone space with a 5.5-second decay'),
-    ('reservoir', 'Reservoir', '30-second wash, stereo only, about 63 MiB per saved instance'),
-    ('reverse-swell', 'Reverse swell', 'a reverb that rises after each sound, then stops'),
-    ('telephone', 'Telephone', 'the narrow sound of an old phone line'),
-    ('identity', 'Identity', 'unchanged sound, to check that audio passes'),
-)
-
-
 # PLUG-45 (jrp, 11 December 2026): 16-bit PCM files, half the size of float
 # ones, except the single-sample direct impulses, kept as 32-bit float so
 # their gain of exactly 1 stays exact. Plug-ins save the decoded float
@@ -373,28 +356,29 @@ def reservoir(rate):
     }
 
 
-GENERATORS = {
-    'identity': identity,
-    'echo': echo,
-    'ping-pong': ping_pong,
-    'small-room': small_room,
-    'concert-hall': concert_hall,
-    'cathedral': cathedral,
-    'reservoir': reservoir,
-    'telephone': telephone,
-    'reverse-swell': reverse_swell,
-}
+# Menu order. The native test compares examples.json with view::try_examples.
+EXAMPLES = (
+    ('echo', 'Echo', 'three fading repeats', echo),
+    ('ping-pong', 'Ping-pong', 'repeats that bounce between left and right', ping_pong),
+    ('small-room', 'Small room', 'a short, close room', small_room),
+    ('concert-hall', 'Concert hall', 'a large hall with a 2.2-second decay', concert_hall),
+    ('cathedral', 'Cathedral', 'a vast stone space with a 5.5-second decay', cathedral),
+    ('reservoir', 'Reservoir', '30-second wash, stereo only, about 63 MiB per saved instance', reservoir),
+    ('reverse-swell', 'Reverse swell', 'a reverb that rises after each sound, then stops', reverse_swell),
+    ('telephone', 'Telephone', 'the narrow sound of an old phone line', telephone),
+    ('identity', 'Identity', 'unchanged sound, to check that audio passes', identity),
+)
 
 
 def generate(output, rates=RATES):
     output.mkdir(parents=True, exist_ok=True)
     summary = []
-    for stem, name, description in EXAMPLES:
+    for stem, name, description, make_parts in EXAMPLES:
         folder = output / stem
         folder.mkdir(exist_ok=True)
         entries = []
         for rate in rates:
-            parts = GENERATORS[stem](rate)
+            parts = make_parts(rate)
             for layout, channels in parts.items():
                 bits = 32 if (stem, layout) in FLOAT_PARTS else 24 if (stem, layout) in WIDE_PARTS else 16
                 (folder / f'{stem}-{rate}-{layout}.wav').write_bytes(wav_bytes(rate, channels, bits=bits))
