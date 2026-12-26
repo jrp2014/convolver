@@ -322,6 +322,15 @@ def check(nsis, platform, build):
             assert (contents(new), contents(common_copy)) == installation, (
                 f'an upgrade with the {what} in use changed the installation'
             )
+        # REL-65: so does one whose previous folder Windows will not list,
+        # which looks empty, its uninstaller included.
+        for change in (('/deny', '*S-1-1-0:(RD)'), ('/remove:d', '*S-1-1-0')):
+            subprocess.run(['icacls', str(new), *change], check=True, capture_output=True)
+            if change[0] == '/deny':
+                run([setup, '/S', '/D=' + str(new)], success=False)
+        assert (contents(new), contents(common_copy)) == installation, (
+            'an upgrade over a folder that cannot be listed changed the installation'
+        )
         own.unlink()
         print(f'NSIS upgrades with files in use stopped before changing anything ({architecture})')
         with Held(plugin, share_read=False):
