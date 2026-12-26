@@ -152,7 +152,6 @@ static void path_case() {
         if (i) check(last_info.channels == 1 && last_info.samplerate == 44100, "named raw defaults changed");
     }
 }
-#ifdef HAS_STATUS_API
 static void status_case(const std::string& name) {
     SF_INFO value = info(SF_FORMAT_RAW | SF_FORMAT_FLOAT);
     {
@@ -176,7 +175,6 @@ static void status_case(const std::string& name) {
     check(closed == 1 && synced == 1, "destructor must not double close even on close failure");
     check(last_ownership == SF_FALSE, "close retains caller descriptor ownership");
 }
-#endif
 static void default_handle_case() {
     { CWaveFileHandle file; }
     check(closed == 0 && synced == 0 && opened == 0, "default handle must not call libsndfile cleanup");
@@ -193,9 +191,7 @@ int main(int argc, char** argv) {
         else if (name == "reject_formats") rejected_formats_case();
         else if (name == "path_compatibility") path_case();
         else if (name == "default_handle") default_handle_case();
-#ifdef HAS_STATUS_API
         else if (name == "stream_error" || name == "explicit_close" || name == "close_failure" || name == "destructor_failure" || name == "sync_failure" || name == "sync_and_close_failure") status_case(name);
-#endif
         else return 2;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
     return 0;

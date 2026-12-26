@@ -230,7 +230,7 @@ def cpu_name():
             return winreg.QueryValueEx(key, 'ProcessorNameString')[0].strip()
     except OSError:
         pass
-    return platform.processor()
+    return platform.processor() or platform.machine()
 
 
 def machine():

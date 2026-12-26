@@ -41,7 +41,6 @@ import argparse
 import csv
 import io
 import os
-import platform
 import subprocess
 import sys
 import tempfile
@@ -49,6 +48,7 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPOSITORY / 'tests' / 'plugins'))
+import workloads  # noqa: E402
 from fixtures import TOLERANCE, read_float_wav, worst_error  # noqa: E402
 
 # What the engine and the benchmark are built from, for the warning above.
@@ -59,20 +59,6 @@ FIXTURES = ('stereo', 'crossover')
 
 def git(*args, cwd=REPOSITORY):
     return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
-
-
-def cpu_name():
-    try:
-        for line in Path('/proc/cpuinfo').read_text(encoding='utf-8').splitlines():
-            if line.startswith('model name'):
-                return line.split(':', 1)[1].strip()
-    except OSError:
-        pass
-    if sys.platform == 'darwin':
-        return subprocess.run(
-            ['sysctl', '-n', 'machdep.cpu.brand_string'], capture_output=True, text=True, check=False
-        ).stdout.strip()
-    return platform.processor() or platform.machine()
 
 
 class Build:
@@ -154,26 +140,9 @@ class Build:
 
     def measure(self, layout, taps, callback, latency, seconds):
         kind, inputs, outputs = LAYOUTS[layout]
+        case = {'layout': kind, 'inputs': inputs, 'outputs': outputs, 'taps': taps}
         result = subprocess.run(
-            [
-                str(self.benchmark),
-                '--scenario',
-                'warm',
-                '--layout',
-                kind,
-                '--inputs',
-                str(inputs),
-                '--outputs',
-                str(outputs),
-                '--taps',
-                str(taps),
-                '--callback',
-                str(callback),
-                '--block',
-                str(latency),
-                '--seconds',
-                str(seconds),
-            ],
+            workloads.command(self.benchmark, case, 'warm', latency, callback, seconds),
             check=True,
             capture_output=True,
             text=True,
@@ -225,7 +194,7 @@ def main():
         build.build(o.cmake, o.jobs)
     for build in builds:
         print(f'{build.label} {build.commit}: worst fixture error {build.check():.3g}', file=sys.stderr)
-    cpu = cpu_name()
+    cpu = workloads.cpu_name()
     fields = [
         'round',
         'build',

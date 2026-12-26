@@ -7,16 +7,16 @@ constant definitions, and the filter's full/tail FFT preparation blocks. The
 Ooura check uses the bundled FFT, with only Windows threading disabled in a
 temporary header. It checks normalization/padding round trips, not the complete
 convolution engine. No Windows application or Boost random generator is run.
-
-Use --revision 61592a3 to reproduce the pre-fix failures from Git.
 """
 
-import argparse
-import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+from harness_build import compile_harness
+
+ROOT = Path(__file__).resolve().parents[2]
 
 HARNESS = r"""
 #include <cmath>
@@ -209,30 +209,8 @@ def generate(read):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        '--source-root',
-        type=Path,
-        default=Path(__file__).resolve().parents[2],
-        help='repository root containing historical/',
-    )
-    parser.add_argument('--revision', help='read production sources from this Git revision')
-    args = parser.parse_args()
-
     def read(name):
-        if args.revision:
-            # The historical tree was called convolver/ before 21 October 2026.
-            for folder in ('historical', 'convolver'):
-                shown = subprocess.run(
-                    ['git', 'show', args.revision + ':' + folder + '/' + name],
-                    cwd=args.source_root,
-                    capture_output=True,
-                    check=False,
-                )
-                if shown.returncode == 0:
-                    return shown.stdout.decode('latin1').replace('\r\n', '\n')
-            raise SystemExit('Neither historical/ nor convolver/ has ' + name + ' at ' + args.revision)
-        return (args.source_root / 'historical' / name).read_text(encoding='latin1')
+        return (ROOT / 'historical' / name).read_text(encoding='latin1')
 
     with tempfile.TemporaryDirectory(prefix='convolver-branch-') as directory:
         scratch = Path(directory)
@@ -247,22 +225,7 @@ def main():
         (scratch / 'fftsg_h.h').write_text(header, encoding='utf-8')
         fft = scratch / 'fftsg.cpp'
         fft.write_text(read('fft/fftsg.cpp'), encoding='utf-8')
-        subprocess.run(
-            [
-                os.environ.get('CXX', 'clang++'),
-                '-std=c++11',
-                '-O1',
-                '-g',
-                '-fsanitize=address,undefined',
-                '-fno-sanitize-recover=all',
-                '-fno-omit-frame-pointer',
-                str(cpp),
-                str(fft),
-                '-o',
-                str(binary),
-            ],
-            check=True,
-        )
+        compile_harness([cpp, fft], binary)
         failed = False
         for group in ('routes', 'display', 'dither', 'ooura'):
             result = subprocess.run([str(binary), group], capture_output=True, text=True, check=False)

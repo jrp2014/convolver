@@ -7,11 +7,12 @@ EOF tail accounting. Windows/libsndfile and FFT execution are adapter boundaries
 core_regressions.py separately exercises the production convolution kernels.
 """
 
-import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+from harness_build import compile_harness
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -32,21 +33,7 @@ def main():
         cpp = Path(directory) / 'pipe.cpp'
         binary = Path(directory) / 'pipe'
         cpp.write_text(harness, encoding='utf-8')
-        subprocess.run(
-            [
-                os.environ.get('CXX', 'clang++'),
-                '-std=c++17',
-                '-O1',
-                '-g',
-                '-fsanitize=address,undefined',
-                '-fno-sanitize-recover=all',
-                '-fno-omit-frame-pointer',
-                str(cpp),
-                '-o',
-                str(binary),
-            ],
-            check=True,
-        )
+        compile_harness([cpp], binary, standard='c++17')
         return subprocess.run([str(binary)], check=False).returncode
 
 

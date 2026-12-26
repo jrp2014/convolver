@@ -10,24 +10,20 @@ without failing the run.
 """
 
 import csv
-import importlib.util
 import io
 import json
 import os
-import pathlib
 import stat
 import sys
 import tempfile
 import textwrap
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
 
 sys.dont_write_bytecode = True
-HERE = pathlib.Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location('workloads', HERE / 'workloads.py')
-workloads = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(workloads)
+import workloads  # noqa: E402
 
 # A stand-in convolver_callback_benchmark: prints the benchmark's two CSV
 # lines, with ns_per_frame and p99_us taken from FAKE_COSTS, a JSON object
@@ -55,7 +51,7 @@ OVER = 650
 class BudgetRun(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        root = pathlib.Path(self.directory.name)
+        root = Path(self.directory.name)
         self.benchmark = root / 'convolver_callback_benchmark'
         self.benchmark.write_text(f'#!{sys.executable}\n' + FAKE_BENCHMARK.split('\n', 1)[1], encoding='utf-8')
         self.benchmark.chmod(self.benchmark.stat().st_mode | stat.S_IXUSR)

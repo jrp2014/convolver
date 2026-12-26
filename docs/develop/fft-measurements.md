@@ -3938,7 +3938,7 @@ The [divergence table](../archive/reviews/2026-10-18-uniform-engine-measurements
 build (`ctest -R kernel_divergence -V`, or run `convolver_kernel_divergence_tests`).
 
 Without `--variant` it builds `-O2`, `-O3`, LTO, v3 and v3 without FMA,
-or on Windows (or with `--msvc`) the MSVC variants below; without
+or on Windows the MSVC variants below; without
 `--compiler` it uses the compiler CMake finds.
 
 `--callback` compares the portable Release settings as the plug-ins run

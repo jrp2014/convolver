@@ -8,11 +8,13 @@ hand-calculated values. This checks gain accumulation, not config-file parsing
 or the full Windows application.
 """
 
-import argparse
-import os
 import subprocess
 import tempfile
 from pathlib import Path
+
+from harness_build import compile_harness
+
+ROOT = Path(__file__).resolve().parents[2]
 
 HARNESS = r"""
 #include <cmath>
@@ -92,15 +94,7 @@ int main(int argc, char** argv) {
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        '--source',
-        type=Path,
-        default=Path(__file__).resolve().parents[2] / 'historical/convolution/channelpaths.cpp',
-        help='channelpaths.cpp to test, including an untouched archived copy',
-    )
-    args = parser.parse_args()
-    source = args.source.read_text(encoding='utf-8')
+    source = (ROOT / 'historical/convolution/channelpaths.cpp').read_text(encoding='utf-8')
     start = source.index('\t\t// Calculate the gain for each output channel')
     end = source.index('\n#if defined(DEBUG)', start)
     gain_loops = source[start:end]
@@ -110,21 +104,7 @@ def main():
         cpp = scratch / 'gain_regressions.cpp'
         binary = scratch / 'gain_regressions'
         cpp.write_text(HARNESS.replace('@GAIN_LOOPS@', gain_loops), encoding='utf-8')
-        subprocess.run(
-            [
-                os.environ.get('CXX', 'clang++'),
-                '-std=c++11',
-                '-O1',
-                '-g',
-                '-fsanitize=address,undefined',
-                '-fno-sanitize-recover=all',
-                '-fno-omit-frame-pointer',
-                str(cpp),
-                '-o',
-                str(binary),
-            ],
-            check=True,
-        )
+        compile_harness([cpp], binary)
         for scenario, label in enumerate(('later path has fewer outputs', 'later path has more outputs')):
             result = subprocess.run([str(binary), str(scenario)], capture_output=True, text=True, check=False)
             print(f'{"PASS" if result.returncode == 0 else "FAIL"}: {label}')

@@ -40,7 +40,7 @@ for ir in 10 30 60; do
         run --candidate kf-thread --paced 1 --ir-seconds "$ir" --callback "$cb"
     done
 done
-# Zero latency with today's uniform partitions is only affordable for short filters.
+# Zero latency with the uniform partitions of before 0.13.2 was only affordable for short filters.
 run --candidate engine --block 64 --ir-seconds 10 --callback 64
 # True stereo (four paths) and 96 kHz.
 for c in "--candidate engine --block 256" "$nu --schedule spread" "--candidate kf"; do
