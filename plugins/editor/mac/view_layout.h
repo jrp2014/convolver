@@ -110,7 +110,7 @@ inline NSTextField* wrapping(NSFont* font, NSColor* colour, CGFloat wide) {
 
 // Adds `part` to the end of `text`, with a paragraph style where one is given.
 inline void append_text(NSMutableAttributedString* text, NSString* part, NSFont* font,
-                        NSColor* colour, NSParagraphStyle* _Nullable style = nil) {
+                        NSColor* colour, NSParagraphStyle* style = nil) {
     NSMutableDictionary* attributes =
         [@{NSFontAttributeName : font, NSForegroundColorAttributeName : colour} mutableCopy];
     if (style)
