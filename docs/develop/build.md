@@ -676,6 +676,14 @@ has no window on Linux. With it, on Linux:
   run of the journey makes Openbox's screen say what Mutter's says, which
   is enough to bring that fault back, so the fix is guarded on any
   machine;
+- where `mutter` and `Xwayland` are installed, CTest gains
+  `window.face.qt6.wayland` and `window.face.gtk4.wayland`: the same
+  journey at 100% in GNOME's Wayland session, with Mutter as the
+  compositor, no screen, and the X server Mutter starts for X11 programs
+  (CI installs both for its window job).
+  By hand, `--window-manager kwin-wayland` does the same with KDE's
+  compositor (`kwin_wayland`). The pointer and the keys are still the X
+  server's own, which a compositor does not see;
 - where Qt's GTK platform theme is installed (`qt6-gtk-platformtheme`),
   CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
   GTK's file dialog, which Qt shows in place of its own on a GNOME

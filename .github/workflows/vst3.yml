@@ -643,7 +643,7 @@ jobs:
             packages: >-
               qt6-base-dev qt6-gtk-platformtheme libgtk-4-dev libx11-dev libx11-xcb-dev xvfb
               openbox xdotool x11-utils x11-xserver-utils dbus at-spi2-core python3-gi
-              gir1.2-atspi-2.0 imagemagick
+              gir1.2-atspi-2.0 imagemagick mutter xwayland
     env:
       # Every race is reported, with both threads' stacks, and any report
       # fails the test when it exits.

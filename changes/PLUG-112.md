@@ -60,6 +60,19 @@
   it. [The record](../docs/archive/test-results/2026-12-25-linux-window-gtk4-face/README.md)
   has the two side by side.
 
+- The prototype was tried on 26 December 2026 as far as a cloud machine
+  allows: both window programs in GNOME's and KDE's Wayland sessions, in
+  Ardour 8.4, Carla 2.5.8 and Qtractor 1.7.1, with the desktop portal's
+  file dialog and with the Orca screen reader
+  ([the record](../docs/archive/test-results/2026-12-26-linux-window-desktops/README.md),
+  which also lists what still needs a real desktop). The journey can now
+  run in a Wayland session (`--window-manager mutter-wayland` or
+  `kwin-wayland`), and CTest runs each program once in GNOME's where
+  `mutter` and `Xwayland` are installed. One fault was fixed: in the Qt 6
+  program a click on **Choose Filter…** in the instant after its dialog
+  closed did nothing. Left open: Qt cannot close the portal's dialog when
+  the host hides its window, and three notes on what Orca reads.
+
 - A pull request that changes only the Linux window's folders
   (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
   ready one stays on the Linux jobs

@@ -435,6 +435,26 @@ if(CONVOLVER_BUILD_TESTS)
             else()
                 message(STATUS "Linux window prototype: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
             endif()
+            # And each face in GNOME's Wayland session, which is what most
+            # desktops start: Mutter as the compositor, with the X server it
+            # brings for X11 programs (XWayland) and no screen. The host's
+            # window and the window program's are X11 windows there too.
+            find_program(convolver_xwayland Xwayland)
+            if(convolver_mutter AND convolver_xwayland
+                    AND convolver_mutter_help MATCHES "--headless" AND convolver_mutter_help MATCHES "--virtual-monitor")
+                foreach(face IN LISTS convolver_window_faces)
+                    string(REPLACE "convolver_window_" "" face_name "${face}")
+                    add_test(NAME window.face.${face_name}.wayland
+                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                            --window-manager mutter-wayland
+                            --keep "${Convolver_BINARY_DIR}/window/faces")
+                    set_tests_properties(window.face.${face_name}.wayland PROPERTIES
+                        LABELS "vst3;window;real-libraries" TIMEOUT 240)
+                endforeach()
+            else()
+                message(STATUS "Linux window prototype: no test in GNOME's Wayland session (needs mutter and Xwayland)")
+            endif()
             # The Qt 6 face once more with GTK's file dialog, which Qt shows
             # on a GNOME desktop: another library's dialog on a connection
             # of its own to the X server, in the same process.

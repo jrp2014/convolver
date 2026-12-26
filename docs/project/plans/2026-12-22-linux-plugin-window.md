@@ -59,6 +59,8 @@ Both faces are in the prototype since 25 December 2026, written to the same mess
 | Told where its window is when the host's moves | Has to be: about 110 lines | Not needed: GTK asks the X server when it shows a tooltip |
 | Under a window manager that composes the screen | Nothing more to do | Stopped at its first picture until told not to wait for the window manager |
 | Its file dialog | Qt's own, or GTK's on a GNOME desktop | GTK's own, through a call deprecated since GTK 4.10 whose replacement cannot belong to another program's window |
+| Where Qt is set to ask the desktop portal for its dialog | The dialog is another program's window, which the face cannot close when the host hides its window or restores a project. A file chosen in it afterwards is not loaded, and nothing is logged ([26 December](../../archive/test-results/2026-12-26-linux-window-desktops/README.md#the-portals-file-dialog)) | Does not ask the portal |
+| What Orca reaches by Tab | Bypass, Details and **Choose Filter…** | The same, and the filter's name |
 
 Five faults were found in the GTK 4 face on the way and fixed: the stopped picture under Mutter, which the journey now brings about under Openbox too and guards with a comparison of what is drawn; Tab stopping at **Choose Filter…**; the program ending when told a file name that is not UTF-8; a graphics driver loaded for a window that Cairo draws, which was two thirds of its memory; and, with GTK 4.22 and not 4.14, the window opening outside what the host shows, because GDK moves it. Three of the five showed only on a newer GTK or under another window manager than the first machine had: the GTK 4 face needs more of a desktop tried than the Qt 6 face has so far. One is left: GDK can end the program with an X error as the host destroys its window (once in 30 here), which writes into the host's output and harms nothing else. Neither face has been in a real host since: Ardour, REAPER, Qtractor and Carla, a whole GNOME or KDE session and the Orca screen reader are still to do, for both.
 
@@ -388,6 +390,8 @@ The trial's stand-in host had one window of a fixed size, and the window it was 
 - **A project reopened or reverted** while the window is open, with and without its file dialog open.
 
 The outside review of 22 December 2026 asked for the resizing, scaling and XWayland dialog checks by name.
+
+Recorded so far: Ardour 8.4 and an unreleased Ardour 9 snapshot with the Qt 6 face (22 December 2026), and on 26 December both faces in Ardour 8.4, Carla 2.5.8 and Qtractor 1.7.1, the whole journey in GNOME's and KDE's Wayland sessions, the desktop portal's file dialog, and Orca ([the record](../../archive/test-results/2026-12-26-linux-window-desktops/README.md)). All of it was on a cloud machine with no screen, sound or input devices, so these are still owed on a real Linux desktop: REAPER, something heard or rendered, a whole GNOME or Plasma session with its own fractional scaling and a real pointer and keyboard, and in each host two instances and a project reopened with the window open.
 
 ### What counts as working in a real host
 

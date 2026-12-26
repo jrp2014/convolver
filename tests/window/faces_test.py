@@ -368,6 +368,29 @@ WINDOW_MANAGERS = {
     'mutter': ['mutter', '--x11', '--sm-disable'],
     'kwin': ['kwin_x11'],
 }
+# The screen every run has, in pixels.
+SCREEN = (2560, 1600)
+
+# Wayland sessions, which most desktops start today: the compositor brings
+# an X server of its own (XWayland) for X11 programs, and is that server's
+# window manager. Each is given a program to run in the session, which
+# says which display the compositor made. No screen and no input devices
+# are needed: the pointer and the keys are the X server's own (XTEST),
+# which the compositor does not see, so a click raises no window there.
+WAYLAND_SESSIONS = {
+    'mutter-wayland': ['mutter', '--headless', '--wayland', '--virtual-monitor', f'{SCREEN[0]}x{SCREEN[1]}'],
+    'kwin-wayland': [
+        'kwin_wayland',
+        '--virtual',
+        '--xwayland',
+        '--width',
+        str(SCREEN[0]),
+        '--height',
+        str(SCREEN[1]),
+        '--no-lockscreen',
+        '--no-global-shortcuts',
+    ],
+}
 
 
 def write_wav(path):
@@ -728,6 +751,28 @@ def check(args, env, scratch, notes, host_libraries):
         within = geometry(env, inside[0][0])[1]
         return len(within) == 1 and within[0][1:3] == size and within[0][3:5] == (0, 0) and size
 
+    def on_screen(box):
+        """Where to take a picture of a box on the screen: a window, and the box's place in it.
+
+        The screen itself on an X server. In a Wayland session the X
+        server's screen holds no picture (the compositor draws each window
+        for itself), so the picture is taken from the window on the screen
+        that the box is in.
+        """
+        left, top, width, height = box
+        if 'WAYLAND_DISPLAY' not in env:
+            return 'root', left, top
+        centre = (left + width // 2, top + height // 2)
+        around = [
+            (w * h, number, x, y)
+            for number, (x, y, w, h) in root_children(env).items()
+            if x <= centre[0] < x + w and y <= centre[1] < y + h
+        ]
+        if not around:
+            return 'root', left, top
+        _, number, x, y = min(around)
+        return str(number), left - x, top - y
+
     def colours(window):
         """How many colours a window shows: one when nothing is drawn in it."""
         picture = subprocess.run(['import', '-window', str(window), 'png:-'], env=env, capture_output=True, check=False)
@@ -744,8 +789,9 @@ def check(args, env, scratch, notes, host_libraries):
         left, top, width, height = box
         if width <= 0 or height <= 0:
             return 0
+        window, left, top = on_screen(box)
         picture = subprocess.run(
-            ['import', '-window', 'root', '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'png:-'],
+            ['import', '-window', window, '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'png:-'],
             env=env,
             capture_output=True,
             check=False,
@@ -783,8 +829,9 @@ def check(args, env, scratch, notes, host_libraries):
     def picture(box):
         """What is drawn in a box on the screen, as the user sees it: a number for the picture."""
         left, top, width, height = box
+        window, left, top = on_screen(box)
         taken = subprocess.run(
-            ['import', '-window', 'root', '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'rgb:-'],
+            ['import', '-window', window, '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'rgb:-'],
             env=env,
             capture_output=True,
             check=False,
@@ -1257,7 +1304,9 @@ def check(args, env, scratch, notes, host_libraries):
         require(kept('room.wav'), 'the window does not say which filter is kept')
         require(one.state('filter') == 'room.wav', 'the refused file replaced the filter')
         if args.keep and shutil.which('import'):
-            run(['import', '-window', 'root', str(Path(args.keep) / f'{kept_as}.png')], env)
+            # The host's window where the X screen holds no picture (on_screen()).
+            whole_picture = str(top) if 'WAYLAND_DISPLAY' in env else 'root'
+            run(['import', '-window', whole_picture, str(Path(args.keep) / f'{kept_as}.png')], env)
 
         # After the dialog the keyboard is the window's again, without a
         # click, and with the control that had it: Space on Choose Filter
@@ -1298,12 +1347,47 @@ def check(args, env, scratch, notes, host_libraries):
         def with_keyboard():
             return run(['xdotool', 'getwindowfocus'], env).stdout.strip()
 
+        def aside(window, point):
+            """Moves a dialog from over a point of the screen that is to be clicked.
+
+            To one side of the point, whichever the window manager allows:
+            where the host's window is belongs to the window manager, which
+            may leave no room clear of all of it, and may keep a dialog
+            whole on the screen wherever it is sent (Mutter 50). The X
+            server says which window is at the point.
+            """
+            x, y = point
+            width, height = geometry(env, window)[0]
+            gap = 150  # More than a window manager's frame and its shadow.
+
+            def at_point():
+                xdo('mousemove', str(x), str(y))
+                return re.search(r'window:(\d+)', xdo('getmouselocation')).group(1)
+
+            for left, upper in (
+                (x + gap, place_of(window)[1]),
+                (max(x - gap - width, 0), place_of(window)[1]),
+                (place_of(window)[0], y + gap),
+                (place_of(window)[0], max(y - gap - height, 0)),
+            ):
+                xdo('windowmove', str(window), str(left), str(upper))
+                try:
+                    wait_for(lambda: at_point() != str(window), 'the file dialog to move', limit=2)
+                except Failure:
+                    continue
+                time.sleep(0.2)  # A window manager's frame follows its window.
+                if at_point() != str(window):
+                    return
+            raise Failure(
+                f'the file dialog ({width} x {height}, now at {place_of(window)}) could not be moved from over {point}'
+            )
+
         def open_dialog():
             before = shown('.')
             click(chooser)
             window = wait_for(lambda: dialog_since(before), 'the file dialog')
             wait_for(lambda: with_keyboard() == str(window), 'the file dialog to get the keyboard')
-            xdo('windowmove', '--sync', str(window), '700', '800')
+            aside(window, centre(chooser))
             return window
 
         chooser = screen.find(face, BUTTONS, CHOOSE)
@@ -1317,8 +1401,14 @@ def check(args, env, scratch, notes, host_libraries):
         else:
             before = shown('.') - {str(window)}
             # Escape closes the dialog and the click follows in the same
-            # breath: the X server hands the program the two in that order.
-            xdo('key', 'Escape', 'click', '1')
+            # breath: the X server hands the program the two in that order,
+            # and the program, held meanwhile, reads them together.
+            (held,) = programs()
+            os.kill(held, signal.SIGSTOP)
+            try:
+                xdo('key', 'Escape', 'click', '1')
+            finally:
+                os.kill(held, signal.SIGCONT)
             again = wait_for(lambda: dialog_since(before), 'the file dialog, opened again as soon as it closed')
             wait_for(lambda: with_keyboard() == str(again), 'the dialog opened again to get the keyboard')
             time.sleep(3 * KEYBOARD_BACK)
@@ -1337,11 +1427,12 @@ def check(args, env, scratch, notes, host_libraries):
                 wait_for(lambda: next(iter(shown('Event Tester', program=True)), None), "another program's window")
             )
             managed(another)
-            xdo('windowmove', '--sync', str(again), '700', '800')
-            cancel = dialog_button('Cancel')
             spot = geometry(env, another)[0]
             there = place_of(another)
-            xdo('mousemove', str(there[0] + spot[0] // 2), str(there[1] + spot[1] // 2))
+            there = (there[0] + spot[0] // 2, there[1] + spot[1] // 2)
+            aside(again, there)
+            cancel = dialog_button('Cancel')
+            xdo('mousemove', str(there[0]), str(there[1]))
             screen.press(cancel)
             xdo('click', '1')
             gone(again, 'after Cancel')
@@ -1371,9 +1462,9 @@ def check(args, env, scratch, notes, host_libraries):
         # behind it changes nothing. (The desktop's dialog in Qt's place
         # is another matter, and is not asked.)
         if not own_dialog:
-            # Clear of the host's window, so that it is the window that is
+            # Clear of Bypass, so that it is the host's window that is
             # clicked, wherever the window manager put the dialog.
-            xdo('windowmove', '--sync', str(window), '700', '800')
+            aside(window, centre(bypass))
             was = one.state('bypass')
             click(bypass)
             time.sleep(0.3)
@@ -1558,6 +1649,9 @@ def check(args, env, scratch, notes, host_libraries):
         os.kill(second, signal.SIGKILL)
         wait_for(lambda: second not in programs(), 'the killed program to be collected')
         wait_for(lambda: logged('was ended by signal 9 (Killed). ' + REOPEN), 'the log line for the killed program')
+        # The user goes back to the first window: a window manager may have
+        # put the second over its controls.
+        xdo('windowactivate', '--sync', str(top))
         click(bypass)
         wait_for(lambda: one.state('bypass') == '0', "a click on the first window's Bypass after the other's crash")
         require(two.state('bypass') == '1', "the first window's Bypass changed the second instance")
@@ -1730,9 +1824,10 @@ def main():
     )
     parser.add_argument(
         '--window-manager',
-        choices=tuple(WINDOW_MANAGERS),
+        choices=(*WINDOW_MANAGERS, *WAYLAND_SESSIONS),
         default='openbox',
-        help="the window manager: Openbox, GNOME's Mutter (which composes the screen) or KDE's KWin",
+        help="the window manager: Openbox, GNOME's Mutter (which composes the screen) or KDE's KWin on an X "
+        'server, or Mutter or KWin as a Wayland session with its own X server (XWayland)',
     )
     parser.add_argument('--keep', help='a folder for the picture and the accessibility list')
     args = parser.parse_args()
@@ -1742,8 +1837,11 @@ def main():
     missing = [
         tool
         for tool in (
-            'Xvfb',
-            WINDOW_MANAGERS[args.window_manager][0],
+            *(
+                (WAYLAND_SESSIONS[args.window_manager][0], 'Xwayland')
+                if args.window_manager in WAYLAND_SESSIONS
+                else ('Xvfb', WINDOW_MANAGERS[args.window_manager][0])
+            ),
             'xdotool',
             'xwininfo',
             'xprop',
@@ -1806,19 +1904,31 @@ def main():
             # windows by whole numbers only; the rest of a fractional scale
             # is the text's resolution (text_resolution(), below).
             env.update(QT_SCALE_FACTOR=f'{args.scale:g}', GDK_SCALE=str(whole))
+        wayland = args.window_manager in WAYLAND_SESSIONS
         try:
-            read, write = os.pipe()
-            xvfb = subprocess.Popen(
-                # -noreset: the server keeps its resources when its last client goes.
-                ['Xvfb', '-displayfd', str(write), '-screen', '0', '2560x1600x24', '-nolisten', 'tcp', '-noreset'],
-                pass_fds=(write,),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            started.append(xvfb)
-            os.close(write)
-            with os.fdopen(read) as number:
-                env['DISPLAY'] = ':' + number.readline().strip()
+            if not wayland:
+                read, write = os.pipe()
+                xvfb = subprocess.Popen(
+                    # -noreset: the server keeps its resources when its last client goes.
+                    [
+                        'Xvfb',
+                        '-displayfd',
+                        str(write),
+                        '-screen',
+                        '0',
+                        f'{SCREEN[0]}x{SCREEN[1]}x24',
+                        '-nolisten',
+                        'tcp',
+                        '-noreset',
+                    ],
+                    pass_fds=(write,),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                started.append(xvfb)
+                os.close(write)
+                with os.fdopen(read) as number:
+                    env['DISPLAY'] = ':' + number.readline().strip()
             bus = subprocess.Popen(
                 ['dbus-daemon', '--session', '--nofork', '--print-address=1'],
                 env=env,
@@ -1827,11 +1937,48 @@ def main():
             )
             started.append(bus)
             env['DBUS_SESSION_BUS_ADDRESS'] = bus.stdout.readline().strip()
-            started.append(
-                subprocess.Popen(
-                    WINDOW_MANAGERS[args.window_manager], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            if wayland:
+                # The session's one program says which X display and which
+                # Wayland display the compositor made, and stays until this
+                # test's folder goes.
+                said = scratch / 'session'
+                first = scratch / 'in-session'
+                first.write_text(
+                    '#!/bin/sh\n'
+                    f'echo "$DISPLAY $WAYLAND_DISPLAY $XAUTHORITY" > "{said}.new" && mv "{said}.new" "{said}"\n'
+                    f'while [ -e "{said}" ]; do sleep 0.2; done\n',
+                    encoding='utf-8',
                 )
-            )
+                first.chmod(0o755)
+                separator = ['--'] if args.window_manager == 'mutter-wayland' else []
+                started.append(
+                    subprocess.Popen(
+                        [*WAYLAND_SESSIONS[args.window_manager], *separator, str(first)],
+                        # KWin composes in software where the machine has no
+                        # graphics device: with OpenGL there, the X server it
+                        # starts ends at once (KWin 5.27, Xwayland 23.2).
+                        env=dict(env, KWIN_COMPOSE=os.environ.get('KWIN_COMPOSE', 'Q')),
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                )
+                wait_for(said.exists, f'{args.window_manager} to start its session', limit=30)
+                x_display, wayland_display, *authority = said.read_text(encoding='utf-8').split()
+                # As the session's programs find it: a host and its window
+                # program are told of both displays, and of the file with
+                # the X server's key where the compositor made one.
+                env.update(DISPLAY=x_display, WAYLAND_DISPLAY=wayland_display, XDG_SESSION_TYPE='wayland')
+                if authority:
+                    env.update(XAUTHORITY=authority[0])
+            else:
+                started.append(
+                    subprocess.Popen(
+                        WINDOW_MANAGERS[args.window_manager],
+                        env=env,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                )
             started.append(
                 subprocess.Popen(
                     [launcher, '--launch-immediately'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -1842,7 +1989,11 @@ def main():
             time.sleep(1.0)
             announce_frames(env)
             os.environ.update(
-                {key: env[key] for key in ('DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'HOME')}
+                {
+                    key: env[key]
+                    for key in ('DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'HOME')
+                    if key in env
+                }
             )
             check(args, env, scratch, notes, host_libraries)
         except Failure as error:

@@ -288,6 +288,10 @@ class Window final : public QWidget {
         // them (end_choice): they may be anywhere.
         closed_for_user_ = false;
         connect(dialog_, &QDialog::finished, this, [this] {
+            // Closed, though Qt deletes it only later: a click on Choose
+            // Filter that follows at once must open a new dialog, not
+            // raise this one.
+            dialog_.clear();
             wait_.dialog_closed(
                 closed_for_user_, [this] { looking_.stop(); },
                 [this](int delay) { looking_.start(delay); });
