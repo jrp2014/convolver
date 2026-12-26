@@ -89,7 +89,8 @@ def reference(case, inputs):
 def compare(case_id, actual, expected, frames, offset):
     channels = len(expected)
     assert len(actual) == channels, f'{case_id}: {len(actual)} output channels'
-    assert len(actual[0]) == frames + offset, f'{case_id}: {len(actual[0])} output frames, expected {frames + offset}'
+    lengths = {len(samples) for samples in actual}
+    assert lengths == {frames + offset}, f'{case_id}: {sorted(lengths)} output frames, expected {frames + offset}'
     for values in expected:
         for t, v in enumerate(values[frames:]):
             assert abs(v) < 1e-12, f'{case_id}: reference signal beyond declared frame count at {frames + t}'

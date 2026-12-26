@@ -1303,6 +1303,7 @@ class UpgradeIsolation(unittest.TestCase):
                 'lv2.upgrade': 'plugins/lv2/CMakeLists.txt',
             },
         )
+        self.assertLessEqual(ci_scope.UPGRADE_WORKFLOWS, set(ci_scope.WORKFLOWS))
 
 
 def run_git(repository, *args):

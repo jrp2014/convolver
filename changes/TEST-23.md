@@ -5,7 +5,8 @@
 
 - Test and benchmark code that nothing used is gone (TEST-23):
   - the benchmark programs `fft_breakdown.cpp` and `spectrum_layout.cpp`,
-    whose October results are in the archived measurements;
+    whose October results are in the archived measurements; the last copies
+    are at [v1.4.98](https://github.com/jrp2014/convolver/tree/v1.4.98/tests/native/benchmarks);
   - the options of the `tests/regression/` scripts that served only the
     October 2026 review (`--revision` stays on `core_regressions.py`);
   - `compiler_flags.py`'s `--msvc` and `--no-avx2-kernels`;
