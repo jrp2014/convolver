@@ -136,7 +136,7 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   A design pull request with pictures at 560 × 640, Light and Dark, on both
-  systems comes first:
+  systems comes first ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)):
   - the no-filter state with **Try an Example** and a drop cue in plain view;
   - Response's first level (plot, essential controls and principal finding)
     with secondary metrics behind the existing disclosure (problems never go
