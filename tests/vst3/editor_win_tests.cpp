@@ -1723,6 +1723,15 @@ void window(const fs::path& picture) {
                  reinterpret_cast<LPARAM>(item(shown, win::filter_name)));
     pump();
     require(GetFocus() == shown, "a click on the filter's name did not end typing in a box");
+    // Response's words too (PLUG-127).
+    for (const int id : {win::response_headline, win::response_caption}) {
+        SetFocus(gain_box);
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, STN_CLICKED),
+                     reinterpret_cast<LPARAM>(item(shown, id)));
+        pump();
+        require(GetFocus() == shown,
+                "a click on Response's words did not end typing in a box: " + std::to_string(id));
+    }
 
     SendMessageW(shown, WM_KEYDOWN, VK_TAB, 0);
     require(GetFocus() == GetNextDlgTabItem(shown, nullptr, FALSE), "Tab from the background");
@@ -2114,6 +2123,7 @@ void window(const fs::path& picture) {
         require(tinted(), "the problem's box is not tinted");
         SendMessageW(shown, WM_SETTINGCHANGE, SPI_SETNONCLIENTMETRICS, 0);
         SendMessageW(shown, WM_SYSCOLORCHANGE, 0, 0);
+        SendMessageW(shown, WM_THEMECHANGED, 0, 0);
         require(tinted(), "the problem's box lost its tint after a settings change");
     }
 
@@ -3381,6 +3391,24 @@ void window_resizing() {
         require(view->checkSizeConstraint(&back) == kResultTrue &&
                     view->onSize(&back) == kResultTrue && column() == at_760,
                 "resizing: Routing's columns at 760 again " + std::to_string(column()));
+        // PLUG-127: at another display scale they grow with the text.
+        const auto inputs = [&] {
+            return static_cast<int>(SendMessageW(table, LVM_GETCOLUMNWIDTH, 0, 0));
+        };
+        const auto dpi = GetDpiForWindow(shown);
+        const int inputs_before = inputs();
+        SendMessageW(shown, win::test_dpi, 2 * dpi, 0);
+        pump();
+        const int inputs_scaled = inputs(), scaled = column();
+        SendMessageW(shown, win::test_dpi, dpi, 0);
+        pump();
+        require(std::abs(inputs_scaled - 2 * inputs_before) <= 1 && scaled > at_760 &&
+                    inputs() == inputs_before && column() == at_760,
+                "resizing: at twice the scale Routing's columns are " +
+                    std::to_string(inputs_scaled) + " and " + std::to_string(scaled) + ", then " +
+                    std::to_string(inputs()) + " and " + std::to_string(column()) + "; before " +
+                    std::to_string(inputs_before) + " and " + std::to_string(at_760));
+        frame.asked.clear(); // A new scale asks, and only that.
     }
     SendMessageW(views, CB_SETCURSEL, 1, 0);
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),

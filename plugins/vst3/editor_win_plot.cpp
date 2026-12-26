@@ -294,7 +294,8 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
     const int text_line = metrics.tmHeight;
     const auto label = [&](const std::wstring& words, int x, int y, COLORREF c, bool halo) {
         if (halo) {
-            const RECT under{x - 2, y, x + text_width(dc, words) + 2, y + text_line};
+            const int margin = round_px(2 * scale_);
+            const RECT under{x - margin, y, x + text_width(dc, words) + margin, y + text_line};
             FillRect(dc, &under, GetSysColorBrush(COLOR_WINDOW));
         }
         SetTextColor(dc, c);
@@ -395,7 +396,7 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
         }
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
-        int mark_row = r.top + 2;
+        int mark_row = r.top + round_px(2 * scale_);
         for (const auto& m : p.marks) {
             const int x = px(m.x);
             const auto words = wide(m.text);
@@ -404,7 +405,8 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
                 const Pen dashed(grey, 1, {3, 3}, scale_);
                 Selected chosen(dc, dashed.get());
                 line(dc, x, r.top, x, r.bottom);
-                const int left = x + 4 + tw > r.right ? x - 4 - tw : x + 4;
+                const int gap = round_px(4 * scale_);
+                const int left = x + gap + tw > r.right ? x - gap - tw : x + gap;
                 label(words, left, mark_row, text_colour, true);
                 mark_row += text_line;
                 continue;
@@ -417,9 +419,12 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
                 Selected hollow(dc, GetStockObject(HOLLOW_BRUSH));
                 Ellipse(dc, x - ring, y - ring, x + ring + 1, y + ring + 1);
             }
-            const int left = x + 6 + tw > r.right ? x - 6 - tw : x + 6;
-            const int top = std::clamp(y - text_line - 2, static_cast<int>(r.top),
-                                       static_cast<int>(r.bottom) - text_line);
+            // Clear of the ring at every scale, its background too.
+            const int gap = round_px(6 * scale_);
+            const int left = x + gap + tw > r.right ? x - gap - tw : x + gap;
+            const int top =
+                std::clamp(y - text_line - round_px(2 * scale_), static_cast<int>(r.top),
+                           static_cast<int>(r.bottom) - text_line);
             label(words, left, top, text_colour, true);
         }
     }

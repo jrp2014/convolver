@@ -632,6 +632,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void show_routing();
     int routing_column_wide() const;
     void size_routing_columns();
+    void system_look_changed();
     void show_cursor_line();
     void response_chosen(bool remember);
     bool response_command(int id, int code, HWND control);
@@ -1242,6 +1243,19 @@ void Editor::paint_sheet(HWND view, HDC dc) {
     SetDCPenColor(dc, old_pen_colour);
 }
 
+// The system's colours, high contrast or fonts may have changed.
+void Editor::system_look_changed() {
+    contrast_ = high_contrast();
+    const COLORREF grey = GetSysColor(COLOR_GRAYTEXT);
+    for (auto& entry : colours_)
+        if (entry.second == grey_)
+            entry.second = grey;
+    grey_ = grey;
+    make_tint();
+    scale_to(GetDpiForWindow(hwnd_) / 96.0);
+    repaint();
+}
+
 LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     switch (message) {
     case WM_KEYDOWN:
@@ -1259,8 +1273,11 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         if (w == win::refresh_timer) {
             // The report only while the window is on screen: a host that
             // keeps a hidden window does not have it polled.
-            if (IsWindowVisible(hwnd_) && !IsIconic(GetAncestor(hwnd_, GA_ROOT)))
+            if (IsWindowVisible(hwnd_) && !IsIconic(GetAncestor(hwnd_, GA_ROOT))) {
+                if (high_contrast() != contrast_) // No message came.
+                    system_look_changed();
                 refresh();
+            }
         } else if (w == win::files_timer) {
             check_files();
         } else if (w == win::data_copied_timer) {
@@ -1295,19 +1312,13 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case WM_DPICHANGED_AFTERPARENT:
         scale_to(GetDpiForWindow(hwnd_) / 96.0);
         return 0;
+    // Windows sends the first two to top-level windows, whose program may
+    // not pass them on; the third reaches every window.
     case WM_SETTINGCHANGE:
-    case WM_SYSCOLORCHANGE: {
-        contrast_ = high_contrast();
-        const COLORREF grey = GetSysColor(COLOR_GRAYTEXT);
-        for (auto& entry : colours_)
-            if (entry.second == grey_)
-                entry.second = grey;
-        grey_ = grey;
-        make_tint();
-        scale_to(GetDpiForWindow(hwnd_) / 96.0); // The message font may have changed too.
-        repaint();
+    case WM_SYSCOLORCHANGE:
+    case WM_THEMECHANGED:
+        system_look_changed();
         return 0;
-    }
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORBTN: {
@@ -2069,6 +2080,8 @@ void Editor::scale_to(double scale) {
         return; // The host removed the view meanwhile.
     width_ = window_width(rect.getWidth() / scale_);
     height_ = rect.getHeight() / scale_;
+    if (before != scale_)
+        size_routing_columns();
     SetWindowPos(hwnd_, nullptr, 0, 0, rect.getWidth(), rect.getHeight(),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     relayout();
@@ -3442,6 +3455,9 @@ void Editor::show_legend() {
 // output; a cell's whole text is its tooltip when cut short.
 // Each output's column of the Routing table: the width the window has,
 // shared out, so a resized window widens or narrows them.
+// The Routing table's first column, which names the inputs, in units.
+constexpr int routing_input_wide = 50;
+
 int Editor::routing_column_wide() const {
     const auto columns = std::max(1, static_cast<int>(response_.routing.columns.size()));
     return std::max(px(90), (workspace_width() - px(60)) / columns);
@@ -3451,6 +3467,7 @@ void Editor::size_routing_columns() {
     if (!r_.routing)
         return;
     const int column_wide = routing_column_wide();
+    SendMessageW(r_.routing, LVM_SETCOLUMNWIDTH, 0, MAKELPARAM(px(routing_input_wide), 0));
     for (std::size_t i = 0; i < response_.routing.columns.size(); ++i)
         SendMessageW(r_.routing, LVM_SETCOLUMNWIDTH, static_cast<WPARAM>(i + 1),
                      MAKELPARAM(column_wide - px(8), 0));
@@ -3474,7 +3491,7 @@ void Editor::show_routing() {
         SendMessageW(r_.routing, LVM_INSERTCOLUMNW, static_cast<WPARAM>(i),
                      reinterpret_cast<LPARAM>(&column));
     };
-    add_column(0, L"", px(50));
+    add_column(0, L"", px(routing_input_wide));
     for (std::size_t i = 0; i < t.columns.size(); ++i)
         add_column(static_cast<int>(i + 1), wide(t.columns[i]), column_wide - px(8));
     for (std::size_t r = 0; r < t.rows.size(); ++r) {
@@ -3605,7 +3622,7 @@ bool Editor::response_command(int id, int code, HWND control) {
     default:
         break;
     }
-    return id >= win::response_view_label && id <= win::response_level;
+    return false; // A label, which ends typing in a box (command()).
 }
 
 // PLUG-111: Plot options' menu, under its button: Smoothing's submenu
