@@ -875,7 +875,7 @@ void non_ansi_names(const fs::path& dir) {
                 file + ": the files read are not named in UTF-8");
     }
     // Refusals name the file in UTF-8: a filter for other channels, and a
-    // damaged WAV (validate_wave()'s message).
+    // damaged WAV (the header inspection's message).
     impulse(folder / detail::utf8_path(name + "-three.wav"), 44100, 3);
     refused(folder / detail::utf8_path(name + "-three.wav"), stereo, HostFailureKind::channels);
     {

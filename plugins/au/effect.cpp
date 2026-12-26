@@ -4,25 +4,18 @@
 // loading are in effect_state.cpp; parameters, properties, the window's
 // report and logging in effect_properties.cpp.
 #include "effect.hpp"
-#include "advice.hpp"
 #include "convolver_sdk.hpp"
 #include "host_log.hpp"
 #include <AudioUnitSDK/AUPlugInDispatch.h>
-#include <algorithm>
 #include <array>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <dispatch/dispatch.h>
-#include <exception>
-#include <limits>
 #include <mutex>
 #include <new>
 #include <pthread.h>
 #include <span>
 #include <string>
-#include <system_error>
-#include <thread>
 #include <vector>
 
 namespace convolver::au {
@@ -49,15 +42,6 @@ const std::vector<AUChannelInfo>& channel_infos() {
         return v;
     }();
     return infos;
-}
-
-// DIAG-26: a fractional rate keeps its fraction, so two rates that differ
-// only there are not logged as the same number.
-std::string hz(double rate) {
-    std::array<char, 32> text{};
-    const auto written = std::to_chars(text.data(), text.data() + text.size(), rate);
-    return written.ec == std::errc() ? std::string(text.data(), written.ptr)
-                                     : std::to_string(static_cast<long long>(rate));
 }
 } // namespace
 
@@ -235,8 +219,9 @@ OSStatus Effect::Initialize() {
     const auto in = Input(0).GetStreamFormat(), out = Output(0).GetStreamFormat();
     if (in.mSampleRate != out.mSampleRate) {
         log([&] {
-            return "The host set different input and output sample rates (" + hz(in.mSampleRate) +
-                   " and " + hz(out.mSampleRate) +
+            return "The host set different input and output sample rates (" +
+                   std::to_string(static_cast<long long>(in.mSampleRate)) + " and " +
+                   std::to_string(static_cast<long long>(out.mSampleRate)) +
                    " Hz). Convolver does not resample, so both must be the same.";
         });
         return kAudioUnitErr_FormatNotSupported;
@@ -449,12 +434,8 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             hook(GetComponentInstance());
     }
     core_.write_log();
-    if (changed) {
-        try {
-            timing_changed();
-        } catch (...) {
-        }
-    }
+    if (changed)
+        timing_changed();
     // `changed`: uninitialized, the Latency the next initialization uses,
     // which the Status line and report show (AU-19).
     if (latency_applied || mode_applied || bypass_shown || changed)
@@ -464,7 +445,7 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         hook(GetComponentInstance(), 0, seen);
 }
 
-void Effect::timing_changed() {
+void Effect::timing_changed() noexcept {
     tell_listeners(notice_latency | notice_tail);
 }
 
@@ -477,18 +458,9 @@ void Effect::tell_listeners(std::uintptr_t notices) noexcept {
 
 void Effect::deliver_notices(std::uintptr_t notices) noexcept {
     // AUBase's listeners, as PropertyChanged calls them, on the main thread.
-    if (notices & notice_latency)
-        PropertyChanged(kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0);
-    if (notices & notice_tail)
-        PropertyChanged(kAudioUnitProperty_TailTime, kAudioUnitScope_Global, 0);
-    if (notices & notice_report)
-        PropertyChanged(report_property, kAudioUnitScope_Global, 0);
-    if (notices & notice_class_info)
-        PropertyChanged(kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0);
-    if (notices & notice_present_preset)
-        PropertyChanged(kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0);
-    if (notices & notice_load)
-        PropertyChanged(load_property, kAudioUnitScope_Global, 0);
+    for (const auto& [id, notice] : told_on_main)
+        if (notices & notice)
+            PropertyChanged(id, kAudioUnitScope_Global, 0);
 }
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
@@ -498,20 +470,12 @@ void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
     // and (ROBUST-18) RestoreState of the present preset, which a host may
     // restore from any thread. Each property this unit tells of on the main
     // thread (AU-17) is told there, in the global scope they belong to.
-    if (!pthread_main_np() && scope == kAudioUnitScope_Global && element == 0) {
-        const std::uintptr_t notice = id == kAudioUnitProperty_Latency     ? notice_latency
-                                      : id == kAudioUnitProperty_TailTime  ? notice_tail
-                                      : id == report_property              ? notice_report
-                                      : id == kAudioUnitProperty_ClassInfo ? notice_class_info
-                                      : id == kAudioUnitProperty_PresentPreset
-                                          ? notice_present_preset
-                                      : id == load_property ? notice_load
-                                                            : 0;
-        if (notice) {
-            tell_listeners(notice);
-            return;
-        }
-    }
+    if (!pthread_main_np() && scope == kAudioUnitScope_Global && element == 0)
+        for (const auto& [told, notice] : told_on_main)
+            if (id == told) {
+                tell_listeners(notice);
+                return;
+            }
     if (id == load_property && !pthread_main_np()) {
         tell_listeners(notice_load);
         return;
@@ -581,7 +545,7 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     // HostProcessor's audio functions allocate nothing, lock nothing and do no
     // I/O (tests/native/host_tests.cpp and au.adapter count allocations), but
     // they are not annotated [[clang::nonblocking]], so Clang's effect analysis
-    // is told about these three calls only; the rest of Render stays checked.
+    // is told about the calls in the marked blocks only; the rest of Render stays checked.
     bool processed = false;
     std::uint64_t quiet = 0;
     AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")

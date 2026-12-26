@@ -3,6 +3,7 @@
 #include "cases.hpp"
 #include "convolver/engine.hpp"
 #include "engine_access.hpp"
+#include "engine_run.hpp"
 #include "kernels.hpp"
 #include "oracle.hpp"
 #include "partitions.hpp"
@@ -118,28 +119,8 @@ Configuration mono(std::vector<float> impulse = {1}) {
     return {48000, 1, 1, 0, {0}, {0}, {{std::move(impulse), {{0, 1}}, {{0, 1}}}}};
 }
 using test::oracle;
+using test::run;
 using test::tail;
-std::vector<float> run(Engine& engine, const std::vector<float>& input, std::size_t output_frames,
-                       const std::vector<std::size_t>& chunks) {
-    std::vector<float> out(output_frames * engine.output_channels());
-    const auto in_frames = input.size() / engine.input_channels();
-    std::size_t done = 0, tick = 0;
-    while (done < output_frames) {
-        auto n = std::min(chunks[tick++ % chunks.size()], output_frames - done);
-        if (done < in_frames)
-            n = std::min(n, in_frames - done);
-        const auto in = done < in_frames
-                            ? std::span<const float>(input).subspan(done * engine.input_channels(),
-                                                                    n * engine.input_channels())
-                            : std::span<const float>{};
-        engine.process(in,
-                       std::span<float>(out).subspan(done * engine.output_channels(),
-                                                     n * engine.output_channels()),
-                       n);
-        done += n;
-    }
-    return out;
-}
 // The worst oracle error is reported relative to the peak of the case's
 // expected output, because float rounding scales with the signal: a louder
 // case has a larger absolute error at the same accuracy. The report names the
@@ -1256,11 +1237,8 @@ void no_clip_endpoint() {
         for (std::size_t o = 0; o < 2; ++o) {
             std::vector<float> in(taps * 2);
             for (std::size_t i = 0; i < 2; ++i) {
-                std::vector<double> k(taps);
-                for (const auto& p : c.paths)
-                    if (p.inputs[0].channel == i && p.outputs[0].channel == o)
-                        for (std::size_t n = 0; n < p.impulse.size(); ++n)
-                            k[n] += p.outputs[0].gain * p.impulse[n];
+                const auto k = two_pass::kernel(c, i, o);
+                require(k.size() == taps, "short kernel for the no-clip input");
                 for (std::size_t t = 0; t < taps; ++t)
                     in[t * 2 + i] = k[taps - 1 - t] > 0 ? 1.f : k[taps - 1 - t] < 0 ? -1.f : 0.f;
             }
@@ -1998,14 +1976,7 @@ int main(int argc, char** argv) {
                     }});
     list.push_back({"no_processing_allocation", with_defaults(no_processing_allocation)});
     list.push_back({"offline_latency", with_defaults(offline_latency)});
-    std::vector<convolver::test::Case> chosen;
-    try {
-        chosen = convolver::test::select_cases(list, argc, argv);
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n';
-        return 1;
-    }
-    const auto failed = convolver::test::run_cases(chosen, defaults);
+    const auto failed = convolver::test::run_selected(list, argc, argv, defaults);
     report_oracle_errors();
     if (failed)
         return 1;

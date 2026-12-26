@@ -68,7 +68,8 @@ class ScreenReaders {
   private:
     IAccPropServices* service();
     void remember(HWND control);
-    // The UI Automation element of a control given one (slider()), or null.
+    void name_element(HWND control, const std::wstring& words, bool menu);
+    // The UI Automation element of a slider or menu button, or null.
     IRawElementProviderSimple* element(HWND control) const;
 
     std::optional<resources::Com> com_;

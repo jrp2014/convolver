@@ -15,13 +15,11 @@ namespace convolver::detail {
 class OouraTransform {
   public:
     // A power-of-two length of at least 4. Read-only twiddle and bit-reversal
-    // tables are cached across engines (PERF-43); if `external_work` is given
-    // (at least `length` floats), it is used as scratch instead of allocating
-    // a per-transform work buffer (PERF-51).
-    explicit OouraTransform(std::size_t length, float* external_work = nullptr)
+    // tables are cached across engines (PERF-43); `work` (at least `length`
+    // floats) is the caller's scratch (PERF-51).
+    explicit OouraTransform(std::size_t length, float* work)
         : n_(static_cast<int>(length)), tables_(shared_fft_setup<build_tables>(length)),
-          owned_work_(external_work ? 0 : length),
-          work_(external_work ? external_work : owned_work_.data()) {}
+          work_(work) {}
     // n time samples to canonical bins 0..n/2 (n + 2 floats).
     void forward(const float* time, float* frequency) noexcept {
         const auto n = static_cast<std::size_t>(n_);
@@ -105,7 +103,6 @@ class OouraTransform {
     }
     int n_;
     std::shared_ptr<const Tables> tables_;
-    std::vector<float> owned_work_;
     float* work_ = nullptr;
 };
 } // namespace convolver::detail

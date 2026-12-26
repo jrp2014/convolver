@@ -56,11 +56,12 @@ class OpenClaims(unittest.TestCase):
         self.assertEqual(ids('CI-1/2x: tidy'), {'CI-1'})
 
     def test_base_ids(self):
-        names = 'TODO.md\0changes/CI-2.md\0docs/archive/todo/old.md\0'
+        names = 'TODO.md\0docs/project/deferred.md\0changes/CI-2.md\0docs/archive/todo/old.md\0'
+        deferred = '- [ ] **CI-4 — Parked.**\n'
         fragment = '- [x] **DOC-7 — Example.**\n## Done\n- [x] **CI-2 — Finished.**\n'
         archive = '- [x] **CI-1 — Old.**\n- [ ] **CI-3 — Unticked.**\n'
-        with mock.patch.object(repository, 'git', side_effect=[names, TODO, fragment, archive]):
-            self.assertEqual(repository.base_ids(Path()), {'PLUG-1', 'PLUG-2', 'LV2-1', 'CI-1', 'CI-2'})
+        with mock.patch.object(repository, 'git', side_effect=[names, TODO, deferred, fragment, archive]):
+            self.assertEqual(repository.base_ids(Path()), {'PLUG-1', 'PLUG-2', 'LV2-1', 'CI-1', 'CI-2', 'CI-4'})
 
     def test_claims(self):
         known = {'PLUG-2', 'PLUG-1', 'LV2-1'}
@@ -237,6 +238,37 @@ class RepositoryChecks(unittest.TestCase):
                 {'docs/archive/todo/2026-11-08-done-items.md': SPDX_MD + '- [x] **PLUG-2 — Harness.** Done.\n'}
             ),
             'PLUG-2 is also listed as done in docs/archive/todo/',
+        )
+
+    def test_deferred_todo_ids_count_as_open(self):
+        deferred = SPDX_MD + '# Deferred\n\n- [ ] **PLUG-4 — Parked idea.** Deferred.\n'
+        result = self.run_check(
+            {
+                'docs/README.md': BASE['docs/README.md']
+                + '[Deferred](project/deferred.md)\n[Parked](project/plans/2026-10-18-parked.md)\n',
+                'docs/project/deferred.md': deferred,
+                'docs/project/plans/2026-10-18-parked.md': SPDX_MD + 'Serves PLUG-4.\n',
+                'docs/develop/workflow.md': SPDX_MD + 'PLUG-4 is deferred; LV2-1 is next.\n',
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertBroken(
+            self.run_check(
+                {
+                    'docs/README.md': BASE['docs/README.md'] + '[Deferred](project/deferred.md)\n',
+                    'docs/project/deferred.md': SPDX_MD + '- [x] **PLUG-4 — Finished.**\n',
+                }
+            ),
+            'docs/project/deferred.md: PLUG-4 is ticked',
+        )
+        self.assertBroken(
+            self.run_check(
+                {
+                    'docs/README.md': BASE['docs/README.md'] + '[Deferred](project/deferred.md)\n',
+                    'docs/project/deferred.md': SPDX_MD + '- [ ] **PLUG-2 — Duplicate.**\n',
+                }
+            ),
+            'docs/project/deferred.md: PLUG-2 is already defined',
         )
 
     def test_change_fragments_define_finished_ids(self):

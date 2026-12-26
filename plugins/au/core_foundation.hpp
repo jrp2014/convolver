@@ -4,6 +4,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace convolver::au {
@@ -18,7 +19,7 @@ struct CfRelease {
 template <class Ref> using cf_owned = std::unique_ptr<std::remove_pointer_t<Ref>, CfRelease>;
 
 // UTF-8 text as a CFString; null if out of memory.
-inline cf_owned<CFStringRef> cf_string(const std::string& text) {
+inline cf_owned<CFStringRef> cf_string(std::string_view text) {
     return cf_owned<CFStringRef>(
         CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(text.data()),
                                 static_cast<CFIndex>(text.size()), kCFStringEncodingUTF8, false));

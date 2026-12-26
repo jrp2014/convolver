@@ -403,7 +403,7 @@ convolver --inspect FILTER [options]
 convolver --validate FILTER [options]
 convolver --pipewire-config FILTER [options]
 convolver --compare OUTPUT EXPECTED
-convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE] [--fft-time-limit S]
+convolver --tune-fft NEW_WISDOM_FILE [--fft-plan MODE] [--fft-time-limit S]
 ```
 
 `--compare` must come first. Otherwise the options may come in any order,

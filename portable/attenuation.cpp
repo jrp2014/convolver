@@ -36,7 +36,7 @@ double attenuation_db(double peak) {
 // Exact peak bound: output o is sum_i (k_oi * x_i) with k_oi the sum over paths of
 // out_gain * in_gain * h. Its largest magnitude for |x| <= 1 is sum_i sum_n |k_oi[n]|.
 // PERF-27: the noise gain's squares are summed in the same traversal, each
-// total in its own order, so neither figure changes.
+// total in its own order (native.engine checks both exactly).
 detail::KernelSums detail::kernel_sums(const Configuration& c) {
     KernelSums sums;
     double loudest = 0; // The largest output's sum of squares.
@@ -425,7 +425,7 @@ double noise_peak(const Configuration& c, double worst_peak) {
     const detail::ScopedFlushDenormals flush;
     Transforms transforms;
     visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
-        if (shapes[o].largest > 0 && std::isfinite(shapes[o].largest))
+        if (shapes[o].largest > 0)
             add_taps(shapes[o], length, tap, transforms);
     });
     // The level the outputs' peaks, of both signs, cross once in the run
@@ -437,8 +437,6 @@ double noise_peak(const Configuration& c, double worst_peak) {
     std::vector<Heard> heard;
     double hi = 0;
     for (const auto& s : shapes) {
-        if (!std::isfinite(s.largest))
-            return std::numeric_limits<double>::infinity();
         if (s.taps) {
             heard.push_back({s.largest, OutputTail(s)});
             hi = std::max(hi, s.largest * heard.back().tail.total());

@@ -59,11 +59,11 @@ const Row& nearest(unsigned rate) {
             best = &row;
     return *best;
 }
-std::optional<std::size_t> column(Dither d, NoiseShaping s) {
+std::size_t column(Dither d, NoiseShaping s) {
     for (std::size_t i = 0; i < choices.size(); ++i)
         if (choices[i].dither == d && choices[i].shaping == s)
             return i;
-    return std::nullopt;
+    return 0; // Not reached: the table holds every choice the command line takes.
 }
 std::string options_text(Dither d, NoiseShaping s) {
     std::string text = "--dither " + dither_name(d);
@@ -79,13 +79,11 @@ std::string db(double value) {
 std::optional<std::pair<Choice, double>> better(Dither d, NoiseShaping s, unsigned rate) {
     const auto& row = nearest(rate);
     const auto own = column(d, s);
-    if (!own)
-        return std::nullopt;
     std::size_t best = 0;
     for (std::size_t i = 1; i < choices.size(); ++i)
         if (row.margin[i] > row.margin[best])
             best = i;
-    const double gain = row.margin[best] - row.margin[*own];
+    const double gain = row.margin[best] - row.margin[own];
     if (gain < clearly_better_db)
         return std::nullopt;
     return std::pair{choices[best], gain};

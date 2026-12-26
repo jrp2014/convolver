@@ -33,10 +33,7 @@
 // both formats, so no host order needs telling apart: a start on placeholder
 // buses before a project is restored (REAPER; jrp's crossover retest, 7
 // November 2026), or a JUCE host's 44.1 kHz layout probe before it prepares
-// to play, at most shows Mismatch until a start suits the filter. Before
-// PLUG-84 VST3 refused restored state once audio had played with the
-// configuration (HostBinding::activation) and the Audio Unit whenever its
-// formats were bound (HostBinding::rendering).
+// to play, at most shows Mismatch until a start suits the filter.
 //
 // The configuration counts as known while the host has the plug-in started,
 // and, stopped, while it is still that of the last start in which audio was

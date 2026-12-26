@@ -1953,7 +1953,7 @@ void run(const fs::path& dir) {
         // Ambisonics B-format is never taken for true stereo.
         // EDGE-16 (jrp's review of 7bd024f): in an RF64 or Wave64 file too,
         // and after 64 or more other chunks in a WAV.
-        require(!detail::ambisonic_b_format(dir / "hall.wav"), "hall.wav taken for B-format");
+        require(!detail::inspect_header(dir / "hall.wav").ambisonic, "hall.wav taken for B-format");
         auto b_format_names = convolver::test::b_format_files(dir);
         // PERF-40's review: damaged files libsndfile still reads.
         for (const auto& [name, form] :
@@ -1966,7 +1966,7 @@ void run(const fs::path& dir) {
         }
         for (const auto& file : b_format_names) {
             const auto* name = file.c_str();
-            require(detail::ambisonic_b_format(dir / name),
+            require(detail::inspect_header(dir / name).ambisonic,
                     "the B-format marking is not recognised in " + file);
             const auto read = load_configuration(dir / name, {48000, 4, 0});
             require(read.paths.size() == 4 && read.paths[0].impulse == std::vector<float>({1, .5f}),
@@ -2206,7 +2206,9 @@ void run(const fs::path& dir) {
         // file so. A file with its sizes returns nothing.
         {
             const auto sized = [&](const fs::path& p, std::size_t step) {
-                const auto sizes = detail::validate_wave(p);
+                const auto header = detail::inspect_header(p);
+                header.check();
+                const auto& sizes = header.unsized;
                 std::ifstream in(p, std::ios::binary);
                 std::string bytes((std::istreambuf_iterator<char>(in)), {});
                 if (!sizes)

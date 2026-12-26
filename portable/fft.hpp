@@ -9,10 +9,17 @@
 #include <utility>
 
 namespace convolver::detail {
+// The work floats this backend needs beside the time and spectrum buffers, for
+// a transform of length `n` (> 0).
+std::size_t fft_work(std::size_t n) noexcept;
 // Internal callers validate the transform length before this size calculation.
 // Float buffer elements owned by one FftScratch of length `n` (shared across
 // an engine's stages, PERF-51).
-std::size_t fft_storage(std::size_t n) noexcept;
+inline std::size_t fft_storage(std::size_t n) noexcept {
+    // Time and the shared spectrum (frequency and sum), and what the backend
+    // needs beside them; the setup tables are shared (PERF-43).
+    return n ? n + (n + 2) + fft_work(n) : 0;
+}
 // Throws std::invalid_argument for options this backend cannot honour, as
 // RealFft would. The engine checks them even when a filter needs no
 // transform (a filter short enough for the direct sum alone).
@@ -23,48 +30,24 @@ void check_fft_options(const FftOptions&);
 class AlignedFloats {
   public:
     AlignedFloats() = default;
-    explicit AlignedFloats(std::size_t count) : count_(count) {
+    explicit AlignedFloats(std::size_t count) {
         if (!count)
             return;
-        data_ = static_cast<float*>(::operator new(count * sizeof(float), alignment));
-        std::fill_n(data_, count, 0.f);
+        data_.reset(static_cast<float*>(::operator new(count * sizeof(float), alignment)));
+        std::fill_n(data_.get(), count, 0.f);
     }
-    ~AlignedFloats() {
-        reset();
-    }
-    AlignedFloats(AlignedFloats&& other) noexcept
-        : data_(std::exchange(other.data_, nullptr)), count_(std::exchange(other.count_, 0)) {}
-    AlignedFloats& operator=(AlignedFloats&& other) noexcept {
-        if (this != &other) {
-            reset();
-            data_ = std::exchange(other.data_, nullptr);
-            count_ = std::exchange(other.count_, 0);
-        }
-        return *this;
-    }
-    AlignedFloats(const AlignedFloats&) = delete;
-    AlignedFloats& operator=(const AlignedFloats&) = delete;
     float* data() noexcept {
-        return data_;
-    }
-    const float* data() const noexcept {
-        return data_;
-    }
-    std::size_t size() const noexcept {
-        return count_;
+        return data_.get();
     }
 
   private:
     static constexpr std::align_val_t alignment{64};
-    void reset() noexcept {
-        if (data_) {
-            ::operator delete(data_, alignment);
-            data_ = nullptr;
-            count_ = 0;
+    struct Delete {
+        void operator()(float* data) const noexcept {
+            ::operator delete(data, alignment);
         }
-    }
-    float* data_ = nullptr;
-    std::size_t count_ = 0;
+    };
+    std::unique_ptr<float, Delete> data_;
 };
 
 // PERF-51: transient FFT buffers shared across all stages of one Engine (only
@@ -72,12 +55,9 @@ class AlignedFloats {
 class FftScratch {
   public:
     FftScratch() = default;
-    explicit FftScratch(std::size_t max_length);
-    ~FftScratch() = default;
-    FftScratch(FftScratch&&) noexcept = default;
-    FftScratch& operator=(FftScratch&&) noexcept = default;
-    FftScratch(const FftScratch&) = delete;
-    FftScratch& operator=(const FftScratch&) = delete;
+    explicit FftScratch(std::size_t max_length)
+        : max_length_(max_length), time_(max_length), spectrum_(max_length ? max_length + 2 : 0),
+          work_(max_length ? fft_work(max_length) : 0) {}
     std::size_t capacity() const noexcept {
         return max_length_;
     }

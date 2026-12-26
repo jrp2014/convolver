@@ -84,7 +84,7 @@ set(au_view_sources "${CMAKE_CURRENT_SOURCE_DIR}/view_factory.mm"
     "${mac_editor}/response_workspace.mm")
 # EDGE-2 step 7: the Response workspace's plot and workspace classes.
 set(au_response_classes "CONVOLVER_RESPONSE_PLOT=ConvolverResponsePlot_${au_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverResponseWorkspace_${au_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverFlippedView_${au_class_version}")
-set_source_files_properties(${au_view_sources} PROPERTIES
+set_source_files_properties(${au_view_sources} "${PROJECT_SOURCE_DIR}/tests/au/editor_tests.mm" PROPERTIES
     COMPILE_OPTIONS "-fobjc-arc"
     COMPILE_DEFINITIONS "CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};${au_response_classes}"
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${mac_editor}")
@@ -188,10 +188,6 @@ if(CONVOLVER_BUILD_TESTS)
     # AU-6: the window, opened off screen on a unit registered in-process.
     add_executable(convolver_au_editor_tests "${PROJECT_SOURCE_DIR}/tests/au/editor_tests.mm"
         ${au_view_sources})
-    set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/au/editor_tests.mm" PROPERTIES
-        COMPILE_OPTIONS "-fobjc-arc"
-        COMPILE_DEFINITIONS "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};${au_response_classes}"
-        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR};${mac_editor}")
     set_target_properties(convolver_au_editor_tests PROPERTIES CXX_STANDARD 23 CXX_EXTENSIONS OFF)
     target_compile_definitions(convolver_au_editor_tests PRIVATE
         "CONVOLVER_TRY_EXAMPLES_DIR=\"${CONVOLVER_TRY_EXAMPLES_DIR}\"")
