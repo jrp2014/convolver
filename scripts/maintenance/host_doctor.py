@@ -41,6 +41,7 @@ import subprocess
 import sys
 from pathlib import Path
 from platform import machine
+from xml.parsers.expat import ExpatError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from helpers import version_tuple
@@ -99,7 +100,7 @@ def read_plist(path):
     try:
         with path.open('rb') as handle:
             return plistlib.load(handle)
-    except (OSError, plistlib.InvalidFileException, ValueError):
+    except (OSError, plistlib.InvalidFileException, ValueError, ExpatError):
         return None
 
 
