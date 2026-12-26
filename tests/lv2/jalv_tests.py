@@ -330,6 +330,9 @@ def check(case, plugin_tool, server, environment, directory, seen):
             'run',
             '-ex',
             'bt',
+            # Jalv's own status: without a crash, bt fails and gdb would exit 1.
+            '-ex',
+            'quit $_exitcode',
             '--args',
             *command,
         ]
