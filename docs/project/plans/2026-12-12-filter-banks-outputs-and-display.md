@@ -231,7 +231,9 @@ Gain, Gain mode and Mix, and turned down only by **Match levels**.
   Bypass plays anything, checked against the other filter of the pair. It is
   the corrected rule that the crossover fix (pull request 883)
   puts in one place: a filter has a dry signal only with as many outputs as
-  inputs and every output fed by the input of its own number. Where it has
+  inputs and every output fed by the input of its own number; one at least
+  40 dB weaker than all the output plays counts as none (jrp, 26 December
+  2026: for Bypass, Mix and No filter alike). Where it has
   none, **No Filter** is dimmed and says why ("Not for a crossover:
   unfiltered sound could reach a tweeter."), and the host cannot choose it.
   In a preset or a restored project that holds the two together it is kept
@@ -747,73 +749,24 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
 
 #### Version 7, byte by byte
 
-Approved by jrp on 26 December 2026; nothing writes it yet. It covers the bank (EDGE-4), the output settings (EDGE-20 and
+Approved by jrp on 26 December 2026; its reading and writing are built,
+and no plug-in uses them yet. It covers the bank (EDGE-4), the output settings (EDGE-20 and
 EDGE-9) and compact samples (EDGE-12) together, so those need one change of
 format, not three. Later features that save a setting of their own (EDGE-6,
 EDGE-13, EDGE-14, EDGE-26) will each need another version, as every new
 setting has.
-jrp accepted a positional layout in principle on 13 December 2026. When it
-is built, [the state format](../../develop/plugin-state-format.md) becomes
-its home. Words are 32-bit and little-endian. A double is two words, the low
-one first. Text is a length in bytes and then UTF-8, zero-padded to whole
-words. All are as in versions 1 to 6. The names of presets, slots and
-outputs hold no control characters. A source name can come from a file whose
-name has one, so the writer puts a space for each. A list entry's label
-keeps version 6's rule, any valid UTF-8, so no list that a project holds
-today becomes impossible to save.
+jrp accepted a positional layout in principle on 13 December 2026. **The
+bytes are in [the state format](../../develop/plugin-state-format.md#version-7)**,
+beside the code that reads and writes them; this section has the reasons and
+the rules for what plays.
 
 **What is small comes first, then the filters**, so a reader that needs only
 the names, such as VST3's controller for the Filter Slot values, never reads
-the samples. That part is at most 4,224 bytes before the output settings, so
-the 4,108 that `host_state_header_bytes` allows today rise to that.
-
-| Field | Words | Notes |
-| --- | --- | --- |
-| Magic `CNVS`, version 7 | 2 | |
-| Flags | 1 | 2 bypass and 8 settings as before; 4 a failed first load, never with 32; 32 slots, 64 output settings; 128 **Never play unfiltered sound** is recorded, and 256, only with 128, that it is ticked; at least one of 32, 64 and 128; 1, 16 and any other refused |
-| Preset name, settings | as version 6 | So `decode_host_state_header()` reads versions 5 to 7 alike. The name is the whole bank's, for a preset that holds one |
-| **With flag 32: the bank** | | Without it the instance is empty, or has flag 4 |
-| Slot count | 1 | 1 to 8 |
-| Slot that plays | 1 | 0 to 7 for A to H; a slot listed below |
-| Its partner | 1 | A listed slot other than the one that plays; 8, for none, exactly when there is one slot |
-| Matching | 1 | Bit 0 **Match levels**, bit 1 **Match timing**, neither with one slot; bit 2, the delays below are worked out, without which all are zero; other bits refused |
-| **For each slot, in letter order** | | |
-| Letter | 1 | 0 to 7, strictly increasing |
-| Kind | 1 | 1 a filter, 2 a list, 3 no filter; at most one slot of kind 3, and never alone |
-| Marks | 1 | Bit 0 the uncorrected reference, on at most one slot and never on kind 3; bit 1 the slot's name is its preset's, only with a name and two or more slots; other bits refused |
-| Entry | 1 | For a list with Matching's bit 2, which of its stored entries the delay was worked out for: its index, from 0 and below the entry count, not the position the entry itself stores; otherwise 0 |
-| Offset | 2 | A double, −200 to 0 dB: the slot's own offset, a reduction [kept from a comparison](#level-matching-and-blind-mode), on top of which **Match levels** is worked out; 0 for most |
-| Delay | 2 | A double: the timing delay it plays with or, with one slot, keeps, 0 to 2,000 ms, rounded to a whole sample at the host's rate |
-| Slot name | text | 0 to 200 bytes: the user's name for it or, with bit 1 of its marks, the name of the preset it came from |
-| Source name | text | 0 to 255 bytes: the file's name with its extension, cut as a list entry's label is; 0 where it is not known, and always for kind 3 |
-| **With flag 64: the output settings, for the instance** | | From the Outputs panel's plan. Without it the state holds none, which differs from settings that are all neutral |
-| Output count | 1 | 1 to 256. Outputs of the filter past it are neutral; settings past the filter's outputs are kept |
-| For each output: name | text | 0 to 64 bytes |
-| Trim, Delay | 4 | Two doubles: −24 to 0 dB, and 0 to 50 ms, so delays finer than a sample need no later version |
-| Flags | 1 | Bit 0 polarity inverted, bit 1 mute; other bits refused |
-| **With flag 32: the filters** | | One for each slot of kind 1 or 2, in letter order |
-| A filter | | The version 7 filter record |
-| Or a list | | As version 6 stores one, from its entry count on, with version 7 filter records |
-
-The **version 7 filter record** is the earlier one with two changes:
-
-- **Its loudness** comes first: one word (0 not measured, 1 measured, 2
-  silent) and a double in dB, −100 to 200 and zero unless measured. It is
-  the figure for the filter as stored: one below the range is written as
-  silent and one above it as not measured, and a slot's own offset is limited to its
-  own range, so no filter that plays is impossible to save. What being played on several
-  channels adds is worked out at the load. It saves measuring when a
-  project opens. When a filter is added or replaced, all are measured
-  again, so one comparison never mixes two measures.
-- **Each impulse** is its tap count, one word for its encoding, and its
-  samples: 0 for 32-bit floats as today, 1 for 16-bit and 2 for 24-bit
-  integers, which stand for their value over 2^15 and 2^23. The integers are
-  two's complement, low byte first, one after another with no gaps, and
-  zero-padded to a whole word at the end. The writer uses one only where
-  decoding gives back every float of that impulse bit for bit (a negative
-  zero, for one, stays float), so packing never changes the sound, whichever
-  reader the samples came from. It is worked out once, when the filter is
-  accepted, because VST3 writes the state's length first.
+the samples. An impulse whose samples are exactly 16-bit or 24-bit integers
+is stored as those, and every other as floats, so packing never changes the
+sound. Each filter's loudness is stored beside it, which saves measuring when
+a project opens; when a filter is added or replaced, all are measured again,
+so one comparison never mixes two measures.
 
 **Never play unfiltered sound** (jrp, 26 December 2026) is the tick box that
 ships with the [Outputs panel](#the-outputs-panel), for tweeter filters

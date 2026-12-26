@@ -88,8 +88,505 @@ void check_decoders(const std::vector<std::byte>& good, const char* message) {
             byte ^= mask;
         }
 }
+// Version 7 (EDGE-4, EDGE-20, EDGE-12): its words written by hand, so the
+// layout is checked against the documentation and not against the encoder.
+struct Wire {
+    std::vector<std::byte> bytes;
+    Wire& word(std::uint32_t v) {
+        for (int i = 0; i < 4; ++i)
+            bytes.push_back(std::byte{static_cast<unsigned char>(v >> (8 * i))});
+        return *this;
+    }
+    Wire& number(double v) {
+        const auto bits = std::bit_cast<std::uint64_t>(v);
+        return word(static_cast<std::uint32_t>(bits)).word(static_cast<std::uint32_t>(bits >> 32));
+    }
+    Wire& text(std::string_view t) {
+        word(static_cast<std::uint32_t>(t.size()));
+        for (const auto c : t)
+            bytes.push_back(std::byte{static_cast<unsigned char>(c)});
+        while (bytes.size() % 4)
+            bytes.push_back(std::byte{0});
+        return *this;
+    }
+};
+std::vector<std::byte> read_again(const std::vector<std::byte>& bytes) {
+    return encode_host_state(decode_host_state(bytes, newest_state_version));
+}
+std::shared_ptr<const Configuration> one_path(std::vector<float> impulse, int rate = 48000) {
+    return std::make_shared<const Configuration>(
+        Configuration{rate, 1, 1, 0, {}, {}, {{std::move(impulse), {{0, 1.f}}, {{0, 1.f}}}}});
+}
+HostSlot filter_slot(std::uint32_t letter, std::shared_ptr<const Configuration> filter) {
+    HostSlot s;
+    s.letter = letter;
+    s.filter = std::move(filter);
+    return s;
+}
+HostState bank_state(HostBank bank) {
+    HostState state;
+    state.bank = std::make_shared<const HostBank>(std::move(bank));
+    return state;
+}
+bool same_bank(const HostBank& a, const HostBank& b) {
+    return static_cast<const HostBankHead&>(a) == static_cast<const HostBankHead&>(b) &&
+           std::ranges::equal(a.slots, b.slots, [](const HostSlot& x, const HostSlot& y) {
+               return static_cast<const HostSlotHead&>(x) == static_cast<const HostSlotHead&>(y) &&
+                      x.loudness == y.loudness && (x.filter != nullptr) == (y.filter != nullptr) &&
+                      (!x.filter || same_configuration(*x.filter, *y.filter)) &&
+                      (x.list != nullptr) == (y.list != nullptr) &&
+                      (!x.list || list_identity(*x.list) == list_identity(*y.list));
+           });
+}
+// A bank that uses every field: a filter, a list and No filter, with gaps
+// between the letters.
+HostState full_bank() {
+    using Kind = HostSlotHead::Kind;
+    using Loudness = HostLoudness::State;
+    HostBank bank;
+    bank.playing = 3;
+    bank.partner = 1;
+    bank.match_levels = bank.match_timing = bank.delays_known = true;
+    auto b = filter_slot(1, one_path({.5f, -1.f, 0x1p-15f}));
+    b.reference = b.preset_name = true;
+    b.offset_db = -1.5;
+    b.delay_ms = 25.125;
+    b.name = "Room";
+    b.source = "Room \xc3\xa9.wav";
+    b.loudness = {{Loudness::measured, -3.25}};
+    HostSlot d;
+    d.letter = 3;
+    d.kind = Kind::list;
+    d.entry = 1;
+    // A label with a newline is one version 6 saves, so version 7 does too.
+    d.list = std::make_shared<const HostList>(
+        HostList{{1, false, false, "44.1\nkHz", one_path({1.f}, 44100)},
+                 {4, false, false, "48.cfg", one_path({0x1p-23f, 0.f})}});
+    d.loudness = {{Loudness::silent, 0}, {Loudness::measured, 2}};
+    HostSlot h;
+    h.letter = 7;
+    h.kind = Kind::no_filter;
+    bank.slots = {b, d, h};
+    auto state = bank_state(std::move(bank));
+    state.bypass = true;
+    state.settings = HostSettings{-6, .5, 0, GainMode::estimate};
+    state.preset_name = "Evening";
+    state.outputs = {{"Left", -24, 50, true, false}, {"", 0, .0125, false, true}};
+    state.never_unfiltered = true;
+    return state;
+}
+std::vector<std::byte> full_bank_wire() {
+    Wire w;
+    const auto routes = [&] {
+        for (int i = 0; i < 2; ++i)
+            w.word(1).word(0).word(0x3f800000);
+    };
+    const auto filter = [&](std::uint32_t rate) {
+        w.word(rate).word(1).word(1).word(0).word(0).word(0).word(1);
+    };
+    w.word(0x53564e43).word(7).word(2 | 8 | 32 | 64 | 128 | 256);
+    w.text("Evening").number(-6).number(.5).word(0).word(1);
+    w.word(3).word(3).word(1).word(7);
+    w.word(1).word(1).word(3).word(0).number(-1.5).number(25.125);
+    w.text("Room").text("Room \xc3\xa9.wav");
+    w.word(3).word(2).word(0).word(1).number(0).number(0).text("").text("");
+    w.word(7).word(3).word(0).word(0).number(0).number(0).text("").text("");
+    w.word(2).text("Left").number(-24).number(50).word(1);
+    w.text("").number(0).number(.0125).word(2);
+    w.word(1).number(-3.25);
+    filter(48000);
+    // 16-bit: 0x4000, 0x8000, 1, and two bytes of padding.
+    w.word(3).word(1).word(0x80004000).word(1);
+    routes();
+    w.word(2).word(1).word(0).text("44.1\nkHz").word(2).number(0);
+    filter(44100);
+    w.word(1).word(0).word(0x3f800000); // 1.0 is past the integers' range.
+    routes();
+    w.word(4).word(0).text("48.cfg").word(1).number(2);
+    filter(48000);
+    // 24-bit: 1, 0, and two bytes of padding.
+    w.word(2).word(2).word(1).word(0);
+    routes();
+    return w.bytes;
+}
+void version_7_layout() {
+    const auto state = full_bank();
+    const auto wire = full_bank_wire();
+    require(encode_host_state(state) == wire, "version-7 wire encoding");
+    require(encoded_host_state_size(state) == wire.size(), "version-7 size counted");
+    const auto read = decode_host_state(wire, newest_state_version);
+    require(read.bank && same_bank(*read.bank, *state.bank) && read.outputs == state.outputs &&
+                read.never_unfiltered == true && read.bypass && read.preset_name == "Evening" &&
+                read.settings && read.settings->gain_mode == GainMode::estimate &&
+                !read.configuration && !read.list,
+            "version-7 wire decoding");
+    // The names come from the start alone, with none of the filters there.
+    const auto start = std::span(wire).first(std::min(wire.size(), host_state_header_bytes));
+    const auto header = decode_host_state_header(start, wire.size(), newest_state_version);
+    require(header.bank == static_cast<const HostBankHead&>(*state.bank) &&
+                header.slots.size() == 3 && header.slots[0].name == "Room" && header.outputs &&
+                header.never_unfiltered == true && header.preset_name == "Evening",
+            "version-7 header");
+    // No plug-in plays a bank yet, so what they call refuses it as newer.
+    for (const auto refuse :
+         {+[](const std::vector<std::byte>& b) { (void)decode_host_state(b); },
+          +[](const std::vector<std::byte>& b) { (void)decode_host_state_header(b, b.size()); }}) {
+        try {
+            refuse(wire);
+            throw std::runtime_error("a plug-in read version 7");
+        } catch (const NewerHostState&) {
+        }
+    }
+}
+// Every truncation is refused, and every changed bit is refused or read as a
+// state that reads back as itself, with the same verdict from a stream.
+void version_7_damage() {
+    const auto good = full_bank_wire();
+    const auto agree = [](std::span<const std::byte> bytes, std::size_t declared) {
+        std::optional<std::vector<std::byte>> in_memory, streamed;
+        if (bytes.size() == declared) {
+            try {
+                in_memory = encode_host_state(decode_host_state(bytes, newest_state_version));
+            } catch (const std::invalid_argument&) {
+            }
+        }
+        try {
+            auto left = bytes;
+            streamed = encode_host_state(decode_host_state(
+                declared,
+                [&](std::span<std::byte> part) {
+                    if (part.size() > left.size())
+                        throw std::invalid_argument("truncated");
+                    std::ranges::copy(left.first(part.size()), part.begin());
+                    left = left.subspan(part.size());
+                },
+                newest_state_version));
+        } catch (const std::invalid_argument&) {
+        }
+        require(in_memory == streamed, "version-7 decoders disagree");
+        if (in_memory)
+            require(read_again(*in_memory) == *in_memory, "version 7 reads back as itself");
+        return in_memory.has_value();
+    };
+    for (std::size_t n = 0; n < good.size(); ++n) {
+        require(!agree(std::span(good).first(n), n), "a version-7 state cut short accepted");
+        (void)agree(std::span(good).first(n), good.size());
+    }
+    auto damaged = good;
+    for (auto& byte : damaged)
+        for (int bit = 0; bit < 8; ++bit) {
+            const auto mask = std::byte{static_cast<unsigned char>(1u << bit)};
+            byte ^= mask;
+            (void)agree(damaged, damaged.size());
+            byte ^= mask;
+        }
+    damaged.push_back(std::byte{0});
+    require(!agree(damaged, damaged.size()), "bytes after a version-7 state accepted");
+}
+// What the writer refuses, one fault at a time; read_slots() makes the same
+// check, which the wire faults below reach.
+void version_7_refusals() {
+    const auto refused = [](auto change, const char* what) {
+        const auto good = full_bank();
+        auto bank = *good.bank;
+        change(bank);
+        auto state = good;
+        state.bank = std::make_shared<const HostBank>(std::move(bank));
+        bool wrote = false;
+        try {
+            encode_host_state(view_of(state), [&](std::span<const std::byte>) { wrote = true; });
+        } catch (const std::invalid_argument&) {
+            require(!wrote, what);
+            return;
+        }
+        throw std::runtime_error(std::string("accepted: ") + what);
+    };
+    refused([](HostBank& b) { b.slots.clear(); }, "no slot");
+    refused([](HostBank& b) { std::swap(b.slots[0], b.slots[1]); }, "letters out of order");
+    refused([](HostBank& b) { b.slots[1].letter = 1; }, "a letter twice");
+    refused([](HostBank& b) { b.slots[2].letter = 8; }, "a letter past H");
+    refused([](HostBank& b) { b.playing = 2; }, "an unlisted slot playing");
+    refused([](HostBank& b) { b.partner = 2; }, "an unlisted partner");
+    refused([](HostBank& b) { b.partner = b.playing; }, "a slot compared with itself");
+    refused([](HostBank& b) { b.partner.reset(); }, "several slots and no partner");
+    refused([](HostBank& b) { b.slots[1].reference = true; }, "two references");
+    refused(
+        [](HostBank& b) {
+            b.slots[0].reference = false;
+            b.slots[2].reference = true;
+        },
+        "No filter as the reference");
+    refused([](HostBank& b) { b.slots[2].source = "x.wav"; }, "No filter with a file");
+    refused([](HostBank& b) { b.slots[1].preset_name = true; }, "a preset's name, and none");
+    refused([](HostBank& b) { b.slots[0].entry = 1; }, "an entry of a filter");
+    refused([](HostBank& b) { b.slots[1].entry = 2; }, "an entry past the list");
+    refused([](HostBank& b) { b.slots[0].offset_db = .1; }, "an offset that raises");
+    refused([](HostBank& b) { b.slots[0].offset_db = NAN; }, "an offset that is not a number");
+    refused([](HostBank& b) { b.slots[0].delay_ms = 2000.1; }, "a delay past 2 s");
+    refused([](HostBank& b) { b.slots[0].delay_ms = -1; }, "a negative delay");
+    refused([](HostBank& b) { b.delays_known = false; }, "a delay nobody worked out");
+    refused([](HostBank& b) { b.slots[0].name = "a\nb"; }, "a control character in a name");
+    refused([](HostBank& b) { b.slots[0].name = std::string(201, 'a'); }, "a long name");
+    refused([](HostBank& b) { b.slots[0].source = "\xff"; }, "a source that is not UTF-8");
+    refused([](HostBank& b) { b.slots[0].source = std::string(256, 'a'); }, "a long source");
+    refused([](HostBank& b) { b.slots[0].filter = nullptr; }, "a filter that is missing");
+    refused([](HostBank& b) { b.slots[2].filter = b.slots[0].filter; }, "No filter with a filter");
+    refused([](HostBank& b) { b.slots[1].loudness.pop_back(); }, "a figure short");
+    refused(
+        [](HostBank& b) {
+            b.slots = {b.slots[2]};
+            b.playing = 7;
+            b.partner.reset();
+            b.match_levels = b.match_timing = false;
+        },
+        "No filter alone");
+    refused(
+        [](HostBank& b) {
+            b.slots = {b.slots[1]};
+            b.partner.reset();
+        },
+        "one slot matched");
+    refused(
+        [](HostBank& b) {
+            b.slots[1] = b.slots[2];
+            b.slots[1].letter = 3;
+        },
+        "No filter twice");
+    auto state = full_bank();
+    state.failed = true;
+    rejects([&] { (void)encode_host_state(state); });
+    state = full_bank();
+    state.configuration = *one_path({1.f});
+    rejects([&] { (void)encode_host_state(state); });
+    const HostOutputSettings bad_outputs[] = {
+        {"", -24.1},   {"", .1},          {"", NAN}, {"", 0, -.1},
+        {"", 0, 50.1}, {"", 0, INFINITY}, {"a\tb"},  {std::string(65, 'a')}};
+    for (const auto& o : bad_outputs) {
+        state = {};
+        state.outputs = {o};
+        rejects([&] { (void)encode_host_state(state); });
+    }
+    state.outputs->clear();
+    rejects([&] { (void)encode_host_state(state); });
+    state.outputs->resize(max_host_outputs + 1);
+    rejects([&] { (void)encode_host_state(state); });
+    state.outputs->resize(max_host_outputs);
+    require(read_again(encode_host_state(state)) == encode_host_state(state), "256 outputs");
+
+    // On the wire: flags that cannot be, and values only a reader can meet.
+    const auto header = [](std::uint32_t flags) {
+        return Wire{}.word(0x53564e43).word(7).word(flags).text("").bytes;
+    };
+    for (const std::uint32_t flags : {0U, 2U, 128U | 1U, 128U | 16U, 256U, 128U | 512U, 4U | 32U})
+        rejects([&] { (void)decode_host_state(header(flags), newest_state_version); });
+    require(decode_host_state(header(128), newest_state_version).never_unfiltered == false &&
+                decode_host_state(header(128 | 256 | 4), newest_state_version).failed,
+            "the box alone");
+    const auto good = full_bank_wire();
+    const auto at = [&](std::vector<std::uint32_t> words) {
+        Wire find;
+        for (const auto w : words)
+            find.word(w);
+        const auto found = std::ranges::search(good, find.bytes);
+        require(!found.empty(), "the words to damage are there");
+        return static_cast<std::size_t>(found.begin() - good.begin());
+    };
+    const auto wire_refused = [&](std::size_t offset, std::uint32_t value, const char* what) {
+        auto bad = good;
+        const auto word = Wire{}.word(value).bytes;
+        std::ranges::copy(word, bad.begin() + static_cast<std::ptrdiff_t>(offset));
+        try {
+            (void)decode_host_state(bad, newest_state_version);
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        throw std::runtime_error(std::string("read: ") + what);
+    };
+    const auto bank = at({3, 3, 1, 7}), room = at({1, 1, 3, 0});
+    wire_refused(bank, 0, "no slots");
+    wire_refused(bank, 9, "nine slots");
+    wire_refused(bank + 8, 8, "several slots and no partner");
+    wire_refused(bank + 8, 9, "a partner past the end");
+    wire_refused(bank + 12, 15, "an unknown matching bit");
+    wire_refused(room + 4, 4, "an unknown kind");
+    wire_refused(room + 8, 7, "an unknown mark");
+    wire_refused(at({3, 1, 0x80004000}) + 4, 3, "an unknown packing");
+    wire_refused(at({3, 1, 0x80004000}) + 12, 0x10001, "padding that is not zero");
+    wire_refused(at({3, 1, 0x80004000}), 0xffffffff, "a length past the end");
+}
+// Each field at its least, greatest and default, and what the writer brings
+// into range rather than refuse to save.
+void version_7_ranges() {
+    using Loudness = HostLoudness::State;
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 7;
+    bank.delays_known = true;
+    for (std::uint32_t letter = 0; letter < 8; ++letter) {
+        auto s = filter_slot(letter, one_path({.25f}));
+        s.name = std::string(max_preset_name_bytes, 'n');
+        s.source = std::string(max_slot_source_bytes, 's');
+        s.offset_db = letter % 2 ? min_slot_offset_db : 0;
+        s.delay_ms = letter % 2 ? max_slot_delay_ms : 0;
+        s.loudness = {{Loudness::measured, letter % 2 ? min_loudness_db : max_loudness_db}};
+        bank.slots.push_back(std::move(s));
+    }
+    auto state = bank_state(bank);
+    state.preset_name = std::string(max_preset_name_bytes, 'p');
+    state.settings = HostSettings{};
+    const auto bytes = encode_host_state(state);
+    require(same_bank(*decode_host_state(bytes, newest_state_version).bank, bank),
+            "every field at its ends");
+    // The preset name's 204 bytes and the settings' 24 are in the room kept.
+    require(largest_host_state_size(view_of(state)) == bytes.size() - 228 +
+                                                           host_settings_room_bytes + 4 +
+                                                           (4 + max_output_name_bytes + 20),
+            "with names at their longest only the outputs can grow");
+    const auto header = decode_host_state_header(std::span(bytes).first(host_state_header_bytes),
+                                                 bytes.size(), newest_state_version);
+    require(header.slots.size() == 8 && header.slots[7].source.size() == max_slot_source_bytes,
+            "the longest header fits in what a reader takes");
+
+    bank.slots.resize(2);
+    bank.partner = 1;
+    const auto stored = [&](double offset, HostLoudness loudness) {
+        bank.slots[1].offset_db = offset;
+        bank.slots[1].loudness = {loudness};
+        const auto read =
+            decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+        return std::pair(read.bank->slots[1].offset_db, read.bank->slots[1].loudness.front());
+    };
+    require(stored(-1000, {Loudness::measured, 240}) == std::pair(-200., HostLoudness{}) &&
+                stored(0, {Loudness::measured, -101}).second == HostLoudness{Loudness::silent, 0} &&
+                stored(0, {Loudness::measured, NAN}).second == HostLoudness{} &&
+                stored(0, {Loudness::silent, 5}).second == HostLoudness{Loudness::silent, 0},
+            "figures past the range are saved within it");
+    require(slot_source_name("a\nb\x7f.wav") == "a b .wav" && slot_source_name("\xff").empty() &&
+                slot_source_name("").empty() &&
+                slot_source_name(std::string(254, 'a') + "\xc3\xa9") == std::string(254, 'a'),
+            "a file's name as a source");
+}
+// One filter or list beside output settings is read as the filter or list it
+// was, unless its slot says something.
+void version_7_alone() {
+    HostState state;
+    state.configuration = *one_path({.1f, .2f});
+    state.outputs = {{"", -3}};
+    state.preset_name = "Name";
+    auto read = decode_host_state(encode_host_state(state), newest_state_version);
+    require(read.configuration && !read.bank && read.outputs == state.outputs &&
+                !read.never_unfiltered && read.preset_name == "Name" &&
+                same_configuration(*read.configuration, *state.configuration),
+            "a filter beside output settings");
+    state.configuration.reset();
+    state.list = full_bank().bank->slots[1].list;
+    read = decode_host_state(encode_host_state(state), newest_state_version);
+    require(read.list && !read.bank && list_identity(*read.list) == list_identity(*state.list),
+            "a list beside output settings");
+    HostBank bank;
+    bank.playing = 2;
+    bank.slots = {filter_slot(2, one_path({.5f}))};
+    read = decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+    require(read.bank && read.bank->playing == 2 && !read.bank->partner, "one filter as slot C");
+    bank = {};
+    bank.delays_known = true;
+    bank.slots = {filter_slot(0, one_path({.5f}))};
+    bank.slots[0].offset_db = -6;
+    bank.slots[0].delay_ms = 25;
+    read = decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+    require(read.bank && read.bank->slots[0].offset_db == -6 && read.bank->slots[0].delay_ms == 25,
+            "a filter alone keeps its offset and delay");
+    // Nothing of version 7, nothing changed in what is written.
+    state = {};
+    state.configuration = *one_path({.5f});
+    require(encode_host_state(state)[4] == std::byte{1}, "an ordinary state is still version 1");
+}
+// EDGE-12: an impulse is packed only when every sample comes back bit for bit.
+void version_7_packing() {
+    const auto packed_as = [](std::vector<float> impulse) {
+        HostState state;
+        state.configuration = *one_path(impulse);
+        state.never_unfiltered = false;
+        const auto bytes = encode_host_state(state);
+        const auto again = decode_host_state(bytes, newest_state_version);
+        require(again.configuration->paths[0].impulse.size() == impulse.size() &&
+                    std::memcmp(again.configuration->paths[0].impulse.data(), impulse.data(),
+                                impulse.size() * 4) == 0,
+                "a packed impulse changed");
+        // The packing comes just after the only length there is of its size.
+        const auto length = Wire{}.word(static_cast<std::uint32_t>(impulse.size())).bytes;
+        const auto rest = std::span(bytes).subspan(12 + 4 + 16 + 40 + 12 + 28);
+        require(std::ranges::equal(rest.first(4), length), "the impulse's place");
+        return std::to_integer<int>(rest[4]);
+    };
+    std::vector<float> every16, some24;
+    for (int v = -32768; v < 32768; ++v)
+        every16.push_back(static_cast<float>(v) / 32768.f);
+    std::uint32_t seed = 1;
+    for (int i = 0; i < 100000; ++i) {
+        seed = seed * 1664525U + 1013904223U;
+        some24.push_back(static_cast<float>(static_cast<int>(seed >> 8) - 0x800000) / 0x1p23f);
+    }
+    some24.push_back(-1.f);
+    some24.push_back(0x7fffff / 0x1p23f);
+    require(packed_as(every16) == 1 && packed_as(some24) == 2, "integers are packed");
+    for (std::size_t n = 1; n <= 9; ++n) // Every padding.
+        require(packed_as({every16.end() - static_cast<std::ptrdiff_t>(n), every16.end()}) == 1 &&
+                    packed_as({some24.end() - static_cast<std::ptrdiff_t>(n), some24.end()}) == 2,
+                "short impulses are packed");
+    for (const float odd : {-0.f, 1.f, 0x1p-24f, -1.0000001f, 1e30f, 1e-40f}) {
+        auto mixed = every16;
+        mixed[100] = odd;
+        require(packed_as(mixed) == 0, "a sample no integer holds keeps the impulse as floats");
+    }
+}
+// PLUG-12: an accepted state can always be saved, whatever is renamed later.
+void version_7_limit() {
+    const auto state_of = [](std::size_t taps) {
+        HostState state;
+        state.configuration = *one_path(std::vector<float>(taps, .1f));
+        state.outputs = {{"", -1}};
+        return state;
+    };
+    const auto fixed = largest_host_state_size(view_of(state_of(1))) - 4;
+    const auto most = (max_host_state_bytes - fixed) / 4;
+    auto state = state_of(most);
+    require(host_state_size_error(state).problem.empty(), "the largest filter with outputs");
+    state.preset_name = std::string(max_preset_name_bytes, 'p');
+    state.settings = HostSettings{-3, 1, 0, GainMode::no_clipping};
+    state.outputs->front() = {std::string(max_output_name_bytes, 'o'), -1, 1};
+    require(encoded_host_state_size(state) <= max_host_state_bytes, "and with every name");
+    state = state_of(most + 1);
+    const auto refused = host_state_size_error(state);
+    require(refused.problem.find("too large to save") != std::string::npos &&
+                !refused.cause.empty() && !refused.fix.empty(),
+            "one sample more");
+    // The same filter with nothing of version 7 is accepted as it is today,
+    // and so is the largest there is; a second filter beside that is not.
+    state.outputs.reset();
+    require(host_state_size_error(state).problem.empty(), "the filter alone");
+    const auto alone = encoded_host_state_size(state) - (most + 1) * 4;
+    const auto taps = (max_host_state_bytes - host_settings_room_bytes - alone) / 4;
+    state.configuration->paths[0].impulse.assign(taps, .1f);
+    require(host_state_size_error(state).problem.empty(), "the largest filter alone");
+    HostBank bank;
+    bank.partner = 1;
+    bank.slots = {filter_slot(0, std::make_shared<const Configuration>(*state.configuration)),
+                  filter_slot(1, one_path({.5f}))};
+    require(host_state_size_error(bank_state(bank)).problem.find("together") != std::string::npos,
+            "a second filter beside the largest");
+    bank.slots[0].filter = one_path({.5f});
+    require(host_state_size_error(bank_state(bank)).problem.empty(), "two short filters");
+}
 int main() {
     try {
+        version_7_layout();
+        version_7_damage();
+        version_7_refusals();
+        version_7_ranges();
+        version_7_alone();
+        version_7_packing();
+        version_7_limit();
         // Literal version-1 wire fixture: independently checks both directions,
         // including nontrivial rate and IEEE-754 coefficient bytes.
         const auto fixture = std::to_array<unsigned char>(

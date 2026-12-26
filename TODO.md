@@ -195,16 +195,17 @@ and preserves its
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). **Remains:**
-  window, host switching, saved state (CNVS 7), automation, blind mode,
-  Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  window, host switching, saving a bank (the CNVS 7 codec is built, and no
+  plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
 - [ ] **EDGE-12 — Filters larger than the saved-state limit and compact
   packing.** Compact lossless or narrow-width sample encoding in CNVS 7 so
   multi-rate lists and filter banks fit comfortably under 64 MiB, plus
-  storage for filters above the limit if needed; state-format change needs
-  jrp's decision.
+  storage for filters above the limit if needed. **Remains:** the packing is
+  built in the CNVS 7 codec, for the plug-ins to use with EDGE-4; storage
+  above the limit needs jrp's decision.
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
