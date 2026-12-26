@@ -203,7 +203,7 @@ void compare(const Configuration& c, const PairResponse& p, const char* name) {
             continue;
         const double error = std::abs(p.magnitude_db[k] - expected);
         worst_magnitude_error = std::max(worst_magnitude_error, error);
-        if (error > 0.01) {
+        if (!(error <= 0.01)) { // A NaN fails too.
             std::fprintf(stderr, "%s: cell %zu: %.6f dB, oracle %.6f dB\n", name, k,
                          static_cast<double>(p.magnitude_db[k]), expected);
             require(false, std::string(name) + ": magnitude");

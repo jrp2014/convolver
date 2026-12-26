@@ -2403,10 +2403,10 @@ void settings_parameters() {
     // The next activation builds the chosen one: one that could not be
     // applied first.
     latency_preparation_for_tests = [] { throw std::runtime_error("no memory for the test"); };
-    require(c.setParamNormalized(latency_id, normalized_latency(2048)) == kResultOk &&
-                p.getLatencySamples() == 512,
-            "the failed Latency again");
+    const auto refused_again = c.setParamNormalized(latency_id, normalized_latency(2048));
+    // Before the checks, so that a failed one leaves no hook for later tests.
     latency_preparation_for_tests = nullptr;
+    require(refused_again == kResultOk && p.getLatencySamples() == 512, "the failed Latency again");
     require(p.setProcessing(false) == kResultOk && p.setActive(false) == kResultOk &&
                 p.setActive(true) == kResultOk && p.setProcessing(true) == kResultOk &&
                 p.getLatencySamples() == 2048 && impulse_delay() == 2048,
@@ -3325,6 +3325,15 @@ void latency_while_playing() {
             blocks.fetch_add(1);
         }
     });
+    struct Finish { // A failed check below must not leave the thread running.
+        std::atomic<bool>& stop;
+        std::thread& audio;
+        ~Finish() {
+            stop.store(true);
+            if (audio.joinable())
+                audio.join();
+        }
+    } finish{stop, audio};
     const auto after_a_block = [&] {
         const auto seen = blocks.load();
         while (blocks.load() == seen && !failed.load())

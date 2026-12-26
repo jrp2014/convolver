@@ -128,6 +128,10 @@ jobs:
       # job summary record exactly which (version, tag, commit, checksum).
       - name: Assemble corresponding source
         if: steps.scope.outputs.package == 'true'
+        # For GitHub's release API, which limits anonymous requests: it gives
+        # the digest libsndfile's archive is checked against, if any.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: >-
           python scripts/release/build_sources.py
           --cache build/downloads --fetch --latest

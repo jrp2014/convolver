@@ -1125,6 +1125,37 @@ class Workspace(Repositories):
         self.assertTrue(followup.exists(), "a merged branch's upstream says nothing about new work started from it")
         self.assertLessEqual({'followup', 'followup2'}, self.local_branches())
 
+    def test_tidy_keeps_an_absent_worktrees_commit_that_is_nowhere_else(self):
+        # An unplugged disk, say: the registration alone holds the commit.
+        self.commit('topic', 'a')
+        away = self.worktree('wt-away', 'topic', '--detach')
+        self.git(away, 'commit', '--quiet', '--allow-empty', '-m', 'only here')
+        commit = self.git(away, 'rev-parse', 'HEAD').stdout.strip()
+        elsewhere = away.with_name('unplugged')
+        away.rename(elsewhere)
+        result = self.tidy('--apply', answer='yes\n')
+        self.assertIn(commit[:9], result)
+        self.assertIn('found nowhere else', result)
+        elsewhere.rename(away)
+        self.assertEqual(self.git(away, 'rev-parse', 'HEAD').stdout.strip(), commit)
+        # With the commit in a branch, the absent folder is forgotten.
+        self.git(self.clone, 'branch', 'saved', commit)
+        away.rename(elsewhere)
+        result = self.tidy('--apply', answer='yes\n')
+        self.assertIn('Forgotten registrations', result)
+        self.assertNotIn('wt-away', self.git(self.clone, 'worktree', 'list').stdout)
+
+    def test_find_clones_goes_on_past_a_checkout_with_no_commit(self):
+        home = self.root / 'home'
+        for name in ('a-new', 'b-old'):
+            self.git(self.root, 'init', '--quiet', str(home / name))
+            self.git(home / name, 'remote', 'add', 'origin', 'https://github.com/jrp2014/convolver.git')
+        self.git(home / 'b-old', 'commit', '--quiet', '--allow-empty', '-m', 'first')
+        result = self.workspace('find-clones', '--under', str(home))
+        self.assertIn('last commit none yet', result.stdout)
+        for expected in ('a-new', 'b-old', 'Retired folders'):
+            self.assertIn(expected, result.stdout)
+
     def test_a_detached_worktree_is_only_for_review(self):
         self.commit('finished', 'a')
         self.push('finished', 1)

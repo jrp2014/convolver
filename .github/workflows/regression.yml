@@ -480,7 +480,7 @@ jobs:
         id: test
         if: steps.build.outcome == 'success'
         continue-on-error: ${{ matrix.advisory }}
-        run: ctest --test-dir build --output-on-failure -LE repository
+        run: ctest --test-dir build --output-on-failure --output-junit junit.xml -LE repository
       # CI-107 (jrp, 15 December 2026): whether the newest GCC still gives
       # each false warning that a pragma silences; one it no longer gives is
       # a warning here, and its workaround can go once no compiler CI uses

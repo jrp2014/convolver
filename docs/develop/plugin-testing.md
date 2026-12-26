@@ -95,8 +95,8 @@ PLUG-2's 1e-5.
 | `silence-flags` | Input flagged silent does not cut the tail short; outputs flagged silent are silent |
 | `nonfinite-input` | NaN and infinite input samples count as silence; output stays finite |
 
-Every render continues two blocks past the end of the filter tail, where the
-output must be within tolerance of zero.
+Every render of a filter continues 512 frames past the end of its tail, where
+the output must be within tolerance of zero.
 
 These follow the [shared adapter contract](plugin-contract.md).
 A format that does not yet meet part of it lists those cases as **known

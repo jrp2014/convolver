@@ -44,7 +44,8 @@ add_subdirectory("${CONVOLVER_VST3_SDK}" sdk EXCLUDE_FROM_ALL SYSTEM)
 # SDK Windows tools receive UTF-8 arguments but construct narrow filesystem paths.
 # Give those tools a UTF-8 process code page so Unicode bundle paths round-trip.
 # This changes only our test tools, not the plug-in or the user's host process.
-if(WIN32)
+# The options are Microsoft's linker's; a MinGW build goes without.
+if(MSVC)
     foreach(sdk_tool IN ITEMS validator moduleinfotool)
         if(TARGET ${sdk_tool})
             target_link_options(${sdk_tool} PRIVATE
@@ -312,7 +313,7 @@ if(CONVOLVER_BUILD_TESTS)
         target_link_libraries(convolver_vst3_render PRIVATE sdk sdk_hosting ${CMAKE_DL_LIBS})
         if(APPLE)
             target_link_libraries(convolver_vst3_render PRIVATE "-framework Cocoa")
-        elseif(WIN32)
+        elseif(MSVC)
             target_link_options(convolver_vst3_render PRIVATE
                 "/MANIFEST:EMBED" "/MANIFESTINPUT:${PROJECT_SOURCE_DIR}/tests/vst3/windows-utf8.manifest")
         endif()

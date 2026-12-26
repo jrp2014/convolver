@@ -21,7 +21,8 @@ cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHM
     -DBUILD_TESTING=OFF -DCONVOLVER_FFTCONVOLVER_DIR="$build/FFTConvolver" >&2
 cmake --build "$build" --target convolver_long_reverb_benchmark --parallel "$(getconf _NPROCESSORS_ONLN)" >&2
 bench="$build/convolver_long_reverb_benchmark"
-echo "# $(uname -sm); $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2 || sysctl -n machdep.cpu.brand_string 2>/dev/null)" >&2
+cpu=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null || sysctl -n machdep.cpu.brand_string 2>/dev/null || true)
+echo "# $(uname -sm); ${cpu#*: }" >&2
 
 "$bench" --mode header
 run() { "$bench" --seconds "$seconds" "$@"; }
