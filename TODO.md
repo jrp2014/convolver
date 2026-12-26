@@ -570,7 +570,9 @@ relevant to a convolver unless the product changes.
   ([contract](docs/develop/plugin-contract.md)). What remains is jrp's
   recheck of [window steps](docs/develop/host-testing.md#steps-in-every-host)
   4 and 5 in REAPER, with keyboard routing off, in the next release's
-  smoke test. **Done when** Q4 and Q5 pass there without taking
+  smoke test. In [1.4.99's](docs/archive/reviews/2026-12-26-release-evidence-1.4.99.md#host-smoke-test)
+  Q4 passed on macOS and Q5 was skipped, with only some of its keys seen;
+  Return and Escape on Windows were not tried. **Done when** Q4 and Q5 pass there without taking
   shortcuts elsewhere, or a verified workaround covers any key REAPER
   still keeps.
 - [ ] **VST3-48 — Announce a new refusal once with Narrator.** In
@@ -583,7 +585,8 @@ relevant to a convolver unless the product changes.
   opened, as a UI Automation notification, which `vst3.editor` hears once
   for a new refusal, not again for the same one, and again after a
   recovery, without the focus moving. What remains jrp's [Windows step 3](docs/develop/host-testing.md#the-windows-window-in-a-host)
-  (P3) in the next release's smoke test. **Done when** a
+  (P3) in the next release's smoke test; 1.4.99's left Narrator out.
+  **Done when** a
   new refusal is announced once there without taking focus, an unchanged
   message stays quiet and clearing with Echo allows the next refusal to be
   announced.
