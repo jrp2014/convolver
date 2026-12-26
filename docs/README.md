@@ -116,6 +116,7 @@ These pages are in `docs/project/`.
 | [Status](project/status.md) | Reference | What users can run now at each evidence level, the next milestone, the checks left, what is measured, compatibility guarantees, what the tests do not establish, direction |
 | [Host compatibility](project/host-compatibility.md) | Reference | DAWs, hosts, test harnesses and validators by version, format and platform, with failures, retests and evidence |
 | [Decisions](project/decisions.md) | Reference | jrp's decisions, dated, with the page that explains each |
+| [Deferred items](project/deferred.md) | Reference | Parked, dormant, specialist and conditional items moved out of TODO |
 | [History](project/history.md) | Background | Provenance, historical builds, downstream use |
 | [convolverPipe](project/convolverPipe.md) | Reference | The recovered historical streaming tool (Windows only) |
 

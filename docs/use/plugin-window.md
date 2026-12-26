@@ -664,7 +664,7 @@ as the VST3 window above, except:
   window waits while it is open.
 - The problems area's symbol is Windows' own error, warning or
   information icon, in a box of the same red, orange or blue.
-- The **Show** bar's choices are two buttons side by side, one pressed.
+- The **Show** bar's choices are three buttons side by side, one pressed.
 - The status is a dot and a word. The dot is filled where macOS draws a
   filled symbol (Active in green, Load failed in red, Audio fault, Silent
   and Active with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
