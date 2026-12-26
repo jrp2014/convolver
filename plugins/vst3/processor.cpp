@@ -11,7 +11,6 @@
 #include "pluginterfaces/vst/ivstattributes.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/vstpresetkeys.h"
-#include "recent_files.hpp"
 #include "text.hpp"
 #include <algorithm>
 #include <array>
@@ -19,12 +18,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -131,8 +127,7 @@ double gain_db(ParamValue v) noexcept {
         return 0;
     const double gain = min_gain_db + std::clamp(v, 0.0, 1.0) * (max_gain_db - min_gain_db);
     // Hosts that keep normalized values as float send 0.80645162f for 0 dB,
-    // which is 7e-7 dB: that is the default, so a project reset to it still
-    // saves as state version 1 or 2.
+    // which is 7e-7 dB: that is 0 dB.
     return std::abs(gain) < 1e-5 ? 0.0 : gain;
 }
 ParamValue normalized_gain(double gain) noexcept {
@@ -541,7 +536,7 @@ void Processor::observe_skipped(bool now) noexcept {
     }
 }
 bool Processor::chooses_files() const noexcept {
-    return files_ != nullptr && has_editor();
+    return has_editor();
 }
 HostStatusLine Processor::status_locked() const {
     // DIAG-10: the latency that plays, as report_facts() gives it.
@@ -612,15 +607,10 @@ tresult PLUGIN_API Processor::connect(IConnectionPoint* other) try {
     // one (an answer to an earlier connection is refused).
     if (const auto connection = pair_connection_.load())
         send_key(connection);
-    ask_for_request();
+    sendMessageID(pair_ask_message);
     return result;
 } catch (...) {
     return kInternalError;
-}
-void Processor::ask_for_request() noexcept {
-    if (!getPeer())
-        return;
-    sendMessageID(pair_ask_message);
 }
 tresult PLUGIN_API Processor::notify(IMessage* message) try {
     if (!message || !message->getMessageID() ||
@@ -678,7 +668,7 @@ std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
         const Locked lock(*this);
         // On an ordinary timer tick this is the single control-lock acquisition.
         // ROBUST-16: lines about skipped blocks are written too.
-        if (!observe_faults_if_due(true) && core_.lines.empty())
+        if (!(core_.faults_due(true) && observe_faults()) && core_.lines.empty())
             return view_locked(report_shown);
     }
     core_.write_log(); // A processing fault or skipped blocks. The report says whether the log was
@@ -744,14 +734,11 @@ void Processor::offer_name(const std::string& name, const std::string& identity)
         } catch (...) { // Out of memory: the report names no file.
         }
 }
-bool Processor::observe_faults_if_due(bool only_if_due) {
-    return core_.faults_due(only_if_due) && observe_faults();
-}
-void Processor::explain_faults(bool only_if_due) {
+void Processor::explain_faults() {
     bool queued = false;
     {
         const Locked lock(*this);
-        const bool faulted = observe_faults_if_due(only_if_due);
+        const bool faulted = core_.faults_due(false) && observe_faults();
         queued = faulted || !core_.lines.empty(); // Skipped blocks too (ROBUST-16).
     }
     if (queued)
@@ -958,20 +945,10 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     // be, not refused. PLUG-71: read as the Audio Unit reads it.
     const auto check = chosen_file_check(
         core_.filter, core_.settling.check(HostRequestKind::chosen_file), known_layout());
-    const auto* reader = files_;
-    if (!reader) {
-        core_.filter.reject(
-            HostFailureKind::filter_file,
-            {.problem = "this build of Convolver cannot read filter files in the plug-in, so " +
-                        path + " was not loaded",
-             .fix = "Make a preset from it with convolver-preset, and load the preset instead."},
-            chosen_file_request(path));
-        return false;
-    }
     // PLUG-26: a Convolver .vstpreset too. PLUG-53: a chosen .vstpreset's
     // filter file name, shown beside the preset's own name
     // (HostState::preset_name).
-    auto chosen = read_chosen_request(path, check, *reader);
+    auto chosen = read_chosen_request(path, check, *files_);
     if (!chosen.state) {
         const auto& why = chosen.failure;
         core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The edit controller (VST3-14: moved from processor.cpp, unchanged).
+// The edit controller.
 #include "editor.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
@@ -240,11 +240,7 @@ tresult PLUGIN_API Controller::disconnect(IConnectionPoint* other) try {
     return kInternalError;
 }
 void Controller::ask_for_key() {
-    std::uint64_t connection = 0;
-    {
-        std::lock_guard lock(bridge_lock_);
-        connection = connection_;
-    }
+    const auto connection = current_connection();
     if (connection == 0)
         return; // Connected to nothing: no processor to ask.
     if (auto message = owned(allocateMessage())) {
@@ -655,7 +651,7 @@ tresult Controller::set_after_refresh(ParamID id, ParamValue value) {
         if (report_ && report_->status.status == HostStatus::fault)
             return result; // The processor has explained it already.
     }
-    with_processor([](ProcessorLink& p) { p.explain_faults(false); });
+    with_processor([](ProcessorLink& p) { p.explain_faults(); });
     if (on_ui_thread())
         refresh(false);
     return result;

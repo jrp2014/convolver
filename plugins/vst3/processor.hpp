@@ -15,7 +15,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -27,7 +26,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <vector>
 
 namespace convolver::vst3 {
 // Permanent class IDs from plugins/identities.json (PLUG-4); never change them.
@@ -61,9 +59,6 @@ inline long status_index(Steinberg::Vst::ParamValue value) {
 // PLUG-22: the controller state (ControllerState, encode_controller_state
 // and decode_controller_state) is in vst3_controller_state.hpp, which
 // convolver-preset shares (PLUG-31).
-// How the plug-in reads the sound files a chosen filter file names: macOS's
-// AudioToolbox on macOS, as the Audio Unit does; libsndfile on Windows and
-// Linux, as the command-line tool and the LV2 plug-in do (VST3-12).
 // VST3-16, for tests: called before the processor for a new Latency is
 // built while active, for a choice or a restore that brings one (PERF-72);
 // throwing from it makes that preparation fail.
@@ -218,7 +213,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     AudioTrace audio_trace() const noexcept override;
     void show_mix(double) override;
     void offer_name(const std::string& name, const std::string& identity) override;
-    void explain_faults(bool only_if_due) override;
+    void explain_faults() override;
     std::optional<HostMeters> meters() override;
     void reset_meters() override;
     std::optional<ResponseAnalysis::Answer> response() override;
@@ -229,7 +224,6 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // (changed_message or lifecycle_message), with nothing in the message to go stale.
     void signal_change(Bridge::Change change = Bridge::Change::values) noexcept;
     void send_key(std::uint64_t connection) noexcept;
-    void ask_for_request() noexcept;
     void detach_bridge() noexcept;
     // DIAG-1, under the control lock: takes the processor's fault counts into
     // the filter and queues their explanation for the log, with what the last
@@ -326,11 +320,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // open window does not log a line twice a second, as in the Audio Unit.
     HostReportFacts report_facts() const;
     PairView view_locked(std::uint64_t report_shown);
-    bool observe_faults_if_due(bool only_if_due);
-    // PLUG-33: whether the window can choose filter files here (a reader
-    // and a window on this system), for the report and the Status text.
+    // PLUG-33: whether filter files can be chosen here (in the window, on
+    // the systems that have one), for the report and the Status text.
     bool chooses_files() const noexcept;
-    const detail::SoundFiles* files_ = nullptr; // The reader, or none.
+    const detail::SoundFiles* files_; // Reads the sound files a chosen filter names.
     // PLUG-90: the filter, the processor process() plays (PLUG-39 step 3,
     // VST3-16: the control side offers a replacement and returns; process()
     // adopts the newest offer at its next call, holding it for the length of
