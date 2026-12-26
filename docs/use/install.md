@@ -151,7 +151,8 @@ host or another program has one of them open, the installer stops with a
 message naming the file or folder, and the previous version stays installed and
 works: close your plug-in hosts, or restart Windows, and run the
 installer again (a silent installation ends with exit code 1). It also
-stops, in the same way, when a drive has no room for the new files: it asks
+stops, in the same way, when Windows does not let it examine one of those
+files or folders, and when a drive has no room for the new files: it asks
 for all of their size, as if the previous version freed nothing.
 
 These checks cannot foresee everything: a program that opens one of the

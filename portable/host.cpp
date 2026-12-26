@@ -1521,7 +1521,7 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
         // changed its buses since): then say only what was refused, not
         // counts that look as if they still conflict (jrp's crossover
         // retest, 7 November 2026).
-        if (host && f.inputs <= host->inputs && f.outputs == host->outputs)
+        if (host && detail::channels_fit(f.inputs, f.outputs, *host))
             return "the filter has " + ports(f.inputs, f.outputs) +
                    "; the channels have changed since.";
         return "the filter has " + ports(f.inputs, f.outputs) +

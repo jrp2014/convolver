@@ -230,6 +230,10 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
 
 tresult PLUGIN_API Editor::removed() {
     [view_ removeFromSuperview];
+    // EDGE-2: nobody will see the analysis. Here, not in the shared view,
+    // which an Audio Unit host may take away after disposing of the unit.
+    if (view_.responseStop)
+        view_.responseStop();
     return EditorView::removed();
 }
 

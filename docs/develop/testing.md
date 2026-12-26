@@ -819,7 +819,8 @@ versions and files, a lower-case class ID, through a folder outside the
 ANSI code page, and, where
 the build ran `moduleinfotool`, on the bundle's own file.
 `vst3.install_probe` runs the Windows installer's check for files in use
-(REL-55) on a bundle-like folder, missing paths and wrong command lines; on
+(REL-55) on a bundle-like folder, missing paths and wrong command lines, and,
+elsewhere than on Windows, on paths that cannot be examined; on
 Windows it also holds a file as a reader does, sharing everything, and mapped
 as a running program, holds a folder as a program working in it does, and
 makes a file read-only, and checks which of these stop an upgrade.
