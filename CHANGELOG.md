@@ -24,6 +24,227 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Removed
+
+- C++ library (REL-62): the explanation for asking CMake for the `host`
+  component, which only the previews up to 0.19 installed. `find_package`
+  still refuses it, with the message any unknown component gets. See
+  [the installed package](docs/develop/library.md).
+- Command line (IO-26): the explanations given for `--dither rectangular`,
+  `--noise-shaping second-order` and `--noise-shaping sony-sbm`, which were
+  dropped before the first release. They are still refused, now with the
+  same message as any other unknown choice, which lists the ones there are.
+  The library keeps all three. See [integer
+  formats](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping).
+
+### Fixed
+
+- Windows installers (REL-61): a silent installation (`/S`) on a computer
+  without the Microsoft Visual C++ runtime ends with exit code 1. It showed
+  a message and waited for an answer, which an unattended installation never
+  gets. A silent x64 installation on 32-bit Windows did the same. See
+  [Windows](docs/use/install.md#windows).
+- Plug-in window (PLUG-125): choosing a speaker in Response's legend from
+  the keyboard keeps the focus on it. The legend's buttons were made again
+  at each choice, so the focus was lost, and on Windows Tab then did nothing
+  until a click.
+- Windows plug-in window (PLUG-125): Tab reaches every speaker in the
+  legend, every workspace beside **Show**, and both **Start** and **Whole**.
+  It skipped all but the chosen one. Space chooses the one reached.
+- Windows plug-in window (PLUG-125): in Impulse, choosing **Start** or
+  **Whole** no longer clears the mark on the speaker chosen in the legend. See
+  [the plug-in window](docs/use/plugin-window.md).
+- Convolver Doctor (DIAG-52): with a second `Convolver.vst3` in a folder
+  below the shared VST3 folder, the report could compare the entry in
+  Installed apps with that copy. It then said an upgrade had not finished, or
+  that nothing needed attention though the installed plug-in was missing. It
+  now checks the plug-in where the installer puts it. See
+  [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor).
+- The response analysis thread (ROBUST-37) can report memory exhaustion
+  without allocating another message on that thread. A second allocation
+  failure could previously terminate the host.
+- Plug-ins (ROBUST-31) refuse a configuration list if an entry changes
+  path, file kind or B-format marking between selection and decoding.
+  Previously, replacing a four-channel IR file with a B-format file during
+  loading could make the plug-in play it as true stereo.
+- The LV2 plug-in could stay on Loading and show the wrong file when the
+  host had no room for the worker's reply. The status now shows the result
+  and the file chooser names the filter that plays (ROBUST-30).
+- Version source changes (TEST-12): a run that found `main` moved on by a
+  newer merge, before or as it pushed, failed and left a red run on `main`,
+  although the newer merge's run versioned both changes. It now ends
+  without a version and says which run versions them. 26 of its 27 failed
+  runs from 22 November to 24 December 2026 were this (the 27th left no
+  log). A manual run from a `main` behind `origin` still fails, as no run
+  follows it.
+- The LV2 job's newest lv2lint (TEST-12): lv2lint's own host has served no
+  release archive since at least 18 November 2026, so every run takes
+  FreeBSD's copy, accepted only with the checksum from FreeBSD's ports on
+  raw.githubusercontent.com. When that file could not be read, the job
+  failed with "there is no published checksum" (twice on 25 December
+  2026). It is now read through GitHub's API when that address does not
+  answer, and a failure says why the checksum was not read.
+
+### For contributors
+
+- Tests (TEST-19): the upgrade checks (`upgrade.cli`, `vst3.upgrade`,
+  `lv2.upgrade`) no longer have a mode that requires identical samples. It
+  applied only to a build of the captured release's own version, and a
+  release's files are added after the version has moved on, so no CI run used
+  it. Every check keeps the 1e-5 bound it already applied. `run_upgrade.py`
+  loses `--compiler`, `--configuration`, `--flags`, `--kernels-from`,
+  `--vst3-backend` and `--lv2-backend`. See
+  [the checks](tests/upgrade/README.md#the-checks).
+- Releases (REL-62): the check of the kept debugging symbols
+  (`symbols.py`) reads one architecture from each Mac file, as every Mac
+  package has, and refuses a universal one. See
+  [candidates](docs/develop/releasing.md#candidates).
+- The CI scope tests now share one Git command helper. Release tests
+  share the package defaults and policy loading. Removed unused test
+  data, duplicate checks and redundant build settings (ROBUST-35).
+- Windows window (PLUG-121): `Editor::arrange()` is split into its parts
+  with no change in behaviour. `measure_layout()` measures what every pass
+  shares, `lay()` is one pass, and a function for each area lays it out
+  from its top and returns where it ends: `lay_top_line()`,
+  `lay_body_top()` (the description, the bar and the problem),
+  `lay_response()`, `lay_speakers()`, `lay_details()` and
+  `lay_playback()`. `arrange()` itself is now the frame: it shares out the
+  height between passes (`frame_layout()`) and places the panes. In
+  `vst3.editor`'s usability check (every state, size and scale it
+  visits), all 261 snapshots (145 of every control's position, 116
+  pictures of the window up to 1280 pixels wide) were byte for byte the
+  same before and after under Wine.
+- Running a VST3 or Audio Unit editor test by hand now keeps Recent Filters and
+  Response preferences in a fresh temporary folder. The Audio Unit window
+  probe stops if it cannot read existing preferences and reports a failed
+  restore with the path of the saved file.
+- Plug-ins (ROBUST-33) use the shared status names directly in VST3 and the
+  Audio Unit. The macOS editor keeps its response view in one place and
+  uses one menu action for examples and recent files. CMake resolves the VST3
+  bundle path once and groups the LV2 lifecycle test settings together.
+- Native and plug-in tests (ROBUST-34) reuse the engine's bitwise comparison
+  helper and the host report formatter. The load timing test now reserves
+  its temporary folder before use. The RAW readers validate the sample
+  width when opening a file. The I/O test checks all ten supported RAW
+  encodings against an independent scalar decoder and verifies that the
+  reader refuses PCM8. All registered tests remain in place.
+- The parser retains the locations it uses for diagnostics and drops
+  unused token copies. The response summaries and window share formatting
+  functions directly. The window uses the host status enum and a missing
+  report has no status. CLI entry points no longer forward through
+  single-use templates (ROBUST-32).
+- Native tests now check the reason for refusing the wrong channel count
+  and distinguish the 64 MiB state limit from a malformed header.
+  Corpus and historical case selectors reject unknown names, replay
+  rejects missing inputs, and the callback comparison stops on a failed
+  measurement (ROBUST-29).
+- Formatting check (CI-138): run `clang-format --dry-run --Werror` across
+  parallel chunks in `scripts/check_format.py` and read unformatted filenames
+  from its diagnostics directly instead of re-invoking `clang-format` once per
+  file on dirty trees.
+- Debug builds with `CONVOLVER_SANITIZERS=ON` now use `-O1` to reduce
+  test time. They retain frame pointers, debug information and assertions.
+- The user-guide site builder (ROBUST-27) replaces only an unchanged
+  previous build and refuses a symbolic link as its destination.
+- Workspace cleanup (ROBUST-27) refuses to retire a clone with staged
+  changes. Staged changes in a previously retired clone count as local
+  work, so deletion requires `--delete-local-work`.
+- REL-3 — A preview's release notes say in one entry what nobody has tried in
+  a host on its own files, instead of repeating limits and host checks from
+  the 0.12 to 0.23 previews. The older checks stay on those versions' release
+  pages, which the notes link to.
+- Versioning and release preparation tests copy isolated Git fixtures.
+  Versioning, signing and change-fragment tests use in-process calls and
+  stand-ins while keeping command-line entry point coverage.
+- Tests (TEST-11) run each distinct FFT planning case once and avoid
+  repeating engine cases on baseline-only builds. Native CI starts long
+  tests earlier and skips duplicate response analysis across FFT backends.
+  VST3 and candidate builds each avoid one Linux runner wait by preparing
+  their shared inputs in the job that decides whether to build.
+- Maintenance tests build a Git repository pair once per worker process.
+  Each test has its own copy and points its clone at its private origin.
+- The Mac release walkthrough now checks that both installers and ZIPs
+  have the same version and source commit and match their receipts. Repeating
+  a run cannot select the previous installer under `work/` (ROBUST-28).
+- Fuzzing (CI-137): the campaigns and the overnight corpus merge set ASan's
+  quarantine to 64 MB, so ASan's own hold on freed memory can no longer
+  reach the 512 MB limit by itself, as it did in the overnight
+  `config_list` campaign of 25 December 2026; that input is kept as a
+  regression
+  ([why](docs/develop/testing.md#fuzz-smoke-tests-and-longer-campaigns)).
+- Ardour test (CI-136): `tests/plugins/ardour_build.py build --cache DIR`
+  keeps the newest Ardour's build as an archive and unpacks it in a later
+  session instead of building again
+  ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)).
+- CI (CI-134): the native Windows job and the Windows VST3 jobs compile
+  through ccache, as the Linux and macOS jobs do: MSBuild runs a copy of
+  ccache named `cl.exe`. In a scratch run the native Windows build took
+  26 s from a full cache, against 3 min 6 s without one. See
+  [compiler cache](docs/develop/ci.md#compiler-cache).
+- Build commands (CI-135): the documented `cmake --build` commands and the
+  benchmark scripts give `--parallel` the CPU count, as a bare `--parallel`
+  starts every compile at once with Makefiles, and contributors run
+  clang-tidy on the portable sources a change touched
+  ([sanitizer build](docs/develop/build.md#sanitizer-build-for-changes),
+  [formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).
+- CI-124 — Stop reading every guide from Git for changes that introduce no image
+  difference. Preserve the comparison for changed images.
+- HOST-30 — Write plain Mac smoke messages to the terminal and transcript without
+  launching a pipeline for each line. Keep streaming command output and
+  detecting write failures.
+- HOST-29 — Wait for the owned REAPER process to exit between result checks. A quick
+  exit should no longer cost a full half-second sleep.
+- TEST-10 — Keep the real Git and command-line checks. Run the many synthetic rule
+  cases through the checker in the same Python process.
+- CI-125 — Show a single command to check several pull requests together. Confirm
+  individual jobs on the final commit before merging.
+- CI's intermittent failures (TEST-12):
+  [`scripts/maintenance/ci_flakes.py`](scripts/maintenance/README.md#intermittent-failures-in-ci)
+  lists every job that failed and passed on the same commit, with what its
+  log says failed (for a job stopped at its time limit, the step it was
+  in), and each workflow that failed on a commit of `main` or a tag and
+  never passed on it, however often it ran. Every such failure from 1 November to 25 December 2026, and what
+  became of it, is [archived](docs/archive/reviews/2026-12-25-flake-hunt.md).
+- `native.load_timing_harness` (TEST-12) checks each condition of its quick
+  adapter run apart and names a callback whose times are out of order; one
+  failure on the Intel Mac candidate said only that one of six conditions
+  failed. The x86 and x64 VSTHost checks name VSTHost's visible windows and
+  whether it wrote a log when Convolver does not start in 45 seconds, as
+  v1.4.71's tag run once saw (TEST-9).
+- The signed Mac installer check (TEST-12) waits up to 10 seconds for the
+  tidy step's last line in the installation log: once the account's tools
+  were already removed but the line was not yet there.
+- The Ardour checks' reopening script (TEST-12) releases Ardour's track
+  and plug-in before closing the session: held to the end, they were
+  freed after it, and Valgrind showed Ardour reading freed memory as the
+  script ended.
+- Cloud sessions (CI-131): setup runs its PyPI steps beside apt's, and
+  installs ccache and LLVM's linker for
+  [faster rebuilds](docs/develop/build.md#faster-rebuilds).
+- Lint (CI-130): committing through the Git hook replaces
+  `pre-commit run --all-files` before every push. The hook runs the checks
+  the commit's files affect, and five hooks that test a checker or the CI
+  scope no longer run for files they do not read. Five of the slowest test
+  files run their tests side by side, through
+  `scripts/run_tests_parallel.py`. Lint CI still runs every check on every
+  file ([while working](docs/develop/workflow.md#while-working)).
+- Public neutrality (DOC-106): the
+  [edges plan](docs/project/plans/2026-11-06-edges-over-other-convolvers.md),
+  the decisions log, the documentation index, the true-stereo order note in
+  [configuration](docs/use/configuration.md#mono-and-true-stereo-ir-files)
+  and two code comments no longer name proprietary convolution products.
+  The plan's product table, its 0.22.87 comparisons and their sources are
+  gone. The REAPER comparison with a bundled convolution reverb is retired:
+  `scripts/benchmarks/compare_reaverb.py`, its ReaScript, its test and pre-commit
+  hook, and its host-testing section are removed. Git history keeps them.
+- Agent rules (DOC-105): [AGENTS.md](AGENTS.md#rules) adds rules for
+  diagnosis and verification on the user's path, asynchronous work and
+  consistent checks, connected features, focused changes and public
+  neutrality, and the
+  [independent review](docs/develop/workflow.md#check) checks them.
+
+## [1.4.82] - 2026-12-26
+
 ### Added
 
 - Convolver Doctor (DIAG-51), on Windows: `convolver-doctor.exe`, in `bin`
@@ -10474,7 +10695,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.71...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.82...HEAD
+[1.4.82]: https://github.com/jrp2014/convolver/compare/v1.4.71...v1.4.82
 [1.4.71]: https://github.com/jrp2014/convolver/compare/v1.4.53...v1.4.71
 [1.4.53]: https://github.com/jrp2014/convolver/compare/v1.4.31...v1.4.53
 [1.4.31]: https://github.com/jrp2014/convolver/compare/v1.4.14...v1.4.31

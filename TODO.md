@@ -30,6 +30,8 @@ and finished items are listed under [done](#done).
 [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) (6 December,
 after eighteen developer previews), all treated as betas, with signed and
 notarized Mac downloads and a 32-bit Windows package. The
+[1.4.82](https://github.com/jrp2014/convolver/releases/tag/v1.4.82) preview
+followed on 26 December 2026. The
 [order after 1.0](#order-after-10) sets the work; its main feature, a
 configuration list that follows the host's sample rate and channels
 (EDGE-1), shipped in 1.2.7. Significant
@@ -1236,6 +1238,90 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **TEST-19 — One rule for the upgrade checks.** 25 December 2026
+  ([the checks](tests/upgrade/README.md#the-checks)).
+- [x] **REL-62 — No support for the `host` component or universal Mac
+  files.** 25 December 2026 ([library](docs/develop/library.md),
+  [candidates](docs/develop/releasing.md#candidates)).
+- [x] **IO-26 — No explanations for names dropped before the first release.**
+  25 December 2026 ([integer
+  formats](docs/use/command-line-formats.md#integer-formats-dither-and-noise-shaping)).
+- [x] **ROBUST-35 — Simplify tooling and release test setup.**
+  25 December 2026 ([CI scope tests](tests/ci_scope_tests.py),
+  [release tests](tests/release/prepare_release_tests.py)).
+- [x] **PLUG-121 — The Windows layout in parts.** 24 December 2026
+  ([the Windows window](docs/develop/plugin-contract.md#format-notes)).
+- [x] **REL-61 — Silent Windows installs that never wait.** 25 December
+  2026 ([Windows](docs/use/install.md#windows)).
+- [x] **PLUG-125 — Keep the keyboard focus in Response's legend.** 25
+  December 2026 ([the plug-in window](docs/use/plugin-window.md)).
+- [x] **DIAG-52 — Check the installed plug-in, not a copy below it.** 25
+  December 2026
+  ([Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor)).
+- [x] **ROBUST-36 — Protect personal preferences in the VST3 and Audio
+  Unit window tests.** 25 December 2026.
+- [x] **ROBUST-33 — Remove redundant plug-in state, helpers and test setup.**
+  25 December 2026.
+- [x] **ROBUST-34 — Remove redundant setup and checks from native and
+  plug-in tests.** 25 December 2026.
+- [x] **ROBUST-32 — Remove unused data and forwarding functions in the
+  portable implementation.** 25 December 2026
+  ([components](docs/develop/architecture.md#components-and-source-of-truth)).
+- [x] **ROBUST-29 — Fail checks that miss the expected result.** 25 December 2026
+  ([native tests](docs/develop/testing.md#native-production-tests)).
+- [x] **CI-138 — Parallelize `check_format.py` and avoid per-file re-checks on
+  dirty trees.** 25 December 2026, PR #843.
+- [x] **TEST-18 — Compile sanitizer Debug builds with `-O1`.** 25 December 2026, PR #838
+  ([build guide](docs/develop/build.md#sanitizer-build-for-changes)).
+- [x] **ROBUST-37 — Defer the memory diagnostic to the caller when analysis
+  runs out of memory.** 25 December 2026
+  ([response worker](portable/response_worker.cpp)).
+- [x] **ROBUST-31 — Recheck each list entry before decoding or skipping it.**
+  25 December 2026 ([configuration lists](docs/use/plugin-filters.md#configuration-lists)).
+- [x] **ROBUST-27 — Protect local files during site builds and workspace
+  cleanup.** 25 December 2026
+  ([site builder](scripts/build_user_site.py),
+  [workspace cleanup](scripts/maintenance/workspace.sh)).
+- [x] **ROBUST-30 — Recover LV2 worker replies the host refuses.**
+  25 December 2026 ([LV2 tests](docs/develop/plugin-testing.md#lv2-tests)).
+- [x] **TEST-17 — Reuse fixtures and in-process fakes across four Python
+  test suites.** 25 December 2026, PR #841.
+- [x] **TEST-11 — Audit regression coverage and remove duplicate test work.** 25 December 2026, PR #811 ([test audit](docs/archive/reviews/2026-12-25-test-audit.md)).
+- [x] **TEST-14 — Reuse a Git fixture per worker in `maintenance_tests.py`.**
+  25 December 2026, PR #839.
+- [x] **ROBUST-28 — Install the checked Mac candidates.** 25 December 2026
+  ([release walkthrough](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **CI-137 — Fuzz campaigns stopped by ASan's own memory.** 25 December
+  2026, PR #837 ([fuzzing](docs/develop/testing.md#fuzz-smoke-tests-and-longer-campaigns)).
+- [x] **CI-136 — Reuse a built Ardour across sessions.** 25 December 2026
+  ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)).
+- [x] **CI-134 — Compile the Windows CI builds through ccache.** 25 December
+  2026 ([compiler cache](docs/develop/ci.md#compiler-cache)).
+- [x] **CI-135 — Bounded local builds and clang-tidy on changed sources.**
+  25 December 2026
+  ([sanitizer build](docs/develop/build.md#sanitizer-build-for-changes)).
+- [x] **CI-124 — Skip the other guides when image references are unchanged.**
+  25 December 2026, PR #806 ([CI triggers](docs/develop/ci.md#documentation-only-pull-requests)).
+- [x] **HOST-30 — Write Mac smoke messages with Bash builtins.**
+  25 December 2026, PR #809 ([Mac smoke test](docs/develop/host-testing.md#smoke-test-for-a-release)).
+- [x] **HOST-29 — Wake the REAPER check when its child exits.**
+  25 December 2026, PR #808 ([REAPER checks](docs/develop/host-testing.md#reaper-from-one-command)).
+- [x] **TEST-10 — Run synthetic repository checks in the test process.**
+  25 December 2026, PR #807 ([repository checks](docs/develop/workflow.md#automated-checks)).
+- [x] **CI-125 — Check open pull requests in one GitHub CLI call.**
+  25 December 2026 ([review workflow](docs/develop/workflow.md#merging-and-afterwards)).
+- [x] **TEST-12 — Find and fix the root causes of CI's intermittent
+  failures.** 25 December 2026
+  ([record](docs/archive/reviews/2026-12-25-flake-hunt.md)).
+- [x] **CI-131 — Faster setup and rebuilds in cloud sessions.** 25 December
+  2026 ([faster rebuilds](docs/develop/build.md#faster-rebuilds)).
+- [x] **CI-130 — Check only what a commit affects before a push.** 25 December
+  2026 ([while working](docs/develop/workflow.md#while-working)).
+- [x] **DOC-106 — Neutralise the pages that named proprietary convolution
+  products.** 24 December 2026, PR #805 ([rules](AGENTS.md#rules)).
+- [x] **DOC-105 — Add jrp's diagnosis, lifetime, connected-feature,
+  focused-change and neutrality rules to the agent guidance.** 24 December
+  2026, PR #805 ([rules](AGENTS.md#rules)).
 - [x] **PLUG-115 — Escape puts a Mac setting back.** 24 December 2026,
   PR #804 ([window tests](docs/develop/plugin-testing.md)).
 - [x] **AU-28 — A window the host cannot resize opens on the screen.**
