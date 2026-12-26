@@ -565,7 +565,8 @@ cmd_tidy() {
   here=$(cd "$here" && pwd -P)
   wt_remove="$TMPLIST.wt"; br_remove="$TMPLIST.br"; kept="$TMPLIST.kept"
   remove_lines="$TMPLIST.lremove"; review_lines="$TMPLIST.lreview"; keep_lines="$TMPLIST.lkeep"
-  : >"$wt_remove"; : >"$br_remove"; : >"$kept"; : >"$remove_lines"; : >"$review_lines"; : >"$keep_lines"
+  unsaved_lines="$TMPLIST.lunsaved"
+  : >"$wt_remove"; : >"$br_remove"; : >"$kept"; : >"$remove_lines"; : >"$review_lines"; : >"$keep_lines"; : >"$unsaved_lines"
   first=yes
 
   pruneable=$(git -C "$REPO" worktree prune --dry-run -v 2>&1 || true)
@@ -594,7 +595,15 @@ cmd_tidy() {
         }
         # The first entry is always the main checkout, which holds the Git data.
         if [ "$first" = yes ]; then first=no; stays "the main checkout"; continue; fi
-        [ "$prunable" = no ] && [ -d "$p" ] || continue
+        if [ "$prunable" = yes ] || [ ! -d "$p" ]; then
+          # Pruning drops the only reference to a detached commit, which no
+          # backup bundle holds: it must be on GitHub, or in a branch or tag.
+          if [ "$locked" = no ] && [ -z "$branch" ] && ! on_github "$head" &&
+            [ -z "$(git -C "$REPO" for-each-ref --count=1 --contains "$head" refs/heads refs/tags 2>/dev/null)" ]; then
+            say "  $label: its commit is in no branch or tag, and not on GitHub" >>"$unsaved_lines"
+          fi
+          continue
+        fi
         if [ "$(cd "$p" && pwd -P)" = "$here" ]; then stays "this script is running from it"; continue; fi
         if [ "$locked" = yes ]; then stays "locked"; continue; fi
         if ! dirty=$(git -C "$p" status --porcelain 2>/dev/null); then stays "git status failed in it"; continue; fi
@@ -648,6 +657,13 @@ cmd_tidy() {
   n_wt=$(wc -l <"$wt_remove" | tr -d ' '); n_br=$(wc -l <"$br_remove" | tr -d ' ')
   n_review=$(grep -c '^  [^ ]' "$review_lines" || true); n_keep=$(grep -c '^  [^ ]' "$keep_lines" || true)
   section "Remove: $((n_wt + n_br)) · Review: $n_review · Kept: $n_keep"
+  if [ -s "$unsaved_lines" ]; then
+    # git worktree prune forgets every absent folder or none.
+    pruneable=""
+    say "No registration of an absent worktree folder is forgotten (unplugged, moved or deleted), because these hold work found nowhere else:"
+    cat "$unsaved_lines"
+    say "      reconnect the folder, or keep its commit: git -C '$REPO' branch NAME COMMIT; then run tidy again"
+  fi
   if [ -n "$pruneable" ]; then
     say "Forgotten registrations of worktree folders that are already gone (pruned with --apply):"
     printf '%s\n' "$pruneable" | sed 's/^/  /'
@@ -729,7 +745,7 @@ cmd_find_clones() {
     br=$(git -C "$d" symbolic-ref -q --short HEAD 2>/dev/null || echo "a detached HEAD")
     dirty=$(git -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
     local_only=$(git -C "$d" rev-list --count HEAD --not --remotes --glob='refs/convolver-pr/*' 2>/dev/null || echo "?")
-    last=$(git -C "$d" log -1 --format=%cd --date=short 2>/dev/null)
+    last=$(git -C "$d" log -1 --format=%cd --date=short 2>/dev/null || echo "none yet")
     say "  $d"
     say "      $kind on $br, last commit $last, $(human_size "$d"); $dirty uncommitted or untracked file(s); $local_only commit(s) not on GitHub as last fetched"
   done

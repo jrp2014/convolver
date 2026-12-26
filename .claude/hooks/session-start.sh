@@ -57,7 +57,10 @@ install_newest_cmake() {
     return 0
   fi
   for tool in cmake ctest cpack; do
-    $SUDO ln -sf "${venv}/bin/${tool}" "${bin}/${tool}" || return 0
+    $SUDO ln -sf "${venv}/bin/${tool}" "${bin}/${tool}" || {
+      warn "Could not link ${bin}/${tool}; using $(command -v "$tool" || echo "no ${tool}")."
+      return 0
+    }
   done
   "${bin}/cmake" --version | head -1
 }
@@ -97,7 +100,10 @@ install_newest_clang() {
   fi
   local tool
   for tool in clang clang++ llvm-symbolizer; do
-    $SUDO ln -sf "${llvm_root}/llvm-${major}/bin/${tool}" "${bin}/${tool}" || return 0
+    $SUDO ln -sf "${llvm_root}/llvm-${major}/bin/${tool}" "${bin}/${tool}" || {
+      warn "Could not link ${bin}/${tool}; using $(command -v "$tool" || echo "no ${tool}")."
+      return 0
+    }
   done
   "${bin}/clang++" --version | head -1
 }

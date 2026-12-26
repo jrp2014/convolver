@@ -537,13 +537,10 @@ std::optional<double> typed_value(std::string_view text, double minimum, double 
     replace_all(typed, "−", "-"); // The minus sign.
     std::ranges::replace(typed, ',', '.');
     // Read in the classic locale, so a host's LC_NUMERIC cannot change it.
-    std::istringstream stream(typed);
-    stream.imbue(std::locale::classic());
-    double number = 0;
-    stream >> std::ws >> number;
-    if (stream.fail() || !std::isfinite(number))
+    const auto number = detail::decimal_value(typed);
+    if (!number || !std::isfinite(*number))
         return std::nullopt;
-    return std::clamp(number, minimum, maximum);
+    return std::clamp(*number, minimum, maximum);
 }
 
 void SettingEdits::begin(std::size_t i) {

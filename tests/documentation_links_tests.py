@@ -41,6 +41,13 @@ class DocumentationLinks(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_only_a_bare_marker_closes_a_fence(self):
+        text = '# Home\n```md\n```sh\n[example](missing-example)\n```\n[Missing](absent.md)\n'
+        result = self.run_check({'README.md': text})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('README.md:6', result.stderr)
+        self.assertNotIn('missing-example', result.stderr)
+
     def test_missing_target_and_fragment_are_both_reported(self):
         result = self.run_check(
             {

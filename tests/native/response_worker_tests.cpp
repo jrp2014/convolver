@@ -256,6 +256,26 @@ void codec_refuses() {
     require(!convolver::decode_response_state(bytes), "a response is not a state");
     require(!convolver::decode_response_state(convolver::encode_response_state(a) + "x"),
             "a state with more bytes");
+    // A series a view would read past its end (PLUG-126): a silent pair's, and
+    // a path's own.
+    const auto unlike = [&](auto change, const char* what) {
+        Configuration two = mono(48000, {0, 1, 0.5f});
+        two.paths.push_back(two.paths[0]);
+        auto changed = convolver::analyse_response(two);
+        require(changed.pairs[0].paths.size() == 2 &&
+                    convolver::decode_response(convolver::encode_response(changed)).has_value(),
+                "two paths round-trip");
+        change(changed.pairs[0]);
+        require(!convolver::decode_response(convolver::encode_response(changed)), what);
+    };
+    unlike(
+        [](auto& p) {
+            p.magnitude_db.clear();
+            p.phase_deg.clear();
+            p.group_delay_ms.clear();
+        },
+        "a pair with no values for its cells");
+    unlike([](auto& p) { p.paths[1].magnitude_db.resize(1); }, "a path with too few values");
     // Every truncation is refused, none crashes.
     for (std::size_t n = 0; n < bytes.size(); n += 7)
         require(!convolver::decode_response(bytes.substr(0, n)), "a truncation");

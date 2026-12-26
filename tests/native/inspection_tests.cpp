@@ -714,6 +714,11 @@ void run(const fs::path& dir) {
         require(warnings(inspect_configuration(dir / "pack" / "q.cfg", portable)) ==
                     std::vector<std::string>{"windows-invalid-name"},
                 "names Windows cannot store are warned about");
+        wave(dir / "pack" / "hall 1:2.wav", 48000, 1, {1});
+        text_file(dir / "pack" / "colon.cfg", "48000 1 1 0\n0\n0\nhall 1:2.wav\n0\n0\n0\n");
+        require(warnings(inspect_configuration(dir / "pack" / "colon.cfg", portable)) ==
+                    std::vector<std::string>{"windows-invalid-name"},
+                "a colon in a name is warned about");
 #endif
         text_file(dir / "pack" / "case.cfg", "48000 1 1 0\n0\n0\nIRS/A.wav\n0\n0\n0\n");
         const auto cased = inspect_configuration(dir / "pack" / "case.cfg", portable);

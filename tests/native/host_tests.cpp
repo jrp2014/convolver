@@ -2744,6 +2744,14 @@ void status_lines() {
           "Load failed, previous filter kept: the filter has 2 in, 6 out; the channels have "
           "changed since. Details in the Convolver log.",
           "refused replacement, suitable buses now");
+    // A mono filter suits any track with as many inputs as outputs (EDGE-3).
+    Configuration mono{48000, 1, 1, 0, {}, {}, {}};
+    mono.paths.push_back({{1.f}, {{0, 1}}, {{0, 1}}});
+    expect_rejection([&] { f.load(HostState{mono}, HostLayout{48000, 1, 2}); });
+    check(host_status(f, stereo), Status::load_failed,
+          "Load failed, previous filter kept: the filter has 1 in, 1 out; the channels have "
+          "changed since. Details in the Convolver log.",
+          "refused mono replacement, a stereo track now");
     expect_rejection([&] { f.load(HostState{other_rate}, stereo); });
     check(host_status(f, HostLayout{44100, 2, 2}), Status::load_failed,
           "Load failed, previous filter kept: the filter is for 44100 Hz; the rate has changed "

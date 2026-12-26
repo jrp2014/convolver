@@ -2,6 +2,7 @@
 // EDGE-2 step 7: see response_codec.hpp. One description of the fields,
 // fields(), serves both directions, so the two cannot drift apart.
 #include "response_codec.hpp"
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -274,11 +275,15 @@ std::optional<FilterResponse> decode_response(std::string_view bytes, std::uint6
         return std::nullopt;
     if (identity)
         *identity = id;
-    for (const auto& p : r.pairs) // Every per-cell series has a value for each cell.
-        if (!r.cell_edges_hz.empty() &&
-            ((!p.magnitude_db.empty() && p.magnitude_db.size() + 1 != r.cell_edges_hz.size()) ||
-             p.phase_deg.size() != p.magnitude_db.size() ||
-             p.group_delay_ms.size() != p.magnitude_db.size()))
+    // Every per-cell series has a value for each cell, a silent pair's too;
+    // a path's own only where the pair has more than one.
+    const auto cells = r.cell_edges_hz.empty() ? 0 : r.cell_edges_hz.size() - 1;
+    for (const auto& p : r.pairs)
+        if (p.magnitude_db.size() != cells || p.phase_deg.size() != cells ||
+            p.group_delay_ms.size() != cells ||
+            std::ranges::any_of(p.paths, [&](const PathResponse& path) {
+                return path.magnitude_db.size() != (p.paths.size() < 2 ? 0 : cells);
+            }))
             return std::nullopt;
     return r;
 }

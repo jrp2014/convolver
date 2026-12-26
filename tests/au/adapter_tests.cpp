@@ -37,6 +37,7 @@
 #include <pthread.h>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -1648,6 +1649,22 @@ std::string status_text(Unit& unit) {
     return text;
 }
 
+HostReport read_report(Unit& unit) {
+    CFTypeRef value = nullptr;
+    UInt32 size = sizeof value;
+    check(AudioUnitGetProperty(unit.get(), au::report_property, kAudioUnitScope_Global, 0, &value,
+                               &size),
+          "report property");
+    require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the report is not data");
+    const auto data = static_cast<CFDataRef>(value);
+    auto report =
+        decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                                       static_cast<std::size_t>(CFDataGetLength(data))));
+    CFRelease(value);
+    require(report.has_value(), "the report property does not decode");
+    return std::move(*report);
+}
+
 // PLUG-23: a host may give more inputs than the filter has (REAPER gives
 // VST3 plug-ins equal counts on a six-channel track). The 2-in, 6-out filter
 // on 6 inputs reads inputs 1-2: its output matches a 2-in unit's exactly,
@@ -2072,26 +2089,12 @@ void meters_property() {
 // file chosen directly shows its own name and clears the preset's.
 void preset_name_heading() {
     const auto folder = ::convolver::test::create_temp_folder("convolver-au-preset-name");
-    const auto names = [](Unit& unit) {
-        CFTypeRef value = nullptr;
-        UInt32 size = sizeof value;
-        check(AudioUnitGetProperty(unit.get(), au::report_property, kAudioUnitScope_Global, 0,
-                                   &value, &size),
-              "report property");
-        require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the report is not data");
-        const auto data = static_cast<CFDataRef>(value);
-        const auto r =
-            decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
-                                           static_cast<std::size_t>(CFDataGetLength(data))));
-        CFRelease(value);
-        require(r.has_value(), "the report property does not decode");
-        return std::pair(r->filter_name, r->filter_saved_name);
-    };
-    const auto expect = [&](Unit& unit, const std::string& heading, const std::string& file,
-                            const std::string& what) {
-        const auto [shown, saved] = names(unit);
-        require(shown == heading && saved == file,
-                what + ": the window shows \"" + shown + "\" with \"" + saved + "\"");
+    const auto expect = [](Unit& unit, const std::string& heading, const std::string& file,
+                           const std::string& what) {
+        const auto report = read_report(unit);
+        require(report.filter_name == heading && report.filter_saved_name == file,
+                what + ": the window shows \"" + report.filter_name + "\" with \"" +
+                    report.filter_saved_name + "\"");
     };
     const auto restore_text = [](Unit& unit, const std::string& text) {
         const auto data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(text.data()),
@@ -2302,7 +2305,6 @@ void status_parameter() {
         return text.find(part) != std::string::npos;
     };
     const au_test::LogSince log(process_log);
-    const auto log_text = [&] { return log.text(); };
     Unit unit;
     const auto au = unit.get();
     AudioUnitParameterID ids[8]{};
@@ -2341,27 +2343,15 @@ void status_parameter() {
               "Status value");
         return static_cast<HostStatus>(std::lround(v));
     };
-    // What a host shows for the current value.
-    const auto shown = [&] {
-        AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
-        UInt32 bytes = sizeof request;
-        check(AudioUnitGetProperty(au, kAudioUnitProperty_ParameterStringFromValue,
-                                   kAudioUnitScope_Global, 0, &request, &bytes),
-              "Status text");
-        require(request.outString != nullptr, "Status text missing");
-        char text[256] = {};
-        CFStringGetCString(request.outString, text, sizeof text, kCFStringEncodingUTF8);
-        CFRelease(request.outString);
-        return std::string(text);
-    };
+    const auto shown = [&] { return status_text(unit); };
     // PLUG-33: the window chooses filter files, so Status names that first.
     require(shown() == "No filter loaded. Choose a filter or load a Convolver preset." &&
                 value() == HostStatus::no_filter,
             "status before initialization: " + shown());
     check(unit.configure(48000, 2, 2, 512), "status formats");
     check(unit.initialize(), "status initialization");
-    require(contains(shown(), "audio passes unchanged") && contains(log_text(), "Audio Unit #") &&
-                contains(log_text(), "Started at 48000 Hz, 2 in, 2 out, blocks of up to 512 "
+    require(contains(shown(), "audio passes unchanged") && contains(log.text(), "Audio Unit #") &&
+                contains(log.text(), "Started at 48000 Hz, 2 in, 2 out, blocks of up to 512 "
                                      "frames. No filter. Audio passes unchanged."),
             "empty start not shown or logged: " + shown());
     // A preset for another rate as the first load: silence, said and
@@ -2374,12 +2364,12 @@ void status_parameter() {
                 value() == HostStatus::mismatch,
             "kept first load not shown: " + shown());
     // PLUG-62: worded as every format words it.
-    require(contains(log_text(), "The filter does not suit the host's present audio settings, "
+    require(contains(log.text(), "The filter does not suit the host's present audio settings, "
                                  "so Convolver keeps it until they do. Convolver plays silence. "
                                  "The saved filter is for "
                                  "44100 Hz, and the host runs at 48000 Hz.") &&
-                contains(log_text(), convolver::kept_restored_sentence),
-            "kept first load not logged: " + log_text());
+                contains(log.text(), convolver::kept_restored_sentence),
+            "kept first load not logged: " + log.text());
     check(unit.load(state_of(stereo(48000))), "status good preset");
     require(shown() == "Filter loaded: 48000 Hz, 2 in, 2 out." && value() == HostStatus::active,
             "good load not shown: " + shown());
@@ -2424,13 +2414,13 @@ void status_parameter() {
     // inputs than the unit takes): it keeps playing, and both say so.
     require(unit.load(state_of(too_wide(48000))) != noErr, "a 17-input replacement accepted");
     require(contains(shown(), "Load failed, previous filter kept: the filter has 17 in") &&
-                contains(log_text(),
+                contains(log.text(),
                          "Not loaded; the previous filter keeps playing: the filter has 17 inputs"),
             "refused replacement not shown or logged: " + shown());
     // A state refused before it reaches the filter is logged too, with why.
     require(unit.restore(CFSTR("not a preset")) != noErr, "a string accepted as ClassInfo");
     require(
-        contains(log_text(), "the saved project or preset is not an Audio Unit preset dictionary."),
+        contains(log.text(), "the saved project or preset is not an Audio Unit preset dictionary."),
         "refused state not logged");
     // Another value reads as its name.
     AudioUnitParameterValue playing = 0;
@@ -2464,13 +2454,13 @@ void status_parameter() {
         }
     }
     require(value() == HostStatus::fault, "Render did not set Status to Fault");
-    require(!contains(log_text(), "too large to represent"), "fault logged while rendering");
+    require(!contains(log.text(), "too large to represent"), "fault logged while rendering");
     require(shown() ==
                 "Audio fault: output too large, silenced and the filter restarted. Details in "
                 "the Convolver log.",
             "fault not shown: " + shown());
-    require(contains(log_text(), "the output became too large to represent (") &&
-                contains(log_text(), "Lower the level going into Convolver"),
+    require(contains(log.text(), "the output became too large to represent (") &&
+                contains(log.text(), "Lower the level going into Convolver"),
             "fault not logged");
     check(unit.load(state_of(stereo(48000))), "load after a fault");
     require(value() == HostStatus::active && contains(shown(), "Filter loaded"),
@@ -2485,7 +2475,7 @@ void status_parameter() {
     const bool refused = latency_settled(unit);
     au::latency_preparation_for_tests = nullptr;
     require(refused && std::lround(unit.seconds(kAudioUnitProperty_Latency) * 48000) == 0 &&
-                contains(log_text(), "Latency 1024 frames could not be applied, so the plug-in "
+                contains(log.text(), "Latency 1024 frames could not be applied, so the plug-in "
                                      "keeps 0 frames: no memory for the test"),
             "a Latency that could not be built changed the latency or was not logged");
     require(value() == HostStatus::active && contains(shown(), "Filter loaded"),
@@ -2790,16 +2780,7 @@ void bypass_while_latency_work_holds_lock() {
         check(
             AudioUnitGetParameter(unit->get(), au::status_parameter, kAudioUnitScope_Global, 0, &v),
             "Status value");
-        AudioUnitParameterStringFromValue request{au::status_parameter, nullptr, nullptr};
-        UInt32 bytes = sizeof request;
-        check(AudioUnitGetProperty(unit->get(), kAudioUnitProperty_ParameterStringFromValue,
-                                   kAudioUnitScope_Global, 0, &request, &bytes),
-              "Status text");
-        require(request.outString != nullptr, "Status text missing");
-        char text[256] = {};
-        CFStringGetCString(request.outString, text, sizeof text, kCFStringEncodingUTF8);
-        CFRelease(request.outString);
-        return std::pair(static_cast<HostStatus>(std::lround(v)), std::string(text));
+        return std::pair(static_cast<HostStatus>(std::lround(v)), status_text(*unit));
     };
     for (const bool on : {true, false}) {
         const std::string label = std::string("bypass switched ") + (on ? "on" : "off") +
@@ -2890,24 +2871,9 @@ void hold_notification(AudioComponentInstance) noexcept {
     notifying->set_value();
     lock_taken.wait();
 }
-bool report_says_log_written(Unit& unit) {
-    CFTypeRef value = nullptr;
-    UInt32 size = sizeof value;
-    check(AudioUnitGetProperty(unit.get(), au::report_property, kAudioUnitScope_Global, 0, &value,
-                               &size),
-          "report property");
-    require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the report is not data");
-    const auto data = static_cast<CFDataRef>(value);
-    const auto r =
-        decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
-                                       static_cast<std::size_t>(CFDataGetLength(data))));
-    CFRelease(value);
-    require(r.has_value(), "the report property does not decode");
-    return r->log_written;
-}
 void bypass_while_lock_taken_before_notifying() {
     auto unit = latency_unit();
-    require(report_says_log_written(*unit), "before the test the log was not written");
+    require(read_report(*unit).log_written, "before the test the log was not written");
     const HoldScope scope(unit->get(), LatencyHold::At::locked);
     auto& hold = scope.hold;
     std::promise<void> reached, taken;
@@ -2964,7 +2930,7 @@ void bypass_while_lock_taken_before_notifying() {
     require(prompt, "switching bypass waited, in its notification, for the Latency work that "
                     "took the control lock after it");
     require(latency_settled(*unit), "the Latency work did not finish");
-    require(!report_says_log_written(*unit),
+    require(!read_report(*unit).log_written,
             "the log could not be written while the notification found the lock taken, but "
             "neither it nor the Latency work said so");
     AudioUnitParameterValue value = -1;
@@ -3068,19 +3034,8 @@ void formats_while_latency_work_runs() {
 void report_while_latency_work_holds_lock() {
     auto unit = latency_unit();
     const auto report = [&] {
-        CFTypeRef value = nullptr;
-        UInt32 size = sizeof value;
-        check(AudioUnitGetProperty(unit->get(), au::report_property, kAudioUnitScope_Global, 0,
-                                   &value, &size),
-              "report property");
-        require(value && CFGetTypeID(value) == CFDataGetTypeID(), "the report is not data");
-        const auto data = static_cast<CFDataRef>(value);
-        const auto r =
-            decode_report(std::string_view(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
-                                           static_cast<std::size_t>(CFDataGetLength(data))));
-        CFRelease(value);
-        require(r.has_value(), "the report property does not decode");
-        return std::pair(r->status_name, r->filter_rate);
+        const auto current = read_report(*unit);
+        return std::pair(current.status_name, current.filter_rate);
     };
     const HoldScope scope(unit->get(), LatencyHold::At::locked);
     auto& hold = scope.hold;

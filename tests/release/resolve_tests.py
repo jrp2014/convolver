@@ -5,10 +5,12 @@ import base64
 import contextlib
 import copy
 import hashlib
+import http.server
 import io
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -226,6 +228,26 @@ class ResolveTests(ReleasePolicyCase):
             (records['audiounitsdk']['version'], records['audiounitsdk']['chosen']), ('1.3.0', 'requested (1.3.0)')
         )
 
+    def test_a_digest_that_cannot_be_read_is_recorded_and_warned_about(self):
+        with mock.patch.object(resolve, 'github', side_effect=OSError('rate limited')), contextlib.redirect_stderr(
+            io.StringIO()
+        ) as printed:
+            record = self.resolve({'libsndfile'}, digest=resolve.published_digest)['libsndfile']
+        self.assertIn('could not be read', record['checked_against'])
+        self.assertIn('rate limited', record['checked_against'])
+        self.assertIn('warning: ', printed.getvalue())
+        # A release that publishes none says that instead, with no warning.
+        with mock.patch.object(resolve, 'github', return_value={'assets': []}), contextlib.redirect_stderr(
+            io.StringIO()
+        ) as printed:
+            record = self.resolve({'libsndfile'}, digest=resolve.published_digest)['libsndfile']
+        self.assertNotIn('could not be read', record['checked_against'])
+        self.assertEqual(printed.getvalue(), '')
+
+    def test_a_version_without_a_name_is_a_resolve_error(self):
+        with self.assertRaisesRegex(resolve.ResolveError, 'takes NAME=VERSION'):
+            resolve.parse_wanted(['1.2.3'])
+
     def test_prerelease_notes_warn_but_stay_out_of_records(self):
         records = self.resolve({'lv2', 'audiounitsdk'})
         with mock.patch.dict('os.environ', {'GITHUB_ACTIONS': 'true'}), contextlib.redirect_stdout(
@@ -404,6 +426,35 @@ class ResolveTests(ReleasePolicyCase):
             with self.assertRaisesRegex(RuntimeError, 'only https:// and http:// URLs'):
                 resolve.download(source.as_uri(), target, attempts=1)
             self.assertFalse(target.exists())
+
+    def test_a_download_cut_short_is_retried_then_refused(self):
+        sent = [b'the whole archive', b'the whole', b'the whole archive']
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(b'the whole archive')))
+                self.end_headers()
+                self.wfile.write(sent.pop())
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f'http://127.0.0.1:{server.server_port}/a.tar.gz'
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict('os.environ', {'no_proxy': '*'}):
+            target = Path(temporary) / 'a.tar.gz'
+            resolve.download(url, target, attempts=1)
+            self.assertEqual(target.read_bytes(), b'the whole archive')
+            with self.assertRaisesRegex(RuntimeError, 'stopped after 9 of 17 bytes'):
+                resolve.download(url, target, attempts=1)
+            sent[:] = [b'the whole archive', b'the whole']
+            with mock.patch('time.sleep'):
+                resolve.download(url, target, attempts=2)
+            self.assertEqual(target.read_bytes(), b'the whole archive')
 
 
 class CheckoutTests(ReleasePolicyCase):
@@ -625,6 +676,14 @@ class ToolTests(ReleasePolicyCase):
             'not HTTPS, and the checksum to check it against was not read: .*Too Many Requests.*API refused',
         ):
             self.tool('lv2lint', lister=listed, fetcher=no_distinfo)
+
+    def test_pluginval_is_accepted_when_its_digest_cannot_be_read(self):
+        with mock.patch.object(resolve, 'github', side_effect=OSError('rate limited')), contextlib.redirect_stderr(
+            io.StringIO()
+        ) as printed:
+            record, _ = self.tool('pluginval', os_name='Linux', digest=resolve.published_digest)
+        self.assertIn('rate limited', record['checked_against'])
+        self.assertIn('warning: ', printed.getvalue())
 
     def test_unknown_tool(self):
         with self.assertRaisesRegex(resolve.ResolveError, 'unknown tool'):

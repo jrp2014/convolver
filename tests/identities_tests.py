@@ -202,9 +202,9 @@ def check_rules(registry, errors):
             errors.append(f'VST3 class ID {cid}: 32 uppercase hex digits, not all zero')
     if len(set(ids)) != len(ids):
         errors.append('VST3 processor and controller class IDs must differ')
-    vst3_names = ('bypass', 'status', 'mix', 'latency')
+    vst3_names = ('bypass', 'status', 'mix', 'latency', 'gain_mode')
     vst3_parameters = [registry['vst3'][f'{k}_parameter_id'] for k in vst3_names]
-    au_names = ('status', 'mix', 'latency')
+    au_names = ('status', 'mix', 'latency', 'gain_mode')
     au_parameters = [au[f'{k}_parameter_id'] for k in au_names]
     for name, pid in [
         *((f'vst3 {k}', p) for k, p in zip(vst3_names, vst3_parameters)),

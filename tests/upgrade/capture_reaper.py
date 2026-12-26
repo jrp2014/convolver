@@ -80,6 +80,11 @@ def main():
     record = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
     if record['packages'].get(args.zip.name) != sha256(args.zip):
         sys.exit(f'{args.zip.name} is not the package {args.version} recorded')
+    if args.zip.name != record['captured']['from']:
+        sys.exit(f'{args.zip.name} is not the Linux ZIP {args.version} was captured from, {record["captured"]["from"]}')
+    manifest = json.loads((args.package / 'artifact-manifest.json').read_text(encoding='utf-8'))
+    if manifest['version'] != args.version or manifest['source_commit'] != record['source_commit']:
+        sys.exit('the package is not the version and commit the folder was captured from')
     if (out / 'reaper').exists() or (out / 'reaper.json').exists():
         sys.exit(f'{out} already holds a REAPER project: retained files are never regenerated')
     reference = next(c for c in record['cases'] if c['name'] == args.reference)
@@ -135,7 +140,7 @@ def main():
         'schema': 1,
         'version': args.version,
         'captured': {
-            'date': dt.datetime.now(tz=dt.UTC).date().isoformat(),
+            'date': dt.datetime.now(tz=dt.timezone.utc).date().isoformat(),
             'by': 'tests/upgrade/capture_reaper.py',
             'saved': args.saved,
             'host': host.group(1) if host else 'unknown',

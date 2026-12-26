@@ -164,6 +164,16 @@ std::string existing_suffix(const std::filesystem::path& owner, std::string name
 std::string read_configuration_text(const std::filesystem::path& path, bool stop_at_binary) {
     std::error_code read_error;
     const auto file = open_input_file(path, read_error);
+    // A folder opens on Linux and macOS and then fails to read; Windows
+    // refuses to open it, as if permission were missing (DIAG-53).
+    const auto folder = [&] {
+        return ConfigurationError("unreadable", {path, 0, 0},
+                                  {.problem = "cannot read this file",
+                                   .cause = "It is a folder, not a filter file.",
+                                   .fix = "Choose a filter file inside it."});
+    };
+    if (std::error_code ec; !file && std::filesystem::is_directory(path, ec))
+        throw folder();
     if (!file) {
         // ROBUST-14: without throwing, so the error stays a ConfigurationError
         // that the loaders explain.
@@ -179,6 +189,8 @@ std::string read_configuration_text(const std::filesystem::path& path, bool stop
     }
     auto text = bounded_read(file.get(), read_error, max_text_bytes, 64 * 1024,
                              stop_at_binary ? not_configuration_text : nullptr);
+    if (std::error_code ec; read_error && std::filesystem::is_directory(path, ec))
+        throw folder();
     if (read_error)
         throw ConfigurationError(
             "unreadable", {path, 0, 0},

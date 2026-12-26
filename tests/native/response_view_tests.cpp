@@ -247,6 +247,17 @@ void impulse_view() {
     ch.preferences.impulse = ImpulseScale::whole;
     v = response_content(s, ch);
     require(v.panels.at(0).y.title == "Level (dB below the peak)", "the envelope in dB");
+    // An output that stays silent has no first arrival to mark.
+    Configuration half{rate, 1, 2, 0, {}, {}, {}};
+    half.paths.push_back({{0.f, 1.f}, {{0, 1}}, {{0, 1}}});
+    half.paths.push_back({{0.f, 0.f}, {{0, 1}}, {{1, 1}}});
+    const auto silent = analyse_response(half);
+    ch.preferences.impulse = ImpulseScale::start;
+    ch.output = 1;
+    v = response_content(ready(silent), ch);
+    require(v.output == 1 && v.finding.headline == "Out 2: silent from this input." &&
+                v.panels.at(0).marks.empty(),
+            "a silent output has no First arrival: " + v.finding.headline);
 }
 
 void phase_view() {
@@ -611,6 +622,14 @@ void preferences() {
     require(kept.window_width == 760 && kept.window_height == 0 &&
                 kept.smoothing == Smoothing::none,
             "the size kept with another window's choices");
+    // PLUG-126: a save that fails says so, and leaves nothing behind.
+    const auto blocked = folder / "blocked.txt";
+    std::filesystem::create_directories(blocked / "inside");
+    require(!write_response_preferences(blocked, p), "a failed save was reported as saved");
+    for (const auto& entry : std::filesystem::directory_iterator(folder))
+        require(entry.path().filename() == "response-view.txt" ||
+                    entry.path().filename() == "blocked.txt",
+                "left behind: " + entry.path().string());
     std::filesystem::remove_all(folder);
 }
 } // namespace

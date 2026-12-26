@@ -147,16 +147,28 @@ bool Effect::observe_faults(bool now) noexcept {
     std::string line;
     try {
         // ROBUST-17: what the last render refused before it played held,
-        // which the shared explanation cannot know. Read by its own count:
-        // the fault count is read without ordering against it, so a refusal
-        // may be explained one control call before the fault line counts it.
-        const auto refused = refused_renders_.load(std::memory_order_acquire);
-        if (refused != refused_logged_) {
-            refused_logged_ = refused;
+        // which the shared explanation cannot know. Each record once, read
+        // whole (AU-24, as VST3's): the fault count is read without ordering
+        // against it, so a refusal may be explained one control call before
+        // the fault line counts it.
+        for (int attempt = 0; attempt < 8; ++attempt) {
             constexpr auto relaxed = std::memory_order_relaxed;
-            const auto frames = std::to_string(refused_frames_.load(relaxed));
-            const auto outputs = refused_outputs_.load(relaxed);
-            switch (render_refusal_.load(relaxed)) {
+            const auto sequence = refusal_sequence_.load(std::memory_order_acquire);
+            if (sequence & 1U)
+                continue; // Being written.
+            const auto why = render_refusal_.load(relaxed), status = refused_status_.load(relaxed);
+            const auto frame_count = refused_frames_.load(relaxed),
+                       largest = refused_largest_.load(relaxed),
+                       inputs = refused_inputs_.load(relaxed),
+                       outputs = refused_outputs_.load(relaxed), bus = refused_bus_.load(relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (refusal_sequence_.load(relaxed) != sequence)
+                continue; // Written meanwhile: read the newer record.
+            if (sequence == refusal_explained_)
+                break; // Explained already.
+            refusal_explained_ = sequence;
+            const auto frames = std::to_string(frame_count);
+            switch (why) {
             case refused_unconnected:
                 line = "The last render it refused had no input connected: connect "
                        "Convolver's input in the host.";
@@ -164,10 +176,9 @@ bool Effect::observe_faults(bool now) noexcept {
             case refused_pull:
                 line = "The last render it refused could not get its input: the "
                        "host's source returned error " +
-                       std::to_string(refused_status_.load(relaxed)) + ".";
+                       std::to_string(status) + ".";
                 break;
-            case refused_buffers: {
-                const auto inputs = refused_inputs_.load(relaxed);
+            case refused_buffers:
                 line = inputs == 0 || outputs == 0
                            ? "The last render it refused had no input or "
                              "no output buffers from the host."
@@ -176,11 +187,10 @@ bool Effect::observe_faults(bool now) noexcept {
                                  " output buffers; Convolver takes up to " +
                                  std::to_string(max_channels) + " of each.";
                 break;
-            }
             case refused_frames:
                 line = "The last render it refused had " + frames +
-                       " frames; the host had set up slices of up to " +
-                       std::to_string(refused_largest_.load(relaxed)) + ".";
+                       " frames; the host had set up slices of up to " + std::to_string(largest) +
+                       ".";
                 break;
             case refused_format:
                 line = "The last render it refused had " + std::to_string(outputs) +
@@ -189,8 +199,8 @@ bool Effect::observe_faults(bool now) noexcept {
                        " frames, for the output format the host had set.";
                 break;
             case refused_bus:
-                line = "The last render it refused asked for output bus " +
-                       std::to_string(refused_bus_.load(relaxed)) + "; Convolver has only bus 0.";
+                line = "The last render it refused asked for output bus " + std::to_string(bus) +
+                       "; Convolver has only bus 0.";
                 break;
             case refused_incomplete:
                 line = "The last render it refused came without its time stamp or "
@@ -206,6 +216,7 @@ bool Effect::observe_faults(bool now) noexcept {
             default:
                 break;
             }
+            break;
         }
     } catch (...) { // Out of memory for the message: the status still shows it.
     }

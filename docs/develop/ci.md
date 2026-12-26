@@ -170,10 +170,11 @@ default of six hours.
 
 When a test job fails, its summary lists the failed tests (or that another
 step failed) with the run attempt, and its evidence artifact's name ends in
-`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). When a job
-passes on a re-run, it says so in its summary and with a "Passed on retry"
-warning linking the earlier attempt (`.github/actions/note-retry`). A pass on
-re-run means the cause is unresolved, not that there was none.
+`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). Most native,
+VST3, LV2 and Audio Unit test jobs that pass on a re-run say so in their
+summary and with a "Passed on retry" warning linking the earlier attempt
+(`.github/actions/note-retry`); for the other jobs, GitHub's attempt number
+is the sign. A pass on re-run means the cause is unresolved, not that there was none.
 
 CTest lists a skipped test under "The following tests did not run"; that
 is not a failure. `vst3.pluginval.acceptance` skips itself with pluginval 1
@@ -758,15 +759,16 @@ once per compiler and build type in the native backend matrix. Keep
 CTest starts the longer analyses early on a fresh build
 ([measurements](../archive/reviews/2026-12-25-test-audit.md)).
 
-Native Clang Debug on Linux runs as two jobs side by side (CI-100): `fftw`
-(the full build's suite, the core-only preset and the portable analysis)
-and `backends` (the PFFFT and Ooura builds and their analysis, and their
-output compared with the FFTW command-line tool it builds alone). On the 90 passed runs of
-7 to 11 December the one job took a median 10.8 minutes and finished last
-in all 24 passed pull request runs that ran Linux jobs alone; its parts about 5
-and 6.5 minutes by the same steps' times. This is a trial: keep it if
-Linux-scoped pull requests' feedback improves without costing Linux runner
-waits.
+Native Clang Debug on Linux runs each FFT backend on a separate runner
+(CI-128). The FFTW job runs the full suite. The PFFFT and Ooura jobs each
+build the FFTW CLI for their comparison, run their own suite and check their
+adapter with clang-tidy. PFFFT also checks the portable sources using the
+FFTW compilation database, after its own tests. Ooura runs the core-only
+preset. Before this, a two-job split (CI-100) paired PFFFT and Ooura on one
+runner: over 335 passed Linux-only pull request runs of 12 to 25 December
+2026 its slower job took a median 9.0 minutes, against 10.8 for the single
+job it replaced, and the longest wait for a Linux runner was a median 18
+seconds, but over 8 minutes in one run in ten.
 
 CTest still runs a fixture's setup when a selected test needs it, so
 `ctest -L vst3` runs `examples.first_use` before `vst3.harness`. A new CI
@@ -784,7 +786,7 @@ format's whole test label, with the CLI for the `examples.first_use` fixture:
 | Target | Built by | Tests |
 | --- | --- | --- |
 | `convolver_vst3_suite` | VST3 on Linux (Release, and Debug with ASan and UBSan) | `ctest -L vst3` (with `CONVOLVER_PACKAGE_PLUGINS`, also what `release.stage` installs) |
-| `convolver_au_suite` | Audio Unit with sanitizers | `ctest -L au` |
+| `convolver_au_suite` | Audio Unit Release (also builds `convolver_preset_tool` for AVAudioEngine), ASan and UBSan, and PFFFT | `ctest -L au` |
 | `convolver_lv2_tests` | LV2 with ASan and UBSan, and the upstream lilv check | `examples.first_use` and `lv2.*` |
 
 The LV2 and VST3 ThreadSanitizer jobs, the Audio Unit job's ThreadSanitizer build, the lv2lint bundle and the fuzz

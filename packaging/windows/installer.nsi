@@ -132,7 +132,7 @@ Section "Convolver" SecMain
     ${If} $1 == 1
       MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 A program is using this file or folder, in a place the installation has to change:$\r$\n$2$\r$\nClose your plug-in hosts and any program using it, or restart Windows, and run this setup again." /SD IDOK
     ${Else}
-      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not finish checking whether a program is using the files it has to replace (the check ended with $1): it could not open one of the folders, or could not run the check at all. Make sure your account can open the Convolver folders and ${CONVOLVER_COMMON_BUNDLE}, and run this setup again." /SD IDOK
+      MessageBox MB_ICONSTOP "Convolver ${CONVOLVER_VERSION} was not installed, and nothing was changed.$3 The installer could not finish checking whether a program is using the files it has to replace (the check ended with $1): it could not open one of the files or folders, or could not run the check at all. Make sure your account can open the Convolver folders and ${CONVOLVER_COMMON_BUNDLE}, and run this setup again." /SD IDOK
     ${EndIf}
     SetErrorLevel 1
     Abort

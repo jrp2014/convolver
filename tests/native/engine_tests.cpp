@@ -24,6 +24,9 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 
 // The processing and reset contract forbids C++ heap allocation. FFTW plans
 // and scratch storage have already been prepared before this guard is enabled.
@@ -52,6 +55,51 @@ void operator delete(void* p) noexcept {
 #pragma GCC diagnostic pop
 #endif
 #include "replaced_allocation.hpp"
+// The aligned forms too: the engine's own FFT buffers use them (fft.hpp).
+void* operator new(std::size_t bytes, std::align_val_t alignment) {
+    bytes = std::max(bytes, std::size_t{1});
+    allocated_bytes += bytes;
+    if (bytes > allocation_limit)
+        throw std::bad_alloc();
+    const auto boundary = std::max(static_cast<std::size_t>(alignment), sizeof(void*));
+    void* p = nullptr;
+#if defined(_WIN32)
+    p = _aligned_malloc(bytes, boundary);
+#else
+    if (posix_memalign(&p, boundary, bytes) != 0)
+        p = nullptr;
+#endif
+    if (!p)
+        throw std::bad_alloc();
+    return p;
+}
+void* operator new[](std::size_t bytes, std::align_val_t alignment) {
+    return ::operator new(bytes, alignment);
+}
+// The same GCC warning, and the same answer.
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+void operator delete(void* p, std::align_val_t) noexcept {
+#if defined(_WIN32)
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+void operator delete[](void* p, std::align_val_t alignment) noexcept {
+    ::operator delete(p, alignment);
+}
+void operator delete(void* p, std::size_t, std::align_val_t alignment) noexcept {
+    ::operator delete(p, alignment);
+}
+void operator delete[](void* p, std::size_t, std::align_val_t alignment) noexcept {
+    ::operator delete(p, alignment);
+}
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#pragma GCC diagnostic pop
+#endif
 
 using namespace convolver;
 namespace {
@@ -889,6 +937,16 @@ void planar_entry() {
     }
 }
 void no_processing_allocation() {
+    // The guard sees an aligned allocation, the kind the engine's FFT buffers are.
+    allocation_limit = 0;
+    bool refused = false;
+    try {
+        ::operator delete(::operator new(64, std::align_val_t{64}), std::align_val_t{64});
+    } catch (const std::bad_alloc&) {
+        refused = true;
+    }
+    allocation_limit = unlimited;
+    require(refused, "the allocation guard misses aligned allocations");
     Engine engine(mono(std::vector<float>(71, .01f)), 7);
     std::vector<float> input(100, 1), output(100);
     allocation_limit = 0;

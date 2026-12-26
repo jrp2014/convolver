@@ -617,6 +617,10 @@ def test_refusals(work):
     result = run(broken / 'missing.cfg', work / 'never', ok=False)
     assert 'not-there.wav' in result.stderr, result.stderr
     assert not (work / 'never').exists()
+    # A mistake is placed as convolver --validate places it, column included.
+    write_cfg(broken / 'route.cfg', '48000 1 1 0\n0\n0\ncut.wav\n0\n9.5\n0\n')
+    result = run(broken / 'route.cfg', work / 'never', ok=False)
+    assert 'route.cfg:6:1: ' in result.stderr, result.stderr
     # DIAG-1: a damaged IR is named, with what to do about it.
     (broken / 'cut.wav').write_bytes(b'RIFF\xff\0\0\0WAVEfmt ')
     write_cfg(broken / 'cut.cfg', '48000 1 1 0\n0\n0\ncut.wav\n0\n0\n0\n')
