@@ -39,7 +39,7 @@ compatibility caveat to retain; these were addressed.
 The [pre-review snapshot](../documentation-2026-10-20/README.md) retains
 21 original guides and root documents, including unchanged companion documents.
 Every snapshot has its original byte count and SHA-256 in
-[the manifest](../documentation-2026-10-20/manifest.json), tied to the source
+[the manifest](../documentation-2026-10-20/README.md), tied to the source
 commit. The `.md.txt` files preserve exact wording without presenting obsolete
 relative links as current navigation; the archive index links to the navigable
 original source revision as well.

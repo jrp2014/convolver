@@ -620,6 +620,14 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   log; if it is dated evidence someone may need to check, it moves to
   [`docs/archive/`](../archive/README.md) instead. Archived records are
   never edited.
+- Evidence is kept in few files. Commit the pictures a record discusses, not
+  a full set of screenshots, and never a copy of what the repository's
+  history already holds: link the commit or the release tag instead. When a
+  set of pictures has served its purpose, remove it and point its record's
+  links at a release tag that holds it; that is the one edit an archived
+  record gets. GitHub lists at most 3,000 changed files for a pull request,
+  which stops the [CI scope](ci.md#ci-triggers) from being worked out, so
+  split a move or deletion larger than that.
 
 ## Automated checks
 
