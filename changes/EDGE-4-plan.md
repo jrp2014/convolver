@@ -23,3 +23,17 @@
   levels** starts on when a second filter is added, which replaces "off by
   default", attenuates to the quieter filter and shows both adjustments. See
   the [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+
+## Decisions: Plug-in behaviour
+
+- **26 December 2026.** When a comparison ends, the filter kept stays at the
+  level just heard: any reduction that matching gave it moves into Gain, the
+  window says so and it can be undone, and nothing gets louder suddenly.
+  Comparing leaves Auto-Reload running, with Before fixed and Now following
+  each save; only a blind comparison pauses it. Blind rounds repeat, each
+  drawn independently, with **I Prefer This One**, **No Preference** and
+  **Again**, and are counted until Reveal, for the session only. A filter
+  that replaces one during playback warms up first while the old one plays
+  on, for its tail or 3 seconds, whichever is shorter; the window shows that
+  it is pending, and the newest of several requests wins. See the
+  [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
