@@ -115,7 +115,7 @@ goes first whenever one is found.
 | Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-124**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-115 to PLUG-117, PLUG-121, AU-27 and AU-28 are done): PLUG-118 with PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-124 (from jrp's pre-release review of 24 December 2026, placed here for him to confirm); PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
-| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
+| 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
 
 ### Depends on
 
@@ -141,7 +141,6 @@ goes first whenever one is found.
 | **VST3-49** | The Mac window test's Tab check on macOS 27 | CI's `macos-latest` becoming macOS 27, unless fixed before |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
-| **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
 | **TEST-13** | Ardour 9.11's headless tools ending with a segmentation fault as they start, 23 and 25 December 2026, once on `main` | The same failure again, with a backtrace |
@@ -1035,11 +1034,6 @@ and weaker atomics without a measurement and a correctness argument.
   Noticed during VST3-47 (22 December 2026); not checked in REAPER yet.
   **Done when** REAPER is checked, and either the window keeps the keys
   its focused control uses or the guide names REAPER's own setting for it.
-- [ ] **AU-24 — Audio Unit refusal figures read whole.** Found with
-  DIAG-47: `observe_faults()` reads the refusal count, then the figures,
-  without checking the count again, so a render refused meanwhile can mix
-  two refusals' figures in one line. **Done when** the figures are read
-  whole, as VST3's are, or a test shows they cannot mix.
 - [ ] **DIAG-48 — Faults just before a new processor takes over.** Found
   with DIAG-46: a fault the playing processor counts after the control side
   last observed it and before the audio thread adopts its replacement (a new
@@ -1171,17 +1165,6 @@ A smaller note from jrp's outside review of the 1.4.31 release
   **Done when** such a merge runs Lint alone, a later failure of the run it
   carried shows on the carrying commit, a merge after a failed or cancelled
   run still runs in full, and `tests/ci_scope_tests.py` covers them.
-
-- [ ] **CI-100 — Keep or drop the Linux Clang split.** Since 12 December
-  2026 the native Linux Clang Debug job runs as two parts side by side
-  ([which configurations](docs/develop/ci.md#which-configurations-run-which-tests)),
-  from the outside CI analysis of 11 December: the one job finished last in
-  all 24 passed Linux-only pull request runs of 7 to 11 December, at a
-  median 10.8 minutes, and the parts should take about 5 and 6.5. That is
-  an estimate. **Done when** the native workflow's time to a result on
-  Linux-only pull request runs, with warm compiler caches, is compared
-  with that baseline over about two weeks, Linux runner waits are checked,
-  and jrp has the result to keep or drop the split.
 
 ## Documented limitations
 

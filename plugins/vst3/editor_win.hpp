@@ -7,6 +7,8 @@
 namespace convolver::vst3::win {
 #ifdef CONVOLVER_TEST_DPI
 inline constexpr unsigned test_dpi = 0x8000 + 28; // WM_APP + 28, in the test adapter only.
+// As if the window had been drawn with high contrast on (1) or off, there too.
+inline constexpr unsigned test_contrast = test_dpi + 1;
 #endif
 // The window the view puts in the host's (a child of the host's HWND).
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";

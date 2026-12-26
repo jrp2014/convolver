@@ -33,6 +33,7 @@ python3 scripts/release/resolve.py explain-failure [--suspect NAME]   (after a f
 import argparse
 import base64
 import datetime as dt
+import http.client
 import json
 import os
 import posixpath
@@ -42,7 +43,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -70,8 +70,20 @@ class CachedArchiveChangedError(RuntimeError):
     worked around by another URL: it is reported, so the cache can be checked."""
 
 
+class UnreadDigestError(RuntimeError):
+    """GitHub did not say whether it publishes a digest for a release asset, so
+    the archive goes unchecked: recorded and warned about, not a failure."""
+
+
+def _unchecked(error):
+    print(f"warning: GitHub's digest could not be read, so an archive is unchecked: {error}", file=sys.stderr)
+    return f"nothing (GitHub's digest could not be read: {error})"
+
+
 def download(url, target, attempts=3):
-    """Downloads url to target, retrying a flaky host twice (after 5 s, then 10 s)."""
+    """Downloads url to target, retrying a flaky host twice (after 5 s, then
+    10 s). A download cut short is a failure too: most of these archives have
+    no published checksum that would show it."""
     # Web URLs only, so urlopen never reads a file: or other URL (S310). The
     # policy's archive URLs are https:// (contract.py); a plain-HTTP mirror is
     # fetched only with a checksum from HTTPS to check it against.
@@ -82,13 +94,16 @@ def download(url, target, attempts=3):
         try:
             with urllib.request.urlopen(request, timeout=300) as response, target.open('wb') as output:  # noqa: S310
                 shutil.copyfileobj(response, output)
-        except (OSError, urllib.error.URLError) as failure:
+                promised = response.headers.get('Content-Length')
+                if promised is not None and output.tell() != int(promised):
+                    raise OSError(f'the download stopped after {output.tell()} of {promised} bytes')
+        except (OSError, http.client.HTTPException) as failure:
             error = failure
         else:
             return
         if attempt + 1 < attempts:
             time.sleep(5 * 2**attempt)
-    raise RuntimeError(f'cannot download {url}: {getattr(error, "reason", error)}')
+    raise RuntimeError(f'cannot download {url}: {getattr(error, "reason", error) or repr(error)}')
 
 
 def _sidecar(path):
@@ -163,7 +178,11 @@ def _record(rule, version, tag, revision, chosen, cache, fetcher, digest):
     actual = sha256(archive)
     against = 'nothing (no published checksum)'
     if rule.get('github_release'):
-        published = digest(rule['github_release'], tag, posixpath.basename(urllib.parse.urlsplit(url).path))
+        published = None
+        try:
+            published = digest(rule['github_release'], tag, posixpath.basename(urllib.parse.urlsplit(url).path))
+        except UnreadDigestError as error:
+            against = _unchecked(error)
         if published and published != actual:
             archive.unlink()
             raise ValueError(f'{url} has checksum {actual}, but GitHub publishes {published} for it')
@@ -192,7 +211,7 @@ def resolve(
     rules = policy['dependencies']
     wanted = dict(wanted or {})
     names = expand(rules, names if names is not None else rules)
-    digest = digest or _published_digest
+    digest = digest or published_digest
     unknown = set(wanted) - names
     if unknown:
         raise ResolveError(f'--version names dependencies that are not being resolved: {sorted(unknown)}')
@@ -222,7 +241,7 @@ def resolve(
         children = sorted(n for n in names if rules[n].get('submodule_of') == parent)
         try:
             commits, urls = links(rules[parent]['upstream'], tag, [rules[n]['path'] for n in children])
-        except (OSError, RuntimeError, ValueError) as error:
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
             errors.append(f'{parent} submodules {", ".join(children)}: cannot read them at {tag}: {error}')
             continue
         for name in children:
@@ -347,7 +366,7 @@ def parse_wanted(values):
     for value in values or []:
         name, _, version = value.partition('=')
         if not name or not version:
-            raise ValueError(f'--version takes NAME=VERSION, not {value!r}')
+            raise ResolveError(f'--version takes NAME=VERSION, not {value!r}')
         wanted[name] = version
     return wanted
 
@@ -356,12 +375,12 @@ def parse_wanted(values):
 # resolved the same way, one at a time.
 
 
-def _published_digest(repository, tag, asset):
-    """The sha256 GitHub publishes for a release asset, or None if it cannot be read."""
+def published_digest(repository, tag, asset):
+    """The sha256 GitHub publishes for a release asset, or None if it publishes none."""
     try:
         release = github(f'/repos/{repository}/releases/tags/{tag}')
-    except (OSError, ValueError):
-        return None
+    except (OSError, ValueError) as error:
+        raise UnreadDigestError(f'{repository} {tag}: {error}') from error
     for item in release.get('assets', []):
         if item.get('name') == asset and str(item.get('digest', '')).startswith('sha256:'):
             return item['digest'][len('sha256:') :]
@@ -396,7 +415,7 @@ def resolve_tool(
     wanted=None,
     lister=upstream.ls_remote,
     fetcher=download,
-    digest=_published_digest,
+    digest=published_digest,
     *,
     prerelease=False,
 ):
@@ -451,7 +470,10 @@ def resolve_tool(
     ]
     archive_name = asset or posixpath.basename(urllib.parse.urlsplit(urls[0]).path)
     if rule.get('github_release'):
-        expected = digest(rule['github_release'], tag, asset)
+        try:
+            expected = digest(rule['github_release'], tag, asset)
+        except UnreadDigestError as error:
+            against = _unchecked(error)
         if expected:
             against = 'the digest GitHub publishes for the asset'
     unread = ''

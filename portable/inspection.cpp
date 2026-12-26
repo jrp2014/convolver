@@ -627,12 +627,16 @@ class Inspector {
         // where they resolve, not beside the link.
         std::vector<std::pair<std::string, std::string>> found;
         const auto quoted = "'" + spelling + "'";
-        for (const char bad : std::string_view("<>\"|?*"))
-            if (spelling.find(bad) != std::string::npos) {
-                found.emplace_back("windows-invalid-name",
-                                   quoted + " contains a character Windows filenames cannot use");
-                break;
-            }
+        // A drive's colon ("C:\\") belongs to the path, not to a name in it.
+        const auto names =
+            std::string_view(spelling).substr(spelling.size() > 1 && spelling[1] == ':' &&
+                                                      ((spelling[0] >= 'A' && spelling[0] <= 'Z') ||
+                                                       (spelling[0] >= 'a' && spelling[0] <= 'z'))
+                                                  ? 2
+                                                  : 0);
+        if (names.find_first_of("<>:\"|?*") != std::string_view::npos)
+            found.emplace_back("windows-invalid-name",
+                               quoted + " contains a character Windows filenames cannot use");
         const auto lexical = lexical_reference(spelling);
         if (lexical.has_root_name() || lexical.has_root_directory()) {
             found.emplace_back("absolute-reference",

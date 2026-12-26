@@ -229,6 +229,18 @@ void silent(const std::vector<float>& actual, const std::string& what) {
                                     std::to_string(actual[i]) + ", expected exact silence");
 }
 
+// Frames every render goes on for after the last the filter can sound: a
+// plug-in that plays anything there fails.
+constexpr std::size_t after_tail = 512;
+// The oracle, with that margin as zeros.
+std::vector<double> reference(const Configuration& c, const std::vector<float>& input,
+                              std::size_t delay) {
+    auto expected = test::oracle(c, input, delay);
+    expected.resize((input.size() / c.input_channels + test::tail(c) + delay + after_tail) *
+                    c.output_channels);
+    return expected;
+}
+
 // --- The cases ------------------------------------------------------------------------
 struct Context {
     Adapter& adapter;
@@ -240,10 +252,10 @@ struct Context {
     Setup setup() const {
         return {c().sample_rate, c().input_channels, c().output_channels, max_block};
     }
-    // Frames to cover the input, the filter tail and the latency, then two
-    // more latencies, which must be silent (the oracle is zero there).
+    // Frames to cover the input, the filter tail and the latency, then a
+    // margin that must be silent (the reference is zero there).
     std::size_t span(const Configuration& x) const {
-        return f.frames() + test::tail(x) + 3 * latency;
+        return f.frames() + test::tail(x) + latency + after_tail;
     }
     Stream start(const Configuration* filter, std::vector<std::size_t> pattern = {300},
                  bool in_place = false) const {
@@ -276,7 +288,7 @@ void initial(const Context& x, std::vector<std::size_t> pattern, bool in_place) 
     x.tail_is(test::tail(c), "of a fresh processor");
     const auto frames = x.span(c);
     const auto out = s.render(x.f.input, 0, frames);
-    close(out, test::oracle(c, x.f.input, latency), c.output_channels, "against the oracle");
+    close(out, reference(c, x.f.input, latency), c.output_channels, "against the oracle");
     const auto& cli = x.f.cli;
     require(cli.size() == (x.f.frames() + test::tail(c)) * c.output_channels,
             "the CLI render's length is not input plus tail");
@@ -297,7 +309,7 @@ void restore_after_activation(const Context& x) {
     const auto& c = x.c();
     auto s = x.start(nullptr);
     require(x.adapter.load(x.f.filter), "load rejected");
-    close(s.render(x.f.input, 0, x.span(c)), test::oracle(c, x.f.input, latency), c.output_channels,
+    close(s.render(x.f.input, 0, x.span(c)), reference(c, x.f.input, latency), c.output_channels,
           "against the oracle");
     x.adapter.destroy();
 }
@@ -321,8 +333,8 @@ void live_replacement(const Context& x) {
     out.insert(out.end(), rest.begin(), rest.end());
     auto later = x.f.input; // The new filter hears only what arrives after the switch.
     std::fill_n(later.begin(), at * a.input_channels, 0.f);
-    const auto old_wet = test::oracle(a, x.f.input, latency);
-    const auto new_wet = test::oracle(b, later, latency);
+    const auto old_wet = reference(a, x.f.input, latency);
+    const auto new_wet = reference(b, later, latency);
     std::vector<double> expected(frames * no);
     for (std::size_t t = 0; t < frames; ++t) {
         double blend = 0;
@@ -358,12 +370,12 @@ void same_filter_restore(const Context& x) {
     require(x.adapter.latency_frames() == latency_before,
             "restoring the same filter changed the latency");
     x.tail_is(test::tail(a), "after restoring the same filter");
-    const auto frames = at + test::tail(a) + 3 * latency;
+    const auto frames = at + test::tail(a) + latency + after_tail;
     const auto rest = s.render({}, 0, frames - at); // Silence: the tail rings out.
     out.insert(out.end(), rest.begin(), rest.end());
     std::vector<float> excited(
         x.f.input.begin(), x.f.input.begin() + static_cast<std::ptrdiff_t>(at * a.input_channels));
-    const auto expected = test::oracle(a, excited, latency);
+    const auto expected = reference(a, excited, latency);
     // PLUG-38's defect first, with its own message, apart from a tail at
     // the wrong level: once a replacement's crossfade is over, its fresh
     // history leaves the tail silent.
@@ -412,8 +424,8 @@ void same_filter_new_latency(const Context& x) {
             "the host is told the latency is " + std::to_string(x.adapter.latency_frames()) +
                 " frames after restoring a Latency of " + std::to_string(settings.latency));
     x.tail_is(test::tail(a), "after restoring the same filter with a new Latency");
-    const auto frames = x.f.frames() + test::tail(a) + 3 * settings.latency;
-    auto expected = test::oracle(a, x.f.input, settings.latency);
+    const auto frames = x.f.frames() + test::tail(a) + settings.latency + after_tail;
+    auto expected = reference(a, x.f.input, settings.latency);
     for (auto& v : expected)
         v *= std::pow(10.0, settings.gain_db / 20);
     close(s.render(x.f.input, 0, frames), expected, no,
@@ -437,7 +449,7 @@ void tail_after_replacement(const Context& x) {
     require(x.adapter.activate(), "reactivation failed");
     x.tail_is(test::tail(b), "after reactivation");
     s.blocks = 0;
-    close(s.render(x.f.input, 0, x.span(b)), test::oracle(b, x.f.input, latency), a.output_channels,
+    close(s.render(x.f.input, 0, x.span(b)), reference(b, x.f.input, latency), a.output_channels,
           "after reactivation");
     require(x.adapter.load(x.f.filter), "long filter rejected");
     x.tail_is(test::tail(a), "after replacing short with long");
@@ -458,7 +470,7 @@ void failed_replacement(const Context& x) {
     require(saved && same(*saved, a), "saved state no longer describes the running filter");
     const auto rest = s.render(x.f.input, 900, x.span(a) - 900);
     out.insert(out.end(), rest.begin(), rest.end());
-    close(out, test::oracle(a, x.f.input, latency), a.output_channels, "across the rejection");
+    close(out, reference(a, x.f.input, latency), a.output_channels, "across the rejection");
     {
         const auto other = wrong_rate(a);
         require(x.adapter.load({"wrong rate", {}, other}), "a restored wrong-rate filter refused");
@@ -484,7 +496,7 @@ void failed_replacement_inactive(const Context& x) {
     require(saved && same(*saved, a), "saved state replaced by a rejected filter");
     require(x.adapter.activate(), "reactivation after a rejected filter failed");
     s.blocks = 0;
-    close(s.render(x.f.input, 0, x.span(a)), test::oracle(a, x.f.input, latency), a.output_channels,
+    close(s.render(x.f.input, 0, x.span(a)), reference(a, x.f.input, latency), a.output_channels,
           "after the rejection");
     {
         x.adapter.deactivate();
@@ -540,7 +552,7 @@ void restore_before_setup(const Context& x) {
     require(x.adapter.activate(), "activation failed");
     x.tail_is(test::tail(a), "of a fresh processor");
     Stream s{x.adapter, x.setup()};
-    close(s.render(x.f.input, 0, x.span(a)), test::oracle(a, x.f.input, latency), a.output_channels,
+    close(s.render(x.f.input, 0, x.span(a)), reference(a, x.f.input, latency), a.output_channels,
           "against the oracle");
     x.adapter.destroy();
 }
@@ -566,7 +578,7 @@ void restore_before_setup_mismatch(const Context& x) {
     x.adapter.configure(corrected);
     require(x.adapter.activate(), "activation at the corrected rate failed");
     Stream t{x.adapter, corrected};
-    close(t.render(x.f.input, 0, x.span(other)), test::oracle(other, x.f.input, latency),
+    close(t.render(x.f.input, 0, x.span(other)), reference(other, x.f.input, latency),
           other.output_channels, "at the corrected rate");
     x.adapter.destroy();
 }
@@ -579,7 +591,7 @@ void empty_instance(const Context& x) {
     x.tail_is(0, "of an empty instance");
     const auto out = s.render(x.f.input, 0, x.f.frames() + latency);
     if (setup.inputs == setup.outputs)
-        close(out, test::oracle(identity(setup), x.f.input, latency), setup.outputs,
+        close(out, reference(identity(setup), x.f.input, latency), setup.outputs,
               "identity of an empty instance");
     else
         silent(out, "an empty instance with unequal counts");
@@ -602,7 +614,7 @@ void bypass(const Context& x) {
     const auto frames = x.span(a);
     more = s.render(x.f.input, off, frames - off);
     out.insert(out.end(), more.begin(), more.end());
-    const auto wet = test::oracle(a, x.f.input, latency);
+    const auto wet = reference(a, x.f.input, latency);
     std::vector<double> expected(frames * no);
     double mix = 0;
     for (std::size_t t = 0; t < frames; ++t) {
@@ -628,7 +640,7 @@ void reset(const Context& x) {
     x.adapter.reset();
     silent(s.render({}, 0, x.span(a)), "after reset");
     x.adapter.reset();
-    close(s.render(x.f.input, 0, x.span(a)), test::oracle(a, x.f.input, latency), a.output_channels,
+    close(s.render(x.f.input, 0, x.span(a)), reference(a, x.f.input, latency), a.output_channels,
           "after reset");
     x.adapter.destroy();
 }
@@ -640,7 +652,7 @@ void silence_flags(const Context& x) {
     auto out = s.render(x.f.input, 0, x.f.frames());
     const auto rest = s.render({}, 0, x.span(a) - x.f.frames(), true);
     out.insert(out.end(), rest.begin(), rest.end());
-    close(out, test::oracle(a, x.f.input, latency), a.output_channels, "with silent input");
+    close(out, reference(a, x.f.input, latency), a.output_channels, "with silent input");
     x.adapter.destroy();
 }
 
@@ -658,7 +670,7 @@ void nonfinite_input(const Context& x) {
         clean[places[k][0] * ni + places[k][1]] = 0;
     }
     auto s = x.start(&a);
-    close(s.render(bad, 0, x.span(a)), test::oracle(a, clean, latency), a.output_channels,
+    close(s.render(bad, 0, x.span(a)), reference(a, clean, latency), a.output_channels,
           "with nonfinite input");
     x.adapter.destroy();
 }

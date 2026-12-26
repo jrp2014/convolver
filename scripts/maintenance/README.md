@@ -130,6 +130,12 @@ two keep a backup, the last does not.
   - **Kept**: the main checkout, the worktree `tidy` runs from, locked or
     changed worktrees, branches still on GitHub or checked out in a worktree
     that stays, and anything with commits only on this machine (listed).
+  - **Forgotten**: with `--apply`, the registration of each worktree whose
+    folder is gone. If one of them is the only record of a commit (a
+    detached worktree on an unplugged disk, say, whose commit is in no
+    branch or tag and not on GitHub), none is forgotten, since
+    `git worktree prune` forgets them all or none; the plan lists the commit
+    and how to keep it.
 
   With `--apply` it first saves every local branch, tag and stash (and the
   checkout's commit if it is on a detached HEAD) in

@@ -73,8 +73,9 @@ def bound(expected):
 
 
 def estimated(case):
-    """True when the case's state was saved in Gain mode Estimated."""
-    return case.get('settings', {}).get('gain_mode') == 1.0
+    """True when the case's state was saved in Gain mode Estimated: 1.0 in LV2
+    and Audio Unit records, its name in REAPER ones."""
+    return case.get('settings', {}).get('gain_mode') in (1.0, 'Estimated')
 
 
 def at_release_level(label, actual, expected):
@@ -303,6 +304,10 @@ def check_vst3(folder, case, check, render, bundle, work, worst_seen, renders=No
         # Hosts delay other tracks by the reported latency, so a change is
         # audible in a project even when the aligned audio matches.
         return f'{label}: reported {text.strip()!r}; the release reported latency {check["latency"]}'
+    if estimated(case):
+        actual, failure = at_release_level(label, actual, expected)
+        if failure:
+            return failure
     return compare(label, actual, expected, worst_seen)
 
 

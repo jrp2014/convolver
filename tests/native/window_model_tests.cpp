@@ -303,6 +303,13 @@ void typed_tests() {
     require(is(typed_value("−3.5", -100, 24), -3.5), "a minus sign");
     require(is(typed_value("-6 dB", -100, 24), -6), "a unit after the number");
     require(is(typed_value("50%", 0, 100), 50), "a percent sign");
+    // Without a space too: "d" and "e" are also hexadecimal digits.
+    for (const auto* text : {"-6dB", "-6db", "-6.0dB", " -6 dB", "-6e", "-6e+", "-6.e0dB"})
+        require(is(typed_value(text, -100, 24), -6), text);
+    require(is(typed_value(".5dB", -100, 24), .5) && is(typed_value("+6dB", -100, 24), 6),
+            "a leading point or plus");
+    require(!typed_value("-", 0, 1) && !typed_value(".", 0, 1) && !typed_value("e1", 0, 1),
+            "no digits");
     require(is(typed_value("200", -100, 24), 24) && is(typed_value("-1e9", -100, 24), -100),
             "clamped to the range");
     require(!typed_value("", 0, 1) && !typed_value("dB", 0, 1) && !typed_value("nan", 0, 1) &&

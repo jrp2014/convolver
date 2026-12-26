@@ -499,8 +499,8 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             silent_filter(filter, facts.settings) && dry_only(filter, facts))
             m.plays = "Only the dry signal plays.";
     } else if (status == HostStatus::load_failed) {
-        m.plays = host ? playing_words(filter, *host, facts.settings, facts.bypassed)
-                       : std::string("Silent after a failed load.");
+        if (host) // Without one, what plays is said below.
+            m.plays = playing_words(filter, *host, facts.settings, facts.bypassed);
         m.fix = "Load a filter made for the host's sample rate and channels.";
         m.action = choose;
     } else {

@@ -104,6 +104,8 @@ class Build:
                 'cmake',
                 '--build',
                 str(self.binary),
+                '--config',  # For Visual Studio and Xcode, which ignore CMAKE_BUILD_TYPE.
+                'Release',
                 '--parallel',
                 str(jobs),
                 '--target',
@@ -117,9 +119,10 @@ class Build:
         self.benchmark = self.executable('convolver_callback_benchmark')
 
     def executable(self, name):
-        for candidate in (self.binary / name, self.binary / f'{name}.exe', self.binary / 'Release' / f'{name}.exe'):
-            if candidate.exists():
-                return candidate
+        for folder in (self.binary, self.binary / 'Release'):
+            for candidate in (folder / name, folder / f'{name}.exe'):
+                if candidate.exists():
+                    return candidate
         raise FileNotFoundError(f'{self.label}: no {name} in {self.binary}')
 
     def check(self):

@@ -107,7 +107,7 @@ convolver --validate hall.txt --all-configurations --profile portable-paths --wa
 It prints `valid: hall.txt` and exits with status 0 when every entry
 loads and no reference uses an absolute path, leaves the folder, differs
 in letter case from the file's name (which works on macOS and Windows but
-not on Linux) or contains one of the characters `< > " | ? *`, which
+not on Linux) or contains one of the characters `< > : " | ? *`, which
 Windows cannot store. Otherwise it names each
 problem with its file and line and exits with status 1, so a script or CI
 job can run it before every upload

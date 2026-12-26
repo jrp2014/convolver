@@ -283,6 +283,13 @@ class AssembleTests(unittest.TestCase):
             self.assemble(**options)
         self.assertFalse(self.output.exists(), 'a refused assembly must leave no source archive')
 
+    def test_changed_copy_is_refused_before_packing(self):
+        def corrupt_copy(source, target):
+            target.write_bytes(b'changed during copy')
+
+        with mock.patch.object(self.build_sources.shutil, 'copyfile', corrupt_copy):
+            self.assert_refused('archive changed while being copied')
+
     def test_assembles_the_commit_and_exactly_the_locked_releases(self):
         # A dirty checkout: neither an edit nor an untracked file belongs in
         # the source of the commit the manifest names.

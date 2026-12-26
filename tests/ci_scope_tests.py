@@ -3,6 +3,8 @@
 """Tests for scripts/ci_scope.py and for the workflows that rely on it."""
 
 import base64
+import contextlib
+import functools
 import importlib.util
 import io
 import json
@@ -852,6 +854,10 @@ class Workflows(unittest.TestCase):
             'Configure the ThreadSanitizer build (Debug)',
         ):
             self.assertIn("env.FULL == 'true'", steps[name], name)
+        build = steps['Build the component, CLI and tests']
+        self.assertIn('--target convolver_au_suite convolver_preset_tool', build)
+        self.assertEqual(au.count('tests/au/avaudioengine_render.swift'), 1)
+        self.assertIn('-L au', steps['AU adapter and PLUG-2 harness'])
         configure = steps['Configure the PFFFT build (Release)']
         self.assertIn("steps.setup.outcome == 'success' && needs.scope.outputs.pffft == 'true'", configure)
         self.assertNotIn('github.event_name', configure)
@@ -1070,20 +1076,34 @@ FORMAT_REFERENCES = {
 RETAINED = re.compile(r'tests/upgrade/\d+\.\d+\.\d+/')
 
 
+@functools.lru_cache(maxsize=1)
 def tracked():
-    """Tracked files that a build or workflow may read, with their text."""
+    """Tracked files that a build or workflow may read, with their text.
+
+    Cached once for the test run so the isolation tests do not re-read tracked
+    source files repeatedly, and skips retained release snapshots under
+    tests/upgrade/<version>/ (~145 MB of immutable audio/plist fixtures that no
+    workflow executes and whose folder already triggers every format workflow).
+    """
     listed = (
         subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, env=CLEAN, check=True, capture_output=True)
         .stdout.decode()
         .split('\0')
     )
+    items = []
     for path in filter(None, listed):
-        if path.startswith(('docs/', 'historical/')) or path.endswith('.md') or not (ROOT / path).is_file():
+        if (
+            path.startswith(('docs/', 'historical/'))
+            or path.endswith('.md')
+            or RETAINED.match(path)
+            or not (ROOT / path).is_file()
+        ):
             continue
         try:
-            yield path, (ROOT / path).read_text(encoding='utf-8')
+            items.append((path, (ROOT / path).read_text(encoding='utf-8')))
         except UnicodeDecodeError:
             continue
+    return tuple(items)
 
 
 class FormatIsolation(unittest.TestCase):
@@ -1091,7 +1111,14 @@ class FormatIsolation(unittest.TestCase):
     format's workflows, so nothing else may build or read those files."""
 
     def test_only_listed_files_name_a_format(self):
-        files = list(tracked())
+        stripped = []
+        for path, contents in tracked():
+            if RETAINED.match(path) or path in ('scripts/ci_scope.py', 'tests/ci_scope_tests.py'):
+                continue
+            text = contents
+            for shared in ci_scope.SHARED:
+                text = text.replace(shared, '')
+            stripped.append((path, text))
         for name, folders in ci_scope.FORMATS.items():
             # A relative path such as parents[1] / 'vst3/x.py' counts too; a
             # URL path such as github.com/lv2/lv2 does not.
@@ -1105,17 +1132,7 @@ class FormatIsolation(unittest.TestCase):
                 pattern += r'|\b(?:' + '|'.join(map(re.escape, names)) + r')\b'
             pattern = re.compile(pattern)
             own = (*folders, f'.github/workflows/{name}.yml')
-            found = set()
-            for path, contents in files:
-                if path.startswith(own) or path in ('scripts/ci_scope.py', 'tests/ci_scope_tests.py'):
-                    continue
-                if RETAINED.match(path):
-                    continue
-                text = contents
-                for shared in ci_scope.SHARED:
-                    text = text.replace(shared, '')
-                if pattern.search(text):
-                    found.add(path)
+            found = {path for path, text in stripped if not path.startswith(own) and pattern.search(text)}
             with self.subTest(format=name):
                 self.assertEqual(found, set(FORMAT_REFERENCES[name]))
 
@@ -1325,15 +1342,34 @@ class Command(unittest.TestCase):
             environment = {key: value for key, value in CLEAN.items() if not key.startswith('GITHUB_')}
             environment.update({key: value for key, value in os.environ.items() if key == 'MATRIX'})
             environment['GITHUB_EVENT_NAME'] = event
+            stdout = io.StringIO()
+            here = Path.cwd()
+            os.chdir(cwd)
+            try:
+                with mock.patch.dict(os.environ, environment, clear=True), contextlib.redirect_stdout(stdout):
+                    status = ci_scope.main(['--github-output', str(output), *args])
+            finally:
+                os.chdir(here)
+            self.assertEqual(status, 0)
+            return output.read_text(encoding='utf-8'), stdout.getvalue()
+
+    def test_cli_subprocess_entrypoint(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / 'output'
+            environment = {key: value for key, value in CLEAN.items() if not key.startswith('GITHUB_')}
+            environment['GITHUB_EVENT_NAME'] = 'pull_request'
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), '--github-output', str(output), *args],
-                cwd=cwd,
+                [sys.executable, str(SCRIPT), '--github-output', str(output), 'TODO.md'],
+                cwd=ROOT,
                 env=environment,
                 capture_output=True,
                 text=True,
                 check=True,
             )
-            return output.read_text(encoding='utf-8'), result.stdout
+            self.assertEqual(
+                output.read_text(encoding='utf-8'), 'build=false\npackage=false\nfull=true\nproving=false\n'
+            )
+            self.assertIn('Only documentation changed', result.stdout)
 
     def test_explicit_paths(self):
         written, printed = self.run_script('TODO.md', 'docs/develop/build.md')
@@ -1387,14 +1423,22 @@ class Command(unittest.TestCase):
         file or a list with no harness in it."""
 
         def check(*lines):
-            return subprocess.run(
-                [sys.executable, str(SCRIPT), '--fuzz-sources', '-'],
-                check=False,
-                cwd=ROOT,
-                env=CLEAN,
-                input=''.join(line + '\n' for line in lines),
-                capture_output=True,
-                text=True,
+            stdout, stderr = io.StringIO(), io.StringIO()
+            here = Path.cwd()
+            os.chdir(ROOT)
+            try:
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(mock.patch.dict(os.environ, CLEAN, clear=True))
+                    stack.enter_context(
+                        mock.patch.object(sys, 'stdin', io.StringIO(''.join(line + '\n' for line in lines)))
+                    )
+                    stack.enter_context(contextlib.redirect_stdout(stdout))
+                    stack.enter_context(contextlib.redirect_stderr(stderr))
+                    code = ci_scope.main(['--fuzz-sources', '-'])
+            finally:
+                os.chdir(here)
+            return subprocess.CompletedProcess(
+                [str(SCRIPT), '--fuzz-sources', '-'], code, stdout.getvalue(), stderr.getvalue()
             )
 
         harnesses = sorted(str(path) for path in (ROOT / 'tests/fuzz').glob('fuzz_*.cpp'))
