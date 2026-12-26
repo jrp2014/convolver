@@ -1,3 +1,0 @@
-stereo-96000.cfg
-../stereo/filter.cfg
-../crossover/filter.cfg

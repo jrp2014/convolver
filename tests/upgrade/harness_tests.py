@@ -394,20 +394,6 @@ class EstimatedReaperProject(unittest.TestCase):
 class FixtureStore(unittest.TestCase):
     """TEST-27: content-addressed deduplication of retained release payloads."""
 
-    DEDUPLICATED = (
-        '0.13.2',
-        '0.13.12',
-        '0.13.20',
-        '0.13.24',
-        '0.14.0',
-        '0.18.29',
-        '0.19.21',
-        '0.22.68',
-        '0.22.79',
-        '0.22.87',
-        '1.0.0',
-    )
-
     def test_all_retained_releases_verify_and_have_no_orphans(self):
         store = run_upgrade.store
         folders = sorted(p.parent for p in HERE.glob('*/manifest.json'))
@@ -415,13 +401,12 @@ class FixtureStore(unittest.TestCase):
         verified = set()
         for folder in folders:
             with self.subTest(release=folder.name):
-                if folder.name in self.DEDUPLICATED:
-                    extra = [
-                        p.relative_to(folder).as_posix()
-                        for p in folder.rglob('*')
-                        if p.is_file() and p.relative_to(folder).as_posix() not in store.RECORD_NAMES
-                    ]
-                    self.assertEqual(extra, [], f'{folder.name} holds un-deduplicated files beside its records')
+                extra = [
+                    p.relative_to(folder).as_posix()
+                    for p in folder.rglob('*')
+                    if p.is_file() and p.relative_to(folder).as_posix() not in store.RECORD_NAMES
+                ]
+                self.assertEqual(extra, [], f'{folder.name} holds files that belong in objects/')
                 for name in store.RECORD_NAMES:
                     record_path = folder / name
                     if record_path.is_file():
@@ -484,6 +469,30 @@ class FixtureStore(unittest.TestCase):
             staged_b = store.materialize_tree(folder_b, 'package/f', work, root=root_b)
             self.assertEqual((staged_a / 'impulse.wav').read_bytes(), b'from a')
             self.assertEqual((staged_b / 'impulse.wav').read_bytes(), b'from b')
+
+    def test_materialize_tree_completes_a_partly_unpacked_folder(self):
+        store = run_upgrade.store
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            config, impulse = b'impulse.wav\n', b'impulse bytes'
+            record = {
+                'files': {
+                    'package/f/filter.cfg': store.sha256_bytes(config),
+                    'package/f/impulse.wav': store.put_bytes(impulse, root=root),
+                }
+            }
+            folder = root / '1.0.0'
+            unpacked = folder / 'package/f'
+            unpacked.mkdir(parents=True)
+            (folder / 'manifest.json').write_text(json.dumps(record), encoding='utf-8')
+            (unpacked / 'filter.cfg').write_bytes(config)
+            self.assertEqual(store.check_files(folder, record, root=root), [])
+            staged = store.materialize_tree(folder, 'package/f', root / 'work', root=root)
+            self.assertEqual((staged / 'filter.cfg').read_bytes(), config)
+            self.assertEqual((staged / 'impulse.wav').read_bytes(), impulse)
+            # With every recorded file unpacked, the folder itself is used.
+            (unpacked / 'impulse.wav').write_bytes(impulse)
+            self.assertEqual(store.materialize_tree(folder, 'package/f', root / 'work', root=root), unpacked)
 
     def test_load_file_map_rejects_conflicting_digests(self):
         store = run_upgrade.store
