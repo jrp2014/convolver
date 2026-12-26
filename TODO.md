@@ -11,10 +11,9 @@ moves the product forward; earlier longer text is
 [26 December](docs/archive/todo/2026-12-26-open-item-history.md) cutbacks), and
 finished items are listed under [done](#done).
 
-**In short:** [1.4.71](https://github.com/jrp2014/convolver/releases/tag/v1.4.71)
-(24 December 2026) is the newest full beta release, followed by the
-[1.4.82](https://github.com/jrp2014/convolver/releases/tag/v1.4.82) preview
-(26 December 2026). On 26 December 2026 jrp reset priorities (DOC-107): freeze
+**In short:** [1.4.99](https://github.com/jrp2014/convolver/releases/tag/v1.4.99)
+(26 December 2026) is the newest release, treated as a beta like those
+before it. On 26 December 2026 jrp reset priorities (DOC-107): freeze
 cosmetic deduplication after the current wave (#857 to #866), finish editor
 stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
 and a quieter Latency row), get a real independent newcomer walkthrough

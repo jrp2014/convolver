@@ -639,17 +639,18 @@ full releases only. Its merge makes the tag.
    [`tests/upgrade/capture.py`](../../tests/upgrade/capture.py) with the
    tag's version, commit and candidate run, as its docstring shows. It copies
    the example presets, renders them with the package's own CLI and VST3
-   plug-in, and writes `tests/upgrade/X.Y.Z/` with each file's SHA-256. Then
+   plug-in, writes `tests/upgrade/X.Y.Z/manifest.json` with each file's SHA-256,
+   and stores any new unique payloads under `tests/upgrade/objects/` (TEST-27). Then
    build `convolver_lv2_render` (an LV2 build with tests) and run
    [`tests/upgrade/capture_lv2.py`](../../tests/upgrade/capture_lv2.py) on
    the same ZIP: the package's LV2 plug-in saves each case's state through
-   lilv and renders it, into the same folder. On an Apple silicon Mac,
+   lilv and renders it, writing `lv2.json` and any new payloads. On an Apple silicon Mac,
    install the macOS arm64 ZIP's `Convolver.component` for the user and run
    [`tests/upgrade/capture_au.py`](../../tests/upgrade/capture_au.py) with
-   that ZIP: the package's Audio Unit saves each case's `ClassInfo`, into
-   the same folder. Without a Mac, a temporary job in the pull request's
+   that ZIP: the package's Audio Unit saves each case's `ClassInfo`, writing
+   `au.json` and any new payloads. Without a Mac, a temporary job in the pull request's
    Audio Unit workflow can run it on a macOS runner, print the files'
-   SHA-256 and hand the files back, either pushed to a scratch branch, from
+   SHA-256 and hand back `au.json` and any new files under `tests/upgrade/objects/`, either pushed to a scratch branch, from
    which a cloud session fetches them, or printed in the log as a base64
    archive, which a cloud session reads through the API (0.18.29's printed
    in the log; 0.19.21's and 0.22.10's: job `capture` in `au.yml`
@@ -665,7 +666,8 @@ full releases only. Its merge makes the tag.
    50423102626; 1.4.31's likewise at commit a5c28220, #734, run
    50661388049; 1.4.53's likewise at commit 314766b4, #774, run
    50910179652; 1.4.71's likewise at commit dd1e057b, #796, run
-   51484547727). On a draft, start the workflow by hand ("Run workflow" on
+   51484547727; 1.4.99's likewise at commit 6ea16a73, #870, run
+   52004484690). On a draft, start the workflow by hand ("Run workflow" on
    the branch), remove the job before the pull request is marked ready, and
    leave any scratch branches for the fortnightly deletion of merged
    branches.

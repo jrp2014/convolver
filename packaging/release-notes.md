@@ -210,10 +210,6 @@ pre-commit runs it whenever the file changes.
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
-- On Windows, if Windows will not let setup list the folder of the earlier
-  version, setup takes the folder for empty and installs without checking
-  whether its files are in use. No report of this is known ([upgrading on
-  Windows]({docs}/install.md#upgrading-on-windows)).
 - <!-- generated -->
 - In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track

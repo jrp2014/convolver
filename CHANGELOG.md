@@ -24,6 +24,8 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+## [1.4.99] - 2026-12-26
+
 ### Removed
 
 - C++ library (REL-62): the explanation for asking CMake for the `host`
@@ -10840,7 +10842,8 @@ Features that only the historical engine had:
 - Windows FFTW DLL data imports, RAW pipe end-of-file handling, and portable
   documentation and config paths.
 
-[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.82...HEAD
+[Unreleased]: https://github.com/jrp2014/convolver/compare/v1.4.99...HEAD
+[1.4.99]: https://github.com/jrp2014/convolver/compare/v1.4.82...v1.4.99
 [1.4.82]: https://github.com/jrp2014/convolver/compare/v1.4.71...v1.4.82
 [1.4.71]: https://github.com/jrp2014/convolver/compare/v1.4.53...v1.4.71
 [1.4.53]: https://github.com/jrp2014/convolver/compare/v1.4.31...v1.4.53

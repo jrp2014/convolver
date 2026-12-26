@@ -13,8 +13,10 @@ inline std::filesystem::path create_temp_folder(const char* name) {
     const auto base = private_temp(name);
     for (unsigned n = 0;; ++n) {
         auto path = base;
-        if (n)
-            path += "-" + std::to_string(n);
+        if (n) {
+            path += "-"; // Appended apart: GCC 12.3 warns falsely of "-" + a temporary.
+            path += std::to_string(n);
+        }
         if (std::filesystem::create_directory(path))
             return path;
     }

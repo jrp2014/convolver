@@ -25,9 +25,10 @@ plistlib (`au-state/NAME.plist`), so the file is the same whichever macOS
 wrote it. The release's render is not kept: it must match the audio the
 folder already holds (the CLI's, or capture_lv2.py's for the settings
 cases) within upgrade.cli's bound, and the largest difference is recorded.
-The script writes `tests/upgrade/X.Y.Z/au-state/` and `au.json`, with each
-file's SHA-256, and refuses to write if either exists: a retained file is
-never regenerated (tests/upgrade/README.md).
+The script stores new payloads in `tests/upgrade/objects/` and writes
+`tests/upgrade/X.Y.Z/au.json`, with each file's SHA-256, and refuses to write
+if `au-state/` or `au.json` exists: a retained file is never regenerated
+(tests/upgrade/README.md).
 """
 
 import argparse
@@ -43,8 +44,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parents[1]
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'plugins'))
 import fixtures  # noqa: E402  (tests/plugins/fixtures.py: WAV helpers)
+import store  # noqa: E402  (tests/upgrade/store.py: content-addressed fixture store)
 from capture import run, sha256  # noqa: E402
 from run_upgrade import bound  # noqa: E402
 
@@ -118,17 +121,21 @@ def main():
         base = by_name[name[: -len('-settings')] if name.endswith('-settings') else name]
         cases.append((base, lv2_case['name'], lv2_case['settings'], lv2_case['expected']))
 
+    file_map = store.load_file_map(out)
     found = []
-    (out / 'au-state').mkdir()
+    staged = []
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         for case, name, settings, expected_name in cases:
+            filter_rel = Path(case['filter'])
+            filter_dir = store.materialize_tree(out, filter_rel.parent, work, file_map)
             preset = work / f'{name}.aupreset'
-            run([preset_tool, out / case['filter'], preset])
-            expected = fixtures.read_float_wav(out / expected_name)
+            run([preset_tool, filter_dir / filter_rel.name, preset])
+            expected = fixtures.read_float_wav(store.resolve_file(out, expected_name, file_map))
+            input_path = store.resolve_file(out, case['input'], file_map)
             saved = work / f'{name}.plist'
             audio, reported, early = render(
-                args.renderer, preset, {**case, 'input_path': out / case['input']}, settings, expected, work, saved
+                args.renderer, preset, {**case, 'input_path': input_path}, settings, expected, work, saved
             )
             latency = int(settings['latency_frames'])
             if reported != [latency] or early != 0.0:
@@ -144,7 +151,7 @@ def main():
                 sys.exit(f"{name}: the release's unit differs from {expected_name} by {worst:.3g}, above {limit:.3g}")
             state = f'au-state/{name}.plist'
             classinfo = plistlib.loads(saved.read_bytes())
-            (out / state).write_bytes(plistlib.dumps(classinfo, fmt=plistlib.FMT_XML, sort_keys=True))
+            staged.append((state, plistlib.dumps(classinfo, fmt=plistlib.FMT_XML, sort_keys=True)))
             print(f'{name}: latency {latency}, largest difference {worst:.3g} ({worst / limit:.1%} of the bound)')
             found.append(
                 {
@@ -160,8 +167,8 @@ def main():
                     'release_largest_difference': float(f'{worst:.3g}'),
                 }
             )
-    new_files = sorted(p for p in (out / 'au-state').rglob('*') if p.is_file())
     swift = subprocess.run(['xcrun', 'swiftc', '--version'], capture_output=True, text=True, check=False)
+    files = {state: store.put_bytes(data, root=out.parent) for state, data in sorted(staged)}
     au_record = {
         'schema': 1,
         'version': args.version,
@@ -180,11 +187,11 @@ def main():
             'its ClassInfo, written here by plistlib; a second instance restored that ClassInfo and rendered, '
             'within the bound of the expected audio',
         },
-        'files': {str(p.relative_to(out)): sha256(p) for p in new_files},
+        'files': files,
         'cases': found,
     }
     (out / 'au.json').write_text(json.dumps(au_record, indent=2) + '\n', encoding='utf-8')
-    print(f'captured {len(found)} Audio Unit states into {out / "au-state"}')
+    print(f'captured {len(found)} Audio Unit states into {out / "au.json"}')
 
 
 if __name__ == '__main__':

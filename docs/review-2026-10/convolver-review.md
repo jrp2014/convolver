@@ -12,5 +12,5 @@ instructions or a live backlog.
 - [18 October validation](current-validation.md): the recorded portable 0.2.0 baseline.
 - [Downstream evidence](downstream-evidence.json): source-lineage versus format-adoption evidence.
 
-The [pre-refresh copy of this page](../archive/documentation-2026-10-20/docs/review-2026-10/convolver-review.md.txt)
+The [pre-refresh copy of this page](https://github.com/jrp2014/convolver/blob/2fe503e33800b82f5c4f83c972ee0ecef2b5bc9d/docs/review-2026-10/convolver-review.md)
 retains the earlier narrative, including recommendations superseded by later work.
