@@ -190,10 +190,6 @@ struct HeaderInspection {
     }
 };
 HeaderInspection inspect_header(const std::filesystem::path&);
-// The inspection's refusal, thrown, or else its unsized sizes.
-std::optional<WaveSizes> validate_wave(const std::filesystem::path&);
-// The inspection's B-format marking; false for a file that cannot be read.
-bool ambisonic_b_format(const std::filesystem::path&) noexcept;
 // The WAVE_FORMAT_EXTENSIBLE fields a RIFF/WAVE, RF64 or BW64 file's first
 // format chunk declares, if it has them, found by the same walk over its
 // chunks: for the writer, which checks what libsndfile wrote.
