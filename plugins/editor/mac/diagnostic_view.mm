@@ -1079,7 +1079,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                        static_cast<double>(remembered.window_height)},
                                       {NSWidth(screen), NSHeight(screen)}, [self leastHeight]);
     building_ = NO;
-    [self setFrameSize:NSMakeSize(opening.width, opening.height)];
+    [self setFrameSize:NSMakeSize(opening.width, opening.height + 3)];
     // AU-26: where Auto Layout decides the view's size, it is the opening
     // size. The Audio Unit's view resizes with its host's window
     // (autoresizingMask), so its frame no longer fixes its size, and a host

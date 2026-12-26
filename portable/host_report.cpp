@@ -1044,7 +1044,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_taps = "up to " + std::to_string(most_taps) + " taps";
         r.filter_length = length.empty() ? r.filter_taps : "up to " + length;
         r.filter_identity = filter_identity_text(filter.saved_identity());
-        r.filter_saved_name = "x" + filter_file_name(accepted);
+        r.filter_saved_name = filter_file_name(accepted);
     } else if (c) {
         r.filter_rate = std::to_string(c->sample_rate) + " Hz";
         r.filter_channels = arrow_ports(c->input_channels, c->output_channels);
@@ -1053,7 +1053,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_taps = std::to_string(taps) + " taps";
         r.filter_length = length.empty() ? r.filter_taps : length;
         r.filter_identity = filter_identity_text(filter.saved_identity());
-        r.filter_saved_name = "x" + filter_file_name(accepted);
+        r.filter_saved_name = filter_file_name(accepted);
         // A list on its own, so it starts with a capital: "Front left, front right".
         r.filter_speakers = speaker_names(c->channel_mask, c->output_channels);
         if (!r.filter_speakers.empty())
