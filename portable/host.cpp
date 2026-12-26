@@ -267,8 +267,11 @@ std::vector<std::size_t> speaker_bits(std::uint32_t mask) {
 }
 std::string speaker_list(std::uint32_t mask) {
     std::string names;
-    for (const auto bit : speaker_bits(mask))
-        names += (names.empty() ? "" : " ") + std::string(identity::speakers[bit].wav);
+    for (const auto bit : speaker_bits(mask)) {
+        if (!names.empty())
+            names += ' ';
+        names += identity::speakers[bit].wav;
+    }
     return names;
 }
 // Layouts such as 5.1 and quadraphonic are written with back (BL BR) or side
