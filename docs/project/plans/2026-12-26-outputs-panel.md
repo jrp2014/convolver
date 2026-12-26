@@ -103,6 +103,7 @@ is reached by Tab, and announces its new value once.
 | **Delay** | 0 to 50 ms, in whole samples; saved in milliseconds | Crossfades from the old delay to the new over 5.33 ms |
 | **Polarity** | Normal or Inverted | Ramps through zero over 1.33 ms |
 | **Reset Alignment…** | One output, or all | Asks first, naming what will change, unmuting included |
+| **Never play unfiltered sound** | On or off for the instance; saved; off at first **(proposed)** | Bypass and Mix's unfiltered share ramp to silence. Turning it off asks first **(proposed)** |
 
 A value outside the range is refused with the range and what to do instead.
 For a positive trim: "Trim only lowers a speaker. To raise this one by 2 dB,
@@ -123,7 +124,7 @@ last heard and accepted, unless the user asked for exactly that.
 | Another speaker is trimmed or muted | No change: a setting on one output never moves another ([gain and clipping](#gain-and-clipping)) |
 | The filter is revised, switched or reloaded | Its mute, trim, delay and polarity still apply ([when the filter changes](#when-the-filter-changes)) |
 | A load fails | Silence with no filter kept, or the filter before with its settings, as today |
-| **Convolver's Bypass** or Mix below 100% | Silence for a crossover, once step 0 is in; the settings apply to whatever plays |
+| **Convolver's Bypass** or Mix below 100% | Silence for a crossover that Convolver recognises (step 0), and for anything while **Never play unfiltered sound** is ticked; the settings apply to whatever plays |
 | **The host's own bypass**, or the plug-in switched off | Whatever the host sends. It goes round Convolver, mutes included, and no plug-in can stop it. Mute's help text and the guide say so |
 | The project reopens | What the project held: mutes on, no solo |
 
@@ -138,11 +139,34 @@ playing it was at −128 dBFS. With the woofers on outputs 1 and 2 the tweeter
 outputs were silent, because the host sent nothing on inputs 3 and 4.
 
 jrp decided on 26 December 2026 that a crossover plays silence under Bypass and
-gets nothing unfiltered from Mix. That is a fix to today's behaviour, made on
-its own before this panel. The rule proposed for it, that a filter has no
-unfiltered signal when any output is not fed by the input of the same number,
-still misses a crossover that mixes both inputs into every output. Until that
-is closed, nothing may claim that every crossover is protected.
+gets nothing unfiltered from Mix. The fix ([pull request 883](https://github.com/jrp2014/convolver/pull/883)) goes in before this
+panel: a filter has an unfiltered signal only when its input and output counts
+match and every output is fed by the input of its own number.
+
+**What no rule can recognise.** A crossover that sums its inputs into every
+output, or one driver's own filter (1 in 1 out, or 2 in 2 out), looks the same
+as a room correction. Only the user knows. So jrp chose, the same day, a tick
+box the user sets, saved with the project and shipped with this panel:
+**Never play unfiltered sound**.
+
+- **One box for the instance,** above the speaker rows. One driver's filter has
+  no other speaker to tell apart, and a crossover with any driver to protect
+  needs the whole of Bypass silent.
+- **It is one more reason in `dry_signal_rule()`,** so Bypass, Mix, Status and
+  the windows follow it together and give the reason: "you chose never to play
+  unfiltered sound".
+- **It covers an instance with no filter,** which otherwise passes its input.
+- **It is off at first (proposed),** because Bypass is how most people compare a
+  reverb or a correction with the original, and a silent Bypass that nobody
+  chose looks like a fault. The crossover guide gives ticking it as its first
+  step.
+- **Turning it off asks first (proposed):** "Bypass, and Mix below 100%, will
+  play the input unfiltered through every speaker. Don't do this with a tweeter
+  connected directly." Turning it on never asks.
+- **It stays on** through every change of filter, and **Reset Alignment…** does
+  not touch it.
+- **It cannot hold** when the host's own bypass goes round Convolver, or before
+  the host has restored the project. The box's help text says the first.
 
 ## The signal path
 
@@ -234,8 +258,8 @@ quiet. It also needs no saved layout signature, no "held" state and no
 
 - **Saved** in CNVS version 7, in one block for the instance, whose bytes the
   filter bank design defines: for each output its name (up to 64 bytes of
-  UTF-8), trim in dB, delay in milliseconds, polarity and mute. A project
-  in which nothing was ever adjusted or named keeps today's version.
+  UTF-8), trim in dB, delay in milliseconds, polarity and mute; and for the instance,
+  **Never play unfiltered sound**. A project in which nothing was ever adjusted or named keeps today's version.
 - **Solo is never saved.** Reopening a project plays every output that is not
   muted. Until then **(proposed)** a solo lasts until it is cleared, through a
   closed window, a change of filter and a Latency change, and an export made
@@ -315,7 +339,7 @@ written numbers.
 | Convolver log and Copy Diagnostics | One line for each change ("Out 5, Left treble: −2.0 dB, 22 samples, inverted") and the full list in the report |
 | Host parameters and automation | None (deferred) |
 | VST3, Audio Unit | The same shared settings through `HostInstance`; saved in each format's component state |
-| LV2 | Applies and saves what a project or preset holds, and logs it. It has no control of its own |
+| LV2 | Applies and saves what a project or preset holds, **Never play unfiltered sound** included, and logs it. It has no control of its own |
 | Presets, `convolver-preset` | Carries the settings of a converted preset. An option to set them is part of the Linux choice |
 | `convolver`, `--inspect`, `--compare` | None: a `.cfg` already says all of this |
 | `convolver-equalizer-apo` | None: it exports a filter file |
@@ -333,7 +357,9 @@ Linux with a muted tweeter and no control that shows it.
 
 - **From the first release with the panel**, the Linux window says what is
   applied ("Out 5 muted, Out 6 −3.0 dB, 22 samples") and offers
-  **Reset Alignment…**. That is one line and one button.
+  **Reset Alignment…**. It also has the **Never play unfiltered sound** box,
+  because a setting that protects a speaker must be within reach wherever
+  Convolver has a window.
 - **The full panel** is rows of ordinary check boxes and number fields, with
   no plot, so it suits that window better than Response does.
 - The words, the rules and the settings are in the shared code, so the window
@@ -357,7 +383,8 @@ the engine's is.
 4. **No click:** the largest step between samples in each ramp stays within
    the ramp's own slope.
 5. **Tweeter cases,** with a tone below the crossover: solo, mute, polarity,
-   Bypass, Mix, a refused load, a reload with another routing, a Latency
+   Bypass, Mix, **Never play unfiltered sound** with and without a filter, a
+   refused load, a reload with another routing, a Latency
    change, a rate change and a restored project. The tweeter outputs never
    carry more than the filter alone gives them.
 6. **One output never moves another,** in all three Gain modes.
@@ -388,6 +415,8 @@ Step 1 needs nothing from filter banks except the agreed CNVS 7 layout.
 | Trim: cut only, or up to +12 dB | Cut only, −24 to 0 dB | Agreed 26 December 2026 |
 | Settings when the filter's routing changes | Keep them by output number, with a prominent notice | Agreed 26 December 2026 |
 | Bypass and Mix for a crossover | Nothing unfiltered; a fix of its own, first | Agreed 26 December 2026 |
+| Filters Convolver cannot recognise as a crossover | A **Never play unfiltered sound** box the user ticks, saved with the project | Agreed 26 December 2026 |
+| That box's default and place | Off, in Speakers, asking before it is turned off | To agree |
 | A host preset or undo whose state holds no output settings | Leave the present ones alone | Asked 26 December 2026 |
 | Delays finer than a sample | Not now | Asked 26 December 2026 |
 | **Save Aligned Copy…** | Yes, as the last step | Asked 26 December 2026 |
