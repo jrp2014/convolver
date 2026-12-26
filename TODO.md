@@ -73,7 +73,7 @@ platforms and formats until the window and feature set settle.
 | 1 | **REL-3**, **HOST-1**, **LV2-4**, **REL-4** | Independent newcomer walkthrough right after PLUG-119, consolidated Mac/Windows and Linux host checks in [Status](docs/project/status.md#checks-left-before-publication), then findability steps | Real newcomer feedback before building new UI complexity |
 | 2 | **EDGE-4** with **VST3-2** | Selectable filter banks, level-matched A/B, Before/Now Auto-Reload comparison and host switching | Rank 1 user need; solves level-matched room-correction comparison |
 | 3 | **EDGE-12** | Compact state packing (CNVS 7) and large-filter storage above 64 MiB | Keeps multi-rate lists and filter banks inside the saved-state limit |
-| 4 | **EDGE-20** with **EDGE-9** | Speakers/Outputs panel (mute, solo, trim, delay, polarity), opt-in sub-sample delays and graphical level/peak meters | Rank 2 user need; removes `.cfg` round-trips for crossover alignment |
+| 4 | **EDGE-20** | Speakers/Outputs panel (mute, solo, trim, delay, polarity), **Never play unfiltered sound**, **Save Aligned Copy…** and graphical level/peak meters | Rank 2 user need; removes `.cfg` round-trips for crossover alignment |
 | 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
@@ -208,11 +208,9 @@ and preserves its
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
-  graphical peak/level bars and an input peak/clip indicator
-  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel)).
-- [ ] **EDGE-9 — Delays finer than a sample.** Opt-in fractional delay baked
-  into the filter, cost/bandwidth/error verified independently and shown in
-  samples and milliseconds; `.cfg` delays stay whole samples.
+  graphical peak/level bars and an input peak/clip indicator, a **Never play
+  unfiltered sound** box and **Save Aligned Copy…**
+  ([design](docs/project/plans/2026-12-26-outputs-panel.md)).
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built. **Remains:** Speakers beside
   Response where both fit (decision 21), multi-speaker annotations in wider
