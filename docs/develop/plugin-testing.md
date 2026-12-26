@@ -1112,7 +1112,7 @@ states from the release's own unit.
   the new filter plays and is reported and saved; closed, with a newer
   request queued, nothing is used after it is freed; a 60 s watchdog names
   a stage that never finishes); a request a host drops at deactivation;
-  state with a path (mapped, PipeWire's bare value,
+  and state with a path (mapped, PipeWire's bare value,
   an unusable embedded copy, lilv's own state files). Cases taken from the
   shared contract and the LV2 specification rather than from the
   implementation: a first file refused by `run()` is

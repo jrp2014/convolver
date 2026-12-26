@@ -65,6 +65,7 @@ void finish_within(std::future<void>&& step, const std::string& what) {
     }
     step.get();
 }
+
 std::vector<float> read_audio(const fs::path& path) {
     AudioReader reader(path);
     std::vector<float> result, chunk(4096 * reader.info().channels);

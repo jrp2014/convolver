@@ -387,6 +387,9 @@ int main(int argc, char** argv) {
              {"start state-A play state-empty file-refused listen",
               "start state-A play empty-map file-refused listen",
               "start file-A state-empty file-refused listen",
+              // PLUG-23: bypass after a failed load is silent, not dry. The
+              // shorter enumerations never reach it.
+              "start state-failed bypass reset listen",
               // Out of memory at each allocation of a state
               // restore: first load, replacement, inactive,
               // and over a filter file.
