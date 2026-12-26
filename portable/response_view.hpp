@@ -67,8 +67,10 @@ std::filesystem::path response_preferences_path();
 // Unknown or missing lines keep their defaults, so a file from another
 // version reads.
 ResponsePreferences read_response_preferences(const std::filesystem::path& file);
-// Returns whether it was saved.
-bool write_response_preferences(const std::filesystem::path& file, const ResponsePreferences&);
+// Returns whether they were saved; the first failure in a process goes to the
+// Convolver log.
+bool write_response_preferences(const std::filesystem::path& file,
+                                const ResponsePreferences&) noexcept;
 // `p` with the window size `file` holds now, so a window saving its other
 // choices keeps the size another window saved since it opened.
 ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p);

@@ -2,9 +2,12 @@
 // EDGE-2 step 7: see response_view.hpp.
 #include "response_view.hpp"
 #include "decimal_text.hpp"
+#include "host_log.hpp"
 #include "recent_files.hpp"
+#include "replace_file.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -445,39 +448,36 @@ ResponsePreferences read_response_preferences(const std::filesystem::path& file)
     return p;
 }
 
-bool write_response_preferences(const std::filesystem::path& file, const ResponsePreferences& p) {
-    if (file.empty())
-        return false;
-    std::error_code error;
-    std::filesystem::create_directories(file.parent_path(), error);
-    auto temporary = file;
-    temporary += ".new";
-    {
-        std::ofstream out(temporary, std::ios::trunc);
-        if (!out)
+bool write_response_preferences(const std::filesystem::path& file,
+                                const ResponsePreferences& p) noexcept {
+    try {
+        if (file.empty())
             return false;
+        const auto line = [](std::string_view key, std::string_view value) {
+            return std::string(key) + '=' + std::string(value) + '\n';
+        };
         const auto flag = [](bool b) { return b ? "1" : "0"; };
+        std::string text;
         if (p.view)
-            out << "view=" << response_view_name(*p.view) << '\n';
-        out << "smoothing=" << smoothing_name(p.smoothing) << '\n'
-            << "impulse=" << (p.impulse == ImpulseScale::whole ? words::whole : words::start)
-            << '\n'
-            << "filter only=" << flag(p.filter_only) << '\n'
-            << "cursor=" << flag(p.cursor) << '\n'
-            << "paths=" << flag(p.paths) << '\n'
-            << "bands=" << flag(p.bands) << '\n'
-            << "decay times=" << flag(p.decay_times) << '\n';
+            text += line("view", response_view_name(*p.view));
+        text += line("smoothing", smoothing_name(p.smoothing)) +
+                line("impulse", p.impulse == ImpulseScale::whole ? words::whole : words::start) +
+                line("filter only", flag(p.filter_only)) + line("cursor", flag(p.cursor)) +
+                line("paths", flag(p.paths)) + line("bands", flag(p.bands)) +
+                line("decay times", flag(p.decay_times));
         if (p.window_width > 0)
-            out << "width=" << p.window_width << '\n';
+            text += line("width", std::to_string(p.window_width));
         if (p.window_height > 0)
-            out << "height=" << p.window_height << '\n';
-        if (!out.flush())
-            return false;
+            text += line("height", std::to_string(p.window_height));
+        detail::replace_text_file(file, text, "Response settings");
+        return true;
+    } catch (const std::exception& error) {
+        // Once: every choice in Response saves them again.
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true))
+            host_log("Editor", std::string("Response settings not saved. ") + error.what());
+        return false;
     }
-    std::filesystem::rename(temporary, file, error);
-    if (error)
-        std::filesystem::remove(temporary, error);
-    return !error;
 }
 
 ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p) {
@@ -836,11 +836,12 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 linear_ticks(-top, top, step, [&](double v) { return number(v, places); });
             for (auto& t : panel.y.ticks)
                 t.heavy = t.value == 0;
-            panel.marks.push_back(
-                {static_cast<double>(selected.first_arrival_frame) / rate,
-                 static_cast<double>(selected.first_arrival),
-                 "First arrival " +
-                     seconds(static_cast<double>(selected.first_arrival_frame) / rate)});
+            if (!selected.silent)
+                panel.marks.push_back(
+                    {static_cast<double>(selected.first_arrival_frame) / rate,
+                     static_cast<double>(selected.first_arrival),
+                     "First arrival " +
+                         seconds(static_cast<double>(selected.first_arrival_frame) / rate)});
             c.note = "From 5 ms before the first arrival to 50 ms after it.";
         } else {
             double to = 0, low = 0;
