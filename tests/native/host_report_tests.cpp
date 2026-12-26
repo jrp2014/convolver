@@ -2711,6 +2711,11 @@ void revision_moves() {
     const auto before = none.revision();
     none.fail_request();
     require(none.revision() != before && none.failed(), "fail_request() left the revision");
+    // With no record of the failure and no host yet, the message says once
+    // that nothing plays.
+    const auto unrecorded = host_report(none, facts(std::nullopt));
+    require(unrecorded.plays == "Nothing plays until the host starts the plug-in.",
+            "an unrecorded failure before the host starts: " + unrecorded.plays);
 }
 
 // PLUG-10: the output meters in words, as Copy Diagnostics gives them.

@@ -1335,6 +1335,14 @@ def diagnostics_audit_tests(d):
     cfg.write_text('48000 1 1 0\n0\n0\ndiag-folder.wav\n0\n0\n0\n', encoding='utf-8')
     text = stderr_text(call(['--validate', cfg], ok=False).stderr)
     assert 'is a folder, not a sound file' in text and 'not found' not in text, text
+    # So is a folder given as the filter itself, or named in a list.
+    folder = d / 'diag-folder'
+    folder.mkdir()
+    listed = d / 'diag-folder.txt'
+    listed.write_text('diag-folder\n', encoding='utf-8')
+    for args in (['--validate', folder], ['--validate', listed]):
+        text = stderr_text(call(args, ok=False).stderr)
+        assert 'It is a folder, not a filter file' in text and 'local disk' not in text, text
     # A negative delay is not told to be smaller; a large one is given the
     # limit in milliseconds at the configuration's rate.
     cfg = d / 'diag-delay.cfg'
