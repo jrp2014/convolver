@@ -892,13 +892,8 @@ void non_ansi_names(const fs::path& dir) {
                 "a damaged file with a non-ANSI name: " + why.message.problem);
     }
 }
-// PLUG-27: before the host plays audio through the plug-in, its rate and
-// channels may be placeholders (Audacity 4.0.2 sets its window's copy up at
-// 44.1 kHz whatever the project's rate), so a chosen file is read with no
-// host: a single filter as it is, with every file it was read from, and a
-// list refused with jrp's words (20 November 2026), since choosing its entry
-// needs them. The adapter keeps the single filter and checks it when the
-// host starts (vst3.adapter chosen_before_host_plays).
+// PLUG-27: the host may give placeholder settings before playback.
+// Read the filter and its source files now and check the layout at start.
 void before_host_settles(const fs::path& dir) {
     impulse(dir / "early.wav", 48000, 1);
     impulse(dir / "early-slow.wav", 44100, 1);
