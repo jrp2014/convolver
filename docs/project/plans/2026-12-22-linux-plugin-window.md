@@ -1,0 +1,516 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# The Linux plug-in window
+
+For jrp, who chooses the toolkit after step 1, and for whoever builds the
+Linux window (VST3-13, LV2-6). Written on 22 December 2026 from a trial in a
+cloud container and from the toolkits' own sources; it revisits the Linux
+part of the [plan of 10 November 2026](2026-11-10-windows-linux-plugin-windows.md).
+jrp chose on 22 December 2026 to prototype the window as a separate window
+program with Qt 6, GTK 4 and web faces
+([decision](../decisions.md#direction)): that is step 1 below, PLUG-112.
+
+**In short:** Build the Linux window from the desktop's own controls, Qt 6 or GTK 4, in a small program of its own, which the plug-in starts and the host shows inside its plug-in window. Prove that in real hosts with a three-control prototype before writing the full window. VSTGUI stays the fallback, not the first choice.
+
+## Toolkit
+
+Use the desktop's own controls, from Qt 6 or GTK 4, in a separate small program that is never loaded into the host. Qt 6 is slightly ahead in the trial, and step 1 settles it. The plug-in starts the program when the host opens the plug-in window and passes it the host's window. The program shows ordinary desktop buttons, fields, sliders and lists there.
+
+The reasons, in the project's priority order:
+
+- **Robustness.** No toolkit runs inside the host, so nothing can clash with the host's own GTK or Qt, and a fault in the window cannot stop the audio. The plug-in links no desktop libraries, so it still loads on a machine with no desktop: the one it uses, the X11 client library libxcb, it loads only when a host opens the window. If the program is missing or fails, the host's own controls remain. Status stops suggesting the chooser when the plug-in no longer offers the window.
+- **Intuitiveness and accessibility.** The controls are the desktop's own: its theme, dark mode, text size, keyboard habits, input methods and file dialog. The Orca screen reader reads them as it reads any desktop program. A drawn window gives none of this on Linux.
+- **One window for every format.** The same program serves VST3, LV2 and later CLAP. Each format needs only a few hundred lines of glue.
+- **It matches decisions already made.** jrp chose native controls with the layout policy in shared C++ on 21 December 2026. Qt or GTK is the third native toolkit under that policy.
+
+### Qt 6, GTK 4 or GTK 3
+
+Qt 6 and GTK 4 both do the job, and the trial puts Qt 6 slightly ahead. GTK 3 comes third because its maintenance ends first.
+
+| Measure | Qt 6 Widgets | GTK 4 | GTK 3 |
+| --- | --- | --- | --- |
+| Licence | LGPL 3, GPL 2 or GPL 3, at our choice | LGPL 2.1 or later | LGPL 2.1 or later |
+| Written in | C++ | C | C |
+| Maintained | The current major version, no end announced | Until GTK 6 is released | Until GTK 5 is released, which has no date |
+| X11 | Supported, not deprecated | Deprecated since 4.18, kept for all of GTK 4's life, removed in GTK 5 | Supported |
+| Wayland | Native | Native | Native |
+| Sitting in a host's X11 window, in the trial | Worked by moving an ordinary window in. Its documented way, a foreign parent, hid the controls from screen readers | Worked by moving an ordinary window in. It has no widget for this | Worked by moving an ordinary window in. Its widget for this, GtkPlug, hid the controls from screen readers |
+| Time to show and memory, in the trial | 31 to 38 ms, 24 MB | 100 ms, 71 MB with its plain renderer | 84 ms, 55 MB |
+| When the host's window went first, in the trial | Exited with a message | Stopped on an internal check | Warned |
+| In Ubuntu 22.04, 24.04, 26.04 | 6.2.4, 6.4.2, 6.10.2, in the optional `universe` section | 4.6.2, 4.14.2, 4.22.2, in `main` | 3.24.33, 3.24.41, 3.24.52, in `main` |
+| Already installed on | KDE Plasma 6 desktops | GNOME desktops, Ubuntu's default included | Nearly every desktop, because Firefox uses it |
+| Looks at home on | KDE. Plainer on GNOME | GNOME. Plainer on KDE | GNOME and most others |
+
+For Qt 6: it is C++ like the rest of Convolver, its X11 support is not being withdrawn, it was the quickest and lightest in the trial, and it ended cleanly when the host's window went first. For GTK 4: it is already on Ubuntu's default desktop, where Qt 6 is one package away, and it looks at home on GNOME.
+
+Qt 6 needs no licence change. Its base libraries are offered under GPL 2 as one of three choices, as the SPDX line in their headers states, so a GPL-2.0-or-later program can use them.
+
+Which desktops Convolver's Linux users run is not known, and it decides between the two. Step 1 builds both faces and keeps pictures of each on GNOME and on KDE.
+
+### The two faces side by side
+
+Both faces are in the prototype since 25 December 2026, written to the same messages and behaviour, and put through the same automated journey under Openbox and under GNOME's window manager. The [record of that day](../../archive/test-results/2026-12-25-linux-window-gtk4-face/README.md) has the whole comparison and pictures. What it adds to the table above:
+
+| Measure | Qt 6 face | GTK 4 face |
+| --- | --- | --- |
+| Time to show and memory, as built now | 39 to 51 ms, 31 MB | 56 to 83 ms, 28 to 29 MB |
+| Where a control is, for a screen reader or a magnifier | On the screen | Within its window only: GTK 4 offers no more |
+| Bypass set through the accessibility interface | Yes | Not in GTK 4.14: the keyboard and the pointer set it |
+| A fractional scale (150%) | Everything is half as large again | The text is; boxes and margins stay as at 100% |
+| Told where its window is when the host's moves | Has to be: about 110 lines | Not needed: GTK asks the X server when it shows a tooltip |
+| Under a window manager that composes the screen | Nothing more to do | Stopped at its first picture until told not to wait for the window manager |
+| Its file dialog | Qt's own, or GTK's on a GNOME desktop | GTK's own, through a call deprecated since GTK 4.10 whose replacement cannot belong to another program's window |
+| Where Qt is set to ask the desktop portal for its dialog | The dialog is another program's window, which the face cannot close when the host hides its window or restores a project. A file chosen in it afterwards is not loaded, and nothing is logged ([26 December](../../archive/test-results/2026-12-26-linux-window-desktops/README.md#the-portals-file-dialog)) | Does not ask the portal |
+| What Orca reaches by Tab | Bypass, Details and **Choose Filter…** | The same, and the filter's name |
+
+Five faults were found in the GTK 4 face on the way and fixed: the stopped picture under Mutter, which the journey now brings about under Openbox too and guards with a comparison of what is drawn; Tab stopping at **Choose Filter…**; the program ending when told a file name that is not UTF-8; a graphics driver loaded for a window that Cairo draws, which was two thirds of its memory; and, with GTK 4.22 and not 4.14, the window opening outside what the host shows, because GDK moves it. Three of the five showed only on a newer GTK or under another window manager than the first machine had: the GTK 4 face needs more of a desktop tried than the Qt 6 face has so far. One is left: GDK can end the program with an X error as the host destroys its window (once in 30 here), which writes into the host's output and harms nothing else. On 26 December both faces ran in Ardour, Qtractor and Carla. [The host checks](#what-step-1-checks-in-real-hosts) cover the Wayland and Orca trials and what still needs a real desktop.
+
+### Other frameworks
+
+Only Qt and GTK give the desktop's own accessible controls on Linux. The rest fall into four groups. This table is from general knowledge, except JUCE and iPlug2, which the windows plan of 10 November 2026 checked.
+
+| Frameworks | What they are on Linux | Why not here |
+| --- | --- | --- |
+| wxWidgets | A wrapper over GTK 3 | A layer over GTK with nothing gained |
+| FLTK, Dear ImGui, Slint, egui | Toolkits that draw their own controls | No desktop theme, and screen-reader support absent or partial. jrp set drawn interfaces aside on 21 December 2026 |
+| JUCE, iPlug2, DPF, VSTGUI | Plug-in frameworks that draw their own controls | No screen readers on Linux. JUCE's licence is AGPL 3 or paid, and iPlug2 has no supported Linux plug-ins |
+| Electron, Tauri, Flutter | Web or drawn application stacks | Tauri uses WebKitGTK on Linux, which is route 2 below. Electron ships a whole browser |
+
+## VSTGUI on Linux
+
+VSTGUI is good enough to put a drawn window in an X11 host today. It is unlikely to reach what this project asks of a window, and its Linux side shows no sign of being finished. Checked in `steinbergmedia/vstgui` at commit `1dceb34` (8 November 2026), newest release 4.15.1 (15 July 2026):
+
+| Point | What the source shows |
+| --- | --- |
+| Status | The README lists Windows, macOS and iOS as supported and Linux as "Linux (Preview)". The Linux code dates from 2017. |
+| Activity | Commits touching the Linux code: 55 in 2018, then 3 in 2023, 5 in 2024, 17 in 2025 and 10 in 2026. The whole library had 24 commits in 2026. |
+| Screen readers | None on any system. No accessibility code exists in the library. |
+| Controls | All drawn. Text fields and menus on Linux are VSTGUI's generic ones, not the desktop's. |
+| File dialog | Runs `/usr/bin/zenity` or `/usr/bin/kdialog` and waits for it. With neither at that path there is no dialog. |
+| Wayland | Added in 4.15.0 behind a build switch, with the VST 3.8 Wayland interfaces. Tooltips, drag and drop, key text and mouse position are still marked to do. |
+| Libraries | Twelve by its build files, linked into the plug-in: X11, xcb and four xcb helpers, xkbcommon and xkbcommon-x11, GLib, cairo, Pango, fontconfig and FreeType. Built on 24 December 2026, the plug-in's library named twenty more than it does today. |
+
+A small VSTGUI view with the prototype's controls was built and run beside the Qt window program on 24 December 2026, at jrp's request, in a plain X11 host, Ardour 8.4 and an unreleased snapshot of Ardour ([the record](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)). It took 318 lines against about 3,200. Four things it did are properties of VSTGUI on Linux that a view could only work round: opening it with the X server's places for clients all taken ended the host, because VSTGUI does not check that its connection opened; its file dialog held the host's window thread, so Ardour's window stood still until the dialog closed; a screen reader was given nothing; and with one of its libraries absent, Ardour's scanner could not load the plug-in. The Qt window program passed each of those checks.
+
+Steinberg will keep it building, because the VST3 SDK's examples use it. But nine years after the Linux code began the README still calls it a preview, and the library has no accessibility even on the systems it supports. It will stay a toolkit for drawn windows on X11.
+
+The window has also outgrown the stop-gap that VSTGUI was chosen for in October. It was estimated at 800 to 1,200 lines then. The macOS window is now about 4,900 lines and the Windows one about 4,700, with a plot, tables and a scrolling workspace. A third copy drawn by hand in VSTGUI would be the least capable of the three and the most work to keep in step.
+
+## Other convolvers on Linux
+
+BruteFIR, the open-source convolution engine, uses no Linux toolkit at all. It is run as an engine, not as a plug-in, and that shapes how it is controlled.
+
+| Program | How it is controlled on Linux | Source |
+| --- | --- | --- |
+| BruteFIR 1.0o (9 August 2016, its newest) | No window at all. A text configuration file starts it. Its `cli` module then takes typed commands to change filters, attenuation and delay, over a TCP port by telnet, a serial line, a pipe or a local socket. Other people's programs drive that interface. | Its own source and `brutefir.html`, from Ubuntu's source package |
+
+The lesson is about the engine, not the plug-in. A convolver that runs all day on a Linux box is reached through a text interface, as BruteFIR is, or through a page in a browser. Convolver already has that start: the experimental `convolver-stream` takes commands over a socket and has a browser page (EDGE-21). A plug-in inside a host is a different case, because the host owns the window.
+
+### Convolution plug-ins with a window
+
+From the source of four open-source convolution plug-ins, read on 21 December 2026 for the filter chooser proposal that this plan absorbs. It covers the controls each offers; how they behave in Linux hosts was not tested.
+
+| Plug-in and source | How someone chooses | What to take from it |
+| --- | --- | --- |
+| x42 ZConvolver, `x42/zconvo.lv2` at `05405cb`, README and `lv2ttl/` | One variant offers presets only. The configurable one exposes the impulse response as a writable LV2 path. | Keep presets for collections and a host file control for personal files. Convolver already has both routes in LV2. |
+| KlangFalter, `HiFi-LoFi/KlangFalter` at `a91da61`, `Source/UI/IRComponent.cpp` | Click a button to browse. It then shows the file name, channels and duration beside a waveform and channel selector. | Put the result beside the action. Show the active filter and format even if the graph waits. |
+| mcfx_convolver, `kronihias/mcfx` at `d7d7d4c`, `mcfx_convolver/Source/PluginEditor.cpp` | The preset menu has separate configuration and WAV choosers. A drop accepts one `.conf` or `.wav`. | Make a configuration as easy to pick as an impulse response. One picker can pass either, plus lists, to Convolver's existing reader. |
+| LSP Impulse Responses, `lsp-plugins/lsp-plugins-impulse-responses` at `048e3eb`, `impulse_responses/stereo.xml` | The sample control has preview and load status. A folder list and previous and next buttons support auditioning. | Useful for comparing many impulse responses. Defer automatic audition: a neighbouring file may describe a different speaker layout. |
+
+## Choosing a filter
+
+The window exists first of all so that someone can choose a filter file. This section is carried over from the filter chooser proposal of 21 December 2026 (pull request 770, closed in favour of this plan on jrp's word of 22 December 2026).
+
+### What the host can do today
+
+- **LV2 has a chooser where the host gives one.** A host can turn Convolver's [Filter path](../../use/plugin-lv2.md#lv2-filter-files) into a file chooser. In the [Linux host results](../host-compatibility.md#linux-hosts), Qtractor 1.5.11 played the stereo example this way and reopened it without its files. A headless render in another host says nothing about that host's chooser.
+- **VST3 has none.** On Linux the [editor stub](../../../plugins/vst3/editor_none.cpp) returns no view. A host can offer numeric controls and load a prepared preset. Neither supplies a file browser for an arbitrary impulse response, configuration or list. A filter slot would switch between filters already in a bank, and a configuration list picks its own entry to suit the host's rate and channels. Neither fills this gap.
+
+So the VST3 window comes first (steps 1 to 3), and the LV2 window (step 4) is worth building only for hosts whose own chooser falls short. Step 4 starts by finding out which those are.
+
+### What the first window shows
+
+**Choose Filter**, the name and format of the filter that plays, and a status line with the reason and the remedy for a refusal. After a crossover is chosen on a working stereo track, the window names both files, so that it is plain what was refused and what still plays:
+
+```text
+[ Choose Filter ]   Playing room.cfg   48 kHz   2 in → 2 out
+crossover.cfg needs 6 outputs. The track has 2. room.cfg is still playing.
+```
+
+- The wording comes from the shared [window model](../../../portable/window_model.hpp), as on macOS and Windows.
+- The dialog opens one file, with an All files choice so that a list with an unusual name can be reached. It accepts the [same inputs as the other windows](../../use/plugin-filters.md#loading-a-filter), a Convolver `.vstpreset` in VST3 included.
+- Everything works from the keyboard: Tab reaches each control, the focus is visible, Escape cancels the dialog, and text stays readable at the desktop's scale.
+- A dropped file and Recent Filters are shortcuts for later, once the dialog works.
+
+### Opening the file
+
+The window and the file dialog are separate choices. With the window in a program of its own, the dialog is the toolkit's.
+
+| File dialog | Benefit | What could prevent a load |
+| --- | --- | --- |
+| **The toolkit's own, from the window program** | The desktop's dialog, with its keyboard and screen-reader support, and no D-Bus code of ours. Qt can use the desktop portal (`org.freedesktop.portal.FileChooser`). The GTK 4 prototype uses its own dialog. | The dialog belongs to another process than the host's window, so its place in front of that window, and the focus when it closes, need checking in each host and under XWayland. |
+| The desktop portal, called from inside the plug-in | The same dialog without a second process. | Needs hand-written D-Bus calls, a session bus, a portal backend, a parent window handle and URI handling, all inside the host. |
+| VSTGUI's stock X11 selector | Least work for a VSTGUI view. | At `steinbergmedia/vstgui` commit `1dceb34`, `x11fileselector.cpp` looks for Zenity or KDialog under `/usr/bin` and reads the result synchronously. Neither installed means no dialog, and waiting on the UI thread may stall the host. |
+| A path field | No dialog service at all, and a small fallback when the others are missing. | Pasting a path is awkward and cannot grant access through a sandbox. |
+
+Whatever the dialog, three rules hold:
+
+- **A sandbox may grant one file, not its neighbours.** The plug-in reads the chosen file inside the host's process, and a configuration names impulse responses beside it, as a list names its other entries. A host in a sandbox may be given the chosen file alone. Test the whole folder of examples in a sandboxed host. For a file the plug-in then cannot read, name the missing file and say that the host needs access to its folder. The existing [list checks](../../use/plugin-filters.md#configuration-lists) apply.
+- **A cancelled dialog changes nothing**, and a reply that arrives after the window closed, after another choice or after the project was restored is dropped.
+- **Nothing in the audio callback** opens a dialog, reads a file or prepares a filter. The chosen path goes to [`Controller::load_file`](../../../plugins/vst3/controller.cpp) on the host's UI thread, as on the other systems. Measure how long a large list holds that thread.
+
+### Without a display
+
+A saved project must load and render with no display, no window program and no desktop libraries installed: a render farm, a container, a host scanning its plug-ins. The window program makes this structural, since the plug-in's library links none of them, and only when a host opens the window does it start the program and load the one desktop library it uses itself (libxcb, for [the holder](#the-holder)). If the plug-in finds no window program, it quietly offers no editor. If it tries to open one and cannot load libxcb, it logs the reason. The checks stay all the same: the packaged plug-in in a container with no display and no toolkit, preset load and render unchanged, the adapter tests and audio comparisons the same with and without the window, and the Status advice right when no window is offered (`Processor::chooses_files` asks `has_editor()`).
+
+## How the window fits together
+
+```mermaid
+flowchart LR
+    subgraph host["Host process, such as REAPER, Ardour, Qtractor or Carla"]
+        window["The host's plug-in window<br>An X11 window that the host owns, sizes and closes"]
+        plugin["Convolver plug-in<br>VST3, LV2 or CLAP glue<br>No toolkit: one plain X11 window<br>while its window is open"]
+        model["Shared window model<br>the C++ that decides what the macOS<br>and Windows windows show"]
+    end
+    subgraph program["Window program, a process of its own beside the plug-in"]
+        controls["Native controls, Qt 6 or GTK 4<br>read by the Orca screen reader"]
+    end
+    plugin -- "starts the program, then a socket pair:<br>a summary of what plays, and the user's requests" --- controls
+    plugin -- "puts a plain window, the holder,<br>in the host's window (X11)" --> window
+    controls -- "draws its controls inside<br>the holder (X11)" --> window
+    plugin --- model
+```
+
+The toolkit runs in its own process, never inside the host: two processes
+and one socket pair.
+
+The plug-in starts the window program when the host opens the plug-in window, and the program places its controls in a plain window that the plug-in has put there for it ([the holder](#the-holder)). If the program exits or fails, the plug-in keeps playing, the host's window says that Convolver's has stopped, and the host's own controls remain.
+
+The Audio Unit's window already talks to its unit through encoded properties, because a Mac host may run the two in different processes, and their encoders are portable C++ with tests. The first prototype sent the Audio Unit's whole report over the socket. That was a mistake: a packet has a size limit, the report grows with the filter list, and the window needs a fraction of it ([who owns what](#who-owns-what)).
+
+`convolver-stream` already works this way. It takes its commands over an inherited socket pair, and its browser page is a separate front end.
+
+## Who owns what
+
+The window is three programs' worth of state: the host's, the plug-in's and the window program's. jrp's reviews of 22 December 2026 found each fault of the first prototype where two of them kept their own copy of one thing. The rule since: **each piece of state has one owner and one lifetime, the others ask**.
+
+| State | Owner | Lifetime | The others |
+| --- | --- | --- | --- |
+| Whether a window program is installed beside the plug-in | The plug-in, per host process | Found once, for the host's run | |
+| "No window can be shown here" | The plug-in, per host process | Set only by evidence about the whole process: the plug-in finds no display named (`DISPLAY` is not set) or cannot load libxcb, the program says it cannot run here (no display is named in its environment; a display that is named and does not answer, such as an X server with no place left for one more client, is that opening's fault alone) or ends by itself before it shows a window (a missing toolkit library ends it so), the program is of another version than the plug-in, or the host gives plug-ins no run loop. Cleared by any window that shows. | Status and the report stop naming the chooser while it is set. A window that has been shown in this run outranks a later failure: that failure stays with its own opening. |
+| The holder: the plain X11 window in the host's window that the program's window sits in, and the X11 connection it is made on | One opening, in the plug-in | From the host attaching the view to removing it. The X server ends the connection, and the holder with it, when the host's process ends, however it ends. | The window program is given the holder as the window to fill, and follows it as it would the host's. The host sees one window of the plug-in's that stays, whatever the program does. |
+| Programs that could not be collected when a window closed | The plug-in, per host process | Until each has ended: a thread collects them and ends when none is left | |
+| The filter, the settings, Bypass, the status, the saved state | The plug-in instance | The instance's | The window program holds no copy it acts on. It shows the last summary it was sent, and sends requests. |
+| The window's size and place, and whether it exists | The host, through its X11 window | The host's window's | The window program fills the host's window and follows it through X11: its size when it changes, its end when it is destroyed. The plug-in sends no sizes. The one thing asked of the host is room, once per opening, when the controls need more than the host gave (a scaled desktop). |
+| The window program, its socket, what its controls need, whether the host was asked for room, the request number | One opening: from the host attaching the view to removing it | Made fresh at each opening, gone at its end. Nothing but the host's own size carries over to the next opening, so a view the host keeps and opens again on a desktop at another scale starts as a new one does. | |
+| A file dialog and its answer | The window program | From the dialog opening to its answer | The answer carries the request number it was shown under. The plug-in discards an answer whose number is no longer current. |
+
+### One opening
+
+An opening is in one of four states, and moves only as the table says.
+
+| State | Means | Leaves for |
+| --- | --- | --- |
+| Detached | No program. The view is not in the host's window. | **Starting**, when the host attaches the view and the program starts. Stays detached, with the reason in the log, when it cannot start. |
+| Starting | The program runs and has been sent the summary. No window yet. | **Active** when it says its window is shown. **Stopped** when it ends, breaks the protocol, or has shown nothing after ten seconds. |
+| Active | The window is shown. Summaries go out as the plug-in changes, requests come in. | **Stopped** when the program ends or breaks the protocol, or says the host closed its window first. |
+| Stopped | No window: the holder says that the window has stopped and that closing and reopening it brings it back. The log says why. | **Starting**, when the X server says that the host has shown its window again. **Detached**, when the host removes the view. |
+
+Every state leaves for Detached when the host removes the view. A program that ends is not started again by itself: the host may be closing its window at that moment, and a program that fails once may fail every time. **The user reopening the window is the retry**, in every host.
+
+Hosts close a plug-in window in two ways, and the plug-in is told of only one. Most remove the view and attach it again on reopening, which is a new opening. Ardour (8.4, tried on 22 December 2026) only hides its window and shows the same one again: the view stays attached and is told nothing either time, so with nothing more a window whose program had ended would stay empty until the session was reopened. X11 does say: the host's window is unmapped and mapped again.
+
+Ardour also takes the first window put into its own as the plug-in's window for good. Its toolkit (a GTK socket, seen in 8.4 and read in the source of an unreleased snapshot, commit `886b88f`) destroys the window it gave the plug-in as soon as that first window is destroyed, and tells the view nothing. An in-process plug-in never loses its window while its view is attached, so no host expects it. A window program that ended would therefore take the host's window with it, and no later start would have anything to draw in until the session was reopened.
+
+### The holder
+
+Both need something of Convolver's in the host's window that lasts exactly as long as the view is attached, whatever the window program does. jrp's decision of 22 December 2026: **the plug-in owns it**. At each opening the plug-in makes an X11 connection of its own and on it the **holder**, a plain window that fills the host's. The window program is started with the holder as the window to fill and never deals with the host's. One owner, one lifetime:
+
+- **What the plug-in does with X11, in whole.** It makes the holder and keeps it the size of the host's window. It asks to be told when the host's window, or a window above it, is hidden, shown, resized or destroyed. When the host shows its window again and the opening is Stopped, it starts the window program again. "Again" is exact: a window that the holder saw hidden has been shown, and every other window it saw hidden is shown too. A host that attaches the view and then shows its window for the first time has reopened nothing, and that starts nothing. While the opening is Stopped it draws the note below in the holder. It changes nothing of the host's windows and never uses the host's own connection.
+- **XCB, on a connection private to the opening.** Not Xlib, whose error handler is one for the whole process and is the host's to set. A request of the plug-in's that fails is seen on its own connection and nowhere else.
+- **Loaded when a window opens, never linked.** The plug-in's library does not name libxcb: it is loaded (`dlopen`) at the first opening and stays for the host's run. Scanning, loading a project and rendering never reach it, with or without an X server. Without libxcb there is no window, which the window program's toolkits could not show either, and that is evidence about the whole host process.
+- **On the host's UI thread, from the host's run loop.** The connection's descriptor is given to the run loop as the program's socket is, under a handler of its own so that leaving the loop with one leaves the other in it. The opening's timer reads the connection too, because libxcb can take in events while it waits for an answer, which the descriptor then no longer shows. Nothing waits for the window program. The plug-in does wait for the X server's answers when it opens (the host's window's size, the windows above it), as the host's own toolkit does.
+- **One connection for each open view**, which is one of the X server's places for clients (a few hundred for the whole desktop) beside the window program's own. It is given back when the host removes the view, and by the X server itself when the host ends or is killed. One connection for the whole host process would use fewer, but a fault on it would then reach every instance's window.
+- **Windows above the host's can change.** A window manager puts the host's outer window into a frame of its own, and a host can move its plug-in window between windows. The holder then looks up what is above the host's window now. A window that stays above stays watched meanwhile, so that a showing in that moment is not missed. A window manager that takes a window already shown into a new frame hides and shows it in doing so, and that counts as a showing: a stopped window starts once then, without the user.
+- **When the X server goes** while a view is open, the plug-in takes the connection out of the run loop, logs it once and shows nothing more in that opening; the view still answers the host and is removed as usual. Nothing of the plug-in's ends the host: libxcb reports the loss to its caller, where Xlib would end the process.
+- **Its end.** When the host removes the view the program is stopped first and the connection closed after it, which destroys the holder. When the host destroys its window without removing the view the holder goes with it, as every child window does; the connection stays until the view is removed, and nothing is started in a window that has gone.
+
+What this replaces: the first holder (commit `065a2e0`) was made by the window program and kept by the X server after it (X11's retain-permanent mode), with the program started a second time as a watcher for the host showing its window. The independent review of 22 December 2026 found that a holder kept that way used up one of the X server's places for clients until the user logged out whenever the host was killed. The watcher, the kept connection and the two messages they needed are gone.
+
+In reserve, if a connection inside the host proves unreliable in some host: a second small program without a toolkit that lives as long as the opening and owns the holder, with the toolkit's program inside it. It costs a process more for each window and more states.
+
+- The program is started again only when the X server says the host has shown its window, so each start of a window follows an action of the user's, and a program that keeps failing fails once for each time they reopen the window.
+- Not when the host's window has gone, and not on evidence that no window can be shown in this host at all.
+- A stopped window says so itself, so that it is not an empty one with its reason only in the log. The plug-in draws three lines in the holder: that Convolver's window has stopped and audio is not affected, that closing the window and opening it again brings it back, and that the log says why. Where no window can be shown in this host at all, the lines say that instead, and to use the host's own controls. A known limit: the plug-in has no toolkit, so the text is in the X server's own small font, black on white, not scaled with the desktop and not read by a screen reader.
+
+What is tested, against an X server limited to 64 clients: opening and closing more often than the server has places; the window program crashing, with the note and the return on the host showing its window again, but not on its first showing; a window manager taking the host's window into a frame as it shows it, 60 times; a run loop that says nothing of the connection, so that the timer alone reads it; the X server going while a view is open, found on reading and on writing; the host destroying its window first; the host's process killed with a window open; several instances at once; and after each that every place has come back. And without an X server: the plug-in's library names no desktop library, the VST3 SDK's validator scans it and plays through it with no display while the dynamic linker loads nothing of the desktop, and an opening fails with its reason. The window manager in these tests and trials is Openbox, which puts windows in frames: the face tests hide and show a stopped window under it, and the Ardour trials ran under it. The face test's whole journey was also run by hand under Mutter and KWin on 24 December 2026 ([the record](../../archive/test-results/2026-12-24-linux-window-managers/README.md)), and the case of a window manager taking the window at the moment it is shown is played by the test from a second connection. A full X server makes libxcb write "Maximum number of clients reached" on the host's standard error, beside the plug-in's own log line; that is libxcb's and stays. No machine without libxcb was to hand: what the holder says of a library that is missing or is not libxcb is tested under other library names.
+
+**Failures stay as small as their evidence.** A fault of one opening (the host's run loop refused the timer or the socket, the program crashed, hung or broke the protocol, the host's window had gone) is logged for that instance and holds nothing against other instances or the next opening. Only the evidence in the table above stops the window being offered in the host's run.
+
+### What the window program is given
+
+The plug-in starts the window program with the holder's window ID, its end of the socket as descriptor 3, none of the host's other open files, the host's signals put back to their defaults, and the host's environment without `LD_LIBRARY_PATH` and `LD_PRELOAD`.
+
+- **Why those two are left out.** They tell the dynamic linker which libraries to load, and a host sets them for itself. Ardour's own packages start Ardour with `LD_LIBRARY_PATH` naming the folder of libraries they bring, and Ardour itself puts the earlier environment back for programs it starts (`tools/linux_packaging/ardour.sh.in` in its source). The window program is built for the system's libraries; given the host's copies of what Qt uses, it could fail to start or crash. Whatever was preloaded into the host (a profiler, a sound wrapper) is the host's too.
+- **What that costs.** A system whose Qt is found only through `LD_LIBRARY_PATH` gets no window: the program ends before it shows one, the log says so and the host's own controls still work.
+- **Who chose.** jrp, on 24 December 2026: the two are always left out, in every host, with no exception for one host. It had been settled on 23 December without him, as the simplest of three options from a review of pull request 777 (the others: passing the environment whole, or starting once more without the two after a program that ended before its first message, which adds a state to the lifecycle). A fourth was put to him: giving the program back the environment Ardour's packages save before they change it (`PREBUNDLE_ENV`), as Ardour does for the programs it starts. He turned it down. It would tie Convolver to a detail of Ardour's launcher that is no public contract and can differ between Ardour and Mixbus versions. One rule behaves the same in REAPER, Ardour, Qtractor and Carla, and is what Carla does for the plug-in bridges it starts. And it would help only someone who runs Ardour's package with a Qt that is found through `LD_LIBRARY_PATH` alone; the system's Qt 6 and GTK 4 are in the dynamic linker's own paths. If anyone meets that, the log already says what happened, and the rule can be looked at again then.
+- **What is tested.** The program is given neither setting and the rest of the environment (`window.program`), and the Qt 6 face opens and works in a host whose `LD_LIBRARY_PATH` names a folder where Qt's libraries are not libraries at all (`window.face.qt6.*`). Both fail with the environment passed whole.
+- **Not covered.** Other settings a host's package makes for its own toolkit still reach the program (`QT_PLUGIN_PATH` from a host that brings its own Qt, `FONTCONFIG_FILE`, `GTK_PATH`). None has been seen to break the window, and none has been tried: no host package that brings its own libraries was to hand.
+
+### Stopping and collecting the program
+
+When a window closes, the plug-in closes the socket, gives the program a tenth of a second to end by itself, ends it if it still runs, and collects it, so that no ended program stays in the system's process table. jrp's review of 24 December 2026 found two ways this could reach the wrong process or leave the right one, and the rules since are:
+
+- **The program is known by a handle, not by its number.** The plug-in asks the kernel for a handle on the process (a pidfd) straight after starting it, and waiting and stopping go through it. A number can pass to another process once its first owner has been collected, and a host may collect its children itself.
+- **Only "no such child" means that the host collected it.** A wait that is interrupted is asked again. Any other refusal is logged as it is, the program is still stopped through its handle, and it is not kept on the list of programs to collect later, since nothing could collect it: the log says that Convolver cannot collect it and that it is left to the host. Before, any failed wait was read as "the host collected it" and the program was left running.
+- **A program the host had already collected when its handle was asked for is left alone.** Its number may be another process's by then, another child of the host's included, so it is neither waited for nor signalled. That leaves the moment between the start and the request for the handle: a program that ended, was collected by the host and whose number went to another process within it would be mistaken for that process. The C library's call that starts a process and gives its handle in one step (`pidfd_spawn`, glibc 2.39) would close that; Ubuntu 22.04 has glibc 2.35, so it is not used.
+- **Where the kernel gives no handle** (before Linux 5.3, in some sandboxes, with no file descriptor to spare), the number is all there is and is used. The risk above stays there, in a host that also collects its children.
+- **What is tested** (`window.program`): each of these, with the kernel's answers changed by the test (its own `waitid` and `syscall` stand before the C library's), and the host collecting the program for real; `vst3.editor` closes a window whose program's wait is refused and reads the log. Each case fails with its rule taken out. Linux does not interrupt a wait that does not wait, so the interrupted wait was not seen in a host; the rule costs nothing.
+
+### The window's place and the keyboard
+
+The window program's window is inside the host's, where the window manager does not look after it, so the program does two things a window manager does for an ordinary window.
+
+- **It tells its toolkit where the window is on the screen**, so that tooltips, pop-ups and what a screen reader is told land in the right place: when a window above its own is moved, resized or put into another window. The windows above are read again whenever one of them is put into another (a window manager that frames the host's window late, a host that moves its plug-in area into another of its windows): the first prototype read them once, as it started.
+- **It takes the keyboard on a click**, and a tenth of a second after its file dialog closes, because the window manager hands the keyboard to a window of the host's choosing then (Ardour's editor, where Space starts the transport). Not when the dialog is open again by then, and not when the keyboard is with another program's window: the user went there. When the keyboard is still with a window that the program's own process made on another connection to the X server, it looks again a tenth of a second after each look that settled nothing, for about two and a half seconds at most: the desktop's own file dialog is such a window (GTK's, which Qt shows on a GNOME desktop), and it is still there for a moment after it has answered, so the window manager has not yet had its turn. Each look is two, 20 ms apart, and counts only when both find the same: as a dialog goes, the keyboard is for one to three milliseconds with no window, with the window manager's own or with the dialog's, before the window manager gives it to the host (measured by the review of 24 December 2026 at 29 of 30 closes; in 240 closes no look of the earlier code fell into it, so this is a safeguard: the rule is tested as code, below, and no run has shown it to be needed). A known limit: a click in another window of the host's before the look that decides (a little over a tenth of a second after Qt's own dialog closes; with the desktop's dialog, until the look that finds it gone) cannot be told from the window manager's choice, and loses the keyboard to Convolver's window.
+- **What is tested** (`window.face.qt6.*`): the host moving its area into a new window that the window manager frames and the user moves, with the pointer elsewhere; the dialog closed and opened again in one breath; and a click in another program's window as the dialog closes. The first and last caught earlier keyboard faults. The second checks for a new dialog window. On 26 December it caught a click that Qt sent to the old dialog between closing it and deleting it. The Qt face now forgets that dialog as soon as it closes.
+- **A restore during a keyboard wait.** `keyboard-restore` in `vst3.editor` drives the timer used by both faces by hand. The user closes one dialog, then the host closes the next before the first keyboard check or between the two checks. Neither may take the keyboard. The next ordinary close must wait for two fresh answers. The test needs no window manager and no race against the first 100 ms.
+- **The desktop's own file dialog** is tested with Qt's GTK platform theme (`window.face.qt6.gtk-dialog`, the whole journey with GTK's file chooser in place of Qt's dialog): it opens, belongs to the host's window, has the keyboard, loads the chosen file, and the keyboard returns to Convolver's window. Tried by hand on 24 December 2026 it had seemed to; run as a test the same day, the keyboard stayed with the host's window, under Openbox, Mutter and KWin alike. GTK's dialog is on GTK's own connection in the same process and was still there a tenth of a second after it answered, so the program took it for another program's window and left the keyboard alone. The rule above for such a window is the fix. `keyboard-holder` in `vst3.editor` asks who has the keyboard directly, with windows of three connections, and fails with the rule taken out. `keyboard-wait` there gives the answers itself, with no X server, and checks when the window looks again and what it does: two answers that agree on a free keyboard or on another program's window decide, any others mean another look (20 ms for the second answer, 100 ms for the next look: the case holds the numbers), and a dialog that never goes is given up after 21 looks. Each fails with its part of the rule taken out, and the journey with Qt's own dialog fails when the window does not do as that rule says. The journey shows the whole of it and closes the dialog eight times, since the dialog had gone by a single look in about half of its closes under Openbox; against the code before the fix it failed in three runs of four when it closed the dialog once. It does not guard the rule by itself: with each look now two, 20 ms apart, the dialog had gone by the second in 24 closes of 24 here, and the journey passed with the rule taken out; with only the later looks taken out it passed four runs of seven in the review of `19c0260`, where the first look found the dialog still there at 14 closes of 115. One window of Qt's own dialog is made and never shown. One step of the journey is left out with GTK's dialog: closing the dialog and clicking **Choose Filter…** in one breath, since the X server orders a key for GTK's connection and a click for Qt's only within each. The [window manager trials on 24 December](../../archive/test-results/2026-12-24-linux-window-managers/README.md) used no portal. The [portal trial on 26 December](../../archive/test-results/2026-12-26-linux-window-desktops/README.md#the-portals-file-dialog) used a separate dialog process.
+- **The order at the start.** The program listens for the host's window being resized or destroyed before it asks the X server to tell it and before it reads the size. Held just before it shows its window while the host resized or destroyed its own, the earlier code lost nothing either (Qt 6.4.2 hands on what the server told only once its event loop runs), so this is a safeguard and has no test that fails without it.
+
+### What the window's texts may do to it
+
+Nothing: the window is the host's size whatever it has to say. A second review of 24 December 2026 found that a file name of ninety letters made the Qt 6 window more than twice as wide as the host's, with Bypass out of sight, and that it stayed so.
+
+- **The filter's name** is on one line and is shortened in its middle when it does not fit, since the end of a file name says what kind of file it is. The whole name is the tooltip and what a screen reader is told.
+- **The description, a problem's headline and its explanation** are one text under the top line. It wraps to the window's width, breaking a long word or path where it must, scrolls when it is longer than the room, can be selected and copied, and is reached with Tab. A screen reader finds it as one text named "Details".
+- **The opening size** is what the controls need at the desktop's scale and text size, and no longer what the texts would like.
+- **Text is shown as it is.** A file may be named `<b>room.wav`: the name, the texts and the tooltips are never read as HTML.
+- **What is tested** (`window.face.qt6.*`): a filter with a ninety-letter name loaded, another refused, and the first short name back, each time with the window still filling the host's exactly, Bypass inside it and answering a click, and the host asked for no more room; and a name with angle brackets offered to a screen reader letter for letter. The first fails with the earlier window.
+- **Known limits.** Copying a shortened name from the top line copies it shortened; the whole name can be copied from the explanation when a problem names it.
+
+### Requests have a number
+
+Each summary carries a request number. The plug-in changes the number when the opening starts, when the host hides the editor, when the project is restored and when the plug-in has dealt with a file choice. The window program notes the number as a file dialog opens and sends it back with the chosen path, and sends the latest number with a Bypass change.
+
+- A file choice is loaded only while the host window is available and the number is current. The plug-in checks for pending X11 events before accepting the choice, even when the host services the socket first. It logs the name of a file it discards.
+- A Bypass change is taken unless the project was restored after it was made. Either way the plug-in answers with what it then has, and the window shows that: its check box holds the user's own change until then, so an answer that repeats what the plug-in said before the change still puts the box back.
+- When the number changes while a dialog is open, the window program cancels the choice and asks the dialog to close. [Qt cannot close the portal's dialog](../../archive/test-results/2026-12-26-linux-window-desktops/README.md#the-portals-file-dialog), but the choice still expires. While a new dialog is open, a pending keyboard check leaves it alone. When that dialog closes, both faces cancel any previous wait. Only a dialog closed by the user starts a fresh wait.
+- Removing the view ends the program and its socket. A host that only hides the editor keeps both. Even a hide and show in the same turn invalidates the old dialog. Moving the view into a new parent while docking keeps the choice valid.
+
+### The summary always fits
+
+The plug-in sends what the window shows, not the report behind it: the filter's name and description, the status word and its explanation, the problem's headline, what still plays, the reason, the fix, the cause and a note, and Bypass. The shared window model works these out inside the plug-in, as it does for the macOS and Windows windows, so the window program needs no Convolver code beyond the messages.
+
+Each text has a limit and is cut with an ellipsis beyond it, and the limits add up to less than one packet (64 KiB). What plays, what was refused, why and how to recover therefore always arrive, however long the filter list. The first prototype sent the whole report, and a valid list of 205 files followed by one refused file left the window with "Status unavailable".
+
+A summary is the whole of what the window shows, so one that is lost or late is replaced by the next. Neither side acknowledges a message for that reason: the design review of 22 December 2026 proposed an acknowledgement, and with whole summaries and numbered requests there is nothing left for one to settle. If the program is not reading, the plug-in keeps only the newest and sends it when there is room; it never waits and never ends a program for being slow. Larger content for later steps (the file list, the response plot, the diagnostics text) is fetched on request, not pushed in the summary, and step 3 decides how.
+
+## Trial of 22 December 2026
+
+The riskiest part works in a small trial: controls from a second process appear inside a plain X11 window, take clicks and typing, and show a screen reader their full list. The trial ran both faces the window program could have, native GTK 3 controls and a web page in a WebKitGTK view.
+
+The stand-in host is a bare Xlib window with no embedding support, the worst case. It starts the window program with its window's id and a socket. A script clicks **Choose Filter…** and **Bypass**, types `-3.5` in the Gain field, then reads the accessibility interface that Orca reads.
+
+| Measure | GTK 3 controls | Web page in WebKitGTK |
+| --- | --- | --- |
+| Appears inside the host's window | Yes | Yes |
+| Clicks and typing arrive | Yes | Yes |
+| Typing once the pointer has left it | Only after the window takes the keyboard focus on a click | The same |
+| What a screen reader is offered | Label, push button, check box, text field, slider | The same, and the fields carry their names |
+| Time from start to shown | 84 ms | 757 and 1,014 ms in two runs |
+| Memory while open | 55 MB, one process | 286 and 296 MB, three processes |
+| In the default install of Ubuntu 22.04 | Yes, GTK 3.24.33 | No: WebKitGTK 4.1 is in the optional `universe` section there. Ubuntu 24.04 and 26.04 carry it in `main` |
+
+Conditions: an Ubuntu 24.04 container, a virtual X display with the Openbox window manager, GTK 3.24.41, WebKitGTK 2.52.6 drawing in software with its sandbox off. Memory is each process's proportional share.
+
+GTK 4 (4.14.5) passed the same checks by the same method. It showed in 100 ms using 71 MB with its plain renderer, and in 805 ms using 225 MB with its default OpenGL renderer, which drew in software here. Its list for a screen reader was complete, though the check box's name kept its underscore. When the stand-in host closed first, GTK 4 stopped on an internal check, so the program must leave the host's window before the host destroys it.
+
+Qt 6 (6.4.2, Widgets) passed them as well, showing in 31 to 38 ms and using 24 MB. Its documented way into another program's window, a foreign parent, left the screen reader's list empty. Moving the window in, as for GTK, gave the full list with the fields named. It drew in Qt's built-in style, because the container has no desktop theme.
+
+Two findings shaped the design. GTK's own embedding widget, GtkPlug, stays hidden in a host without embedding support and keeps its controls out of the screen reader's list. An ordinary GTK window moved into the host's window does neither. And the keyboard focus needs care in either face.
+
+Not tried: a real host, Orca itself, drag and drop, resizing, a scaled display, the file dialog, two instances, or a Wayland session. Step 1 below covers them. The trial's programs, scripts and pictures are [archived](../../archive/test-results/2026-12-22-linux-window-trial/README.md).
+
+## Routes compared
+
+Eight routes, the recommended one first. Line counts are estimates from the macOS and Windows windows, not measurements.
+
+| Route | Where the controls run | Controls | Screen reader | Formats served | Main cost or risk |
+| --- | --- | --- | --- | --- | --- |
+| **1. Native window program, Qt 6 or GTK 4** | Own process, shown in the host's window | The desktop's own | Yes, in the trial | VST3, LV2, CLAP | A third native window to keep in step, about 3,500 to 4,500 lines. Keyboard focus needs testing host by host. |
+| 2. Web page in the window program | Own process, shown in the host's window through WebKitGTK | HTML | Yes, in the trial | VST3, LV2, CLAP, and the page could serve `convolver-stream` | About a second to open and 290 MB. WebKitGTK is not on every desktop, and brings three processes, its own sandbox and its own graphics path. |
+| 3. Web page in the user's browser | The browser, from a page served on 127.0.0.1 | HTML | The best supported on Linux | Anything, including boxes with no screen | Not in the host's window, so a VST3 host has nothing to open. A listening port for each instance. A browser cannot hand over a file's path, so the page needs its own file list. |
+| 4. VSTGUI view | Inside the host | Drawn | None | VST3 only | Twenty desktop libraries named by the plug-in as built on 24 December 2026, a file dialog that needs Zenity or KDialog and holds the host's window thread, Linux still a preview. |
+| 5. GTK or Qt loaded into the host | Inside the host | The desktop's own | Yes | VST3, LV2 | Clashes with the host's own toolkit copy, a known crash cause. Set aside in October and November. |
+| 6. Keep the host's controls | The host | The host's | The host's | LV2 where the host shows a file chooser | No new code. VST3 on Linux still needs a prepared preset to load a filter. |
+| 7. A desktop program in front of `convolver-preset` | Own process, outside the host | The desktop's own | Yes | Any host that loads a preset | A second import step, and no view of what this instance plays. Useful for preparing libraries, not for choosing a filter while listening. |
+| 8. A small view drawn on X11 directly, or through a thin layer such as Pugl | Inside the host | Drawn | None | VST3, and LV2 with a common drawing layer | Text, scaling, keyboard focus, accessibility and events all become ours to maintain. X11 alone misses hosts that are native to Wayland. |
+
+### Native controls or a web interface
+
+Routes 1 and 2 share everything except the face: the same process, the same messages, the same way into the host's window. The trial ran both. Judged in the project's priority order:
+
+- **Robustness** favours native controls. They are one process using the desktop's own toolkit. WebKitGTK adds two more processes, a sandbox of its own and a graphics path of its own. In the trial it needed its sandbox off and drew in software.
+- **Intuitiveness** favours native controls. They follow the desktop's theme, text size and keyboard habits. A page looks like a page.
+- **Performance** favours native controls: 31 to 100 ms and 24 to 71 MB across the three toolkits, against about a second and 290 MB.
+- **Maintainability** favours the page. It would be smaller, perhaps 1,500 to 2,500 lines. One page could serve Linux plug-ins and the stream tool, so the project would keep three front ends, not four. And jrp could open the same page in Safari on his Mac. A native Linux window can be seen only in pictures from CI or in a Linux virtual machine.
+
+The priorities put robustness first and maintainability last, so the recommendation is native controls for the plug-in window. That is a judgement jrp may weigh differently: if reviewing the Linux window from the Mac, or one page shared with the stream tool, matters more than native feel and speed, route 2 is sound and the trial supports it.
+
+Route 3 is the right interface where there is no host window at all: `convolver-stream`, a PipeWire filter, a box with no screen. It is EDGE-21's work and already has a first page. It does not give someone in REAPER or Ardour a plug-in window, so it complements routes 1 and 2 and does not replace them.
+
+Step 1 keeps both faces, so the choice between routes 1 and 2 can be made on evidence from real hosts.
+
+## Steps
+
+Each step is its own pull request. Step 1 touches no macOS or Windows code and ships nothing, so it need not wait for the window work in progress there.
+
+| Step | Delivers | Checked by | When |
+| --- | --- | --- | --- |
+| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its requests, to the [ownership rules](#who-owns-what). The Qt 6 face first, through one whole journey in a real host; the GTK 4 face and the web page after it (jrp, 22 December 2026). The GTK 4 face was added on 25 December, before the Qt 6 face is merged (jrp, 24 December). An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Started 22 December 2026 (PLUG-112) |
+| 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. On 24 December 2026 he chose the window program over a VSTGUI view, from [both tried side by side](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md); the face is still to pick, with [the two side by side](#the-two-faces-side-by-side) since 25 December. | The record of step 1 | After step 1 |
+| 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. The program in the Linux package, the install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. A clean desktop, and a container with no display. The [journeys below](#what-counts-as-working-in-a-real-host) in a real host. | After step 2 |
+| 4. LV2 | The same program from an LV2 window, for hosts that embed one. | First [which hosts need it](#what-step-4-checks-first). Then Jalv, Carla, Qtractor and Ardour. The plug-in with no window, PipeWire included, unchanged. | After step 3 |
+| 5. The workspace | Response, Speakers and Details between the two bars, from the shared window model. | The window model's tests, pictures and the accessibility list in CI, the same host journeys as macOS and Windows. | Once the stable frame, filter banks and the Outputs panel have settled on macOS and Windows |
+| 6. CLAP | The same program from the CLAP adapter. | With that adapter's checks. | When CLAP resumes |
+
+Step 3 alone closes the gap that matters most: on Linux, VST3 has no way to choose a filter file from disk today. Steps 3 and 4 are VST3-13 and LV2-6 in the open-work list.
+
+### What step 1 checks in real hosts
+
+The trial's stand-in host had one window of a fixed size, and the window it was given goes round the window manager, which is where resizing and dialogs can go wrong. So step 1 records, for each host and each face:
+
+- **The window the host offers:** its type, and whether the host gives plug-ins a run loop.
+- **Keyboard focus:** typing and Tab with the pointer inside and outside the window, and which keys the host keeps for itself (REAPER keeps Space, Return and Escape from the other windows, VST3-47).
+- **Live resizing:** the host's window dragged larger and smaller while the plug-in window is open, where the host lets a plug-in window resize. The window program takes its size from the X11 window the host gave and from nothing else, so this is also the check that each host resizes that window, and not only a window around it.
+- **Scaling:** the desktop at 200% and at a fractional scale such as 125% or 150%: the controls' size, the text and the size the host is asked for.
+- **The file dialog:** that it opens in front of the host's window and belongs to it, that the host's window cannot be used behind it or copes if it can, where the focus goes when it closes, and the window closed while it is open.
+- **XWayland:** all of the above again in a Wayland session, where the host's X11 window comes through XWayland.
+- **Two instances,** the host closing its window first, and the project closed with the window open.
+- **A project reopened or reverted** while the window is open, with and without its file dialog open.
+
+The outside review of 22 December 2026 asked for the resizing, scaling and XWayland dialog checks by name.
+
+Recorded so far: Ardour 8.4 and an unreleased Ardour 9 snapshot with the Qt 6 face (22 December 2026), and on 26 December both faces in Ardour 8.4, Carla 2.5.8 and Qtractor 1.7.1, the whole journey in GNOME's and KDE's Wayland sessions, the desktop portal's file dialog, and Orca ([the record](../../archive/test-results/2026-12-26-linux-window-desktops/README.md)). All of it was on a cloud machine with no screen, sound or input devices, so these are still owed on a real Linux desktop: REAPER, something heard or rendered, a whole GNOME or Plasma session with its own fractional scaling and a real pointer and keyboard, and in each host two instances and a project reopened with the window open.
+
+### What counts as working in a real host
+
+For step 3, from the chooser proposal. A picture alone cannot show which filter played, so each journey ends in something heard, rendered or read from the log.
+
+- Choose the [first-use examples](../../../examples/first-use/README.md) from disk: the mono impulse response on a mono track, then `stereo/filter.cfg` on a stereo track at 48 kHz, and compare a render with `stereo/expected.wav`.
+- Cancel a second choice. Try a missing impulse response, then the six-output crossover during stereo playback: the working filter must still play and save. Also a failed first load, and a kept mismatch, against the [rules for a filter that does not fit](../../use/plugin-filters.md#when-a-filter-does-not-fit).
+- Choose `formats/formats.txt`, save, move the example folder away and reopen: the saved list plays the matching entry at 48 and 96 kHz without the window, and the host notices the edit even while stopped.
+- Record the host's version, the session type, the package, the display scale, keyboard access and any gap a screen reader finds in the [host matrix](../host-compatibility.md).
+
+### What step 4 checks first
+
+Before a second view is built, use the host's own Filter control in Qtractor, Jalv, Ardour and Carla, and record which hosts can pick a file, show the result after a refusal and save it. Only for a host that lacks a chooser but embeds an LV2 UI:
+
+- declare the UI in the [bundle's metadata](../../../plugins/lv2/generate_ttl.py), and try `ui:requestValue` for the host's own dialog where the host supports it (`lv2/lv2` at `3c57dae`, `ui.lv2/ui.meta.ttl`);
+- otherwise have the UI send a `patch:Set` with an `atom:Path` on `control`, ask for the current file with `patch:Get`, listen on `notify` and read `status`;
+- test rapid choices, a missing worker and a refusal, and show the file the plug-in reports even when it differs from the last choice. The [existing worker](../../../plugins/lv2/plugin.cpp) still loads the file;
+- keep the existing ports, URIs, state and operation without a UI, PipeWire included. A detailed reason in the UI needs the report on the notify port (LV2-6).
+
+### A compact window as the stopping point
+
+A proposal for jrp, from the outside review of 22 December 2026, not a decision: stop after steps 3 and 4. Linux would then have the compact window (the chooser, what plays, the status and its refusals, and the playback settings) and no Response, Speakers or Details, until people who use Convolver on a Linux desktop ask for them. Nobody on the project runs a Linux desktop daily, and step 5 is most of the estimated 3,500 to 4,500 lines, kept in step with two other windows without being seen. The plan's order already allows this: nothing in steps 1 to 4 depends on step 5.
+
+The design review of 22 December 2026 adds a reason. Response, Speakers and Details need content of any size (a plot, a file list, the diagnostics text), which the [summary](#the-summary-always-fits) does not carry: step 5 would need a second way to fetch it, kept in step with the other windows too.
+
+## Risks and the fallback
+
+There are two fallbacks, in this order, if step 1 cannot make the window behave inside REAPER's and Ardour's own windows.
+
+1. **The same program as a window of its own.** Almost every oddity step 1 met (telling the toolkit where its window is, taking the keyboard, the host's window going first, fractional sizes) comes from placing one program's window inside another's, not from running the window in a second process. The same Qt 6 program and messages can instead show an ordinary window that the desktop manages, kept in front of the host's and closed with the plug-in's. That also works where the host runs natively on Wayland. LV2 (`ui:showInterface`) and CLAP (floating windows) offer it outright. VST3 has no such offer, so its view in the host's window would hold only a line saying where the window is. From the design review of 22 December 2026.
+2. **Route 4, a small VSTGUI view.** Step 1's VST3 glue carries over to it. The [trial of 24 December 2026](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md#what-vstgui-would-have-needed) lists what it would need first: VSTGUI in a library of its own that is loaded only when a window opens, a file dialog that does not hold the host's window thread, a check on its X11 connection, and an answer for screen readers.
+
+- **Keyboard focus.** In the trial, typing followed the pointer until the window took the focus itself. Hosts differ, and REAPER is already known to take Space, Return and Escape from the macOS and Windows windows (VST3-47). This is the first thing step 1 tests.
+- **Hosts with no X11 window to give.** A host that runs natively on Wayland offers VST3's Wayland route, which only code inside the host can use. The window does not appear there and the host's controls remain. Studio One is the one such host known to this plan. REAPER, Ardour, Qtractor, Carla and Bitwig are expected to give an X11 window, and step 1 records what each offers.
+- **Starting a program from inside a host.** The plug-in starts it directly, never through a shell, from its own package folder, and must collect it when it ends whatever the host does with child processes. A host in a sandbox runs the program in the same sandbox, which then needs the toolkit inside it. Both are step 1 tests.
+- **Drag and drop.** A file dropped on a window inside another program's window may not arrive in every host. **Choose Filter…** and Recent do not depend on it.
+- **The toolkit's remaining life.** Qt 6 has no announced end. GTK 4 is maintained until GTK 6 and keeps X11 until then. If the chosen one goes, the window program's face changes and the plug-ins do not.
+- **Nobody on the project runs a Linux desktop.** CI can keep pictures and read the accessibility list on every change. The real-host checks need a Linux virtual machine on jrp's Mac or a tester, as the open LV2 host checks already do.
+- **A third window to keep in step.** Each change to the macOS and Windows windows then has a Linux part. Step 5 waits for the layout to settle for that reason.
+
+### X11's future
+
+X11 is leaving as a desktop session, not as the way plug-in windows are hosted. GNOME 50 removed its X11 session and runs X11 programs through XWayland, the X server that Wayland desktops keep for them. The plug-in formats still hand over an X11 window: it is VST3's and LV2's embedded window type on Linux, and hosts on a Wayland desktop provide it through XWayland. VST 3.8 added a Wayland route in 2025, which one host is known to use.
+
+So any embedded Linux plug-in window built now is an X11 window, VSTGUI's and JUCE's included. This design keeps that dependence small: one place in the window program puts its window into the host's. Qt 6 and GTK 4 also run natively on Wayland, so if hosts move, the program can open as a window of its own there and the controls stay as they are.
+
+## Decisions
+
+jrp chose on 22 December 2026 to start step 1 as described: the prototype
+of the window as a separate window program, with Qt 6, GTK 4 and web faces
+(PLUG-112). It ships nothing. Later that day, after his reviews of the
+first prototype, he set the order: the lifecycle and messages are settled
+first ([who owns what](#who-owns-what)), the Qt 6 face lands first, and
+the GTK 4 face and the web page follow it. They are postponed, not
+dropped. The GTK 4 face as it passed the face tests at 100%, 150% and 200%
+is at commit `237b2dc` (`plugins/window/gtk4/main.cpp`), written for the
+first prototype's messages. It passed on Ubuntu 24.04 (GTK 4.14). CI's
+newer Ubuntu refused to compile it: its GTK marks the X11 calls the face
+places its window with as deprecated (since 4.18), and the build treats
+warnings as errors. The Qt 6 face compiled there unchanged.
+
+On 24 December 2026 jrp asked for the Qt window program to be compared
+with a small VSTGUI view before going further, and with
+[both tried side by side](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)
+chose to keep the window program. His answer was to that one question,
+the route: it is the later choice where it differs from that of 25
+October 2026, VSTGUI as a stop-gap, which the plan of 10 November kept.
+The [order of fallbacks](#risks-and-the-fallback) he set on 22 December
+was not asked about and stands. The same day he settled [what the window program is given](#what-the-window-program-is-given):
+it always starts without the host's `LD_LIBRARY_PATH` and `LD_PRELOAD`.
+
+Later on 24 December 2026, asked what should happen next to the
+prototype's pull request (ready it to merge as it was, keep it a draft
+until someone tries it on a real desktop, or add the GTK 4 face first),
+jrp chose to add the GTK 4 face first. It was rewritten from `237b2dc` to
+the messages and behaviour the Qt 6 face has since, and is in the
+prototype from 25 December, [beside the Qt 6 face](#the-two-faces-side-by-side).
+It compiles with GTK's deprecation warnings silenced for its file. At that point the
+pull request stayed a draft. The web page still follows.
+
+Still open, for step 2, with step 1's record in hand:
+
+1. **The face.** Route 1 with Qt 6 or GTK 4, or route 2, the web page in
+   the same program.
+2. **The toolkit as a requirement of the Linux window.** It is the
+   desktop's copy, not shipped. Without it the plug-in still loads and
+   plays, and the host's controls remain. The Linux package gains a second
+   program beside each plug-in.
+3. **Whether to stop at the compact window.** The [proposal above](#a-compact-window-as-the-stopping-point): steps 3 and 4 only, until Linux desktop users ask for more.
+4. **Whether the chooser, name and status are enough for a first release**, if a host hides its own controls once a plug-in has a window. Step 3 as planned includes the four settings for that reason.
+
+Decided on 22 December 2026: this is the one plan for VST3-13 and LV2-6. The filter chooser proposal of 21 December 2026 (pull request 770), which recommended a small VSTGUI view with a desktop-portal dialog, is closed, with its material carried here: [choosing a filter](#choosing-a-filter), the [plug-ins compared](#convolution-plug-ins-with-a-window), the checks for [real hosts](#what-counts-as-working-in-a-real-host) and for [LV2](#what-step-4-checks-first), and VSTGUI kept as the fallback. Both items stay open.
+
+### Where this plan differs from the chooser proposal
+
+The two agree on what to build first and how to test it: a small window with **Choose Filter**, what plays and a refusal that says what still plays, proven in REAPER and Ardour. They differ on where the controls run.
+
+- The proposal set aside a separate program because it would have to find the right instance and carry choices back across a process boundary. Here the plug-in starts the program itself and hands it a socket, so there is nothing to find, and the plug-in sends [a bounded summary](#the-summary-always-fits) over that socket.
+- Its preferred file dialog, the desktop portal, would have to be written by hand against D-Bus inside the plug-in. A toolkit's own file dialog can use the portal with no D-Bus code of ours.
+- Its VSTGUI view serves VST3 only and has no screen-reader support. The window program serves every format.
+
+### How this sits with earlier decisions
+
+- **21 December 2026, native controls with the layout policy in shared C++.** Consistent: Qt or GTK is a third native toolkit, and the shared C++ model runs in the plug-in and supplies the text for both faces.
+- **21 December 2026, a custom vector interface is too much accessibility work.** This is the case against VSTGUI on Linux, where it has no accessibility at all.
+- **21 December 2026, a WebView is worth a prototype only if demand justifies it.** Route 2 is that prototype. Step 1 includes it at small cost because the two faces share everything else.
+- **24 October and 10 November 2026, no GTK or Qt inside a host.** Kept: the toolkit never enters the host's process.
+- **10 November 2026, the Linux window waits until Linux VST3 users ask.** Step 1 runs ahead of that, as it ships nothing and settles the route; steps 3 onwards still wait for jrp's word.
+
+## Sources
+
+Read on 22 December 2026.
+
+- [steinbergmedia/vstgui](https://github.com/steinbergmedia/vstgui) at commit `1dceb34`, cloned: `README.md`, `vstgui/CMakeLists.txt`, `vstgui/lib/platform/linux/`, the tags and the commit history.
+- [steinbergmedia/vst3_pluginterfaces](https://github.com/steinbergmedia/vst3_pluginterfaces) at commit `4f547e8` (VST 3.8.1), cloned: `gui/iplugview.h` and `gui/iwaylandframe.h`.
+- [BruteFIR 1.0o source](http://archive.ubuntu.com/ubuntu/pool/universe/b/brutefir/brutefir_1.0o.orig.tar.gz) from Ubuntu's archive: `CHANGES`, `brutefir.html` and `bflogic_cli.c`. Its own site could not be reached from here.
+- [VST 3.8.0 release notes](https://steinbergmedia.github.io/vst3_dev_portal/pages/Versions/Version+3.8.0.html), through a web search: Wayland support contributed with Studio One.
+- GTK's plans, through a web search: [the X11 backend's deprecation in GTK 4.18](https://www.phoronix.com/news/GTK-X11-Now-Deprecated), and [GTK 4 keeping X11 until its end of life](https://discourse.gnome.org/t/deprecated-x11-backend/30510). GNOME's [X11 session removal](https://blogs.gnome.org/alatiera/2025/06/08/the-x11-session-removal/).
+- For the chooser proposal, read on 21 December 2026: `x42/zconvo.lv2` at `05405cb`, `HiFi-LoFi/KlangFalter` at `a91da61`, `kronihias/mcfx` at `d7d7d4c`, `lsp-plugins/lsp-plugins-impulse-responses` at `048e3eb` and `lv2/lv2` at `3c57dae`.
+- Qt 6.4.2 as Ubuntu 24.04 packages it: the SPDX line in `QtWidgets/qwidget.h`, `QtGui/qwindow.h` and `QtCore/qobject.h`, and the package's copyright file.
+- Ubuntu's package lists for 22.04, 24.04 and 26.04 at `archive.ubuntu.com`: the GTK 3 and WebKitGTK versions and sections.
+- Convolver at `a8846de`: [`plugins/au/view_properties.hpp`](../../../plugins/au/view_properties.hpp), the [windows plan of 10 November](2026-11-10-windows-linux-plugin-windows.md), [live PCM and local control](../../develop/build.md#live-pcm-and-local-control) and [pull request 770](https://github.com/jrp2014/convolver/pull/770), the chooser proposal.

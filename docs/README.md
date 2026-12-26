@@ -187,6 +187,12 @@ guides and TODO.
 - [CLAP plug-in support](project/plans/2026-12-21-clap-adapter.md): what a
   fourth adapter would reuse and add, its latency rule, the window,
   packages, tests and host checks, the steps and the decisions for jrp.
+- [The Linux plug-in window](project/plans/2026-12-22-linux-plugin-window.md):
+  the toolkits compared (Qt 6, GTK 4 and 3, VSTGUI, a web page), how
+  other convolvers do it on Linux, choosing a filter there (what hosts
+  offer, the file dialog, sandboxes, use without a display), a window
+  program beside the plug-in, the trial of it, the steps and their checks,
+  and the decisions for jrp.
 - [Edges over the leading convolution plug-ins](project/plans/2026-11-06-edges-over-other-convolvers.md):
   what users need from impulse-response reverbs and room correction, what
   BruteFIR's users show and how open-source convolvers work,

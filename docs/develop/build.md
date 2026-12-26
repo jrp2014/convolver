@@ -360,6 +360,7 @@ x64:
 | `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
+| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the Qt 6 and GTK 4 window programs where those toolkits are installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
 | `CONVOLVER_PLUGINVAL`, `CONVOLVER_PLUGINVAL_ARGS` | empty | Optional pluginval executable and extra options for the host-compatibility tests |
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
@@ -623,6 +624,112 @@ Turtle files from `plugins/identities.json`, so the URIs and layouts have one
 source ([identities](plugin-identities.md)). The library exports only
 `lv2_descriptor`, so it cannot clash with a VST3 build or another version in the
 same host.
+
+### The Linux window prototype
+
+`CONVOLVER_BUILD_LINUX_WINDOW` builds the prototype of the Linux plug-in
+window (PLUG-112, step 1 of the
+[Linux window plan](../project/plans/2026-12-22-linux-plugin-window.md)).
+It is off in every preset and release build, so the published plug-in still
+has no window on Linux. With it, on Linux:
+
+- the VST3 plug-in offers a view (`plugins/vst3/editor_linux.cpp`) that
+  puts one plain window of its own in the host's X11 window (the holder,
+  `plugins/window/holder.cpp`), starts a window program from the folder its
+  own library is in with the holder to fill, and exchanges messages with it
+  over a socket pair (`plugins/window/`);
+- the plug-in is compiled against libxcb's headers (`libxcb1-dev`, which
+  `libx11-dev` brings) and is not linked with libxcb: it loads the library
+  itself when a host opens the window, so it scans, loads and plays without
+  it and without a display;
+- where Qt 6 (`qt6-base-dev`) and Xlib (`libx11-dev`) are installed, the
+  window program `convolver-window-qt6` is built and copied beside the
+  plug-in's library in its bundle, also when the plug-in alone is built
+  (`--target convolver_vst3`);
+- where GTK 4 with its X11 backend (`libgtk-4-dev`) and libX11-xcb
+  (`libx11-xcb-dev`) are installed, the window program
+  `convolver-window-gtk4` is built and copied the same way. The plug-in
+  starts the Qt 6 program when both are there; the environment's
+  `CONVOLVER_WINDOW_FACE=gtk4` names the other;
+- CTest gains `window.program` (the messages, starting, stopping and
+  collecting a program, and the holder's refusals without a display), which
+  needs no display, and `vst3.editor` (the view with a test as the host and
+  a scripted program in place of a real one). `vst3.editor` gives the view
+  real X11 windows: it starts an X server without a screen for itself
+  (`xvfb`), limited to 64 clients, and fails if any of the server's places
+  for clients has not come back after its cases, after 80 openings, or
+  after a host is killed with windows open. The test itself is an Xlib
+  program, so with the option on, a build with the VST3 tests needs
+  `libx11-dev` and stops at configuration without it;
+- CTest gains `window.headless`
+  ([`tests/window/headless_module.py`](../../tests/window/headless_module.py)):
+  the plug-in's library names no desktop library, and in a build without
+  sanitizers the VST3 SDK's validator scans and plays it with no display
+  while the dynamic linker loads none;
+- CTest gains `window.face.qt6.100`, `.150` and `.200`, and the same for
+  `gtk4`: each window program in a real X11 window at those desktop scales,
+  used through the accessibility interface, the pointer and the keyboard
+  ([`tests/window/faces_test.py`](../../tests/window/faces_test.py) lists
+  what it checks). Each starts a virtual display, a window manager and the
+  accessibility bus of its own, so it needs `xvfb`, `openbox`, `xdotool`,
+  `x11-utils`, `x11-xserver-utils` (for `xrdb`, which sets the text's size
+  as a desktop does for GTK), `dbus`, `at-spi2-core`, `python3-gi` and
+  `gir1.2-atspi-2.0`, and `imagemagick` for the picture it keeps in
+  `window/faces/` of the build folder and for comparing what is drawn;
+- where GNOME's window manager is installed and can manage an X11 screen
+  (`mutter` before version 50, so Ubuntu 24.04 and not 26.04 or CI),
+  CTest gains `window.face.qt6.mutter` and `window.face.gtk4.mutter`: the
+  same journey at 100% under Mutter, which composes the screen and tells a
+  toolkit when it has shown a picture. The GTK 4 program's window stayed
+  at its first picture under Mutter until it was told not to wait. Every
+  run of the journey makes Openbox's screen say what Mutter's says, which
+  is enough to bring that fault back, so the fix is guarded on any
+  machine;
+- where `mutter` and `Xwayland` are installed, CTest gains
+  `window.face.qt6.wayland` and `window.face.gtk4.wayland`: the same
+  journey at 100% in GNOME's Wayland session, with Mutter as the
+  compositor, no screen, and the X server Mutter starts for X11 programs
+  (CI installs both for its window job).
+  By hand, `--window-manager kwin-wayland` does the same with KDE's
+  compositor (`kwin_wayland`). The pointer and the keys are still the X
+  server's own, which a compositor does not see;
+- where Qt's GTK platform theme is installed (`qt6-gtk-platformtheme`),
+  CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
+  GTK's file dialog, which Qt shows in place of its own on a GNOME
+  desktop. That dialog is another library's, on a connection of its own
+  to the X server in the window program's process.
+
+Who owns each piece of the window's state, the states of one opening and
+what the two processes send each other are in the plan's
+[who owns what](../project/plans/2026-12-22-linux-plugin-window.md#who-owns-what);
+the code follows it. `convolver_window_suite` builds everything the
+`window` tests use. What was tried in Ardour, and what still needs a
+person at a desktop, is in the
+[record of 22 December 2026](../archive/test-results/2026-12-22-linux-window-ardour/README.md).
+On an Ubuntu desktop,
+[`tests/window/desktop_try.sh`](../../tests/window/desktop_try.sh) does all
+of this for a person trying the prototype: `prepare` installs the
+packages, fetches the SDK, builds, runs the `window` tests, puts the
+plug-in in `~/.vst3` and prints the steps to do by hand in Ardour;
+`run qt6 ardour` starts a host with a window program and the Convolver log
+in the work folder; `report` gathers the versions, the tests' results and
+that log into one file to send back.
+
+```sh
+cmake -S . -B build-window -DCMAKE_BUILD_TYPE=Debug \
+  -DCONVOLVER_BUILD_VST3=ON -DCONVOLVER_VST3_SDK="$PWD/build/sources/vst3sdk" \
+  -DCONVOLVER_BUILD_LINUX_WINDOW=ON
+cmake --build build-window --parallel 2 --target convolver_window_suite
+ctest --test-dir build-window -L window --output-on-failure
+```
+
+The face tests' host is a program of its own, for trying the window by
+hand on a Linux desktop without a plug-in host: `convolver_vst3_x11_host`
+in `window/` of the build folder opens the plug-in's window in a plain X11
+window and takes commands on standard input
+([`tests/vst3/x11_host.cpp`](../../tests/vst3/x11_host.cpp) lists them).
+The plug-in's log (`CONVOLVER_LOG`) says why a window did not open or
+closed.
 
 ## Supporting libraries
 

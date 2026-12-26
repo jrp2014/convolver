@@ -619,6 +619,28 @@ jobs:
             tests: -R '^vst3\.adapter$'
             cache: vst3-tsan-ubuntu-latest
             tsan: true
+          # PLUG-112, a prototype: the opt-in Linux window, which no other
+          # job builds. The plug-in's side against a scripted window program
+          # (window.program, vst3.editor), and the Qt 6 and GTK 4 faces of
+          # the program in a real X11 window under a virtual display at
+          # 100%, 150% and 200% (window.face.*, tests/window/faces_test.py),
+          # which needs the toolkits, a window manager and the accessibility
+          # bus. Not under GNOME's window manager: this machine's Mutter (50)
+          # no longer manages an X11 screen, so the tests under it are for
+          # machines with an older one.
+          - name: Linux window prototype (Debug, ASan and UBSan, Qt 6 and GTK 4)
+            configure: >-
+              -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_FFT_BACKEND=FFTW
+              -DCONVOLVER_BUILD_LINUX_WINDOW=ON
+            targets: convolver_window_suite
+            tests: -L window
+            cache: vst3-window-ubuntu-latest
+            tsan: false
+            window: true
+            packages: >-
+              qt6-base-dev qt6-gtk-platformtheme libgtk-4-dev libx11-dev libx11-xcb-dev xvfb
+              openbox xdotool x11-utils x11-xserver-utils dbus at-spi2-core python3-gi
+              gir1.2-atspi-2.0 imagemagick mutter xwayland
     env:
       # Every race is reported, with both threads' stacks, and any report
       # fails the test when it exits.
@@ -640,7 +662,7 @@ jobs:
           lock: vst3-sdk-lock
           sources: vst3sdk vst3-base vst3-cmake vst3-pluginterfaces vst3-public-sdk
       - name: Linux libraries
-        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev
+        run: scripts/apt_install.sh libfftw3-dev libsndfile1-dev ${{ matrix.packages }}
       # The newest compiler on this image (docs/develop/build.md#compilers-and-ci-machines).
       - uses: ./.github/actions/newest-compiler
         with:
@@ -677,11 +699,71 @@ jobs:
           object=$(find build-vst3 -path '*convolver_vst3_test_adapter.dir*' -name 'processor.cpp.o' | head -n 1)
           test -n "$object"
           nm "$object" | grep -c ' U __tsan_func_entry'
+      # A toolkit that CMake did not find would leave its tests out
+      # without a word: they must be there.
+      - name: Check that the faces are tested
+        if: matrix.window
+        run: |
+          ctest --test-dir build-vst3 -N -L window | tee window-tests.txt
+          grep -q 'window\.face\.qt6\.100' window-tests.txt
+          grep -q 'window\.face\.qt6\.150' window-tests.txt
+          grep -q 'window\.face\.qt6\.200' window-tests.txt
+          grep -q 'window\.face\.qt6\.wayland' window-tests.txt
+          grep -q 'window\.face\.qt6\.gtk-dialog' window-tests.txt
+          grep -q 'window\.face\.gtk4\.100' window-tests.txt
+          grep -q 'window\.face\.gtk4\.150' window-tests.txt
+          grep -q 'window\.face\.gtk4\.200' window-tests.txt
+          grep -q 'window\.face\.gtk4\.wayland' window-tests.txt
+          grep -q 'vst3\.editor' window-tests.txt
+          grep -q 'window\.program' window-tests.txt
+          grep -q 'window\.headless' window-tests.txt
+      # The plug-in is of no use without a window program beside its
+      # library: building the plug-in alone must put each there, and put it
+      # back when it has gone.
+      - name: Check that the plug-in's build brings its window programs
+        if: matrix.window
+        run: |
+          cmake --build build-vst3 --parallel --target convolver_vst3
+          for face in qt6 gtk4; do
+            program=$(find build-vst3 -path '*.vst3/*' -name "convolver-window-$face" | head -n 1)
+            test -x "$program"
+            rm "$program"
+            cmake --build build-vst3 --parallel --target convolver_vst3
+            test -x "$program"
+          done
+      # The same plug-in without sanitizers, whose library any program can
+      # load: the SDK's validator scans it and plays through it with no
+      # display named, and the dynamic linker loads nothing of the desktop
+      # (tests/window/headless_module.py). The instrumented build above can
+      # only check which libraries the plug-in's library names.
+      # Built with GCC, and the window's programs and tests with it, so
+      # that the prototype's code meets GCC's warnings as errors too: the
+      # job's other build is Clang's, and no other job builds this code.
+      - name: Check that the plug-in scans and plays with no display and no desktop library
+        if: matrix.window
+        run: |
+          cmake -S . -B build-headless -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_VST3=ON \
+            "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF \
+            -DCONVOLVER_BUILD_LINUX_WINDOW=ON
+          cmake --build build-headless --parallel --target convolver_window_suite
+          ctest --test-dir build-headless -V -R '^window\.headless$' | tee headless.txt
+          grep -q 'The SDK validator passed with no display' headless.txt
       # A test renamed away from the selection fails rather than passing unrun.
       - name: Test
         run: >-
           ctest --test-dir build-vst3 --output-on-failure --output-junit junit.xml
           --no-tests=error ${{ matrix.tests }}
+      # PLUG-112: a picture of each face at each scale and the list a screen
+      # reader is offered, kept from passing runs too: they are the record
+      # the faces are judged from.
+      - name: Keep the faces' pictures and accessibility lists
+        if: always() && matrix.window
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-window-faces
+          path: build-vst3/window/faces
+          if-no-files-found: warn
       - name: Explain a failure that may come from a new upstream release
         if: failure()
         run: python scripts/release/resolve.py explain-failure

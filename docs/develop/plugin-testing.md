@@ -656,8 +656,10 @@ archive has a different SHA-256, the step warns, names the new digest and
 skips the check rather than fail a change it does not concern; after
 checking the new release, record its digest in that file
 ([caches](ci.md#action-versions-and-dependency-caches)). The
-workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
-Linux side by side: every `vst3.*` test the build can run with ASan and
+workflow's `sanitizers` job (CI-36) runs three Debug builds with Clang on
+Linux side by side (the third is the
+[Linux window prototype](build.md#the-linux-window-prototype) with its
+`window` tests, under ASan and UBSan): every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an
 instrumented bundle, so they do not run there, and `vst3.load_timing` skips
 itself; no job loads an FFTW bundle in them, since FFTW plug-ins are not

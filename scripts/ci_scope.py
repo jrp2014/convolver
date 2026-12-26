@@ -18,7 +18,9 @@ changed file is one of these kinds:
 - one plug-in format's own files (CI-13): its adapter and its tests. These
   need that format's workflow. The macOS window that VST3 and the Audio Unit
   share (plugins/editor/mac/) counts as a format of its own here, needing
-  both formats' workflows (CI-26).
+  both formats' workflows (CI-26). So does the prototype of the Linux window
+  (plugins/window/, tests/window/; PLUG-112), which only the VST3 workflow's
+  Linux jobs build.
 - release files (CI-34): scripts/release/, tests/release/ and packaging/,
   apart from the few that other workflows use. Only the candidate workflow
   uses them.
@@ -226,6 +228,11 @@ FORMATS = {
     # The macOS window: only the VST3 and Audio Unit builds compile it, and
     # their tests (tests/vst3/editor_tests.mm, tests/au/editor_tests.mm) test it.
     'editor': ('plugins/editor/mac/',),
+    # The prototype of the Linux window (PLUG-112): a window program and the
+    # plug-in's side of it, which only the VST3 build with
+    # CONVOLVER_BUILD_LINUX_WINDOW compiles, in the VST3 workflow's Linux
+    # window job. No package carries it.
+    'window': ('plugins/window/', 'tests/window/'),
 }
 # Files in a format's folders that other builds use too: they count as code.
 SHARED = (
@@ -238,6 +245,7 @@ FORMAT_WORKFLOWS = {
     'au': {'au'},
     'lv2': {'lv2'},
     'editor': {'vst3', 'au'},
+    'window': {'vst3'},
 }
 # The files kept from published releases and the programs that check them
 # (COMPAT-1, CI-42). Three CTest entries read them: upgrade.cli, which the
@@ -747,6 +755,10 @@ def portable(path, kind):
     """Whether a changed file leaves a ready pull request portable (CI-84):
     it builds nothing, or only portable code that every platform builds."""
     if kind in LIGHT_KINDS:
+        return True
+    # The Linux window (PLUG-112), its build file included: the Linux jobs
+    # alone build any of it.
+    if kind == 'format:window':
         return True
     name = PurePosixPath(path).name
     return (

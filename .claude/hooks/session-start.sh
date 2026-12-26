@@ -139,13 +139,15 @@ install_pedalboard() {
   fi
 }
 
-# The plug-in host tests' tools: xvfb and ALSA for pluginval (JUCE needs an X server).
-# It installs in the background. The Ardour test needs Ardour's newest
-# release, which no package has: a session that needs it builds it (about
-# 20 minutes; docs/develop/plugin-testing.md#ardour-headless).
+# The plug-in host tests' tools: xvfb and ALSA for pluginval (JUCE needs an X
+# server), and Qt 6 and GTK 4 with the X11 test tools for the Linux window prototype
+# (PLUG-112). They install in the background. The Ardour test needs Ardour's
+# newest release, which no package has: a session that needs it builds it
+# (about 20 minutes; docs/develop/plugin-testing.md#ardour-headless).
 install_host_test_tools() {
   command -v apt-get >/dev/null || return 0
-  if command -v xvfb-run >/dev/null; then
+  if command -v xvfb-run >/dev/null && command -v xdotool >/dev/null &&
+     dpkg -s qt6-base-dev >/dev/null 2>&1 && dpkg -s libgtk-4-dev >/dev/null 2>&1; then
     return 0
   fi
   SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
@@ -156,8 +158,19 @@ install_host_test_tools() {
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         -o DPkg::Lock::Timeout=300 xvfb libasound2t64
     }
+    # The Linux window prototype (PLUG-112): its Qt 6 and GTK 4 faces, and
+    # what their test in a real X11 window uses. Separate, so that neither
+    # set stops the other.
+    window() {
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=300 \
+        qt6-base-dev qt6-gtk-platformtheme libgtk-4-dev libx11-dev libx11-xcb-dev \
+        openbox mutter xdotool x11-utils x11-xserver-utils dbus at-spi2-core python3-gi \
+        gir1.2-atspi-2.0 imagemagick
+    }
     install || { apt-get update -qq -o DPkg::Lock::Timeout=300 && install; } ||
-      echo "Could not install xvfb and ALSA; the pluginval tests need them." >&2' \
+      echo "Could not install xvfb and ALSA; the pluginval tests need them." >&2
+    window || { apt-get update -qq -o DPkg::Lock::Timeout=300 && window; } ||
+      echo "Could not install Qt 6, GTK 4 and the X11 test tools; the Linux window prototype needs them." >&2' \
     >/tmp/convolver-host-test-tools.log 2>&1 </dev/null &
 }
 
@@ -206,7 +219,7 @@ report_tools() {
     echo "clang++: $(clang++ --version 2>/dev/null | head -1 || echo missing)"
     echo "cmake: $(cmake --version 2>/dev/null | head -1 || echo missing)"
     if [ -x "$lint" ]; then echo "pre-commit: $lint"; else echo "pre-commit: missing"; fi
-    echo "xvfb installs in the background; its outcome: /tmp/convolver-host-test-tools.log"
+    echo "xvfb and the Linux window tools install in the background; their outcome: /tmp/convolver-host-test-tools.log"
     echo "Ardour test: build the newest Ardour first (docs/develop/plugin-testing.md#ardour-headless)"
     echo "$result"
   } >> "$status"
