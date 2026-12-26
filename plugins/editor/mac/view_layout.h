@@ -5,9 +5,16 @@
 #pragma once
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
+#include <string>
 #include <vector>
 
 namespace convolver::view {
+
+// UTF-8 text from the shared window model as a string.
+inline NSString* ns(const std::string& text) {
+    NSString* value = [NSString stringWithUTF8String:text.c_str()];
+    return value ? value : @"";
+}
 
 inline NSFont* body_font() {
     return [NSFont systemFontOfSize:[NSFont systemFontSize]];
@@ -99,6 +106,37 @@ inline NSTextField* wrapping(NSFont* font, NSColor* colour, CGFloat wide) {
     [text setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                    forOrientation:NSLayoutConstraintOrientationVertical];
     return text;
+}
+
+// Adds `part` to the end of `text`, with a paragraph style where one is given.
+inline void append_text(NSMutableAttributedString* text, NSString* part, NSFont* font,
+                        NSColor* colour, NSParagraphStyle* style = nil) {
+    NSMutableDictionary* attributes =
+        [@{NSFontAttributeName : font, NSForegroundColorAttributeName : colour} mutableCopy];
+    if (style)
+        attributes[NSParagraphStyleAttributeName] = style;
+    [text appendAttributedString:[[NSAttributedString alloc] initWithString:part
+                                                                 attributes:attributes]];
+}
+
+// Has VoiceOver say `words` once, about `view`.
+inline void say(NSView* view, NSString* words, NSAccessibilityPriorityLevel priority) {
+    NSAccessibilityPostNotificationWithUserInfo(
+        view, NSAccessibilityAnnouncementRequestedNotification,
+        @{NSAccessibilityAnnouncementKey : words,
+          NSAccessibilityPriorityKey : @(priority)});
+}
+
+// A disclosure triangle, named for VoiceOver by the words beside it.
+inline NSButton* disclosure(id target, SEL action, const char* name) {
+    NSButton* triangle = [[NSButton alloc] initWithFrame:NSZeroRect];
+    triangle.bezelStyle = NSBezelStyleDisclosure;
+    [triangle setButtonType:NSButtonTypePushOnPushOff];
+    triangle.title = @"";
+    triangle.target = target;
+    triangle.action = action;
+    triangle.accessibilityLabel = @(name);
+    return triangle;
 }
 
 inline NSStackView* stack(NSArray<NSView*>* views, NSUserInterfaceLayoutOrientation orientation,

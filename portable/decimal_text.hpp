@@ -65,6 +65,13 @@ inline std::string fixed_text(double value, int places, bool plus = false) {
 inline std::string general_text(double value, int significant, bool plus = false) {
     return printf_text(value, std::chars_format::general, significant, plus);
 }
+// `ascii` with a true minus sign when it starts with "-", as the plug-in
+// windows' controls write negative figures.
+inline std::string signed_text(std::string ascii) {
+    if (ascii.starts_with('-'))
+        ascii.replace(0, 1, "\u2212");
+    return ascii;
+}
 // The decimal number `text` starts with, after any spaces, read the same way
 // whatever follows it; none for text that does not start with one. Only the
 // number's own characters reach the stream: libc++ (macOS) also takes in

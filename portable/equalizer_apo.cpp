@@ -3,11 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <cstddef>
 #include <map>
-#include <stdexcept>
-#include <string_view>
 
 // Equalizer APO semantics this relies on, checked against its 1.4.2 sources:
 // - "Copy:" evaluates every assignment from the channels as they were before
@@ -31,15 +28,11 @@ namespace {
 // least one digit after the '.' (IO-9: std::to_chars, which needs macOS
 // 13.3 or later; it ignores the locale).
 std::string number(float value) {
-    if (std::isnan(value))
-        throw std::runtime_error("cannot format a gain for Equalizer APO");
     std::array<char, 64> buffer{};
-    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
-                                            std::chars_format::fixed);
-    if (error != std::errc{})
-        throw std::runtime_error("cannot format a gain for Equalizer APO");
-    std::string text(buffer.data(), end);
-    if (std::isfinite(value) && text.find('.') == std::string::npos)
+    const auto written = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
+                                       std::chars_format::fixed);
+    std::string text(buffer.data(), written.ptr);
+    if (text.find('.') == std::string::npos)
         text += ".0";
     return text;
 }
@@ -66,58 +59,44 @@ std::string describe(const Source& s) {
            std::to_string(c.output_channels) + (c.output_channels == 1 ? " output" : " outputs");
 }
 // Lines selecting channels with equal delays, then delaying them.
-void delays(std::string& out, const std::vector<std::size_t>& frames, std::size_t count,
-            std::string_view indent) {
+void delays(std::string& out, const std::vector<std::size_t>& frames, std::size_t count) {
     std::map<std::size_t, std::vector<std::size_t>> groups;
     for (std::size_t c = 0; c < count && c < frames.size(); ++c)
         if (frames[c] != 0)
             groups[frames[c]].push_back(c);
     for (const auto& [delay, channels] : groups) {
-        out += indent;
-        out += "Channel:";
+        out += "  Channel:";
         for (const auto c : channels)
             out += ' ' + device_channel(c);
         out += '\n';
-        out += indent;
-        out += "Delay: " + std::to_string(delay) + " samples\n";
+        out += "  Delay: " + std::to_string(delay) + " samples\n";
     }
 }
-class Impulses {
-  public:
-    explicit Impulses(std::vector<ImpulseFile>& files) : files_(files) {}
-    const std::string& name(int rate, const std::vector<float>& samples) {
-        for (const auto& f : files_)
-            if (f.sample_rate == rate && f.samples == samples)
-                return f.name;
-        files_.push_back(
-            {"ir-" + std::to_string(files_.size() + 1) + '-' + std::to_string(rate) + "Hz.wav",
-             rate, samples});
-        return files_.back().name;
-    }
-
-  private:
-    std::vector<ImpulseFile>& files_;
-};
-void body(std::string& out, const Source& s, std::size_t number, Impulses& impulses) {
+// The name of the file that holds `samples`, added to `files` when none does.
+const std::string& impulse_name(std::vector<ImpulseFile>& files, int rate,
+                                const std::vector<float>& samples) {
+    for (const auto& f : files)
+        if (f.sample_rate == rate && f.samples == samples)
+            return f.name;
+    files.push_back(
+        {"ir-" + std::to_string(files.size() + 1) + '-' + std::to_string(rate) + "Hz.wav", rate,
+         samples});
+    return files.back().name;
+}
+void body(std::string& out, const Source& s, std::size_t number,
+          std::vector<ImpulseFile>& impulses) {
     const auto& c = s.configuration;
-    const std::string_view indent = "  ";
     const auto channels = device_channels(c);
     out += "If: convolverFilter == " + std::to_string(number) + '\n';
     out += "  # Filter " + std::to_string(number) + ": " + describe(s) + '\n';
     if (std::ranges::any_of(c.input_delays, [](auto d) { return d != 0; })) {
         out += "  # Input delays\n";
-        delays(out, c.input_delays, c.input_channels, indent);
+        delays(out, c.input_delays, c.input_channels);
     }
-    // Paths with no input or no output contribute nothing.
-    std::vector<std::size_t> used;
-    for (std::size_t p = 0; p < c.paths.size(); ++p)
-        if (!c.paths[p].inputs.empty() && !c.paths[p].outputs.empty())
-            used.push_back(p);
-    if (!used.empty())
-        out += "  # Mix each path's input into a channel of its own\n";
-    for (std::size_t k = 0; k < used.size(); ++k) {
+    out += "  # Mix each path's input into a channel of its own\n";
+    for (std::size_t k = 0; k < c.paths.size(); ++k) {
         out += "  Copy: " + path_channel(k) + '=';
-        const auto& inputs = c.paths[used[k]].inputs;
+        const auto& inputs = c.paths[k].inputs;
         for (std::size_t r = 0; r < inputs.size(); ++r) {
             if (r)
                 out += '+';
@@ -127,16 +106,15 @@ void body(std::string& out, const Source& s, std::size_t number, Impulses& impul
     }
     // One Convolution per distinct impulse, on every path channel that uses it.
     std::vector<std::pair<std::string, std::vector<std::size_t>>> groups;
-    for (std::size_t k = 0; k < used.size(); ++k) {
-        const auto& name = impulses.name(c.sample_rate, c.paths[used[k]].impulse);
+    for (std::size_t k = 0; k < c.paths.size(); ++k) {
+        const auto& name = impulse_name(impulses, c.sample_rate, c.paths[k].impulse);
         auto it = std::ranges::find_if(groups, [&](const auto& g) { return g.first == name; });
         if (it == groups.end())
             groups.push_back({name, {k}});
         else
             it->second.push_back(k);
     }
-    if (!groups.empty())
-        out += "  # Filter each path\n";
+    out += "  # Filter each path\n";
     for (const auto& [name, members] : groups) {
         out += "  Channel:";
         for (const auto k : members)
@@ -146,8 +124,8 @@ void body(std::string& out, const Source& s, std::size_t number, Impulses& impul
     out += "  # Sum the paths into the outputs; channels without one are silent\n";
     for (std::size_t o = 0; o < channels; ++o) {
         std::string sum;
-        for (std::size_t k = 0; o < c.output_channels && k < used.size(); ++k)
-            for (const auto& route : c.paths[used[k]].outputs)
+        for (std::size_t k = 0; o < c.output_channels && k < c.paths.size(); ++k)
+            for (const auto& route : c.paths[k].outputs)
                 if (route.channel == o) {
                     if (!sum.empty())
                         sum += '+';
@@ -157,7 +135,7 @@ void body(std::string& out, const Source& s, std::size_t number, Impulses& impul
     }
     if (std::ranges::any_of(c.output_delays, [](auto d) { return d != 0; })) {
         out += "  # Output delays\n";
-        delays(out, c.output_delays, c.output_channels, indent);
+        delays(out, c.output_delays, c.output_channels);
     }
     out += "  Channel: all\nEndIf:\n";
 }
@@ -171,8 +149,6 @@ Export make_export(const std::vector<Source>& sources, const std::vector<std::st
     Export result;
     for (std::size_t i = 0; i < sources.size(); ++i) {
         const auto& c = sources[i].configuration;
-        if (c.sample_rate <= 0 || device_channels(c) == 0)
-            throw std::invalid_argument(sources[i].label + " has no sample rate or channels");
         const auto channels = device_channels(c);
         const auto earlier = std::ranges::find_if(result.filters, [&](const Filter& f) {
             return sources[f.source].configuration.sample_rate == c.sample_rate &&
@@ -212,8 +188,6 @@ Export make_export(const std::vector<Source>& sources, const std::vector<std::st
            "# Without a match every channel is silenced rather than played\n"
            "# unfiltered. Channel 1 here is Convolver's channel 0, in Windows\n"
            "# speaker order.\n\n";
-    if (result.filters.empty())
-        return result;
     out += "Eval: convolverFilter = 0\nEval: convolverChannels = 0\n";
     for (const bool exact : {true, false}) {
         out += exact ? "# A device with exactly the filter's channels\n"
@@ -258,10 +232,9 @@ Export make_export(const std::vector<Source>& sources, const std::vector<std::st
         out += "If: outputChannelCount > " + std::to_string(channel - 1) +
                "\n  If: convolverChannels < " + std::to_string(channel) +
                "\n    Copy: " + std::to_string(channel) + "=0.0\n  EndIf:\nEndIf:\n";
-    Impulses impulses(result.impulses);
     for (std::size_t n = 0; n < result.filters.size(); ++n) {
         out += '\n';
-        body(out, sources[result.filters[n].source], n + 1, impulses);
+        body(out, sources[result.filters[n].source], n + 1, result.impulses);
     }
     return result;
 }

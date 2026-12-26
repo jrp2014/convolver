@@ -945,8 +945,7 @@ the plan's Gain modes (12 November 2026); its meters follow later
   point of each parameter queue in `process()`, as the SDK examples do, and
   hands Gain and Mix to the processor on every call. A Gain within 1e-5 dB
   of 0 counts as 0 dB, because hosts that keep normalized values as float
-  cannot send 0 dB exactly, and a project reset to the default must still
-  save as version 1 or 2. A normalized value that is not a number counts as
+  cannot send 0 dB exactly. A normalized value that is not a number counts as
   the parameter's default, as on the Audio Unit, in the processor's
   conversions and in the controller's `getParamStringByValue`,
   `normalizedParamToPlain` and `plainParamToNormalized` (the SDK's list

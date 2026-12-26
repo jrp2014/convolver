@@ -110,9 +110,8 @@ class ProcessorLink {
     virtual AudioTrace audio_trace() const noexcept = 0;
     // PLUG-22: the controller state's name, shown while that filter plays.
     virtual void offer_name(const std::string& name, const std::string& identity) = 0;
-    // DIAG-1: explain processing faults; `only_if_due`: at most every ten
-    // seconds, as the window asks often.
-    virtual void explain_faults(bool only_if_due) = 0;
+    // DIAG-1: explains processing faults in the log, now.
+    virtual void explain_faults() = 0;
     // PLUG-10: the playing processor's output meters (none while the host
     // has the plug-in stopped), and the window's Clear Peaks.
     virtual std::optional<HostMeters> meters() = 0;

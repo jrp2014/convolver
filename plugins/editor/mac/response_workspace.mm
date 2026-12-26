@@ -14,11 +14,6 @@ using convolver::ResponseAnalysis;
 namespace {
 constexpr double no_value = std::numeric_limits<double>::quiet_NaN();
 
-NSString* ns(const std::string& text) {
-    NSString* value = [NSString stringWithUTF8String:text.c_str()];
-    return value ? value : @"";
-}
-
 // The plot's figures: tick labels, end labels and landmarks, in the
 // caption font with digits of one width.
 NSFont* plot_font() {
@@ -86,24 +81,35 @@ NSColor* curve_colour(CurveColour colour, std::size_t shade) {
                   }];
 }
 
+void set_dash(NSBezierPath* path, LineDash dash) {
+    const auto pattern = dash_pattern(dash);
+    if (pattern.empty())
+        return;
+    const std::vector<CGFloat> lengths(pattern.begin(), pattern.end());
+    [path setLineDash:lengths.data() count:static_cast<NSInteger>(lengths.size()) phase:0];
+}
+
+void draw_line(NSPoint from, NSPoint to, CGFloat width, NSColor* colour,
+               LineDash dash = LineDash::solid) {
+    NSBezierPath* line = [NSBezierPath bezierPath];
+    [line moveToPoint:from];
+    [line lineToPoint:to];
+    line.lineWidth = width;
+    set_dash(line, dash);
+    [colour setStroke];
+    [line stroke];
+}
+
 // A small swatch of a curve's colour and line pattern, for its legend entry.
 NSImage* swatch(CurveColour colour, std::size_t shade, LineDash dash) {
-    const auto pattern = dash_pattern(dash);
-    return [NSImage imageWithSize:NSMakeSize(22, 10)
-                          flipped:NO
-                   drawingHandler:^BOOL(NSRect rect) {
-                     NSBezierPath* line = [NSBezierPath bezierPath];
-                     [line moveToPoint:NSMakePoint(1, NSMidY(rect))];
-                     [line lineToPoint:NSMakePoint(NSMaxX(rect) - 1, NSMidY(rect))];
-                     line.lineWidth = 2;
-                     if (!pattern.empty()) {
-                         std::vector<CGFloat> p(pattern.begin(), pattern.end());
-                         [line setLineDash:p.data() count:static_cast<NSInteger>(p.size()) phase:0];
-                     }
-                     [curve_colour(colour, shade) setStroke];
-                     [line stroke];
-                     return YES;
-                   }];
+    return [NSImage
+         imageWithSize:NSMakeSize(22, 10)
+               flipped:NO
+        drawingHandler:^BOOL(NSRect rect) {
+          draw_line(NSMakePoint(1, NSMidY(rect)), NSMakePoint(NSMaxX(rect) - 1, NSMidY(rect)), 2,
+                    curve_colour(colour, shade), dash);
+          return YES;
+        }];
 }
 
 // A label in the plot's font with a halo of the plot's background, so it
@@ -378,12 +384,8 @@ NSString* legend_title(const LegendEntry& e) {
         // The grid: hairlines, heavier at 0 dB.
         for (const auto& t : p.y.ticks) {
             const CGFloat y = py(t.value);
-            NSBezierPath* g = [NSBezierPath bezierPath];
-            [g moveToPoint:NSMakePoint(NSMinX(r), y)];
-            [g lineToPoint:NSMakePoint(NSMaxX(r), y)];
-            g.lineWidth = t.heavy ? 1 : hairline;
-            [(t.heavy ? [NSColor tertiaryLabelColor] : [NSColor separatorColor]) setStroke];
-            [g stroke];
+            draw_line(NSMakePoint(NSMinX(r), y), NSMakePoint(NSMaxX(r), y), t.heavy ? 1 : hairline,
+                      t.heavy ? [NSColor tertiaryLabelColor] : [NSColor separatorColor]);
             if (!t.label.empty()) {
                 const CGFloat w = text_width(t.label);
                 draw_label(ns(t.label), NSMakePoint(NSMinX(r) - 6 - w, y - line / 2),
@@ -392,12 +394,8 @@ NSString* legend_title(const LegendEntry& e) {
         }
         for (const auto& t : p.x.ticks) {
             const CGFloat x = px(t.value);
-            NSBezierPath* g = [NSBezierPath bezierPath];
-            [g moveToPoint:NSMakePoint(x, NSMinY(r))];
-            [g lineToPoint:NSMakePoint(x, NSMaxY(r))];
-            g.lineWidth = hairline;
-            [[NSColor separatorColor] setStroke];
-            [g stroke];
+            draw_line(NSMakePoint(x, NSMinY(r)), NSMakePoint(x, NSMaxY(r)), hairline,
+                      [NSColor separatorColor]);
         }
         if (n + 1 == content_.panels.size()) {
             const auto places = [self axisPlaces:r];
@@ -433,11 +431,7 @@ NSString* legend_title(const LegendEntry& e) {
             }
             path.lineWidth = k.width;
             path.lineJoinStyle = NSLineJoinStyleRound;
-            const auto pattern = dash_pattern(k.dash);
-            if (!pattern.empty()) {
-                std::vector<CGFloat> d(pattern.begin(), pattern.end());
-                [path setLineDash:d.data() count:static_cast<NSInteger>(d.size()) phase:0];
-            }
+            set_dash(path, k.dash);
             NSColor* colour = curve_colour(k.colour, k.shade);
             [(k.faint ? with_alpha(colour, 0.4) : colour) setStroke];
             [path stroke];
@@ -452,17 +446,9 @@ NSString* legend_title(const LegendEntry& e) {
         // PLUG-123: in the text colour, after a sample of the curve's line.
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             const auto& k = *labelled[i];
-            NSBezierPath* sample = [NSBezierPath bezierPath];
-            [sample moveToPoint:NSMakePoint(NSMaxX(r) + 6, at[i] + line / 2)];
-            [sample lineToPoint:NSMakePoint(NSMaxX(r) + 18, at[i] + line / 2)];
-            sample.lineWidth = 2;
-            const auto pattern = dash_pattern(k.dash);
-            if (!pattern.empty()) {
-                std::vector<CGFloat> d(pattern.begin(), pattern.end());
-                [sample setLineDash:d.data() count:static_cast<NSInteger>(d.size()) phase:0];
-            }
-            [curve_colour(k.colour, k.shade) setStroke];
-            [sample stroke];
+            draw_line(NSMakePoint(NSMaxX(r) + 6, at[i] + line / 2),
+                      NSMakePoint(NSMaxX(r) + 18, at[i] + line / 2), 2,
+                      curve_colour(k.colour, k.shade), k.dash);
             draw_label(ns(k.label), NSMakePoint(NSMaxX(r) + 6 + end_label_sample, at[i]),
                        [NSColor labelColor], NO);
         }
@@ -504,16 +490,10 @@ NSString* legend_title(const LegendEntry& e) {
             const auto& p = content_.panels[n];
             const NSRect r = rects[n];
             const CGFloat cx = NSMinX(r) + p.x.fraction(x) * NSWidth(r);
-            NSBezierPath* c = [NSBezierPath bezierPath];
-            [c moveToPoint:NSMakePoint(cx, NSMinY(r))];
-            [c lineToPoint:NSMakePoint(cx, NSMaxY(r))];
-            c.lineWidth = 1;
-            [[NSColor labelColor] setStroke];
-            [c stroke];
+            draw_line(NSMakePoint(cx, NSMinY(r)), NSMakePoint(cx, NSMaxY(r)), 1,
+                      [NSColor labelColor]);
         }
     }
-    if (self.window.firstResponder == self)
-        NSSetFocusRingStyle(NSFocusRingOnly);
 }
 
 // The panel and its position under `point`, in its own units.
@@ -601,11 +581,7 @@ NSString* legend_title(const LegendEntry& e) {
     }
     self.cursorX = cursor_key(content_, [self cursorPosition], *key, shift);
     // VoiceOver says where the cursor is now, as it changes.
-    NSAccessibilityPostNotificationWithUserInfo(
-        self, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey : ns(cursor_text(content_, [self cursorPosition])),
-            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityMedium)
-        });
+    say(self, ns(cursor_text(content_, [self cursorPosition])), NSAccessibilityPriorityMedium);
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -840,7 +816,7 @@ NSString* legend_title(const LegendEntry& e) {
     _advisoryField.accessibilityLabel = @"Advisory";
     widths_.prose_text(_advisoryField);
     [self add:_advisoryField after:4];
-    _moreButton = [self disclosure:@selector(moreToggled:) name:words::more_about_filter];
+    _moreButton = disclosure(self, @selector(moreToggled:), words::more_about_filter);
     moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
                      NSUserInterfaceLayoutOrientationHorizontal, 2);
     [self add:moreRow_ after:2];
@@ -848,7 +824,7 @@ NSString* legend_title(const LegendEntry& e) {
     _moreField.accessibilityLabel = @(words::more_about_filter);
     widths_.prose_text(_moreField);
     [self add:_moreField after:4];
-    _decayButton = [self disclosure:@selector(decayToggled:) name:words::decay_times_by_band];
+    _decayButton = disclosure(self, @selector(decayToggled:), words::decay_times_by_band);
     decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],
                       NSUserInterfaceLayoutOrientationHorizontal, 2);
     [self add:decayRow_ after:2];
@@ -987,17 +963,6 @@ NSString* legend_title(const LegendEntry& e) {
     return item;
 }
 
-- (NSButton*)disclosure:(SEL)action name:(const char*)name {
-    NSButton* b = [[NSButton alloc] initWithFrame:NSZeroRect];
-    b.bezelStyle = NSBezelStyleDisclosure;
-    [b setButtonType:NSButtonTypePushOnPushOff];
-    b.title = @"";
-    b.target = self;
-    b.action = action;
-    b.accessibilityLabel = @(name);
-    return b;
-}
-
 - (convolver::view::ResponseContent)content {
     return content_;
 }
@@ -1101,19 +1066,10 @@ NSString* legend_title(const LegendEntry& e) {
     _headlineField.font = routing ? small_font()
                                   : [NSFont systemFontOfSize:[NSFont systemFontSize]
                                                       weight:NSFontWeightSemibold];
-    NSMutableAttributedString* try_text = [[NSMutableAttributedString alloc]
-        initWithString:[@(words::try_label) stringByAppendingString:@" "]
-            attributes:@{
-                NSFontAttributeName : body_font(),
-                NSForegroundColorAttributeName : secondary_text()
-            }];
-    [try_text
-        appendAttributedString:[[NSAttributedString alloc]
-                                   initWithString:ns(f.try_line)
-                                       attributes:@{
-                                           NSFontAttributeName : body_font(),
-                                           NSForegroundColorAttributeName : [NSColor labelColor]
-                                       }]];
+    NSMutableAttributedString* try_text = [[NSMutableAttributedString alloc] init];
+    append_text(try_text, [@(words::try_label) stringByAppendingString:@" "], body_font(),
+                secondary_text());
+    append_text(try_text, ns(f.try_line), body_font(), [NSColor labelColor]);
     _tryField.attributedStringValue = try_text;
     _tryField.hidden = f.try_line.empty() || routing;
     _advisoryField.stringValue = f.advisory.empty() ? @"" : ns("\u26a0\ufe0e " + f.advisory);
@@ -1321,11 +1277,7 @@ NSString* legend_title(const LegendEntry& e) {
     // Said once, as the selection changes.
     const auto at = std::ranges::find(content_.legend, output, &LegendEntry::output);
     if (at != content_.legend.end())
-        NSAccessibilityPostNotificationWithUserInfo(
-            _plot, NSAccessibilityAnnouncementRequestedNotification, @{
-                NSAccessibilityAnnouncementKey : ns(at->label + " selected"),
-                NSAccessibilityPriorityKey : @(NSAccessibilityPriorityMedium)
-            });
+        say(_plot, ns(at->label + " selected"), NSAccessibilityPriorityMedium);
 }
 
 - (void)viewChosen:(NSPopUpButton*)menu {
@@ -1436,12 +1388,8 @@ NSString* legend_title(const LegendEntry& e) {
     // PLUG-111: the answer stands in Plot options' title, where Copy Data was
     // chosen, as it does in Copy Diagnostics' button.
     [_optionsMenu itemAtIndex:0].title = @(copied ? words::copied : words::copy_failed);
-    NSAccessibilityPostNotificationWithUserInfo(
-        _optionsMenu, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey :
-                @(copied ? words::data_copied : words::data_not_copied),
-            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
-        });
+    say(_optionsMenu, @(copied ? words::data_copied : words::data_not_copied),
+        NSAccessibilityPriorityHigh);
     const NSUInteger press = ++copies_;
     __weak CONVOLVER_RESPONSE_WORKSPACE* weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(copied_ms) *

@@ -2,9 +2,9 @@
 // VST3-11: Convolver's window, the view the host gets from
 // Controller::createView(ViewType::kEditor). On macOS it is the Audio Unit's
 // AppKit window (plugins/editor/mac/) behind an IPlugView of type
-// kPlatformTypeNSView, built on the SDK's EditorView (editor.mm). Windows and
-// Linux have no window yet (VST3-12, VST3-13): there it is null, and hosts
-// show their generic controls.
+// kPlatformTypeNSView, built on the SDK's EditorView (editor.mm); on Windows
+// it is a Win32 one (editor_win.cpp, VST3-12). Linux has no window yet
+// (VST3-13): there it is null, and hosts show their generic controls.
 #pragma once
 #include "pluginterfaces/gui/iplugview.h"
 

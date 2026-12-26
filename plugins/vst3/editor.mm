@@ -170,8 +170,8 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
     // Bypass: the plug-in's bypass parameter, edited as the settings are, so
     // the host's own bypass button, automation and undo follow it.
     CONVOLVER_SETTING* bypass = setting(link_, bypass_id, ConvolverSettingKind::bypass);
-    // A chosen or dropped file goes to the processor by path, in a message:
-    // the processor reads it, as for a state the host restores.
+    // A chosen or dropped file goes to the processor by path, through the
+    // controller: the processor reads it, as for a state the host restores.
     ConvolverFileLoader loader = ^BOOL(NSString* path) {
       Controller* c = held->controller;
       const char* utf8 = path.UTF8String;

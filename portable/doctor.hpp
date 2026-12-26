@@ -69,7 +69,7 @@ struct Report {
 // The parts, for the tests.
 
 // The machine a Windows executable or library (PE file) is built for.
-enum class Machine { not_windows, x86, x64, arm64, arm64ec, other };
+enum class Machine { not_windows, x86, x64, arm64, other };
 [[nodiscard]] Machine machine_in(std::string_view file);
 // The libraries it names in its import table, as written there (load-time
 // imports only: delay-loaded ones need not be present to load it).
