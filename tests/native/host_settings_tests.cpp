@@ -58,6 +58,7 @@ Configuration random_filter(std::mt19937& random, std::size_t inputs, std::size_
 std::vector<float> play(HostProcessor& host, const std::vector<float>& input, std::size_t inputs,
                         std::size_t outputs, std::size_t callback) {
     const auto frames = input.size() / inputs;
+    const bool mono_sample = inputs == 1 && outputs == 1 && callback == 1;
     std::vector<float> output(frames * outputs);
     std::vector<float> in_block(inputs * callback), out_block(outputs * callback);
     std::vector<const float*> in(inputs);
@@ -71,10 +72,12 @@ std::vector<float> play(HostProcessor& host, const std::vector<float>& input, st
         for (std::size_t t = 0; t < n; ++t)
             for (std::size_t c = 0; c < inputs; ++c)
                 in_block[c * callback + t] = input[(done + t) * inputs + c];
+        if (mono_sample)
+            out_block[0] = 0; // Start each per-sample call with a fresh result.
         audio_thread = true;
         const bool ok = host.process(in, out, n);
         audio_thread = false;
-        require(ok, "the host refused a callback");
+        require(ok, mono_sample ? "per-sample call refused" : "the host refused a callback");
         for (std::size_t t = 0; t < n; ++t)
             for (std::size_t c = 0; c < outputs; ++c)
                 output[(done + t) * outputs + c] = out_block[c * callback + t];
@@ -82,8 +85,8 @@ std::vector<float> play(HostProcessor& host, const std::vector<float>& input, st
     return output;
 }
 
-std::vector<float> noise(std::mt19937& random, std::size_t samples, float level = .5f) {
-    std::uniform_real_distribution<float> sample(-level, level);
+std::vector<float> noise(std::mt19937& random, std::size_t samples) {
+    std::uniform_real_distribution<float> sample(-.5f, .5f);
     std::vector<float> v(samples);
     for (auto& x : v)
         x = sample(random);
@@ -225,19 +228,8 @@ Configuration tap_filter(float tap, int rate = 48000) {
 
 // The output for constant input 1 through a one-tap filter, one call per
 // sample, so that each frame shows the gain applied to it.
-std::vector<float> per_sample(HostProcessor& host, std::size_t frames, float level = 1) {
-    std::vector<float> out(frames);
-    for (std::size_t t = 0; t < frames; ++t) {
-        float in = level, result = 0;
-        const float* ins[] = {&in};
-        float* outs[] = {&result};
-        audio_thread = true;
-        const bool ok = host.process(ins, outs, 1);
-        audio_thread = false;
-        require(ok, "per-sample call refused");
-        out[t] = result;
-    }
-    return out;
+std::vector<float> per_sample(HostProcessor& host, std::size_t frames) {
+    return play(host, std::vector<float>(frames, 1.f), 1, 1, 1);
 }
 
 // A change of gain or mix ramps linearly over 64 frames, never in one step.

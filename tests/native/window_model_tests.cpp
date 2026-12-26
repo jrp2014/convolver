@@ -55,6 +55,7 @@ HostReport sample_report() {
     r.mix_note = "No dry signal.";
     r.reference = {{"Filter file", "/filters/room.cfg"}, {"Software", "Convolver 0.13.6"}};
     r.log_path = "/logs/convolver.log";
+    // PLUG-55: the dimmed Gain slider is placed from the number, not its text.
     r.gain_played = "-7.3";
     r.gain_played_db = -7.25;
     return r;
@@ -96,36 +97,19 @@ void content_tests() {
     require(c.status_name == "Load failed" && c.tone == StatusTone::failure &&
                 c.symbol == StatusSymbol::failed,
             "status look");
-    require(c.title == "Convolver 0.13.6, VST3 #1 in REAPER", "title");
+    require(static_cast<const HostWindowFacts&>(c) == static_cast<const HostWindowFacts&>(fields),
+            "the window must copy the title, filter name and facts, audio facts, reference lines, "
+            "settings facts, the gain played and paths from the report");
     require(c.problem == "The file was refused." && c.plays == "The earlier filter still plays." &&
                 c.cause == "Its sample rate is 48000 Hz." &&
                 c.fix == "Choose a filter made for 44100 Hz." && c.note == "A note.",
             "message parts");
     require(c.boxed() && c.message_shown(), "a problem is boxed");
     require(c.action == WindowAction::choose_filter, "Choose is the fix's action");
-    require(c.filter_name == "room.cfg", "filter name");
     // PLUG-40: after a refusal the Fix says what to do; no drop hint.
     require(c.filter_note() == "Could not load “room-48k.wav”.",
             "filter note after a refusal: " + c.filter_note());
-    require(c.facts_shown && c.filter_rate == "44100 Hz" && c.filter_channels == "2 in → 2 out" &&
-                c.filter_length == "1.37 s" && c.filter_taps == "65536 taps" &&
-                c.filter_speakers.empty(),
-            "the filter's facts");
-    require(c.audio.size() == 2 && c.audio[0].label == "Host sample rate" &&
-                c.audio[0].value == "44100 Hz" && c.audio[0].note.empty() && !c.audio[0].problem &&
-                c.audio[0].help == "The host's rate." && c.audio[1].problem &&
-                c.audio[1].note == "(the filter has 2 inputs)",
-            "audio facts");
-    require(c.reference.size() == 2 && c.reference[0].first == "Filter file" &&
-                c.reference[0].second == "/filters/room.cfg" && c.reference[1].first == "Software",
-            "reference lines");
-    require(c.mix_note == "No dry signal." && c.sample_rate == 44100 && c.latency_waits,
-            "settings facts");
-    // PLUG-55: the dimmed Gain slider is placed from the number, not its text.
-    require(c.gain_played == "-7.3" && c.gain_played_db == -7.25, "the gain played");
-    require(c.log_path == "/logs/convolver.log" && c.filter_path == "/filters/room.cfg" &&
-                c.filter_files == fields.filter_files,
-            "paths");
+    require(c.facts_shown, "the filter's facts");
     // The same report shows the same content: no redraw.
     require(window_content(&fields, true, true) == c, "equal content for an equal report");
 
@@ -1476,14 +1460,9 @@ void refresh_tests() {
     const auto clipped = speakers_update(playing, over, false);
     require(clipped && clipped->over_changed && clipped->announce && !clipped->lay_out,
             "samples newly over full scale are announced once");
-    const auto still = speakers_update(
-        over,
-        [&] {
-            auto more = over;
-            more.summary = "Peak +6.0 dBFS on Out 1; 4 samples over full scale";
-            return more;
-        }(),
-        false);
+    auto more = over;
+    more.summary = "Peak +6.0 dBFS on Out 1; 4 samples over full scale";
+    const auto still = speakers_update(over, more, false);
     require(still && !still->over_changed && !still->announce, "still over: not said again");
     const auto cleared = speakers_update(over, playing, false);
     require(cleared && cleared->over_changed && !cleared->announce, "Clear Peaks: not said");

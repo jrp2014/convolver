@@ -48,6 +48,14 @@ Configuration filter(int rate, std::size_t channels) {
         c.paths.push_back({{1.f, .5f, .25f}, {{i, 1}}, {{i, 1}}});
     return c;
 }
+constexpr HostLayout two_to_four{44100, 2, 4};
+Configuration crossover_filter() {
+    Configuration c{
+        two_to_four.sample_rate, two_to_four.inputs, two_to_four.outputs, 0, {}, {}, {}};
+    for (std::size_t i = 0; i < c.output_channels; ++i)
+        c.paths.push_back({{1.f}, {{i % c.input_channels, 1}}, {{i, 1}}});
+    return c;
+}
 const HostFact& fact(const HostReport& r, const std::string& label) {
     for (const auto& f : r.audio)
         if (f.label == label)
@@ -289,12 +297,8 @@ void cases() {
          {"The input plays unfiltered", "silent", "Fix:"}},
         {"bypassed, unequal counts",
          [&] {
-             const HostLayout two_to_four{44100, 2, 4, 0, 0};
-             Configuration c{44100, 2, 4, 0, {}, {}, {}};
-             for (std::size_t i = 0; i < 4; ++i)
-                 c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
              HostFilter f(8);
-             f.load(HostState{c}, two_to_four, [](const HostPlayback&) {});
+             f.load(HostState{crossover_filter()}, two_to_four, [](const HostPlayback&) {});
              auto bypassed = facts(two_to_four);
              bypassed.bypassed = true;
              return host_report(f, bypassed);
@@ -422,13 +426,9 @@ void cases() {
          {"keeps playing"}},
         {"fault, bypassed, unequal counts",
          [&] {
-             const HostLayout two_to_four{44100, 2, 4, 0, 0};
-             Configuration c{44100, 2, 4, 0, {}, {}, {}};
-             for (std::size_t i = 0; i < 4; ++i)
-                 c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
              auto bypassed = facts(two_to_four);
              bypassed.bypassed = true;
-             return fault_report(bypassed, c);
+             return fault_report(bypassed, crossover_filter());
          },
          HostStatus::fault,
          {.plays = {"Bypass is on", "silent"}},
@@ -555,12 +555,8 @@ void cases() {
                              "Status: Bypassed: the input plays unfiltered.\n"),
                 "ordinary dry bypass: " + dry_report.plays + " | " + dry_report.status.text);
 
-        const HostLayout two_to_four{44100, 2, 4, 0, 0};
-        Configuration xover{44100, 2, 4, 0, {}, {}, {}};
-        for (std::size_t i = 0; i < 4; ++i)
-            xover.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
         HostFilter silent_filter(8);
-        silent_filter.load(HostState{xover}, two_to_four, [](const HostPlayback&) {});
+        silent_filter.load(HostState{crossover_filter()}, two_to_four, [](const HostPlayback&) {});
         auto xb = facts(two_to_four);
         xb.bypassed = true;
         const auto xover_report = host_report(silent_filter, xb);
@@ -2103,13 +2099,9 @@ void kept_list() {
     s = host_status(f, six, true, {});
     require(contains(s.text, "Filter loaded: 48000 Hz, 2 in, 6 out."), "playing: " + s.text);
     r = host_report(f, facts(six));
-    require(std::any_of(r.reference.begin(), r.reference.end(),
-                        [](const auto& fact) {
-                            return fact.first == "List entry" &&
-                                   fact.second ==
-                                       "crossover.cfg (entry 2; the list keeps 2 entries)";
-                        }),
-            "the window does not name the entry that plays");
+    const auto playing_entry = reference(r, "List entry");
+    require(playing_entry == "crossover.cfg (entry 2; the list keeps 2 entries)",
+            "the window does not name the entry that plays: " + playing_entry);
     // What is saved is the list, whichever entry plays.
     const auto saved = f.snapshot();
     require(saved.list == list && !saved.configuration, "the snapshot is not the list");
@@ -2138,14 +2130,9 @@ void kept_list() {
     unknown_facts.tail_frames = tail.frames;
     unknown_facts.tail_rate = tail.rate;
     r = host_report(unknown, unknown_facts);
-    const auto fact = [&](const std::string& label) -> std::string {
-        for (const auto& [name, value] : r.reference)
-            if (name == label)
-                return value;
-        return {};
-    };
+    const auto pending_entry = reference(r, "List entry");
     require(
-        fact("List entry") ==
+        pending_entry ==
                 "none yet: chosen when the host starts the plug-in (the list keeps 2 entries)" &&
             r.filter_rate == "48000 Hz" && contains(r.filter_channels, ", ") &&
             std::none_of(
@@ -2154,7 +2141,7 @@ void kept_list() {
             r.gain_played.empty() && r.mix_note.empty() && r.bypass_silence.empty() &&
             contains(r.plays, "Waiting for the host's sample rate and channels to select a list "
                               "entry"),
-        "the window before the host is known: " + fact("List entry") + "; " + r.filter_channels);
+        "the window before the host is known: " + pending_entry + "; " + r.filter_channels);
     // A list of crossovers, one per rate, has no dry signal whichever entry
     // plays, so that is said before the start too; its length is its
     // longest entry in time (48 kHz, 1000 taps: 20.8 ms), its taps the most
@@ -2535,12 +2522,8 @@ void bypass_follows_status() {
     };
     {
         // A crossover: no dry signal, so bypass fades to silence.
-        const HostLayout two_to_four{44100, 2, 4, 0, 0};
-        Configuration c{44100, 2, 4, 0, {}, {}, {}};
-        for (std::size_t i = 0; i < 4; ++i)
-            c.paths.push_back({{1.f}, {{i % 2, 1}}, {{i, 1}}});
         HostFilter f(8);
-        f.load(HostState{c}, two_to_four, [](const HostPlayback&) {});
+        f.load(HostState{crossover_filter()}, two_to_four, [](const HostPlayback&) {});
         all.push_back({"crossover", host_report(f, bypassed(two_to_four)), true});
     }
     {
