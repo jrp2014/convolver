@@ -203,8 +203,9 @@ pre-commit runs it whenever the file changes.
   VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
-  the window's Response view, resizing and keys in a host, on macOS and
-  on Windows; Convolver Doctor on a Windows desktop; the gain reduction meter in Studio One; foobar2000, Pedalboard and
+  every place the keyboard reaches in the window and its size changed by
+  dragging, in a host, on macOS and on Windows; closing the window while Response is still working out a
+  filter; the 32-bit Windows plug-in in a host, by hand; the gain reduction meter in Studio One; foobar2000, Pedalboard and
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
@@ -248,6 +249,14 @@ pre-commit runs it whenever the file changes.
   keyboard focus in Response's legend, in the Windows window and the Audio
   Unit's; a list's file changed between two readings; and an LV2 host that
   refuses the reply of a load.
+- <!-- full releases --> By hand on this release's Windows files, in 64-bit
+  REAPER at 200% scaling on Windows 11 on Arm: setup stopping while REAPER
+  held an earlier version, then upgrading it once REAPER was no longer
+  running; a mark's words in the Response plot clear of its ring; the keyboard in
+  Response's legend; a typed Gain applied by a click on Response's text;
+  high contrast turned on and off with a refusal showing; and both copies
+  of Convolver Doctor. On macOS, Response's cursor dragged past both ends of
+  the plot in REAPER.
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
