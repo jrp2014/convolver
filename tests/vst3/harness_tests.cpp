@@ -167,7 +167,6 @@ class Vst3 final : public test::Adapter {
     }
     HostApplication context_;
     std::unique_ptr<convolver::vst3::Processor> processor_;
-    test::Setup setup_;
     bool active_ = false, bypass_ = false, pending_bypass_ = false;
     std::uint64_t silent_outputs_ = 0;
 };

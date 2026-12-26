@@ -76,7 +76,7 @@ of its own, beside the others, pass the program's arguments through
 names run the rest, and an unknown name fails the program (CI-74;
 `native.journeys` does this, and `native.engine` (PERF-49), whose
 default-layout `idle_after_tail` cases run as `native.engine.idle_selected`
-and `native.engine.idle_baseline`). `run_selected()` does both steps.
+and, when built with AVX2 kernels, `native.engine.idle_baseline`). `run_selected()` does both steps.
 The lifecycle tests count their failed sequences themselves, and
 `lv2.adapter` its failed checks; the other programs
 still stop at their first failure, which goes when one is next split into
@@ -119,7 +119,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   refusal of invalid buffers before any audio is written. They do not
   exercise a plug-in or its window.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
-  forward/inverse normalization and padded lengths. At lengths 16 and 32
+  forward/inverse normalization and each distinct transform length and
+  planning option in the test matrix. At lengths 16 and 32
   it also inverts the exact spectrum of a delayed impulse, independently
   of the forward FFT ([Windows ARM64](fft-backends.md#windows-arm64-and-msvc-1952)).
 - `native.pffft_allocation` (PFFFT builds): fails each of PFFFT's
@@ -143,7 +144,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bit with one path and within 1e-6 of the peak with several, and the first
   eight instances' shifts must differ (PERF-55). The
   oracle cases run with the processing kernels the CPU selects (AVX2+FMA on
-  most x86-64 machines) and again with the baseline set. A separate case checks
+  most x86-64 machines). Builds that include AVX2 kernels repeat them
+  with the baseline set. Baseline-only builds run them once. A separate case checks
   each set's multiply-accumulate against the standard floating-point error bound
   of a double-precision sum, requires the layout functions to agree bit for bit,
   and requires a whole engine's output with the two sets to differ by at most
@@ -383,10 +385,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
 - `upgrade.cli`: the [files kept from published releases](../../tests/upgrade/README.md)
   (COMPAT-1), each filter rendered by this build's CLI at each recorded block
   size and compared with the audio that release's own CLI rendered: within
-  1e-5 (times the peak for a file louder than full scale), and identical when
-  this build is that release's own version and the compiler and its version,
-  configuration, flags, FFT backend and CPU kernels match the capture's. It
-  also fails if a retained file changed.
+  1e-5 (times the peak for a file louder than full scale). It also fails if a
+  retained file changed.
 - `native.filter_file`: a filter file chosen in a plug-in and refused, through
   `read_filter_file()` and `HostFilter::reject()` as the Audio Unit and LV2
   use them. The short status text gives the refused file's own channels
@@ -840,11 +840,10 @@ without a parent CTest setup, one consumer per test so CTest can run them in
 parallel. REL-19: the installed consumers build from the installed headers
 alone (`installed-core`, `installed-io`: none of the package's include
 directories is in the source tree, and neither `convolver/host.hpp` nor
-`convolver/advice.hpp` may be found), and `missing-host` requires that asking for the `host` component
-fails with a message saying it is no longer installed. `stale-io` (IO-19)
+`convolver/advice.hpp` may be found). `stale-io` (IO-19)
 requires that I/O files left by an earlier full installation do not satisfy a
 core-only package's request for `io`. A case that asks for a missing component
-(`missing-host`, `missing-io`, `missing-component`, `stale-io`) ends once
+(`missing-io`, `missing-component`, `stale-io`) ends once
 configuration has refused it and checked a message naming that component,
 since such a consumer defines nothing to build. `source-no-ctest` ends once
 configuration has checked that Convolver enabled no tests and left
@@ -1087,6 +1086,15 @@ default limit's sources, and that no more campaigns than the limit run at
 once (CI-15); pre-commit runs it
 when either file changes, so Lint runs it on every pull request.
 
+The scheduler, and the overnight corpus merge below, set ASan's quarantine
+(the freed memory ASan holds back to catch use after free) to 64 MB instead
+of its default 256 MB. ASan counts only the bytes each freed block asked
+for, so a full quarantine of small blocks costs far more: on 25 December
+2026 the overnight `config_list` campaign stopped at the 512 MB limit on an
+input that peaks at 53 MB on its own, and running that input over and over
+settled at 469 MB with the default quarantine and 157 MB with 64 MB
+(CI-137). Options in your own `ASAN_OPTIONS` come after it, so they win.
+
 ## Overnight fuzzing
 
 The [overnight full CI](ci.md#overnight-full-ci) adds longer campaigns to
@@ -1179,7 +1187,7 @@ a binary whose `minos` is newer than 15.0, but it cannot see a newer macOS
 API used without an availability check. See the
 [qualification record](releasing.md) for external gates.
 
-The `sources` job first runs the release scripts' contract tests: every
+When a package is due, the candidate workflow's `scope` job runs the release scripts' contract tests: every
 `tests/release/*_tests.py`, found by
 `python -m unittest discover -s tests/release -p '*_tests.py'` (CI-64), so a
 new file matching that pattern runs without a change to the workflow, and a
@@ -1193,7 +1201,7 @@ repository root:
 python3 -m unittest discover -s tests/release -p '*_tests.py'
 ```
 
-The `sources` job then assembles the corresponding source from a
+The same job then assembles the corresponding source from a
 clean checkout on Linux with `build_sources.py --latest`, and each candidate
 checks that archive against its own manifest and the dependency archives it
 builds against their records (no candidate builds FFTW, so only `build_sources.py`

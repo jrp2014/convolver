@@ -240,18 +240,12 @@ class Effect final : public ausdk::AUBase {
     // EDGE-2 step 7, for the window (response_state_property): the playing
     // filter's response, nullopt while the control lock is held.
     std::optional<ResponseAnalysis::Answer> response();
-    void stop_response();
 
   private:
     // AU-23: AUBase's stream formats as a layout. AUBase stores them
     // unguarded, so this is read only where nothing else can set them
     // (PostConstructor) or on the thread that sets them (ChangeStreamFormat).
     HostLayout stream_layout();
-    // Under the control lock: the formats as ChangeStreamFormat last copied
-    // them (layout_), which every thread reads, the Latency work included.
-    HostLayout layout() const noexcept {
-        return layout_;
-    }
     std::optional<HostLayout> known_layout();
     // Records a load that failed before it reached HostFilter (unreadable or
     // foreign state, or a file that could not be read), as HostFilter::load

@@ -3,7 +3,7 @@
 name: Fetch locked sources
 description: >-
   Fetches and unpacks the dependencies a run's lock file names (CI-7: the
-  newest release, resolved once by the workflow's sdk job and uploaded as an
+  newest release, resolved once per workflow run and uploaded as an
   artifact), recording versions, commits and checksums in the job summary
   (CI-6). Used by every job that builds an SDK (CI-79).
 inputs:

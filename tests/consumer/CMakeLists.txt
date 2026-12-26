@@ -37,12 +37,6 @@ elseif(MISSING_COMPONENT)
     if(named EQUAL -1)
         message(FATAL_ERROR "No refusal naming '${MISSING_COMPONENT}': '${Convolver_NOT_FOUND_MESSAGE}'")
     endif()
-    # REL-19: a consumer that asked for the host layer installed up to 0.19
-    # is told why it is gone and what to link instead.
-    if(MISSING_COMPONENT STREQUAL "host" AND
-       NOT Convolver_NOT_FOUND_MESSAGE MATCHES "no longer installs the 'host' component.*Convolver::core")
-        message(FATAL_ERROR "No explanation for the removed host component: ${Convolver_NOT_FOUND_MESSAGE}")
-    endif()
     if(MISSING_MESSAGE AND NOT Convolver_NOT_FOUND_MESSAGE MATCHES "${MISSING_MESSAGE}")
         message(FATAL_ERROR "Expected a message matching '${MISSING_MESSAGE}', got: ${Convolver_NOT_FOUND_MESSAGE}")
     endif()

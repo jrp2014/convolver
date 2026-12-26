@@ -81,7 +81,6 @@ __pycache__/
 *.ncb
 *.user
 .vs/
-__pycache__/
 
 # Output of the documented first-use commands, run from the repository root.
 /mono.wav

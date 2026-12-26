@@ -17,15 +17,8 @@
 #include <string>
 using namespace convolver;
 namespace {
+using ::convolver::test::rejects;
 using ::convolver::test::require;
-template <class F> std::string rejects(F f, const std::string& what) {
-    try {
-        f();
-    } catch (const std::exception& e) {
-        return e.what();
-    }
-    throw std::runtime_error("accepted: " + what);
-}
 std::span<const std::byte> bytes(std::string_view text) {
     return std::as_bytes(std::span(text.data(), text.size()));
 }

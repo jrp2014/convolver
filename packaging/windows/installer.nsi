@@ -60,7 +60,7 @@ Var UserCopyTarget
 Function .onInit
   !if "${CONVOLVER_ARCHITECTURE}" != "x86"
   ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "This build requires x64 Windows."
+    MessageBox MB_ICONSTOP "This build requires x64 Windows." /SD IDOK
     SetErrorLevel 1
     Abort
   ${EndIf}
@@ -70,7 +70,7 @@ Function .onInit
   ReadRegStr $PreviousVersion HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Convolver" "DisplayVersion"
   ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\${CONVOLVER_VC_RUNTIME}" "Installed"
   ${If} $0 != 1
-    MessageBox MB_ICONSTOP "Install the Microsoft Visual C++ v14 ${CONVOLVER_VC_RUNTIME} Redistributable first. See the installation guide."
+    MessageBox MB_ICONSTOP "Install the Microsoft Visual C++ v14 ${CONVOLVER_VC_RUNTIME} Redistributable first. See the installation guide." /SD IDOK
     SetErrorLevel 1
     Abort
   ${EndIf}

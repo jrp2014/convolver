@@ -476,16 +476,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSLayoutConstraint* slotHeight_; // Speakers' slot under the rows.
     // While show: changes several parts at once, the fit waits for its end.
     BOOL fitHeld_;
-    BOOL fitWanted_;
     // PLUG-110: the layout fit last gave and what it was laid out for, kept
     // or shared out again as the kind of change since says (PLUG-117,
     // frame_change()); messageCount_ changes with each problem shown.
     std::optional<FrameLayout> laid_;
     std::optional<FrameKey> laidKey_;
     std::uint64_t messageCount_;
-    NSStackView* mixRow_;     // Mix's row, whose label dims when Mix has no effect.
-    NSStackView* mixNoteRow_; // The mix note's row, its slot kept while Mix applies.
-    NSUInteger mix_;          // Mix's index among the settings (NSNotFound: none).
+    NSStackView* mixRow_; // Mix's row, whose label dims when Mix has no effect.
+    NSUInteger mix_;      // Mix's index among the settings (NSNotFound: none).
     NSTimer* timer_;
     std::optional<WindowContent> shown_; // What was last shown, so a refresh keeps a selection.
     // The report it was made from (PERF-33): an unchanged report is not
@@ -608,9 +606,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         label([NSFont boldSystemFontOfSize:[NSFont systemFontSize] + 2], [NSColor labelColor]);
     _filterNameField.lineBreakMode = NSLineBreakByTruncatingMiddle;
     _filterNameField.accessibilityLabel = @"Filter";
-    [_filterNameField
-        setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
-                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
     stretches(_filterNameField);
     _statusSymbol = [[NSImageView alloc] init];
     _statusSymbol.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1044,11 +1039,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             // coming or going moves nothing.
             mix_ = i;
             mixRow_ = row;
-            mixNoteRow_ = [self formRow:@"" content:_mixNoteField];
             mixSlot_ = [_mixNoteField.heightAnchor constraintEqualToConstant:0];
             mixSlot_.active = YES;
             [playback_ setCustomSpacing:4 afterView:row];
-            [playback_ addArrangedSubview:mixNoteRow_];
+            [playback_ addArrangedSubview:[self formRow:@"" content:_mixNoteField]];
         } else if (settings[i].kind == ConvolverSettingKind::gain && settings_.gainNoteField) {
             // PLUG-110: the note under the Gain row the same, in its own slot.
             gainNoteField_ = settings_.gainNoteField;
@@ -1134,12 +1128,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // least, then the workspace scrolls as one; below the least height the
 // whole body scrolls under the top line.
 - (void)fit {
-    if (building_)
-        return; // The opening size lays it out.
-    if (fitHeld_) {
-        fitWanted_ = YES;
+    if (building_ || fitHeld_)
         return;
-    }
     ++_fitCount;
     const NSSize size = self.frame.size;
     [topLine_ layoutSubtreeIfNeeded];
@@ -2023,7 +2013,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // own button, and can route around the unit without setting its bypass
     // property) cannot say Active: the host may be bypassing the plug-in.
     // A bypass the plug-in does receive still reads Bypassed.
-    const bool loaded = !bypass_ && c.status == static_cast<int>(convolver::HostStatus::active);
+    const bool loaded = !bypass_ && c.status == convolver::HostStatus::active;
     NSString* status = loaded ? @(words::loaded) : ns(c.status_name);
     const BOOL reworded = ![_statusField.stringValue isEqualToString:status];
     _statusField.stringValue = status;
@@ -2067,7 +2057,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     shown_ = c;
     // One fit for all the parts a new report changes.
     fitHeld_ = YES;
-    fitWanted_ = NO;
     // A filter's name; with none, "No filter loaded" (DIAG-28) or nothing.
     _filterNameField.stringValue = ns(c.filter_name);
     _filterNameField.toolTip = c.filter_name.empty() ? nil : ns(c.filter_name);
@@ -2112,7 +2101,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // PLUG-67: tints that follow Light and Dark while the box shows.
     _problemsArea.fillColor = with_alpha(tint, 0.08);
     _problemsArea.borderColor = with_alpha(tint, 0.4);
-    [self fit];
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
     if (message_announced(before, *m, !announce))
@@ -2215,7 +2203,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         NSMenu* examples = [[NSMenu alloc] initWithTitle:title];
         for (const auto& entry : entries) {
             NSMenuItem* item = [examples addItemWithTitle:ns(entry.title)
-                                                   action:@selector(exampleChosen:)
+                                                   action:@selector(fileChosen:)
                                             keyEquivalent:@""];
             item.target = self;
             item.representedObject = ns(entry.path);
@@ -2231,7 +2219,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     for (const auto& entry : recent_entries(convolver::recent_files())) {
         NSString* path = ns(entry.path);
         NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:ns(entry.title)
-                                                      action:@selector(recentChosen:)
+                                                      action:@selector(fileChosen:)
                                                keyEquivalent:@""];
         item.target = self;
         item.representedObject = path;
@@ -2254,15 +2242,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         .target = self;
 }
 
-- (void)recentChosen:(NSMenuItem*)item {
-    NSString* path = item.representedObject;
-    if (![path isKindOfClass:[NSString class]] || ![self loadFile:path])
-        NSBeep();
-}
-
-// PLUG-45: an example loads as a chosen list does, and stays out of Recent
-// Filters (loadFile:).
-- (void)exampleChosen:(NSMenuItem*)item {
+- (void)fileChosen:(NSMenuItem*)item {
     NSString* path = item.representedObject;
     if (![path isKindOfClass:[NSString class]] || ![self loadFile:path])
         NSBeep();

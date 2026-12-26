@@ -13,6 +13,16 @@ set -eu
 before=$1
 after=$2
 rounds=${3:-3}
+# The benchmark writes a header and one result. A pipeline would hide its exit status.
+measure() {
+    output=$("$exe" "$@")
+    line=$(printf '%s\n' "$output" | tail -n 1)
+    if [ -z "$line" ] || [ "$line" = "$output" ]; then
+        echo "Missing benchmark result from $exe" >&2
+        exit 1
+    fi
+    echo "$round,$build,$line"
+}
 round=1
 while [ "$round" -le "$rounds" ]; do
     for cfg in "256 64" "257 64" "1024 64" "256 512"; do
@@ -21,15 +31,13 @@ while [ "$round" -le "$rounds" ]; do
         for scenario in warm startup reset replace; do
             for build in before after; do
                 if [ "$build" = before ]; then exe=$before; else exe=$after; fi
-                line=$("$exe" --scenario "$scenario" --block "$1" --callback "$2" --seconds 2 | tail -n 1)
-                echo "$round,$build,$line"
+                measure --scenario "$scenario" --block "$1" --callback "$2" --seconds 2
             done
         done
     done
     for build in before after; do
         if [ "$build" = before ]; then exe=$before; else exe=$after; fi
-        line=$("$exe" --scenario load --inputs 2 --outputs 6 --seconds 2 | tail -n 1)
-        echo "$round,$build,$line"
+        measure --scenario load --inputs 2 --outputs 6 --seconds 2
     done
     round=$((round + 1))
 done

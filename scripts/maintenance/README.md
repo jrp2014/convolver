@@ -2,7 +2,8 @@
 # Maintenance scripts
 
 Housekeeping for the maintainer's clone, the GitHub repository and the
-computer used for host tests: deleting merged branches, removing finished
+computer used for host tests: finding CI's intermittent failures, deleting
+merged branches, removing finished
 worktrees, local branches and old clones, listing the Convolver
 plug-ins installed before a host test, and checking or replacing the
 credentials of the macOS signing environment. Nothing here builds or tests
@@ -15,10 +16,33 @@ report what they would do until you add `--apply`. That preview deletes
 and moves nothing, but it does fetch: remote-tracking branches are updated,
 and those of branches deleted on GitHub are pruned. A word or folder a
 command does not take stops it instead of being ignored. The host doctor
-never fetches or changes anything. Their tests are in
+never fetches or changes anything, nor does the flake list. Their tests are in
 [`tests/maintenance_tests.py`](../../tests/maintenance_tests.py),
 [`tests/host_doctor_tests.py`](../../tests/host_doctor_tests.py) and
 [`tests/signing_secrets_tests.py`](../../tests/signing_secrets_tests.py).
+
+## Intermittent failures in CI
+
+[`ci_flakes.py`](ci_flakes.py) lists every CI job that failed and passed
+on the same commit, in a re-run or another run of the same workflow, with
+what the failing job's log says failed (the CTest tests and cases, the
+first error lines, or GitHub's note when the runner died and left no log),
+and then each workflow that failed on a commit of `main` or a version tag
+and never passed on it, however often it ran. It reads GitHub through the GitHub CLI, signed in, and changes
+nothing; a week takes under a minute:
+
+```sh
+python3 scripts/maintenance/ci_flakes.py --days 7 --output flakes.tsv
+```
+
+A failure the same commit later passed is a flake: find its cause, or the
+open item that names it, as
+[intermittent failures](../../docs/develop/ci.md#intermittent-failures)
+says. Two separate `pull_request` runs of one commit (not a re-run) each
+build GitHub's merge commit with `main` as it was then, so check such a
+pair against what reached `main` in between. A failure that never passed
+is listed apart, as only a pass on the same commit proves that the change
+did not cause it.
 
 ## Merged branches on GitHub
 
@@ -145,8 +169,10 @@ two keep a backup, the last does not.
   there, which `tidy` prunes once the folder has moved. So `retire-dir`
   saves the worktree's HEAD instead, the branch it has checked out or its
   detached commit, in the same bundle, proves that it restores, and moves
-  nothing if it does not. It refuses a worktree with staged changes, which
-  only its index records (commit, stash or unstage them first). Afterwards
+  nothing if it does not. It refuses a clone or worktree with staged
+  changes. The index can hold a version missing from both the files on
+  disk and the bundle. Check `git diff --cached` and commit or stash that
+  work before retiring the folder. Afterwards
   `git worktree prune` in the main checkout, which `tidy` runs for its own
   checkout's worktrees, removes the stale registration; a locked one needs
   `git worktree unlock` first. A folder with a `.git` that Git cannot read,
@@ -166,8 +192,10 @@ two keep a backup, the last does not.
   bundle's header, so a damaged bundle can pass it. Every copied file must
   match the manifest (`NAME-kept/manifest.txt`). It names anything missing
   or changed, and after checking every folder exits with an error if
-  anything was. It also
-  names what the folder holds that exists nowhere else: commits neither on
+  anything was. It checks the index in each retired clone, including
+  clones retired by older versions. Staged changes count as local work.
+  An unreadable index fails verification and prevents deletion even with
+  `--delete-local-work`. It also names commits neither on
   GitHub nor in the checkout, copied files Git never saw, and the copied
   logs and results from build folders (a measurement from one machine or
   host session cannot be rebuilt). CTest's own run logs, under

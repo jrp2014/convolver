@@ -279,9 +279,6 @@ MANUAL = (
     'tests/reaper_check_tests.py',
     'scripts/mac_smoke.sh',
     'tests/mac_smoke_tests.py',
-    'scripts/benchmarks/compare_reaverb.py',
-    'scripts/benchmarks/reaverb.lua',
-    'tests/compare_reaverb_tests.py',
     'scripts/maintenance/delete_merged_branches.py',
     'scripts/maintenance/workspace.sh',
     'tests/maintenance_tests.py',
@@ -313,6 +310,9 @@ RECORD_CHECKS = (
     'tests/documentation_links_tests.py',
     'tests/fold_changes_tests.py',
     'tests/helpers_tests.py',
+    # The runner of pre-commit's slowest test files (CI-130), and its test.
+    'scripts/run_tests_parallel.py',
+    'tests/run_tests_parallel_tests.py',
     # The overnight full CI and its watchdog (CI-98): only their own
     # workflows run the script, and lint's pre-commit its tests.
     'scripts/nightly.py',
@@ -730,7 +730,11 @@ def guide_needs_candidates(path, commits=None):
         shown_here = every - set.intersection(*(files for files, _ in found))
         first = shown(texts[0])
         examples = any(shown(text) != first for text in texts[1:])
-    return examples or bool(shown_here - other_guides_images(path))
+    # Only a changed image can need the cross-check against every other
+    # guide in the working tree and the base commit.
+    if examples or not shown_here:
+        return examples
+    return bool(shown_here - other_guides_images(path))
 
 
 def platform(path):
@@ -944,14 +948,6 @@ def check_fuzz_sources(source):
         return 1
     print('CI scope: FUZZED names every repository file compiled into the fuzz targets.')
     return 0
-
-
-def runs(answer):
-    """Whether a workflow's own jobs run, given decide() for that workflow.
-
-    Only build: package says whether the candidates are needed, which only
-    the candidate workflow reads, and for that workflow build is the same."""
-    return answer['build']
 
 
 def event_payload():
@@ -1186,8 +1182,7 @@ def main(argv=None):
 
     # CI-53: carry a passed result forward when nothing this workflow needs
     # changed since its last full run.
-    carried = False
-    if args.workflow and not args.paths and runs(answer) and args.event in ('pull_request', 'push'):
+    if args.workflow and not args.paths and answer['build'] and args.event in ('pull_request', 'push'):
         since, base = carried_from(args.workflow, args.event, payload)
         if since is None:
             lines.append(f'Nothing carried forward: {base}.')
@@ -1197,7 +1192,7 @@ def main(argv=None):
             if args.event == 'push':
                 carried = main_carries(since, commits, kind, args.workflow)
             else:
-                carried = not since or not runs(decide(since, args.workflow, kind, commits))
+                carried = not since or not decide(since, args.workflow, kind, commits)['build']
             lines.append(
                 f'Since run {base["id"]} passed in full on {base["head_sha"][:12]} ({base.get("html_url", "")}), '
                 f'{len(since)} file(s) changed, on the branch or on main:'
@@ -1241,17 +1236,18 @@ def main(argv=None):
             'A draft pull request runs Lint and the Linux jobs only (CI-54). Marking it ready runs the selected '
             'platforms; to run them sooner, start the workflows by hand on the branch.'
         )
-    outputs = dict(answer, full=full, proving=runs(answer) and full and not carried)
+    build = answer['build']
+    outputs = dict(answer, full=full, proving=build and full)
     if args.workflow == 'au':
-        outputs['pffft'] = runs(answer) and (full or ready) and pffft
-        if not runs(answer) or not (full or ready):
+        outputs['pffft'] = build and (full or ready) and pffft
+        if not build or not (full or ready):
             lines.append('The Audio Unit job is skipped.')
         elif not full:
             lines.append('Audio Unit (CI-115): ' + ('Release PFFFT only.' if pffft else 'no Mac build needed.'))
         else:
             lines.append('Audio Unit Release PFFFT (CI-115): ' + ('selected.' if pffft else 'skipped for these files.'))
     elif args.workflow:
-        lines.append(f'This workflow ({args.workflow}) ' + ('runs.' if runs(answer) else 'is skipped.'))
+        lines.append(f'This workflow ({args.workflow}) ' + ('runs.' if build else 'is skipped.'))
     for option in args.matrix:
         name, _, variable = option.partition('=')
         outputs[name] = json.dumps(matrix(os.environ[variable], full=full, ready=ready), separators=(',', ':'))

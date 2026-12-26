@@ -84,9 +84,6 @@ class Client:
         self.reader = channel.makefile('rb')
         self.lock = threading.Lock()
 
-    def request(self, obj):
-        return self.exchange(json.dumps(obj, allow_nan=False).encode('ascii'))
-
     def exchange(self, data):
         if not 0 < len(data) <= 4096 or b'\n' in data or b'\r' in data:
             raise ValueError('Expected one NDJSON record')

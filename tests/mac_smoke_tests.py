@@ -10,6 +10,7 @@ plug-ins' own, how it starts, and what a whole session in each mode
 asks and records, against stand-ins for the Mac's tools.
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -153,6 +154,38 @@ class ScriptText(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode != 0, bool(expected), lines)
 
+    def test_messages_match_on_screen_and_in_the_transcript(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = (
+                SOURCE
+                + """LOG=log
+say '100% wet' 'two  spaces'
+say ''
+say '-n'
+"""
+            )
+            output = subprocess.check_output(['bash', '-uc', script], cwd=folder)
+            self.assertEqual(output, b'100% wet two  spaces\n\n-n\n')
+            self.assertEqual((pathlib.Path(folder) / 'log').read_bytes(), output)
+
+    def test_closed_output_pipe_still_writes_the_log_and_runs_cleanup(self):
+        # With no candidates this stops before any host or installer runs.
+        with tempfile.TemporaryDirectory() as folder:
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, 'wb') as pipe:
+                result = subprocess.run(
+                    ['bash', str(SCRIPT), folder],
+                    env=dict(os.environ, HOME=folder, CONVOLVER_SMOKE='core'),
+                    stdout=pipe,
+                    stderr=subprocess.PIPE,
+                    check=False,
+                    timeout=10,
+                )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(b'Smoke output is incomplete. Could not write to the terminal or ', result.stderr)
+            self.assertIn('Both Mac candidates', (pathlib.Path(folder) / 'smoke-log.txt').read_text(encoding='utf-8'))
+
     def test_failed_transcript_does_not_prevent_restoration(self):
         stubs = """
 LOG=log VERSION=1 ARM_PKG=arm.pkg USER_VST3=vst USER_AU=au INTEL_INSTALLED=yes
@@ -171,7 +204,7 @@ restore_arm && test "$LOG_FAILED" = 1 && test -z "$INTEL_INSTALLED" && test ! -e
     def test_transient_log_failure_withholds_completion_even_when_writes_resume(self):
         end = 'finish\n'
         setup = 'LOG=log RESULTS=results PASSED=0 FAILED=0 FAILURES="" DIR=. SAVED=old PREVIOUS=1 SHOTS=shots\n'
-        failure = 'tee() { cat >/dev/null; return 1; }\nsay "FAIL  missing"\nunset -f tee\n'
+        failure = 'LOG=.\nsay "FAIL  missing"\nLOG=log\n'
         for lost in (False, True):
             with self.subTest(lost=lost), tempfile.TemporaryDirectory() as folder:
                 script = SOURCE + setup + (failure if lost else '') + end
@@ -567,6 +600,10 @@ class WholeSession(StandIns):
         for receipt in self.folder.rglob('*-candidate.json'):
             record = json.loads(receipt.read_text(encoding='utf-8'))
             record['platform'] = {'signed': True, 'notarized': True}
+            record['assets'] = [
+                {'name': path.name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+                for path in receipt.parent.glob('Convolver-*')
+            ]
             receipt.write_text(json.dumps(record), encoding='utf-8')
 
     def plugin(self, name):
@@ -595,6 +632,41 @@ class WholeSession(StandIns):
             timeout=60,
         )
         return result, (self.folder / 'smoke-results.tsv').read_text(encoding='utf-8')
+
+    def test_a_second_receipt_is_ambiguous(self):
+        receipt = next(self.folder.rglob('macos-arm64-candidate.json'))
+        shutil.copy(receipt, self.folder)
+        result, _ = self.session('core', '')
+        self.assertIn('More than one macos-arm64-candidate.json', result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_a_package_elsewhere_cannot_replace_the_one_beside_the_receipt(self):
+        package = next(self.folder.rglob('*.pkg'))
+        package.rename(self.folder / package.name)
+        result, _ = self.session('core', '')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Both Mac candidates are needed', result.stdout)
+        self.assertNotIn('Gatekeeper', result.stdout)
+
+    def test_receipts_must_agree_on_the_commit(self):
+        receipt = next(self.folder.rglob('macos-x86_64-candidate.json'))
+        record = json.loads(receipt.read_text(encoding='utf-8'))
+        record['source_commit'] = 'a' * 40 if record['source_commit'] != 'a' * 40 else 'b' * 40
+        receipt.write_text(json.dumps(record), encoding='utf-8')
+        result, text = self.session('core', '')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('FAIL  x86_64 files match their receipt', result.stdout)
+        self.assertNotIn('A.quarantine', text)
+
+    def test_an_unlisted_installer_stops_before_gatekeeper(self):
+        receipt = next(self.folder.rglob('macos-arm64-candidate.json'))
+        record = json.loads(receipt.read_text(encoding='utf-8'))
+        record['assets'] = [a for a in record['assets'] if not a['name'].endswith('.pkg')]
+        receipt.write_text(json.dumps(record), encoding='utf-8')
+        result, text = self.session('core', '')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('FAIL  arm64 files match their receipt', result.stdout)
+        self.assertNotIn('A.quarantine', text)
 
     def test_each_mode_asks_its_questions_and_gives_the_evidence_what_it_needs(self):
         questions = {'core': CORE_QUESTIONS}

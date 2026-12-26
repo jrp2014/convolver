@@ -87,24 +87,6 @@ std::string now() {
     char text[32];
     return std::strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S", &local) ? text : "";
 }
-// The host's program name, so lines from several hosts can be told apart.
-std::string program() {
-#ifdef __APPLE__
-    const char* name = getprogname();
-    return name ? name : "";
-#elif defined(_WIN32)
-    std::wstring module(MAX_PATH, L'\0');
-    const auto size = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
-    if (!size || size >= module.size())
-        return {};
-    module.resize(size);
-    return detail::utf8_string(std::filesystem::path(module).stem());
-#elif defined(__GLIBC__)
-    return program_invocation_short_name ? program_invocation_short_name : "";
-#else
-    return {};
-#endif
-}
 // DIAG-50: what this copy was built for, so that a log tells the 32-bit
 // Windows build from the 64-bit one (each host can load only its own).
 constexpr const char* build_architecture() {
@@ -275,7 +257,7 @@ std::string detail::module_file(const char* name, std::uintptr_t address) {
 #endif
 
 std::string execution_line() {
-    const auto host = program();
+    const auto host = host_program_name();
     const auto file = own_file();
     const char* sdk = sdk_description.load(std::memory_order_relaxed);
     return "Session: Convolver " CONVOLVER_VERSION_STRING " (" + std::string(build_architecture()) +
@@ -311,10 +293,6 @@ std::string ignored_sentence(const Configuration& c, const HostLayout& host) {
                                   : "inputs 1–" + std::to_string(c.input_channels)) +
            ".";
 }
-} // namespace
-
-namespace {
-// PLUG-33: which list entry a wider input bus chose, and why.
 } // namespace
 
 std::string loaded_line(const HostFilter& filter, bool host_known) {
@@ -731,7 +709,7 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
         // The execution line, once per process in the file and once on the
         // fall-back route, so the file still gets it after a failed start.
         static bool session_in_file = false, session_in_fall_back = false;
-        const auto host = program();
+        const auto host = host_program_name();
         const auto prefix = now() + " Convolver " CONVOLVER_VERSION_STRING " " + format +
                             (host.empty() ? "" : " in " + host) + " (process " +
                             std::to_string(process_id()) + "): ";
@@ -798,8 +776,23 @@ void host_log(const char* format, const std::string& lines, bool problem) noexce
         last_written.store(false, std::memory_order_relaxed);
     }
 }
+// The host's program name, so lines from several hosts can be told apart.
 std::string host_program_name() {
-    return program();
+#ifdef __APPLE__
+    const char* name = getprogname();
+    return name ? name : "";
+#elif defined(_WIN32)
+    std::wstring module(MAX_PATH, L'\0');
+    const auto size = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (!size || size >= module.size())
+        return {};
+    module.resize(size);
+    return detail::utf8_string(std::filesystem::path(module).stem());
+#elif defined(__GLIBC__)
+    return program_invocation_short_name ? program_invocation_short_name : "";
+#else
+    return {};
+#endif
 }
 
 std::string host_log_recent(const std::string& format, std::size_t max_lines) {

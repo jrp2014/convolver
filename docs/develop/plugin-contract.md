@@ -351,8 +351,10 @@ format changes without being chosen again.
   from 1 to the format's limit. VST3 and AU use 16. LV2 and
   `--pipewire-config` use the largest count on either side of any fixed
   layout (8), independent of the current instance. A second walk
-  decodes only those, as a chosen entry is decoded; a file that changed in
-  between refuses the list. So every entry file must be there and
+  decodes only the winners. Before skipping or decoding each entry it checks
+  the path, file kind (IR file or configuration), B-format marking, rate and
+  channel counts against the first walk. A difference in any of these or in
+  the number of entries refuses the list. So every entry file must be there and
   readable (the first walk reads each `.cfg` and each IR file used
   directly), but the IRs a `.cfg` names are opened only for an entry some
   host would play: those of a `.cfg` after another with the same rate and
@@ -419,7 +421,8 @@ format changes without being chosen again.
   playing filter's, then PLUG-38); an edited entry that does not play is
   saved and plays at the next start that chooses it.
 - Tests: `native.filter_file` `list_import` (which entries are kept,
-  which plays for each host, per-entry figures and estimates, the 256 cap)
+  which plays for each host, per-entry figures and estimates, the 256 cap),
+  `list_changes` (a different B-format marking, file kind or path between walks)
   and `before_host_settles`; `native.journeys` `list_after_rate_change`
   (48, 44.1, 96 and 48 kHz, then reopened without the files, with the
   window's List entry after each) and `list_reload` (what Auto-Reload
@@ -1400,7 +1403,10 @@ How each adapter meets the contract where its format differs:
   window, everything under it in a body pane, and the workspace in a pane
   in the body that scrolls as one. Each pane holds a sheet with its
   controls, laid out once for what they show; scrolling moves the sheet,
-  as an `NSScrollView` moves its document, and lays nothing out. A control that takes the focus from the
+  as an `NSScrollView` moves its document, and lays nothing out.
+  `Editor::arrange()` is the frame: `measure_layout()` measures, then each
+  pass lays out the top line, the top of the body, the three workspaces
+  and playback, each from its top (PLUG-121). A control that takes the focus from the
   keyboard is scrolled into view, never one clicked (nothing moves under
   the pointer); in Technical details and Speakers' rows the pane follows
   the caret, and Page Up and Page Down scroll it. The wheel over a list or
@@ -1545,8 +1551,12 @@ How each adapter meets the contract where its format differs:
   (`port_status()` in `plugin.hpp`; Active, Waiting for host and Bypassed are
   all 0, running, as is Silent (DIAG-40), and Mismatch is 2, Load failed; PLUG-39 step 4), and `run()` lays its own Audio fault and a refusal it
   made itself over that, Load failed first; the path
-  it reports and saves follows the installed filter. The design, with the full
-  lifecycle, is in the archived formats plan's
+  it reports and saves follows the installed filter. If the host refuses
+  `respond()` after working a file request, the worker keeps the newest
+  refused answer in a fixed buffer. Each `run()` takes at most one such
+  answer without waiting and applies the same generation checks as
+  `work_response()` (ROBUST-30). The design, with the full lifecycle, is in
+  the archived formats plan's
   [worker and state lifecycle](../archive/plans/2026-10-21-plugin-formats.md#lv2-adapter-design).
   Settings (LV2-7) are the control inputs `gain` (dB), `mix` (percent) and
   `latency_frames` (an enumeration of `host_latencies`, `pprops:notAutomatic`

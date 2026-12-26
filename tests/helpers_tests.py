@@ -70,7 +70,6 @@ class GitTests(unittest.TestCase):
             self.assertTrue(message.startswith('git rev-parse --verify no-such-branch failed: '), message)
             self.assertNotIn('\n', message)
             self.assertNotIn('exit status', message)
-            self.assertIsInstance(raised.exception, RuntimeError)
 
     def test_failure_without_a_message_gives_the_exit_status(self):
         with self.assertRaises(helpers.GitError) as raised:

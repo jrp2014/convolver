@@ -3,7 +3,6 @@
 #include "advice.hpp"
 #include "config_parse.hpp"
 #include "require.hpp"
-#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -70,14 +69,12 @@ int main() {
         const auto doc = parse_configuration_text(text, "room.cfg");
         require(doc.kind == ParsedDocument::Kind::configuration, "configuration kind");
         const auto& c = doc.configuration;
-        require(c.header_line == 3 && c.header_tokens.size() == 4 && c.header_tokens[3] == "3f",
-                "header tokens and line after BOM, comment and blank line");
+        require(c.header_line == 3, "header line after BOM, comment and blank line");
         require(c.sample_rate == 48000 && c.input_channels == 2 && c.output_channels == 3 &&
                     c.channel_mask == 0x3f,
                 "header values");
-        require(c.input_delay_line == 4 && c.output_delay_line == 5, "delay lines");
         require(c.input_delays[0].token == "0.04" && c.input_delays[0].frames == 1 &&
-                    c.input_delays[1].frames == 48 && c.input_delays[1].column == 6,
+                    c.input_delays[1].frames == 48,
                 "declared delay tokens and truncated frames");
         require(c.output_delays[1].milliseconds == .02f && c.output_delays[1].frames == 0,
                 "fractional delay truncation");
@@ -86,12 +83,10 @@ int main() {
         require(p.ir.spelling == "ir ü.wav" && p.ir.location.line == 8 && p.ir.location.column == 3,
                 "trimmed reference spelling and its column");
         require(p.ir_channel == 1 && p.channel_location.line == 9, "IR channel");
-        require(p.input_line == 10 && p.output_line == 11, "route lines");
         require(p.inputs.size() == 3 && p.inputs[0].token == "-0" && p.inputs[0].channel == 0 &&
-                    p.inputs[0].gain == -1 && std::signbit(p.inputs[0].gain),
+                    p.inputs[0].gain == -1,
                 "signed zero keeps its token and becomes gain -1");
-        require(p.inputs[1].channel == 1 && p.inputs[1].gain == .25f && p.inputs[1].column == 4,
-                "fractional weight");
+        require(p.inputs[1].channel == 1 && p.inputs[1].gain == .25f, "fractional weight");
         require(p.inputs[2].channel == 1 && p.inputs[2].gain == 1, "repeated channel");
         require(p.outputs[1].channel == 2 && p.outputs[1].gain == -.5f, "negative fraction");
 

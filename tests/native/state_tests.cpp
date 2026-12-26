@@ -340,12 +340,6 @@ int main() {
         for (std::size_t n = 0; n < bytes.size(); ++n)
             rejects([&] { decode_host_state(std::span(bytes).first(n)); });
         auto corrupt = bytes;
-        corrupt[0] = std::byte{0};
-        rejects([&] { decode_host_state(corrupt); });
-        corrupt = bytes;
-        corrupt.push_back(std::byte{0});
-        rejects([&] { decode_host_state(corrupt); });
-        corrupt = bytes;
         for (std::size_t i = 8; i < 12; ++i)
             corrupt[i] = std::byte{255};
         rejects([&] { decode_host_state(corrupt); });

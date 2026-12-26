@@ -228,7 +228,7 @@ HostLayout Effect::stream_layout() {
 // may restore a project's state before setting its formats, and the default
 // format (44.1 kHz stereo) is not a choice the host has made.
 std::optional<HostLayout> Effect::known_layout() {
-    return core_.settling.known(layout());
+    return core_.settling.known(layout_);
 }
 
 OSStatus Effect::Initialize() {
@@ -255,7 +255,7 @@ OSStatus Effect::Initialize() {
         // bypass is read once, so the log says the one the processor starts
         // with. A rejected replacement's reason (the working filter plays)
         // was logged when it happened.
-        started = core_.start(layout(), GetMaxFramesPerSlice(), settings(), bypass_.load());
+        started = core_.start(layout_, GetMaxFramesPerSlice(), settings(), bypass_.load());
         if (started) {
             (void)publish_timing(); // Notified below, with the tail.
             reset_requested_.store(false);

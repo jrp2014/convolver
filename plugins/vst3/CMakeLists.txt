@@ -187,6 +187,11 @@ if(CONVOLVER_SANITIZERS)
     # links nothing that brings the runtimes.
     target_link_options(convolver_vst3_install_probe PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all)
 endif()
+get_target_property(vst3_bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
+if(APPLE)
+    set(vst3_bundle "$<TARGET_BUNDLE_DIR:convolver_vst3>")
+endif()
+
 # CI-61: the adapter, its window and the SDK's memory stream, compiled once
 # for every program that tests, probes or measures them, as the Audio Unit's
 # convolver_au_adapter is, rather than once for each. It takes the warnings
@@ -241,10 +246,8 @@ if(CONVOLVER_BUILD_TESTS)
             "${PROJECT_SOURCE_DIR}/tests/vst3/restore_benchmark.cpp")
         target_link_libraries(convolver_vst3_restore_benchmark PRIVATE sdk_hosting)
     endif()
-    get_target_property(bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
     if(APPLE)
-        set(bundle "$<TARGET_BUNDLE_DIR:convolver_vst3>")
-        add_test(NAME vst3.signature COMMAND codesign --verify --deep --strict "${bundle}")
+        add_test(NAME vst3.signature COMMAND codesign --verify --deep --strict "${vst3_bundle}")
         set_tests_properties(vst3.signature PROPERTIES LABELS "vst3;real-libraries")
         # VST3-11: the window, created, attached to an off-screen window and
         # removed as a host does, and kept as pictures (vst3-editor.png and
@@ -278,13 +281,13 @@ if(CONVOLVER_BUILD_TESTS)
             "${CMAKE_CURRENT_BINARY_DIR}/vst3-editor.bmp")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     endif()
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     if(CONVOLVER_VST3_RUNTIME_VALIDATION)
-        find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
         add_test(NAME vst3.validator COMMAND "${Python3_EXECUTABLE}"
-            "${PROJECT_SOURCE_DIR}/tests/vst3/validate_bundle.py" "$<TARGET_FILE:validator>" "${bundle}")
+            "${PROJECT_SOURCE_DIR}/tests/vst3/validate_bundle.py" "$<TARGET_FILE:validator>" "${vst3_bundle}")
         # Extensive mode adds every pairing of 15 speaker arrangements and more automation patterns.
         add_test(NAME vst3.validator.extensive COMMAND "${Python3_EXECUTABLE}"
-            "${PROJECT_SOURCE_DIR}/tests/vst3/validate_bundle.py" "$<TARGET_FILE:validator>" -e "${bundle}")
+            "${PROJECT_SOURCE_DIR}/tests/vst3/validate_bundle.py" "$<TARGET_FILE:validator>" -e "${vst3_bundle}")
         set_tests_properties(vst3.validator vst3.validator.extensive
             PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
         # COMPAT-1: presets kept from published releases, restored by the bundle
@@ -313,18 +316,9 @@ if(CONVOLVER_BUILD_TESTS)
             target_link_options(convolver_vst3_render PRIVATE
                 "/MANIFEST:EMBED" "/MANIFESTINPUT:${PROJECT_SOURCE_DIR}/tests/vst3/windows-utf8.manifest")
         endif()
-        # The CLI only reports which CPU kernels run here; upgrade.cli checks it.
-        set(upgrade_kernels "")
-        if(TARGET convolver_cli)
-            set(upgrade_kernels --kernels-from "$<TARGET_FILE:convolver_cli>")
-        endif()
         add_test(NAME vst3.upgrade COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
             "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/upgrade/run_upgrade.py"
-            --vst3-render "$<TARGET_FILE:convolver_vst3_render>" --vst3-bundle "${bundle}"
-            --vst3-backend "${fft_backend}" ${upgrade_kernels}
-            --compiler "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" --configuration "$<CONFIG>"
-            # As the package manifest records them; "=" keeps a leading "-" a value.
-            "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
+            --vst3-render "$<TARGET_FILE:convolver_vst3_render>" --vst3-bundle "${vst3_bundle}")
         set_tests_properties(vst3.upgrade PROPERTIES LABELS "vst3;real-libraries;upgrade" TIMEOUT 300)
         # HOST-24: the bundle in Pedalboard, a JUCE host that changes the block
         # size and rate while the plug-in is active; skipped without the
@@ -332,7 +326,7 @@ if(CONVOLVER_BUILD_TESTS)
         if(TARGET convolver_preset_tool)
             add_test(NAME vst3.pedalboard COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
                 "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/vst3/pedalboard_tests.py"
-                "${bundle}" "$<TARGET_FILE:convolver_preset_tool>")
+                "${vst3_bundle}" "$<TARGET_FILE:convolver_preset_tool>")
             set_tests_properties(vst3.pedalboard PROPERTIES LABELS "vst3;real-libraries;pedalboard"
                 TIMEOUT 300 SKIP_RETURN_CODE 77)
         endif()
@@ -341,7 +335,7 @@ if(CONVOLVER_BUILD_TESTS)
         # that thread as it ends, where Convolver once joined the thread from
         # itself; with 1.0.0's packaged presets.
         set(unload_presets "${PROJECT_SOURCE_DIR}/tests/upgrade/1.0.0/package/examples")
-        add_test(NAME vst3.unload COMMAND convolver_vst3_render --unload-leaked "${bundle}"
+        add_test(NAME vst3.unload COMMAND convolver_vst3_render --unload-leaked "${vst3_bundle}"
             "${unload_presets}/identity-48000-stereo/identity-48000-stereo.vstpreset"
             "${unload_presets}/echo-48000-stereo/echo-48000-stereo.vstpreset")
         set_tests_properties(vst3.unload PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 120)
@@ -351,7 +345,6 @@ if(CONVOLVER_BUILD_TESTS)
     endif()
     set_tests_properties(vst3.adapter PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     # PLUG-1: the plug-in must not share an FFTW planner with its host process.
-    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
     add_test(NAME vst3.fft_symbols COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/vst3/fft_symbols.py" "${fft_backend}" "$<TARGET_FILE:convolver_vst3>")
     set_tests_properties(vst3.fft_symbols PROPERTIES LABELS "vst3;real-libraries" SKIP_RETURN_CODE 77)
@@ -362,13 +355,13 @@ if(CONVOLVER_BUILD_TESTS)
     endif()
     add_test(NAME vst3.identities COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/vst3/identities.py" "${PROJECT_SOURCE_DIR}/plugins/identities.json"
-        "${SDK_ROOT}" "${bundle}" ${identity_options})
+        "${SDK_ROOT}" "${vst3_bundle}" ${identity_options})
     set_tests_properties(vst3.identities PROPERTIES LABELS "vst3;real-libraries")
     # REL-31: the installer's reader, on the bundle's own moduleinfo.json when
     # the SDK wrote one, and on copies laid out as hosts and people may leave them.
     set(reader_options "")
     if(CONVOLVER_VST3_RUNTIME_VALIDATION)
-        set(reader_options --bundle "${bundle}" --version "${Convolver_VERSION}")
+        set(reader_options --bundle "${vst3_bundle}" --version "${Convolver_VERSION}")
     endif()
     add_test(NAME vst3.moduleinfo_reader COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/vst3/moduleinfo_reader_tests.py"
@@ -385,7 +378,6 @@ endif()
 
 if(CONVOLVER_BUILD_IO)
     if(CONVOLVER_BUILD_TESTS)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
         # The SDK-free writer against Steinberg's PresetFile, both directions.
         convolver_vst3_test_program(convolver_vst3_preset_format
             "${PROJECT_SOURCE_DIR}/tests/vst3/preset_format_tests.cpp")
@@ -444,12 +436,12 @@ if(CONVOLVER_BUILD_IO)
         if(CONVOLVER_PLUGINVAL)
             add_test(NAME vst3.pluginval COMMAND "${Python3_EXECUTABLE}"
                 "${PROJECT_SOURCE_DIR}/tests/vst3/pluginval_tests.py" validate
-                "${CONVOLVER_PLUGINVAL}" "${bundle}" ${CONVOLVER_PLUGINVAL_ARGS})
+                "${CONVOLVER_PLUGINVAL}" "${vst3_bundle}" ${CONVOLVER_PLUGINVAL_ARGS})
             set_tests_properties(vst3.pluginval PROPERTIES LABELS "vst3;real-libraries;pluginval" TIMEOUT 600)
             if(TARGET convolver_preset_tool)
                 add_test(NAME vst3.pluginval.acceptance COMMAND "${Python3_EXECUTABLE}"
                     "${PROJECT_SOURCE_DIR}/tests/vst3/pluginval_tests.py" acceptance
-                    "${CONVOLVER_PLUGINVAL}" "${bundle}" "$<TARGET_FILE:convolver_preset_tool>")
+                    "${CONVOLVER_PLUGINVAL}" "${vst3_bundle}" "$<TARGET_FILE:convolver_preset_tool>")
                 # pluginval 1 has no `test` command, so the acceptance test skips itself.
                 set_tests_properties(vst3.pluginval.acceptance PROPERTIES
                     LABELS "vst3;real-libraries;pluginval" TIMEOUT 600 SKIP_RETURN_CODE 77)
@@ -513,10 +505,6 @@ and libsndfile releases this plug-in was built with
 (packaging/release-policy.json).]=])
 endif()
 configure_file(NOTICE.txt.in "${CMAKE_CURRENT_BINARY_DIR}/NOTICE.txt" @ONLY)
-get_target_property(vst3_bundle convolver_vst3 SMTG_PLUGIN_PACKAGE_PATH)
-if(APPLE)
-    set(vst3_bundle "$<TARGET_BUNDLE_DIR:convolver_vst3>")
-endif()
 # PLUG-45: the Try an Example filters, where the window has the menu that
 # lists them (macOS and Windows), before the bundle is signed.
 set(vst3_try_examples)

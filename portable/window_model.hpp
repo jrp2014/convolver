@@ -92,8 +92,8 @@ enum class WindowAction { none, choose_filter, copy_diagnostics };
 // Everything the window shows, from one report. Equal contents need no
 // redraw, so a refresh keeps a selection in the text.
 struct WindowContent : HostWindowFacts {
-    bool available = false; // False: the plug-in gave no report.
-    int status = -1;        // HostStatus as a number; -1 without a report.
+    bool available = false;           // False: the plug-in gave no report.
+    std::optional<HostStatus> status; // Empty without a report.
     std::string status_name;
     // PLUG-52: the status word's tooltip: what it means and when it clears.
     std::string status_help;
@@ -361,9 +361,8 @@ std::string slider_help(std::string_view name, std::string_view reset_click);
 // PLUG-65: the tooltip of the Gain mode or Latency menu (`name`), the same in
 // every window; empty for another name.
 std::string choice_help(std::string_view name);
-// A setting's typed value box, and the headings of the filter's own facts.
+// A setting's typed value box.
 extern const char* const value_box_help;
-extern const char* const facts_help;
 
 // PLUG-73: the buttons' tooltips. choose_help() is Choose Filter's: with
 // `split`, the button itself chooses a file and its arrow opens the menu
@@ -526,10 +525,6 @@ inline constexpr const char* gain_unit = " dB";
 inline constexpr const char* mix_unit = "% wet";
 inline constexpr const char* dry = "Dry"; // Under Mix's ends, as reverbs label them.
 inline constexpr const char* wet = "Wet";
-// The filter's own facts, left to right.
-inline constexpr const char* sample_rate = "Sample rate";
-inline constexpr const char* channels = "Channels";
-inline constexpr const char* length = "Length";
 inline constexpr const char* speakers = "Speakers";
 inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
@@ -704,9 +699,8 @@ struct OutputMeterContent {
     // "Peak −3.2 dBFS on Out 2 in 12 s; no samples over full scale".
     std::string summary;
     // Samples went over full scale: the summary is shown as a problem (in
-    // words too: it says how many) and `advice` says what to do.
+    // words too: it says how many) and clip_advice() says what to do.
     bool over = false;
-    std::string advice;
     std::vector<OutputMeterRow> rows;
     // The section's tooltip: what the meters measure and since when.
     std::string help;

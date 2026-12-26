@@ -12,4 +12,13 @@ inline void require(bool condition, const std::string& message) {
     if (!condition)
         throw std::runtime_error(message);
 }
+// Keep the failure on success outside the catch for the operation under test.
+template <class F> std::string rejects(F f, const std::string& what) {
+    try {
+        f();
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    throw std::runtime_error("accepted: " + what);
+}
 } // namespace convolver::test

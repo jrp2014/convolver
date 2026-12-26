@@ -110,7 +110,7 @@ goes first whenever one is found.
 
 | Step | Items | What to do | Why here |
 | --- | --- | --- | --- |
-| Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-121**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-115 to PLUG-117, AU-27 and AU-28 are done): PLUG-118 with PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-121; PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
+| Before EDGE-4 | **PLUG-118**, **TEST-8**, **PLUG-124**, **PLUG-119** | The [editor stabilisation](#editor-stabilisation-of-23-december-2026) in jrp's order of 23 December 2026 (REL-55, REL-57, REL-58, PLUG-115 to PLUG-117, PLUG-121, AU-27 and AU-28 are done): PLUG-118 with PLUG-99 from Ready; TEST-8's macOS 2x; PLUG-124 (from jrp's pre-release review of 24 December 2026, placed here for him to confirm); PLUG-119's design, then its build; then PLUG-102's newcomer's walkthrough | Robustness and predictable behaviour before the window takes on filter banks and the Outputs panel |
 | 3 | The edges | A pull request for each, in jrp's order of 12 December 2026: the [ranked edges](docs/project/plans/2026-11-06-edges-over-other-convolvers.md#ranked-edges-to-build), starting with PLUG-102 (today's window in the agreed Option E design), then the [editor stabilisation](#editor-stabilisation-of-23-december-2026) (jrp, 23 December 2026), then EDGE-4 with VST3-2 (filter banks), once PLUG-119's design is agreed; EDGE-20; EDGE-2; EDGE-13 and EDGE-9; EDGE-5; EDGE-21; EDGE-22; EDGE-23 (built 17 December 2026); EDGE-12 and EDGE-8; EDGE-6. EDGE-24 starts through filter banks; EDGE-19, EDGE-14, HOST-17 and EDGE-11 wait for jrp to place them (meanwhile EDGE-11 and EDGE-10 only when a workload falls short); EDGE-7 is deferred; EDGE-15 waits for jrp's decision | Make Convolver the most useful place to play, understand, compare and control an impulse response, first where BruteFIR's users show demand; each edge starts only after the plan's gate and jrp's decision |
 | 4 | **CI-82** | Fewer macOS runner-minutes once CI-85 has measured the portable scope | Maintainability, fitted into free CI slots |
 | 5 | The [outside review's items](#outside-engineering-review-of-19-december-2026) | In jrp's order of 19 December 2026: PLUG-104 (after PLUG-102). The others (API-5, PLUG-106, PERF-86, VST3-39 to VST3-41, LV2-17, DIAG-48, AU-24, CI-114) wait for a reason to take them | Beside step 3, which goes on: reliability, compatibility and measured speed decide which changes earn their place |
@@ -139,9 +139,9 @@ goes first whenever one is found.
 | **VST3-49** | The Mac window test's Tab check on macOS 27 | CI's `macos-latest` becoming macOS 27, unless fixed before |
 | **HOST-13** | More of the REAPER checks from one command, one addition per run | A REAPER finding from one of them, or a release whose changes touch them; jrp's Mac |
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
-| **CI-100** | Whether the Linux Clang split shortens Linux-only pull requests' time to a result | About two weeks of pull requests with warm caches, from 12 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
+| **TEST-13** | Ardour 9.11's headless tools ending with a segmentation fault as they start, 23 and 25 December 2026, once on `main` | The same failure again, with a backtrace |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -784,7 +784,7 @@ and the owner's decision its row names, and keeps its
   still needs to meet the load limits. The private processor runs the
   comparison pair continuously and warms a replacement while the current slot plays.
 - [ ] **EDGE-5 — Publish the workloads and the evidence.** **Done when**
-  the guides state PERF-3's workloads beside other convolvers and a
+  the guides state PERF-3's workloads beside open-source convolvers and a
   `docs/use/` page shows a `--compare` null test, with jrp's approval of the
   claims; after PERF-3. jrp (12 December 2026) would include real-world
   comparisons with BruteFIR. Effort S.
@@ -950,15 +950,20 @@ The next starts from `main` once the last has merged.
   check and `remote_view`'s least size (AU-26). **Remains:** macOS at 2x,
   which needs a 2x screen (CI's Macs have 1x ones). **Done when** that runs
   too.
-- [ ] **PLUG-121 — The Windows layout in parts.** `Editor::arrange()` in
-  `plugins/vst3/editor_win.cpp` is one function of about 740 lines that measures
-  every part, shares out the height and places the controls of all three
-  workspaces. Split it before PLUG-119 changes Response: measuring, the
-  shared `frame_layout()`, then placing, with a part for each workspace, in
-  the same file and in a pull request of its own. **Done when** no one
-  function does all three, `vst3.editor` passes with its expected results
-  unchanged, and pictures of each workspace at 560 x 640 and at a wide size
-  match those from before.
+- [ ] **PLUG-124 — The Windows window's opening size on a monitor at
+  another scale.** Since PLUG-120, `Editor::open_at_size()` in
+  `plugins/vst3/editor_win.cpp` limits the remembered size to the host
+  monitor's work area in that monitor's units, but turns the result into
+  pixels at the window's scale before it is attached (the system's, or the
+  host's content scale). With the host on a monitor at another scale than
+  that (a 100% monitor beside a 200% main one), the size it gives the host
+  is wrong until `attached()` takes the window's own DPI: too large on a
+  less scaled monitor, too small on a more scaled one. Found in jrp's
+  pre-release review of 24 December 2026. **Done when** the opening size
+  is in the pixels of the monitor the window opens on, checked through a
+  test seam for the monitor's scale (the test adapter's DPI message needs
+  the window, which `open_at_size()` runs before), and the window opens
+  wholly on a second monitor at another scale.
 - [ ] **PLUG-119 — Simpler first use and Response.** With no filter, Try
   an Example is a submenu of Choose Filter (behind the arrow on Windows),
   and Response shows twelve kinds of thing at 560 x 640. A design pull
@@ -1085,11 +1090,34 @@ A smaller note from jrp's outside review of the 1.4.31 release
   job `vst3 (windows-latest, AUTO, Win32)`, 23 December 2026). It was the
   first such failure in 60 vst3 runs; the overnight run an hour earlier
   and the run started again on the tag passed on the same code. The check
-  keeps only Convolver's log, so nothing shows what VSTHost, still
-  running at 45 s, was doing. **Done when** the check also keeps that when
-  it gives up (its window title, a screenshot) and the next
-  such failure is explained, or it has not come back in CI by the end of
-  March 2027.
+  kept only Convolver's log, so nothing showed what VSTHost, still
+  running at 45 s, was doing; since TEST-12 it also lists VSTHost's
+  visible windows, dialogs included, and says whether the log was written.
+  **Done when** the next such failure is explained, or it has not come
+  back in CI by the end of March 2027.
+
+- [ ] **TEST-13 — Explain Ardour 9.11's crashes as its headless tools
+  start.** Four Ardour jobs from 22 to 25 December 2026 failed with exit
+  code -11 (a segmentation fault), each time straight after Ardour's
+  "Falling back to Reasonable Synth for Midi Audition" warning, about a
+  second after the tool started: `ardour9-new_session`, which is given no
+  plug-in, twice on one branch on 23 December (LV2 job
+  [158155932489](https://github.com/jrp2014/convolver/actions/runs/51204593914/job/158155932489)
+  and VST3 job 158210351678), and `ardour9-lua` reopening a session twice
+  on 25 December: the LV2 crossover at Latency 256 on a branch
+  ([job 159819104232](https://github.com/jrp2014/convolver/actions/runs/51699922780/job/159819104232))
+  and the VST3 stereo session at Latency 1024 on `main` at 0350b6a
+  ([job 159857166169](https://github.com/jrp2014/convolver/actions/runs/51711627815/job/159857166169)),
+  which passed on the next merge.
+  Since the tool that loads no plug-in crashes the same way, the fault is
+  most likely Ardour's own. None came back in 4,052 reopenings and 1,845
+  session creations with Ardour 9.11 on Ubuntu 24.04, 4 to 32 at once.
+  Valgrind found no invalid read or write with Convolver in the stack; it
+  found the reopening script releasing Ardour's track and plug-in after
+  the session, which TEST-12 fixed, but that comes after the step that
+  crashed. Run the failed job again once. **Done when** a crash comes with
+  a backtrace that explains it (and, if it is Ardour's, is reported to
+  Ardour), or none has come back in CI by the end of March 2027.
 
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
   workloads' everyday budget (PERF-21), loading responsiveness on macOS
@@ -1140,17 +1168,6 @@ A smaller note from jrp's outside review of the 1.4.31 release
   **Done when** such a merge runs Lint alone, a later failure of the run it
   carried shows on the carrying commit, a merge after a failed or cancelled
   run still runs in full, and `tests/ci_scope_tests.py` covers them.
-
-- [ ] **CI-100 — Keep or drop the Linux Clang split.** Since 12 December
-  2026 the native Linux Clang Debug job runs as two parts side by side
-  ([which configurations](docs/develop/ci.md#which-configurations-run-which-tests)),
-  from the outside CI analysis of 11 December: the one job finished last in
-  all 24 passed Linux-only pull request runs of 7 to 11 December, at a
-  median 10.8 minutes, and the parts should take about 5 and 6.5. That is
-  an estimate. **Done when** the native workflow's time to a result on
-  Linux-only pull request runs, with warm compiler caches, is compared
-  with that baseline over about two weeks, Linux runner waits are checked,
-  and jrp has the result to keep or drop the split.
 
 ## Documented limitations
 

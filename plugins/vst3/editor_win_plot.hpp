@@ -43,9 +43,6 @@ class ResponsePlot {
     bool cursor_shown() const;
     // Where the cursor is, on a point of the selected speaker's curve.
     double cursor() const;
-    HWND hwnd() const {
-        return hwnd_;
-    }
     bool focused() const {
         return focused_;
     }

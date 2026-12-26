@@ -498,7 +498,6 @@ NSString* legend_title(const LegendEntry& e) {
             draw_label(said, NSMakePoint(left, top), [NSColor labelColor], YES);
         }
     }
-    // The cursor, across every panel, with a dot on each speaker's curve.
     if ([self cursorShown]) {
         const double x = [self cursorPosition];
         for (std::size_t n = 0; n < content_.panels.size(); ++n) {
@@ -607,12 +606,10 @@ NSString* legend_title(const LegendEntry& e) {
     NSMenu* smoothings_;
     NSStackView* stack_;
     ResponsePreferences preferences_;
-    std::optional<ResponseView> chosenView_; // As chosen this session, or remembered.
     std::size_t input_;
     std::size_t output_;
     ResponseAnalysis::Answer answer_; // Holds the response the source points into.
     ResponseSource source_;
-    bool sourced_;
     ResponseContent content_;
     bool shown_;
     NSStackView* inputRow_;
@@ -635,7 +632,6 @@ NSString* legend_title(const LegendEntry& e) {
     self.translatesAutoresizingMaskIntoConstraints = NO;
     if (const auto file = response_preferences_path(); !file.empty())
         preferences_ = read_response_preferences(file);
-    chosenView_ = preferences_.view;
     stack_ = stack(@[], NSUserInterfaceLayoutOrientationVertical, 6);
     [self addSubview:stack_];
     [NSLayoutConstraint activateConstraints:@[
@@ -909,6 +905,11 @@ NSString* legend_title(const LegendEntry& e) {
     }
     if (wanted == now)
         return;
+    // Leaving its row takes the keyboard focus from a button: put it back.
+    NSWindow* window = self.window;
+    NSResponder* focus = window.firstResponder;
+    const bool focused = [focus isKindOfClass:[NSButton class]] &&
+                         [_legendButtons containsObject:static_cast<NSButton*>(focus)];
     for (NSStackView* row in [legend_.arrangedSubviews copy]) {
         [legend_ removeArrangedSubview:row];
         [row removeFromSuperview];
@@ -919,6 +920,10 @@ NSString* legend_title(const LegendEntry& e) {
         for (std::size_t i = 0; i < count; ++i)
             [row addArrangedSubview:entries[next++]];
         [legend_ addArrangedSubview:row];
+    }
+    if (focused) {
+        [legend_ layoutSubtreeIfNeeded]; // Placed first: the focus scrolls into view.
+        [window makeFirstResponder:focus];
     }
 }
 
@@ -986,7 +991,6 @@ NSString* legend_title(const LegendEntry& e) {
                mix:(double)mix {
     answer_ = answer;
     source_ = response_source(answer_, report, gain, mode, mix);
-    sourced_ = true;
     return [self apply];
 }
 
@@ -994,7 +998,7 @@ NSString* legend_title(const LegendEntry& e) {
 // length until the user chooses one (default_view()).
 - (ResponseChoices)choices {
     ResponseChoices c;
-    c.view = chosenView_ ? *chosenView_
+    c.view = preferences_.view ? *preferences_.view
              : source_.response && source_.state == ResponseAnalysis::State::ready
                  ? default_view(*source_.response)
                  : ResponseView::frequency;
@@ -1007,7 +1011,7 @@ NSString* legend_title(const LegendEntry& e) {
 // Shows the content for the source and the choices; returns whether
 // anything changed.
 - (BOOL)apply {
-    auto c = response_content(sourced_ ? source_ : ResponseSource{}, [self choices]);
+    auto c = response_content(source_, [self choices]);
     // Show Cursor and the disclosures change no content.
     if (shown_ && c == content_ && preferences_ == shownPreferences_)
         return NO;
@@ -1036,8 +1040,11 @@ NSString* legend_title(const LegendEntry& e) {
     _bandsButton.hidden = !plot || c2.view != ResponseView::decay || !c2.bands_available;
     _bandsButton.state = preferences_.bands ? NSControlStateValueOn : NSControlStateValueOff;
 
-    if (first || before.legend != c2.legend)
+    if (first || before.legend != c2.legend) {
+        if (first || !same_speakers(before.legend, c2.legend))
+            [self makeLegend];
         [self showLegend];
+    }
     legend_.hidden = !plot || c2.legend.size() < 2 || routing;
     [_plot showContent:c2];
     _plot.hidden = routing;
@@ -1116,18 +1123,19 @@ NSString* legend_title(const LegendEntry& e) {
     if (selected != c2.legend.end())
         [_speakerMenu selectItemAtIndex:selected - c2.legend.begin()];
     speakerRow_.hidden = !plot || routing || c2.legend.empty();
-    [self showCursor];
     return YES;
 }
 
-- (void)showLegend {
+// The legend's radio buttons, one for each output the input reaches, all in
+// one row until breakLegend.
+- (void)makeLegend {
     for (NSView* row in [legend_.arrangedSubviews copy]) {
         [legend_ removeArrangedSubview:row];
         [row removeFromSuperview];
     }
     NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
-    NSStackView* row = nil;
-    CGFloat used = 0;
+    NSStackView* row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
+    [legend_ addArrangedSubview:row];
     for (const auto& e : content_.legend) {
         NSImageView* mark = [NSImageView imageViewWithImage:swatch(e.colour, 0, e.dash)];
         mark.accessibilityElement = NO; // The button names the speaker.
@@ -1137,21 +1145,22 @@ NSString* legend_title(const LegendEntry& e) {
         b.tag = static_cast<NSInteger>(e.output);
         b.controlSize = NSControlSizeSmall;
         b.font = small_font();
-        b.state = e.selected ? NSControlStateValueOn : NSControlStateValueOff;
         b.toolTip =
             @"Selects this speaker: its curve is drawn heavier and the finding is about it.";
-        NSStackView* entry = stack(@[ mark, b ], NSUserInterfaceLayoutOrientationHorizontal, 3);
-        const CGFloat need = ceil(entry.fittingSize.width) + 14;
-        if (!row || used + need > widths_.now()) {
-            row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 14);
-            [legend_ addArrangedSubview:row];
-            used = 0;
-        }
-        [row addArrangedSubview:entry];
-        used += need;
+        [row addArrangedSubview:stack(@[ mark, b ], NSUserInterfaceLayoutOrientationHorizontal, 3)];
         [buttons addObject:b];
     }
     _legendButtons = buttons;
+}
+
+// The buttons' titles, and which is selected.
+- (void)showLegend {
+    for (NSUInteger i = 0; i < _legendButtons.count; ++i) {
+        const auto& e = content_.legend[i];
+        _legendButtons[i].title = legend_title(e);
+        _legendButtons[i].state = e.selected ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [self breakLegend];
 }
 
 // The Routing view's table: a column for the inputs, then one for each
@@ -1282,7 +1291,6 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 - (void)chooseView:(ResponseView)view {
-    chosenView_ = view;
     preferences_.view = view;
     [self chose];
 }

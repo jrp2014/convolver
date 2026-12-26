@@ -13,8 +13,8 @@ from pathlib import Path
 exe = str(Path(sys.argv[1]).resolve())
 
 
-def run(*args, ok=True):
-    p = subprocess.run([exe, *map(str, args)], capture_output=True, timeout=60, check=False)
+def run(*args, ok=True, timeout=60):
+    p = subprocess.run([exe, *map(str, args)], capture_output=True, timeout=timeout, check=False)
     assert (p.returncode == 0) == ok, (args, p.returncode, p.stderr.decode())
     return p
 
@@ -38,6 +38,10 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
     wisdom = root / 'plans-µ.txt'
     fftw = 'FFT backend: FFTW' in run('--version').stdout.decode()
     if fftw:
+        expected = [0.0] * (len(x) + len(h) - 1)
+        for i, v in enumerate(x):
+            for j, w in enumerate(h):
+                expected[i + j] += (v / 32768) * (w / 32768)
         # The engine's transform sizes do not depend on the latency (PERF-2),
         # so one tuning serves every block size. Exhaustive planning of every
         # size takes minutes, so it is time-limited here. CI-72: patient
@@ -49,7 +53,9 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
             saved = wisdom if plan == 'patient' else root / f'{plan}.txt'
             limit = ['--fft-time-limit', '0.1'] if plan == 'exhaustive' else []
             chosen = [] if plan == 'patient' else ['--fft-plan', plan]
-            run('--tune-fft', saved, '--block-size', 17, *chosen, *limit)
+            # Patient tuning searches every size. On a busy runner it can
+            # exceed 60 s. CTest still bounds the whole test at 120 s.
+            run('--tune-fft', saved, '--block-size', 17, *chosen, *limit, timeout=110 if plan == 'patient' else 60)
             assert 'fftw' in saved.read_text(encoding='utf-8').lower()
             for block in (17, 64, 131):
                 # A separate process must reconstruct the plans solely from disk.
@@ -64,10 +70,6 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
                         continue
                     run(*base, '--output', out, '--block-size', block, '--fft-plan', plan, *limit, *mode)
                     actual = struct.unpack('<' + 'f' * (out.stat().st_size // 4), out.read_bytes())
-                    expected = [0.0] * (len(x) + len(h) - 1)
-                    for i, v in enumerate(x):
-                        for j, w in enumerate(h):
-                            expected[i + j] += (v / 32768) * (w / 32768)
                     assert len(actual) == len(expected)
                     assert all(math.isfinite(a) and abs(a - b) <= 2e-5 * (1 + abs(b)) for a, b in zip(actual, expected))
             if plan == 'measure':

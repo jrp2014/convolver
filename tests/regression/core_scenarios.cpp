@@ -100,6 +100,7 @@ int main(int argc,char** argv) {
                     if(parts==1) run(parts,length,0,false,false,true);
                 }
         }
+        if(!checks) throw std::runtime_error("unknown case: "+mode);
         std::cout<<"PASS "<<checks<<" checks; worst absolute error "<<worst_error<<"\n";
         return 0;
     } catch(const std::exception& e) {std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}

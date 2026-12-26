@@ -33,7 +33,6 @@ using ::convolver::test::require;
 HostReport sample_report() {
     HostReport r;
     r.status.status = HostStatus::load_failed;
-    r.status_name = "Load failed";
     r.title = "Convolver 0.13.6, VST3 #1 in REAPER";
     r.problem = "The file was refused.";
     r.plays = "The earlier filter still plays.";
@@ -93,7 +92,7 @@ void output_route_tests() {
 void content_tests() {
     const auto fields = sample_report();
     const auto c = window_content(&fields, true, true);
-    require(c.available && c.status == static_cast<int>(HostStatus::load_failed), "status");
+    require(c.available && c.status == HostStatus::load_failed, "status");
     require(c.status_name == "Load failed" && c.tone == StatusTone::failure &&
                 c.symbol == StatusSymbol::failed,
             "status look");
@@ -140,20 +139,18 @@ void content_tests() {
     auto report = sample_report();
     report.action = "copy diagnostics";
     report.filter_refused.clear();
-    const auto& copy = report;
-    const auto c2 = window_content(&copy, false, true);
+    const auto c2 = window_content(&report, false, true);
     require(c2.action == WindowAction::copy_diagnostics && c2.filter_note().empty(),
             "copy diagnostics");
     // PLUG-44: no drop hint under the name; the Fix and Choose…'s tooltip
     // name dropping a file.
-    require(window_content(&copy, true, true).filter_note().empty(), "a drop hint under the name");
+    require(window_content(&report, true, true).filter_note().empty(),
+            "a drop hint under the name");
 
     // Active, nothing to say: no message, no box.
     HostReport active;
     active.status.status = HostStatus::active;
-    active.status_name = "Active";
-    const auto& quiet = active;
-    const auto c3 = window_content(&quiet, true, true);
+    const auto c3 = window_content(&active, true, true);
     require(c3.tone == StatusTone::positive && c3.symbol == StatusSymbol::active &&
                 !c3.message_shown() && !c3.boxed() && !c3.facts_shown && c3.audio.empty(),
             "active and quiet");
@@ -212,8 +209,7 @@ void content_tests() {
         HostReport kept;
         kept.status.status = HostStatus::mismatch;
         kept.problem = "The saved filter is for 44100 Hz, and the host runs at 48000 Hz.";
-        const auto& warned = kept;
-        const auto c5 = window_content(&warned, true, true);
+        const auto c5 = window_content(&kept, true, true);
         require(c5.tone == StatusTone::warning && c5.symbol == StatusSymbol::waiting &&
                     c5.status_name == "Mismatch" && c5.boxed(),
                 "a silent kept filter is a warning");
@@ -268,7 +264,7 @@ void content_tests() {
 
     // No report: the window says so and how to recover.
     const auto none = window_content(nullptr, true, true);
-    require(!none.available && none.status == -1 && none.status_name == "Status unavailable" &&
+    require(!none.available && !none.status && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
                 none.filter_note().empty(),
             "no report");
@@ -413,8 +409,6 @@ void frame_tests() {
     f = frame_layout(n);
     require(f.forced, "below its three lines and the shortest workspace, the window is forced");
     n.least_keep = 0;
-    n.explanation = 400;
-    n.keep = 250;
     n.height = 640;
     // Only the workspace's content changes (a disclosure opens, Speakers'
     // rows arrive): the explanation and the plot keep their heights, and
@@ -1207,8 +1201,8 @@ void meter_tests() {
     const auto playing = reader.read(m);
     require(playing.available && playing.over &&
                 playing.summary == "Peak +3.5 dBFS on Out 2 in 12 s; 14 samples over full scale" &&
-                playing.advice.find("Clip-safe") != std::string::npos &&
-                playing.advice.find("lower the level coming into the plug-in") != std::string::npos,
+                clip_advice().find("Clip-safe") != std::string::npos &&
+                clip_advice().find("lower the level coming into the plug-in") != std::string::npos,
             "summary: " + playing.summary);
     require(
         playing.rows.size() == 4 &&
@@ -1239,8 +1233,7 @@ void meter_tests() {
     m.outputs = {{}, {.peak = 0, .level = .5f, .overs = 0}};
     m.frames = 0;
     const auto reset = reader.read(m, now);
-    require(!reset.over && reset.advice.empty() &&
-                reset.summary == "No audio in 0.0 s; no samples over full scale" &&
+    require(!reset.over && reset.summary == "No audio in 0.0 s; no samples over full scale" &&
                 reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
     // Many outputs: the rest on one line.
@@ -1335,7 +1328,6 @@ void top_tests() {
 
     HostReport active;
     active.status.status = HostStatus::active;
-    active.status_name = "Active";
     active.filter_rate = "48000 Hz";
     active.filter_channels = "2 in → 6 out";
     active.filter_length = "0.68 s";
@@ -1366,7 +1358,6 @@ void top_tests() {
 
     HostReport empty;
     empty.status.status = HostStatus::no_filter;
-    empty.status_name = "No filter";
     empty.plays = "Audio passes unchanged.";
     empty.fix = "Choose a filter.";
     empty.action = "choose filter";

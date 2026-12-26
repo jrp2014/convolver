@@ -209,7 +209,6 @@ void stress(std::uint32_t seed, std::size_t trials, std::size_t longest) {
                 const auto b = boundaries(1 + random() % longest, latency);
                 length = std::max<std::size_t>(1, b[random() % b.size()] + random() % 3);
                 length = std::min(length + 1 - random() % 2, longest);
-                length = std::max<std::size_t>(length, 1);
             } else if (random() % 4 == 0) {
                 length = 1 + random() % 300;
             }
@@ -302,7 +301,7 @@ void stress(std::uint32_t seed, std::size_t trials, std::size_t longest) {
 // Only blocks no larger than the latency (or the first size) may be computed
 // whole. Deterministic: no timing.
 struct Spread {
-    std::size_t first = 0, latency = 0, reports = 0, spread_jobs = 0;
+    std::size_t first = 0, latency = 0, spread_jobs = 0;
     double worst = 0; // Largest cost / (share + unit) seen.
     std::string failure;
     std::map<std::pair<std::size_t, std::size_t>, double> sums; // (stage, job) -> cost so far.
@@ -314,7 +313,6 @@ void observe(const detail::StageWork& w) noexcept {
     if (!s.failure.empty())
         return;
     try {
-        ++s.reports;
         const auto where = "stage " + std::to_string(w.stage) + " (" + std::to_string(w.block) +
                            " frames) block " + std::to_string(w.job) + " boundary " +
                            std::to_string(w.boundary) + " of " + std::to_string(w.boundaries);

@@ -137,9 +137,9 @@ and each input and output count from 1 to 16. For each combination it keeps the
 entry the [command-line tool](command-line.md) would choose, with the plug-in's
 own [channels](plugins.md#channels) rule (fewer inputs than the host gives) and
 the default routings (a mono IR file on each channel, a four-channel IR file as
-true stereo). An entry after another for the same rate and channels is never
-used. Every file the list names must be there, but the IR files named inside a
-`.cfg` that is never used need not be. Each time the host starts the plug-in,
+true stereo unless marked as Ambisonics B-format). When several entries fit
+equally well, the first wins. Every file the list names must be there, but
+an unused `.cfg` can name missing IR files. Each time the host starts the plug-in,
 it plays the entry for the host's rate and channels. The Convolver log (for
 LV2, the host's log) and the window's **Technical details** (List entry) say
 which entry plays. It does not matter whether the host has played yet when you
@@ -177,9 +177,10 @@ play one ([when a filter does not fit](#when-a-filter-does-not-fit)). A list
 is refused when it is chosen if a file it names is missing or unreadable, if
 an entry that could play has a missing or unreadable IR file, if no entry
 fits the plug-in's channel limits, or if the list keeps more than 256
-entries. A list that keeps a single entry is saved as
-that filter. Convolver 1.0 and earlier refuse a project or preset holding a
-whole list, as saved by a newer version.
+entries. If Convolver reports that the list changed while it was read, wait
+for edits to the list and its files to finish, then choose it again. A list
+that keeps a single entry is saved as that filter. Convolver 1.0 and earlier
+refuse a project or preset holding a whole list, as saved by a newer version.
 
 ## When a filter does not fit
 
