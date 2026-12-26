@@ -170,10 +170,11 @@ default of six hours.
 
 When a test job fails, its summary lists the failed tests (or that another
 step failed) with the run attempt, and its evidence artifact's name ends in
-`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). When a job
-passes on a re-run, it says so in its summary and with a "Passed on retry"
-warning linking the earlier attempt (`.github/actions/note-retry`). A pass on
-re-run means the cause is unresolved, not that there was none.
+`-attempt-<n>` ([evidence](#evidence-from-failed-ci-runs)). When a native,
+VST3, LV2 or Audio Unit test job passes on a re-run, it says so in its summary
+and with a "Passed on retry" warning linking the earlier attempt
+(`.github/actions/note-retry`); for the other jobs, GitHub's attempt number
+is the sign. A pass on re-run means the cause is unresolved, not that there was none.
 
 CTest lists a skipped test under "The following tests did not run"; that
 is not a failure. `vst3.pluginval.acceptance` skips itself with pluginval 1

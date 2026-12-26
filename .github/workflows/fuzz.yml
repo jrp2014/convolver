@@ -206,7 +206,7 @@ jobs:
           for target in $TARGETS; do
             mkdir -p "fuzz-out/corpus/$target"
             if [ -d "fuzz-kept/$target" ]; then
-              cp fuzz-kept/"$target"/* "fuzz-out/corpus/$target/" 2>/dev/null || true
+              cp -R "fuzz-kept/$target/." "fuzz-out/corpus/$target/"
             fi
             echo "$target: $(find "fuzz-out/corpus/$target" -type f | wc -l) kept inputs to start from"
           done

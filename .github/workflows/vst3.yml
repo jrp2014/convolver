@@ -239,7 +239,7 @@ jobs:
       - name: VST3 validator, pluginval and the VST3 tests
         run: >-
           ctest --test-dir build-vst3 -C Release --output-on-failure --output-junit junit.xml
-          ${{ matrix.tests }}
+          --no-tests=error ${{ matrix.tests }}
       # CI-83: a copy of the VSTHost archive whose SHA-256 vsthost.sha256
       # (x86) or vsthost-x64.sha256 records, so a new upstream build or an
       # unreachable site does not empty the cache; with no verified copy the
