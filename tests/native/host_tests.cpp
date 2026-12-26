@@ -88,6 +88,17 @@ std::string text_of(const Advice& advice) {
 Configuration mono(float gain = 1) {
     return {48000, 1, 1, 0, {}, {}, {{{gain, .25f}, {{0, 1}}, {{0, 1}}}}};
 }
+[[nodiscard]] bool throws_invalid_argument(const auto& operation) {
+    try {
+        operation();
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+    return false;
+}
+void expect_rejection(const auto& operation, const char* what = "load not refused") {
+    require(throws_invalid_argument(operation), what);
+}
 template <class T> void numeric() {
     HostProcessor host(filter_playback(mono()), 67, 8);
     std::array<T, 67> data{};
@@ -528,14 +539,6 @@ void filter_contract() {
         require(silent.paths.size() == 1 && silent.paths[0].impulse == std::vector<float>{0} &&
                     configuration_tail_frames(silent) == 0,
                 "unequal counts or a failed load are not silent");
-    const auto expect_rejection = [](auto&& load, const char* what) {
-        try {
-            load();
-        } catch (const std::invalid_argument&) {
-            return;
-        }
-        throw std::runtime_error(what);
-    };
     Configuration a{48000, 2, 2, 0, {}, {}, {{{1, .5f}, {{0, 1}}, {{1, 1}}}}};
     auto other_rate = a;
     other_rate.sample_rate = 44100;
@@ -638,14 +641,6 @@ void failure_reasons() {
     const auto contains = [](const auto& text, const char* part) {
         return text_of(text).find(part) != std::string::npos;
     };
-    const auto refused = [](auto&& load) {
-        try {
-            load();
-        } catch (const std::invalid_argument&) {
-            return;
-        }
-        throw std::runtime_error("load not refused");
-    };
     const HostLayout stereo{48000, 2, 2};
     Configuration a{48000, 2, 2, 0, {}, {}, {{{1, .5f}, {{0, 1}}, {{1, 1}}}}};
     auto other_rate = a;
@@ -656,7 +651,7 @@ void failure_reasons() {
     HostFilter f(8);
     require(!f.failure() && f.error().empty(), "fresh instance has a failure");
     // Request 1: a failed first load, so silence.
-    refused([&] { f.load(HostState{other_rate}, stereo); });
+    expect_rejection([&] { f.load(HostState{other_rate}, stereo); });
     {
         const auto& r = *f.failure();
         require(r.kind == Kind::sample_rate && r.request.number == 1 &&
@@ -671,7 +666,7 @@ void failure_reasons() {
     require(!f.failure() && f.error().empty(), "success did not clear the failure");
     // Request 3: a failed replacement keeps the working filter, not silent,
     // and stays recorded across activations until a later request succeeds.
-    refused([&] { f.load(HostState{crossover}, stereo); });
+    expect_rejection([&] { f.load(HostState{crossover}, stereo); });
     require(f.failure()->kind == Kind::channels && f.failure()->request.number == 3 &&
                 !f.failure()->silent && f.failure()->outputs == 6 &&
                 contains(f.error(), "the filter has 2 inputs and 6 outputs"),
@@ -680,7 +675,7 @@ void failure_reasons() {
                 f.failure()->request.number == 3,
             "activation cleared a rejected request's failure");
     // Request 4: preparation fails.
-    refused([&] {
+    expect_rejection([&] {
         f.load(HostState{a}, stereo, [](const HostPlayback&) {
             throw detail::AdvisedError<std::runtime_error>(
                 {.problem = "no room", .cause = "Cause.", .fix = "Fix.", .note = "Note."});
@@ -693,7 +688,7 @@ void failure_reasons() {
                 !f.failure()->silent && contains(f.error(), "could not be prepared"),
             "failed preparation not recorded");
     // Request 5: beyond the format's channel bound.
-    refused([&] { f.load(HostState{wide}, std::nullopt); });
+    expect_rejection([&] { f.load(HostState{wide}, std::nullopt); });
     require(f.failure()->kind == Kind::channels && f.failure()->request.number == 5 &&
                 f.failure()->inputs == 9,
             "channel bound not recorded");
@@ -717,7 +712,7 @@ void failure_reasons() {
     // the filter again; the rejected request's failure then shows again.
     HostFilter early(8);
     early.load(HostState{other_rate}, std::nullopt); // Request 1, accepted unchecked.
-    refused([&] { early.load(HostState{crossover}, {{44100, 2, 2}}); }); // Request 2.
+    expect_rejection([&] { early.load(HostState{crossover}, {{44100, 2, 2}}); }); // Request 2.
     require(test::started(early, stereo).filter->paths[0].impulse == std::vector<float>{0},
             "mismatch played");
     require(early.failure()->kind == Kind::sample_rate && early.failure()->request.number == 1 &&
@@ -726,12 +721,12 @@ void failure_reasons() {
             "mismatch at activation not recorded");
     // A request rejected while the activation failure lasts: failure() still
     // explains the silence, rejection() explains the new request (to log it).
-    refused([&] { early.load(HostState{crossover}, stereo); }); // Request 3.
+    expect_rejection([&] { early.load(HostState{crossover}, stereo); }); // Request 3.
     require(early.failure()->request.number == 1 && early.rejection() &&
                 early.rejection()->request.number == 3 &&
                 contains(early.rejection()->message, "6 outputs"),
             "a request rejected during an activation failure is not its own rejection");
-    refused([&] { early.load(HostState{crossover}, {{44100, 2, 2}}); }); // Request 4.
+    expect_rejection([&] { early.load(HostState{crossover}, {{44100, 2, 2}}); }); // Request 4.
     require(test::started(early, {44100, 2, 2}).filter->sample_rate == 44100 && early.failure() &&
                 early.failure()->request.number == 4 && !early.failure()->silent,
             "rejected request's failure lost behind an activation failure");
@@ -929,14 +924,6 @@ void wider_inputs() {
     Configuration x{48000, 2, 6, 0, {}, {}, {}};
     x.paths.push_back({{1, .5f}, {{0, 1}}, {{0, 1}}});
     x.paths.push_back({{.25f}, {{1, 1}}, {{5, 1}}});
-    const auto expect_rejection = [](auto&& load, const char* what) {
-        try {
-            load();
-        } catch (const std::invalid_argument&) {
-            return;
-        }
-        throw std::runtime_error(what);
-    };
 
     // The filter: accepted on the wider bus, refused with too few inputs or
     // other outputs.
@@ -1074,16 +1061,23 @@ void wider_inputs() {
     for (auto& channel : in)
         std::fill(channel.begin(), channel.end(), 1.f);
     std::vector<float> last(6, 0.f);
-    const auto settle = [&](float want, const std::string& what) {
+    const auto largest_step = [&](HostProcessor& processor, const std::string& what) {
         float step = 0;
         for (int k = 0; k < 16; ++k) { // 512 frames: past the 64-frame warm-up and the fade.
-            play(bypassed, a, 6);
-            for (std::size_t o = 0; o < 6; ++o)
-                for (std::size_t i = 0; i < 32; ++i) {
-                    step = std::max(step, std::abs(a[o][i] - last[o]));
-                    last[o] = a[o][i];
+            play(processor, a, 6);
+            for (std::size_t o = 0; o < a.size(); ++o)
+                for (float sample_value : a[o]) {
+                    if (!std::isfinite(sample_value))
+                        throw std::runtime_error(what + ": nonfinite sample on output " +
+                                                 std::to_string(o + 1));
+                    step = std::max(step, std::abs(sample_value - last[o]));
+                    last[o] = sample_value;
                 }
         }
+        return step;
+    };
+    const auto settle = [&](float want, const std::string& what) {
+        const float step = largest_step(bypassed, what);
         require(step <= 1.f / 200,
                 what + ": the bypassed output jumped by " + std::to_string(step) + " in one frame");
         for (std::size_t o = 0; o < 6; ++o)
@@ -1128,15 +1122,7 @@ void wider_inputs() {
              {std::tuple{&x, &crossover, "the 6x6 filter to the crossover"},
               std::tuple{&equal, &filtered, "the crossover to the 6x6 filter"}}) {
             mixing.publish(mixing.prepare(filter_playback(*next)));
-            float step = 0;
-            for (int k = 0; k < 16; ++k) {
-                play(mixing, a, 6);
-                for (std::size_t o = 0; o < 6; ++o)
-                    for (std::size_t i = 0; i < 32; ++i) {
-                        step = std::max(step, std::abs(a[o][i] - last[o]));
-                        last[o] = a[o][i];
-                    }
-            }
+            const float step = largest_step(mixing, label + what);
             require(step <= 1.f / 200, label + what + ": the output jumped by " +
                                            std::to_string(step) + " in one frame");
             for (std::size_t o = 0; o < 6; ++o)
@@ -1256,15 +1242,7 @@ void wider_inputs() {
             last[o] = 1;
         }
         const auto settle_on = [&](float want, const std::string& what) {
-            float step = 0;
-            for (int k = 0; k < 16; ++k) {
-                play(empty, a, 6);
-                for (std::size_t o = 0; o < 6; ++o)
-                    for (std::size_t i = 0; i < 32; ++i) {
-                        step = std::max(step, std::abs(a[o][i] - last[o]));
-                        last[o] = a[o][i];
-                    }
-            }
+            const float step = largest_step(empty, label + what);
             require(step <= 1.f / 32, label + what + ": the output jumped by " +
                                           std::to_string(step) + " in one frame");
             for (std::size_t o = 0; o < 6; ++o)
@@ -1277,83 +1255,89 @@ void wider_inputs() {
         settle_on(m == 1 ? 1.f : .5f * m + (1 - m), "a 6x6 filter after the failure");
     }
 }
+struct MonoBlock {
+    std::array<float, 512> input{}, output{};
+    MonoBlock() {
+        input.fill(1);
+    }
+    void run(HostProcessor& host, std::size_t frames) {
+        const float* in[] = {input.data()};
+        float* out[] = {output.data()};
+        audio_thread = true;
+        const bool ok = host.process(in, out, frames);
+        audio_thread = false;
+        require(ok, "process rejected");
+    }
+    bool silent_from(std::size_t from, std::size_t frames) const {
+        for (std::size_t i = from; i < frames; ++i)
+            if (output[i] != 0)
+                return false;
+        return true;
+    }
+};
 // mute(), the audio thread's own silence: the current filter ramps to 0 over
 // 64 frames and stays silent until a published filter takes over and fades in
 // from silence. Its dry signal goes with it, with one output too (PLUG-23,
 // jrp, 7 November 2026); a reset keeps the silence.
 void muting() {
-    std::array<float, 512> input{}, output{};
-    input.fill(1);
-    const float* in[] = {input.data()};
-    float* out[] = {output.data()};
-    const auto run = [&](HostProcessor& host, std::size_t frames) {
-        audio_thread = true;
-        const bool ok = host.process(in, out, frames);
-        audio_thread = false;
-        require(ok, "process rejected");
-    };
-    const auto silent_from = [&](std::size_t from, std::size_t frames) {
-        for (std::size_t i = from; i < frames; ++i)
-            if (output[i] != 0)
-                return false;
-        return true;
-    };
+    MonoBlock block;
     HostProcessor host(filter_playback(mono(1)), 512, 8);
-    run(host, 64);
-    require(std::abs(output[63] - 1.25f) < 1e-5, "steady output before muting");
+    block.run(host, 64);
+    require(std::abs(block.output[63] - 1.25f) < 1e-5, "steady output before muting");
     audio_thread = true;
     host.mute();
     audio_thread = false;
-    run(host, 128);
+    block.run(host, 128);
     for (std::size_t i = 0; i < 64; ++i)
-        require(std::abs(output[i] - 1.25f * (1 - static_cast<float>(i + 1) / 64)) < 1e-5,
+        require(std::abs(block.output[i] - 1.25f * (1 - static_cast<float>(i + 1) / 64)) < 1e-5,
                 "mute does not ramp over 64 frames");
-    require(silent_from(63, 128), "muted output not exactly silent");
+    require(block.silent_from(63, 128), "muted output not exactly silent");
     // A failed first load passes nothing, not even the dry signal of a
     // filter with one output (PLUG-23, jrp, 7 November 2026).
     host.set_bypass(true);
-    run(host, 256);
-    require(silent_from(0, 256), "bypass while muted passes the input");
+    block.run(host, 256);
+    require(block.silent_from(0, 256), "bypass while muted passes the input");
     host.set_bypass(false);
-    run(host, 256);
-    require(silent_from(0, 256), "muted output after bypass not silent");
+    block.run(host, 256);
+    require(block.silent_from(0, 256), "muted output after bypass not silent");
     audio_thread = true;
     host.reset();
     audio_thread = false;
-    run(host, 64);
-    require(silent_from(0, 64), "a reset ended the silence");
-    run(host, 64);
+    block.run(host, 64);
+    require(block.silent_from(0, 64), "a reset ended the silence");
+    block.run(host, 64);
     // A replacement warms up while the muted filter plays (silence), then fades in.
     host.replace(filter_playback(mono(2)));
-    run(host, 512);
-    require(silent_from(0, 8), "replacement after mute: warm-up not silent");
+    block.run(host, 512);
+    require(block.silent_from(0, 8), "replacement after mute: warm-up not silent");
     bool rising = true;
     for (std::size_t i = 9; i < 264; ++i)
-        rising = rising && output[i] >= output[i - 1] - 1e-6f && output[i] <= 2.25f + 1e-5f;
-    require(rising && std::abs(output[511] - 2.25f) < 1e-5,
+        rising = rising && block.output[i] >= block.output[i - 1] - 1e-6f &&
+                 block.output[i] <= 2.25f + 1e-5f;
+    require(rising && std::abs(block.output[511] - 2.25f) < 1e-5,
             "replacement after mute does not fade in from silence");
     host.collect();
     // Muted during a crossfade: the old filter fades out, the new is silent.
     HostProcessor fading(filter_playback(mono(1)), 512, 8);
-    run(fading, 64);
+    block.run(fading, 64);
     fading.replace(filter_playback(mono(2)));
-    run(fading, 16);
+    block.run(fading, 16);
     audio_thread = true;
     fading.mute();
     audio_thread = false;
-    run(fading, 512);
-    require(silent_from(300, 512), "mute during a crossfade not silent at its end");
+    block.run(fading, 512);
+    require(block.silent_from(300, 512), "mute during a crossfade not silent at its end");
     fading.collect();
     // After a reset, a published filter is installed directly and plays.
     audio_thread = true;
     fading.reset();
     audio_thread = false;
     fading.replace(filter_playback(mono(3)));
-    run(fading, 64);
+    block.run(fading, 64);
     for (std::size_t i = 0; i < 64; ++i)
-        require(std::abs(output[i] - (i < 8    ? 0.f
-                                      : i == 8 ? 3.f
-                                               : 3.25f)) < 1e-5,
+        require(std::abs(block.output[i] - (i < 8    ? 0.f
+                                            : i == 8 ? 3.f
+                                                     : 3.25f)) < 1e-5,
                 "filter after a muted reset not installed directly");
     fading.collect();
     // PLUG-7: a filter published before mute() but not yet picked up by the
@@ -1363,22 +1347,23 @@ void muting() {
     for (const bool started : {true, false}) {
         HostProcessor early(filter_playback(mono(1)), 512, 8);
         if (started)
-            run(early, 64);
+            block.run(early, 64);
         early.replace(filter_playback(mono(2)));
         audio_thread = true;
         early.mute();
         audio_thread = false;
-        run(early, 512);
-        require(silent_from(started ? 300 : 0, 512),
+        block.run(early, 512);
+        require(block.silent_from(started ? 300 : 0, 512),
                 "a filter published before mute() was heard when picked up");
         early.replace(filter_playback(mono(3)));
-        run(early, 512);
-        require(std::abs(output[511] - 3.25f) < 1e-5, "a filter published after mute() is silent");
+        block.run(early, 512);
+        require(std::abs(block.output[511] - 3.25f) < 1e-5,
+                "a filter published after mute() is silent");
         early.collect();
     }
     // mute(through): what was published after the count stays audible.
     HostProcessor counted(filter_playback(mono(1)), 512, 8);
-    run(counted, 64);
+    block.run(counted, 64);
     audio_thread = true;
     const auto seen = counted.publications();
     audio_thread = false;
@@ -1386,15 +1371,15 @@ void muting() {
     audio_thread = true;
     counted.mute(seen);
     audio_thread = false;
-    run(counted, 512);
-    require(seen == 0 && counted.publications() == 1 && std::abs(output[511] - 2.25f) < 1e-5,
+    block.run(counted, 512);
+    require(seen == 0 && counted.publications() == 1 && std::abs(block.output[511] - 2.25f) < 1e-5,
             "mute(through) silenced a later publication");
     // ... including one the audio thread has already picked up.
     audio_thread = true;
     counted.mute(seen);
     audio_thread = false;
-    run(counted, 512);
-    require(std::abs(output[511] - 2.25f) < 1e-5,
+    block.run(counted, 512);
+    require(std::abs(block.output[511] - 2.25f) < 1e-5,
             "mute(through) silenced a playing filter published after the count");
     counted.collect();
 }
@@ -1405,22 +1390,7 @@ void muting() {
 // filter published before it stays silent; one published after it plays.
 // mute() before any audio is silent at once too.
 void control_silence() {
-    std::array<float, 512> input{}, output{};
-    input.fill(1);
-    const float* in[] = {input.data()};
-    float* out[] = {output.data()};
-    const auto run = [&](HostProcessor& host, std::size_t frames) {
-        audio_thread = true;
-        const bool ok = host.process(in, out, frames);
-        audio_thread = false;
-        require(ok, "process rejected");
-    };
-    const auto silent_from = [&](std::size_t from, std::size_t frames) {
-        for (std::size_t i = from; i < frames; ++i)
-            if (output[i] != 0)
-                return false;
-        return true;
-    };
+    MonoBlock block;
     // Any allocation throws, which ends the test from a noexcept function.
     const auto starved_silence = [](HostProcessor& host) {
         allocations_left = 0;
@@ -1429,34 +1399,34 @@ void control_silence() {
     };
     HostProcessor fresh(filter_playback(mono(1)), 512, 8);
     starved_silence(fresh);
-    run(fresh, 128);
-    require(silent_from(0, 128), "silence() before any audio let the input through");
+    block.run(fresh, 128);
+    require(block.silent_from(0, 128), "silence() before any audio let the input through");
     HostProcessor muted(filter_playback(mono(1)), 512, 8);
     audio_thread = true;
     muted.mute();
     audio_thread = false;
-    run(muted, 128);
-    require(silent_from(0, 128), "mute() before any audio let the input through");
+    block.run(muted, 128);
+    require(block.silent_from(0, 128), "mute() before any audio let the input through");
     HostProcessor playing(filter_playback(mono(1)), 512, 8);
-    run(playing, 64);
+    block.run(playing, 64);
     starved_silence(playing);
-    run(playing, 128);
+    block.run(playing, 128);
     for (std::size_t i = 0; i < 64; ++i)
-        require(std::abs(output[i] - 1.25f * (1 - static_cast<float>(i + 1) / 64)) < 1e-5,
+        require(std::abs(block.output[i] - 1.25f * (1 - static_cast<float>(i + 1) / 64)) < 1e-5,
                 "silence() does not ramp over 64 frames while audio plays");
-    require(silent_from(63, 128), "silence() not exactly silent");
+    require(block.silent_from(63, 128), "silence() not exactly silent");
     for (const bool started : {false, true}) {
         HostProcessor host(filter_playback(mono(1)), 512, 8);
         if (started)
-            run(host, 64);
+            block.run(host, 64);
         host.replace(filter_playback(mono(2)));
         starved_silence(host);
-        run(host, 512);
-        require(silent_from(started ? 300 : 0, 512),
+        block.run(host, 512);
+        require(block.silent_from(started ? 300 : 0, 512),
                 "a filter published before silence() was heard when picked up");
         host.replace(filter_playback(mono(3)));
-        run(host, 512);
-        require(std::abs(output[511] - 3.25f) < 1e-5,
+        block.run(host, 512);
+        require(std::abs(block.output[511] - 3.25f) < 1e-5,
                 "a filter published after silence() is silent");
         host.collect();
     }
@@ -1937,14 +1907,6 @@ void kept_unless_one_plays() {
     const HostLayout stereo{48000, 2, 2}, six{48000, 2, 6};
     const Configuration two{48000, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}}};
     const Configuration crossover{48000, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
-    const auto refused = [](auto&& load) {
-        try {
-            load();
-        } catch (const std::invalid_argument&) {
-            return true;
-        }
-        return false;
-    };
     const auto check = HostLoadCheck::keep_unless_one_plays;
     // 1. Nothing plays (an empty instance): the crossover is kept, silent
     // with the reason, saved as the filter, and plays at the next start
@@ -1975,7 +1937,8 @@ void kept_unless_one_plays() {
         require(f.failure() && f.failure()->silent, "a filter that does not suit plays");
         auto quieter = two;
         quieter.paths[0].impulse[0] = .25f;
-        require(!refused([&] { f.load(HostState{quieter}, six, {}, {}, nullptr, check); }) &&
+        require(!throws_invalid_argument(
+                    [&] { f.load(HostState{quieter}, six, {}, {}, nullptr, check); }) &&
                     f.filter() && f.failure() && f.failure()->silent,
                 "a choice refused while the earlier filter played silence");
         require(f.filter()->paths[0].impulse[0] == .25f, "the latest choice not kept");
@@ -1989,7 +1952,8 @@ void kept_unless_one_plays() {
         HostFilter f(8);
         f.load(HostState{two}, stereo);
         static_cast<void>(test::started(f, stereo));
-        require(refused([&] { f.load(HostState{crossover}, stereo, {}, {}, nullptr, check); }),
+        require(throws_invalid_argument(
+                    [&] { f.load(HostState{crossover}, stereo, {}, {}, nullptr, check); }),
                 "a replacement that does not suit accepted while a filter plays");
         require(f.rejection() && !f.rejection()->silent, "the refusal not recorded");
         require(text_of(f.rejection()->message)
@@ -2017,7 +1981,7 @@ void kept_unless_one_plays() {
         listed.list = std::make_shared<const HostList>(HostList{
             {1, false, false, "fast.cfg", std::make_shared<const Configuration>(fast)},
             {2, false, false, "crossover.cfg", std::make_shared<const Configuration>(crossover)}});
-        require(refused([&] { f.load(listed, stereo, {}, {}, nullptr, check); }),
+        require(throws_invalid_argument([&] { f.load(listed, stereo, {}, {}, nullptr, check); }),
                 "a list that does not suit accepted while a filter plays");
         const auto& r = f.rejection();
         require(r && r->list && r->kind == HostFailureKind::channels && !r->silent &&
@@ -2029,6 +1993,18 @@ void kept_unless_one_plays() {
         require(!f.list() && f.filter() && f.filter()->output_channels == 2,
                 "the refused list replaced the playing filter");
     }
+    const auto in_place_block = [](HostProcessor& host, std::span<const float* const> in,
+                                   std::span<float* const> out,
+                                   std::optional<bool> bypass = std::nullopt) {
+        for (float* channel : out)
+            std::fill_n(channel, 512, 1.f);
+        audio_thread = true;
+        if (bypass.has_value())
+            host.set_bypass(*bypass);
+        const bool ok = host.process(in, out, 512);
+        audio_thread = false;
+        require(ok, "a block refused");
+    };
     // jrp's review of #258: on a running empty six-channel instance at
     // Latency 4096, a kept wrong-rate crossover left output 6 at full level
     // for the new playback's warm-up (90.6 ms) while Status said Silent; a
@@ -2046,17 +2022,8 @@ void kept_unless_one_plays() {
             in.push_back(c.data());
             out.push_back(c.data());
         }
-        const auto block = [&] {
-            for (auto& c : data)
-                std::fill(c.begin(), c.end(), 1.f);
-            audio_thread = true;
-            const bool ok =
-                p.process(std::span<const float* const>(in), std::span<float* const>(out), 512);
-            audio_thread = false;
-            require(ok, "a block refused");
-        };
         for (int k = 0; k < 10; ++k) // Past the latency: the input passes.
-            block();
+            in_place_block(p, in, out);
         require(std::abs(data[5][511] - 1.f) < 1e-5f, "the empty instance does not pass its input");
         HostFilter f(8);
         auto wrong_rate = Configuration{44100, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{5, 1}}}}};
@@ -2064,32 +2031,23 @@ void kept_unless_one_plays() {
             HostState{wrong_rate}, wide, [&](const HostPlayback& playback) { p.play(playback); },
             {}, &p, check);
         require(f.failure() && f.failure()->silent, "the crossover not kept silent");
-        block();
+        in_place_block(p, in, out);
         for (std::size_t i = 64; i < 512; ++i)
             require(data[5][i] == 0.f, "output 6 not muted within 64 frames of the kept filter");
         for (int k = 0; k < 10; ++k) // Past the silent playback's warm-up.
-            block();
+            in_place_block(p, in, out);
         require(data[5][511] == 0.f && data[0][511] == 0.f, "the kept filter is not silent");
         // The audio thread may adopt the silent playback before silence()
         // reaches it: the input it is fading out mutes all the same.
         HostProcessor q(unfiltered_playback(wide, false, true), 512, settings);
-        const auto q_block = [&] {
-            for (auto& c : data)
-                std::fill(c.begin(), c.end(), 1.f);
-            audio_thread = true;
-            const bool ok =
-                q.process(std::span<const float* const>(in), std::span<float* const>(out), 512);
-            audio_thread = false;
-            require(ok, "a block refused");
-        };
         for (int k = 0; k < 10; ++k)
-            q_block();
+            in_place_block(q, in, out);
         const auto before = q.publications();
         q.play(unfiltered_playback(wide, true, true));
-        q_block(); // Adopted: the input still plays while the new one warms up.
+        in_place_block(q, in, out); // Adopted: the input still plays while the new one warms up.
         require(std::abs(data[5][511] - 1.f) < 1e-5f, "the warm-up did not play the input");
         q.silence(before);
-        q_block();
+        in_place_block(q, in, out);
         for (std::size_t i = 64; i < 512; ++i)
             require(data[5][i] == 0.f, "the faded-out input not muted by silence(through)");
     }
@@ -2103,22 +2061,13 @@ void kept_unless_one_plays() {
         std::vector<std::vector<float>> data(2, std::vector<float>(512, 1.f));
         std::vector<const float*> in{data[0].data(), data[1].data()};
         std::vector<float*> out{data[0].data(), data[1].data()};
-        const auto block = [&] {
-            for (auto& c : data)
-                std::fill(c.begin(), c.end(), 1.f);
-            audio_thread = true;
-            const bool ok =
-                p.process(std::span<const float* const>(in), std::span<float* const>(out), 512);
-            audio_thread = false;
-            require(ok, "a block refused");
-        };
         for (int k = 0; k < 10; ++k)
-            block();
+            in_place_block(p, in, out);
         p.play(unfiltered_playback(pair, false, true));
-        block(); // Adopted: the first one plays while the replacement warms up.
+        in_place_block(p, in, out); // Adopted: the first one plays while the replacement warms up.
         require(std::abs(data[0][511] - 1.f) < 1e-5f, "the warm-up did not play the input");
         p.silence();
-        block();
+        in_place_block(p, in, out);
         for (std::size_t i = 64; i < 512; ++i)
             require(data[0][i] == 0.f, "silence() during a warm-up left the playing filter");
     }
@@ -2139,16 +2088,6 @@ void kept_unless_one_plays() {
         std::vector<float*> out{data[0].data(), data[1].data()};
         const float heard = 0.f;
         const auto what = std::string(bypassed ? "bypass" : "Mix 50%");
-        const auto block = [&] {
-            for (auto& c : data)
-                std::fill(c.begin(), c.end(), 1.f);
-            audio_thread = true;
-            p.set_bypass(bypassed);
-            const bool ok =
-                p.process(std::span<const float* const>(in), std::span<float* const>(out), 512);
-            audio_thread = false;
-            require(ok, "a block refused");
-        };
         HostFilter f(8);
         const auto load = [&](float gain) {
             auto slow = Configuration{44100, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
@@ -2159,13 +2098,13 @@ void kept_unless_one_plays() {
         };
         load(1);
         for (int k = 0; k < 20; ++k) // Past the kept playback's warm-up.
-            block();
+            in_place_block(p, in, out, bypassed);
         require(std::abs(data[0][511] - heard) < 1e-5f && std::abs(data[1][511] - heard) < 1e-5f,
                 what + ": the kept filter passes its input");
         for (const float gain : {1.f, .25f}) { // The same filter again, then another.
             load(gain);
             for (int k = 0; k < 20; ++k) {
-                block();
+                in_place_block(p, in, out, bypassed);
                 for (std::size_t i = 0; i < 512; ++i)
                     require(std::abs(data[0][i] - heard) < 1e-5f &&
                                 std::abs(data[1][i] - heard) < 1e-5f,
@@ -2190,16 +2129,6 @@ void kept_unless_one_plays() {
             in.push_back(c.data());
             out.push_back(c.data());
         }
-        const auto block = [&] {
-            for (auto& c : data)
-                std::fill(c.begin(), c.end(), 1.f);
-            audio_thread = true;
-            p.set_bypass(true);
-            const bool ok =
-                p.process(std::span<const float* const>(in), std::span<float* const>(out), 512);
-            audio_thread = false;
-            require(ok, "a block refused");
-        };
         HostFilter f(8);
         const auto load = [&](const Configuration& c) {
             f.load(
@@ -2212,11 +2141,11 @@ void kept_unless_one_plays() {
             six_paths.push_back({{1}, {{c, 1}}, {{c, 1}}});
         load(Configuration{44100, 6, 6, 0, {}, {}, six_paths});
         for (int k = 0; k < 20; ++k)
-            block();
+            in_place_block(p, in, out, true);
         require(data[5][511] == 0.f, "the kept 6-to-6 filter passes its input bypassed");
         load(Configuration{44100, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{5, 1}}}}});
         for (int k = 0; k < 20; ++k) {
-            block();
+            in_place_block(p, in, out, true);
             for (std::size_t i = 0; i < 512; ++i)
                 require(data[5][i] == 0.f, "a kept crossover let the bypassed input through");
         }
@@ -2226,8 +2155,8 @@ void kept_unless_one_plays() {
     {
         HostFilter f(8);
         static_cast<void>(test::started(f, stereo));
-        require(refused([&] { f.load(HostState{crossover}, stereo); }) && !f.filter() &&
-                    f.failure() && f.failure()->silent,
+        require(throws_invalid_argument([&] { f.load(HostState{crossover}, stereo); }) &&
+                    !f.filter() && f.failure() && f.failure()->silent,
                 "refuse_mismatch kept a filter that does not suit");
     }
 }
@@ -2606,17 +2535,10 @@ void shared_filter() {
     played.reset();
     require(first.use_count() == 2, "the replaced filter is held elsewhere");
     // A playback with no filter is refused, never dereferenced.
-    const auto refused = [](auto&& build) {
-        try {
-            build();
-        } catch (const std::invalid_argument&) {
-            return true;
-        }
-        return false;
-    };
-    require(refused([] { filter_playback(std::shared_ptr<const Configuration>{}); }) &&
-                refused([] { HostProcessor(HostPlayback{}, 64, HostSettings{}); }),
-            "a playback with no filter was not refused");
+    require(
+        throws_invalid_argument([] { filter_playback(std::shared_ptr<const Configuration>{}); }) &&
+            throws_invalid_argument([] { HostProcessor(HostPlayback{}, 64, HostSettings{}); }),
+        "a playback with no filter was not refused");
 }
 // PLUG-22, PLUG-39 step 4: a name kept apart from the filter's state
 // (VST3's controller state) shows only while its filter plays, whichever
@@ -2758,14 +2680,6 @@ void status_lines() {
             throw std::runtime_error(what);
         }
     };
-    const auto refused = [](auto&& load) {
-        try {
-            load();
-        } catch (const std::invalid_argument&) {
-            return;
-        }
-        throw std::runtime_error("load not refused");
-    };
     const HostLayout stereo{48000, 2, 2}, crossover_bus{48000, 2, 6};
     const Configuration a{48000, 2, 2, 0, {}, {}, {{{1, .5f}, {{0, 1}}, {{1, 1}}}}};
     auto other_rate = a;
@@ -2778,7 +2692,7 @@ void status_lines() {
     check(host_status(f, crossover_bus), Status::no_filter, "silent, as inputs and outputs differ",
           "empty, 2->6");
     // A wrong rate as the first load: silence, with both rates.
-    refused([&] { f.load(HostState{other_rate}, stereo); });
+    expect_rejection([&] { f.load(HostState{other_rate}, stereo); });
     check(host_status(f, stereo), Status::load_failed,
           "Silent: the filter is for 44100 Hz, the host runs at 48000 Hz. Details in the "
           "Convolver log.",
@@ -2818,7 +2732,7 @@ void status_lines() {
     check(host_status(f, std::nullopt, true, {}, true), Status::bypassed,
           "Bypassed: no filter is applied.", "bypassed before the host starts");
     // A refused replacement: the previous filter plays, and the line says so.
-    refused([&] { f.load(HostState{crossover}, stereo); });
+    expect_rejection([&] { f.load(HostState{crossover}, stereo); });
     check(host_status(f, stereo), Status::load_failed,
           "Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out.",
           "refused replacement");
@@ -2833,12 +2747,12 @@ void status_lines() {
     // A mono filter suits any track with as many inputs as outputs (EDGE-3).
     Configuration mono{48000, 1, 1, 0, {}, {}, {}};
     mono.paths.push_back({{1.f}, {{0, 1}}, {{0, 1}}});
-    refused([&] { f.load(HostState{mono}, HostLayout{48000, 1, 2}); });
+    expect_rejection([&] { f.load(HostState{mono}, HostLayout{48000, 1, 2}); });
     check(host_status(f, stereo), Status::load_failed,
           "Load failed, previous filter kept: the filter has 1 in, 1 out; the channels have "
           "changed since. Details in the Convolver log.",
           "refused mono replacement, a stereo track now");
-    refused([&] { f.load(HostState{other_rate}, stereo); });
+    expect_rejection([&] { f.load(HostState{other_rate}, stereo); });
     check(host_status(f, HostLayout{44100, 2, 2}), Status::load_failed,
           "Load failed, previous filter kept: the filter is for 44100 Hz; the rate has changed "
           "since. Details in the Convolver log.",
@@ -2915,12 +2829,12 @@ void status_lines() {
               "No filter: silent, as inputs and outputs differ.", "empty, 2->6, bypassed");
         check(host_status(empty, stereo, true, HostSettings{-6, .5}), Status::no_filter,
               "No filter: audio passes at", "empty, Gain -6 dB");
-        refused([&] { empty.load(HostState{other_rate}, stereo); });
+        expect_rejection([&] { empty.load(HostState{other_rate}, stereo); });
         check(host_status(empty, stereo, true, {}, true), Status::load_failed,
               "Silent: the filter is for 44100 Hz", "failed first load, bypassed");
     }
     // The longest common line still fits when the log cannot be written.
-    refused([&] { f.load(HostState{other_rate}, stereo); });
+    expect_rejection([&] { f.load(HostState{other_rate}, stereo); });
     check(host_status(f, stereo, false), Status::load_failed,
           "Load failed, previous filter kept: the filter is for 44100 Hz, the host runs at 48000 "
           "Hz. The log could not be written.",
