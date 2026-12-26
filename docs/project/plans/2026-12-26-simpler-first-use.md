@@ -76,6 +76,8 @@ As agreed in the
 Both buttons are in the Tab order, **Choose File…** first, and each has its
 words as its accessible name.
 
+![The empty window at 560 × 640, macOS in Light and Dark and Windows in Light: "Choose a filter to start." above Choose File… and Try an Example, and the plot's place saying what will appear](2026-12-26-simpler-first-use/empty-window.png)
+
 ## Response's first view
 
 jrp's review of 24 December 2026 sorts the window into three levels:
@@ -94,6 +96,10 @@ From the top, the first view has (jrp, 26 December 2026):
    [one plain sentence](#a-reverbs-first-finding).
 4. **More about this filter** and, in Decay, **Decay times by band**, side
    by side.
+
+![A correction in Response at 560 × 640, just after Manual took over Clip-safe's gain: the note under Gain says "Taken from Clip-safe. Your earlier Manual gain was −6.0 dB."](2026-12-26-simpler-first-use/manual-after-clip-safe.png)
+
+The pictures here are mock-ups of 26 December 2026, not the built window.
 
 What moves:
 
@@ -232,6 +238,8 @@ would play about 36 dB too loud at 0 dB."
 - Someone who wants 0 dB for such filters must set it after each one they
   choose. That is the cost of not adding a setting for it.
 
+![A loud reverb in Response at 560 × 640, with "Fades by 60 dB in 1.5 s." under the plot and the note "Set to Auto: this filter would play about 36 dB too loud at 0 dB."](2026-12-26-simpler-first-use/loud-reverb.png)
+
 ## Latency
 
 jrp decided on 26 December 2026 that Latency is less prominent than Gain
@@ -292,10 +300,7 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 ## Steps and tests
 
 1. **Pictures** at 560 × 640, for jrp to agree: macOS in Light and Dark,
-   Windows in Light. Drawn on
-   26 December 2026 with the recommended choices: the empty window, a loud
-   reverb set to Auto, and a correction after Clip-safe gave its gain to
-   Manual. They are mock-ups, not the built window.
+   Windows in Light. They are in the sections above.
 2. **Gain** in one pull request for both windows: taking over the
    calculated gain and the rule for a loud filter, in shared code with the
    windows' notes. It needs an independent review, because it changes what
