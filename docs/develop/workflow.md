@@ -626,8 +626,8 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   set of pictures has served its purpose, remove it and point its record's
   links at a release tag that holds it; that is the one edit an archived
   record gets. GitHub lists at most 3,000 changed files for a pull request,
-  which stops the [CI scope](ci.md#ci-triggers) from being worked out, so
-  split a move or deletion larger than that.
+  and Lint's TODO ID check fails beyond that, so split a larger move or
+  deletion. The repository itself has no such limit.
 
 ## Automated checks
 
