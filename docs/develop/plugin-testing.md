@@ -234,13 +234,14 @@ failed; `lifecycle::parse` turns it into a fixed regression.
 | `native.host_lifecycle` | `HostFilter` and `HostProcessor` with only what the contract asks of an adapter ([`host_lifecycle_tests.cpp`](../../tests/native/host_lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, Gain and Latency |
 | `vst3.lifecycle` | The processor through its SDK interfaces ([`lifecycle_tests.cpp`](../../tests/vst3/lifecycle_tests.cpp)) | The same, bypass and the settings saved with the state, and state holding settings |
 | `au.lifecycle` | The unit through the Audio Unit API, macOS only ([`lifecycle_tests.cpp`](../../tests/au/lifecycle_tests.cpp)) | Rate and layout changes, negotiation after restoring, and Gain; formats bind once the unit has rendered |
-| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker. The audio-thread guard checks that taking a refused reply neither allocates nor locks (ROBUST-30) |
+| `lv2.lifecycle` | The plug-in through lilv ([`lifecycle_tests.cpp`](../../tests/lv2/lifecycle_tests.cpp)) | Gain; the empty state map; filter files queued for a worker that runs only when a sequence says, so a request can be outstanding across any other operation, teardown included; a full worker queue; a request overtaking one the worker is preparing; a host with no worker. The audio-thread guard checks that taking a refused reply neither allocates nor locks (ROBUST-30), and each reopened session's log explains a saved failure, and only then |
 
 **Length.** `CONVOLVER_LIFECYCLE_LENGTH` sets how many operations are enumerated
 after each start: 4, or 3 in sanitizer builds, where a sequence is ten to
 twenty times slower. LV2, with about twice as many operations, uses one fewer
-(`CONVOLVER_LV2_LIFECYCLE_LENGTH`). Each executable also takes the length as
-its last argument. On one machine in October 2026, `vst3.lifecycle` (Debug,
+(`CONVOLVER_LV2_LIFECYCLE_LENGTH`), and one fewer again for its 1-in, 1-out
+and 2-in, 6-out layouts. Each executable also takes the length as its last
+argument. On one machine in October 2026, `vst3.lifecycle` (Debug,
 no sanitizers) ran 31,170 sequences per layout (31,152 enumerated, the rest
 fixed and seeded), for both layouts in about 30 seconds. Sequences holding a
 settings operation (PLUG-39 step 0, November 2026) are enumerated up to
@@ -1112,19 +1113,16 @@ states from the release's own unit.
   request queued, nothing is used after it is freed; a 60 s watchdog names
   a stage that never finishes); a request a host drops at deactivation;
   state with a path (mapped, PipeWire's bare value,
-  an unusable embedded copy, lilv's own state files); and lifecycle
-  sequences, one scripted and several seeded (loads, file loads, failed
-  loads, audio, bypass, reset, reopening a saved session, an empty state
-  map). Cases taken from the shared contract and the LV2 specification
-  rather than from the implementation: a first file refused by `run()` is
+  an unusable embedded copy, lilv's own state files). Cases taken from the
+  shared contract and the LV2 specification rather than from the
+  implementation: a first file refused by `run()` is
   silent within 64 frames with no control call, and an empty state map resets
   to an empty instance (over a filter, a file, a failure, and with loads
   outstanding). PLUG-53 (`preset_name_state`): a restored state's preset
   name is saved again, also after a restart, and a file chosen afterwards
-  saves none. A small model checks the saved state, status, latency and
-  failure record after every step, and the exact output at every reset and at
-  the end; the transitions during audio (crossfades, a rejection while
-  playing) are the harness's cases.
+  saves none. Sequences of these operations are `lv2.lifecycle`'s, and the
+  transitions during audio (crossfades, a rejection while playing) are the
+  harness's cases.
 - `lv2.upgrade`: each LV2 state kept from a published release (COMPAT-1)
   restored through lilv, ports included, as a host reopens a session, in the
   bundle loaded from its folder ([`lv2_render.cpp`](../../tests/upgrade/lv2_render.cpp));

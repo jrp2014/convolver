@@ -90,7 +90,7 @@ arguments (TEST-4). The large programs take names this way:
 `plugins/au` and `plugins/lv2` folders under it), and `native.cli`, whose cases are named
 after the `*_tests` functions of
 [`cli_tests.py`](../../tests/native/cli_tests.py) without `_tests`. `lv2.adapter`'s cases
-for each example filter are named after it, such as `lifecycle/stereo`, and
+for each example filter are named after it, such as `presets/stereo`, and
 the command CTest runs shows its four arguments
 (`ctest -R lv2.adapter -N -V`). `vst3.adapter` takes a preset as
 `--preset PRESET FILTER_NAME` first, as `vst3.preset` does. For example:
