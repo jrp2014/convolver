@@ -663,7 +663,8 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
   included. The comparison itself is not saved: the version
   not selected, the blind round and its labels, and a Solo, which is a
   temporary audition. The state does record which filter was the partner, so
-  the same pair runs when the project reopens. A project saved while an output is soloed reopens
+  the same pair runs when the project reopens. A project saved while an
+  output is soloed reopens
   with every unmuted output playing, the one exception, which the Solo
   control's tooltip states.
 - **The whole state is measured before a change is accepted.** Adding,
@@ -702,10 +703,11 @@ versions 1 to 6.
 | Field | Words | Notes |
 | --- | --- | --- |
 | Magic `CNVS`, version 7 | 2 | |
-| Flags | 1 | 2 bypass and 8 settings as before; 4 a failed first load, only with no slots; 32 a version 7 body follows, required here and refused before; 1 and 16 refused |
+| Flags | 1 | 2 bypass and 8 settings as before; 4 a failed first load, never with 32; 32 the slots follow and 64 the output settings follow, at least one of them required here and both refused before; 1 and 16 refused |
 | Preset name, settings | as version 6 | So `decode_host_state_header()` reads versions 5 to 7 alike |
-| Slot count | 1 | 0 to 8; 0 only where output settings are all there is to keep |
-| Slot that plays | 1 | 0 to 7 for A to H, a slot listed below; 0 without slots |
+| **With flag 32: the slots** | | Without it the instance is empty, or has flag 4 |
+| Slot count | 1 | 1 to 8 |
+| Slot that plays | 1 | 0 to 7 for A to H, a slot listed below |
 | Its partner | 1 | Likewise and never the one that plays; 8 for none |
 | Matching | 1 | Bit 0 **Match levels**; bit 1 **Match timing**; other bits refused |
 | **For each slot, in letter order** | | |
@@ -714,8 +716,8 @@ versions 1 to 6.
 | Slot name | text | The user's own, 0 to 64 bytes; 0 for none, and then the source name shows |
 | Source name | text | The file's name with its extension, 1 to 255 bytes, kept as a list entry's label is |
 | Filter, or a list as version 6 stores one | | Each filter in the version 7 record below |
-| **Output settings, for the instance** | | From the Outputs panel's plan |
-| Output count | 1 | 0 for none set, at most 256; it may exceed the playing filter's outputs |
+| **With flag 64: the output settings, for the instance** | | From the Outputs panel's plan. Absent says that the state holds none, which differs from settings that are all neutral |
+| Output count | 1 | 1 to 256; it may exceed the playing filter's outputs |
 | For each output: name | text | 0 to 64 bytes |
 | Trim, Delay | 4 | Two doubles: dB from −24 to 0, and milliseconds from 0 to 50, so delays finer than a sample need no later version |
 | Flags | 1 | Bit 0 polarity inverted, bit 1 mute; other bits refused |
@@ -1722,29 +1724,18 @@ window redraws.
 | A refused filter | "**Could not load “Living room 96k.cfg”.** Still playing B · “Living room 48k.cfg”. left_bass_96k.wav is missing from its folder." | **Choose File…** where another file puts it right |
 | Clipping | "**Left bass reached clipping at 21:04.** Clip-safe would lower the level 3.0 dB so that full-scale input cannot clip." | **Use Clip-safe** |
 | A candidate that could clip | "**C could clip Left bass by up to 2.5 dB at full input.** B keeps playing. Use Clip-safe protects both filters from clipping and keeps their levels matched." | **Use Clip-safe** |
-| The dry share could clip | "At Mix 70%, Left treble could still clip by up to 1.0 dB because its trim also raises the dry signal. Lower its trim." | None; it suggests a lower trim or input level |
 | An unusually expensive setting | "Latency 1.3 ms uses up to 70% of each buffer's time; dropouts are likely." (needs PERF-2's estimate) | "Use 2.7 ms" |
 | Late buffers | "3 buffers were late since 21:00. The computer could not keep up." | A larger Latency |
 | An active Solo | "Left treble is soloed: the other speakers are silent." | **Clear Solo** |
-| Settings held for another layout | "Speaker settings were made for 6 outputs; this filter has 2, so they are not applied." | **Apply Anyway** |
+| Routing changed | "The speaker settings stay as they were: Out 5 muted, Out 6 −3.0 dB. This filter feeds its outputs differently, so check them." | **Show Speakers** |
 | Host switching off | "This bank is too large to switch from the host (310 MiB prepared; the limit is 256 MiB)." | None |
 
-Clip-safe guarantees the filtered signal only ([what Clip-safe
-guarantees](#the-outputs-panel)). Where a positive trim also raises a dry
-signal, the filtered and dry signals together can still clip, so every
-exception that offers **Use Clip-safe** says so after its effect ("At Mix
-70%, Left treble could still clip by up to 1.0 dB because its trim also
-raises the dry signal. Lower its trim."), and accepting the fix never
-seems to promise more than it does. **Bypass** is covered the same way:
-where the filter leaves a dry signal, Bypass plays the input through the
-trims with no filter and no Clip-safe gain, so a positive trim could clip
-there too ("With Bypass on, Left treble could clip by up to 3.0 dB because
-of its +3.0 dB trim. Lower its trim."); where there is no dry signal,
-Bypass is silent and nothing can clip.
+Clip-safe guarantees the filtered signal, and a speaker's trim only lowers
+it, so no output setting can break the guarantee.
 
 Clipping exceptions come from the **effective peak bound**: the
 theoretical peak of the slot as it would play, with its gain in the
-current mode, its matching offset, the trims and the dry share, against
+current mode, its matching offset and the dry share, against
 full scale, never from the size of a boost alone (a 9 dB boost played
 15 dB down is safe). The bound is a worst case for full-scale input, so
 the wording is "could", never "will". An unusually large bass boost (more
@@ -2220,7 +2211,7 @@ for EDGE-2's comparison overlay, which needs step 2. Step 5 has
 | 2. Two filters, compared properly (EDGE-4, with EDGE-12's packing) | The pair in `HostProcessor`; version 7 of the state; slots A and B with names and the uncorrected-reference mark; the comparison in both windows and in the Linux window if it has shipped; **No filter**; **Match levels** and **Match timing**; Before and Now for a single watched filter; the exceptions that need no analysis; `convolver-preset --bank`. Three pull requests, in this order: the processor and the loudness figure, the state and the preset tool, then the windows. The first two change nothing a user can reach | A second engine while two filters are loaded, a fixed gain and a whole-sample delay per filter; bit-identical with one | L | A render of each switch within 0.1 dB of an uninterrupted processor for corrections, reverbs and linear phase; the switch on the same sample at several callback sizes; adding, replacing and removing B while A's tail rings on unbroken; matched filters within 0.1 dB and never raised; the oracle tests with the worst error reported; `engine_tests.cpp`'s allocation check; [version 7's tests](#version-7-byte-by-byte); `native.journeys` (add, switch, replace, refuse an unsuited one, remove, Before and Now paused and ended); the window tests at every size; jrp's REAPER and GarageBand checks |
 | 3. Blind comparison (EDGE-4) | The blind round over the pair, its labels and Reveal, matching offered first, the settings it changed put back | None | S | Nothing in the window, the Status, the report the Linux window reads or a screen reader's names tells the filters apart during a round; the settings return after it |
 | 4. Three to eight, and the host's controls (EDGE-4, VST3-2) | Idle prepared slots beside the pair and **Compare with…**; Before and Now inside a bank; the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port and their identities; the size rule's constants and the shorter warm-up settled by measurement; the bank's tail; labelled `version:minor` for LV2 | Reset and warm-up of a new partner only | L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; the playing filter at full level while a new partner warms up; delayed impulses, identical linear-phase corrections and rapid requests during warm-up and the fade; the reset's time at the size rule's limit; a bounce switching by automation to the longest-tailed slot renders its whole tail; refused selections keep playing and recall correctly; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
-| 5. Outputs panel (EDGE-20) | The output stage with one combined ramp per output, its saved settings and layout check, peaks with trim and the dry share, the Speakers panel in both windows | A per-output gain and delay, skipped at neutral | M | Exact gain, delay and polarity against the oracle; bit-identical at neutral; ramps without clicks (render test); solo never passes unfiltered audio and mute wins over solo; settings withheld for another layout; **a numerical transition test**: identity filter, full-scale input, Clip-safe, trim 0 → +6 dB, every output sample at or below full scale through the ramp (independent ramps would reach +1.02 dB), repeated for polarity, mute, solo, a Gain-mode change during the ramp and a trim change during a switch's crossfade; the dry-share bound and its exception at Mix 70% and under Bypass |
+| 5. Outputs panel (EDGE-20) | The output stage, its saved settings and the Speakers panel in both windows ([its own plan](#the-outputs-panel)) | A per-output gain and delay, skipped at neutral | M | The tests in the Outputs plan |
 | 6. Analysis on the command line (EDGE-2) | `analyse_response()`, `response_summaries()`, `--inspect --response` with paths and routing | None | M | The direct-DFT oracle; plain `--inspect` no slower; the cost for PERF-3's workloads |
 | 7. The display on macOS (EDGE-2) | Five views of the effective response and Filter only, the selected speaker, paths, annotations, findings, the cursor on demand, the decay-times disclosure, the large-bass-boost advisory, Audio Graph, Copy Data, the overlay, remembered preferences, the 760 and 960 sizes and resizing | None | M | `vst3.editor` and `au.editor`; `vst3.unload` with an analysis running; Light and Dark screenshots; jrp's check with VoiceOver |
 | 8. The display on Windows (EDGE-2) | The same from the shared model | None | M | The Windows editor tests; `vst3.unload` on Windows; a tester's Narrator or NVDA check |
@@ -2277,14 +2268,12 @@ changes it.
 | A bank too large to prepare in the load | Host switching is off for it | Decided by sizes alone, so the same on every machine; the comparison and Status say so with the sizes; the window still switches |
 | Saving during a comparison | The project reopens with a different version | The version selected is saved, and a test reopens it |
 | Matching hides a level problem | A slot sounds quieter than it plays outside the comparison | The offsets are always shown, the change is announced when matching starts, and matching only attenuates |
-| Output settings on another layout | A delay or trim meant for a tweeter reaches another driver | Settings record their layout and are withheld when it differs |
+| An output setting no longer fits a revised filter | A speaker is too quiet, late or inverted, never too loud | Trims only cut; a notice names the settings |
 | A switch during a switch | During warm-up the second request replaces the first, and a request for the playing slot cancels it; during the 5.33 ms crossfade it waits | Stated; counted in samples, so the same in every render; newest request wins |
 | Preparing every slot | Memory and load time grow with the bank, and a Latency or rate change prepares every slot again | Host switching only within the load-timing limits and a memory budget, refused clearly past them |
 | The 64 MiB limit with several reverbs | A bank of long reverbs does not fit | Refused with the sizes; EDGE-12 raises the limit later |
 | A switch leaves a hole in the sound | The comparison is spoiled, and a blind one given away | No switch replaces a filter: both run ([switching](#switching)); a render test holds the level against an uninterrupted processor |
 | Two filters cost twice the processor time | A project keeps paying after the choice is made | Processing time shows it; removing a filter ends it |
-| Clip-safe overshoots during a transition | A trim and its compensating gain, ramped separately, pass full scale (+1.02 dB for a +6 dB trim) | One linear ramp of each output's combined product; a numerical transition test at full scale |
-| A positive trim raises the dry signal | Mix below 100% or Bypass can clip | The guarantee is stated for the filtered signal; the dry share is in the peak bound and raises an exception |
 | An output change clicks or passes unfiltered audio | Damage to a tweeter | The stage only scales and delays, with ramps; render tests for clicks and for solo |
 | The analysis competes with audio | Dropouts while a window is open | Low priority, one filter at a time, only while shown; the cost measured |
 | Unload while a worker runs | A hang or crash | The reclaimer's pattern; weak references; `vst3.unload` and lifecycle tests |
@@ -2350,7 +2339,9 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
    samples with single-sample steps; Polarity Normal or Inverted; Mute
    saved, Solo temporary, Mute over Solo, Clear Solo; Clear Peaks and
    Reset Alignment; protection against another layout; peaks including
-   trim; a compact table; host automation deferred.
+   trim; a compact table; host automation deferred. *Since amended*
+   (26 December 2026): Trim only cuts, −24 to 0 dB, and settings stay with
+   their output number.
 10. **The display.** The mock-up is the visual baseline; all five views
     with the overlay, difference, summary, cursor, smoothing and Copy Data;
     the designed response with routing gains and delays, its exclusions
@@ -2427,7 +2418,9 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
     boosts a separate advisory; and the purpose of a filter is never
     inferred from its length ([what Clip-safe guarantees](#the-outputs-panel),
     [what the plot includes](#what-it-shows), [saving](#saving),
-    [the comparison](#the-comparison)).
+    [the comparison](#the-comparison)). *Since amended* (26 December 2026):
+    Trim only cuts, settings stay with their output number, and Clip-safe,
+    Auto and Match levels take no account of the output settings.
 15. **A single filter stays simple** (jrp, 13 December 2026: slot letters
     "are fine if there are several filters to test, but confusing
     otherwise"). With one filter the window shows no slot letters,
