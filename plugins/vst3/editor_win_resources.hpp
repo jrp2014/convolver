@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-// Lifetime of the Win32 window class, common controls, COM and drawing resources.
+// Win32 resources and helpers shared by the editor and its controls.
+#include <algorithm>
 #include <cmath>
 #include <objbase.h>
+#include <string>
 #include <windows.h>
 
 namespace convolver::vst3::resources {
@@ -62,6 +64,18 @@ class Com {
   private:
     bool started_;
 };
+
+// The shared model uses UTF-8 and Win32 takes UTF-16.
+inline std::wstring wide(const std::string& text) {
+    if (text.empty())
+        return {};
+    const int n =
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring out(static_cast<std::size_t>(std::max(n, 0)), L'\0');
+    if (n > 0)
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
+    return out;
+}
 
 inline bool high_contrast() {
     HIGHCONTRASTW contrast{};
