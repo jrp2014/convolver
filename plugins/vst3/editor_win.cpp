@@ -7,17 +7,11 @@
 // model (portable/window_model.hpp), so both windows behave the same; this
 // file keeps the controls and their layout.
 //
-// The view is the SDK's EditorView for kPlatformTypeHWND: the host asks its
-// size (getSize), then attaches it to an HWND of its own (attached), where
-// the view adds a child window holding the controls. The view asks the host
-// to resize when its content changes height (IPlugFrame::resizeView), and
-// EDGE-2: the user can resize it where the host lets them (canResize,
-// checkSizeConstraint, onSize). It talks only to the edit controller, on the
-// host's UI thread, as editor.mm does on macOS: settings as parameter edits
-// (beginEdit, performEdit, endEdit), the report read from the processor,
-// and a chosen file the processor loads (Controller::load_file).
+// The host supplies the parent HWND and decides the window size. The
+// editor requests a resize on attachment or a change of scale. It talks
+// to the controller on the host's UI thread for parameter edits, reports
+// and file loads.
 //
-// The rest, as the plan describes it:
 // - Common Controls 6: a DLL gets the current control styles only through an
 //   activation context of its own, from the manifest built into it
 //   (editor_win.manifest); the window creates its controls inside it.
@@ -35,16 +29,10 @@
 //   Automation; the Gain and Mix trackbars' values are their settings' ("-6
 //   dB", "50% wet"), not their positions (VST3-33); the status is a word,
 //   never only a colour.
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0A00 // Windows 10: GetDpiForWindow and the rest.
-#endif
-#ifndef WINVER
-#define WINVER _WIN32_WINNT
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include "editor_win_target.hpp"
+
 #include "editor_win.hpp"
+
 #include "editor.hpp"
 #include "editor_win_access.hpp"
 #include "editor_win_plot.hpp"
@@ -392,6 +380,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void make_tint();
     void make_icon();
     void set_rows_tabs(const std::vector<SpeakerRow>& rows);
+    void tooltip(HWND control, UINT message, const wchar_t* text);
     void add_tip(HWND control, const std::wstring& text);
     void set_tip(HWND control, const std::wstring& text);
     void drop_tip(HWND control);
@@ -1086,6 +1075,34 @@ LRESULT CALLBACK Editor::pane_proc(HWND window, UINT message, WPARAM w, LPARAM l
     return DefWindowProcW(window, message, w, l);
 }
 
+// Win32 uses the same codes for line, page and thumb movements on both
+// axes. Only the vertical panes handle jumps to the ends.
+int scroll_target(HWND view, int bar, WPARAM w, int line) {
+    SCROLLINFO info{};
+    info.cbSize = sizeof info;
+    info.fMask = SIF_ALL;
+    GetScrollInfo(view, bar, &info);
+    switch (LOWORD(w)) {
+    case SB_LINEUP:
+        return info.nPos - line;
+    case SB_LINEDOWN:
+        return info.nPos + line;
+    case SB_PAGEUP:
+        return info.nPos - static_cast<int>(info.nPage);
+    case SB_PAGEDOWN:
+        return info.nPos + static_cast<int>(info.nPage);
+    case SB_THUMBTRACK:
+    case SB_THUMBPOSITION:
+        return info.nTrackPos;
+    case SB_TOP:
+        return bar == SB_VERT ? 0 : info.nPos;
+    case SB_BOTTOM:
+        return bar == SB_VERT ? info.nMax : info.nPos;
+    default:
+        return info.nPos;
+    }
+}
+
 LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
     const bool sheet = view == body_sheet_ || view == workspace_sheet_;
     switch (message) {
@@ -1098,32 +1115,7 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
         if (message == WM_VSCROLL)
             break;
         if (view == body_view_) { // The body's own scroll bar, sideways.
-            SCROLLINFO info{};
-            info.cbSize = sizeof info;
-            info.fMask = SIF_ALL;
-            GetScrollInfo(view, SB_HORZ, &info);
-            int to = info.nPos;
-            const int step = px(40);
-            switch (LOWORD(w)) {
-            case SB_LINELEFT:
-                to -= step;
-                break;
-            case SB_LINERIGHT:
-                to += step;
-                break;
-            case SB_PAGELEFT:
-                to -= static_cast<int>(info.nPage);
-                break;
-            case SB_PAGERIGHT:
-                to += static_cast<int>(info.nPage);
-                break;
-            case SB_THUMBTRACK:
-            case SB_THUMBPOSITION:
-                to = info.nTrackPos;
-                break;
-            default:
-                break;
-            }
+            int to = scroll_target(view, SB_HORZ, w, px(40));
             RECT room;
             GetClientRect(view, &room);
             to = std::clamp(to, 0, std::max(px(width_) - static_cast<int>(room.right), 0));
@@ -1132,6 +1124,15 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
                 place_sheet(body_view_);
             }
         }
+        return 0;
+    case WM_ERASEBKGND: {
+        RECT all;
+        GetClientRect(view, &all);
+        FillRect(reinterpret_cast<HDC>(w), &all, GetSysColorBrush(COLOR_WINDOW));
+        return 1;
+    }
+    case WM_LBUTTONDOWN:
+        SetFocus(hwnd_); // A click beside the controls ends typing in a box.
         return 0;
     case WM_COMMAND:
     case WM_NOTIFY:
@@ -1145,67 +1146,20 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
         break;
     }
     if (sheet) {
-        // The sheets paint the body's and the workspace's own drawing; the
-        // wheel goes on to the pane that holds them.
-        switch (message) {
-        case WM_ERASEBKGND: {
-            RECT all;
-            GetClientRect(view, &all);
-            FillRect(reinterpret_cast<HDC>(w), &all, GetSysColorBrush(COLOR_WINDOW));
-            return 1;
-        }
-        case WM_PAINT: {
+        if (message == WM_PAINT) {
             PAINTSTRUCT paint;
             const HDC dc = BeginPaint(view, &paint);
             paint_sheet(view, dc);
             EndPaint(view, &paint);
             return 0;
         }
-        case WM_LBUTTONDOWN:
-            SetFocus(hwnd_); // A click beside the controls ends typing in a box.
-            return 0;
-        default:
-            break;
-        }
+        // Let the wheel reach the pane that holds the sheet.
         return DefWindowProcW(view, message, w, l);
     }
     switch (message) {
-    case WM_VSCROLL: {
-        SCROLLINFO info{};
-        info.cbSize = sizeof info;
-        info.fMask = SIF_ALL;
-        GetScrollInfo(view, SB_VERT, &info);
-        const int line = extent(body_, L"Xg").cy;
-        int to = info.nPos;
-        switch (LOWORD(w)) {
-        case SB_LINEUP:
-            to -= line;
-            break;
-        case SB_LINEDOWN:
-            to += line;
-            break;
-        case SB_PAGEUP:
-            to -= static_cast<int>(info.nPage);
-            break;
-        case SB_PAGEDOWN:
-            to += static_cast<int>(info.nPage);
-            break;
-        case SB_THUMBTRACK:
-        case SB_THUMBPOSITION:
-            to = info.nTrackPos;
-            break;
-        case SB_TOP:
-            to = 0;
-            break;
-        case SB_BOTTOM:
-            to = info.nMax;
-            break;
-        default:
-            break;
-        }
-        scroll_pane(view, to);
+    case WM_VSCROLL:
+        scroll_pane(view, scroll_target(view, SB_VERT, w, extent(body_, L"Xg").cy));
         return 0;
-    }
     case WM_MOUSEWHEEL: {
         // The workspace when it scrolls, else the body below the least
         // height; otherwise the wheel goes on to the window's parent.
@@ -1223,15 +1177,6 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
                               MulDiv(notches, step, WHEEL_DELTA));
         return 0;
     }
-    case WM_ERASEBKGND: {
-        RECT all;
-        GetClientRect(view, &all);
-        FillRect(reinterpret_cast<HDC>(w), &all, GetSysColorBrush(COLOR_WINDOW));
-        return 1;
-    }
-    case WM_LBUTTONDOWN:
-        SetFocus(hwnd_); // A click beside the controls ends typing in a box.
-        return 0;
     default:
         break;
     }
@@ -1960,46 +1905,33 @@ void Editor::create_controls() {
         add_tip(control, L"");
 }
 
-// A tooltip for `control`, found again by its window handle (TTF_IDISHWND)
-// to change its text; the tooltip control keeps its own copy of the text.
+// Every message must identify the tool by HWND (PLUG-67). The tooltip
+// control copies the text and subclasses the tool only when adding it.
+void Editor::tooltip(HWND control, UINT message, const wchar_t* text) {
+    if (!tips_ || !control)
+        return;
+    TOOLINFOW info{};
+    info.cbSize = sizeof info;
+    info.uFlags = TTF_IDISHWND;
+    if (message == TTM_ADDTOOLW)
+        info.uFlags |= TTF_SUBCLASS;
+    info.hwnd = hwnd_;
+    info.uId = reinterpret_cast<UINT_PTR>(control);
+    info.lpszText = const_cast<wchar_t*>(text);
+    SendMessageW(tips_, message, 0, reinterpret_cast<LPARAM>(&info));
+}
+
 void Editor::add_tip(HWND control, const std::wstring& text) {
-    if (!tips_ || !control)
-        return;
-    TOOLINFOW info{};
-    info.cbSize = sizeof info;
-    info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
-    info.hwnd = hwnd_;
-    info.uId = reinterpret_cast<UINT_PTR>(control);
-    info.lpszText = const_cast<wchar_t*>(text.c_str());
-    SendMessageW(tips_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+    tooltip(control, TTM_ADDTOOLW, text.c_str());
 }
 
-// PLUG-67 (jrp's first-pass review of 0.18.27 to 0.18.34): the tool was
-// added by its window handle, and is found by it only with TTF_IDISHWND;
-// without it the tip kept the empty text it was added with.
 void Editor::set_tip(HWND control, const std::wstring& text) {
-    if (!tips_ || !control)
-        return;
-    TOOLINFOW info{};
-    info.cbSize = sizeof info;
-    info.uFlags = TTF_IDISHWND;
-    info.hwnd = hwnd_;
-    info.uId = reinterpret_cast<UINT_PTR>(control);
-    info.lpszText = const_cast<wchar_t*>(text.c_str());
-    SendMessageW(tips_, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+    tooltip(control, TTM_UPDATETIPTEXTW, text.c_str());
 }
 
-// Before `control` is destroyed, so a later control given the same handle
-// does not inherit its tip.
+// Remove the tip before the handle can be reused.
 void Editor::drop_tip(HWND control) {
-    if (!tips_ || !control)
-        return;
-    TOOLINFOW info{};
-    info.cbSize = sizeof info;
-    info.uFlags = TTF_IDISHWND;
-    info.hwnd = hwnd_;
-    info.uId = reinterpret_cast<UINT_PTR>(control);
-    SendMessageW(tips_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&info));
+    tooltip(control, TTM_DELTOOLW, nullptr);
 }
 
 void Editor::delete_fonts() {

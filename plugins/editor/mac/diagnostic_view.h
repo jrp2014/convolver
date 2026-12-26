@@ -1,35 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// AU-6, VST3-11, PLUG-76, PLUG-102: Convolver's window on macOS
-// (docs/use/plugin-window.md), in the Option E layout (step 1 of the filter
-// banks plan, docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes)
-// with today's functionality. Top to bottom: Choose Filter, the filter's
-// name, the Status and Bypass on one line; the problems area, which shows
-// the report's problem whole with its fix or, with none, what the window
-// has to say instead; the filter described, with the reload-watch note
-// beside it; the workspace bar ("Show: Response · Speakers · Details",
-// decision 24) and the workspace it chooses: Response, the filter's plot
-// and what it shows (response_workspace.h, EDGE-2 step 7); Speakers, with each
-// output's speaker, route and level and Clear Peaks, or Details, with Host
-// and signal and the folded Technical details (the instance, file,
-// software and log lines, Processing time, Copy Diagnostics and Show Log);
-// then playback: Gain (led by the Gain mode menu), Mix and Latency, as
-// before. A filter file can also be dropped on it, picked from the recent
-// files, and reloaded, by hand or when it changes while the window is open
-// (VST3-11). Native AppKit controls in stack views (auto layout), so screen
-// readers, keyboard use, dark mode and text scaling come from the system;
-// PLUG-110: the window keeps the size it is given, the top and playback
-// at its edges and the workspace scrolling between them, and a meter
-// refresh changes only Speakers' words. It reads and sets everything through blocks a
-// format supplies (the Audio Unit's custom properties and parameters;
-// VST3's edit controller), on the main thread, and never touches the
-// processor or the audio thread
-// (docs/archive/plans/2026-10-24-plugin-editor.md#threads). What it says
-// about the filter and the audio comes from the shared report
-// (portable/host_report) through the shared window model
-// (portable/window_model), so every format's window shows the same; its
-// control labels, hints and tooltips are its own. The Audio Unit (AU-6,
-// its view factory) and VST3 on macOS (VST3-11, its editor) both show this
-// view, each supplying the blocks.
+// The Audio Unit view factory and the VST3 editor share this AppKit
+// view. Each supplies blocks that read the report and edit parameters on
+// the main thread. The view never calls the processor or audio thread.
+// See docs/archive/plans/2026-10-24-plugin-editor.md#threads.
+//
+// The shared window model supplies the content. The host sets the size,
+// with a scrollable workspace between the header and playback controls.
 #pragma once
 #include "host_report.hpp"
 #import "response_workspace.h"
@@ -140,13 +116,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSTextField* filterNameField;
 @property(readonly, nonatomic) NSImageView* statusSymbol;
 @property(readonly, nonatomic) NSTextField* statusField;
-// PLUG-102: the problems area under the top line, a box tinted by the
-// problem's kind: its headline; then what plays and why, its Cause and Fix
-// as labelled rows and its note, scrolling past most_text (DIAG-2's parts);
-// and the button that carries out its fix (Choose File…, Copy
-// Diagnostics), hidden when it has none. With no problem it shows the
-// window's notice instead, in the information colour, and is hidden when
-// there is neither. It changes only with the report.
+// Below the description and workspace bar, show the report's problem
+// and any available fix, or a window notice. Hide the box when both
+// are absent.
 @property(readonly, nonatomic) NSBox* problemsArea;
 @property(readonly, nonatomic) NSTextField* problemHeadlineField;
 @property(readonly, nonatomic) NSTextView* explanationView;

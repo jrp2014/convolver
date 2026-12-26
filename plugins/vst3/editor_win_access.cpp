@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-105: screen readers for Convolver's Windows window
 // (editor_win_access.hpp).
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0A00 // Windows 10, as editor_win.cpp.
-#endif
-#ifndef WINVER
-#define WINVER _WIN32_WINNT
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include "editor_win_target.hpp"
+
 #include "editor_win_access.hpp"
 
 #include <initguid.h>
