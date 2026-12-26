@@ -34,8 +34,8 @@
   the Outputs panel (EDGE-20); until then the guide and the window warn. See
   [bypass](../docs/use/plugin-settings.md#bypass).
 - **26 December 2026.** An input at least 40 dB weaker than all an output plays
-  does not count as feeding it, so noise in an unused crossover channel does
-  not bring back full-range Bypass: "Protecting tweeters takes priority over
+  does not count as feeding it, so 24-bit noise in an unused crossover channel
+  does not bring back full-range Bypass (a long 16-bit file's still can): "Protecting tweeters takes priority over
   preserving Bypass for rare configurations. Apply the same rule consistently
   to Bypass, Mix's dry contribution and No Filter comparisons." The tick box
   "Never play unfiltered sound" stays, for crossovers that this cannot

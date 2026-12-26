@@ -1583,7 +1583,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   precedence over Solo, with Clear Solo, Reset Peaks and Reset Alignment.
   Settings made for one speaker layout are never applied to another;
   theoretical peaks and Clip-safe include the trim; the table stays
-  compact. Host automation of these settings is deferred. See
+  compact. (The trim range, the layout rule and the trim's part in Clip-safe
+  replaced 26 December 2026.) Host automation of these settings is deferred. See
   [the outputs panel](plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel).
 - **12 December 2026.** The filter display follows the mock-up: all five
   views, the overlay, difference, summary, cursor, smoothing and Copy Data;

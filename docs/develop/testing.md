@@ -663,8 +663,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   delays, inverted and half-gain routes, a summed subwoofer path, an
   output nothing feeds, silent in bypass too), a 3-in, 3-out matrix with
   crossfeed (two paths to one output, and an unfed output, silent in bypass
-  too; with an output delay, the two paths bracketed), a filter that does not play (the host could not
-  start it, or kept for other channels or another rate: every line marked
+  too; with an output delay, the two paths bracketed), a filter that does not
+  play (the host could not start it, or kept for other channels or another rate: every line marked
   not playing, nothing said about what plays), a one-channel filter on each
   of two channels (with its delays and gain) and before the host starts,
   and none without a filter; then all of it again in a locale with a

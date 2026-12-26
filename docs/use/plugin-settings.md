@@ -265,7 +265,10 @@ they bypass to the input. A filter that swaps channels, copies one input to
 several outputs or leaves an output unfed is bypassed to silence too, although
 it may protect nothing. An input that reaches an output at least 40 dB
 weaker than everything that output plays does not count as feeding it, so
-noise in an unused channel of an IR file changes nothing.
+noise in an unused channel of a 24-bit or float IR file changes nothing. In a
+long 16-bit file (65,536 samples or more) the noise can add up to more than
+that, and Bypass then plays the input: export a crossover at 24 bits or in
+float, or leave the unused routes out of its `.cfg`.
 
 What counts is the filter, not the track: a 2→6 crossover on a six-channel
 REAPER track is bypassed to silence, and a 2-in, 2-out stereo correction given

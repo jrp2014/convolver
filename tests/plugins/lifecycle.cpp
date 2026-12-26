@@ -436,8 +436,8 @@ struct Audible {
 };
 // Contract, bypass: the dry signal needs as many inputs as outputs in what
 // plays: the filter when it plays, which must also feed every output from the
-// input of its own number (PLUG-130; the model's taps and gains are never
-// zero); with none playing, the host. A kept filter
+// input of its own number (PLUG-130; the model's own routes are never
+// 40 dB down); with none playing, the host. A kept filter
 // that does not suit the host has none (PLUG-84, jrp, 6 December 2026), nor
 // is there one after a failed load with no filter kept, with one input and
 // one output too (PLUG-23, jrp, 7 November 2026).

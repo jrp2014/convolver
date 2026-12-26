@@ -831,8 +831,8 @@ class HostFilter {
         return current_.silent;
     }
     // PLUG-130: whether filter() has a dry signal where it plays: as many
-    // inputs as outputs, and the input of its own number reaching every
-    // output through the filter. Found once when it was accepted; false
+    // inputs as outputs, and every output fed by the input of its own
+    // number (own_input_share in attenuation.hpp). Found once when it was accepted; false
     // without one. dry_signal_rule() adds what the host decides.
     bool filter_dry() const noexcept {
         return current_.dry;
@@ -1278,8 +1278,8 @@ enum class HostDrySignal {
     // The filter's inputs and outputs differ: the one playing (PLUG-23: its
     // own counts, not the host's), or one kept that could not be started.
     filter_counts,
-    // PLUG-130 (jrp, 26 December 2026): the counts are equal, but the input
-    // of some output's number does not reach it through the filter, as in a
+    // PLUG-130 (jrp, 26 December 2026): the counts are equal, but some
+    // output is not fed by the input of its own number, as in a
     // stereo two-way crossover with 4 inputs and 4 outputs, so passing the
     // input could send full-range sound to a tweeter.
     filter_routes,

@@ -683,9 +683,10 @@ What decides is what plays (`dry_signal_rule()` in `host.hpp`):
   when every output is fed by the input of its own number: that input's
   combined response, route gains included, holds more than 1/10,000 (−40 dB)
   of the output's sum of squared taps (`own_input_share`; `own_dry()`, found
-  once per accepted filter with its other figures). Dither in an unused cell
-  of a crossover's matrix is therefore not a feed. A 2→6 crossover on a 6-in, 6-out bus has no dry signal, nor
-  has a stereo two-way with 4 inputs and 4 outputs; a stereo correction on a
+  once per accepted filter with its other figures). 24-bit dither in an unused
+  cell of a crossover's matrix is therefore not a feed; 16-bit dither can add
+  up to one over 65,536 taps or more. A 2→6 crossover on a 6-in, 6-out bus
+  has no dry signal, nor has a stereo two-way with 4 inputs and 4 outputs; a stereo correction on a
   6-in, 2-out bus has one. The routes cannot tell every crossover from room
   correction: one that sums its inputs into every output, or one driver's own
   filter, has a dry signal

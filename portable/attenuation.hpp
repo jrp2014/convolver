@@ -23,9 +23,9 @@ struct KernelSums {
     bool own_inputs = false;
 };
 KernelSums kernel_sums(const Configuration&);
-// -40 dB (jrp, 26 December 2026). Dither in an unused cell of a crossover's matrix, or gains that
-// almost cancel, are not a feed: counting them would let bypass send the
-// tweeter full-range sound.
+// -40 dB (jrp, 26 December 2026). 24-bit dither in an unused cell of a
+// crossover's matrix, or gains that almost cancel, are not a feed: counting
+// them would let bypass send the tweeter full-range sound.
 inline constexpr double own_input_share = 1e-4;
 // PERF-61: configuration_tail_frames(c), validating `c` as it does, without
 // another pass over its taps: `nonfinite_path` is the first path holding a
