@@ -898,7 +898,7 @@ Five CTest tests run when the adapter is built (label `au`):
   host's window (PLUG-110: every frame the host sets taken and laid out
   for, the plot taking the extra width and height, Plot options at the end
   of Plot shows' line at 760 points and at the least width, its items
-  greyed where they do not apply and a greyed one doing nothing, Bypass inside a window narrower than that, nothing
+  greyed where they do not apply and a greyed one doing nothing, nothing
   remembered for a size that is not the user's, and a size set during a
   live resize remembered as the user's and the next window opening at it), the Gain mode menu leading the
   Gain row (a choice setting the parameter, the Gain slider dimmed while
