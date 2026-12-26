@@ -180,6 +180,26 @@ class Stream(unittest.TestCase):
             self.assertEqual(proc.wait(timeout=10), 130)
             self.assertNotIn(b'Traceback', proc.stderr.read())
 
+    @unittest.skipUnless(Path('/proc/self/task').is_dir(), "reads each thread's signal mask from /proc")
+    def test_only_the_main_thread_takes_ctrl_c(self):
+        # TEST-12: a SIGINT that the system gave to the controller's thread
+        # left the main thread waiting for convolver-stream, and the test
+        # above timed out (macOS CI, 26 Dec 2026). Which thread takes a signal
+        # is the system's choice, so check the masks that decide it.
+        cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            self.assertTrue(proc.stderr.readline().startswith(b'http://127.0.0.1:'))
+            masks = {}
+            for task in Path(f'/proc/{proc.pid}/task').iterdir():
+                status = (task / 'status').read_text(encoding='ascii').splitlines()
+                blocked = int(next(line for line in status if line.startswith('SigBlk:')).split()[1], 16)
+                masks[int(task.name)] = bool(blocked >> (signal.SIGINT - 1) & 1)
+            proc.send_signal(signal.SIGINT)
+            self.assertEqual(proc.wait(timeout=10), 130)
+        self.assertFalse(masks.pop(proc.pid), 'the main thread blocks Ctrl-C')
+        self.assertTrue(masks, 'no controller thread found')
+        self.assertTrue(all(masks.values()), f'a thread other than the main one can take Ctrl-C: {masks}')
+
     def test_browser_bridge(self):
         self.start(web=True)
         url = urlsplit(self.player.stderr.readline().decode().strip())

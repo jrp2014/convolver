@@ -141,7 +141,7 @@ goes first whenever one is found.
 | **CI-85** | What the portable scope saves (CI-84, CI-115) | A few weeks of pull requests under it, from 6 December 2026 |
 | **TEST-7** | One unexplained end of the 32-bit Windows window test, 22 December 2026 | The same exit code again, now with the step and the reason in the log |
 | **TEST-9** | One 32-bit VSTHost start with no Convolver log, 23 December 2026 | The same failure again, with what VSTHost was doing |
-| **TEST-13** | Ardour 9.11's headless tools ending with a segmentation fault as they start, 23 and 25 December 2026, once on `main` | The same failure again, with a backtrace |
+| **TEST-13** | Ardour 9.11's headless tools ending with a segmentation fault as they start, 23, 25 and 26 December 2026, twice on `main` | The same failure again, with a backtrace |
 | **CI-112** | Speed budgets and Mac loading responsiveness in the overnight full CI | Measurements repeatable enough on shared runners that a slow night is not mistaken for a regression (jrp, 15 December 2026) |
 
 ### Needs a decision
@@ -1092,7 +1092,7 @@ A smaller note from jrp's outside review of the 1.4.31 release
   back in CI by the end of March 2027.
 
 - [ ] **TEST-13 — Explain Ardour 9.11's crashes as its headless tools
-  start.** Four Ardour jobs from 22 to 25 December 2026 failed with exit
+  start.** Five Ardour jobs from 22 to 26 December 2026 failed with exit
   code -11 (a segmentation fault), each time straight after Ardour's
   "Falling back to Reasonable Synth for Midi Audition" warning, about a
   second after the tool started: `ardour9-new_session`, which is given no
@@ -1103,7 +1103,9 @@ A smaller note from jrp's outside review of the 1.4.31 release
   ([job 159819104232](https://github.com/jrp2014/convolver/actions/runs/51699922780/job/159819104232))
   and the VST3 stereo session at Latency 1024 on `main` at 0350b6a
   ([job 159857166169](https://github.com/jrp2014/convolver/actions/runs/51711627815/job/159857166169)),
-  which passed on the next merge.
+  which passed on the next merge; and `ardour9-new_session` again in the
+  LV2 job on `main` at e5b10280 on 26 December
+  ([job 160617290318](https://github.com/jrp2014/convolver/actions/runs/51949100746/job/160617290318)).
   Since the tool that loads no plug-in crashes the same way, the fault is
   most likely Ardour's own. None came back in 4,052 reopenings and 1,845
   session creations with Ardour 9.11 on Ubuntu 24.04, 4 to 32 at once.

@@ -20,6 +20,19 @@
 
 ## For contributors
 
+- `native.stream` (TEST-12): `stream_player.py` blocks Ctrl-C in its
+  browser controller's threads, so the main thread always takes it. A
+  SIGINT sent to the script alone had gone to the controller's thread on
+  macOS, and the script kept waiting for `convolver-stream` (26 December
+  2026). From a terminal, Ctrl-C also reaches `convolver-stream`, which
+  ends, so it was seen only in the test.
+- `plugins.presets` (TEST-12) prints each section as it passes and, if it
+  runs 100 seconds, every thread's stack: one run on macOS stopped at
+  CTest's limit with nothing to say where.
+- The Windows candidate's installer sources (TEST-12): the copy of the
+  programs the installer carries is retried for up to 7.5 seconds, as
+  Windows once refused to create `install-probe.exe` (Errno 22).
+
 - CI's intermittent failures (TEST-12):
   [`scripts/maintenance/ci_flakes.py`](../scripts/maintenance/README.md#intermittent-failures-in-ci)
   lists every job that failed and passed on the same commit, with what its
