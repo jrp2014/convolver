@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from functools import partial
 from pathlib import Path, PurePosixPath
 from unittest import mock
 
@@ -1248,22 +1249,14 @@ class UpgradeIsolation(unittest.TestCase):
             r'\b(?:check_repository|check_doc_links|fold_changes|repository_checks_tests|documentation_links_tests)\b'
         )
         own = (*ci_scope.RECORD_CHECKS, 'scripts/ci_scope.py', 'tests/ci_scope_tests.py')
-        found = {
-            path
-            for path, contents in tracked()
-            if path not in own and not path.endswith('.md') and pattern.search(contents)
-        }
+        found = {path for path, contents in tracked() if path not in own and pattern.search(contents)}
         # Lint also runs the large-file check on a pull request's merge commit (CI-58).
         self.assertEqual(found, {'.pre-commit-config.yaml', '.github/workflows/lint.yml'})
 
     def test_only_ctest_pre_commit_and_the_version_workflow_run_the_version_helper(self):
         pattern = re.compile(r'\b(?:version_source|versioning_tests)\b')
         own = (*ci_scope.VERSIONING, 'scripts/ci_scope.py', 'tests/ci_scope_tests.py')
-        found = {
-            path
-            for path, contents in tracked()
-            if path not in own and not path.endswith('.md') and pattern.search(contents)
-        }
+        found = {path for path, contents in tracked() if path not in own and pattern.search(contents)}
         self.assertEqual(found, {'CMakeLists.txt', '.pre-commit-config.yaml', '.github/workflows/version.yml'})
 
     def test_only_listed_files_name_the_upgrade_files(self):
@@ -1300,6 +1293,27 @@ class UpgradeIsolation(unittest.TestCase):
         self.assertIn('regression', ci_scope.UPGRADE_WORKFLOWS)
         self.assertIn('lv2', ci_scope.UPGRADE_WORKFLOWS)
         self.assertIn('au', ci_scope.UPGRADE_WORKFLOWS)
+
+
+def run_git(repository, *args):
+    subprocess.run(
+        [
+            'git',
+            '-c',
+            'user.name=t',
+            '-c',
+            'user.email=t@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            '-c',
+            'core.hooksPath=/dev/null',
+            *args,
+        ],
+        cwd=repository,
+        env=CLEAN,
+        check=True,
+        capture_output=True,
+    )
 
 
 class Command(unittest.TestCase):
@@ -1423,28 +1437,9 @@ class Command(unittest.TestCase):
         self.assertEqual(check().returncode, 1)
 
     def test_pull_request_merge_commit(self):
-        def git(*args):
-            subprocess.run(
-                [
-                    'git',
-                    '-c',
-                    'user.name=t',
-                    '-c',
-                    'user.email=t@example.com',
-                    '-c',
-                    'commit.gpgsign=false',
-                    '-c',
-                    'core.hooksPath=/dev/null',
-                    *args,
-                ],
-                cwd=repository,
-                env=CLEAN,
-                check=True,
-                capture_output=True,
-            )
-
         with tempfile.TemporaryDirectory() as temporary:
             repository = Path(temporary)
+            git = partial(run_git, repository)
             git('init', '-q', '-b', 'main')
             (repository / 'engine.cpp').write_text('base\n', encoding='utf-8')
             git('add', '.')
@@ -1476,28 +1471,9 @@ class Command(unittest.TestCase):
         before and after the change, so two new guides cannot excuse each
         other (CI-84)."""
 
-        def git(*args):
-            subprocess.run(
-                [
-                    'git',
-                    '-c',
-                    'user.name=t',
-                    '-c',
-                    'user.email=t@example.com',
-                    '-c',
-                    'commit.gpgsign=false',
-                    '-c',
-                    'core.hooksPath=/dev/null',
-                    *args,
-                ],
-                cwd=repository,
-                env=CLEAN,
-                check=True,
-                capture_output=True,
-            )
-
         with tempfile.TemporaryDirectory() as temporary:
             repository = Path(temporary)
+            git = partial(run_git, repository)
             guides = repository / 'docs/use'
             guides.mkdir(parents=True)
             (guides / 'old.md').write_text(f'![logo]({LOGO})\n', encoding='utf-8')
@@ -1528,26 +1504,7 @@ class Command(unittest.TestCase):
         merged page, so removing the last one still builds the candidates."""
         with tempfile.TemporaryDirectory() as temporary:
             repository = Path(temporary)
-
-            def git(*args):
-                subprocess.run(
-                    [
-                        'git',
-                        '-c',
-                        'user.name=t',
-                        '-c',
-                        'user.email=t@example.com',
-                        '-c',
-                        'commit.gpgsign=false',
-                        '-c',
-                        'core.hooksPath=/dev/null',
-                        *args,
-                    ],
-                    cwd=repository,
-                    env=CLEAN,
-                    check=True,
-                    capture_output=True,
-                )
+            git = partial(run_git, repository)
 
             def merged(page, text):
                 git('checkout', '-q', '-B', 'topic', 'main')

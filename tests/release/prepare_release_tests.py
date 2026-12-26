@@ -317,9 +317,7 @@ class Fixture(unittest.TestCase):
         path.write_bytes(name.encode() * 3)
         return {'name': name, 'sha256': sha256(path), 'kind': kind}
 
-
-class PrepareReleaseTests(Fixture):
-    def prepare(self, **changes):
+    def run_prepare(self, **changes):
         arguments = {
             'run': self.run_record,
             'root': self.root,
@@ -330,10 +328,15 @@ class PrepareReleaseTests(Fixture):
             'output': self.output,
         }
         arguments.update(changes)
-        names, problems = prepare_release.prepare(**arguments)
+        return prepare_release.prepare(**arguments)
+
+    def prepare(self, **changes):
+        names, problems = self.run_prepare(**changes)
         self.assertEqual(problems, [])
         return names
 
+
+class PrepareReleaseTests(Fixture):
     def test_attaches_every_platform_and_the_source_but_no_manifest(self):
         # REL-9: Windows and Linux joined macOS from the second preview, and
         # REL-28 added the 32-bit Windows package.
@@ -492,14 +495,13 @@ class PrepareReleaseTests(Fixture):
         # LV2-9's 100 ms wait mitigates, not rules out, the JUCE host crash (jrp's review of 19 November 2026).
         self.assertIn('this mitigates a host crash rather than ruling it out', text)
         # What evidence the preview has for its changes since the previous one, which the notes page names.
-        previous = prepare_release.notes_text()['previous']
+        words = prepare_release.notes_text()
+        previous = words['previous']
         self.assertIn(f'Checks of the changes since {previous} include automated tests', text)
         self.assertIn(f'Since {previous}:', text)
         # What a crossover or mono filter gets in Ardour (HOST-10).
         self.assertIn(f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/plugin-hosts.md#ardour', text)
         # What changed since the previous preview, one line per change.
-        words = prepare_release.notes_text()
-        self.assertIn(f'Since {words["previous"]}:', text)
         base = 'https://github.com/owner/convolver'
         for change in words['changes']:
             # A change may link the tag's guides ({docs}), as limitations do.
@@ -746,18 +748,8 @@ class ProductionTests(Fixture):
     """--production: a full release, judged by this checkout's requirements."""
 
     def production(self, **changes):
-        arguments = {
-            'run': self.run_record,
-            'root': self.root,
-            'tagged': self.tagged,
-            'tag': self.tag,
-            'repository': 'owner/convolver',
-            'qualification': 'Qualified on a named Mac: every entry passed.',
-            'output': self.output,
-            'production': True,
-        }
-        arguments.update(changes)
-        return prepare_release.prepare(**arguments)
+        changes.setdefault('production', True)
+        return self.run_prepare(**changes)
 
     def disabled(self):
         """This checkout's requirements with production_enabled false, as
@@ -1374,16 +1366,7 @@ class OlderTagTests(Fixture):
     MACOS_BASELINE = 'macOS 14'
 
     def test_publishes_the_platforms_the_tag_built(self):
-        names, problems = prepare_release.prepare(
-            run=self.run_record,
-            root=self.root,
-            tagged=self.tagged,
-            tag=self.tag,
-            repository='owner/convolver',
-            qualification='Qualified on a named Mac: every entry passed.',
-            output=self.output,
-        )
-        self.assertEqual(problems, [])
+        names = self.prepare()
         self.assertIn(f'Convolver-{self.version}-windows-x86_64.zip', names)
         self.assertFalse([name for name in names if 'windows-x86.' in name or 'windows-x86-' in name], names)
         # Nothing the script adds speaks of a 32-bit package it does not attach
@@ -1404,15 +1387,7 @@ class OlderTagTests(Fixture):
         candidate['platforms'] = [p for p in candidate['platforms'] if p['id'] != 'linux-x86_64']
         (self.root / 'candidate.json').write_text(json.dumps(candidate), encoding='utf-8')
         with self.assertRaisesRegex(ValueError, 'missing/duplicate/unexpected platform'):
-            prepare_release.prepare(
-                run=self.run_record,
-                root=self.root,
-                tagged=self.tagged,
-                tag=self.tag,
-                repository='owner/convolver',
-                qualification='Qualified on a named Mac: every entry passed.',
-                output=self.output,
-            )
+            self.prepare()
 
 
 if __name__ == '__main__':

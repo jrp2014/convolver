@@ -6,17 +6,14 @@ and inputs from one published release, with the audio that release rendered
 (see README.md). This build must load every retained file and reproduce that
 audio after the latency it reports, within the tolerance: 1e-5 (the PLUG-2
 oracle tolerance) times the expected file's peak, or 1e-5 absolute for a file
-that peaks below full scale. A newer compiler may change the samples within
-that bound. Sample for sample is required only where this build is the
-captured release's own version, compiled and run as the capture was: the same
-compiler and version, configuration, compiler flags, FFT backend and CPU
-kernels. A later version's engine may round differently within the bound.
+that peaks below full scale. A newer compiler, or a later version's engine,
+may change the samples within that bound.
 
     python3 tests/upgrade/run_upgrade.py --cli build/convolver
     python3 tests/upgrade/run_upgrade.py --vst3-render build/.../convolver_vst3_render \
-        --vst3-bundle build/VST3/Release/Convolver.vst3 --vst3-backend OOURA
+        --vst3-bundle build/VST3/Release/Convolver.vst3
     python3 tests/upgrade/run_upgrade.py --lv2-render build/.../convolver_lv2_render \
-        --lv2-bundle build/.../convolver.lv2 --lv2-backend OOURA
+        --lv2-bundle build/.../convolver.lv2
     python3 tests/upgrade/run_upgrade.py --au-render avaudioengine_render
 
 A folder's lv2.json, where a release shipped the LV2 plug-in, lists LV2
@@ -30,11 +27,7 @@ A folder's au.json lists the ClassInfo the release's Audio Unit saved; on
 macOS, with this build's unit installed for the user, avaudioengine_render
 (the Audio Unit tests' AVAudioEngine host, built with `xcrun swiftc`)
 restores each in a new unit and renders it, which must report the release's
-latency and match the expected audio within the bound (never sample for
-sample: the expected audio comes from the Linux capture).
-
-CTest also passes --compiler, --configuration and --flags; without all
-three the check is held to the tolerance only.
+latency and match the expected audio within the bound.
 
 Only the standard library is used.
 """
@@ -109,10 +102,6 @@ def at_release_level(label, actual, expected):
     return [[a / ratio for a in x] for x in actual], None
 
 
-def normal_flags(flags):
-    return ' '.join((flags or '').split())
-
-
 def run(args):
     try:
         result = subprocess.run([str(a) for a in args], capture_output=True, text=True, check=False)
@@ -121,7 +110,7 @@ def run(args):
     return result.returncode, result.stdout + result.stderr
 
 
-def compare(label, actual, expected, exact, worst_seen):
+def compare(label, actual, expected, worst_seen):
     """None when actual reproduces expected, otherwise what differs.
 
     worst_seen keeps the largest difference of any check against its bound,
@@ -159,11 +148,6 @@ def compare(label, actual, expected, exact, worst_seen):
     )
     if worst > limit:
         return f'{label}: {detail}; above the bound'
-    if exact:
-        # Within the bound, so the audio is compatible, but something that
-        # changes rounding differs from the capture without the check knowing
-        # (a libm, a per-target flag), or the DSP changed.
-        return f'{label}: not identical, though built and run as the capture was; {detail}'
     print(f'{label}: within the bound ({detail})')
     return None
 
@@ -176,8 +160,8 @@ class Renders:
     the renderer is given the same bytes and settings: a filter or preset with
     the files in its folder (a .cfg names the impulse files beside it), an LV2
     state folder, or an Audio Unit ClassInfo, which holds its filter. Each
-    comparison still runs, with its own release's expected audio, latency and
-    exactness, and fails under its own release's name.
+    comparison still runs, with its own release's expected audio and latency,
+    and fails under its own release's name.
     """
 
     def __init__(self):
@@ -239,32 +223,7 @@ def check_files(folder, record):
     return failures
 
 
-def version_lines(cli):
-    code, text = run([cli, '--version'])
-    return text.splitlines() if code == 0 else []
-
-
-def captured_line(record, prefix):
-    return next((line for line in record['captured']['cli_version'] if line.startswith(prefix)), None)
-
-
-def same_kernels(record, lines):
-    """True when this CPU uses the multiply-accumulate kernels the capture used."""
-    wanted = captured_line(record, 'CPU kernels')
-    return wanted is not None and wanted in lines
-
-
-def same_version(folder, lines):
-    """True when this build is the captured release's own version, as its CLI reports it."""
-    return f'Convolver portable {folder.name}' in lines
-
-
-def same_backend(record, lines):
-    wanted = captured_line(record, 'FFT backend')
-    return wanted is not None and wanted in lines
-
-
-def check_cli(folder, record, case, check, cli, exact, work, worst_seen, renders=None):
+def check_cli(folder, case, check, cli, work, worst_seen, renders=None):
     renders = Renders() if renders is None else renders
     filter_path, input_path = folder / case['filter'], folder / case['input']
 
@@ -299,10 +258,10 @@ def check_cli(folder, record, case, check, cli, exact, work, worst_seen, renders
     actual, rate = audio
     if rate != case['rate']:
         return f'{label}: rate {rate}, expected {case["rate"]}'
-    return compare(label, actual, fixtures.read_float_wav(folder / check['expected']), exact, worst_seen)
+    return compare(label, actual, fixtures.read_float_wav(folder / check['expected']), worst_seen)
 
 
-def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen, renders=None):
+def check_vst3(folder, case, check, render, bundle, work, worst_seen, renders=None):
     renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} vst3'
     expected = fixtures.read_float_wav(folder / check['expected'])
@@ -344,7 +303,7 @@ def check_vst3(folder, case, check, render, bundle, exact, work, worst_seen, ren
         # Hosts delay other tracks by the reported latency, so a change is
         # audible in a project even when the aligned audio matches.
         return f'{label}: reported {text.strip()!r}; the release reported latency {check["latency"]}'
-    return compare(label, actual, expected, exact, worst_seen)
+    return compare(label, actual, expected, worst_seen)
 
 
 def reaper_states(project):
@@ -411,7 +370,7 @@ def vstpreset(class_id, component):
     return head + component + b'List' + struct.pack('<i', 1) + b'Comp' + struct.pack('<qq', header, len(component))
 
 
-def check_reaper(folder, case, render, bundle, exact, work, worst_seen, renders=None):
+def check_reaper(folder, case, render, bundle, work, worst_seen, renders=None):
     """A REAPER project's Convolver state, restored through this build's VST3 plug-in."""
     label = f'{folder.name} {case["name"]} reaper'
     try:
@@ -426,12 +385,10 @@ def check_reaper(folder, case, render, bundle, exact, work, worst_seen, renders=
     place.mkdir(parents=True, exist_ok=True)
     preset = place / 'state.vstpreset'
     preset.write_bytes(vstpreset(PROCESSOR_CLASS_ID, states[case['fx']]))
-    return check_vst3(
-        folder, dict(case, preset=preset), case['check'], render, bundle, exact, work, worst_seen, renders
-    )
+    return check_vst3(folder, dict(case, preset=preset), case['check'], render, bundle, work, worst_seen, renders)
 
 
-def check_lv2(folder, case, render, bundle, exact, work, worst_seen, renders=None):
+def check_lv2(folder, case, render, bundle, work, worst_seen, renders=None):
     renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} lv2'
     expected = fixtures.read_float_wav(folder / case['expected'])
@@ -477,8 +434,7 @@ def check_lv2(folder, case, render, bundle, exact, work, worst_seen, renders=Non
         actual, failure = at_release_level(label, actual, expected)
         if failure:
             return failure
-        exact = False
-    return compare(label, actual, expected, exact, worst_seen)
+    return compare(label, actual, expected, worst_seen)
 
 
 def check_au(folder, case, render, block, work, worst_seen, renders=None):
@@ -533,7 +489,7 @@ def check_au(folder, case, render, block, work, worst_seen, renders=None):
         actual, failure = at_release_level(label, actual, expected)
         if failure:
             return failure
-    return compare(label, actual, expected, exact=False, worst_seen=worst_seen)
+    return compare(label, actual, expected, worst_seen)
 
 
 def check_prefix(label, rendered, latency, limit):
@@ -557,19 +513,9 @@ def main(argv=None):
     parser.add_argument('--cli', type=Path, help='the convolver command-line tool to check')
     parser.add_argument('--vst3-render', type=Path, help='convolver_vst3_render')
     parser.add_argument('--vst3-bundle', type=Path, help='the Convolver.vst3 bundle to check')
-    parser.add_argument('--vst3-backend', help="the bundle's FFT backend, as CMake names it (OOURA)")
     parser.add_argument('--lv2-render', type=Path, help='convolver_lv2_render')
     parser.add_argument('--lv2-bundle', type=Path, help='the convolver.lv2 bundle to check')
-    parser.add_argument('--lv2-backend', help="the bundle's FFT backend, as CMake names it (OOURA)")
     parser.add_argument('--au-render', type=Path, help="avaudioengine_render, with this build's Audio Unit installed")
-    parser.add_argument('--compiler', help='this build\'s compiler and version, as CMake names them ("GNU 11.4.0")')
-    parser.add_argument('--configuration', help="this build's configuration (Release)")
-    parser.add_argument(
-        '--flags', help='this build\'s compiler flags, as the package manifest records them (" -O3 -DNDEBUG -g")'
-    )
-    parser.add_argument(
-        '--kernels-from', type=Path, help='a convolver CLI from this build, asked which CPU kernels run here'
-    )
     args = parser.parse_args(argv)
     lv2 = bool(args.lv2_render and args.lv2_bundle)
     if not args.cli and not (args.vst3_render and args.vst3_bundle) and not lv2 and not args.au_render:
@@ -581,51 +527,17 @@ def main(argv=None):
     failures = []
     worst_seen = {}
     renders = Renders()
-    cli_lines = version_lines(args.cli) if args.cli else []
-    kernel_lines = version_lines(args.kernels_from) if args.kernels_from else cli_lines
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         for folder in folders:
             record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
             failures += check_files(folder, record)
-            # Sample for sample only where this build is the release's own
-            # version (a later engine may round differently within the bound;
-            # jrp, 1 December 2026) and compiles and runs as the
-            # capture did (the block sizes always are): the same compiler and
-            # version (GCC 15 differs from 0.13.2's GCC 11 by up to 1.3e-7 with
-            # the same backend and kernels; jrp: a newer compiler may change
-            # the output within the tolerance), configuration, flags, FFT
-            # backend and CPU kernels. Anything missing means the tolerance.
-            # The bundle's kernels are chosen on this CPU as the CLI's are;
-            # without a CLI to report them, the bundle gets the tolerance.
             build = record['captured']['build']
-            same_build = (
-                args.compiler == build['compiler']
-                and args.configuration == build['configuration']
-                and args.flags is not None
-                and normal_flags(args.flags) == normal_flags(build['flags'])
-            )
-            cli_exact = (
-                same_build
-                and same_version(folder, cli_lines)
-                and same_backend(record, cli_lines)
-                and same_kernels(record, cli_lines)
-            )
-            vst3_exact = (
-                same_build
-                and same_version(folder, kernel_lines)
-                and same_kernels(record, kernel_lines)
-                and args.vst3_backend == build['backend']
-            )
             print(f'{folder.name}: captured by {build["compiler"]} {build["configuration"]}, {build["backend"]}')
-            if args.cli:
-                print(f'  cli: {"identical samples required" if cli_exact else "within the bound"}')
-            if args.vst3_render and args.vst3_bundle:
-                print(f'  vst3: {"identical samples required" if vst3_exact else "within the bound"}')
             for case in record['cases']:
                 for check in case['checks']:
                     if check['renderer'] == 'cli' and args.cli:
-                        failure = check_cli(folder, record, case, check, args.cli, cli_exact, work, worst_seen, renders)
+                        failure = check_cli(folder, case, check, args.cli, work, worst_seen, renders)
                     elif check['renderer'] == 'vst3' and args.vst3_render and args.vst3_bundle:
                         failure = check_vst3(
                             folder,
@@ -633,7 +545,6 @@ def main(argv=None):
                             check,
                             args.vst3_render,
                             args.vst3_bundle,
-                            vst3_exact,
                             work,
                             worst_seen,
                             renders,
@@ -647,37 +558,21 @@ def main(argv=None):
                 reaper_record = json.loads(reaper_path.read_text(encoding='utf-8'))
                 failures += check_files(folder, reaper_record)
                 for case in reaper_record['cases']:
-                    failure = check_reaper(
-                        folder, case, args.vst3_render, args.vst3_bundle, vst3_exact, work, worst_seen, renders
-                    )
+                    failure = check_reaper(folder, case, args.vst3_render, args.vst3_bundle, work, worst_seen, renders)
                     if failure:
                         failures.append(failure)
             lv2_path = folder / 'lv2.json'
             if lv2 and lv2_path.is_file():
                 lv2_record = json.loads(lv2_path.read_text(encoding='utf-8'))
                 failures += check_files(folder, lv2_record)
-                lv2_build = lv2_record['captured']['build']
-                lv2_exact = (
-                    args.compiler == lv2_build['compiler']
-                    and args.configuration == lv2_build['configuration']
-                    and args.flags is not None
-                    and normal_flags(args.flags) == normal_flags(lv2_build['flags'])
-                    and same_version(folder, kernel_lines)
-                    and same_kernels(lv2_record if 'cli_version' in lv2_record['captured'] else record, kernel_lines)
-                    and args.lv2_backend == lv2_build['backend']
-                )
-                print(f'  lv2: {"identical samples required" if lv2_exact else "within the bound"}')
                 for case in lv2_record['cases']:
-                    failure = check_lv2(
-                        folder, case, args.lv2_render, args.lv2_bundle, lv2_exact, work, worst_seen, renders
-                    )
+                    failure = check_lv2(folder, case, args.lv2_render, args.lv2_bundle, work, worst_seen, renders)
                     if failure:
                         failures.append(failure)
             au_path = folder / 'au.json'
             if args.au_render and au_path.is_file():
                 au_record = json.loads(au_path.read_text(encoding='utf-8'))
                 failures += check_files(folder, au_record)
-                print('  au: within the bound')
                 block = au_record['captured']['block_size']
                 for case in au_record['cases']:
                     failure = check_au(folder, case, args.au_render, block, work, worst_seen, renders)

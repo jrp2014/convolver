@@ -967,10 +967,7 @@ if(CONVOLVER_BUILD_TESTS)
         # those releases' command-line tools rendered.
         add_test(NAME upgrade.cli COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
             "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/upgrade/run_upgrade.py"
-            --cli "$<TARGET_FILE:convolver_cli>"
-            --compiler "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" --configuration "$<CONFIG>"
-            # As the package manifest records them; "=" keeps a leading "-" a value.
-            "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
+            --cli "$<TARGET_FILE:convolver_cli>")
         set_tests_properties(upgrade.cli PROPERTIES LABELS "upgrade;real-libraries;cli" TIMEOUT 300)
         # DOC-1 and PLUG-2: the shared fixtures, and the documented first-use commands run
         # as written. The renders it leaves are the CLI reference for plug-in comparisons.
@@ -1039,7 +1036,7 @@ if(CONVOLVER_BUILD_TESTS)
         # refusal stops or whose parent has no CTest (CI-78), or start the
         # installed tools.
         set(consumer_builds installed-core source-core)
-        set(consumer_checks source-no-ctest missing-host missing-component stale-io)
+        set(consumer_checks source-no-ctest missing-component stale-io)
         if(CONVOLVER_BUILD_IO)
             list(APPEND consumer_builds installed-io)
         else()

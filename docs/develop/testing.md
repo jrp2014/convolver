@@ -385,10 +385,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
 - `upgrade.cli`: the [files kept from published releases](../../tests/upgrade/README.md)
   (COMPAT-1), each filter rendered by this build's CLI at each recorded block
   size and compared with the audio that release's own CLI rendered: within
-  1e-5 (times the peak for a file louder than full scale), and identical when
-  this build is that release's own version and the compiler and its version,
-  configuration, flags, FFT backend and CPU kernels match the capture's. It
-  also fails if a retained file changed.
+  1e-5 (times the peak for a file louder than full scale). It also fails if a
+  retained file changed.
 - `native.filter_file`: a filter file chosen in a plug-in and refused, through
   `read_filter_file()` and `HostFilter::reject()` as the Audio Unit and LV2
   use them. The short status text gives the refused file's own channels
@@ -842,11 +840,10 @@ without a parent CTest setup, one consumer per test so CTest can run them in
 parallel. REL-19: the installed consumers build from the installed headers
 alone (`installed-core`, `installed-io`: none of the package's include
 directories is in the source tree, and neither `convolver/host.hpp` nor
-`convolver/advice.hpp` may be found), and `missing-host` requires that asking for the `host` component
-fails with a message saying it is no longer installed. `stale-io` (IO-19)
+`convolver/advice.hpp` may be found). `stale-io` (IO-19)
 requires that I/O files left by an earlier full installation do not satisfy a
 core-only package's request for `io`. A case that asks for a missing component
-(`missing-host`, `missing-io`, `missing-component`, `stale-io`) ends once
+(`missing-io`, `missing-component`, `stale-io`) ends once
 configuration has refused it and checked a message naming that component,
 since such a consumer defines nothing to build. `source-no-ctest` ends once
 configuration has checked that Convolver enabled no tests and left

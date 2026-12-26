@@ -57,11 +57,6 @@ foreach(component IN LISTS Convolver_FIND_COMPONENTS)
             set(Convolver_NOT_FOUND_MESSAGE "This Convolver ${Convolver_VERSION} package was built without \
 the 'io' component (CONVOLVER_BUILD_IO=OFF), so it has no Convolver::io. Any I/O files beside it \
 are left from an earlier installation. Install a build with CONVOLVER_BUILD_IO=ON")
-        elseif(component STREQUAL "host")
-            # REL-19: installed up to 0.19; the plug-ins' own layer since.
-            set(Convolver_NOT_FOUND_MESSAGE "Convolver no longer installs the 'host' component \
-(convolver/host.hpp, Convolver::host): it is the plug-ins' own layer, available only inside \
-Convolver's source build. Link Convolver::core (and Convolver::io) instead")
         else()
             set(Convolver_NOT_FOUND_MESSAGE "Convolver component '${component}' is unavailable or its dependencies are missing")
         endif()

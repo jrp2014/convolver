@@ -51,11 +51,9 @@ claim uses the Windows Server 2025 job for both Windows packages and the
 Windows 11 on Arm job for the x64 package under emulation. There is no
 native x64 Windows 11 job. See the [clean-machine checks](#publishing-an-unsigned-preview).
 
-The two macOS archives are separate. A universal package waits until both
-architectures have passed release qualification; a slice is not assumed to
-work because it links. The two Windows packages are separate too: the x86
-one is built on the same image with the Visual Studio generator's `Win32`
-platform, holds its plug-in in `Contents/x86-win`, and its installer uses
+The two macOS archives are separate, and no universal package is planned.
+The two Windows packages are separate too: the x86 one is built on the same
+image with the Visual Studio generator's `Win32` platform, holds its plug-in in `Contents/x86-win`, and its installer uses
 the 32-bit folders and registry view, so it installs beside the x64 one
 ([32-bit Windows](build.md#32-bit-windows)).
 
@@ -227,7 +225,7 @@ library is `convolver.so`, which differs from the VST3 plug-in's
 | Platform | Symbols | Matched by | Debugging information checked |
 | --- | --- | --- | --- |
 | Linux | `<file>.debug` (`objcopy --only-keep-debug`); the binary is stripped and names it (`.gnu_debuglink`) | GNU build ID (`readelf -n`), and the `.gnu_debuglink` name and CRC-32 | `.debug_info` not empty |
-| macOS | `<file>.dSYM` (`dsymutil`); the binary is stripped of its debug map and signed again ad hoc | Mach-O UUID of each architecture (`dwarfdump --uuid`) | `__DWARF,__debug_info` in `Contents/Resources/DWARF/<file>` not empty |
+| macOS | `<file>.dSYM` (`dsymutil`); the binary is stripped of its debug map and signed again ad hoc | Mach-O UUID and architecture (`dwarfdump --uuid`) | `__DWARF,__debug_info` in `Contents/Resources/DWARF/<file>` not empty |
 | Windows | `<file>.pdb`, written there by the linker (`/DEBUG /OPT:REF /OPT:ICF`) | PDB name, GUID and age in the binary's CodeView record (`dumpbin /headers`) and in the PDB | DBI stream lists compiled modules |
 
 The symbols match only binaries from the same run, so keep them with every

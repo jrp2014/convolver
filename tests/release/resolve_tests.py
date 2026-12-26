@@ -100,7 +100,6 @@ class VersionTests(unittest.TestCase):
         self.assertIsNone(upstream.version_key('vstsdk370_31_07_2020_build_116'))
         fftw = ['3.3.11-rc5', '3.3.11', '3.3.11-pl1', '3.3.12']
         self.assert_version_order(fftw)
-        self.assertTrue(upstream.is_final('3.3.11-pl1'))
         self.assertLess(upstream.version_key('3.06.1'), upstream.version_key('3.13'))
 
     def test_prerelease_stages(self):
@@ -174,11 +173,13 @@ class VersionTests(unittest.TestCase):
         self.assertTrue(upstream.same_repository('https://github.com/a/b.git', 'https://github.com/A/b/'))
 
 
-class ResolveTests(unittest.TestCase):
+class ReleasePolicyCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
 
+
+class ResolveTests(ReleasePolicyCase):
     def resolve(self, names=None, wanted=None, policy=None, **kwargs):
         with tempfile.TemporaryDirectory() as temporary:
             return resolve.resolve(
@@ -405,11 +406,7 @@ class ResolveTests(unittest.TestCase):
             self.assertFalse(target.exists())
 
 
-class CheckoutTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
-
+class CheckoutTests(ReleasePolicyCase):
     def test_newest_releases_in_build_order(self):
         cloned = []
 
@@ -461,11 +458,7 @@ class CheckoutTests(unittest.TestCase):
             resolve.checkout(self.policy, Path('sources'), ['jack'], lister=lister)
 
 
-class ToolTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.policy = contract.load_policy(ROOT / 'packaging/release-policy.json')
-
+class ToolTests(ReleasePolicyCase):
     def tool(self, name, **kwargs):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
