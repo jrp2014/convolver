@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # The Outputs panel: design
 
-For jrp, who settles the open choices, and for whoever then builds the panel
-(TODO EDGE-20, with EDGE-9). It completes the Outputs section of the
+For whoever builds the panel, and for jrp, who settled its choices
+(TODO EDGE-20). It completes the Outputs section of the
 [filter banks, Outputs and display design](2026-12-12-filter-banks-outputs-and-display.md),
 whose window layout, saved state and earlier decisions it builds on. It
 changes no code.
@@ -18,12 +18,8 @@ changes no code.
 - **What keeps a tweeter safe.** The panel only makes an output quieter,
   later or inverted. It never routes audio, never makes a speaker louder than
   the filter does, and never drops a setting because the filter changed.
-- **Decided on 26 December 2026:** Trim only cuts; the settings stay with
-  their output number when a filter's routing changes, with a prominent
-  notice; and a crossover plays nothing unfiltered under Bypass or Mix, fixed
-  separately and first.
-- **Still with jrp:** the choices marked **(proposed)**, listed under
-  [choices for jrp](#choices-for-jrp).
+- **What jrp settled on 26 December 2026** is listed under
+  [jrp's choices](#jrps-choices).
 
 Contents: [what a user does with it](#what-a-user-does-with-it) ·
 [the window](#the-window) · [each control](#each-control) ·
@@ -35,7 +31,7 @@ Contents: [what a user does with it](#what-a-user-does-with-it) ·
 [keeping an alignment in a `.cfg`](#keeping-an-alignment-in-a-cfg) ·
 [every place it reaches](#every-place-it-reaches) ·
 [Linux](#linux) · [tests](#tests) · [steps](#steps) ·
-[choices for jrp](#choices-for-jrp)
+[jrp's choices](#jrps-choices)
 
 ## What a user does with it
 
@@ -82,8 +78,9 @@ the user (**Rename Speaker…**), then from the filter's channel labels.
 
 What cannot be missed, whichever view is open:
 
-- While an output is soloed, the problems area says so and offers
-  **Clear Solo**: "Left treble is soloed: the other speakers are silent."
+- While an output is soloed, the problems area says so in every view and
+  offers **Clear Solo**: "Left treble is soloed: the other speakers are silent,
+  in exports too." It cannot be dismissed any other way.
 - While an output is muted, the Speakers button of the view bar carries a
   mark, and Details lists the muted outputs, so silence from one speaker has
   an answer in the window.
@@ -103,7 +100,7 @@ is reached by Tab, and announces its new value once.
 | **Delay** | 0 to 50 ms, in whole samples; saved in milliseconds | Crossfades from the old delay to the new over 5.33 ms |
 | **Polarity** | Normal or Inverted | Ramps through zero over 1.33 ms |
 | **Reset Alignment…** | One output, or all | Asks first, naming what will change, unmuting included |
-| **Never play unfiltered sound** | On or off for the instance; saved; off at first **(proposed)** | Bypass and Mix's unfiltered share ramp to silence. Turning it off asks first **(proposed)** |
+| **Never play unfiltered sound** | On or off for the instance; saved; off at first | Bypass and Mix's unfiltered share ramp to silence. Turning it off asks first |
 
 A value outside the range is refused with the range and what to do instead.
 For a positive trim: "Trim only lowers a speaker. To raise this one by 2 dB,
@@ -139,8 +136,9 @@ playing it was at −128 dBFS. With the woofers on outputs 1 and 2 the tweeter
 outputs were silent, because the host sent nothing on inputs 3 and 4.
 
 jrp decided on 26 December 2026 that a crossover plays silence under Bypass and
-gets nothing unfiltered from Mix. The fix ([pull request 883](https://github.com/jrp2014/convolver/pull/883)) goes in before this
-panel: a filter has an unfiltered signal only when its input and output counts
+gets nothing unfiltered from Mix. The fix
+([pull request 883](https://github.com/jrp2014/convolver/pull/883)) goes in
+before this panel: a filter has an unfiltered signal only when its input and output counts
 match and every output is fed by the input of its own number.
 
 **What no rule can recognise.** A crossover that sums its inputs into every
@@ -156,12 +154,12 @@ box the user sets, saved with the project and shipped with this panel:
   the windows follow it together and give the reason: "you chose never to play
   unfiltered sound".
 - **It covers an instance with no filter,** which otherwise passes its input.
-- **It is off at first (proposed),** because Bypass is how most people compare a
-  reverb or a correction with the original, and a silent Bypass that nobody
-  chose looks like a fault. The crossover guide gives ticking it as its first
+- **It is off at first,** because Bypass is how most people compare a reverb or
+  a correction with the original, and a silent Bypass that nobody chose looks
+  like a fault. The crossover guide gives ticking it as its first
   step.
-- **Turning it off asks first (proposed):** "Bypass, and Mix below 100%, will
-  play the input unfiltered through every speaker. Don't do this with a tweeter
+- **Turning it off asks first:** "Bypass, and Mix below 100%, will play the
+  input unfiltered through every speaker. Don't do this with a tweeter
   connected directly." Turning it on never asks.
 - **It stays on** through every change of filter, and **Reset Alignment…** does
   not touch it.
@@ -258,15 +256,16 @@ quiet. It also needs no saved layout signature, no "held" state and no
 
 - **Saved** in CNVS version 7, in one block for the instance, whose bytes the
   filter bank design defines: for each output its name (up to 64 bytes of
-  UTF-8), trim in dB, delay in milliseconds, polarity and mute; and for the instance,
-  **Never play unfiltered sound**. A project in which nothing was ever adjusted or named keeps today's version.
+  UTF-8), trim in dB, delay in milliseconds, polarity and mute; and for the
+  instance, **Never play unfiltered sound**. A project in which nothing was
+  ever adjusted, named or ticked keeps today's version.
 - **Solo is never saved.** Reopening a project plays every output that is not
-  muted. Until then **(proposed)** a solo lasts until it is cleared, through a
-  closed window, a change of filter and a Latency change, and an export made
-  meanwhile holds what is heard.
+  muted. Until then a solo lasts until it is cleared, through a closed window, a
+  change of filter and a Latency change. An export made meanwhile holds only
+  the soloed speakers, so the warning stays up in every view.
 - **A state that holds output settings** brings them whole, as it brings Gain
   and Mix.
-- **A state that holds none (proposed)** leaves the instance's settings alone,
+- **A state that holds none** leaves the instance's settings alone,
   with the notice above. Every preset made before this feature, and every one
   `convolver-preset` makes from a filter, holds none; applying "nothing
   adjusted" from it would lift a mute the moment someone picked a preset in
@@ -277,6 +276,13 @@ quiet. It also needs no saved layout signature, no "held" state and no
   settings even after they return to neutral, so that an undo or a preset
   saved then restores neutral. The one case left is an undo to before the
   first adjustment, which keeps the adjustment; **Reset Alignment…** clears it.
+  jrp chose that: a protective mute comes before an exact undo.
+- **Never play unfiltered sound** follows the same rule by itself. A state that
+  never recorded it leaves the box as it is, even when that state holds other
+  output settings.
+- **A state that does record a lifted mute, or the box unticked, is obeyed,**
+  because the Audio Unit and LV2 cannot tell a preset from a project that must
+  reopen as saved. A notice names what it lifted, and so does the log.
 - **A preset chosen in Convolver's window** changes the output settings only
   when it holds some, as it does Gain and Mix. A filter file never does.
 - **Undo.** The settings are not host parameters, so the host is told only
@@ -286,9 +292,10 @@ quiet. It also needs no saved layout signature, no "held" state and no
 
 ## Delays finer than a sample
 
-EDGE-9 asked for a fractional delay baked into the filter. **Proposed: build
-whole samples, and move EDGE-9 to the deferred items** until someone's
-measurement shows that the rounding matters.
+EDGE-9 asked for a fractional delay baked into the filter. jrp decided on
+26 December 2026 to build whole samples for now, so EDGE-9 is a
+[deferred item](../deferred.md#longer-horizon-and-specialist-features) until
+someone's measurement shows that the rounding matters.
 
 Rounding is wrong by at most half a sample. For one driver against another:
 
@@ -315,18 +322,33 @@ The window always shows the delay that plays: "0.46 ms = 22 samples", not the
 An alignment found in the panel lives only in that project. The same crossover
 often runs elsewhere too, in a player that reads the `.cfg`.
 
-**Proposed, as the last step:** **Save Aligned Copy…** writes a new `.cfg`
-beside the original with the settings in it: each trim and polarity in the
-output routes' gains, each delay added to the output delay line. It never
-changes the original. It is offered when the filter came from a `.cfg` that is
-still there and unchanged. A mute is written only if the user confirms it. The
-window then offers to load the copy and reset the panel, so that no setting
-applies twice.
+**Save Aligned Copy…**, the last step, writes a new `.cfg` beside the original
+with the settings in it: each trim and polarity in the output routes' gains,
+each delay added to the output delay line. It is offered when the filter came
+from a `.cfg` that is still there and unchanged. A mute is written only if the
+user confirms it.
+
+- **The original is never overwritten,** and neither is any other file: the
+  save dialog refuses an existing name.
+- **An alignment never applies twice.** **Use the Copy** loads it and returns
+  Trim, Delay and Polarity to neutral in one step; names, mutes and
+  **Never play unfiltered sound** stay. The output stage comes after the
+  crossfade between filters, so an ordinary crossfade would play the old
+  filter without its trims for a few milliseconds. This one change therefore
+  fades to silence, swaps the filter and the settings together, and fades in.
+  If the user chooses the copy by hand
+  instead, Convolver finds that it equals the filter before with the present
+  settings written in, and does the same with a notice.
+- **With two filters loaded** (EDGE-4) the panel applies to both, so one copy
+  would leave the other side unaligned. **Use the Copy** then needs a copy of
+  each, and offers to save both.
+- **The copy is checked** by loading it and comparing its output with the
+  panel's: delays exact to the sample, levels within the rounding of the
+  written numbers. The `.cfg` reader cuts a delay down to whole samples, so
+  each is written as a number that reads back as the sample count playing.
 
 A route holds a gain below 1 in one number, so a cut needs only that number to
-change. The copy is checked by loading it and comparing its output with the
-panel's: delays exact to the sample, levels within the rounding of the
-written numbers.
+change.
 
 ## Every place it reaches
 
@@ -335,7 +357,7 @@ written numbers.
 | macOS and Windows windows | The panel and the notices |
 | Linux window | [Below](#linux) |
 | Response view | The effective curve includes trim, delay and polarity; a muted output is drawn faint and labelled; **Filter only** leaves all of it out |
-| Status | Unchanged words. Mute and Solo are the user's choice, not a fault |
+| Status | Mute and Solo do not change it: they are the user's choice, not a fault. A silent Bypass gives **Never play unfiltered sound** as its reason |
 | Convolver log and Copy Diagnostics | One line for each change ("Out 5, Left treble: −2.0 dB, 22 samples, inverted") and the full list in the report |
 | Host parameters and automation | None (deferred) |
 | VST3, Audio Unit | The same shared settings through `HostInstance`; saved in each format's component state |
@@ -351,8 +373,8 @@ written numbers.
 ## Linux
 
 The first Linux window
-([pull request 777](https://github.com/jrp2014/convolver/pull/777)) chooses a filter and shows its status. It
-ships before this panel. A project aligned on a Mac can therefore open on
+([pull request 777](https://github.com/jrp2014/convolver/pull/777)) chooses a
+filter and shows its status. It ships before this panel. A project aligned on a Mac can therefore open on
 Linux with a muted tweeter and no control that shows it.
 
 - **From the first release with the panel**, the Linux window says what is
@@ -365,8 +387,8 @@ Linux with a muted tweeter and no control that shows it.
 - The words, the rules and the settings are in the shared code, so the window
   program only draws them and sends edits back.
 
-The line and the button come first **(proposed)**, and the full panel is the
-next step of the Linux window.
+The line, the button and the box come first, and the full panel is the next
+step of the Linux window.
 
 ## Tests
 
@@ -391,10 +413,14 @@ the engine's is.
 7. **Nothing allocates** on the audio thread, and a change published during a
    call applies whole.
 8. **State:** round trips, the 64 MiB limit, unknown flags and values out of
-   range refused, Solo absent, projects with nothing adjusted unchanged.
+   range refused, Solo absent, projects with nothing adjusted unchanged; a state
+   without output settings, or without the box recorded, leaves both alone.
 9. **The windows' own tests** on macOS and Windows: names, Tab order, typed
    values, refusals, 16 outputs at 560 × 640, and Reset asking first.
-10. **jrp's check:** one crossover in REAPER through the shipped example, with
+10. **Save Aligned Copy…:** the copy sounds as the panel did, the original
+    keeps its bytes, and an alignment never applies twice, whichever way the
+    copy is loaded, nor is it missing for a moment while the copy takes over.
+11. **jrp's check:** one crossover in REAPER through the shipped example, with
     the change heard and seen on the meters.
 
 ## Steps
@@ -403,25 +429,27 @@ the engine's is.
 | --- | --- | --- |
 | 0. Nothing unfiltered from a crossover | The Bypass and Mix fix, a pull request of its own | Nothing. It fixes today's behaviour |
 | 1. The output stage | `HostProcessor`'s stage, the settings in `HostInstance`, saving, log and report, `convolver-stream` | CNVS 7's layout, agreed and independently reviewed |
-| 2. The panel | Both windows, the Response curve, notices, Linux's line and Reset, guides | Step 1 |
-| 3. **Save Aligned Copy…** | The `.cfg` writer and its button **(proposed)** | Step 2 |
+| 2. The panel | Both windows, the Response curve, notices, Linux's line, Reset and box, guides | Step 1 |
+| 3. **Save Aligned Copy…** | The `.cfg` writer and its button | Step 2 |
 
 Step 1 needs nothing from filter banks except the agreed CNVS 7 layout.
 
-## Choices for jrp
+## jrp's choices
 
-| Choice | Recommended | Status |
-| --- | --- | --- |
-| Trim: cut only, or up to +12 dB | Cut only, −24 to 0 dB | Agreed 26 December 2026 |
-| Settings when the filter's routing changes | Keep them by output number, with a prominent notice | Agreed 26 December 2026 |
-| Bypass and Mix for a crossover | Nothing unfiltered; a fix of its own, first | Agreed 26 December 2026 |
-| Filters Convolver cannot recognise as a crossover | A **Never play unfiltered sound** box the user ticks, saved with the project | Agreed 26 December 2026 |
-| That box's default and place | Off, in Speakers, asking before it is turned off | To agree |
-| A host preset or undo whose state holds no output settings | Leave the present ones alone | Asked 26 December 2026 |
-| Delays finer than a sample | Not now | Asked 26 December 2026 |
-| **Save Aligned Copy…** | Yes, as the last step | Asked 26 December 2026 |
-| How long Solo lasts | Until it is cleared or the project is reopened, window closed or not, exports included | Asked 26 December 2026 |
-| What Linux gets first | The settings in words and Reset, then the full panel | Asked 26 December 2026 |
+All on 26 December 2026:
+
+| Choice | Decision |
+| --- | --- |
+| Trim | Only cuts, −24 to 0 dB (was up to +12 dB) |
+| Settings when the filter's routing changes | Kept by output number, with a prominent notice (were withheld) |
+| Bypass and Mix for a crossover | Nothing unfiltered; a fix of its own, first |
+| Filters Convolver cannot recognise as a crossover | A **Never play unfiltered sound** box, saved with the project |
+| That box's default | Off, asking before it is turned off. Told to jrp as going ahead unless he objects |
+| A preset or undo without output settings | Leaves the present ones alone, with a prominent notice |
+| Delays finer than a sample | Not now; the saved format has room |
+| **Save Aligned Copy…** | The last step; never overwrites the original or applies an alignment twice |
+| How long Solo lasts | Until it is cleared or the project reopens, with a warning in every view |
+| What Linux gets first | The settings in words, Reset and the box, then the full panel. Told to jrp as going ahead unless he objects |
 
 **Already decided** (12 to 19 December 2026,
 [decisions 9, 14, 16, 17, 19, 22 and 23](2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions)):

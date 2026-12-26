@@ -559,8 +559,9 @@ supported bandwidth and approximation error stated.
 that stays. One sample at 48 kHz is about 7 mm of speaker distance, which
 matters when aligning a crossover's drivers.
 
-**jrp decides first.** How the finer delay is given (a setting or an
-option, never a change to `.cfg` syntax).
+**Deferred (jrp, 26 December 2026).** The Outputs panel delays whole samples
+for now; the [reasons and figures](2026-12-26-outputs-panel.md#delays-finer-than-a-sample)
+are in its plan, with where a finer delay would go if one is built.
 
 ### 8. Show what a filter does
 

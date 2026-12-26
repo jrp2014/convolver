@@ -20,3 +20,11 @@
   [speaker safety](../docs/project/plans/2026-12-26-outputs-panel.md#speaker-safety)
   and
   [when the filter changes](../docs/project/plans/2026-12-26-outputs-panel.md#when-the-filter-changes).
+- **26 December 2026.** The rest of the Outputs panel's design. A preset or
+  undo that holds no output settings leaves the present ones alone, with a
+  prominent notice: a protective mute comes before an exact undo. Solo lasts
+  until it is cleared or the project reopens, exports included, with a warning
+  in every view. **Save Aligned Copy…** is the panel's last step; it never
+  overwrites the original or applies an alignment twice. Output delays are
+  whole samples, and EDGE-9 is deferred. See
+  [the plan](../docs/project/plans/2026-12-26-outputs-panel.md#jrps-choices).
