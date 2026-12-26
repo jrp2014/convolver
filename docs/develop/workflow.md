@@ -640,7 +640,8 @@ repositories (TEST-10).
 `scripts/check_repository.py` checks that:
 
 - every TODO ID mentioned in the maintained documentation or a
-  [change fragment](#change-fragments) is defined in TODO, ticked in a
+  [change fragment](#change-fragments) is defined in TODO, listed as deferred
+  in [deferred items](../project/deferred.md), ticked in a
   fragment's **Done** section or listed as done in
   [`docs/archive/todo/`](../archive/todo/README.md), and no ID is defined
   twice;
