@@ -23,3 +23,4 @@ Convolver behaves now.
 | [Finished items, 8 to 11 December 2026](2026-12-12-done-items.md) | The 22 entries of TODO's done list at `74c0e61` (1.2.24), moved from TODO unchanged apart from relative links in DOC-84's spring-clean |
 | [Open items before DOC-84](2026-12-12-open-item-history.md) | The 26 open items DOC-84 cut back, merged or closed on 12 December 2026, as written at `74c0e61` (1.2.24) |
 | [Finished items, 12 to 21 December 2026](2026-12-21-done-items.md) | The 134 entries of TODO's done list at `82fbd793` (1.4.53), after the fold for the release after 1.4.31, moved from TODO unchanged apart from relative links in DOC-103's tidy for newcomers |
+| [Open items before DOC-107](2026-12-26-open-item-history.md) | The 98 open items DOC-107 shortened, deferred or closed on 26 December 2026, as written at `6d7c637d` (1.4.103) |

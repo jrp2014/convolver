@@ -7,7 +7,8 @@ Parked, dormant, specialist and conditional items live in
 [deferred items](docs/project/deferred.md) so this page stays focused on what
 moves the product forward; earlier longer text is
 [archived](docs/archive/todo/2026-11-20-open-item-history.md)
-([12 December cutback](docs/archive/todo/2026-12-12-open-item-history.md)), and
+([12 December](docs/archive/todo/2026-12-12-open-item-history.md) and
+[26 December](docs/archive/todo/2026-12-26-open-item-history.md) cutbacks), and
 finished items are listed under [done](#done).
 
 **In short:** [1.4.71](https://github.com/jrp2014/convolver/releases/tag/v1.4.71)

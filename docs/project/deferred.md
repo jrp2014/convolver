@@ -6,8 +6,10 @@
 Parked, dormant, specialist and conditional items moved out of [TODO](../../TODO.md)
 on 26 December 2026 (DOC-107) so the active backlog stays focused on current
 priorities. Each entry keeps its stable ID; moving an item back into
-[TODO](../../TODO.md) re-activates it. A reproduced crash, lost state, unsafe
-output or wrong audio reopens any item at once.
+[TODO](../../TODO.md) re-activates it. Before taking one up, read its
+[earlier text](../archive/todo/2026-12-26-open-item-history.md), which has the
+evidence, the design notes and when it is done. A reproduced crash, lost state,
+unsafe output or wrong audio reopens any item at once.
 
 Contents: [parked platform and format work](#parked-platform-and-format-work) ·
 [deferred decisions and edge cases](#deferred-decisions-and-edge-cases) ·
