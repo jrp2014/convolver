@@ -44,6 +44,10 @@ commit. The `.md.txt` files preserve exact wording without presenting obsolete
 relative links as current navigation; the archive index links to the navigable
 original source revision as well.
 
+*26 December 2026 (DOC-108): the snapshot files and the manifest were removed;
+the links above lead to a page that gives each original at its commit, with
+its byte count and SHA-256.*
+
 | Information previously spread across… | Maintained destination |
 | --- | --- |
 | README, old configuration website and portable guide | [Quick start](../../../README.md), [concepts](../../concepts.md), [configuration](../../configuration.md) |

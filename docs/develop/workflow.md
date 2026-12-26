@@ -624,9 +624,10 @@ contradict the record ([decision](../project/decisions.md#documentation)):
   a full set of screenshots, and never a copy of what the repository's
   history already holds: link the commit or the release tag instead. When a
   set of pictures has served its purpose, remove it and point its record's
-  links at a release tag that holds it; that is the one edit an archived
-  record gets. GitHub lists at most 3,000 changed files for a pull request,
-  and Lint's TODO ID check fails beyond that, so split a larger move or
+  links at a release tag that holds it, with a dated note. That is the one
+  kind of edit an archived record gets: a link to something removed from the
+  repository. GitHub lists at most 3,000 changed files for a pull request,
+  and Lint's TODO ID check fails from that number on, so split a larger move or
   deletion. The repository itself has no such limit.
 
 ## Automated checks
