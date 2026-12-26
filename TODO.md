@@ -18,9 +18,11 @@ finished items are listed under [done](#done).
 cosmetic deduplication after the current wave (#857 to #866), finish editor
 stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
 and a quieter Latency row), get a real independent newcomer walkthrough
-(REL-3), hold Linux UI (#777) and CLAP (#766) until after PLUG-119, EDGE-4 and
-EDGE-20, deduplicate `tests/upgrade/` fixtures, and keep resampling (IO-2),
-Windows signing (REL-42) and scoped `main` CI (#818) parked for now.
+(REL-3), merge the Linux window prototype (#777) after his trial of it on an
+Ubuntu desktop, hold the rest of the Linux window (VST3-13) and CLAP (#766)
+until after PLUG-119, EDGE-4 and EDGE-20, deduplicate `tests/upgrade/`
+fixtures, and keep resampling (IO-2), Windows signing (REL-42) and scoped
+`main` CI (#818) parked for now.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -77,7 +79,7 @@ platforms and formats until the window and feature set settle.
 | 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
-| 8 | **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window (#777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model (jrp, 26 December 2026) |
+| 8 | **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window beyond its prototype (#777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
 
 ### Engineering hygiene and passive watches
 
@@ -261,8 +263,9 @@ and the loading-responsiveness history remain
 [archived](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding)
 and in [load timing](docs/develop/load-timing.md).
 
-- [ ] **VST3-13 — Editor window on Linux.** Held in draft/prototype (#777)
-  until PLUG-119, EDGE-4 and EDGE-20 settle; weigh a lean file-chooser,
+- [ ] **VST3-13 — Editor window on Linux.** The prototype (#777), which no
+  release builds, merges after jrp's trial on an Ubuntu desktop. The rest
+  waits until PLUG-119, EDGE-4 and EDGE-20 settle; weigh a lean file-chooser,
   status and controls window against mirroring the full plotting UI in a
   third toolkit
   ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
