@@ -1,0 +1,22 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# EDGE-20, design
+
+## For contributors
+
+- Plans (EDGE-20): the Outputs panel has
+  [a plan of its own](../docs/project/plans/2026-12-26-outputs-panel.md):
+  speaker safety for each control, the signal path, what a change of filter
+  does, saving, Linux, tests and steps.
+
+## Decisions: Plug-in behaviour
+
+- **26 December 2026.** In the Outputs panel, Trim only cuts, from −24 to
+  0 dB, and no calculated gain counts it, so a trim never makes a speaker
+  louder and never moves another. Output settings stay with their output
+  number when a filter's routing changes, with a prominent notice, because
+  withholding them on a reload could lift a protective mute or attenuation.
+  These replace the trim range, the layout rule and the trim's part in
+  Clip-safe of 12 December 2026. See
+  [speaker safety](../docs/project/plans/2026-12-26-outputs-panel.md#speaker-safety)
+  and
+  [when the filter changes](../docs/project/plans/2026-12-26-outputs-panel.md#when-the-filter-changes).

@@ -18,10 +18,12 @@ changes no code.
 - **What keeps a tweeter safe.** The panel only makes an output quieter,
   later or inverted. It never routes audio, never makes a speaker louder than
   the filter does, and never drops a setting because the filter changed.
-- **Three choices wait for jrp** and shape the rest: whether Trim only cuts,
-  what happens to the settings when the filter's routing changes, and whether
-  Bypass is silent for every crossover. Each is drafted here as recommended
-  and marked **(proposed)**. See [choices for jrp](#choices-for-jrp).
+- **Decided on 26 December 2026:** Trim only cuts; the settings stay with
+  their output number when a filter's routing changes, with a prominent
+  notice; and a crossover plays nothing unfiltered under Bypass or Mix, fixed
+  separately and first.
+- **Still with jrp:** the choices marked **(proposed)**, listed under
+  [choices for jrp](#choices-for-jrp).
 
 Contents: [what a user does with it](#what-a-user-does-with-it) ·
 [the window](#the-window) · [each control](#each-control) ·
@@ -55,9 +57,9 @@ With nothing adjusted the output is the same, bit for bit, as without it.
 ## The window
 
 The layout is the Speakers workspace agreed on 19 December 2026
-([Windows](../../archive/test-results/2026-12-19-option-e-design/windows/E-560-speakers-windows.png),
-[macOS](../../archive/test-results/2026-12-19-option-e-design/macos/E-560-speakers-light.png),
-[eight speakers](../../archive/test-results/2026-12-19-option-e-design/windows/E-960-eight-speakers-windows.png)),
+([Windows](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/windows/E-560-speakers-windows.png),
+[macOS](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/macos/E-560-speakers-light.png),
+[eight speakers](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/windows/E-960-eight-speakers-windows.png)),
 in [the window's frame](2026-12-12-filter-banks-outputs-and-display.md#layout-and-sizes):
 
 - **A row for each output:** its name and output number, a level bar with the
@@ -97,7 +99,7 @@ is reached by Tab, and announces its new value once.
 | --- | --- | --- |
 | **Mute** | On or off; saved | Ramps to silence over 1.33 ms. Applies under Bypass too |
 | **Solo** | On or off for any number of outputs; not saved | Every output not soloed ramps to silence. A muted output stays silent when soloed |
-| **Trim** **(proposed)** | −24.0 to 0.0 dB, in steps of 0.1 | Ramps over 1.33 ms, when the value is entered, not at each key |
+| **Trim** | −24.0 to 0.0 dB, in steps of 0.1 | Ramps over 1.33 ms, when the value is entered, not at each key |
 | **Delay** | 0 to 50 ms, in whole samples; saved in milliseconds | Crossfades from the old delay to the new over 5.33 ms |
 | **Polarity** | Normal or Inverted | Ramps through zero over 1.33 ms |
 | **Reset Alignment…** | One output, or all | Asks first, naming what will change, unmuting included |
@@ -117,11 +119,11 @@ last heard and accepted, unless the user asked for exactly that.
 | Another speaker is soloed, or solo is cleared | Silence, or its own filtered signal at its own level. Solo mutes the others; it never bypasses the filter |
 | Its polarity is inverted | The same signal at the same level. The ramp passes through silence, never above either end |
 | Its delay changes | The same signal, moved. The two readings crossfade with shares that add up to 1, so the peak cannot grow |
-| A wrong trim is typed | At most the level the filter gives it **(proposed)**. With a range to +12 dB, typing 12 for 1.2 would send about 12 times the power meant |
+| A wrong trim is typed | At most the level the filter gives it |
 | Another speaker is trimmed or muted | No change: a setting on one output never moves another ([gain and clipping](#gain-and-clipping)) |
-| The filter is revised, switched or reloaded | Its mute, trim, delay and polarity still apply **(proposed)** ([when the filter changes](#when-the-filter-changes)) |
+| The filter is revised, switched or reloaded | Its mute, trim, delay and polarity still apply ([when the filter changes](#when-the-filter-changes)) |
 | A load fails | Silence with no filter kept, or the filter before with its settings, as today |
-| **Convolver's Bypass** or Mix below 100% | Silence for a crossover **(proposed for every crossover)**; the settings apply to whatever plays |
+| **Convolver's Bypass** or Mix below 100% | Silence for a crossover, once step 0 is in; the settings apply to whatever plays |
 | **The host's own bypass**, or the plug-in switched off | Whatever the host sends. It goes round Convolver, mutes included, and no plug-in can stop it. Mute's help text and the guide say so |
 | The project reopens | What the project held: mutes on, no solo |
 
@@ -135,13 +137,12 @@ at −6 dBFS came out of the tweeter outputs at −6 dBFS; with the filter
 playing it was at −128 dBFS. With the woofers on outputs 1 and 2 the tweeter
 outputs were silent, because the host sent nothing on inputs 3 and 4.
 
-**(Proposed)** a filter also has no unfiltered signal when any of its outputs
-is not fed by the input of the same number. The rule stays one function
-(`filter_playback()`), so Bypass, Mix, Status and the log keep agreeing. It
-costs Bypass and Mix on filters that swap or spread channels with equal
-counts. It does not catch a crossover that mixes both inputs into every
-output, which the guide must say. This is a fix to today's behaviour, not
-part of the panel, so it goes first and alone.
+jrp decided on 26 December 2026 that a crossover plays silence under Bypass and
+gets nothing unfiltered from Mix. That is a fix to today's behaviour, made on
+its own before this panel. The rule proposed for it, that a filter has no
+unfiltered signal when any output is not fed by the input of the same number,
+still misses a crossover that mixes both inputs into every output. Until that
+is closed, nothing may claim that every crossover is protected.
 
 ## The signal path
 
@@ -154,7 +155,7 @@ today's output → delay line → × trim × polarity × mute or solo → meters
 
 - **The delay comes first,** so that Mute and Solo act at once on every
   output instead of up to 50 ms later on a delayed one.
-- **One factor for each output,** between −1 and 1 **(proposed)**. It ramps
+- **One factor for each output,** between −1 and 1. It ramps
   linearly from the value playing to its target, and a change during a ramp
   starts from the value playing. Its size never exceeds the larger of the two
   ends, so no transition is louder than both the settings it joins.
@@ -184,10 +185,12 @@ The settings belong to the instance, not to the filter or to a slot. **They
 describe the speaker wired to an output**, and choosing another filter does
 not rewire the room.
 
-**(Proposed)** they stay with their output number through every change of
-filter: a reload, a chosen file, another slot, another entry of a list. When
-the new filter feeds its outputs differently from the one before while
-something is adjusted, a notice says so once, without stopping anything:
+They stay with their output number through every change of filter: a reload, a
+chosen file, another slot, another entry of a list. When the new filter feeds
+its outputs differently from the one before while something is adjusted, a
+notice in the problems area says so, whichever view is open. Nothing stops
+playing. The notice stays until the user opens Speakers from it or resets the
+settings:
 
 > The speaker settings stay as they were: Out 5 muted, Out 6 −3.0 dB. This
 > filter feeds its outputs differently, so check them. **Show Speakers**
@@ -201,19 +204,18 @@ something is adjusted, a notice says so once, without stopping anything:
   speaker too quiet, late or inverted, and the window shows why. It can never
   make one too loud.
 
-**What this replaces.** jrp decided on 12 December 2026 that settings made for
+**What this replaces.** On 12 December 2026 the rule was that settings made for
 one layout are never applied to another, so that a tweeter's trim could not
-reach a woofer. The rule that carried it out compared which inputs feed each
-output. Adding a mono subwoofer to a working crossover changes that, so an
-Auto-Reload of the revised file would have unmuted a muted tweeter, raised one
-trimmed by 10 dB by those 10 dB, and dropped its delay, while music played.
-The protection failed in the loud direction. Keeping the settings fails in the
-quiet one, and it also removes a saved layout signature, a "held" state and
+reach a woofer. It compared which inputs feed each output. Adding a mono
+subwoofer to a working crossover changes that, so an Auto-Reload of the
+revised file would have unmuted a muted tweeter and raised one trimmed by
+10 dB by those 10 dB, while music played. Keeping the settings can only be too
+quiet. It also needs no saved layout signature, no "held" state and no
 **Apply Anyway**.
 
 ## Gain and clipping
 
-- **Trims stay out of the calculated gains (proposed).** Auto (Estimated) and
+- **Trims stay out of the calculated gains.** Auto (Estimated) and
   Clip-safe (Static) use the filter's own figures, as today. The earlier
   design counted each output's trim in them, so trimming or muting the loudest
   output would have raised all the others: for two outputs whose bounds are
@@ -228,24 +230,29 @@ quiet one, and it also removes a saved layout signature, a "held" state and
 - **Match levels** (EDGE-4) compares the filters without the output settings.
   They apply alike to both sides of a comparison.
 
-If jrp keeps positive trims, three parts return from the earlier design: one
-combined ramp for each output's trim and gain, the Clip-safe figure that
-counts positive trims, and the exception that warns when a trim raises the
-unfiltered signal under Mix or Bypass.
-
 ## Saving, presets and undo
 
 - **Saved** in CNVS version 7, in one block for the instance, whose bytes the
   filter bank design defines: for each output its name (up to 64 bytes of
   UTF-8), trim in dB, delay in milliseconds, polarity and mute. A project
-  with nothing adjusted or named keeps today's version.
+  in which nothing was ever adjusted or named keeps today's version.
 - **Solo is never saved.** Reopening a project plays every output that is not
-  muted.
-- **Restored state is applied whole,** as the other settings are: a project,
-  an undo or a preset chosen in the host's own menu brings its output
-  settings, neutral ones included, because most hosts give the plug-in no way
-  to tell these apart and a project must reopen exactly as saved. The log names every
-  output whose mute was lifted this way.
+  muted. Until then **(proposed)** a solo lasts until it is cleared, through a
+  closed window, a change of filter and a Latency change, and an export made
+  meanwhile holds what is heard.
+- **A state that holds output settings** brings them whole, as it brings Gain
+  and Mix.
+- **A state that holds none (proposed)** leaves the instance's settings alone,
+  with the notice above. Every preset made before this feature, and every one
+  `convolver-preset` makes from a filter, holds none; applying "nothing
+  adjusted" from it would lift a mute the moment someone picked a preset in
+  the host's menu. A project opens in a new instance, which starts neutral, so
+  it still sounds as saved, and a state the host marks as a session it is
+  opening (VST3) always starts neutral.
+- **Once anything has been adjusted** in an instance, its state holds the
+  settings even after they return to neutral, so that an undo or a preset
+  saved then restores neutral. The one case left is an undo to before the
+  first adjustment, which keeps the adjustment; **Reset Alignment…** clears it.
 - **A preset chosen in Convolver's window** changes the output settings only
   when it holds some, as it does Gain and Mix. A filter file never does.
 - **Undo.** The settings are not host parameters, so the host is told only
@@ -332,7 +339,8 @@ Linux with a muted tweeter and no control that shows it.
 - The words, the rules and the settings are in the shared code, so the window
   program only draws them and sends edits back.
 
-How far Linux goes in the first release is one of the choices for jrp.
+The line and the button come first **(proposed)**, and the full panel is the
+next step of the Linux window.
 
 ## Tests
 
@@ -366,8 +374,8 @@ the engine's is.
 
 | Step | What | Depends on |
 | --- | --- | --- |
-| 0. Bypass for equal-count crossovers | The rule in `filter_playback()`, its words in Status, the log and the guide **(proposed)** | Nothing. It fixes today's behaviour |
-| 1. The output stage | `HostProcessor`'s stage, the settings in `HostInstance`, saving, log and report, `convolver-stream` | CNVS 7's layout |
+| 0. Nothing unfiltered from a crossover | The Bypass and Mix fix, a pull request of its own | Nothing. It fixes today's behaviour |
+| 1. The output stage | `HostProcessor`'s stage, the settings in `HostInstance`, saving, log and report, `convolver-stream` | CNVS 7's layout, agreed and independently reviewed |
 | 2. The panel | Both windows, the Response curve, notices, Linux's line and Reset, guides | Step 1 |
 | 3. **Save Aligned Copy…** | The `.cfg` writer and its button **(proposed)** | Step 2 |
 
@@ -375,15 +383,16 @@ Step 1 needs nothing from filter banks except the agreed CNVS 7 layout.
 
 ## Choices for jrp
 
-| | Choice | Recommended | Status |
-| --- | --- | --- | --- |
-| 1 | Trim: cut only, or up to +12 dB as decided on 12 December | Cut only, −24 to 0 dB | Asked 26 December 2026 |
-| 2 | Settings when the filter's routing changes: keep them by output number, withhold them as decided, or play silence until the user chooses | Keep, with a notice | Asked 26 December 2026 |
-| 3 | Bypass and Mix for crossovers with equal counts: silent, as today, or a tick box for each speaker | Silent, as a separate fix first | Asked 26 December 2026 |
-| 4 | Delays finer than a sample | Not now | To ask |
-| 5 | **Save Aligned Copy…** | Yes, as the last step | To ask |
-| 6 | How long Solo lasts | Until it is cleared or the project is reopened, window closed or not | To ask |
-| 7 | What Linux gets first | The settings in words and Reset | To ask |
+| Choice | Recommended | Status |
+| --- | --- | --- |
+| Trim: cut only, or up to +12 dB | Cut only, −24 to 0 dB | Agreed 26 December 2026 |
+| Settings when the filter's routing changes | Keep them by output number, with a prominent notice | Agreed 26 December 2026 |
+| Bypass and Mix for a crossover | Nothing unfiltered; a fix of its own, first | Agreed 26 December 2026 |
+| A host preset or undo whose state holds no output settings | Leave the present ones alone | Asked 26 December 2026 |
+| Delays finer than a sample | Not now | Asked 26 December 2026 |
+| **Save Aligned Copy…** | Yes, as the last step | Asked 26 December 2026 |
+| How long Solo lasts | Until it is cleared or the project is reopened, window closed or not, exports included | Asked 26 December 2026 |
+| What Linux gets first | The settings in words and Reset, then the full panel | Asked 26 December 2026 |
 
 **Already decided** (12 to 19 December 2026,
 [decisions 9, 14, 16, 17, 19, 22 and 23](2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions)):
