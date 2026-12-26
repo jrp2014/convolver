@@ -230,8 +230,9 @@ Gain, Gain mode and Mix, and turned down only by **Match levels**.
   Bypass plays anything (`filter_playback()`), checked against the other
   filter of the pair. Where Bypass is silent, **No Filter** is dimmed and
   says why ("Not for a crossover: unfiltered sound could reach a
-  tweeter."), and it is refused in the same way in a preset or a restored
-  project, and from the host.
+  tweeter."), and the host cannot choose it. In a preset or a restored
+  project that holds the two together it is kept but unavailable, and
+  silent if it is the one that plays, never unfiltered.
 - **That rule has to be right first.** Today it looks at input and output
   counts alone, so a crossover written with equal counts sends unfiltered
   sound to its tweeters in Bypass. The [Outputs panel's
@@ -288,7 +289,9 @@ private class goes, so there is one implementation.
   to the pair. A restore that holds other filters is a replacement, with the
   wait above.
 - With one filter there is no partner: one engine, today's cost and a
-  bit-identical output, except while a replacement waits.
+  bit-identical output, except while a replacement waits. One engine more
+  runs during that wait, so three where Now is replaced beside Before, and
+  `HostProcessor` has a third place for it.
 - A selection is one atomic value the audio thread reads at the start of
   each call. From step 4 the Filter Slot parameter sets the same value, at
   its own sample.
@@ -302,9 +305,11 @@ the first pull request of step 2 and useful before any bank exists.
 
 - **How long.** The new filter's whole declared tail or 3 seconds, whichever
   is shorter, counted in samples and fixed when it is prepared. A
-  65,536-tap correction at 44.1 kHz changes after 1.5 s with no drop. When
-  nothing has been processed yet, or the host is stopped and resets, it is
-  installed at once, as today.
+  65,536-tap correction at 44.1 kHz changes after 1.5 s with no drop. It is
+  installed at once, as today, when nothing has been processed yet, when the
+  host is stopped and resets, when what plays is already silent, and when
+  the host opens a project (`HostRequestKind::session`), so nothing of one
+  project is heard in the next.
 - **A reverb longer than 3 seconds** fades in with the part of its tail
   that 3 seconds of music has built, and the rest fills in as it plays on.
   Calculated for steady sound and an even decay, a reverb that falls by
@@ -530,8 +535,8 @@ project can play:
   off, and from step 2, it is the longer of the pair's, a **Match timing**
   delay included, since a switch between them loads nothing and so announces
   nothing.
-- **While any output setting is away from neutral** it adds 50 ms, the
-  output delay line's length ([the outputs panel](#the-outputs-panel)).
+- **While any output has a delay** it adds 50 ms, the output delay line's
+  length whatever the delay ([the outputs panel](#the-outputs-panel)).
 - **Published as today**, by `publish_timing()` in each adapter after
   every change to the newest processor or the accepted filter. The Audio
   Unit tells its listeners (`kAudioUnitProperty_TailTime`) whenever it
@@ -602,7 +607,8 @@ without a 1.49 s wait. A reverb retains reflections of earlier sounds.
 the partner. It starts that engine without changing what plays. **Play**
 waits only for any warm-up still left. A direct selection outside the
 pair does both together. After the fade the previous playing slot is
-the new partner. Only two engines run at a time. A bank of two never
+the new partner. Two engines run, and a third only while a
+[replacement](#switching) waits. A bank of two never
 needs a reset to switch. Ordinary single-filter playback uses one engine.
 
 The private zero-latency processor warms a new partner for its full
@@ -734,12 +740,17 @@ setting has.
 jrp accepted a positional layout in principle on 13 December 2026. When it
 is built, [the state format](../../develop/plugin-state-format.md) becomes
 its home. Words are 32-bit and little-endian. A double is two words, the low
-one first. Text is a length in bytes and then UTF-8 without control
-characters, zero-padded to whole words. All are as in versions 1 to 6.
+one first. Text is a length in bytes and then UTF-8, zero-padded to whole
+words. All are as in versions 1 to 6. The names of presets, slots and
+outputs hold no control characters. A source name can come from a file whose
+name has one, so the writer puts a space for each. A list entry's label
+keeps version 6's rule, any valid UTF-8, so no list that a project holds
+today becomes impossible to save.
 
 **What is small comes first, then the filters**, so a reader that needs only
 the names, such as VST3's controller for the Filter Slot values, never reads
-the samples. That part is at most 4.1 KiB before the output settings.
+the samples. That part is at most 4,224 bytes before the output settings, so
+the 4,108 that `host_state_header_bytes` allows today rise to that.
 
 | Field | Words | Notes |
 | --- | --- | --- |
@@ -750,14 +761,15 @@ the samples. That part is at most 4.1 KiB before the output settings.
 | Slot count | 1 | 1 to 8 |
 | Slot that plays | 1 | 0 to 7 for A to H; a slot listed below |
 | Its partner | 1 | A listed slot other than the one that plays; 8, for none, exactly when there is one slot |
-| Matching | 1 | Bit 0 **Match levels**, bit 1 **Match timing**; other bits refused, and any bit with one slot |
+| Matching | 1 | Bit 0 **Match levels**, bit 1 **Match timing**, neither with one slot; bit 2, the offsets and delays below are worked out, without which all are zero; other bits refused |
 | **For each slot, in letter order** | | |
 | Letter | 1 | 0 to 7, strictly increasing |
 | Kind | 1 | 1 a filter, 2 a list, 3 no filter; at most one slot of kind 3, and never alone |
-| Marks | 1 | Bit 0 the uncorrected reference, on at most one slot and never on kind 3; other bits refused |
+| Marks | 1 | Bit 0 the uncorrected reference, on at most one slot and never on kind 3; bit 1 the slot's name is its preset's, only with a name and two or more slots; other bits refused |
+| Entry | 1 | For a list, the position, from 0, of the entry that the offset and the delay were worked out for; otherwise 0 |
 | Offset | 2 | A double: the matching attenuation it plays with, −200 to 0 dB |
 | Delay | 2 | A double: the timing delay it plays with, 0 to 2,000 ms, rounded to a whole sample at the host's rate |
-| Slot name | text | 0 to 200 bytes: the user's name for it or, until they give one, the name of the preset it came from |
+| Slot name | text | 0 to 200 bytes: the user's name for it or, with bit 1 of its marks, the name of the preset it came from |
 | Source name | text | 0 to 255 bytes: the file's name with its extension, cut as a list entry's label is; 0 where it is not known, and always for kind 3 |
 | **With flag 64: the output settings, for the instance** | | From the Outputs panel's plan. Without it the state holds none, which differs from settings that are all neutral |
 | Output count | 1 | 1 to 256. Outputs of the filter past it are neutral; settings past the filter's outputs are kept |
@@ -772,7 +784,9 @@ The **version 7 filter record** is the earlier one with two changes:
 
 - **Its loudness** comes first: one word (0 not measured, 1 measured, 2
   silent) and a double in dB, −100 to 200 and zero unless measured. It is
-  the figure for the filter as stored; what being played on several
+  the figure for the filter as stored: one below the range is written as
+  silent and one above it as not measured, and an offset is limited to its
+  own range, so no filter that plays is impossible to save. What being played on several
   channels adds is worked out at the load. It saves measuring when a
   project opens. When a filter is added or replaced, all are measured
   again, so one comparison never mixes two measures.
@@ -789,9 +803,27 @@ The **version 7 filter record** is the earlier one with two changes:
 **Why offsets and delays are saved as they play**, and not worked out again
 from the filters: a project saved during a Before and Now comparison holds
 only the version that was heard, and a later Convolver may measure
-differently. In both cases it must sound as it did. They are worked out
-again when the bank, Gain or Gain mode next changes, but for a slot that is
-alone, which keeps its own until the user clears it.
+differently. In both cases it must sound as it did. A slot that is alone
+keeps its own until the user clears them. In a bank the load works them out
+again, before anything is heard, where they no longer belong to what plays:
+
+- Matching's bit 2 is clear, as `convolver-preset` leaves it, because the
+  tool cannot know the Gain mode of the instance that opens its preset;
+- the instance plays at another Gain or Gain mode than the state holds, as
+  one that keeps its own when it opens a preset may (offsets only);
+- a list plays another entry than the one recorded, at another sample rate
+  or channel layout.
+
+After that a change to the bank works out both again, and a change of Gain
+or Gain mode the offsets only.
+
+**Which name goes where.** With one slot, a preset's name is in the state's
+preset name, as in version 5, and the slot's name is only what the user
+typed. When a second filter is added, that preset's name moves to its slot,
+marked as such, and the state's preset name is then the whole bank's. When
+one slot is left, a name so marked moves back, so a filter that came from a
+preset needs no version 7 for its name; otherwise the state's preset name
+is empty, since the bank it named is gone.
 
 **What packing buys.** A 16-bit IR file takes half the room and a 24-bit one
 three quarters. Of the filters in `historical/Media`, the two reverbs
@@ -817,8 +849,11 @@ newer Convolver, and the release notes say so:
 - **saving such a project there loses the bank**: the older version saves
   what it holds, which is a failed load and no filter;
 - an older LV2 plug-in would go on to load the file whose path is saved
-  beside the state, one filter in place of a bank, so no path is saved
-  beside a state that holds two or more slots.
+  beside the state: one filter in place of a bank, or a crossover without
+  the mute that protected a tweeter. So no path is saved beside a version 7
+  state, and an older LV2 plug-in is silent as the others are. The cost is
+  that the host's file field is empty when such a project reopens; the log
+  names each slot's file from its source name.
 
 **What a reader does with the hard cases.** It refuses a letter out of
 order, a slot that plays or a partner that is not listed, a value outside
@@ -845,6 +880,11 @@ for the preset name and the settings.
   version 7 still encodes to the same bytes as 1.4.99;
 - a filter of exactly the largest size 1.4.99 accepts is still accepted, and
   a second filter or an output setting is what is refused;
+- a bank whose offsets no longer belong (made by the tool, opened at another
+  Gain mode, a list at another rate) opens matched to 0.1 dB;
+- a list label with a newline, a filter of 240 dB, and a name that moves
+  between its two places as a second filter comes and goes, all save and
+  reopen;
 - a round trip of every field at its least, its greatest and its default,
   and of banks with gaps in their letters;
 - packed impulses decode bit for bit, over every 16-bit value and random
@@ -934,7 +974,8 @@ unchanged and C 4.0 dB down.
   4 dB louder than B, at −9.) With one filter that is its calculated gain,
   as PLUG-119 has it. A value past Gain's range
   stops at its end, and the note under Gain says so. With **Match levels**
-  off, Gain takes the playing filter's calculated gain and the other filters
+  off, Gain takes the playing filter's calculated gain (the other filter's
+  while No filter plays, since it has none), and the other filters
   change level by the difference between their own figure and that one; the
   comparison shows each filter's gain, so the change is in view.
 - **The filter kept when the other goes keeps the level it was heard at**
@@ -945,8 +986,10 @@ unchanged and C 4.0 dB down.
   explains ("Gain is −1.1 dB, the level you compared at. It was 0 dB.").
   Where matching was not turning it down, Gain and Gain mode stay as they
   are. A **Match timing** delay ends with the comparison, so the filter kept
-  may move once. If No filter is kept, the instance is empty and plays its input, at
-  the level Gain and Mix give an empty instance.
+  may move once. If No filter is kept, the instance is empty and plays its
+  input at the level just heard: Gain becomes the reduction No filter had,
+  0 dB where it had none, with Gain mode Manual and Mix 100%, in the same
+  edit.
 - **It can be undone.** The two settings reach the host as one edit. A
   host's undo that restores the whole state brings the other filter back
   with it; for a host that restores parameters alone, Choose Filter offers
@@ -978,7 +1021,11 @@ Manual mode too (today only Estimated and Clip-safe do, since Manual has
 one gain for every filter). During a switch each filter plays at its own
 figure, so the crossfade covers the level change. Unticking **Match
 levels** ramps over the usual 1.33 ms through `update_gains()`'s path,
-which neither allocates nor blocks. While no offset is set the gain is
+which neither allocates nor blocks. The control side publishes each filter's
+loudness, and the audio thread works the offsets out from it, a few
+additions, whenever Gain or Gain mode moves. So the match holds at the
+same sample under automation and in a bounce, including against No filter,
+whose offset follows Gain in Manual mode. While no offset is set the gain is
 multiplied by exactly 1, so the output is bit-identical to today's, which
 the oracle tests and a render comparison check.
 
@@ -1006,7 +1053,8 @@ which spoils a comparison and gives a blind one away. The corrections in
   latency does not change.
 - **How the difference is measured.** From the two filters together, not
   from a figure for each: the lag at which their K-weighted
-  cross-correlation, summed over the routes they share, is largest. A figure
+  cross-correlation, summed over the routes they share, is largest in size,
+  whatever its sign, so a filter that inverts polarity is matched too. A figure
   for each filter, such as its largest sample, fails for a crossover: a
   small change of level between two drivers can move it from one driver to
   the other, and the match would then add the skip it is there to remove.
