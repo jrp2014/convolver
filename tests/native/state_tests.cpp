@@ -47,6 +47,47 @@ template <class F> void rejects(F f) {
     }
     throw std::runtime_error("invalid state accepted");
 }
+
+// PERF-53: both decoders must round-trip the intact state before we accept
+// matching refusals for every truncation and single-bit change.
+void check_decoders(const std::vector<std::byte>& good, const char* message) {
+    const auto stream = [](std::span<const std::byte> bytes, std::size_t declared) {
+        return encode_host_state(decode_host_state(declared, [&](std::span<std::byte> part) {
+            if (part.size() > bytes.size())
+                throw std::invalid_argument("truncated");
+            std::memcpy(part.data(), bytes.data(), part.size());
+            bytes = bytes.subspan(part.size());
+        }));
+    };
+    require(encode_host_state(decode_host_state(good)) == good && stream(good, good.size()) == good,
+            message);
+    const auto agree = [&](std::span<const std::byte> candidate, std::size_t declared) {
+        std::optional<std::vector<std::byte>> in_memory, streamed;
+        try {
+            if (declared == candidate.size())
+                in_memory = encode_host_state(decode_host_state(candidate));
+        } catch (const std::exception&) {
+        }
+        try {
+            streamed = stream(candidate, declared);
+        } catch (const std::exception&) {
+        }
+        require(in_memory == streamed, message);
+    };
+    const auto whole = std::span<const std::byte>(good);
+    for (std::size_t n = 0; n < good.size(); ++n) {
+        agree(whole.first(n), n);
+        agree(whole.first(n), good.size()); // Declared whole, ends early.
+    }
+    auto damaged = good;
+    for (auto& byte : damaged)
+        for (int bit = 0; bit < 8; ++bit) {
+            const auto mask = std::byte{static_cast<unsigned char>(1u << bit)};
+            byte ^= mask;
+            agree(damaged, damaged.size());
+            byte ^= mask;
+        }
+}
 int main() {
     try {
         // Literal version-1 wire fixture: independently checks both directions,
@@ -60,8 +101,7 @@ int main() {
         const HostState identity{
             Configuration{48000, 1, 1, 0, {}, {}, {{{1.f}, {{0, 1.f}}, {{0, 1.f}}}}}, false};
         const auto encoded = encode_host_state(identity);
-        require(std::equal(encoded.begin(), encoded.end(), wire.begin(), wire.end()),
-                "version-1 wire encoding compatibility");
+        require(std::ranges::equal(encoded, wire), "version-1 wire encoding compatibility");
         const auto restored = decode_host_state(wire);
         require(!restored.bypass && restored.configuration->sample_rate == 48000 &&
                     restored.configuration->paths[0].impulse == std::vector<float>{1.f} &&
@@ -76,14 +116,12 @@ int main() {
         const auto failed_bytes = encode_host_state(failed);
         const auto failed_wire =
             std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 2, 0, 0, 0, 6, 0, 0, 0});
-        require(std::equal(failed_bytes.begin(), failed_bytes.end(),
-                           std::as_bytes(std::span(failed_wire)).begin(),
-                           std::as_bytes(std::span(failed_wire)).end()),
+        require(std::ranges::equal(failed_bytes, std::as_bytes(std::span(failed_wire))),
                 "version-2 failed-load wire encoding");
         const auto failed_back = decode_host_state(failed_bytes);
         require(failed_back.failed && failed_back.bypass && !failed_back.configuration,
                 "version-2 failed-load decoding");
-        require(std::to_integer<int>(encode_host_state(identity)[4]) == 1 &&
+        require(std::to_integer<int>(encoded[4]) == 1 &&
                     std::to_integer<int>(encode_host_state(HostState{})[4]) == 1,
                 "states without a failed load must stay version 1");
         auto contradictory = failed;
@@ -110,9 +148,7 @@ int main() {
              0,    0,    0,    0,    0, 0, 0x1a, 0xc0,             // Gain -6.5 dB.
              0,    0,    0,    0,    0, 0, 0xd0, 0x3f,             // Mix 0.25.
              0,    4,    0,    0});                                // Latency 1024.
-        require(std::equal(set_bytes.begin(), set_bytes.end(),
-                           std::as_bytes(std::span(set_wire)).begin(),
-                           std::as_bytes(std::span(set_wire)).end()),
+        require(std::ranges::equal(set_bytes, std::as_bytes(std::span(set_wire))),
                 "version-3 settings wire encoding");
         const auto set_back = decode_host_state(set_bytes);
         require(set_back.bypass && !set_back.failed && !set_back.configuration &&
@@ -139,9 +175,7 @@ int main() {
         auto moded_wire = std::vector<unsigned char>(set_wire.begin(), set_wire.end());
         moded_wire[4] = 4;
         moded_wire.insert(moded_wire.end(), {2, 0, 0, 0}); // Clip-safe.
-        require(std::equal(moded_bytes.begin(), moded_bytes.end(),
-                           std::as_bytes(std::span(moded_wire)).begin(),
-                           std::as_bytes(std::span(moded_wire)).end()),
+        require(std::ranges::equal(moded_bytes, std::as_bytes(std::span(moded_wire))),
                 "version-4 gain mode wire encoding");
         require(decode_host_state(moded_bytes).settings == moded.settings,
                 "version-4 gain mode decoding");
@@ -173,9 +207,7 @@ int main() {
         const auto echo_wire = std::to_array<unsigned char>(
             {0x43, 0x4e, 0x56, 0x53, 5, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 'E', 'c', 'h', 'o'});
         const auto echo_bytes = encode_host_state(echo);
-        require(std::equal(echo_bytes.begin(), echo_bytes.end(),
-                           std::as_bytes(std::span(echo_wire)).begin(),
-                           std::as_bytes(std::span(echo_wire)).end()),
+        require(std::ranges::equal(echo_bytes, std::as_bytes(std::span(echo_wire))),
                 "version-5 preset name wire encoding");
         require(decode_host_state(echo_bytes).preset_name == "Echo",
                 "version-5 preset name decoding");
@@ -192,13 +224,12 @@ int main() {
         auto odd = identity;
         odd.preset_name = "Halls"; // 5 bytes: three zero bytes of padding.
         const auto odd_bytes = encode_host_state(odd);
-        require(odd_bytes.size() == encode_host_state(identity).size() + 12 &&
+        require(odd_bytes.size() == encoded.size() + 12 &&
                     decode_host_state(odd_bytes).preset_name == "Halls" &&
                     !decode_host_state(odd_bytes).settings,
                 "version-5 preset name padded, without settings");
-        require(std::to_integer<int>(encode_host_state(identity)[4]) == 1 &&
-                    std::to_integer<int>(moded_bytes[4]) == 4 &&
-                    decode_host_state(encode_host_state(identity)).preset_name.empty(),
+        require(std::to_integer<int>(encoded[4]) == 1 &&
+                    std::to_integer<int>(moded_bytes[4]) == 4 && restored.preset_name.empty(),
                 "a state without a preset name must keep its older version");
         // The settings flag only in version 5; padding that is not zero, an
         // empty name, one longer than 200 bytes, invalid UTF-8 or a control
@@ -221,8 +252,7 @@ int main() {
             rejects([&] { (void)decode_host_state(std::as_bytes(std::span(bad_wire))); });
         auto long_name = std::vector<unsigned char>{0x43, 0x4e, 0x56, 0x53, 5,   0, 0, 0,
                                                     0,    0,    0,    0,    201, 0, 0, 0};
-        long_name.resize(long_name.size() + 204, 'a');
-        long_name.resize(long_name.size() - 3);
+        long_name.insert(long_name.end(), 201, 'a');
         long_name.insert(long_name.end(), {0, 0, 0});
         rejects([&] { (void)decode_host_state(std::as_bytes(std::span(long_name))); });
         HostState longest;
@@ -244,7 +274,7 @@ int main() {
         defaults.settings = HostSettings{};
         const auto defaults_bytes = encode_host_state(defaults);
         require(std::to_integer<int>(defaults_bytes[4]) == 3 &&
-                    defaults_bytes.size() == encode_host_state(identity).size() + 20,
+                    defaults_bytes.size() == encoded.size() + 20,
                 "default settings must be written as version 3");
         const auto defaults_back = decode_host_state(defaults_bytes);
         require(defaults_back.settings == HostSettings{} &&
@@ -257,8 +287,7 @@ int main() {
         require(std::to_integer<int>(encode_host_state(failed_defaults)[4]) == 3 &&
                     failed_defaults_back.failed && failed_defaults_back.settings == HostSettings{},
                 "default settings with a failed load must be written as version 3");
-        require(!decode_host_state(encode_host_state(identity)).settings,
-                "older states hold no settings");
+        require(!restored.settings, "older states hold no settings");
         for (const HostSettings bad :
              {HostSettings{max_gain_db + 1, 1, 256}, HostSettings{0, 1.5, 256},
               HostSettings{0, 1, 300}, HostSettings{NAN, 1, 256}, HostSettings{0, INFINITY, 256},
@@ -311,7 +340,7 @@ int main() {
             } catch (const std::invalid_argument&) {
             }
         }
-        auto failed_with_filter = encode_host_state(identity);
+        auto failed_with_filter = encoded;
         failed_with_filter[4] = std::byte{2};
         failed_with_filter[8] = std::byte{5};
         rejects([&] { (void)decode_host_state(failed_with_filter); });
@@ -602,49 +631,14 @@ int main() {
             });
             require(!asked, "a streamed state over the limit was read");
         }
-        // PERF-53: decoding through a callback refuses exactly what decoding
-        // bytes in memory refuses, for every truncation and every flipped bit
-        // of a state with a name, settings and a filter, and for a stream
-        // that ends before the size it declared.
+        // PERF-53: a state with a name, settings and a filter.
         {
             HostState two_way{Configuration{48000, 2, 2, 0, {1, 0}, {0, 2}, {}}, false};
             two_way.configuration->paths = {{{0.5f, -0.25f, 1.f}, {{0, 1.f}}, {{1, -0.f}}},
                                             {{0.75f}, {{1, 0.5f}}, {{0, 1.f}}}};
             two_way.settings = HostSettings{-6, 0.25, 512, GainMode::no_clipping};
             two_way.preset_name = "Room";
-            const auto good = encode_host_state(two_way);
-            const auto agree = [&](std::span<const std::byte> candidate, std::size_t declared) {
-                std::optional<std::vector<std::byte>> in_memory, streamed;
-                try {
-                    if (declared == candidate.size())
-                        in_memory = encode_host_state(decode_host_state(candidate));
-                } catch (const std::exception&) {
-                }
-                std::size_t at = 0;
-                try {
-                    streamed = encode_host_state(
-                        decode_host_state(declared, [&](std::span<std::byte> part) {
-                            if (part.size() > candidate.size() - at)
-                                throw std::invalid_argument("truncated");
-                            std::memcpy(part.data(), candidate.data() + at, part.size());
-                            at += part.size();
-                        }));
-                } catch (const std::exception&) {
-                }
-                require(in_memory == streamed, "streamed and in-memory decoding disagree");
-            };
-            const auto whole = std::span<const std::byte>(good);
-            for (std::size_t n = 0; n <= good.size(); ++n) {
-                agree(whole.first(n), n);
-                agree(whole.first(n), good.size()); // Declared whole, ends early.
-            }
-            auto damaged = good;
-            for (std::size_t i = 0; i < damaged.size(); ++i)
-                for (int bit = 0; bit < 8; ++bit) {
-                    damaged[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
-                    agree(damaged, damaged.size());
-                    damaged[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
-                }
+            check_decoders(encode_host_state(two_way), "streamed and in-memory decoding disagree");
         }
         // EDGE-1 (jrp, 7 December 2026): version 6, a configuration list kept
         // whole, from a literal fixture of words: unnamed, no settings, two
@@ -756,36 +750,7 @@ int main() {
                 truncated.resize(truncated.size() - 4);
                 rejects([&] { (void)decode_host_state(truncated); });
             }
-            // In memory and from a stream, every cut and every flipped bit is
-            // read the same way.
-            const auto agree = [&](std::span<const std::byte> in) {
-                std::optional<std::vector<std::byte>> in_memory, streamed;
-                try {
-                    in_memory = encode_host_state(decode_host_state(in));
-                } catch (const std::exception&) {
-                }
-                std::size_t at = 0;
-                try {
-                    streamed = encode_host_state(
-                        decode_host_state(in.size(), [&](std::span<std::byte> part) {
-                            if (part.size() > in.size() - at)
-                                throw std::invalid_argument("truncated");
-                            std::memcpy(part.data(), in.data() + at, part.size());
-                            at += part.size();
-                        }));
-                } catch (const std::exception&) {
-                }
-                require(in_memory == streamed, "a list streamed and in memory disagree");
-            };
-            for (std::size_t n = 0; n <= wire_bytes.size(); ++n)
-                agree(std::span<const std::byte>(wire_bytes).first(n));
-            auto flipped = wire_bytes;
-            for (std::size_t i = 0; i < flipped.size(); ++i)
-                for (int bit = 0; bit < 8; ++bit) {
-                    flipped[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
-                    agree(flipped);
-                    flipped[i] ^= std::byte{static_cast<unsigned char>(1u << bit)};
-                }
+            check_decoders(wire_bytes, "a list streamed and in memory disagree");
             // The size limit: the room for the name and settings counts once
             // for the whole list, and every entry's position, kind and label
             // count as samples do. Exactly at the limit fits; one sample more

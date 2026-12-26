@@ -102,6 +102,59 @@ pre-commit runs it whenever the file changes.
   Windows]({docs}/install.md#upgrading-on-windows)). The 32-bit and 64-bit
   packages can be installed side by side, and neither changes the other's
   files.
+- **The keyboard works in Response's legend.** Choosing a speaker there from
+  the keyboard keeps the focus on it. On Windows, Tab now also reaches every
+  speaker, every workspace beside **Show**, and both **Start** and
+  **Whole**, and Space chooses the one it reached: before, it skipped all
+  but the chosen one, and did nothing after a choice in the legend until a
+  click. Choosing **Start** or **Whole** there no longer clears the mark on
+  the chosen speaker ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
+- **Gain takes `-6dB`, typed without a space, on macOS.** Before,
+  the unit needed a space before it, as in `-6 dB`: without one the box beeped
+  and put the old value back. Windows already took both.
+- **Response is right in more cases.** Impulse draws no First arrival mark
+  for an output that stays silent, where it showed 0.000 ms to the left of
+  the plot. On macOS, the cursor follows a drag that leaves the plot to the
+  plot's end. The first time a choice in Response cannot be saved, the
+  Convolver log says so, and two hosts saving at the same moment can no
+  longer put every choice back to its default. In the VST3 plug-in on macOS,
+  closing the window stops an analysis that is still running ([Convolver's
+  window]({docs}/plugin-window.md#what-the-window-shows)).
+- **Four fixes in the Windows window.** Turning high contrast on or
+  off while the window is open now changes its colours in every host: before,
+  a refused filter's explanation could be close to unreadable until you
+  reopened the window. Clicking text in Response applies a value you are
+  typing in the Gain or Mix box, as clicking other words did. Routing's
+  columns fit again after the window moves to a monitor with another scale,
+  and from 150% scaling a mark's words in the plot no longer cover its ring.
+- A folder chosen, dropped or named as a filter is now called a folder, in
+  all three plug-in formats and the command-line tools: the message used to
+  blame a failed read or, on Windows, permissions. And after a mono filter was
+  refused for the track's channels, Status says when those have changed
+  since, instead of giving counts that no longer conflict.
+- `convolver-equalizer-apo` gives the column of a mistake in a `.cfg` file,
+  as well as its line, and `convolver --validate FILTER --profile portable-paths`
+  warns about a colon in a file's name, which Windows cannot store
+  ([publishing filters]({docs}/publish-filters.md)).
+- A configuration list is refused if one of its files is replaced by another
+  kind while it loads. Before, putting a B-format file in place of a
+  four-channel impulse response at that moment could make the plug-in play
+  it as true stereo ([configuration
+  lists]({docs}/plugin-filters.md#configuration-lists)).
+- The LV2 plug-in no longer stays on Loading, or shows the wrong file, when
+  the host has no room for its reply once a filter has loaded.
+- Running out of memory while Response analyses a filter is reported in the
+  window, and no longer can close the host.
+- A silent Windows installation (`/S`) on a computer without the Visual C++
+  runtime ends with exit code 1, instead of waiting for an answer nobody
+  can give ([Windows]({docs}/install.md#windows)).
+- A Windows upgrade, silent or not, also stops before it changes anything
+  when Windows does not let it examine one of the installed files
+  ([upgrading on Windows]({docs}/install.md#upgrading-on-windows)).
+- Coming from the 1.4.82 preview, the changes from the keyboard in
+  Response's legend onwards are new, and Convolver Doctor no longer
+  mistakes a copy of the plug-in in a folder below the shared VST3 folder
+  for the installed one.
 
 ## Known limitations
 
@@ -191,7 +244,10 @@ pre-commit runs it whenever the file changes.
   plug-in the next Escape left to the host; Convolver Doctor's report against made-up installations,
   and each installed copy run with both Windows packages installed,
   changing nothing; Response's finding read at the plot's smoothing and at
-  1/6 octave; and the log's session line naming the word size and file.
+  1/6 octave; the log's session line naming the word size and file; the
+  keyboard focus in Response's legend, in the Windows window and the Audio
+  Unit's; a list's file changed between two readings; and an LV2 host that
+  refuses the reply of a load.
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
@@ -215,7 +271,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.71's notes]({base}/releases/tag/v1.4.71),
+  versions, is in [1.4.82's notes]({base}/releases/tag/v1.4.82),
+  [1.4.71's notes]({base}/releases/tag/v1.4.71),
   [1.4.53's notes]({base}/releases/tag/v1.4.53),
   [1.4.31's notes]({base}/releases/tag/v1.4.31),
   [1.4.14's notes]({base}/releases/tag/v1.4.14),
