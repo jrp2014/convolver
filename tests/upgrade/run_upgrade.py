@@ -45,8 +45,10 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'plugins'))
 import fixtures  # noqa: E402  (tests/plugins/fixtures.py: WAV helpers)
+import store  # noqa: E402  (tests/upgrade/store.py: content-addressed fixture store)
 
 TOLERANCE = 1e-5
 EPSILON = 2.0**-23  # Single-precision machine epsilon, for the report.
@@ -158,11 +160,11 @@ class Renders:
 
     Releases keep many byte-identical filters, presets, states and inputs, so
     most checks repeat a render already made (CI-78). A render is the same when
-    the renderer is given the same bytes and settings: a filter or preset with
-    the files in its folder (a .cfg names the impulse files beside it), an LV2
-    state folder, or an Audio Unit ClassInfo, which holds its filter. Each
-    comparison still runs, with its own release's expected audio and latency,
-    and fails under its own release's name.
+    the renderer is given the same bytes and settings: a filter with the files
+    in its folder (a .cfg names the impulse files beside it), a .vstpreset
+    (which embeds its filter), an LV2 state folder, or an Audio Unit ClassInfo,
+    which holds its filter. Each comparison still runs, with its own release's
+    expected audio and latency, and fails under its own release's name.
     """
 
     def __init__(self):
@@ -212,21 +214,18 @@ def rendered_channels(raw_out, endian, outputs):
     return [list(samples[c::outputs]) for c in range(outputs)]
 
 
-def check_files(folder, record):
+def check_files(folder, record, verified_objects=None):
     """Retained files are never regenerated or edited."""
-    failures = []
-    for name, digest in record['files'].items():
-        path = folder / name
-        if not path.is_file():
-            failures.append(f'{folder.name}: {name} is missing')
-        elif hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-            failures.append(f'{folder.name}: {name} changed; retained files are never regenerated')
-    return failures
+    return store.check_files(folder, record, verified_objects=verified_objects)
 
 
-def check_cli(folder, case, check, cli, work, worst_seen, renders=None):
+def check_cli(folder, case, check, cli, work, worst_seen, renders=None, file_map=None):
     renders = Renders() if renders is None else renders
-    filter_path, input_path = folder / case['filter'], folder / case['input']
+    filter_rel = Path(case['filter'])
+    filter_dir = store.materialize_tree(folder, filter_rel.parent, work, file_map)
+    filter_path = filter_dir / filter_rel.name
+    input_path = store.resolve_file(folder, case['input'], file_map)
+    expected_path = store.resolve_file(folder, check['expected'], file_map)
 
     def render():
         output = work / 'cli.wav'
@@ -259,14 +258,15 @@ def check_cli(folder, case, check, cli, work, worst_seen, renders=None):
     actual, rate = audio
     if rate != case['rate']:
         return f'{label}: rate {rate}, expected {case["rate"]}'
-    return compare(label, actual, fixtures.read_float_wav(folder / check['expected']), worst_seen)
+    return compare(label, actual, fixtures.read_float_wav(expected_path), worst_seen)
 
 
-def check_vst3(folder, case, check, render, bundle, work, worst_seen, renders=None):
+def check_vst3(folder, case, check, render, bundle, work, worst_seen, renders=None, file_map=None):
     renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} vst3'
-    expected = fixtures.read_float_wav(folder / check['expected'])
-    preset, input_path = folder / case['preset'], folder / case['input']
+    expected = fixtures.read_float_wav(store.resolve_file(folder, check['expected'], file_map))
+    preset = store.resolve_file(folder, case['preset'], file_map)
+    input_path = store.resolve_file(folder, case['input'], file_map)
 
     def make():
         raw_in, raw_out = work / 'in.f32', work / 'out.f32'
@@ -288,8 +288,7 @@ def check_vst3(folder, case, check, render, bundle, work, worst_seen, renders=No
 
     key = (
         'vst3',
-        renders.digest(preset.parent),
-        preset.name,
+        renders.digest(preset),
         renders.digest(input_path),
         case['rate'],
         case['inputs'],
@@ -375,29 +374,31 @@ def vstpreset(class_id, component):
     return head + component + b'List' + struct.pack('<i', 1) + b'Comp' + struct.pack('<qq', header, len(component))
 
 
-def check_reaper(folder, case, render, bundle, work, worst_seen, renders=None):
+def check_reaper(folder, case, render, bundle, work, worst_seen, renders=None, file_map=None):
     """A REAPER project's Convolver state, restored through this build's VST3 plug-in."""
     label = f'{folder.name} {case["name"]} reaper'
     try:
-        states = reaper_states((folder / case['project']).read_text(encoding='utf-8'))
+        states = reaper_states(store.resolve_file(folder, case['project'], file_map).read_text(encoding='utf-8'))
     except ValueError as error:
         return f'{label}: {error}'
     if len(states) <= case['fx']:
         return f'{label}: the project holds {len(states)} Convolver states, not number {case["fx"] + 1}'
-    # A folder of its own, so that the render shared between checks (Renders)
-    # is keyed by this state's bytes alone.
+    # Keep each project's temporary .vstpreset at its own path in work.
     place = work / 'reaper' / folder.name / case['name']
     place.mkdir(parents=True, exist_ok=True)
     preset = place / 'state.vstpreset'
     preset.write_bytes(vstpreset(PROCESSOR_CLASS_ID, states[case['fx']]))
-    return check_vst3(folder, dict(case, preset=preset), case['check'], render, bundle, work, worst_seen, renders)
+    return check_vst3(
+        folder, dict(case, preset=preset), case['check'], render, bundle, work, worst_seen, renders, file_map
+    )
 
 
-def check_lv2(folder, case, render, bundle, work, worst_seen, renders=None):
+def check_lv2(folder, case, render, bundle, work, worst_seen, renders=None, file_map=None):
     renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} lv2'
-    expected = fixtures.read_float_wav(folder / case['expected'])
-    state, input_path = folder / case['state'], folder / case['input']
+    expected = fixtures.read_float_wav(store.resolve_file(folder, case['expected'], file_map))
+    state = store.materialize_tree(folder, case['state'], work, file_map)
+    input_path = store.resolve_file(folder, case['input'], file_map)
 
     def make():
         raw_in, raw_out = work / 'in.f32', work / 'out.f32'
@@ -442,11 +443,12 @@ def check_lv2(folder, case, render, bundle, work, worst_seen, renders=None):
     return compare(label, actual, expected, worst_seen)
 
 
-def check_au(folder, case, render, block, work, worst_seen, renders=None):
+def check_au(folder, case, render, block, work, worst_seen, renders=None, file_map=None):
     renders = Renders() if renders is None else renders
     label = f'{folder.name} {case["name"]} au'
-    expected = fixtures.read_float_wav(folder / case['expected'])
-    state, input_path = folder / case['state'], folder / case['input']
+    expected = fixtures.read_float_wav(store.resolve_file(folder, case['expected'], file_map))
+    state = store.resolve_file(folder, case['state'], file_map)
+    input_path = store.resolve_file(folder, case['input'], file_map)
     latency = case['latency']
 
     def make():
@@ -529,20 +531,22 @@ def main(argv=None):
     folders = sorted(p.parent for p in HERE.glob('*/manifest.json'))
     if not folders:
         sys.exit('no retained releases found')
-    failures = []
+    failures = store.check_orphans(folders, root=HERE)
+    verified_objects = set()
     worst_seen = {}
     renders = Renders()
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         for folder in folders:
+            file_map = store.load_file_map(folder)
             record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
-            failures += check_files(folder, record)
+            failures += check_files(folder, record, verified_objects)
             build = record['captured']['build']
             print(f'{folder.name}: captured by {build["compiler"]} {build["configuration"]}, {build["backend"]}')
             for case in record['cases']:
                 for check in case['checks']:
                     if check['renderer'] == 'cli' and args.cli:
-                        failure = check_cli(folder, case, check, args.cli, work, worst_seen, renders)
+                        failure = check_cli(folder, case, check, args.cli, work, worst_seen, renders, file_map)
                     elif check['renderer'] == 'vst3' and args.vst3_render and args.vst3_bundle:
                         failure = check_vst3(
                             folder,
@@ -553,6 +557,7 @@ def main(argv=None):
                             work,
                             worst_seen,
                             renders,
+                            file_map,
                         )
                     else:
                         continue
@@ -561,26 +566,30 @@ def main(argv=None):
             reaper_path = folder / 'reaper.json'
             if args.vst3_render and args.vst3_bundle and reaper_path.is_file():
                 reaper_record = json.loads(reaper_path.read_text(encoding='utf-8'))
-                failures += check_files(folder, reaper_record)
+                failures += check_files(folder, reaper_record, verified_objects)
                 for case in reaper_record['cases']:
-                    failure = check_reaper(folder, case, args.vst3_render, args.vst3_bundle, work, worst_seen, renders)
+                    failure = check_reaper(
+                        folder, case, args.vst3_render, args.vst3_bundle, work, worst_seen, renders, file_map
+                    )
                     if failure:
                         failures.append(failure)
             lv2_path = folder / 'lv2.json'
             if lv2 and lv2_path.is_file():
                 lv2_record = json.loads(lv2_path.read_text(encoding='utf-8'))
-                failures += check_files(folder, lv2_record)
+                failures += check_files(folder, lv2_record, verified_objects)
                 for case in lv2_record['cases']:
-                    failure = check_lv2(folder, case, args.lv2_render, args.lv2_bundle, work, worst_seen, renders)
+                    failure = check_lv2(
+                        folder, case, args.lv2_render, args.lv2_bundle, work, worst_seen, renders, file_map
+                    )
                     if failure:
                         failures.append(failure)
             au_path = folder / 'au.json'
             if args.au_render and au_path.is_file():
                 au_record = json.loads(au_path.read_text(encoding='utf-8'))
-                failures += check_files(folder, au_record)
+                failures += check_files(folder, au_record, verified_objects)
                 block = au_record['captured']['block_size']
                 for case in au_record['cases']:
-                    failure = check_au(folder, case, args.au_render, block, work, worst_seen, renders)
+                    failure = check_au(folder, case, args.au_render, block, work, worst_seen, renders, file_map)
                     if failure:
                         failures.append(failure)
     if lv2 and not any((folder / 'lv2.json').is_file() for folder in folders):

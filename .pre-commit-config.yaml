@@ -254,7 +254,7 @@ repos:
         pass_filenames: false
         files: |
           (?x)^(
-            tests/upgrade/(capture|capture_reaper|run_upgrade)\.py|
+            tests/upgrade/(capture|capture_au|capture_lv2|capture_reaper|run_upgrade|store)\.py|
             tests/upgrade/harness_tests\.py|
             tests/plugins/fixtures\.py|
             plugins/identities\.json

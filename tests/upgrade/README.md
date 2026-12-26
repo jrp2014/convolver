@@ -35,6 +35,16 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
 
 ## What each folder holds
 
+Each version folder (`tests/upgrade/X.Y.Z/`) keeps that release's JSON records
+(`manifest.json`, and where captured `lv2.json`, `au.json` and `reaper.json`).
+Because published releases share many byte-identical filters, presets, inputs,
+saved states and renders, every unique payload is stored once by its SHA-256
+under `objects/<aa>/<sha256>` (TEST-27, managed by [`store.py`](store.py)),
+without symlinks so Windows, macOS and Linux check out identically. Each record
+still lists every logical path below with its SHA-256, and `run_upgrade.py`
+resolves single files directly from `objects/` and stages multi-file filter or
+LV2 state trees into a temporary directory on demand:
+
 - `package/`: the release's examples, copied byte for byte from its Linux
   ZIP: `examples/`, or before REL-32 the example presets in `presets/` and
   the first-use examples in `examples/first-use/`.
@@ -272,10 +282,10 @@ project apart; a GCC 13.3 Release build with Ooura of `main` at a9298a36
 ## Rules
 
 - Never regenerate or edit a retained file; the runner fails if one changes.
-  The version folders are checked out byte for byte (`.gitattributes`), left
-  alone by the formatters and markdownlint, and any change in this folder
-  runs the native, VST3, LV2 and Audio Unit workflows, the four whose tests
-  read it
+  The version folders and `objects/` are checked out byte for byte
+  (`.gitattributes`), left alone by the formatters and markdownlint, and any
+  change in this folder runs the native, VST3, LV2 and Audio Unit workflows,
+  the four whose tests read it
   ([CI triggers](../../docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
   A deliberate incompatibility is jrp's decision, recorded in the
   [decisions log](../../docs/project/decisions.md), and the check it breaks is
