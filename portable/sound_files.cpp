@@ -441,18 +441,6 @@ HeaderInspection inspect_header(const std::filesystem::path& path) {
     }
     return found;
 }
-std::optional<WaveSizes> validate_wave(const std::filesystem::path& path) {
-    const auto found = inspect_header(path);
-    found.check();
-    return found.unsized;
-}
-bool ambisonic_b_format(const std::filesystem::path& path) noexcept {
-    try {
-        return inspect_header(path).ambisonic;
-    } catch (...) {
-        return false;
-    }
-}
 std::optional<ExtensibleFields> declared_extensible(const std::filesystem::path& path) {
     std::error_code ec;
     const std::uint64_t file_size = std::filesystem::file_size(path, ec);
@@ -781,40 +769,26 @@ void decode_raw_samples(const std::byte* p, std::size_t count, RawEncoding e, fl
 }
 } // namespace detail
 
-std::optional<RawEncoding> parse_raw_encoding(std::string_view name) noexcept {
-    if (name.size() != 5 || (name.substr(3) != "le" && name.substr(3) != "be"))
-        return std::nullopt;
-    constexpr std::pair<std::string_view, SampleType> samples[]{{"s16", SampleType::pcm16},
+namespace {
+constexpr std::pair<std::string_view, SampleType> raw_samples[]{{"s16", SampleType::pcm16},
                                                                 {"s24", SampleType::pcm24},
                                                                 {"s32", SampleType::pcm32},
                                                                 {"f32", SampleType::float32},
                                                                 {"f64", SampleType::float64}};
-    for (const auto& [text, value] : samples)
+} // namespace
+
+std::optional<RawEncoding> parse_raw_encoding(std::string_view name) noexcept {
+    if (name.size() != 5 || (name.substr(3) != "le" && name.substr(3) != "be"))
+        return std::nullopt;
+    for (const auto& [text, value] : raw_samples)
         if (name.substr(0, 3) == text)
             return RawEncoding{value, name.substr(3) == "be"};
     return std::nullopt;
 }
 std::string raw_encoding_name(RawEncoding encoding) {
-    std::string name;
-    switch (encoding.sample) {
-    case SampleType::pcm16:
-        name = "s16";
-        break;
-    case SampleType::pcm24:
-        name = "s24";
-        break;
-    case SampleType::pcm32:
-        name = "s32";
-        break;
-    case SampleType::float32:
-        name = "f32";
-        break;
-    case SampleType::float64:
-        name = "f64";
-        break;
-    default:
-        throw std::invalid_argument("raw streams have no 8-bit sample type");
-    }
-    return name + (encoding.big_endian ? "be" : "le");
+    for (const auto& [text, value] : raw_samples)
+        if (encoding.sample == value)
+            return std::string(text) + (encoding.big_endian ? "be" : "le");
+    throw std::invalid_argument("raw streams have no 8-bit sample type");
 }
 } // namespace convolver

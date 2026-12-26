@@ -66,13 +66,15 @@ int main() {
 
         // The VST3 container, field by field (vstpresetfile.h).
         const auto stereo = routed(2, 2, 3);
-        const auto component = presets::vst3_component_state(stereo);
         const auto file = presets::vst3_preset(stereo);
         const auto encoded = encode_host_state(stereo);
-        require(component.size() == encoded.size() + 4 &&
-                    std::equal(encoded.begin(), encoded.end(), component.begin() + 4),
-                "component state is a length and the encoded state");
-        require(file.size() == 48 + component.size() + 28, "header, one chunk and its list");
+        require(file.size() == 48 + 4 + encoded.size() + 28, "header, one chunk and its list");
+        const auto component = std::span(file).subspan(48, 4 + encoded.size());
+        for (unsigned i = 0; i < 4; ++i)
+            require(component[i] == std::byte((encoded.size() >> (8 * i)) & 255),
+                    "little-endian component state length");
+        require(std::equal(encoded.begin(), encoded.end(), component.begin() + 4),
+                "component contains the encoded state");
         const auto id = presets::vst3_class_id();
         require(id.size() == 32 && std::memcmp(file.data(), "VST3\1\0\0\0", 8) == 0 &&
                     std::memcmp(file.data() + 8, id.data(), 32) == 0,
