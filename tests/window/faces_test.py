@@ -1399,10 +1399,12 @@ def check(args, env, scratch, notes, host_libraries):
             # only within each connection: "at once" cannot be had to order.
             again = window
         else:
-            before = shown('.') - {str(window)}
             # Escape closes the dialog and the click follows in the same
             # breath: the X server hands the program the two in that order,
-            # and the program, held meanwhile, reads them together.
+            # and the program, held meanwhile, reads them together. The
+            # dialog open now is among the windows before, so that it is
+            # not taken for the new one while the program has yet to wake.
+            before = shown('.')
             (held,) = programs()
             os.kill(held, signal.SIGSTOP)
             try:

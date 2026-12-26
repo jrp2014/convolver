@@ -152,6 +152,17 @@ real window.
   finished). The GTK face already did that, and passed held. A person can
   hardly click that fast; a machine slow enough to leave both waiting
   shows it.
+- **CI's first run of the Wayland tests found one more fault of the
+  test's.** On `182911d` `window.face.qt6.wayland` passed and
+  `window.face.gtk4.wayland` failed, "timed out waiting for the dialog
+  opened again to get the keyboard". With the program held, the dialog
+  that Escape is about to close is still on the screen when the test
+  looks for the reopened one, and the test took it for that. Brought
+  about here by waking the program late: 0.06 s late the step failed, and
+  0.5 s late it passed without having looked at the new dialog at all.
+  The test now takes only a window that was not there before; both faces
+  pass at both delays, and the step still fails with the Qt face's fix
+  taken out.
 - **Once, the keyboard stayed with the host's window after the dialog
   closed** (GTK face, Mutter 46, 200%): one run of the eight of that kind
   whose logs are kept, and none of the others. Not explained. Suspected,
