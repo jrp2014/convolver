@@ -423,32 +423,25 @@ if(CONVOLVER_BUILD_NATIVE)
         endif()
         add_executable(convolver_cli portable/cli_entry.cpp portable/main.cpp portable/inspection_cli.cpp
             portable/cli_files.cpp portable/compare_cli.cpp portable/dither_advice.cpp)
-        add_dependencies(convolver_cli convolver_build_version)
-        target_include_directories(convolver_cli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         set_target_properties(convolver_cli PROPERTIES OUTPUT_NAME convolver)
-        if(MINGW)
-            target_link_options(convolver_cli PRIVATE -municode)
-        endif()
         target_link_libraries(convolver_cli PRIVATE Convolver::core Convolver::io convolver_analysis)
         add_executable(convolver_preset_tool portable/cli_entry.cpp portable/preset_main.cpp portable/cli_files.cpp)
-        add_dependencies(convolver_preset_tool convolver_build_version)
-        target_include_directories(convolver_preset_tool PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         set_target_properties(convolver_preset_tool PROPERTIES OUTPUT_NAME convolver-preset)
-        if(MINGW)
-            target_link_options(convolver_preset_tool PRIVATE -municode)
-        endif()
         target_link_libraries(convolver_preset_tool PRIVATE convolver_presets convolver_filter_file
             Convolver::io)
         # Equalizer APO export: a filter for system-wide playback on Windows.
         add_executable(convolver_equalizer_apo portable/cli_entry.cpp portable/equalizer_apo.cpp portable/equalizer_apo_main.cpp)
-        add_dependencies(convolver_equalizer_apo convolver_build_version)
-        target_include_directories(convolver_equalizer_apo PRIVATE portable "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_include_directories(convolver_equalizer_apo PRIVATE portable)
         set_target_properties(convolver_equalizer_apo PROPERTIES OUTPUT_NAME convolver-equalizer-apo)
-        if(MINGW)
-            target_link_options(convolver_equalizer_apo PRIVATE -municode)
-        endif()
         target_link_libraries(convolver_equalizer_apo PRIVATE Convolver::io)
-        list(APPEND native_targets convolver_cli convolver_preset_tool convolver_equalizer_apo)
+        foreach(tool IN ITEMS convolver_cli convolver_preset_tool convolver_equalizer_apo)
+            add_dependencies(${tool} convolver_build_version)
+            target_include_directories(${tool} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+            if(MINGW)
+                target_link_options(${tool} PRIVATE -municode)
+            endif()
+            list(APPEND native_targets ${tool})
+        endforeach()
     endif()
     # DIAG-51: Convolver Doctor, the Windows program that describes Convolver
     # on the computer it runs on. It links nothing of Convolver's, and the
@@ -906,22 +899,11 @@ if(CONVOLVER_BUILD_TESTS)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/stream_tests.py" "$<TARGET_FILE:convolver_stream>")
             set_tests_properties(native.stream PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 60)
         endif()
-        add_test(NAME native.cli COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/cli_tests.py" "$<TARGET_FILE:convolver_cli>")
-        set_tests_properties(native.cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
-        add_test(NAME native.fft_planning COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/fft_planning_tests.py" "$<TARGET_FILE:convolver_cli>")
-        set_tests_properties(native.fft_planning PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
-        add_test(NAME native.inspection_cli COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/inspection_cli_tests.py" "$<TARGET_FILE:convolver_cli>")
-        set_tests_properties(native.inspection_cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
-        # LV2-15: the PipeWire filter-chain configuration convolver prints.
-        add_test(NAME native.pipewire_config COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/pipewire_config_tests.py" "$<TARGET_FILE:convolver_cli>")
-        set_tests_properties(native.pipewire_config PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
-        add_test(NAME native.compare_cli COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/compare_cli_tests.py" "$<TARGET_FILE:convolver_cli>")
-        set_tests_properties(native.compare_cli PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
+        foreach(case IN ITEMS cli fft_planning inspection_cli pipewire_config compare_cli)
+            add_test(NAME native.${case} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/${case}_tests.py" "$<TARGET_FILE:convolver_cli>")
+            set_tests_properties(native.${case} PROPERTIES LABELS "native;real-libraries;cli" TIMEOUT 120)
+        endforeach()
         # ROBUST-10: torture-test filters (a 60 s tail, unit impulse, delays, full-scale DC,
         # subnormal tail), generated by the test.
         add_test(NAME native.torture COMMAND "${Python3_EXECUTABLE}"
