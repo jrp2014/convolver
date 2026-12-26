@@ -951,6 +951,20 @@ void own_input_rule() {
         {"own routes that cancel",
          square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1), route(on, 1, 1, -1)}),
          false},
+        // Dither in a cell that should be empty, and what is left of gains
+        // that should cancel: at least 40 dB below what the output plays.
+        {"an own route holding only dither",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route({6e-8f, -6e-8f}, 1, 1)}), false},
+        {"own routes that almost cancel",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, .1f), route(on, 1, 1, .2f),
+                    route(on, 1, 1, -.30000002f)}),
+         false},
+        {"an own route 41 dB down",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, .0089f)}), false},
+        {"an own route 39 dB down",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, .0112f)}), true},
+        // What counts is the share of the output, not the level.
+        {"a very quiet filter", square(2, {route(on, 0, 0, 1e-6f), route(on, 1, 1, 1e-6f)}), true},
         {"silence", square(1, {route(none, 0, 0)}), false},
         // Documented limits (docs/use/plugin-settings.md#bypass): the routes
         // of these are those of room correction, so they keep a dry signal.

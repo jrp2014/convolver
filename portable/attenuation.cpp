@@ -41,27 +41,27 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
     KernelSums sums;
     double loudest = 0; // The largest output's sum of squares.
     std::size_t current = 0, fed_by_own = 0;
-    double total = 0, energy = 0;
+    double total = 0, energy = 0, own = 0;
     const auto finish = [&] {
         sums.peak = std::max(sums.peak, total);
         loudest = std::max(loudest, energy);
-        total = energy = 0;
+        fed_by_own += own > own_input_share * energy;
+        total = energy = own = 0;
     };
     visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t length, const auto& tap) {
         if (o != current) {
             finish();
             current = o;
         }
-        for (std::size_t n = 0; i == o && n < length; ++n)
-            if (tap(n) != 0) {
-                ++fed_by_own;
-                break;
-            }
+        double squares = 0; // This input's alone.
         for (std::size_t n = 0; n < length; ++n) {
             const double v = tap(n);
             total += std::abs(v);
             energy += v * v;
+            squares += v * v;
         }
+        if (i == o)
+            own = squares;
     });
     finish();
     sums.noise_gain = std::sqrt(loudest);

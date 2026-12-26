@@ -1328,12 +1328,16 @@ inline void (*preparing_filter_for_tests)() = nullptr;
 // (`inputs`, the host's input count); the filter reads the first ones and the
 // others are ignored. Each filter keeps its own rule for the dry signal
 // (Mix's dry share and bypass), which its HostPlayback carries: input c to
-// output c only when the filter itself has as many inputs as outputs and feeds
-// each output from its own input, never because the host's counts are equal, so a 2-in, 6-out
-// crossover on 6 inputs never sends unfiltered audio to an output. Control: construction, replace,
-// prepare, publish, silence, collect, destruction; serialize these calls. Audio: process,
-// set_bypass, reset, mute, publications; one audio thread per instance. Control and audio may
-// overlap only for replace, prepare, publish, silence and collect. Teardown requires stopped audio.
+// output c only when the filter itself has as many inputs as outputs and
+// feeds each output from its own input, never because the host's counts are
+// equal, so a 2-in, 6-out crossover on 6 inputs never sends unfiltered audio
+// to an output.
+//
+// Control: construction, replace, prepare, publish, silence, collect,
+// destruction; serialize these calls. Audio: process, set_bypass, reset, mute,
+// publications; one audio thread per instance. Control and audio may overlap
+// only for replace, prepare, publish, silence and collect. Teardown requires
+// stopped audio.
 class HostProcessor {
   public:
     // What `playback` says to play, with the dry signal it carries

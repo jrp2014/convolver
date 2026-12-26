@@ -168,6 +168,7 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:symbol "enabled" ;
 \t\tlv2:name "Enabled" ;
 \t\tlv2:designation lv2:enabled ;
+\t\trdfs:comment "0 bypasses the filter. Keep 1 with a filter that protects a speaker driver, such as a tweeter." ;
 \t\tlv2:portProperty lv2:toggled , lv2:integer ;
 \t\tlv2:default 1 ;
 \t\tlv2:minimum 0 ;
@@ -228,7 +229,7 @@ def plugin(base, layout, vendor, version):
     # with equal ones the filter's routes decide (PLUG-130).
     mix_comment = (
         'The share of filtered sound; the rest is the input, delayed by the latency. No effect with a filter that '
-        'does not feed every output from its own input, such as a crossover with as many inputs as outputs. Keep 100% '
+        'does not feed every output from its own input, such as most crossovers. Keep 100% '
         'with any filter that protects a speaker driver, such as a tweeter.'
         if inputs == outputs
         else 'No effect with this layout: its input and output counts differ, so there is no dry signal to mix in.'

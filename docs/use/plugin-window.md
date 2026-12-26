@@ -122,8 +122,7 @@ top, the window has:
   fault, Mismatch and Silent (orange, Silent with the warning symbol); the
   word is in the ordinary text colour, so it
   reads at any tone. Waiting for host is plain. Active, Loaded and Waiting for host
-  turn orange when their own message reports a problem (a filter that plays
-  as silence while Mix's dry signal is heard, a Gain mode with no gain for
+  turn orange when their own message reports a problem (a Gain mode with no gain for
   the filter while the dry signal is heard, speaker labels that
   differ), and Active or Loaded then shows the warning symbol (a triangle on macOS,
   a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as the
@@ -287,7 +286,7 @@ top, the window has:
   settings that suit it), distinct from the watched file the description
   names. A refusal's box is red even if the status is green. A plain notice
   sits in the same place (for example, Bypassed's explanation when there is no dry signal, as
-  with a crossover, or before the host sends its audio settings; ordinary
+  with most crossovers, or before the host sends its audio settings; ordinary
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
   [bypass](plugin-settings.md#bypass)). The text under the first line
@@ -584,7 +583,7 @@ top, the window has:
     Leaving a box without changing it sets nothing, so the rounded value it
     shows does not replace a more exact one, or one the host has set since.
     Mix is labelled Dry and Wet at its ends. When there is no dry signal
-    (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
+    (with most crossovers, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
     label and slider are dimmed and a note under them says why. Each note
     has room kept for it, so one coming or going moves nothing. A host that shows
     Convolver's window shows it instead of its generic controls, so the

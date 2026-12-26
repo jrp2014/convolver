@@ -1478,9 +1478,6 @@ void kept_until_channels_fit() {
         stop_and_terminate(p);
     }
 }
-// PLUG-39 step 4: with bypass on, the log lines say what bypass plays, not
-// the filter: the start line, a refused replacement, and restored state
-// kept until it suits the host (Processor::install()).
 // PLUG-130: a project saved before, bypassed and at Mix 50%, with a stereo
 // two-way crossover laid out as 4 in, 4 out, tweeters on outputs 1 and 2. It
 // reopens as saved, but the full-range inputs 1 and 2 never reach them.
@@ -1535,6 +1532,9 @@ void reopened_equal_count_crossover() {
     plays(1, "Mix automated to 0%");
     stop_and_terminate(p);
 }
+// PLUG-39 step 4: with bypass on, the log lines say what bypass plays, not
+// the filter: the start line, a refused replacement, and restored state
+// kept until it suits the host (Processor::install()).
 void bypassed_log_lines() {
     const convolver::test_log::LogSince log(process_log);
     const auto logged = [&](const char* part) {

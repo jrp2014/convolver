@@ -17,11 +17,16 @@ namespace convolver::detail {
 struct KernelSums {
     double peak = 0;
     double noise_gain = 0;
-    // PLUG-130: whether the input of its own number reaches every output
-    // through the filter: some combined tap k_oo[n] is not zero, for each o.
+    // PLUG-130: whether every output is fed by the input of its own number:
+    // that input's share of the output's sum of squares, k_oo against every
+    // k_oi, is more than own_input_share.
     bool own_inputs = false;
 };
 KernelSums kernel_sums(const Configuration&);
+// -40 dB (jrp, 26 December 2026). Dither in an unused cell of a crossover's matrix, or gains that
+// almost cancel, are not a feed: counting them would let bypass send the
+// tweeter full-range sound.
+inline constexpr double own_input_share = 1e-4;
 // PERF-61: configuration_tail_frames(c), validating `c` as it does, without
 // another pass over its taps: `nonfinite_path` is the first path holding a
 // nonfinite sample, or c.paths.size() for none, as filter_key() found while

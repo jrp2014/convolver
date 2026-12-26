@@ -7,13 +7,13 @@
   longer send full-range sound to a tweeter when a crossover has as many
   inputs as outputs, such as a stereo two-way laid out as 4 in, 4 out. They
   now pass the input only through a filter that feeds every output from the
-  input of the same number; with any other filter Bypass is silent and Mix
-  stays at 100%. Projects saved with one follow this when they reopen, and so
+  input of the same number, less than 40 dB weaker than all that output plays;
+  with any other filter Bypass is silent and Mix stays at 100%. Projects saved with one follow this when they reopen, and so
   do filters that protect nothing but swap channels, copy one input to several
   outputs or leave an output unfed. **Convolver still cannot recognise** a
-  crossover that sums several inputs into every output, or one driver's filter
-  by itself: leave Bypass off and Mix at 100% with those. See
-  [bypass](../docs/use/plugin-settings.md#bypass).
+  crossover that sums several inputs into every output, one driver's filter
+  by itself, or a filter that feeds each driver from its own input: leave
+  Bypass off and Mix at 100% with those. See [bypass](../docs/use/plugin-settings.md#bypass).
 
 ## Done
 
@@ -33,3 +33,10 @@
   sets, "Never play unfiltered sound", saved with the project and shipped with
   the Outputs panel (EDGE-20); until then the guide and the window warn. See
   [bypass](../docs/use/plugin-settings.md#bypass).
+- **26 December 2026.** An input at least 40 dB weaker than all an output plays
+  does not count as feeding it, so noise in an unused crossover channel does
+  not bring back full-range Bypass: "Protecting tweeters takes priority over
+  preserving Bypass for rare configurations. Apply the same rule consistently
+  to Bypass, Mix's dry contribution and No Filter comparisons." The tick box
+  "Never play unfiltered sound" stays, for crossovers that this cannot
+  identify. See [bypass](../docs/use/plugin-settings.md#bypass).

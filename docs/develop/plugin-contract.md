@@ -680,10 +680,11 @@ What decides is what plays (`dry_signal_rule()` in `host.hpp`):
 
 - **A filter plays:** its own counts, not the host's, and its routes
   (PLUG-130). It has a dry signal only with as many inputs as outputs, and
-  when the input of its own number reaches every output through it: some tap
-  of that input's combined response, route gains included, is not zero as
-  processing reads it (`own_dry()`, found once per accepted filter with its
-  other figures). A 2→6 crossover on a 6-in, 6-out bus has no dry signal, nor
+  when every output is fed by the input of its own number: that input's
+  combined response, route gains included, holds more than 1/10,000 (−40 dB)
+  of the output's sum of squared taps (`own_input_share`; `own_dry()`, found
+  once per accepted filter with its other figures). Dither in an unused cell
+  of a crossover's matrix is therefore not a feed. A 2→6 crossover on a 6-in, 6-out bus has no dry signal, nor
   has a stereo two-way with 4 inputs and 4 outputs; a stereo correction on a
   6-in, 2-out bus has one. The routes cannot tell every crossover from room
   correction: one that sums its inputs into every output, or one driver's own
@@ -731,6 +732,8 @@ around the plug-in, and no adapter can stop that.
   crossover must not send full-range audio to a tweeter, and a 1→2 filter that
   forks a mono input to two outputs cannot tell which output the input belongs
   on. This matches the contract for an empty instance with unequal counts.
+- **Equal counts, but some output not fed by its own input:** every output
+  ramps to silence, as with unequal counts (PLUG-130).
 
 `HostProcessor` implements this, so every adapter that drives it through
 `set_bypass` follows the rule; the PLUG-2 `bypass` case checks it. An adapter

@@ -1561,8 +1561,8 @@ HostDrySignal dry_signal_rule(const HostFilter& filter,
     const auto& list = filter.list();
     if (list && !host ? filter.any_entry_dry() : filter.filter_dry())
         return HostDrySignal::present;
-    const auto differ = [](const Configuration& f) {
-        return f.input_channels != f.output_channels;
+    const auto differ = [](const Configuration& entry) {
+        return entry.input_channels != entry.output_channels;
     };
     const bool counts_differ =
         list && !host

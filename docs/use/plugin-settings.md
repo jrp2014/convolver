@@ -91,7 +91,7 @@ flowchart LR
     mix --> bypass --> out
 ```
 
-Where there is no dry signal, as with a crossover, Mix stays at 100% and
+Where there is no dry signal, as with most crossovers, Mix stays at 100% and
 Bypass fades to silence; the Mix row above and [bypass](#bypass) say when
 that is.
 
@@ -263,8 +263,9 @@ and 2, so it is bypassed to silence, and so is a 2→6 crossover. Stereo
 correction and true-stereo reverb feed every output from its own input, so
 they bypass to the input. A filter that swaps channels, copies one input to
 several outputs or leaves an output unfed is bypassed to silence too, although
-it may protect nothing. A route whose gain or whose every tap is zero, or too
-small to play, feeds nothing.
+it may protect nothing. An input that reaches an output at least 40 dB
+weaker than everything that output plays does not count as feeding it, so
+noise in an unused channel of an IR file changes nothing.
 
 What counts is the filter, not the track: a 2→6 crossover on a six-channel
 REAPER track is bypassed to silence, and a 2-in, 2-out stereo correction given
@@ -280,6 +281,10 @@ send their outputs unfiltered, full-range sound**:
   two-way with 2 inputs and 2 outputs.
 - One driver's filter by itself: a tweeter's filter with one input and one
   output, or a pair's with 2 inputs and 2 outputs in its own Convolver.
+- A filter for several drivers that feeds each output from its own input, on a
+  track whose channels already carry a copy of the music for each driver, such
+  as 4 inputs and 4 outputs with left and right copied to channels 3 and 4.
+  An IR file with several channels, chosen without a `.cfg`, plays this way.
 
 With any filter that protects a driver, leave Bypass off and Mix at 100%. If a
 control surface or automation could change them, use a `.cfg` that
@@ -326,7 +331,7 @@ There are two kinds of bypass, and only the first follows these rules:
 With a crossover, check in the host which kind of bypass its button uses
 before relying on it.
 
-Up to version 1.4.99, only the counts decided, so Bypass and Mix sent
+In releases up to 1.4.99, only the counts decided, so Bypass and Mix sent
 unfiltered sound through a crossover with as many inputs as outputs. A
 project saved with one keeps its settings when it reopens in a later version,
 but plays silence where Bypass is on, and only the filtered sound where Mix is

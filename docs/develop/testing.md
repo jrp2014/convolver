@@ -662,9 +662,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   for every output, in order, for a 2-in, 6-out crossover (input and output
   delays, inverted and half-gain routes, a summed subwoofer path, an
   output nothing feeds, silent in bypass too), a 3-in, 3-out matrix with
-  crossfeed (two paths to one output, and an unfed output where its own
-  input plays as Mix's dry share and in bypass; with an output delay, the
-  two paths bracketed), a filter that does not play (the host could not
+  crossfeed (two paths to one output, and an unfed output, silent in bypass
+  too; with an output delay, the two paths bracketed), a filter that does not play (the host could not
   start it, or kept for other channels or another rate: every line marked
   not playing, nothing said about what plays), a one-channel filter on each
   of two channels (with its delays and gain) and before the host starts,
