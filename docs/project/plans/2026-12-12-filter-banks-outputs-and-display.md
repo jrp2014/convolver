@@ -227,21 +227,21 @@ that plays the input as Bypass does, delayed by the Latency and untouched by
 Gain, Gain mode and Mix, and turned down only by **Match levels**.
 
 - **One rule decides where it is safe**, the one that decides whether
-  Bypass plays anything (`filter_playback()`), checked against the other
-  filter of the pair. Where Bypass is silent, **No Filter** is dimmed and
-  says why ("Not for a crossover: unfiltered sound could reach a
-  tweeter."), and the host cannot choose it. In a preset or a restored
-  project that holds the two together it is kept but unavailable, and
-  silent if it is the one that plays, never unfiltered.
-- **That rule has to be right first.** Today it looks at input and output
-  counts alone, so a crossover written with equal counts sends unfiltered
-  sound to its tweeters in Bypass. The [Outputs panel's
-  plan](#the-outputs-panel) corrects it on its own, ahead of both features,
-  and No filter waits for that correction. A crossover that the corrected
-  rule still misses is missed by both, and closing that gap closes both.
-- If a later filter in the pair makes it unsafe (a crossover replaces the
-  other side), the slot stays, is unavailable, and says why; if it was
-  playing, the crossover is refused, as any filter that does not suit is.
+  Bypass plays anything, checked against the other filter of the pair. It is
+  the corrected rule that the crossover fix (pull request 883)
+  puts in one place: a filter has a dry signal only with as many outputs as
+  inputs and every output fed by the input of its own number. Where it has
+  none, **No Filter** is dimmed and says why ("Not for a crossover:
+  unfiltered sound could reach a tweeter."), and the host cannot choose it.
+  In a preset or a restored project that holds the two together it is kept
+  but unavailable, and silent if it is the one that plays, never unfiltered.
+- **What that rule cannot see.** A crossover that sums its inputs into every
+  output, or one driver's own filter, looks like a room correction, so No
+  filter would send it full-range sound, as Bypass does. The **Never play
+  unfiltered sound** tick box, which ships with the Outputs panel, closes
+  that for both: with it ticked No Filter is unavailable too. Until it
+  ships, choosing **No Filter** says that the speakers will get unfiltered
+  sound.
 
 ### Switching
 
@@ -689,9 +689,9 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
   represent: two or more slots, a single slot whose letter is not A (remove
   A and B and C is still C, which automation and program changes name), a
   slot name the user set, the uncorrected-reference mark, an offset or a
-  delay kept from a comparison, or output settings, which the instance holds
+  delay kept from a comparison, output settings, which the instance holds
   from the first time any is set or a speaker is named, even once all are
-  neutral again. Only when none remains
+  neutral again, or a recorded **Never play unfiltered sound**. Only when none remains
   does Convolver write the version it writes today, so a project that
   never used either feature opens in an earlier release as before, and
   nothing is lost by writing the older version.
@@ -755,7 +755,7 @@ the 4,108 that `host_state_header_bytes` allows today rise to that.
 | Field | Words | Notes |
 | --- | --- | --- |
 | Magic `CNVS`, version 7 | 2 | |
-| Flags | 1 | 2 bypass and 8 settings as before; 4 a failed first load, never with 32; 32 slots, 64 output settings, at least one of the two; 1, 16 and any other refused |
+| Flags | 1 | 2 bypass and 8 settings as before; 4 a failed first load, never with 32; 32 slots, 64 output settings; 128 **Never play unfiltered sound** is recorded, and 256, only with 128, that it is ticked; at least one of 32, 64 and 128; 1, 16 and any other refused |
 | Preset name, settings | as version 6 | So `decode_host_state_header()` reads versions 5 to 7 alike. The name is the whole bank's, for a preset that holds one |
 | **With flag 32: the bank** | | Without it the instance is empty, or has flag 4 |
 | Slot count | 1 | 1 to 8 |
@@ -766,7 +766,7 @@ the 4,108 that `host_state_header_bytes` allows today rise to that.
 | Letter | 1 | 0 to 7, strictly increasing |
 | Kind | 1 | 1 a filter, 2 a list, 3 no filter; at most one slot of kind 3, and never alone |
 | Marks | 1 | Bit 0 the uncorrected reference, on at most one slot and never on kind 3; bit 1 the slot's name is its preset's, only with a name and two or more slots; other bits refused |
-| Entry | 1 | For a list, the position, from 0, of the entry that the offset and the delay were worked out for; otherwise 0 |
+| Entry | 1 | For a list with Matching's bit 2, which of its stored entries the offset and the delay were worked out for: its index, from 0 and below the entry count, not the position the entry itself stores; otherwise 0 |
 | Offset | 2 | A double: the matching attenuation it plays with, −200 to 0 dB |
 | Delay | 2 | A double: the timing delay it plays with, 0 to 2,000 ms, rounded to a whole sample at the host's rate |
 | Slot name | text | 0 to 200 bytes: the user's name for it or, with bit 1 of its marks, the name of the preset it came from |
@@ -800,6 +800,14 @@ The **version 7 filter record** is the earlier one with two changes:
   reader the samples came from. It is worked out once, when the filter is
   accepted, because VST3 writes the state's length first.
 
+**Never play unfiltered sound** (jrp, 26 December 2026) is the tick box that
+ships with the [Outputs panel](#the-outputs-panel), for tweeter filters
+Convolver cannot recognise. The state tells three things apart: ticked, not
+ticked, and not recorded. It is recorded once the user has set it, and
+whenever it differs from what a state that says nothing means, which has to
+be right for every project saved before the tick existed. That plan proposes
+the default; the bytes serve either.
+
 **Why offsets and delays are saved as they play**, and not worked out again
 from the filters: a project saved during a Before and Now comparison holds
 only the version that was heard, and a later Convolver may measure
@@ -807,10 +815,14 @@ differently. In both cases it must sound as it did. A slot that is alone
 keeps its own until the user clears them. In a bank the load works them out
 again, before anything is heard, where they no longer belong to what plays:
 
-- Matching's bit 2 is clear, as `convolver-preset` leaves it, because the
-  tool cannot know the Gain mode of the instance that opens its preset;
+- Matching's bit 2 is clear, as `convolver-preset` leaves it for a bank it
+  makes, because the tool cannot know the Gain mode of the instance that
+  opens its preset. Converting a single slot it keeps the bit and the
+  figures, since nothing could work them out again;
 - the instance plays at another Gain or Gain mode than the state holds, as
-  one that keeps its own when it opens a preset may (offsets only);
+  one that keeps its own when it opens a preset may (offsets only). The
+  Audio Unit compares with the parameters saved beside the state; LV2, whose
+  ports are not in it, takes the offsets as they stand until a port changes;
 - a list plays another entry than the one recorded, at another sample rate
   or channel layout.
 
@@ -820,7 +832,7 @@ or Gain mode the offsets only.
 **Which name goes where.** With one slot, a preset's name is in the state's
 preset name, as in version 5, and the slot's name is only what the user
 typed. When a second filter is added, that preset's name moves to its slot,
-marked as such, and the state's preset name is then the whole bank's. When
+marked as such, unless the user has named the slot, whose name wins, and the state's preset name is then the whole bank's. When
 one slot is left, a name so marked moves back, so a filter that came from a
 preset needs no version 7 for its name; otherwise the state's preset name
 is empty, since the bank it named is gone.
