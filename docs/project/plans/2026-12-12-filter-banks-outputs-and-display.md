@@ -35,7 +35,8 @@ are built. The engine for comparing two to eight prepared filters is on
 `main` as a private class (`portable/comparison.cpp`, pull request #721),
 which no plug-in uses yet. What remains of the banks is
 [phased delivery](#phased-delivery)'s steps 2 to 4, brought up to date on
-that day, with [what is still with jrp](#still-with-jrp).
+that day, and jrp has approved the saved state they need
+([version 7](#version-7-byte-by-byte)).
 
 **In short:**
 
@@ -137,7 +138,7 @@ Contents: [the gate](#the-gate) · [filter banks](#filter-banks) ·
 [visual style](#visual-style) · [accessibility](#accessibility) ·
 [memory and the saved-state limit](#memory-and-the-saved-state-limit) ·
 [phased delivery](#phased-delivery) · [deferred](#deferred) ·
-[still with jrp](#still-with-jrp) · [risks](#risks) · [jrp's decisions](#jrps-decisions)
+[risks](#risks) · [jrp's decisions](#jrps-decisions)
 
 ## The gate
 
@@ -491,7 +492,7 @@ The host controls:
   list over a configuration list's entries, since lists choose by format.
 - **An LV2 control port**, symbol `filter_slot`, with nine enumerated
   values: 0, the default, labelled "As saved", then 1 to 8, labelled A to H
-  (with jrp: decision 5 has eight values and A as the default). An LV2 host
+  (jrp, 26 December 2026, amending decision 5). An LV2 host
   hands over every port's value with no sign of whether anyone chose it, so
   with A at 0 a preset or project saved with B playing would reopen on A. It
   is appended after the present
@@ -746,8 +747,7 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
 
 #### Version 7, byte by byte
 
-Proposed on 26 December 2026 for jrp's one decision on the format; nothing
-writes it yet. It covers the bank (EDGE-4), the output settings (EDGE-20 and
+Approved by jrp on 26 December 2026; nothing writes it yet. It covers the bank (EDGE-4), the output settings (EDGE-20 and
 EDGE-9) and compact samples (EDGE-12) together, so those need one change of
 format, not three. Later features that save a setting of their own (EDGE-6,
 EDGE-13, EDGE-14, EDGE-26) will each need another version, as every new
@@ -2492,13 +2492,6 @@ other applications (EDGE-21), and combining filters offline (EDGE-22).
 - **Unwrapped phase**, a waterfall or spectrogram, and per-band decay
   reshaping (EDGE-7).
 
-## Still with jrp
-
-One decision, put to jrp once the independent review of it is answered:
-[version 7](#version-7-byte-by-byte) of the saved state, for this plan, the
-Outputs panel and compact samples together, with the LV2 port's extra value
-["As saved"](#which-slot-plays-one-record).
-
 ## Risks
 
 | Risk | Effect | Mitigation |
@@ -2843,14 +2836,18 @@ above now carry them, and `changes/EDGE-4-design.md` records them for the
 33. **A replacement waits for the new filter**, at most three seconds, with
     the old one playing on, says that it is pending, and lets the newest
     request win ([replacements](#switching)).
+34. **[Version 7](#version-7-byte-by-byte) of the saved state**, for the
+    bank, the output settings, **Never play unfiltered sound** and compact
+    samples together, with the LV2 port's first value **As saved**. Earlier
+    releases refuse it. Its compatibility tests pass before anything that
+    writes it ships.
 
 Also decided: the load figures are called **Processing time** and shown as
 figures only, with no gauge or traffic-light colours; and the mock-up's
 visual language applies throughout Convolver's window.
 
 **Still open**, for the step that needs it: the usability walkthrough
-with a listener new to Convolver (step 1, on the real window, run on the first release with PLUG-119's simpler first use: jrp, 23 December 2026); version 7's byte-level
-specification ([proposed](#version-7-byte-by-byte)); the most a host-switched
+with a listener new to Convolver (step 1, on the real window, run on the first release with PLUG-119's simpler first use: jrp, 23 December 2026); the most a host-switched
 reset may zero (step 4); and the constants of the size rule, which step 4
 fixes by measurement and reports to jrp. TODO's EDGE-2,
 EDGE-4, EDGE-20 and EDGE-23 lines and the edges plan link here.

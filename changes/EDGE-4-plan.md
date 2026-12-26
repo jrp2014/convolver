@@ -37,3 +37,17 @@
   on, for its tail or 3 seconds, whichever is shorter; the window shows that
   it is pending, and the newest of several requests wins. See the
   [filter banks plan](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+
+## Decisions: Identities and file formats
+
+- **26 December 2026.** Version 7 of the saved state (CNVS 7) holds filter
+  banks, output settings, **Never play unfiltered sound** and 16-bit and
+  24-bit samples together. It is written only by a state that needs it, and
+  1.4.99 and earlier refuse such a state and play silence. What **Match
+  levels** adds is worked out from the saved loudness and the settings in
+  force, before the first block. A state that does not record output settings
+  or the protection box leaves the instance's own as they are. The 64 MiB
+  limit stays and counts everything the instance would save. LV2's
+  `filter_slot` port starts at **As saved**, then A to H. Its compatibility
+  tests pass before anything that writes it ships. See
+  [version 7, byte by byte](../docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
