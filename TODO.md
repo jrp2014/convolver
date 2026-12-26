@@ -11,8 +11,12 @@ text of those [cut back on 12 December 2026](docs/archive/todo/2026-12-12-open-i
 and finished items are listed under [done](#done).
 
 **In short:** jrp published
-[1.4.71](https://github.com/jrp2014/convolver/releases/tag/v1.4.71) on
-24 December 2026, after
+[1.4.99](https://github.com/jrp2014/convolver/releases/tag/v1.4.99) on
+26 December 2026, after the
+[1.4.82](https://github.com/jrp2014/convolver/releases/tag/v1.4.82) preview
+(the same day),
+[1.4.71](https://github.com/jrp2014/convolver/releases/tag/v1.4.71)
+(24 December),
 [1.4.53](https://github.com/jrp2014/convolver/releases/tag/v1.4.53)
 (21 December),
 [1.4.31](https://github.com/jrp2014/convolver/releases/tag/v1.4.31)
@@ -30,8 +34,6 @@ and finished items are listed under [done](#done).
 [1.0.0](https://github.com/jrp2014/convolver/releases/tag/v1.0.0) (6 December,
 after eighteen developer previews), all treated as betas, with signed and
 notarized Mac downloads and a 32-bit Windows package. The
-[1.4.82](https://github.com/jrp2014/convolver/releases/tag/v1.4.82) preview
-followed on 26 December 2026. The
 [order after 1.0](#order-after-10) sets the work; its main feature, a
 configuration list that follows the host's sample rate and channels
 (EDGE-1), shipped in 1.2.7. Significant
