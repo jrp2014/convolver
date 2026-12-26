@@ -700,8 +700,8 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
 - **What is heard is what is saved**: the slot that plays (beside the
   host's parameter, [recall](#which-slot-plays-one-record)), during a
   Before and Now comparison whichever version is selected (saved as that
-  slot's filter), **Match levels** and **Match timing** with the offset and
-  the delay each slot plays with, which slot is
+  slot's filter), **Match levels** and **Match timing** with each slot's loudness, delay and
+  [own offset](#version-7-byte-by-byte), which slot is
   marked as the uncorrected reference, and the output settings, Mute
   included. The comparison itself is not saved: the version
   not selected, the blind round and its labels, and a Solo, which is a
@@ -710,18 +710,30 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
   output is soloed reopens
   with every unmuted output playing, the one exception, which the Solo
   control's tooltip states.
-- **The whole state is measured before a change is accepted.** Adding,
-  replacing or reloading a slot, and any change to names or output
-  settings, is accepted only once the complete encoded state, every slot
-  together, is known to fit the 64 MiB limit, so what is accepted can
-  always be saved (PLUG-12's rule). A change that would pass it is refused,
-  naming the sizes ("Adding Cinema.cfg would make the bank 71 MiB; a
-  project holds at most 64 MiB"), and what plays is unchanged. Once a state
-  needs version 7 the check counts every name at its longest and the output
-  settings of every output the filter has, so a rename or an output change
-  never makes an accepted state unsaveable. A single filter is checked as
-  today, so none that 1.4.99 accepts is refused, and the first change that
-  needs version 7 is the one refused if it does not fit.
+- **The whole state is measured before a change is accepted**, so what is
+  accepted can always be saved (PLUG-12's rule). A change that would pass
+  the 64 MiB limit is refused, naming the sizes ("Adding Cinema.cfg would
+  make the bank 71 MiB; a project holds at most 64 MiB"), and what plays is
+  unchanged. What is measured is the state the instance would then save, not
+  the one that arrives:
+  - **every slot together**, with every name counted at its longest once the
+    state needs version 7, so a rename never makes it too large;
+  - **the output settings the instance would hold**: those that arrive or,
+    where none do, the ones already there, which stay. They are counted for
+    every output of the filter and every stored one past it. So a preset at
+    the limit, chosen in an instance whose speakers are adjusted, is refused
+    before it replaces anything;
+  - **whichever version is larger, Before or Now**, wherever an instance
+    holds both, because either can be the one selected at the next save;
+  - **Put Back**, checked again when it is pressed, since other changes may
+    have come in between.
+
+  A host's own restore is held to the same check, and one that fails is a
+  load that fails, with the sizes in Status. A project opened in a new
+  instance finds no settings there, so it can never fail for them. A single
+  filter that needs no version 7 is checked as today, so none that 1.4.99
+  accepts is refused, and the first change that needs version 7 is the one
+  refused if it does not fit.
 - **Layout of version 7**: [below](#version-7-byte-by-byte).
 - **The project is marked changed** whenever the bank or the output
   settings change, or the window switches slots or versions (VST3's
@@ -761,14 +773,14 @@ the 4,108 that `host_state_header_bytes` allows today rise to that.
 | Slot count | 1 | 1 to 8 |
 | Slot that plays | 1 | 0 to 7 for A to H; a slot listed below |
 | Its partner | 1 | A listed slot other than the one that plays; 8, for none, exactly when there is one slot |
-| Matching | 1 | Bit 0 **Match levels**, bit 1 **Match timing**, neither with one slot; bit 2, the offsets and delays below are worked out, without which all are zero; other bits refused |
+| Matching | 1 | Bit 0 **Match levels**, bit 1 **Match timing**, bit 2, the delays below are worked out, without which they are zero; none of them with one slot; other bits refused |
 | **For each slot, in letter order** | | |
 | Letter | 1 | 0 to 7, strictly increasing |
 | Kind | 1 | 1 a filter, 2 a list, 3 no filter; at most one slot of kind 3, and never alone |
 | Marks | 1 | Bit 0 the uncorrected reference, on at most one slot and never on kind 3; bit 1 the slot's name is its preset's, only with a name and two or more slots; other bits refused |
-| Entry | 1 | For a list with Matching's bit 2, which of its stored entries the offset and the delay were worked out for: its index, from 0 and below the entry count, not the position the entry itself stores; otherwise 0 |
-| Offset | 2 | A double: the matching attenuation it plays with, −200 to 0 dB |
-| Delay | 2 | A double: the timing delay it plays with, 0 to 2,000 ms, rounded to a whole sample at the host's rate |
+| Entry | 1 | For a list with Matching's bit 2, which of its stored entries the delay was worked out for: its index, from 0 and below the entry count, not the position the entry itself stores; otherwise 0 |
+| Offset | 2 | A double, −200 to 0 dB: the slot's own offset, a reduction [kept from a comparison](#level-matching-and-blind-mode), on top of which **Match levels** is worked out; 0 for most |
+| Delay | 2 | A double: the timing delay it plays with or, with one slot, keeps, 0 to 2,000 ms, rounded to a whole sample at the host's rate |
 | Slot name | text | 0 to 200 bytes: the user's name for it or, with bit 1 of its marks, the name of the preset it came from |
 | Source name | text | 0 to 255 bytes: the file's name with its extension, cut as a list entry's label is; 0 where it is not known, and always for kind 3 |
 | **With flag 64: the output settings, for the instance** | | From the Outputs panel's plan. Without it the state holds none, which differs from settings that are all neutral |
@@ -785,7 +797,7 @@ The **version 7 filter record** is the earlier one with two changes:
 - **Its loudness** comes first: one word (0 not measured, 1 measured, 2
   silent) and a double in dB, −100 to 200 and zero unless measured. It is
   the figure for the filter as stored: one below the range is written as
-  silent and one above it as not measured, and an offset is limited to its
+  silent and one above it as not measured, and a slot's own offset is limited to its
   own range, so no filter that plays is impossible to save. What being played on several
   channels adds is worked out at the load. It saves measuring when a
   project opens. When a filter is added or replaced, all are measured
@@ -803,31 +815,40 @@ The **version 7 filter record** is the earlier one with two changes:
 **Never play unfiltered sound** (jrp, 26 December 2026) is the tick box that
 ships with the [Outputs panel](#the-outputs-panel), for tweeter filters
 Convolver cannot recognise. The state tells three things apart: ticked, not
-ticked, and not recorded. It is recorded once the user has set it, and
-whenever it differs from what a state that says nothing means, which has to
-be right for every project saved before the tick existed. That plan proposes
-the default; the bytes serve either.
+ticked, and not recorded. **A state that does not record it leaves the
+instance's setting as it is**, whatever else that state carries, output
+settings included. So a preset that adjusts speakers never lifts, or sets,
+the protection without saying so. A new instance, and one in which a VST3
+host opens a project, start from the default, which that plan proposes.
+Once the user has set the box, every state the instance writes records it,
+ticked or not. LV2 applies the same rule.
 
-**Why offsets and delays are saved as they play**, and not worked out again
-from the filters: a project saved during a Before and Now comparison holds
-only the version that was heard, and a later Convolver may measure
-differently. In both cases it must sound as it did. A slot that is alone
-keeps its own until the user clears them. In a bank the load works them out
-again, before anything is heard, where they no longer belong to what plays:
+**How matching comes back.** It must sound as it did when saved, and stay
+matched wherever the state is opened.
 
-- Matching's bit 2 is clear, as `convolver-preset` leaves it for a bank it
-  makes, because the tool cannot know the Gain mode of the instance that
-  opens its preset. Converting a single slot it keeps the bit and the
-  figures, since nothing could work them out again;
-- the instance plays at another Gain or Gain mode than the state holds, as
-  one that keeps its own when it opens a preset may (offsets only). The
-  Audio Unit compares with the parameters saved beside the state; LV2, whose
-  ports are not in it, takes the offsets as they stand until a port changes;
-- a list plays another entry than the one recorded, at another sample rate
-  or channel layout.
-
-After that a change to the bank works out both again, and a change of Gain
-or Gain mode the offsets only.
+- **What Match levels adds is never saved, only the loudness it comes
+  from.** The audio thread works the matching out from the loudness, each
+  slot's own offset and the Gain and Gain mode in force, before the first
+  block it plays and again whenever either moves ([where it is
+  applied](#level-matching-and-blind-mode)). A project reopened at the
+  settings it was saved with gets the same figures. A preset opened in an
+  instance that keeps its own Gain or Gain mode, as LV2's ports and a host's
+  preset menu do, is matched for those from its first block: LV2 reads its
+  ports at the start of `run()`, before that.
+- **The delays are saved**, because the lag takes a measurement. The load
+  works them out again, before anything is heard, where Matching's bit 2 is
+  clear, as `convolver-preset` leaves it for a bank it makes, or where a
+  list plays another entry than the one recorded, at another sample rate or
+  channel layout. After that only a change to the bank does.
+- **A slot's own offset is saved** as what nothing else in the state could
+  give back: the reduction that a filter kept from a comparison with one the
+  state does not hold. A project saved during a Before and Now comparison
+  holds only the version selected. If that version was turned down, its slot
+  is written with the reduction as its own offset. In a bank whose level was
+  set by the version not selected, every slot is written with the difference,
+  so the whole bank reopens at the level it had.
+- **A slot that is alone keeps its offset and its delay** until the user
+  clears them. `convolver-preset` keeps both when it converts such a state.
 
 **Which name goes where.** With one slot, a preset's name is in the state's
 preset name, as in version 5, and the slot's name is only what the user
@@ -892,8 +913,18 @@ for the preset name and the settings.
   version 7 still encodes to the same bytes as 1.4.99;
 - a filter of exactly the largest size 1.4.99 accepts is still accepted, and
   a second filter or an output setting is what is refused;
-- a bank whose offsets no longer belong (made by the tool, opened at another
-  Gain mode, a list at another rate) opens matched to 0.1 dB;
+- a bank opened at another Gain or Gain mode than it was saved with, made by
+  the tool, or with a list at another rate, is matched to 0.1 dB from its
+  first block, in every format and for LV2 both with the instance new and
+  with it playing;
+- a filter kept at −106 dB plays at −106 before and after it is saved, and
+  after a second filter joins it;
+- a bank saved with **Before** or **Now** selected, the other the quietest
+  filter of all, reopens at the level it had;
+- a preset that carries output settings and does not record **Never play
+  unfiltered sound** leaves a ticked box ticked and an unticked one unticked;
+- a state exactly at the limit is refused where the instance's own output
+  settings would take it past, and where the version not selected would;
 - a list label with a newline, a filter of 240 dB, and a name that moves
   between its two places as a second filter comes and goes, all save and
   reopen;
@@ -940,7 +971,8 @@ slot being compared (every filled slot of the bank, or Before and Now) is
 turned down to the **quietest** one's effective level, and none is ever
 turned up, so matching cannot raise a peak. A slot's effective level is
 `L_s + g_s`, where `L` is its loudness and `g` the gain its Gain mode plays
-(in Manual mode the Gain setting, the same for every slot); its offset is
+(in Manual mode the Gain setting, the same for every slot), plus its own
+offset if a comparison left it one; its matching offset is
 the quietest effective level minus its own, zero or less. For example,
 with effective levels A 0.0, B −1.6 and C +2.4 dB, A plays 1.6 dB down, B
 unchanged and C 4.0 dB down.
@@ -951,7 +983,9 @@ unchanged and C 4.0 dB down.
   comparison holds one version, with the offset and the delay it was heard
   with ([version 7](#version-7-byte-by-byte)); reopened, it says so beside
   Choose Filter, with **Clear Matching**, which moves the offset into Gain
-  as keeping a filter does.
+  as keeping a filter does. Until then it is that slot's **own offset** and
+  counts as part of its level: a second filter is matched to the level it
+  leaves, and a reloaded version takes it over, so neither moves the level.
 - **The output settings take no part**: a speaker's trim applies alike to
   both sides.
 - **Clip-safe stays safe**: an offset only attenuates, so a slot playing
@@ -978,14 +1012,16 @@ unchanged and C 4.0 dB down.
 - **Changing to Manual takes over the calculated gain** (jrp,
   26 December 2026, PLUG-119), and there is one Gain for every slot. With
   **Match levels** on, Gain takes the level the filters are matched at, less
-  the loudness of the quietest filter (No filter apart, which Gain does not
-  touch). Every filter then plays exactly as it did, the one that plays
+  the loudness of the quietest filter, its own offset included (No filter
+  apart, which Gain does not touch). Every filter then plays exactly as it did, the one that plays
   included, and so does No filter. (A calculated at −9 dB with loudness +6,
   and B at −4 dB with loudness +2, are matched at −3: A plays 9 dB down and
   B 5 dB down. In Manual, Gain becomes −3 − 2 = −5 dB; B plays at −5, and A,
   4 dB louder than B, at −9.) With one filter that is its calculated gain,
-  as PLUG-119 has it. A value past Gain's range
-  stops at its end, and the note under Gain says so. With **Match levels**
+  as PLUG-119 has it. A value above Gain's range
+  stops at +24 dB, and the note under Gain says so. One below −100 dB would
+  play louder than before, so the window then leaves Gain mode as it is and
+  says why. With **Match levels**
   off, Gain takes the playing filter's calculated gain (the other filter's
   while No filter plays, since it has none), and the other filters
   change level by the difference between their own figure and that one; the
@@ -997,7 +1033,12 @@ unchanged and C 4.0 dB down.
   played at, and Gain mode becomes Manual if it was not. The note under Gain
   explains ("Gain is −1.1 dB, the level you compared at. It was 0 dB.").
   Where matching was not turning it down, Gain and Gain mode stay as they
-  are. A **Match timing** delay ends with the comparison, so the filter kept
+  are.
+  **A total outside Gain's range**, −100 to +24 dB, cannot move into it. Gain
+  and Gain mode then stay as they are and the slot keeps the reduction as
+  its own offset, saved with it: a filter heard at −106 dB, from a Gain of
+  −100 and a match of −6, still plays at −106. **Clear Matching** then asks
+  first, saying how much louder the filter will play. A **Match timing** delay ends with the comparison, so the filter kept
   may move once. If No filter is kept, the instance is empty and plays its
   input at the level just heard: Gain becomes the reduction No filter had,
   0 dB where it had none, with Gain mode Manual and Mix 100%, in the same
