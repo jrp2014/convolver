@@ -1308,6 +1308,9 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case win::test_dpi:
         scale_to(static_cast<double>(w) / 96.0);
         return 0;
+    case win::test_contrast:
+        contrast_ = w != 0;
+        return 0;
 #endif
     case WM_DPICHANGED_AFTERPARENT:
         scale_to(GetDpiForWindow(hwnd_) / 96.0);
@@ -3453,11 +3456,11 @@ void Editor::show_legend() {
 
 // The Routing view's table: a column for the inputs, then one for each
 // output; a cell's whole text is its tooltip when cut short.
-// Each output's column of the Routing table: the width the window has,
-// shared out, so a resized window widens or narrows them.
 // The Routing table's first column, which names the inputs, in units.
 constexpr int routing_input_wide = 50;
 
+// Each output's column of the Routing table: the width the window has,
+// shared out, so a resized window widens or narrows them.
 int Editor::routing_column_wide() const {
     const auto columns = std::max(1, static_cast<int>(response_.routing.columns.size()));
     return std::max(px(90), (workspace_width() - px(60)) / columns);
