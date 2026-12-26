@@ -181,8 +181,14 @@ Clip-safe (Static) to Manual takes over the calculated gain.
   sound as it was saved.
 - **When there is nothing to take over** (no filter, or no gain could be
   worked out), Gain keeps its value.
-- **A gain outside −100 to +24 dB** becomes the nearest end of the range,
-  and the note says so.
+- **A calculated gain above +24 dB**, the top of Gain's range, stops there.
+  The filter plays quieter than before, and the note says so.
+- **A calculated gain below −100 dB** cannot be taken over, because −100 dB
+  would play the filter louder than before: a filter playing at −106 dB
+  would jump by 6 dB. The window leaves Gain and Gain mode as they are, and
+  the note says why: "Still Clip-safe: Manual cannot go as low as
+  −106.0 dB." This is the filter banks plan's rule too (jrp, 26 December
+  2026).
 - **The earlier Manual gain** (jrp, 26 December 2026). The note under Gain
   reads "Taken from Clip-safe. Your earlier Manual gain was −6.0 dB.", or
   only its first sentence where Gain was still 0 dB. It stays until Gain,
@@ -287,11 +293,12 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 
 ## Filter banks and outputs
 
-- **A bank** (EDGE-4) has one Gain and one Gain mode. Choosing Manual sets
-  Gain so that the playing filter's level is unchanged: its total gain,
-  less its new matching offset. With **Match levels** on, every other
-  matched filter then keeps its level too. With it off, the others change,
-  because one Gain now serves them all.
+- **A bank** (EDGE-4) has one Gain and one Gain mode. With **Match levels**
+  on, choosing Manual sets Gain so that every matched filter keeps its
+  level. With it off, Gain takes the playing filter's calculated gain, and
+  the others change, because one Gain now serves them all. The
+  [filter banks plan](2026-12-12-filter-banks-outputs-and-display.md#level-matching-and-blind-mode)
+  has the formula, which for one filter is the rule above.
 - Adding or replacing a filter that is not playing never changes Gain mode.
 - **The Outputs panel** (EDGE-20) planned Mute, Solo and Adjust in
   Response's speaker row. The row goes, so those controls are in
@@ -315,7 +322,7 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 
 | Behaviour | Test |
 | --- | --- |
-| Taking over the gain | Shared tests for every mode, no filter, no gain, and gains beyond the range; in each format, audio before and after the change is the same to within Gain's precision, and no block is louder during it |
+| Taking over the gain | Shared tests for every mode, no filter, no gain, a gain above +24 dB (stops there) and one below −100 dB (Gain mode stays, with the reason); in each format, audio before and after the change is the same to within Gain's precision, and no block is louder during it |
 | Host undo and automation | The adapter tests see one grouped edit in VST3, and a Gain written by the host still wins |
 | Not outside the window | Gain mode changed by the host, a project and a preset leaves Gain alone in VST3, the Audio Unit and LV2 |
 | The rule for a loud filter | Just either side of −12 dB; Gain at 0.1 dB; every way of choosing a file; a filter replaced while another loads; a project closed during a load |

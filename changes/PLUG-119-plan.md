@@ -18,7 +18,9 @@
   [Response's first view](../docs/project/plans/2026-12-26-simpler-first-use.md#responses-first-view).
 - **26 December 2026.** Choosing Manual in Convolver's window always takes
   over the calculated gain, and the note under Gain names the earlier Manual
-  gain (PLUG-119). See
+  gain (PLUG-119). A calculated gain above +24 dB stops there. For one below
+  −100 dB, which Manual could only play louder, Gain mode stays as it is
+  and the window says why. See
   [choosing Manual](../docs/project/plans/2026-12-26-simpler-first-use.md#choosing-manual).
 - **26 December 2026.** Latency becomes a small grey line at the foot of the
   window, still visible, keyboard-accessible and easy to click (PLUG-119).
