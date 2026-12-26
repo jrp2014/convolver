@@ -102,6 +102,27 @@ pre-commit runs it whenever the file changes.
   Windows]({docs}/install.md#upgrading-on-windows)). The 32-bit and 64-bit
   packages can be installed side by side, and neither changes the other's
   files.
+- **The keyboard works in Response's legend.** Choosing a speaker there from
+  the keyboard keeps the focus on it. On Windows, Tab now also reaches every
+  speaker, every workspace beside **Show**, and both **Start** and
+  **Whole**, and Space chooses the one it reached: before, it skipped all
+  but the chosen one, and did nothing after a choice in the legend until a
+  click ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
+- A configuration list is refused if one of its files is replaced by another
+  kind while it loads. Before, putting a B-format file in place of a
+  four-channel impulse response at that moment could make the plug-in play
+  it as true stereo ([configuration
+  lists]({docs}/plugin-filters.md#configuration-lists)).
+- The LV2 plug-in no longer stays on Loading, or shows the wrong file, when
+  the host has no room for its reply once a filter has loaded.
+- Running out of memory while Response analyses a filter is reported in the
+  window, and no longer can close the host.
+- A silent Windows installation (`/S`) on a computer without the Visual C++
+  runtime ends with exit code 1, instead of waiting for an answer nobody
+  can give ([Windows]({docs}/install.md#windows)).
+- Coming from the 1.4.82 preview, only the last five changes are new, and
+  Convolver Doctor no longer mistakes a copy of the plug-in in a folder
+  below the shared VST3 folder for the installed one.
 
 ## Known limitations
 
@@ -191,7 +212,10 @@ pre-commit runs it whenever the file changes.
   plug-in the next Escape left to the host; Convolver Doctor's report against made-up installations,
   and each installed copy run with both Windows packages installed,
   changing nothing; Response's finding read at the plot's smoothing and at
-  1/6 octave; and the log's session line naming the word size and file.
+  1/6 octave; the log's session line naming the word size and file; the
+  keyboard focus in Response's legend, in the Windows window and the Audio
+  Unit's; a list's file changed between two readings; and an LV2 host that
+  refuses the reply of a load.
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
@@ -215,7 +239,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.71's notes]({base}/releases/tag/v1.4.71),
+  versions, is in [1.4.82's notes]({base}/releases/tag/v1.4.82),
+  [1.4.71's notes]({base}/releases/tag/v1.4.71),
   [1.4.53's notes]({base}/releases/tag/v1.4.53),
   [1.4.31's notes]({base}/releases/tag/v1.4.31),
   [1.4.14's notes]({base}/releases/tag/v1.4.14),
