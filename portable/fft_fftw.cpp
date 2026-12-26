@@ -93,12 +93,9 @@ struct Plan {
 void check_fft_options(const FftOptions& options) {
     static_cast<void>(planning_flags(options));
 }
-std::size_t fft_storage(std::size_t n) noexcept {
-    // time and shared spectrum (frequency/sum); FFTW needs no extra work buffer.
-    return n ? n + (n + 2) : 0;
+std::size_t fft_work(std::size_t) noexcept {
+    return 0; // FFTW needs no extra buffer.
 }
-FftScratch::FftScratch(std::size_t max_length)
-    : max_length_(max_length), time_(max_length), spectrum_(max_length ? max_length + 2 : 0) {}
 
 struct RealFft::Impl {
     FftScratch owned; // Owned scratch outlives plans, including on exceptions.

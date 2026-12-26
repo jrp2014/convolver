@@ -18,12 +18,6 @@ const char* fft_backend_version() noexcept {
 }
 namespace detail {
 namespace {
-struct SetupDestroy {
-    void operator()(FFTSetup setup) const noexcept {
-        if (setup)
-            vDSP_destroy_fftsetup(setup);
-    }
-};
 using SharedSetup = std::shared_ptr<std::remove_pointer_t<FFTSetup>>;
 
 SharedSetup make_setup(std::size_t length) {
@@ -31,7 +25,7 @@ SharedSetup make_setup(std::size_t length) {
         vDSP_create_fftsetup(static_cast<vDSP_Length>(std::bit_width(length) - 1), kFFTRadix2);
     if (!raw)
         throw std::runtime_error("Accelerate FFT setup creation failed");
-    return SharedSetup(raw, SetupDestroy{});
+    return SharedSetup(raw, vDSP_destroy_fftsetup);
 }
 
 // Offset of `imag` inside `work` so both `real` and `imag` stay 64-byte
@@ -39,19 +33,11 @@ SharedSetup make_setup(std::size_t length) {
 std::size_t imag_offset(std::size_t half) noexcept {
     return std::max<std::size_t>(half, 16);
 }
-std::size_t work_floats(std::size_t n) noexcept {
-    if (!n)
-        return 0;
+} // namespace
+std::size_t fft_work(std::size_t n) noexcept {
     const auto half = n / 2;
     return imag_offset(half) + half;
 }
-} // namespace
-std::size_t fft_storage(std::size_t n) noexcept {
-    return n ? n + (n + 2) + work_floats(n) : 0;
-}
-FftScratch::FftScratch(std::size_t max_length)
-    : max_length_(max_length), time_(max_length), spectrum_(max_length ? max_length + 2 : 0),
-      work_(work_floats(max_length)) {}
 
 struct RealFft::Impl {
     std::size_t n, half, imag_at;

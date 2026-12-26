@@ -48,10 +48,6 @@ bool latency_waits(const HostReportFacts& facts) {
 // thing to know: a load failure, then a fault, then the filter's notice (a
 // filter that plays as silence, or speaker labels; filter_notice()), then
 // what plays (docs/use/plugin-window.md).
-void add_note(HostReport& m, const std::string& sentence) {
-    if (!sentence.empty())
-        m.note += (m.note.empty() ? "" : " ") + sentence;
-}
 // DIAG-2: a refused file's problem starts with its full path, for the log;
 // the window names it by its file name (the reference lines keep the path).
 // PLUG-52: in every part, so the Cause does not repeat a path that wraps.
@@ -258,12 +254,6 @@ bool settings_changed(const HostFailure& refusal, const HostLayout& now) {
     return (rate_named(then) && !same_rate(then, now)) ||
            (channels_named(then) && (then.inputs != now.inputs || then.outputs != now.outputs));
 }
-std::string inputs_and_outputs(std::size_t inputs, std::size_t outputs) {
-    const auto count = [](std::size_t n, const char* noun) {
-        return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
-    };
-    return count(inputs, "input") + " and " + count(outputs, "output");
-}
 // DIAG-41: a refusal's problem once settings_changed(), in the past: what
 // the refused filter is for and what the host had then, so the window never
 // puts settings that have gone beside a fix for the present ones.
@@ -272,7 +262,7 @@ std::string refused_then(const HostFailure& f) {
     const std::string since = "; the host's settings have changed since.";
     if (f.list)
         return "No entry in the list fitted " + host_rate_text(then) + " with " +
-               inputs_and_outputs(then.inputs, then.outputs) + ", the host's settings at the time" +
+               detail::counts(then.inputs, then.outputs) + ", the host's settings at the time" +
                since;
     // "The filter", as the refusal's own problem calls it, and each setting
     // the message named, of the filter and of the host.
@@ -284,10 +274,10 @@ std::string refused_then(const HostFailure& f) {
     }
     if (channels_named(then)) {
         const auto* both = rate_named(then) ? " and" : "";
-        filter += both + (f.inputs || f.outputs ? " has " + inputs_and_outputs(f.inputs, f.outputs)
+        filter += both + (f.inputs || f.outputs ? " has " + detail::counts(f.inputs, f.outputs)
                                                 : std::string(" has other channel counts"));
-        host += both + std::string(" gave the plug-in ") +
-                inputs_and_outputs(then.inputs, then.outputs);
+        host +=
+            both + std::string(" gave the plug-in ") + detail::counts(then.inputs, then.outputs);
     }
     return filter + ", and " + host + " at the time" + since;
 }
@@ -353,11 +343,11 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                (failure.kind == HostFailureKind::sample_rate ? "at " + either(wanted) + " Hz."
                                                              : "with " + either(wanted) + ".") +
                // PLUG-84: silent until then, bypass too.
-               (host && facts.bypassed  ? std::string(" Until then the outputs are silent, with "
-                                                      "bypass on too.")
-                : host && facts.running ? " " + failure_consequence(*filter.failure(), &*host,
-                                                                    facts.settings, dry, false)
-                                        : std::string());
+               (host && facts.bypassed ? std::string(" Until then the outputs are silent, with "
+                                                     "bypass on too.")
+                : host && facts.running
+                    ? " " + failure_consequence(*filter.failure(), &*host, dry, false)
+                    : std::string());
     }
     // A retained filter that failed to start has no processor to pass even dry audio.
     if (filter.failure()->silent)
@@ -418,8 +408,8 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         if (kept_after_refusal)
             m.plays = kept_words(filter, facts);
         else {
-            m.plays = failure_consequence(*explained, layout, facts.settings,
-                                          layout && dry_signal(filter, *layout), facts.bypassed);
+            m.plays = failure_consequence(*explained, layout, layout && dry_signal(filter, *layout),
+                                          facts.bypassed);
             // PLUG-42 (jrp, 21 November 2026): a filter kept although it
             // does not suit the host plays at the next start that suits it.
             if (filter.kept_unsuited()) {
@@ -442,8 +432,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
             m.action = choose;
         // Faults the load failure hides from the status.
         if (filter.faults().any())
-            add_note(m, detail::as_sentence("While audio played: " +
-                                            fault_advice(filter.faults(), true).problem));
+            detail::append(m.note,
+                           detail::as_sentence("While audio played: " +
+                                               fault_advice(filter.faults(), true).problem));
     } else if (status == HostStatus::fault) {
         take(fault_advice(filter.faults(), false));
         if (filter.filter()) {
@@ -458,7 +449,7 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         } else {
             // Faults are counted with no filter too (the host's samples).
             m.plays = no_filter_plays();
-            add_note(m, load_fix(facts.chooses_files));
+            detail::append(m.note, load_fix(facts.chooses_files));
             m.action = choose;
         }
     } else if (status == HostStatus::bypassed) {
@@ -513,21 +504,16 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
     if (!host && !filter.filter() && !failure)
         m.plays = "Nothing plays until the host starts the plug-in.";
     else if (!host && !(filter.filter() && !failure))
-        m.plays += std::string(m.plays.empty() ? "" : " ") +
-                   "The host has not sent its audio settings yet.";
+        detail::append(m.plays, "The host has not sent its audio settings yet.");
     // PLUG-44: a Latency not in use yet is said by the window's Latency row
     // and the Status line, not again in the message.
 }
 
 // The message as text: the problem and what plays, then the labelled parts.
 std::string explanation(const HostReport& m) {
-    auto text =
-        m.problem.empty() || m.plays.empty() ? m.problem + m.plays : m.problem + " " + m.plays;
-    const std::string* parts[] = {&m.cause, &m.fix, &m.note};
-    for (std::size_t i = 0; i < 3; ++i)
-        if (!parts[i]->empty())
-            text += "\n" + std::string(detail::advice_labels[i]) + *parts[i];
-    return text;
+    auto text = m.problem;
+    detail::append(text, m.plays);
+    return detail::advice_text({std::move(text), m.cause, m.fix, m.note});
 }
 
 std::size_t longest_taps(const Configuration& c) {
@@ -545,10 +531,8 @@ std::string refused_words(const HostFailure& failure) {
 
 std::string decibels(double value) {
     // Anything that rounds to 0.0 reads "+0.0 dB", never "−0.0 dB".
-    std::string out = detail::fixed_text(std::abs(value) < 0.05 ? 0.0 : value, 1, true) + " dB";
-    if (out.starts_with("-"))
-        out.replace(0, 1, "−"); // A minus sign, as the controls write it.
-    return out;
+    return detail::signed_text(detail::fixed_text(std::abs(value) < 0.05 ? 0.0 : value, 1, true) +
+                               " dB");
 }
 
 // "In 2 ×0.5": one route's channel, from 1, with its gain when that is not 1.
@@ -837,9 +821,7 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // clipping is 1 / peak whatever the Mix, and at m = 0 nothing can.
         const double peak = filter.filter_peak();
         const bool equal = c->input_channels == c->output_channels;
-        const double mix = !equal || std::isnan(facts.settings.mix)
-                               ? 1.0
-                               : std::clamp(facts.settings.mix, 0.0, 1.0);
+        const double mix = equal ? detail::clamp_mix(facts.settings.mix) : 1.0;
         // PLUG-10: the gain that plays in the Gain mode (silence without a
         // figure, which cannot clip either).
         const auto played = applied_gain_db(facts.settings, filter.gains());
@@ -1032,14 +1014,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
                 taps_rate = f.sample_rate;
             }
         }
-        const auto joined = [](const std::vector<std::string>& parts) {
-            std::string text;
-            for (const auto& p : parts)
-                text += (text.empty() ? "" : ", ") + p;
-            return text;
-        };
-        r.filter_rate = joined(rates);
-        r.filter_channels = joined(layouts);
+        r.filter_rate = detail::joined(rates, ", ");
+        r.filter_channels = detail::joined(layouts, ", ");
         const auto length = duration(taps, taps_rate);
         r.filter_taps = "up to " + std::to_string(most_taps) + " taps";
         r.filter_length = length.empty() ? r.filter_taps : "up to " + length;
@@ -1556,10 +1532,7 @@ std::string dbfs_text(float magnitude) {
     const double db = 20 * std::log10(static_cast<double>(magnitude));
     if (std::abs(db) < 0.05)
         return "0.0 dBFS";
-    auto out = detail::fixed_text(db, 1, true) + " dBFS";
-    if (out.starts_with("-"))
-        out.replace(0, 1, "−"); // A minus sign, as decibels() writes it.
-    return out;
+    return detail::signed_text(detail::fixed_text(db, 1, true) + " dBFS");
 }
 
 namespace {

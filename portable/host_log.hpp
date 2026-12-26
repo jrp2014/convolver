@@ -68,12 +68,10 @@ std::string module_file(const char* name, std::uintptr_t address);
 void set_host_log_sdk(const char* description) noexcept;
 // The lines every adapter logs, so that the log reads the same for each
 // format. After an accepted load: what was loaded and, for a saved failed
-// load, why it plays silence; `host_known` says whether it was checked
-// against the host yet. Both are numbered with the request ("Request 3: "),
-// so a sequence of loads can be followed.
-std::string loaded_line(const HostFilter&, bool host_known);
-// The same with the host's configuration where known, which also names the
-// host's inputs the filter ignores (PLUG-23).
+// load, why it plays silence, numbered with the request ("Request 3: "), so
+// that a sequence of loads can be followed. `host`: the configuration it was
+// checked against, if one is known yet, whose inputs the filter ignores are
+// then named (PLUG-23).
 std::string loaded_line(const HostFilter&, const std::optional<HostLayout>& host);
 // PLUG-42: added to loaded_line() when HostFilter::load() kept a filter that
 // does not suit a settled host because no other filter was playing
@@ -123,17 +121,15 @@ inline constexpr const char* save_failure_message =
     "Saving failed: Convolver could not give its data to the host (out of memory, or the "
     "host did not take it), so the project or preset being saved does not hold "
     "the filter. Save again, and report it if it keeps failing.";
-// PLUG-10: what Gain and Mix let through while no filter is heard, with
-// equal input and output counts (otherwise Mix does not apply and there is
-// silence). `identity` true: no filter is loaded, so the filtered path is the
-// input itself; false: a load failed, so it is silence and only Mix's dry
-// share plays. `level` is the output's level against the input, such as
-// "-20.0 dB", empty when the sound is `silent` or `unchanged`.
+// PLUG-10: what Gain and Mix make of the input that passes while no filter is
+// loaded, with equal input and output counts (otherwise there is silence).
+// `level` is the output's level against the input, such as "-20.0 dB", empty
+// when the sound is `unchanged`.
 struct UnfilteredSound {
-    bool silent = false, unchanged = false;
+    bool unchanged = false;
     std::string level;
 };
-UnfilteredSound unfiltered_sound(const HostSettings&, bool identity);
+UnfilteredSound unfiltered_sound(const HostSettings&);
 // A setting's value as people read it, without its unit: one decimal at
 // most ("-76", "56.1", not a host slider's "-75.967" and "56.1413"), two
 // significant digits for a value too small for that ("-0.01"), and as many
@@ -252,13 +248,11 @@ std::string playing_words(const HostFilter&, const HostLayout& host, const HostS
 std::string no_filter_words(const HostFilter&, const HostLayout& host, const HostSettings&,
                             bool bypassed);
 // DIAG-2: what plays because of a failure, as a sentence: "The previous
-// filter keeps playing.", "Convolver plays silence.", or with a dry signal
-// (`dry`, dry_signal()) and Mix below 100%, what of it still plays. `host`
-// null: not started yet, so Mix's share is not known. `bypassed`: what
-// bypass plays instead, the input where there is a dry signal (PLUG-36,
-// PLUG-39 step 4).
-std::string failure_consequence(const HostFailure&, const HostLayout* host, const HostSettings&,
-                                bool dry, bool bypassed);
+// filter keeps playing." or "Convolver plays silence.". `host` null: not
+// started yet. `bypassed`: what bypass plays instead, the input where there
+// is a dry signal (`dry`, dry_signal(); PLUG-36, PLUG-39 step 4).
+std::string failure_consequence(const HostFailure&, const HostLayout* host, bool dry,
+                                bool bypassed);
 // PLUG-39 step 4: what bypass plays, as HostProcessor bypasses a filter, as
 // one sentence: "Bypass is on: the input plays unfiltered." with a dry
 // signal (`dry`, dry_signal()), otherwise "Bypass is on: the outputs are

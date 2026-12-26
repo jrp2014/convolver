@@ -2,6 +2,7 @@
 #include "filter_file.hpp"
 #include "advice.hpp"
 #include "config_parse.hpp"
+#include "host_common.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -22,19 +23,6 @@ Advice refusal(const std::string& path, const std::exception& e) {
     if (a.problem.find(path) == std::string::npos)
         a.problem = path + ": " + a.problem;
     return a;
-}
-// VST3-9: a host rate that is not a whole number of hertz, which no filter
-// made for `rate` can match.
-Advice fractional_rate_refusal(const std::string& path, const HostLayout& host, int rate) {
-    const auto made = std::to_string(rate) + " Hz";
-    return {
-        .problem =
-            path + ": the filter is for " + made + ", and the host runs at " + host_rate_text(host),
-        .cause =
-            "Convolver never resamples, and filters are made for a whole number of hertz, so none "
-            "plays at the host's rate.",
-        .fix = "Set the host's project or audio device to " + made + ". " +
-               std::string(detail::host_playback_rate_fix)};
 }
 // PLUG-27, EDGE-1: whether `path` is a configuration list, read as text
 // alone (no sound file is decoded). Anything that cannot be read or parsed
@@ -157,16 +145,7 @@ std::optional<HostState> read_list(const std::string& path, const std::optional<
 std::optional<HostLayout> named_settings(const HostLayout& host, detail::NamedSettings named) {
     if (!named.rate && !named.channels)
         return std::nullopt;
-    HostLayout layout;
-    if (named.rate) {
-        layout.sample_rate = host.sample_rate;
-        layout.fractional_rate = host.fractional_rate;
-    }
-    if (named.channels) {
-        layout.inputs = host.inputs;
-        layout.outputs = host.outputs;
-    }
-    return layout;
+    return detail::named_settings(host, named.rate, named.channels);
 }
 
 std::optional<HostState> read_for(const std::string& path, const std::optional<HostLayout>& known,
@@ -245,7 +224,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
             failure.carried = std::move(only);
             failure.host = HostLayout{host.sample_rate, 0, 0}; // DIAG-41: the rate alone.
             failure.host->fractional_rate = host.fractional_rate;
-            failure.message = fractional_rate_refusal(path, host, c.sample_rate);
+            failure.message =
+                detail::fractional_rate_advice(path + ": the filter", c.sample_rate, host);
             return std::nullopt;
         }
         report_sources(files, sources);
@@ -272,7 +252,8 @@ std::optional<HostState> read_for(const std::string& path, const std::optional<H
         // VST3-9: the selection looked for the whole part of a fractional
         // rate, which no filter can match; say so instead.
         if (host.fractional_rate != 0 && !checked.empty()) {
-            failure.message = fractional_rate_refusal(path, host, checked.front().sample_rate);
+            failure.message = detail::fractional_rate_advice(path + ": the filter",
+                                                             checked.front().sample_rate, host);
             failure.host = HostLayout{host.sample_rate, 0, 0};
             failure.host->fractional_rate = host.fractional_rate;
         }

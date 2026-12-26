@@ -121,21 +121,13 @@ inline void write_new_file(const std::filesystem::path& path, std::span<const st
         output_failure(path, false, "cannot create output file", error);
     }
 #endif
-    // A deleter type rather than decltype(&std::fclose), whose attributes
-    // GCC drops from the template argument with a warning.
-    struct Close {
-        void operator()(std::FILE* stream) const noexcept {
-            std::fclose(stream);
-        }
-    };
-    std::unique_ptr<std::FILE, Close> file(opened);
     errno = 0;
     const bool written =
-        data.empty() || std::fwrite(data.data(), 1, data.size(), file.get()) == data.size();
+        data.empty() || std::fwrite(data.data(), 1, data.size(), opened) == data.size();
     const auto write_error = file_error();
     errno = 0;
     // Closing flushes buffered writes and can fail even after fwrite succeeds.
-    const bool closed = std::fclose(file.release()) == 0;
+    const bool closed = std::fclose(opened) == 0;
     const auto close_error = file_error();
     if (!written || !closed)
         unfinished(path, "cannot finish writing the output file",

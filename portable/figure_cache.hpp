@@ -34,10 +34,10 @@ struct FilterKey {
 FilterKey filter_key(const Configuration& c, std::size_t* nonfinite_path = nullptr) noexcept;
 
 struct FilterFigures {
-    double peak = 0, noise = 0; // worst_case_peak and the noise gain (kernel_sums)
-    std::size_t tail = 0;       // configuration_tail_frames
-    bool silent = false;        // plays_silence
-    FilterGains gains;          // filter_gains()
+    double peak = 0;      // worst_case_peak (kernel_sums)
+    std::size_t tail = 0; // configuration_tail_frames
+    bool silent = false;  // plays_silence
+    FilterGains gains;    // filter_gains()
 };
 // The figures cached for `key`, if any. Does not throw.
 std::optional<FilterFigures> cached_figures(const FilterKey& key) noexcept;

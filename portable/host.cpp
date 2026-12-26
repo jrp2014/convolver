@@ -32,22 +32,22 @@
 namespace convolver {
 using detail::clamp_gain_db;
 using detail::clamp_mix;
+using detail::counts;
 using detail::gain_from_db;
 using detail::own_dry;
 namespace {
-std::string count(std::size_t n, const char* noun) {
-    return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
-}
-std::string counts(std::size_t inputs, std::size_t outputs) {
-    return count(inputs, "input") + " and " + count(outputs, "output");
-}
 using detail::Advice;
 using detail::advice_text;
 // EDGE-3: what plays on `host`: the accepted filter itself, shared; one with
 // one input and one output on each of the host's channels, laid out only
 // when a processor is built from it, so a filter that plays on with its
 // history is never copied (PLUG-57).
-HostPlayback played_on(std::shared_ptr<const Configuration> c, const HostLayout& host);
+HostPlayback played_on(std::shared_ptr<const Configuration> c, const HostLayout& host) {
+    auto playback = filter_playback(std::move(c));
+    if (plays_on_each_channel(*playback.filter, host))
+        playback.each_channel = host.inputs;
+    return playback;
+}
 struct Mismatch {
     HostFailureKind kind;
     Advice why;
@@ -60,14 +60,8 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
     if (c.sample_rate != host.sample_rate || host.fractional_rate != 0) {
         const auto made = std::to_string(c.sample_rate) + " Hz", runs = host_rate_text(host);
         if (host.fractional_rate != 0) // VST3-9: no filter can be made for it.
-            return Mismatch{
-                HostFailureKind::sample_rate,
-                {.problem = filter + " is for " + made + ", and the host runs at " + runs,
-                 .cause =
-                     "Convolver never resamples, and filters are made for a whole number of hertz, "
-                     "so none plays at the host's rate.",
-                 .fix = "Set the host's project or audio device to " + made + ". " +
-                        std::string(detail::host_playback_rate_fix)}};
+            return Mismatch{HostFailureKind::sample_rate,
+                            detail::fractional_rate_advice(filter, c.sample_rate, host)};
         return Mismatch{HostFailureKind::sample_rate,
                         {.problem = filter + " is for " + made + ", and the host runs at " + runs,
                          .cause = "Convolver never resamples.",
@@ -107,21 +101,6 @@ std::optional<Mismatch> mismatch(const Configuration& c, const HostLayout& host,
         return Mismatch{HostFailureKind::channels, std::move(a)};
     }
     return std::nullopt;
-}
-// DIAG-41: the settings of `host` that a mismatch() or list_mismatch()
-// message names (HostFailure::host): a single filter's names the rate or
-// the channels, by its kind; a list's names both.
-HostLayout named_settings(const HostLayout& host, HostFailureKind kind, bool list) {
-    HostLayout named;
-    if (list || kind == HostFailureKind::sample_rate) {
-        named.sample_rate = host.sample_rate;
-        named.fractional_rate = host.fractional_rate;
-    }
-    if (list || kind == HostFailureKind::channels) {
-        named.inputs = host.inputs;
-        named.outputs = host.outputs;
-    }
-    return named;
 }
 // EDGE-1: the entry of `list` a host start plays (detail::pick_entry(), as a
 // chosen list's entry has always been chosen), and whether as true stereo;
@@ -278,16 +257,6 @@ static_assert(speaker_words.size() == identity::speakers.size());
 std::string speaker_name(std::size_t bit) {
     return std::string(speaker_words[bit]) + " (" + std::string(identity::speakers[bit].wav) + ")";
 }
-std::string speaker_list(std::uint32_t mask) {
-    std::string names;
-    for (std::size_t bit = 0; bit < identity::speakers.size(); ++bit)
-        if (mask & (1U << bit)) {
-            if (!names.empty())
-                names += ' ';
-            names += identity::speakers[bit].wav;
-        }
-    return names;
-}
 // The speaker of each channel, in bus order (bit order).
 std::vector<std::size_t> speaker_bits(std::uint32_t mask) {
     std::vector<std::size_t> bits;
@@ -295,6 +264,15 @@ std::vector<std::size_t> speaker_bits(std::uint32_t mask) {
         if (mask & (1U << bit))
             bits.push_back(bit);
     return bits;
+}
+std::string speaker_list(std::uint32_t mask) {
+    std::string names;
+    for (const auto bit : speaker_bits(mask)) {
+        if (!names.empty())
+            names += ' ';
+        names += identity::speakers[bit].wav;
+    }
+    return names;
 }
 // Layouts such as 5.1 and quadraphonic are written with back (BL BR) or side
 // (SL SR) speakers for the same surround pair. In a layout with side speakers
@@ -307,15 +285,21 @@ std::size_t compared_as(std::size_t bit, std::uint32_t mask) {
     return bit;
 }
 std::string hex(std::uint32_t n) {
-    static constexpr char digits[] = "0123456789ABCDEF";
-    std::string text;
-    do {
-        text.insert(text.begin(), digits[n % 16]);
-        n /= 16;
-    } while (n);
-    return "0x" + text;
+    std::array<char, 11> text{};
+    std::snprintf(text.data(), text.size(), "0x%X", static_cast<unsigned>(n));
+    return text.data();
 }
 } // namespace
+
+Advice detail::fractional_rate_advice(const std::string& filter, int rate, const HostLayout& host) {
+    const auto made = std::to_string(rate) + " Hz";
+    return {.problem =
+                filter + " is for " + made + ", and the host runs at " + host_rate_text(host),
+            .cause = "Convolver never resamples, and filters are made for a whole number of hertz, "
+                     "so none plays at the host's rate.",
+            .fix = "Set the host's project or audio device to " + made + ". " +
+                   std::string(host_playback_rate_fix)};
+}
 
 Advice preparation_message(Advice why) {
     why.problem = "the filter could not be prepared" +
@@ -368,8 +352,7 @@ std::vector<std::string> speaker_name_list(std::uint32_t mask, std::size_t chann
         return names;
     for (const auto bit : speaker_bits(mask)) {
         std::string name(speaker_words[bit]);
-        if (!name.empty())
-            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
         names.push_back(std::move(name));
     }
     return names;
@@ -494,21 +477,19 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     // already.
     if (const auto cached = detail::cached_figures({identity, keyed})) {
         peak = cached->peak;
-        noise = cached->noise;
         tail = cached->tail;
         silent = cached->silent;
         gains = cached->gains;
         return;
     }
-    // PERF-27: the peak and noise gain from one pass over the kernels.
+    // PERF-27: the peak, and the noise gain for gains_for(), from one pass.
     const auto sums = detail::kernel_sums(*filter);
     peak = sums.peak;
-    noise = sums.noise_gain;
     // Validates the filter, which throws for one HostFilter must refuse.
     tail = detail::configuration_tail_frames(*filter, nonfinite_path);
-    gains = gains_for(*filter, peak, noise);
+    gains = gains_for(*filter, peak, sums.noise_gain);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
-    detail::cache_figures({identity, keyed}, {peak, noise, tail, silent, gains});
+    detail::cache_figures({identity, keyed}, {peak, tail, silent, gains});
 }
 
 const char* gain_mode_label(GainMode mode) noexcept {
@@ -545,15 +526,6 @@ HostPlayback filter_playback(std::shared_ptr<const Configuration> c) {
 HostPlayback filter_playback(Configuration c) {
     return filter_playback(std::make_shared<const Configuration>(std::move(c)));
 }
-
-namespace {
-HostPlayback played_on(std::shared_ptr<const Configuration> c, const HostLayout& host) {
-    auto playback = filter_playback(std::move(c));
-    if (plays_on_each_channel(*playback.filter, host))
-        playback.each_channel = host.inputs;
-    return playback;
-}
-} // namespace
 
 HostPlayback unfiltered_playback(const HostLayout& host, bool failed, bool dry) {
     return {std::make_shared<const Configuration>(unfiltered_configuration(host, failed)),
@@ -689,15 +661,11 @@ HostSnapshot HostFilter::snapshot() const {
     saved.failed = failed();
     if (current_.filter)
         saved.preset_name = accepted_.preset;
-    if (list_)
-        saved.list = list_;
-    else
-        saved.configuration = current_.filter;
     // PERF-84: what HostFilter holds was validated when it was accepted.
     if (list_)
-        saved.validated = list_;
+        saved.validated = saved.list = list_;
     else
-        saved.validated = current_.filter;
+        saved.validated = saved.configuration = current_.filter;
     return saved;
 }
 
@@ -958,7 +926,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // (the plug-in's channel limit, damaged state, size,
                     // preparation) hold whatever the host.
                     refuse(m->kind, std::move(m->why), request, found.named,
-                           named_settings(*host, m->kind, found.list), found.list);
+                           detail::named_settings(
+                               *host, found.list || m->kind == HostFailureKind::sample_rate,
+                               found.list || m->kind == HostFailureKind::channels),
+                           found.list);
                 }
                 // Kept, as activation() keeps a filter that does not suit.
                 kept_failure = unsuited_failure(std::move(found), request);
@@ -1415,12 +1386,6 @@ Advice fault_advice(const HostFaults& f, bool held) {
     return advice;
 }
 
-std::string fault_message(const HostFaults& f) {
-    if (!f.any())
-        return {};
-    return "While audio played: " + fault_lines(f) + " " + fault_clears;
-}
-
 bool HostFaultReport::held() const noexcept {
     return shows_failure(status);
 }
@@ -1439,7 +1404,7 @@ std::string fault_message(const HostFaultReport& r) {
         return "While audio played around a filter change: " + fault_lines(r.faults) +
                " The new filter started afresh, so the status shows only those met after it took "
                "over.";
-    return fault_message(r.faults);
+    return "While audio played: " + fault_lines(r.faults) + " " + fault_clears;
 }
 
 std::optional<double> applied_gain_db(const HostSettings& settings,
@@ -1455,18 +1420,17 @@ std::optional<double> applied_gain_db(const HostSettings& settings,
     return clamp_gain_db(settings.gain_db);
 }
 
-UnfilteredSound unfiltered_sound(const HostSettings& settings, bool identity) {
+UnfilteredSound unfiltered_sound(const HostSettings& settings) {
     // Without a filter, Estimated and Clip-safe play 0 dB (FilterGains).
     const double mix = clamp_mix(settings.mix),
                  db = applied_gain_db(settings, FilterGains{}).value_or(0);
     UnfilteredSound sound;
-    sound.silent = !identity && mix == 1;
-    sound.unchanged = mix == 0 || (identity && db == 0);
-    if (sound.silent || sound.unchanged)
+    sound.unchanged = mix == 0 || db == 0;
+    if (sound.unchanged)
         return sound;
-    // As HostProcessor::process() mixes them: Gain on the filtered path (the
-    // input itself, or silence), and the rest of Mix as the dry input.
-    const double level = (identity ? mix * gain_from_db(db) : 0.0) + (1 - mix);
+    // As HostProcessor::process() mixes them: Gain on the input as the
+    // filtered path, and the rest of Mix as the dry input.
+    const double level = mix * gain_from_db(db) + (1 - mix);
     // One decimal, or two significant digits for a change too small to show
     // in one ("-0.0087 dB", not "-0.0 dB").
     const double db_out = 20 * std::log10(level);
@@ -1537,9 +1501,7 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
     }
     return "the filter could not be loaded.";
 }
-} // namespace
 
-namespace {
 // PLUG-44: what a filter that waits for settings that suit it waits for,
 // completing "Silent, waiting for ": "44100 Hz: the host runs at 48000 Hz.".
 // DIAG-34: a list waits for any of its entries ("44100 or 96000 Hz").
@@ -1697,19 +1659,6 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
     const auto& failure = filter.shown_failure();
     const bool dry_unknown =
         !host && dry_rule != HostDrySignal::failed_load && clamp_mix(settings.mix) < 1;
-    // PLUG-36 (jrp, 20 November 2026): bypass plays the untouched input
-    // wherever there is a dry signal, so when no filter is heard the line
-    // keeps the failure visible and says that bypass is on and what it plays.
-    const bool bypass_dry = bypassed && dry_known;
-    // What plays with no filter heard, before the reason: "Silent: " only
-    // when Mix lets no dry signal through.
-    const auto silent_words = [&]() -> std::string {
-        if (dry_unknown)
-            return "Load failed, no filter plays: ";
-        if (dry_known && !unfiltered_sound(settings, false).silent)
-            return "Load failed, only the dry signal plays: ";
-        return "Silent: ";
-    };
     // Which status, in the one order host_status_value() gives; then its words.
     line.status = host_status_value(filter, host, settings, bypassed);
     const auto& f = failure;
@@ -1720,24 +1669,12 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text = "Silent: an earlier load failed." + std::string(details);
             break;
         }
-        {
-            // A filter the adapter could not start has no processor, so nothing
-            // plays, not even Mix's dry share (the independent review).
-            if (f->silent && f->kind != HostFailureKind::activation && bypass_dry) {
-                auto reason = short_reason(*f, host);
-                if (!reason.empty())
-                    reason[0] =
-                        static_cast<char>(std::toupper(static_cast<unsigned char>(reason[0])));
-                // No room for the log's pointer: the window's report and the log
-                // give the details.
-                line.text = "Load failed. Bypass is on: only the dry signal plays. " + reason;
-            } else {
-                line.text = (!f->silent ? "Load failed, previous filter kept: "
-                             : f->kind == HostFailureKind::activation ? std::string("Silent: ")
-                                                                      : silent_words()) +
-                            short_reason(*f, host) + details;
-            }
-        }
+        // Activation: a filter the adapter could not start has no processor.
+        line.text = (!f->silent ? "Load failed, previous filter kept: "
+                     : f->kind != HostFailureKind::activation && dry_unknown
+                         ? "Load failed, no filter plays: "
+                         : "Silent: ") +
+                    short_reason(*f, host) + details;
         break;
     case HostStatus::fault:
         line.text = "Audio fault: " + short_fault(filter.faults()) + details;
@@ -1833,7 +1770,7 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text = "No filter: silent, as inputs and outputs differ." + load;
         else if (bypassed)
             line.text = "No filter. Bypass is on: audio passes unchanged." + load;
-        else if (const auto sound = unfiltered_sound(settings, true); !sound.unchanged)
+        else if (const auto sound = unfiltered_sound(settings); !sound.unchanged)
             line.text = "No filter: audio passes at " + sound.level + " (Gain and Mix)." + load;
         else
             line.text = "No filter: audio passes unchanged." + load;

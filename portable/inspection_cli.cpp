@@ -3,7 +3,7 @@
 #include "advice.hpp"
 #include "cli_files.hpp"
 #include "config_parse.hpp"
-#include "convolver/host.hpp"
+#include "convolver/inspection.hpp"
 #include "convolver/io.hpp"
 #include "convolver_identities.hpp"
 #include "convolver_version.hpp"
@@ -22,6 +22,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -226,6 +227,10 @@ class Json {
             throw std::runtime_error("cannot format a measurement");
         raw(std::string_view(buffer.data(), static_cast<std::size_t>(end - buffer.data())));
     }
+    void measurement(std::string_view name, auto v) {
+        key(name);
+        number(v);
+    }
     template <class T> void array(const std::vector<T>& values) {
         open('[');
         for (const auto v : values)
@@ -259,6 +264,11 @@ class Json {
         key(name);
         n ? value(n) : null();
     }
+    // A file's path, null for none.
+    void path(std::string_view name, const std::filesystem::path& p) {
+        key(name);
+        p.empty() ? null() : value(utf8_generic_string(p));
+    }
     void objects(std::string_view name, const auto& entries, auto write) {
         key(name);
         open('[');
@@ -283,11 +293,7 @@ class Json {
 };
 
 void position(Json& j, const SourcePosition& p) {
-    j.key("file");
-    if (p.file.empty())
-        j.null();
-    else
-        j.value(utf8_generic_string(p.file));
+    j.path("file", p.file);
     j.nonzero("line", p.line);
     j.nonzero("column", p.column);
 }
@@ -354,8 +360,7 @@ void response(Json& j, const InspectedResponse& inspected) {
         j.close('}');
         j.objects("paths", p.paths, [&](Json& json, const PathResponse& path) {
             json.field("path", inspected.report_path[path.index]);
-            json.key("gain");
-            json.number(path.gain);
+            json.measurement("gain", path.gain);
             json.key("magnitude_db");
             if (path.magnitude_db.empty())
                 json.null();
@@ -365,22 +370,17 @@ void response(Json& j, const InspectedResponse& inspected) {
         j.key("impulse");
         j.open('{');
         if (!p.silent) {
-            j.key("first_arrival_s");
-            j.number(at(p.first_arrival_frame));
+            j.measurement("first_arrival_s", at(p.first_arrival_frame));
             j.field("first_arrival_frame", p.first_arrival_frame);
             j.field("first_arrival_polarity", p.first_arrival > 0 ? "positive" : "negative");
-            j.key("peak_s");
-            j.number(at(p.peak_frame));
-            j.key("peak");
-            j.number(p.peak);
+            j.measurement("peak_s", at(p.peak_frame));
+            j.measurement("peak", p.peak);
             j.field("peak_polarity", p.peak > 0 ? "positive" : "negative");
-            j.key("end_60_db_s");
-            j.number(at(p.end_60_db_frame));
+            j.measurement("end_60_db_s", at(p.end_60_db_frame));
         }
         j.field("start_frame", p.start_frame);
         j.numbers("start", p.start);
-        j.key("envelope_frames_per_column");
-        j.number(p.envelope_frames_per_column);
+        j.measurement("envelope_frames_per_column", p.envelope_frames_per_column);
         j.numbers("envelope_db", p.envelope_db);
         j.close('}');
         j.numbers("magnitude_db", p.magnitude_db);
@@ -396,8 +396,7 @@ void response(Json& j, const InspectedResponse& inspected) {
             j.open('{');
             j.key("centre_hz");
             b == 0 ? j.null() : j.number(decay_band_centres_hz[b]);
-            j.key("span_s");
-            j.number(static_cast<double>(t.limit_frames) / rate);
+            j.measurement("span_s", static_cast<double>(t.limit_frames) / rate);
             j.numbers("decay_db", p.decay_db[b]);
             j.key("range_db");
             t.range_db ? j.number(*t.range_db) : j.null();
@@ -427,19 +426,13 @@ void response(Json& j, const InspectedResponse& inspected) {
                 if (time.fit) {
                     const auto& f = *time.fit;
                     j.open('{');
-                    j.key("seconds");
-                    j.number(f.seconds);
+                    j.measurement("seconds", f.seconds);
                     j.field("samples", f.samples);
-                    j.key("first_db");
-                    j.number(f.first_db);
-                    j.key("last_db");
-                    j.number(f.last_db);
-                    j.key("largest_step_db");
-                    j.number(f.step_db);
-                    j.key("nonlinearity_per_mille");
-                    j.number(f.nonlinearity);
-                    j.key("end_margin_db");
-                    j.number(f.end_margin_db);
+                    j.measurement("first_db", f.first_db);
+                    j.measurement("last_db", f.last_db);
+                    j.measurement("largest_step_db", f.step_db);
+                    j.measurement("nonlinearity_per_mille", f.nonlinearity);
+                    j.measurement("end_margin_db", f.end_margin_db);
                     j.close('}');
                 } else {
                     j.null();
@@ -475,11 +468,7 @@ void configuration(Json& j, const InspectedConfiguration& c,
         json.field("reference", p.reference);
         json.nonzero("line", p.location.line);
         json.nonzero("column", p.location.column);
-        json.key("resolved");
-        if (p.resolved.empty())
-            json.null();
-        else
-            json.value(utf8_generic_string(p.resolved));
+        json.path("resolved", p.resolved);
         json.field("channel", p.ir_channel);
         json.field("sample_rate", p.ir_sample_rate);
         json.field("file_channels", p.ir_file_channels);
@@ -696,11 +685,7 @@ Json serialize_report(const InspectionReport& r, bool validate, bool warnings_as
     j.nonzero("expected_output_channels", r.options.expected_outputs);
     j.field("block_frames", r.options.latency_frames);
     j.field("reason", r.selection_reason);
-    j.key("selected");
-    if (r.selected)
-        j.value(utf8_generic_string(*r.selected));
-    else
-        j.null();
+    j.path("selected", r.selected.value_or(std::filesystem::path()));
     j.objects("traversal", r.traversal, [](Json& json, const SelectionStep& s) {
         json.field("file", utf8_generic_string(s.file));
         json.objects("include_chain", s.include_chain, position);
@@ -820,12 +805,6 @@ std::vector<std::string> positions(std::uint32_t mask, std::size_t count) {
         return named;
     return default_positions(count);
 }
-std::string joined(const std::vector<std::string>& names) {
-    std::string text;
-    for (const auto& name : names)
-        text += (text.empty() ? "" : " ") + name;
-    return text;
-}
 // Text for a # comment line: a control character (a newline in --name,
 // say) would end the comment and start configuration, so it becomes '?'.
 std::string comment_text(std::string text) {
@@ -883,7 +862,7 @@ std::string layouts_text() {
 struct PipeWireRequest {
     std::string description, target;
 };
-// The configuration text for the selected entry `c` of the filter at `path`.
+// The configuration text for the filter at `path`, played by `layout`.
 std::string pipewire_text(const std::filesystem::path& path, const identity::Layout& layout,
                           std::uint32_t mask, const PipeWireRequest& request, bool named) {
     const auto inputs = static_cast<std::size_t>(layout.inputs);
@@ -921,9 +900,10 @@ std::string pipewire_text(const std::filesystem::path& path, const identity::Lay
     out += "        ]\n";
     out += "      }\n";
     out += "      capture.props = { node.name = " + spa_string(name) +
-           " media.class = Audio/Sink audio.position = [ " + joined(capture) + " ] }\n";
+           " media.class = Audio/Sink audio.position = [ " + detail::joined(capture, " ") +
+           " ] }\n";
     out += "      playback.props = { node.name = " + spa_string(name + ".output") +
-           " node.passive = true audio.position = [ " + joined(playback) + " ]" +
+           " node.passive = true audio.position = [ " + detail::joined(playback, " ") + " ]" +
            (request.target.empty() ? "" : " target.object = " + spa_string(request.target)) +
            " }\n";
     out += "    }\n";

@@ -16,8 +16,7 @@
 
 // The plug-ins' host layer (Convolver::host). REL-19: not installed with the
 // library, and not a library API: it changes with the plug-ins, in any
-// version. The installed library is engine.hpp, advice.hpp, io.hpp and
-// inspection.hpp.
+// version. The installed library is engine.hpp, io.hpp and inspection.hpp.
 namespace convolver {
 // PLUG-10: the settings every adapter offers as host parameters
 // (docs/develop/plugin-contract.md#settings). The defaults leave the sound as
@@ -98,7 +97,6 @@ const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-s
 // (Static)". The log and messages keep gain_mode_name().
 const char* gain_mode_label(GainMode) noexcept;
 
-// Versioned self-contained host state. All codec calls are control-thread only.
 // EDGE-1: one entry of a configuration list a plug-in keeps whole, so that
 // each host start chooses the entry that suits the host's rate and channel
 // counts again, with the original files gone (the list's import keeps each
@@ -135,6 +133,7 @@ inline constexpr std::size_t host_list_channels = 16;
 // refuse a list.
 std::string list_label(std::string_view name);
 
+// Versioned self-contained host state. All codec calls are control-thread only.
 struct HostState {
     // Absent means an empty instance: identity at the host's rate and layout for
     // equal counts, otherwise (or when failed is set) silence.
@@ -144,7 +143,7 @@ struct HostState {
     bool bypass = false;
     // A load failed and nothing was accepted, so the instance plays silence;
     // saved so that reopening a project stays silent. Never with a configuration.
-    // Encoded as version 2; all other states stay version 1.
+    // Encoded as version 2 when nothing below needs a later one.
     bool failed = false;
     // Saved and applied by the VST3 adapter only (VST3-4): the settings its
     // parameters held. Encoded as version 3 whenever present, defaults
@@ -253,10 +252,6 @@ void encode_host_state(const HostStateView&, std::span<std::byte> into);
 // float compared by its bits as configuration_identity() hashes it and the
 // state stores it, so a signed-zero route gain differs from a positive zero.
 bool same_configuration(const Configuration&, const Configuration&) noexcept;
-// VST3-31 (jrp's review of 7bd024f, §2.1): whether encode_host_state() would
-// write the same bytes for both, compared in place, without encoding or
-// allocating. Both must be states it can encode: neither is checked.
-bool same_host_state(const HostStateView&, const HostStateView&) noexcept;
 // PLUG-12: the size in bytes encode_host_state() writes for this state,
 // counted without encoding or allocating. It may exceed max_host_state_bytes;
 // such state cannot be saved (saturates at SIZE_MAX).
@@ -644,9 +639,6 @@ struct HostFaults {
     }
     bool operator==(const HostFaults&) const = default;
 };
-// What happened, why and what to change, for the log: one sentence per kind
-// of fault. Empty when there are none.
-std::string fault_message(const HostFaults&);
 // PLUG-10: what one output actually played, measured by HostProcessor::process()
 // on the audio thread from the samples it writes (bypass and Mix included),
 // without locking or allocating. Magnitudes are linear: 1 is full scale.
@@ -833,13 +825,6 @@ class HostFilter {
     // accepted; false without one. Selects filter_notice()'s warning.
     bool filter_plays_silence() const noexcept {
         return current_.silent;
-    }
-    // PLUG-52: filter()'s gain for steady noise on every input (the largest
-    // output's root sum of squared taps), found when it was accepted; 0
-    // without one. Far below filter_peak() for a long reverb, whose bound
-    // music rarely nears.
-    double filter_noise_gain() const noexcept {
-        return current_.noise;
     }
     // configuration_tail_frames() of filter(), found when it was accepted; 0
     // without one. The tail an adapter reports while no processor plays; a
@@ -1114,7 +1099,6 @@ class HostFilter {
     struct AcceptedFilter {
         std::shared_ptr<const Configuration> filter; // filter()
         double peak = 0;                             // filter_peak()
-        double noise = 0;                            // filter_noise_gain()
         std::size_t tail = 0;                        // filter_tail()
         FilterGains gains;                           // gains()
         std::uint64_t identity = 0;                  // filter_identity()
@@ -1239,12 +1223,9 @@ inline constexpr std::size_t max_status_text = 127; // VST3's String128, less it
 // is not known (VST3 before activation, AU before initialization).
 // `log_written` false (host_log_written()) says the Convolver log could not
 // be written, instead of pointing to it. `settings` are the instance's Gain
-// and Mix (PLUG-10): without a filter, or after a failed load, the text says
-// what they let through (the input at a changed level, or the dry signal),
-// not only what the filter does. `bypassed`: the instance is bypassed; a load
-// failure or a fault still comes first, as both need attention, and when no
-// filter is heard the text says what bypass plays (the untouched input where
-// there is a dry signal; PLUG-36).
+// and Mix (PLUG-10): without a filter the text says how they change the
+// input that passes. `bypassed`: the instance is bypassed; a load failure or
+// a fault still comes first, as both need attention.
 // `chooses_files`: the plug-in has a window that chooses filter files, so
 // with no filter the text names choosing one before a preset (PLUG-33).
 // `latency_in_use`: the latency the processor plays at, where the adapter

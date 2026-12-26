@@ -613,9 +613,9 @@ void filter_contract() {
             "failed replacement lost the working filter");
     require(running.error().find("the filter could not be prepared") == 0 &&
                 !running.failure()->silent &&
-                failure_consequence(*running.failure(), &stereo, {}, true, false) ==
+                failure_consequence(*running.failure(), &stereo, true, false) ==
                     "The previous filter keeps playing." &&
-                failure_consequence(*running.failure(), nullptr, {}, true, false) ==
+                failure_consequence(*running.failure(), nullptr, true, false) ==
                     "The previous filter is kept.",
             "failed replacement not explained");
 
@@ -1156,8 +1156,8 @@ void wider_inputs() {
             "a kept crossover that does not suit the host has a dry signal");
     require(host_status(kept, slower, true, {0, .5}).text.rfind("Silent, waiting for ", 0) == 0,
             "status: " + host_status(kept, slower, true, {0, .5}).text);
-    require(failure_consequence(*kept.failure(), &slower, {0, .5}, dry_signal(kept, slower),
-                                false) == "Convolver plays silence.",
+    require(failure_consequence(*kept.failure(), &slower, dry_signal(kept, slower), false) ==
+                "Convolver plays silence.",
             "a kept crossover is said to play the dry signal");
     for (const float m : {0.f, 1.f}) {
         HostProcessor q(silent_crossover, 32, HostSettings{0, m, 64}, 6);
@@ -2276,8 +2276,7 @@ void processing_faults() {
                 message.find("Lower the level") != std::string::npos &&
                 message.find("invalid samples") == std::string::npos,
             "overflow message");
-    require(fault_message(HostFaults{}).empty() && fault_message(HostFaultReport{}).empty(),
-            "message without faults");
+    require(fault_message(HostFaultReport{}).empty(), "message without faults");
     // Latched: nothing new to log, and the status stays until a load or start.
     require(!f.observe(host.faults()).any() && host_status(f, layout).status == HostStatus::fault,
             "fault not latched");
@@ -2343,7 +2342,7 @@ void processing_faults() {
                 host_status(f, layout).text.find("invalid input samples") != std::string::npos,
             "counts after activation");
     HostFaults every{3, 2, 1};
-    const auto all = fault_message(every);
+    const auto all = fault_message(HostFaultReport{every});
     require(all.find("(2 times)") != std::string::npos &&
                 all.find("the host sent invalid samples (3 times). Cause: Samples that are not a "
                          "number, infinite or beyond the 32-bit float range") !=
@@ -2508,13 +2507,13 @@ void shared_filter() {
     // Refused: the accepted filter is the same object, unchanged, with the
     // figures a window shows for it (PLUG-63: kept with the filter).
     const auto second = f.filter();
-    const auto peak = f.filter_peak(), noise = f.filter_noise_gain();
+    const auto peak = f.filter_peak();
     const auto tail = f.filter_tail();
     const auto kept_figures = [&] {
-        return f.filter_peak() == peak && f.filter_noise_gain() == noise &&
-               f.filter_tail() == tail && f.filter_identity() == configuration_identity(mono(.25f));
+        return f.filter_peak() == peak && f.filter_tail() == tail &&
+               f.filter_identity() == configuration_identity(mono(.25f));
     };
-    require(peak > 0 && noise > 0 && tail > 0, "the accepted filter has no figures");
+    require(peak > 0 && tail > 0, "the accepted filter has no figures");
     auto slow = mono();
     slow.sample_rate = 44100;
     try {
@@ -2910,7 +2909,8 @@ void status_lines() {
 
     // The log lines adapters write.
     HostFilter g(8);
-    require(loaded_line(g, true) == "Request 0: Loaded a saved project or preset with no filter." &&
+    require(loaded_line(g, stereo) ==
+                    "Request 0: Loaded a saved project or preset with no filter." &&
                 contains(started_line(g, stereo, 512, nullptr, false),
                          "Started at 48000 Hz, 2 in, 2 out, blocks of up to 512 frames. No "
                          "filter. Audio passes unchanged.") &&
@@ -2957,13 +2957,13 @@ void status_lines() {
             x.load(HostState{slow_crossover}, crossover_bus);
         } catch (const std::invalid_argument&) {
         }
-        require(failure_consequence(*x.failure(), &crossover_bus, {}, dry_signal(x, crossover_bus),
-                                    true) ==
-                    "The previous filter is kept. Bypass is on: the outputs are silent.",
-                "bypassed refusal of a crossover");
+        require(
+            failure_consequence(*x.failure(), &crossover_bus, dry_signal(x, crossover_bus), true) ==
+                "The previous filter is kept. Bypass is on: the outputs are silent.",
+            "bypassed refusal of a crossover");
     }
     g.load(HostState{other_rate}, std::nullopt);
-    require(loaded_line(g, false) ==
+    require(loaded_line(g, std::nullopt) ==
                 "Request 1: Loaded a filter for 44100 Hz, 2 in, 2 out; waiting "
                 "for audio settings from the host.",
             "unchecked load line");
@@ -2990,7 +2990,7 @@ void status_lines() {
     }
     require(accepted_line(g, std::nullopt, stereo, HostRequestKind::session,
                           HostLoadCheck::keep_until_suited, true, HostSettings{}, false) ==
-                loaded_line(g, false) +
+                loaded_line(g, std::nullopt) +
                     " Restored settings: gain 0 dB, mix 100% wet, latency 0 frames. The host "
                     "said it is restoring a project, so its channels and rate may still change; "
                     "Convolver keeps it and checks it each time the host starts the plug-in." +
@@ -3047,7 +3047,7 @@ void status_lines() {
                 contains(started_line(g, stereo, 64, nullptr, false), "Convolver never resamples"),
             "silent start line does not explain");
     g.load(saved_failure, stereo);
-    require(contains(loaded_line(g, true), "Convolver plays silence: no filter is stored"),
+    require(contains(loaded_line(g, stereo), "Convolver plays silence: no filter is stored"),
             "saved failure load line");
 
     // The file: one dated line per message, with the version and format, and
@@ -3284,9 +3284,7 @@ void figures_cached() {
     };
     // Everything a filter's figures give, as HostFilter keeps them.
     const auto same_figures = [](const HostFilter& f, const HostFilter& g) {
-        return f.filter_peak() == g.filter_peak() &&
-               f.filter_noise_gain() == g.filter_noise_gain() &&
-               f.filter_tail() == g.filter_tail() &&
+        return f.filter_peak() == g.filter_peak() && f.filter_tail() == g.filter_tail() &&
                f.filter_plays_silence() == g.filter_plays_silence() && f.gains() == g.gains();
     };
     const auto a = filter(1), b = filter(2);

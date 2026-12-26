@@ -493,12 +493,9 @@ int main() {
             }
         }
         {
-            // VST3-31 (jrp's review of 7bd024f, §2.1): same_host_state()
-            // says two states are the same exactly when their encodings are,
-            // across every field the state keeps: each version, a signed
-            // zero (route gain, impulse tap and setting), a gain mode that
-            // changes the version, a name, bypass, failed and a shared
-            // filter.
+            // PLUG-38: same_configuration() says two filters are the same
+            // exactly when their encodings are, a signed zero (route gain and
+            // impulse tap) included.
             const Configuration filter{
                 48000, 1, 1, 0, {}, {}, {{{1.f, .5f}, {{0, 1.f}}, {{0, 1.f}}}}};
             auto negative_zero = filter;
@@ -517,56 +514,14 @@ int main() {
             zero_tap.paths[0].impulse[1] = 0.f;
             auto negative_zero_tap = filter;
             negative_zero_tap.paths[0].impulse[1] = -0.f;
-            const auto shared = std::make_shared<const Configuration>(filter);
-            const HostSettings fresh_settings{};
-            auto minus_zero_gain = fresh_settings;
-            minus_zero_gain.gain_db = -0.0;
-            auto estimated = fresh_settings;
-            estimated.gain_mode = GainMode::estimate;
-            auto clip_safe = fresh_settings;
-            clip_safe.gain_mode = GainMode::no_clipping;
-            auto later = fresh_settings;
-            later.latency = 512;
-            auto half = fresh_settings;
-            half.mix = .5;
-            std::vector<HostState> states;
-            for (const auto* chosen : std::initializer_list<const Configuration*>{
-                     nullptr, &filter, &negative_zero, &zero, &delayed, &other_rate, &longer,
-                     &zero_tap, &negative_zero_tap})
-                for (const std::optional<HostSettings>& settings :
-                     {std::optional<HostSettings>{}, std::optional{fresh_settings},
-                      std::optional{minus_zero_gain}, std::optional{estimated},
-                      std::optional{clip_safe}, std::optional{later}, std::optional{half}})
-                    for (const char* name : {"", "Room", "Hall"})
-                        for (const bool bypass : {false, true}) {
-                            HostState entry;
-                            if (chosen)
-                                entry.configuration = *chosen;
-                            entry.settings = settings;
-                            entry.preset_name = name;
-                            entry.bypass = bypass;
-                            states.push_back(std::move(entry));
-                        }
-            HostState failed_state;
-            failed_state.failed = true;
-            states.push_back(failed_state);
-            std::vector<std::vector<std::byte>> encodings;
-            for (const auto& entry : states)
-                encodings.push_back(encode_host_state(entry));
-            for (std::size_t i = 0; i < states.size(); ++i)
-                for (std::size_t j = 0; j < states.size(); ++j)
-                    require(same_host_state(view_of(states[i]), view_of(states[j])) ==
-                                (encodings[i] == encodings[j]),
-                            "same_host_state() and the encodings disagree");
-            // The same filter shared (a plug-in's snapshot) and a copy of it.
-            const HostStateView borrowed(shared.get(), false, false, fresh_settings, "Room");
-            HostState copied;
-            copied.configuration = filter;
-            copied.settings = fresh_settings;
-            copied.preset_name = "Room";
-            require(same_host_state(borrowed, view_of(copied)) &&
-                        same_host_state(view_of(copied), borrowed),
-                    "a shared filter and its copy are not the same state");
+            std::vector<std::pair<Configuration, std::vector<std::byte>>> filters;
+            for (const auto& each : {filter, negative_zero, zero, delayed, other_rate, longer,
+                                     zero_tap, negative_zero_tap})
+                filters.emplace_back(each, encode_host_state(HostState{each}));
+            for (const auto& [a, a_bytes] : filters)
+                for (const auto& [b, b_bytes] : filters)
+                    require(same_configuration(a, b) == (a_bytes == b_bytes),
+                            "same_configuration() and the encodings disagree");
         }
         // PERF-53: a state written through a callback, or into storage of
         // its size, is the same bytes, and the streamed encoder holds no copy
@@ -674,7 +629,7 @@ int main() {
                         (*back.list)[1].filter->sample_rate == 44100 &&
                         (*back.list)[1].filter->paths[0].impulse == std::vector<float>{.5f},
                     "version-6 wire decoding");
-            require(same_host_state(view_of(back), view_of(listed)), "a decoded list differs");
+            require(encode_host_state(back) == wire_bytes, "a decoded list differs");
             const auto header = decode_host_state_header(wire_bytes, wire_bytes.size());
             require(header.list && !header.filter && header.preset_name.empty(),
                     "version-6 header");
@@ -686,7 +641,7 @@ int main() {
                 HostList{{1, true, true, "\xce\xa9.wav", one(48000, 1.f)},
                          {2, false, false, "b.cfg", one(48000, .25f)}});
             const auto renamed_back = decode_host_state(encode_host_state(renamed));
-            require(same_host_state(view_of(renamed_back), view_of(renamed)) &&
+            require(encode_host_state(renamed_back) == encode_host_state(renamed) &&
                         (*renamed_back.list)[0].ambisonic &&
                         (*renamed_back.list)[0].label == "\xce\xa9.wav",
                     "a named version-6 state");
@@ -695,8 +650,6 @@ int main() {
             require(named_header.preset_name == "Rooms" && named_header.settings &&
                         named_header.settings->latency == 256,
                     "a named version-6 header");
-            require(!same_host_state(view_of(renamed_back), view_of(listed)),
-                    "different lists compared equal");
             // Refused when written: a list with a filter, a failed load or
             // fewer than two entries; B-format without a sound file; an empty
             // label; positions not increasing.

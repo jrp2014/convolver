@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // EDGE-2: what a filter does from each input to each output, for
-// `convolver --inspect --response` and, later, the plug-in windows' display.
+// `convolver --inspect --response` and the plug-in windows' display.
 // Private (convolver_analysis), not part of the installed library.
 // Design: docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md,
 // "Computing the analysis".
@@ -170,7 +170,6 @@ struct ResponseCancelled : std::runtime_error {
 // The Measured line of each view, in plain words. `path_names` describes
 // each path (as "hall.wav channel 1") where the caller knows its source.
 struct ResponseSummary {
-    std::size_t pair = 0; // In FilterResponse::pairs.
     std::string impulse, frequency, phase, decay;
 };
 // The smoothing the Frequency line reads its levels at: a power average over

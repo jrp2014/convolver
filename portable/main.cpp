@@ -51,7 +51,7 @@ using convolver::detail::utf8_path;
 using convolver::detail::utf8_string;
 constexpr auto help = R"(Convolver portable CLI
 Usage: convolver --filter FILTER --input FILE --output FILE [options]
-       convolver --tune-fft NEW_WISDOM_FILE --block-size N [--fft-plan MODE]
+       convolver --tune-fft NEW_WISDOM_FILE [--fft-plan MODE] [--fft-time-limit S]
        convolver --inspect FILTER | --validate FILTER [options]  (see --inspect --help)
        convolver --compare OUTPUT EXPECTED  (see --compare --help)
 FILTER is an IR file (an impulse response in a WAV or other sound file), a .cfg
@@ -142,7 +142,7 @@ template <class Parse> auto usage_value(Parse parse) {
     throw convolver::detail::AdvisedError<std::runtime_error>(
         {.problem = std::move(problem), .cause = std::move(cause), .fix = std::move(fix)});
 }
-// `option` names the value in the problem ("--block", "--raw-input's sample
+// `option` names the value in the problem ("--block-size", "--raw-input's sample
 // rate"); `example` is the fix's example, by default `option` followed by 2.
 std::size_t count(std::string_view s, std::string_view option, std::string_view example = {},
                   std::size_t least = 1) {
@@ -491,10 +491,7 @@ bool same_stdin(const std::filesystem::path& output) {
            input_info.nFileIndexHigh == output_info.nFileIndexHigh &&
            input_info.nFileIndexLow == output_info.nFileIndexLow;
 #else
-    struct stat input_info{}, output_info{};
-    return fstat(STDIN_FILENO, &input_info) == 0 && S_ISREG(input_info.st_mode) &&
-           stat(output.c_str(), &output_info) == 0 && input_info.st_dev == output_info.st_dev &&
-           input_info.st_ino == output_info.st_ino;
+    return same_descriptor_file("/dev/stdin", output);
 #endif
 }
 // IO-17: a filter on a pipe is read whole into a temporary file and loaded
@@ -537,7 +534,7 @@ class PipedFilter {
         for (const auto* part : {&advice.problem, &advice.cause, &advice.fix, &advice.note})
             relative = relative || part->find(folder) != std::string::npos;
         if (relative) {
-            replace(advice.problem, utf8_string(folder_ / ""), ""); // DIAG-7, as above.
+            replace(advice.problem, utf8_string(folder_ / ""), ""); // DIAG-7 (utf8.hpp).
             advice.cause = "The filter came from a pipe, so Convolver read it into a temporary "
                            "file to load it, and a relative file name in it is looked for beside "
                            "that copy, not beside the pipe.";
@@ -793,26 +790,20 @@ int run(int argc, char** argv) {
                                    std::to_string(convolver::max_channel_count) + " channels.",
                                "Check the rate and channel count, such as --raw-input 48000 2.");
                 raw = convolver::RawSpec{static_cast<int>(rate), channels};
-            } else if (option == "--raw-format") {
+            } else if (option == "--raw-format" || option == "--raw-filter-format") {
                 audio_options = true;
+                const bool for_filter = option == "--raw-filter-format";
                 const auto name = value();
                 const auto parsed = convolver::parse_raw_encoding(name);
                 if (!parsed)
-                    bad_option("unsupported raw format: " + name, {},
+                    bad_option((for_filter ? "unsupported raw filter format: "
+                                           : "unsupported raw format: ") +
+                                   name,
+                               {},
                                "Use s16le, s24le, s32le, f32le or f64le, or the same with be for "
                                "big-endian.");
-                raw_encoding = *parsed;
-                raw_format = true;
-            } else if (option == "--raw-filter-format") {
-                audio_options = true;
-                const auto name = value();
-                const auto parsed = convolver::parse_raw_encoding(name);
-                if (!parsed)
-                    bad_option("unsupported raw filter format: " + name, {},
-                               "Use s16le, s24le, s32le, f32le or f64le, or the same with be for "
-                               "big-endian.");
-                raw_filter_encoding = *parsed;
-                raw_filter_format = true;
+                (for_filter ? raw_filter_encoding : raw_encoding) = *parsed;
+                (for_filter ? raw_filter_format : raw_format) = true;
             } else if (option == "--gain-db") {
                 audio_options = true;
                 auto text = value();

@@ -7,11 +7,9 @@
 #include "third_party/ooura/fftsg_double.hpp"
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <complex>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -1140,22 +1138,15 @@ std::vector<ResponseSummary> response_summaries(const FilterResponse& f,
     for (std::size_t i = 0; i < f.pairs.size(); ++i) {
         const auto& p = f.pairs[i];
         ResponseSummary s;
-        s.pair = i;
+        s.frequency = frequency_summary(f, i, smoothing);
         if (p.silent) {
-            s.impulse = s.frequency = s.phase = s.decay =
-                pair_name(p) + ": silent (every sample is zero).";
-        } else if (f.cell_edges_hz.empty()) {
-            s.impulse = impulse_words(p, f.sample_rate);
-            s.phase = pair_name(p) + ": no frequencies above 10 Hz at " +
-                      std::to_string(f.sample_rate) + " Hz.";
-            s.decay = decay_words(p, f.sample_rate);
+            s.impulse = s.phase = s.decay = s.frequency;
         } else {
             s.impulse = impulse_words(p, f.sample_rate);
-            s.phase = phase_words(p, f.cell_edges_hz, f.sample_rate);
+            s.phase = f.cell_edges_hz.empty() ? s.frequency
+                                              : phase_words(p, f.cell_edges_hz, f.sample_rate);
             s.decay = decay_words(p, f.sample_rate);
         }
-        if (!p.silent)
-            s.frequency = frequency_summary(f, i, smoothing);
         out.push_back(std::move(s));
     }
     return out;

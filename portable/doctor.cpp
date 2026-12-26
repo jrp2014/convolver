@@ -11,7 +11,6 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
-#include <iterator>
 #include <set>
 #include <system_error>
 
@@ -201,8 +200,6 @@ const char* machine_words(Machine machine) {
         return "64-bit x86 (x64)";
     case Machine::arm64:
         return "64-bit Arm";
-    case Machine::arm64ec:
-        return "64-bit Arm (Arm64EC)";
     case Machine::other:
         return "a processor Convolver does not support";
     case Machine::not_windows:
@@ -265,18 +262,9 @@ struct Folder {
     std::string label;
     bool hosts_64 = false; // Scanned by 64-bit hosts.
     bool hosts_32 = false;
-    std::vector<Copy> copies;
+    std::vector<Copy> copies{};
     bool present = false;
 };
-Folder folder_to_scan(fs::path path, std::string label, bool hosts_64, bool hosts_32) {
-    Folder folder;
-    folder.path = std::move(path);
-    folder.label = std::move(label);
-    folder.hosts_64 = hosts_64;
-    folder.hosts_32 = hosts_32;
-    return folder;
-}
-
 Binary inspect_binary(const fs::path& path) {
     Binary binary;
     binary.path = path;
@@ -1072,8 +1060,6 @@ Machine machine_in(std::string_view file) {
         return Machine::x64;
     case 0xaa64:
         return Machine::arm64;
-    case 0xa641:
-        return Machine::arm64ec;
     default:
         return Machine::other;
     }
@@ -1177,17 +1163,17 @@ Report make_report(const Computer& computer, const Places& places, const Registr
     const auto class_id = processor_class_id();
     Writer w(places);
     std::vector<Folder> folders;
-    folders.push_back(folder_to_scan(
-        places.user_vst3,
-        "Your account's VST3 folder, which hosts that follow the VST3 rules scan first", true,
-        true));
+    folders.push_back(
+        {places.user_vst3,
+         "Your account's VST3 folder, which hosts that follow the VST3 rules scan first", true,
+         true});
     if (computer.windows_64) {
-        folders.push_back(folder_to_scan(places.common_vst3_64,
-                                         "Shared VST3 folder for 64-bit hosts", true, false));
-        folders.push_back(folder_to_scan(places.common_vst3_32,
-                                         "Shared VST3 folder for 32-bit hosts", false, true));
+        folders.push_back(
+            {places.common_vst3_64, "Shared VST3 folder for 64-bit hosts", true, false});
+        folders.push_back(
+            {places.common_vst3_32, "Shared VST3 folder for 32-bit hosts", false, true});
     } else
-        folders.push_back(folder_to_scan(places.common_vst3_32, "Shared VST3 folder", false, true));
+        folders.push_back({places.common_vst3_32, "Shared VST3 folder", false, true});
     for (auto& folder : folders)
         scan(folder, class_id);
 

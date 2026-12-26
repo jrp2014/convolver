@@ -8,10 +8,6 @@
 using namespace convolver::view;
 
 namespace {
-// PLUG-73: the sizes the Windows window shares (layout in window_model.hpp).
-constexpr CGFloat value_field = layout::value_box; // A setting's typed value.
-constexpr CGFloat unit_field = layout::unit_width;
-
 bool plain_escape(NSEvent* event) {
     return event.type == NSEventTypeKeyDown &&
            !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
@@ -73,21 +69,10 @@ bool plain_escape(NSEvent* event) {
     chosen_ = [chosen copy];
     // The settings' own blocks, not self, so the rows hold no cycle.
     NSArray<CONVOLVER_SETTING*>* edited = settings_;
-    edits_.emplace(SettingEdits::Host{[edited](std::size_t i) {
-                                          ConvolverSettingGesture begin = edited[i].beginEdit;
-                                          if (begin)
-                                              begin();
-                                      },
-                                      [edited](std::size_t i) {
-                                          ConvolverSettingGesture end = edited[i].endEdit;
-                                          if (end)
-                                              end();
-                                      },
-                                      [edited](std::size_t i, double value) {
-                                          ConvolverSettingSetter set = edited[i].writeValue;
-                                          if (set)
-                                              set(value);
-                                      }});
+    edits_.emplace(
+        SettingEdits::Host{[edited](std::size_t i) { edited[i].beginEdit(); },
+                           [edited](std::size_t i) { edited[i].endEdit(); },
+                           [edited](std::size_t i, double value) { edited[i].writeValue(value); }});
     dragging_ = -1;
     resetting_ = -1;
     joined_ = NSNotFound;
@@ -192,15 +177,13 @@ bool plain_escape(NSEvent* event) {
             NSString* unit_name = [setting.unit
                 stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
             value.accessibilityLabel =
-                unit_name.length ? [NSString stringWithFormat:@"%@ (%@)", setting.name, unit_name]
-                                 : setting.name;
+                [NSString stringWithFormat:@"%@ (%@)", setting.name, unit_name];
             value.toolTip = @(value_box_help); // PLUG-52.
-            fixed_width(value, value_field);
+            fixed_width(value, layout::value_box);
             NSTextField* unit = label(body_font(), secondary_text());
-            unit.stringValue = [setting.unit
-                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            unit.stringValue = unit_name;
             unit.selectable = NO;
-            fixed_width(unit, unit_field);
+            fixed_width(unit, layout::unit_width);
             NSStackView* row =
                 stack(@[ track, value, unit ], NSUserInterfaceLayoutOrientationHorizontal, 8);
             row.distribution = NSStackViewDistributionFill;
@@ -208,18 +191,11 @@ bool plain_escape(NSEvent* event) {
         }
         control.tag = static_cast<NSInteger>(i);
         control.accessibilityLabel = setting.name;
-        NSString* name = setting.name;
-        const char* utf8_name = name.length ? name.UTF8String : "";
-        if (choices) {
-            // PLUG-65: Gain mode's and Latency's, shared with the Windows window.
-            const auto help = choice_help(utf8_name);
-            if (!help.empty())
-                control.toolTip = @(help.c_str());
-        } else {
-            // PLUG-52: what the slider does, then how to reset it.
-            const auto help = slider_help(utf8_name, "Option-click");
-            control.toolTip = help.empty() ? @"Option-click to reset." : @(help.c_str());
-        }
+        // PLUG-65: what each menu does; PLUG-52: what each slider does, then
+        // how to reset it. The Windows window shows the same words.
+        const char* name = setting.name.UTF8String;
+        const auto help = choices ? choice_help(name) : slider_help(name, "Option-click");
+        control.toolTip = @(help.c_str());
         [rows addObject:content];
         [controls addObject:control];
         [values addObject:value];
@@ -337,8 +313,6 @@ bool plain_escape(NSEvent* event) {
 // The user chose from a menu: the format passes the item's index to the host.
 - (void)choiceMade:(NSPopUpButton*)menu {
     const auto i = static_cast<NSUInteger>(menu.tag);
-    if (i >= settings_.count)
-        return;
     [self set:static_cast<double>(menu.indexOfSelectedItem) at:i];
     if (chosen_)
         chosen_();
@@ -353,8 +327,6 @@ bool plain_escape(NSEvent* event) {
 // mouse moves, as Windows' Ctrl-click does.
 - (void)settingChanged:(NSSlider*)slider {
     const auto i = static_cast<NSUInteger>(slider.tag);
-    if (i >= settings_.count)
-        return;
     NSEvent* event = NSApp.currentEvent;
     const NSEventType type = event.type;
     const BOOL mouse = type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged ||
@@ -400,9 +372,7 @@ bool plain_escape(NSEvent* event) {
 // AppKit sends this at the user's first change to a box's text, not when
 // the box gets focus.
 - (void)controlTextDidBeginEditing:(NSNotification*)note {
-    const NSInteger tag = static_cast<NSControl*>(note.object).tag;
-    if (tag >= 0)
-        edits_->typing(static_cast<NSUInteger>(tag));
+    edits_->typing(static_cast<NSUInteger>(static_cast<NSControl*>(note.object).tag));
 }
 
 // PLUG-115: a field editor treats Escape as completion even when there
@@ -429,8 +399,7 @@ bool plain_escape(NSEvent* event) {
         return NO;
     [self dropTyping:i];
     // Automation may have moved the setting since the last refresh.
-    ConvolverSettingGetter get = settings_[i].readValue;
-    const double value = get ? get() : NAN;
+    const double value = settings_[i].readValue();
     if (std::isfinite(value))
         controls_[i].doubleValue = [self position:value at:i];
     [self show:[self sliderValue:i] at:i];
@@ -447,9 +416,6 @@ bool plain_escape(NSEvent* event) {
     if (!value.editable)
         return;
     const auto i = static_cast<NSUInteger>(value.tag);
-    if (i >= settings_.count || ![controls_[i] isKindOfClass:[NSSlider class]])
-        return;
-    auto* slider = static_cast<NSSlider*>(controls_[i]);
     // A decimal comma reads as a point ("-6,5") and a unit typed after the
     // number ("-6 dB") is ignored, whatever the host's locale (the shared
     // window model, portable/window_model.hpp).
@@ -459,7 +425,7 @@ bool plain_escape(NSEvent* event) {
     if (typed.outcome == SettingEdits::Typed::Outcome::refused) {
         NSBeep();
     } else if (typed.outcome == SettingEdits::Typed::Outcome::set) {
-        slider.doubleValue = [self position:typed.value at:i];
+        controls_[i].doubleValue = [self position:typed.value at:i];
         [self show:typed.value at:i];
     }
     value.stringValue = [self number:[self sliderValue:i] of:settings_[i]];
@@ -471,10 +437,7 @@ bool plain_escape(NSEvent* event) {
     sampleRate_ = report.sample_rate;
     latencyWaits_ = report.latency_waits;
     latencyNextStart_ = report.latency_next_start;
-    ConvolverSettingGetter mode = nil;
-    if (joined_ != NSNotFound)
-        mode = settings_[joined_].readValue;
-    const double choice = mode ? mode() : NAN;
+    const double choice = joined_ != NSNotFound ? settings_[joined_].readValue() : NAN;
     const auto display = gain_display(choice, report.reported_gain_mode);
     _gainPending = display == GainDisplay::pending;
     gainNote_ = display == GainDisplay::automatic ? @(report.gain_note.c_str()) : @"";
@@ -487,8 +450,7 @@ bool plain_escape(NSEvent* event) {
         resetting_ = -1; // So did the resetting click.
     for (NSUInteger i = 0; i < settings_.count; ++i) {
         const BOOL dragging = dragging_ == static_cast<NSInteger>(i);
-        ConvolverSettingGetter get = settings_[i].readValue;
-        const double value = i == joined_ ? choice : (get ? get() : NAN);
+        const double value = i == joined_ ? choice : settings_[i].readValue();
         if (std::isnan(value)) {
             edits_->drop_typing(i); // Disabling the box ends its editing unread.
             controls_[i].enabled = NO;

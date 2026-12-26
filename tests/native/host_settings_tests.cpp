@@ -917,8 +917,7 @@ void gain_modes() {
     HostSettings estimate;
     estimate.gain_db = -20;
     estimate.gain_mode = GainMode::estimate;
-    require(applied_gain_db(estimate, FilterGains{}) == 0.0 &&
-                unfiltered_sound(estimate, true).unchanged,
+    require(applied_gain_db(estimate, FilterGains{}) == 0.0 && unfiltered_sound(estimate).unchanged,
             "without a filter Estimated plays 0 dB");
     estimate.gain_mode = GainMode::set;
     require(applied_gain_db(estimate, FilterGains{}) == -20.0, "Manual plays the Gain setting");

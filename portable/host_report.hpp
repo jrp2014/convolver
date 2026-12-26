@@ -19,9 +19,6 @@
 // not a stable interface.
 namespace convolver {
 // The Status parameter's value names, in HostStatus order.
-// DIAG-28: Waiting split into "Waiting for host" and "Mismatch", and Fault
-// named "Audio fault".
-// DIAG-40: "Silent" added last.
 inline constexpr std::array<const char*, 8> host_status_names{
     "Active",      "No filter", "Load failed", "Waiting for host",
     "Audio fault", "Bypassed",  "Mismatch",    "Silent"};
