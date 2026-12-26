@@ -110,29 +110,30 @@ pre-commit runs it whenever the file changes.
   click. Choosing **Start** or **Whole** there no longer clears the mark on
   the chosen speaker ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
 - **Gain takes `-6dB`, typed without a space, on macOS.** Before,
-  only `-6 dB`, with the space, was taken there; without it the box beeped
+  the unit needed a space before it, as in `-6 dB`: without one the box beeped
   and put the old value back. Windows already took both.
 - **Response is right in more cases.** Impulse draws no First arrival mark
   for an output that stays silent, where it showed 0.000 ms to the left of
   the plot. On macOS, the cursor follows a drag that leaves the plot to the
-  plot's end. A choice in Response that cannot be saved is reported in the
-  Convolver log, and two hosts saving at the same moment no longer put every
-  choice back to its default ([Convolver's
+  plot's end. The first time a choice in Response cannot be saved, the
+  Convolver log says so, and two hosts saving at the same moment can no
+  longer put every choice back to its default. In the VST3 plug-in on macOS,
+  closing the window stops an analysis that is still running ([Convolver's
   window]({docs}/plugin-window.md#what-the-window-shows)).
-- **The Windows window follows your settings.** Turning high contrast on or
+- **Four fixes in the Windows window.** Turning high contrast on or
   off while the window is open now changes its colours in every host: before,
   a refused filter's explanation could be close to unreadable until you
-  reopened the window. Clicking Response's words applies a value you are
+  reopened the window. Clicking text in Response applies a value you are
   typing in the Gain or Mix box, as clicking other words did. Routing's
   columns fit again after the window moves to a monitor with another scale,
   and from 150% scaling a mark's words in the plot no longer cover its ring.
 - A folder chosen, dropped or named as a filter is now called a folder, in
-  every plug-in and the command-line tools: the message used to blame a
-  failed read or, on Windows, permissions. And after a mono filter was
+  all three plug-in formats and the command-line tools: the message used to
+  blame a failed read or, on Windows, permissions. And after a mono filter was
   refused for the track's channels, Status says when those have changed
   since, instead of giving counts that no longer conflict.
 - `convolver-equalizer-apo` gives the column of a mistake in a `.cfg` file,
-  as well as its line, and `convolver --validate --profile portable-paths`
+  as well as its line, and `convolver --validate FILTER --profile portable-paths`
   warns about a colon in a file's name, which Windows cannot store
   ([publishing filters]({docs}/publish-filters.md)).
 - A configuration list is refused if one of its files is replaced by another
@@ -146,10 +147,10 @@ pre-commit runs it whenever the file changes.
   window, and no longer can close the host.
 - A silent Windows installation (`/S`) on a computer without the Visual C++
   runtime ends with exit code 1, instead of waiting for an answer nobody
-  can give ([Windows]({docs}/install.md#windows)). An upgrade also stops
-  before it changes anything when Windows does not let it examine one of the
-  installed files ([upgrading on
-  Windows]({docs}/install.md#upgrading-on-windows)).
+  can give ([Windows]({docs}/install.md#windows)).
+- A Windows upgrade, silent or not, also stops before it changes anything
+  when Windows does not let it examine one of the installed files
+  ([upgrading on Windows]({docs}/install.md#upgrading-on-windows)).
 - Coming from the 1.4.82 preview, the changes from the keyboard in
   Response's legend onwards are new, and Convolver Doctor no longer
   mistakes a copy of the plug-in in a folder below the shared VST3 folder
