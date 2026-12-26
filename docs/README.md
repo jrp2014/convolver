@@ -185,6 +185,9 @@ guides and TODO.
   kept beside the revised one), per-output trim, delay, polarity, mute and
   solo, a display of what a filter does (impulse, frequency, phase, decay
   and routing), and a processing-load line.
+- [Simpler first use](project/plans/2026-12-26-simpler-first-use.md): the
+  empty window, Response's first view, choosing Manual without a jump in
+  level, a filter too loud for the defaults and a quieter Latency.
 - [The Outputs panel](project/plans/2026-12-26-outputs-panel.md): mute, solo,
   trim, delay and polarity for each output, how they keep a tweeter safe,
   what every surface shows, the steps and the choices for jrp.
