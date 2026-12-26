@@ -468,8 +468,10 @@ class Effect final : public ausdk::AUBase {
     std::atomic<std::int32_t> render_refusal_{0}, refused_status_{0};
     std::atomic<std::uint32_t> refused_frames_{0}, refused_largest_{0}, refused_inputs_{0},
         refused_outputs_{0}, refused_bus_{0};
-    std::atomic<std::uint64_t> refused_renders_{0}; // Each refusal recorded above.
-    std::uint64_t refused_logged_ = 0;              // refused_renders_ explained; control lock.
+    // A sequence lock over the record above, with one writer, the audio
+    // thread, as VST3's (AU-24): odd while the figures change.
+    std::atomic<std::uint32_t> refusal_sequence_{0};
+    std::uint32_t refusal_explained_ = 0; // The sequence last logged; control lock.
     detail::SkippedCalls<1> skipped_;
     // Audio thread: Render ran in the render in progress (render_entry()),
     // so an error from it is Render's own, already counted.
