@@ -665,6 +665,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # PLUG-10: gain and mix.
         convolver_native_test(native.host_settings convolver_host_settings_tests
             SOURCES tests/native/host_settings_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-20: each output's trim, polarity, mute, solo and delay.
+        convolver_native_test(native.output_stage convolver_output_stage_tests
+            SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host)
         # PLUG-9: the editor report and Copy diagnostics.
         convolver_native_test(native.host_report convolver_host_report_tests
             SOURCES tests/native/host_report_tests.cpp LIBRARIES Convolver::host)

@@ -424,6 +424,7 @@ AU_PFFFT = (
     'portable/host.cpp',
     'portable/host_processor.cpp',
     'portable/host_common.hpp',
+    'portable/output_stage.hpp',
     'portable/playing_processor.hpp',
     'portable/denormals.hpp',
     'portable/immortal.hpp',
@@ -518,6 +519,7 @@ FUZZED = (
     'portable/host_processor.cpp',
     'portable/host_report.cpp',
     'portable/host_report.hpp',
+    'portable/output_stage.hpp',
 )
 # Files the build writes that may be compiled into the fuzz targets, by name,
 # once the files each is made from are in FUZZED; the check fails on any
