@@ -531,6 +531,22 @@ NSString* legend_title(const LegendEntry& e) {
     return std::nullopt;
 }
 
+// `point`, or the nearest place in a panel when it is outside them all.
+- (NSPoint)nearestInPanels:(NSPoint)point {
+    NSPoint nearest = point;
+    CGFloat least = INFINITY;
+    for (const NSRect& r : [self panelRects]) {
+        const NSPoint inside = NSMakePoint(std::clamp(point.x, NSMinX(r), NSMaxX(r)),
+                                           std::clamp(point.y, NSMinY(r), NSMaxY(r)));
+        const CGFloat away = std::hypot(point.x - inside.x, point.y - inside.y);
+        if (away < least) {
+            least = away;
+            nearest = inside;
+        }
+    }
+    return nearest;
+}
+
 - (void)mouseDown:(NSEvent*)event {
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     const auto at = [self panelAt:point];
@@ -548,7 +564,9 @@ NSString* legend_title(const LegendEntry& e) {
 - (void)mouseDragged:(NSEvent*)event {
     if (![self cursorShown])
         return;
-    const auto at = [self panelAt:[self convertPoint:event.locationInWindow fromView:nil]];
+    // A drag that leaves the plot takes the cursor to its edge, as on Windows.
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const auto at = [self panelAt:[self nearestInPanels:point]];
     if (at)
         self.cursorX = at->second.x;
 }
