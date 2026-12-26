@@ -114,8 +114,8 @@ def resolve_file(folder, rel_path, file_map=None, root=None):
 def materialize_tree(folder, rel_prefix, work, file_map=None, root=None):
     """Ensure every file under `rel_prefix` in `folder` exists in a real directory.
 
-    If `folder / rel_prefix` already holds files on disk, returns that path
-    directly. Otherwise stages the recorded files for `rel_prefix` into `work`
+    If all recorded files under `rel_prefix` are on disk, returns that path
+    directly. Otherwise stages both local and stored files together in `work`
     (reusing an already-staged copy within the same `work` folder) so tools
     that resolve sibling files (such as `.cfg` filters or LV2 state folders)
     see the exact release directory layout.
@@ -123,11 +123,13 @@ def materialize_tree(folder, rel_prefix, work, file_map=None, root=None):
     prefix = Path(rel_prefix).as_posix().rstrip('/')
     whole_folder = prefix in ('', '.')
     direct = folder if whole_folder else folder / prefix
-    if not whole_folder and direct.is_dir() and any(p.is_file() for p in direct.rglob('*')):
-        return direct
     mapping = load_file_map(folder) if file_map is None else file_map
-    if whole_folder and mapping and all((folder / name).is_file() for name in mapping):
-        return folder
+    head = prefix + '/'
+    matched = [
+        (name, digest) for name, digest in mapping.items() if whole_folder or name == prefix or name.startswith(head)
+    ]
+    if all((folder / name).is_file() for name, _ in matched):
+        return direct
     objects_root = _objects_root(folder, root)
     scope_id = sha256_bytes(f'{folder.resolve()}\0{objects_root.resolve()}'.encode())[:12]
     staged_root = work / 'staged' / f'{folder.name}-{scope_id}'
@@ -136,13 +138,6 @@ def materialize_tree(folder, rel_prefix, work, file_map=None, root=None):
     marker = work / 'markers' / f'{marker_key}.ready'
     if marker.is_file():
         return staged
-    if whole_folder:
-        matched = list(mapping.items())
-    else:
-        head = prefix + '/'
-        matched = [(name, digest) for name, digest in mapping.items() if name == prefix or name.startswith(head)]
-    if not matched:
-        return direct
     for name, digest in matched:
         dest = staged_root / name
         dest.parent.mkdir(parents=True, exist_ok=True)

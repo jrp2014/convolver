@@ -37,13 +37,12 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
 
 Each version folder (`tests/upgrade/X.Y.Z/`) keeps that release's JSON records
 (`manifest.json`, and where captured `lv2.json`, `au.json` and `reaper.json`).
-Because published releases share many byte-identical filters, presets, inputs,
-saved states and renders, every unique payload is stored once by its SHA-256
-under `objects/<aa>/<sha256>` (TEST-27, managed by [`store.py`](store.py)),
-without symlinks so Windows, macOS and Linux check out identically. Each record
-still lists every logical path below with its SHA-256, and `run_upgrade.py`
-resolves single files directly from `objects/` and stages multi-file filter or
-LV2 state trees into a temporary directory on demand:
+Each record lists the paths below and their SHA-256 hashes. Files can live
+in the release folder or in `objects/<aa>/<sha256>`, where releases share
+identical files without symlinks (TEST-27). [`store.py`](store.py) uses a
+filter or LV2 state folder directly when all its recorded files are there.
+Otherwise it copies the local files and the missing files from the store
+into a temporary folder together, so a `.cfg` can find its impulse files.
 
 - `package/`: the release's examples, copied byte for byte from its Linux
   ZIP: `examples/`, or before REL-32 the example presets in `presets/` and

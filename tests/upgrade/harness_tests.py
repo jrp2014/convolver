@@ -466,6 +466,25 @@ class FixtureStore(unittest.TestCase):
                 self.assertEqual((staged_all / 'expected/out.wav').read_bytes(), b'release two render')
                 self.assertFalse(any(p.name.startswith('.ready') for p in staged_all.rglob('*')))
 
+    def test_materialize_tree_pairs_local_config_with_stored_impulse(self):
+        store = run_upgrade.store
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            folder = root / '1.0.0'
+            direct = folder / 'package/filter'
+            direct.mkdir(parents=True)
+            config = direct / 'filter.cfg'
+            config.write_bytes(b'impulse.wav\n')
+            files = {
+                'package/filter/filter.cfg': store.sha256_file(config),
+                'package/filter/impulse.wav': store.put_bytes(b'impulse', root=root),
+            }
+
+            staged = store.materialize_tree(folder, 'package/filter', root / 'work', files)
+            self.assertEqual((staged / 'filter.cfg').read_bytes(), config.read_bytes())
+            self.assertEqual((staged / 'impulse.wav').read_bytes(), b'impulse')
+            self.assertFalse((direct / 'impulse.wav').exists())
+
     def test_materialize_tree_isolates_same_named_folders_in_one_work_dir(self):
         store = run_upgrade.store
         with tempfile.TemporaryDirectory() as temporary:
