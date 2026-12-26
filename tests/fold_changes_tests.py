@@ -64,7 +64,8 @@ class FoldChanges(unittest.TestCase):
             ('config', 'user.email', 'fold@example.invalid'),
             ('config', 'commit.gpgsign', 'false'),
             ('add', '.'),
-            ('commit', '-m', 'Records'),
+            # Detached maintenance can remove its lock while setUp copies the template.
+            ('-c', 'maintenance.auto=false', 'commit', '-m', 'Records'),
         ):
             subprocess.run(['git', *args], cwd=template, text=True, capture_output=True, check=True, env=stamp)
         cls._template = template

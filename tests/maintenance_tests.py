@@ -187,8 +187,9 @@ def repository_template():
     (clone / 'start').write_text('start', encoding='utf-8')
     for args in (
         ('add', '.'),
-        ('commit', '--quiet', '-m', 'start'),
-        ('push', '--quiet', 'origin', 'main'),
+        # Neither copytree source can have detached maintenance changing its lock.
+        ('-c', 'maintenance.auto=false', 'commit', '--quiet', '-m', 'start'),
+        ('push', '--quiet', '--receive-pack=git -c receive.autogc=false receive-pack', 'origin', 'main'),
     ):
         subprocess.run(['git', *args], cwd=clone, env=env, text=True, capture_output=True, check=True)
     return origin, clone
@@ -395,6 +396,11 @@ class Workspace(Repositories):
         self.git(self.clone, 'worktree', 'add', '--quiet', *options, str(path), branch)
         return path
 
+    def old_clone(self):
+        old = self.root / 'home' / 'old-clone'
+        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        return old
+
     def retired(self):
         folders = list((self.root / 'home').glob('convolver-retired-*'))
         self.assertEqual(len(folders), 1)
@@ -586,8 +592,7 @@ class Workspace(Repositories):
         self.assertEqual(len(bundles), 2, 'a second backup must not overwrite the first')
 
     def test_retire_dir_keeps_branches_and_stashes_that_github_lacks(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '-c', 'secret')
         (old / 'work.txt').write_text('committed only here', encoding='utf-8')
         self.git(old, 'add', '.')
@@ -689,14 +694,7 @@ class Workspace(Repositories):
     def test_a_backup_that_cannot_hold_the_stashes_stops(self):
         (self.clone / 'start').write_text('stashed only here', encoding='utf-8')
         self.git(self.clone, 'stash', '--quiet')
-        shim = self.root / 'shim'
-        shim.mkdir()
-        real_git = shutil.which('git')
-        (shim / 'git').write_text(
-            f'#!/bin/sh\ncase "$*" in *retired-stash/\\**) exit 1 ;; esac\nexec {real_git} "$@"\n', encoding='utf-8'
-        )
-        (shim / 'git').chmod(0o755)
-        self.env['PATH'] = f'{shim}{os.pathsep}{self.env["PATH"]}'
+        self.git_shim(r'*retired-stash/\**')
         result = self.workspace('backup', check=False)
         self.assertNotEqual(result.returncode, 0, 'a backup must not report stashes it could not save')
         self.assertNotIn('Saved', result.stdout)
@@ -726,8 +724,7 @@ class Workspace(Repositories):
         self.assertTrue(self.clone.exists())
 
     def test_retire_dir_refuses_a_clone_with_linked_worktrees(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         linked = self.root / 'home' / 'old-linked'
         self.git(old, 'worktree', 'add', '--quiet', '-b', 'side', str(linked), 'main')
         result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
@@ -814,8 +811,7 @@ class Workspace(Repositories):
         self.assertIn('merged', self.local_branches(), 'nothing may be removed after a failed backup')
 
     def test_a_retired_clones_detached_commit_is_saved_as_local_work(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '--detach')
         self.git(old, 'rm', '--quiet', 'start')
         self.git(old, 'commit', '--quiet', '-m', 'detached work')
@@ -861,8 +857,7 @@ class Workspace(Repositories):
         self.assertTrue(retired.exists())
 
     def test_retire_dir_refuses_a_clone_whose_linked_worktree_is_not_there(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         usb = self.root / 'home' / 'usb-worktree'
         self.git(old, 'worktree', 'add', '--quiet', '--detach', str(usb), 'main')
         self.git(usb, 'rm', '--quiet', 'start')
@@ -957,8 +952,7 @@ class Workspace(Repositories):
         self.assertEqual((clone / 'start').read_text(encoding='utf-8'), 'start')
 
     def test_retire_dir_refuses_a_clone_with_staged_changes(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.stage_only_in_index(old)
         result = self.workspace('retire-dir', str(old), '--apply', answer='yes\n', check=False)
         self.assertNotEqual(result.returncode, 0)
@@ -998,8 +992,7 @@ class Workspace(Repositories):
         self.assertTrue(linked.exists())
 
     def test_a_stopped_backup_leaves_no_temporary_refs(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '--detach')
         (old / 'start').write_text('stashed only here', encoding='utf-8')
         self.git(old, 'stash', '--quiet')
@@ -1058,8 +1051,7 @@ class Workspace(Repositories):
         self.assertTrue(retired.exists(), 'a folder whose bundle is gone must be kept')
 
     def test_empty_retired_keeps_the_only_copy_of_local_work(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         self.git(old, 'switch', '--quiet', '-c', 'secret')
         (old / 'work.txt').write_text('committed only here', encoding='utf-8')
         self.git(old, 'add', '.')
@@ -1075,8 +1067,7 @@ class Workspace(Repositories):
         self.assertFalse(retired.exists(), '--delete-local-work lets it go')
 
     def test_empty_retired_keeps_a_kept_build_result(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         (old / 'build').mkdir()
         (old / 'build' / 'CMakeCache.txt').write_text('cache', encoding='utf-8')
         (old / 'build' / 'results.csv').write_text('host,load ms\nREAPER,412\n', encoding='utf-8')
@@ -1099,8 +1090,7 @@ class Workspace(Repositories):
         self.assertFalse(retired.exists(), '--delete-local-work lets it go')
 
     def test_a_ctest_run_log_alone_does_not_hold_a_retired_folder(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         temporary = old / 'build' / 'Testing' / 'Temporary'
         temporary.mkdir(parents=True)
         (old / 'build' / 'CMakeCache.txt').write_text('cache', encoding='utf-8')
@@ -1164,8 +1154,7 @@ class Workspace(Repositories):
         self.assertTrue(detached.exists(), 'a detached HEAD names no branch for a merged pull request to account for')
 
     def test_retire_dir_keeps_build_logs_and_refuses_nested_checkouts(self):
-        old = self.root / 'home' / 'old-clone'
-        self.git(self.root, 'clone', '--quiet', str(self.origin), str(old))
+        old = self.old_clone()
         for build in ('aa', 'build', 'zz-build'):  # whichever find lists last must not stop the script
             (old / build).mkdir()
             (old / build / 'CMakeCache.txt').write_text('cache', encoding='utf-8')
