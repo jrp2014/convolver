@@ -7,3 +7,24 @@
   with measurements of how loud a reverb plays at the default settings and
   of the plot's height at 560 × 640. See
   [simpler first use](../docs/project/plans/2026-12-26-simpler-first-use.md).
+
+## Decisions: Plug-in behaviour
+
+- **26 December 2026.** Response's first view at 560 × 640 (PLUG-119) keeps
+  the plot, its main controls and one finding: **Plot shows** moves into
+  **Plot options**, the caption shows only when it adds something, and the
+  **Speaker** row goes, which reverses the decision of 13 December 2026 to
+  keep a speaker row there. See
+  [Response's first view](../docs/project/plans/2026-12-26-simpler-first-use.md#responses-first-view).
+- **26 December 2026.** Choosing Manual in Convolver's window always takes
+  over the calculated gain, and the note under Gain names the earlier Manual
+  gain (PLUG-119). See
+  [choosing Manual](../docs/project/plans/2026-12-26-simpler-first-use.md#choosing-manual).
+
+## Decisions: Configuration and sound
+
+- **26 December 2026.** Manual at 0 dB stays the default Gain mode, with one
+  safety rule (PLUG-119): if Gain is still at 0 dB and a file chosen in the
+  window needs more than 12 dB of reduction, Convolver switches to Auto
+  (Estimated) and says so. See
+  [a filter too loud for the defaults](../docs/project/plans/2026-12-26-simpler-first-use.md#a-filter-too-loud-for-the-defaults).

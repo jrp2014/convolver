@@ -13,8 +13,9 @@ gets the room that saves. Choosing Manual keeps the level you were hearing.
 A reverb far too loud for the defaults is not played at full force.
 Latency takes less notice than Gain and Mix.
 
-Parts marked **(proposed)** wait for jrp's answer; the rest follows from
-what he has already decided.
+jrp decided the loud-filter rule, the note about the earlier gain and the
+first view on 26 December 2026 ([his decisions](#jrps-decisions)). Parts
+marked **(proposed)** still wait for his answer.
 
 Contents: [where things stand](#where-things-stand) ·
 [the empty window](#the-empty-window) ·
@@ -23,7 +24,7 @@ Contents: [where things stand](#where-things-stand) ·
 [a filter too loud for the defaults](#a-filter-too-loud-for-the-defaults) ·
 [Latency](#latency) · [problems](#problems) · [Linux](#linux) ·
 [filter banks and outputs](#filter-banks-and-outputs) ·
-[steps and tests](#steps-and-tests) · [questions for jrp](#questions-for-jrp)
+[steps and tests](#steps-and-tests) · [jrp's decisions](#jrps-decisions)
 
 ## Where things stand
 
@@ -85,7 +86,7 @@ interpretation) and **diagnostics** (paths, host settings, processing
 statistics and failure details). Response's first view is the everyday
 level; the others stay one step away, where they are now.
 
-**(proposed)** From the top, the first view has:
+From the top, the first view has (jrp, 26 December 2026):
 
 1. **View**, **Input** where there is a choice, **Show Bands** in Decay,
    and **Plot options ▾** at the end of the same row.
@@ -145,7 +146,7 @@ Clip-safe (Static) to Manual takes over the calculated gain.
   worked out), Gain keeps its value.
 - **A gain outside −100 to +24 dB** becomes the nearest end of the range,
   and the note says so.
-- **The earlier Manual gain (proposed).** The note under Gain reads "Taken
+- **The earlier Manual gain** (jrp, 26 December 2026). The note under Gain reads "Taken
   from Clip-safe. Your earlier Manual gain was −6.0 dB.", or only its first
   sentence where Gain was still 0 dB. It stays until Gain, the mode or the
   filter changes, or the window closes, and is not saved.
@@ -182,7 +183,7 @@ Auto for everyone is not the answer. It also turns quiet filters up: a
 test correction with 12 dB of headroom built in would play 11.4 dB louder
 than designed.
 
-**(proposed)** Manual at 0 dB stays the default. When a file chosen in the
+jrp decided on 26 December 2026: Manual at 0 dB stays the default. When a file chosen in the
 window becomes the filter that plays, Gain mode is Manual, Gain is exactly
 0 dB, and Auto's gain is below −12 dB, Convolver changes Gain mode to
 **Auto (Estimated)**. The note under Gain says: "Set to Auto: this filter
@@ -247,7 +248,7 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
   because one Gain now serves them all.
 - Adding or replacing a filter that is not playing never changes Gain mode.
 - **The Outputs panel** (EDGE-20) planned Mute, Solo and Adjust in
-  Response's speaker row. If the row goes, those controls are in
+  Response's speaker row. The row goes, so those controls are in
   **Speakers** only.
 
 ## Steps and tests
@@ -278,30 +279,33 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 | The first view | The window tests at every size and text scale: the finding is whole at 560 × 640 with no problem showing, and the fade is there exactly when the workspace has more beyond that edge |
 | Light, Dark and high contrast | The window tests' pictures, and the contrast check |
 
-## Questions for jrp
+## jrp's decisions
 
-Asked on 26 December 2026, with the recommendation first:
+26 December 2026, each as recommended:
 
-1. **A loud reverb at the defaults**: the 12 dB rule above; or leave Manual
-   at 0 dB alone; or start new instances in Auto. The first two keep his
-   decision of 8 December 2026 that Manual is the default.
-2. **The earlier Manual gain**: name it in the note; or take over only
-   where Manual was never set; or make Gain a trim on top of Auto, which
-   would change what Gain means in saved projects.
-3. **The first view**: move **Plot shows**, the caption and the **Speaker**
-   row; or keep the **Speaker** row; or keep everything and scroll. The
-   first reverses his decision of 13 December 2026 to keep a speaker row in
-   Response.
+1. **A loud reverb at the defaults.** Manual at 0 dB stays the default,
+   as he decided on 8 December 2026, with the
+   [12 dB rule](#a-filter-too-loud-for-the-defaults). Not chosen: leaving
+   Manual at 0 dB alone, or starting new instances in Auto.
+2. **The earlier Manual gain.** Choosing Manual always takes over the
+   calculated gain, and the note names the old value. Not chosen: taking
+   over only where Manual was never set, or making Gain a trim on top of
+   Auto, which would change what Gain means in saved projects.
+3. **The first view.** **Plot shows**, the caption and the **Speaker** row
+   leave it. This reverses his decision of 13 December 2026 to keep a
+   speaker row in Response. Mute and Solo then take two clicks from there.
 
-To ask next:
+Still with him, recommendation first:
 
-- **How quiet Latency should be.** The pictures draw its menu without a
-  border, which is not a standard Windows control.
-- **Whether the Windows window gets a Dark appearance.** It is light only
-  today, because the system's standard controls have no supported dark
-  style. TODO asks for Dark pictures on both systems, so they are drawn as
-  a proposal.
-- **A plainer first finding for reverbs**, such as "Fades by 60 dB in
-  1.5 s.", as the pictures show. Today's says how far the energy falls
-  before the response ends, and why a decay time is missing; that would
-  move to **More about this filter**.
+- **How quiet Latency is**: a small grey line at the foot, as drawn, whose
+  borderless menu would be Convolver's own control on Windows; or today's
+  size in grey; or in **Details**.
+- **Dark on Windows**: the window stays light in this work; or a Dark
+  appearance is built, with most controls drawn by Convolver. It is light
+  only today, because the system's standard controls have no supported
+  dark style. TODO asks for Dark pictures on both systems, so they are
+  drawn as a proposal.
+- **The first finding for reverbs**: "Fades by 60 dB in 1.5 s.", with the
+  rest in **More about this filter**; or today's wording, which says how
+  far the energy falls before the response ends, and why a decay time is
+  missing.
