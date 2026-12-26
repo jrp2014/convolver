@@ -656,7 +656,7 @@ def reading_tests(root):
 
 if __name__ == '__main__':
     # TEST-12: one run hung until CTest's 120 s limit and printed nothing,
-    # its progress lines still in the pipe's buffer (macOS CI, 26 Dec 2026).
+    # its progress lines still in the pipe's buffer (macOS CI, 26 December 2026).
     # Show each section as it passes, and every thread's stack before CTest
     # gives up, so a hang names the call that waited. On POSIX by an alarm,
     # not dump_traceback_later's watchdog thread: interrupted_write_tests
@@ -666,5 +666,5 @@ if __name__ == '__main__':
         faulthandler.register(signal.SIGALRM, all_threads=True)
         signal.alarm(100)
     else:
-        faulthandler.dump_traceback_later(100, exit=True)
+        faulthandler.dump_traceback_later(100)
     main()

@@ -410,7 +410,7 @@ def copy_program(source, target, attempts=5):
     """Copy a program that the installer carries. TEST-12: Windows once
     refused to create install-probe.exe in the folder made a moment before
     (Errno 22, which the C runtime gives for a Windows error it has no name
-    for; the Windows x86 candidate on main, 26 Dec 2026), and the next run
+    for; the Windows x86 candidate on main, 26 December 2026), and the next run
     passed. Something on the machine, probably its virus scanner, held the
     new name. Retried for up to 7.5 s; a lasting failure still stops the
     build with the last error."""
@@ -426,6 +426,8 @@ def copy_program(source, target, attempts=5):
 def copy_or_error(source, target):
     try:
         shutil.copyfile(source, target)
+    except (FileNotFoundError, IsADirectoryError, shutil.SameFileError):
+        raise  # Waiting does not change these.
     except OSError as error:
         return error
     return None

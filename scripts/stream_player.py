@@ -173,11 +173,12 @@ def start_without_interrupts(thread):
     The system gives a signal sent to the process to any thread that does not
     block it. On macOS a SIGINT sent to this script alone went to the server
     thread, so the main thread stayed in player.wait() and the script kept
-    running (CI, 26 Dec 2026). From a terminal, Ctrl-C reaches
+    running (CI, 26 December 2026). From a terminal, Ctrl-C reaches
     convolver-stream too, which then ends and lets player.wait() return.
     A Ctrl-C that comes while the signal is blocked here waits, and arrives
-    as soon as it is unblocked. Windows has no signal masks and delivers
-    Ctrl-C to the main thread itself."""
+    as soon as it is unblocked. Windows has no signal masks; Python raises
+    KeyboardInterrupt in its main thread there, and a console Ctrl-C reaches
+    convolver-stream too."""
     if not hasattr(signal, 'pthread_sigmask'):
         thread.start()
         return

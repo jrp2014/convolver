@@ -63,10 +63,15 @@ class InstallerTests(unittest.TestCase):
             refused = OSError(22, 'Invalid argument', str(target))
             with patch.object(self.installers.shutil, 'copyfile', side_effect=refused) as copy, patch.object(
                 self.installers.time, 'sleep'
-            ), patch('builtins.print'), self.assertRaises(OSError) as raised:
+            ) as sleep, patch('builtins.print'), self.assertRaises(OSError) as raised:
                 self.installers.copy_program(source, target)
             self.assertIs(raised.exception, refused)
             self.assertEqual(copy.call_count, 5)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.5, 1, 2, 4])
+            # A missing program fails at once.
+            with patch.object(self.installers.time, 'sleep') as sleep, self.assertRaises(FileNotFoundError):
+                self.installers.copy_program(Path(folder) / 'missing.exe', target)
+            sleep.assert_not_called()
 
     def test_owned_paths(self):
         owned = self.installers.destinations(

@@ -184,7 +184,7 @@ class Stream(unittest.TestCase):
     def test_only_the_main_thread_takes_ctrl_c(self):
         # TEST-12: a SIGINT that the system gave to the controller's thread
         # left the main thread waiting for convolver-stream, and the test
-        # above timed out (macOS CI, 26 Dec 2026). Which thread takes a signal
+        # above timed out (macOS CI, 26 December 2026). Which thread takes a signal
         # is the system's choice, so check the masks that decide it.
         cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
