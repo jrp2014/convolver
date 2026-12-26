@@ -1326,9 +1326,17 @@ class CiFlakes(unittest.TestCase):
             self.run_record(1, 'a', 'cancelled', attempt=2, branch='main'),
             self.run_record(2, 'a', 'failure', branch='main'),
         ]
-        passed = flakes_script.passed_once('owner/name', runs, lambda _: {'conclusion': 'success'})
-        self.assertEqual(passed, {1})
-        self.assertEqual(flakes_script.never_passed(runs, passed), [])
+
+        def answer(path):
+            if '/jobs' in path:
+                return {'jobs': []}
+            if '/attempts/' in path:
+                return {'conclusion': 'success'}
+            return {'total_count': 2, 'workflow_runs': runs}
+
+        with unittest.mock.patch.object(flakes_script, 'gh', answer), contextlib.redirect_stdout(io.StringIO()) as out:
+            flakes_script.main(['--days', '0.01'])
+        self.assertIn('0 workflows that failed on a commit of main', out.getvalue())
 
     def test_failed_steps_of_a_job_stopped_at_its_limit(self):
         def job(*steps):

@@ -6,7 +6,7 @@
 - On Windows, Recent Filters and the Response view's choices (PLUG-129) are
   saved when another program, such as a second host or a virus scan, has
   their file open for a moment. That one change was lost. The save is now
-  tried for up to a tenth of a second.
+  tried for about a tenth of a second.
 
 ## Done
 

@@ -125,8 +125,18 @@ Section "Convolver" SecMain
       ${If} ${Errors}
         StrCpy $1 2
       ${EndIf}
-    ${ElseIf} ${FileExists} "$PreviousInstallDir"
-      StrCpy $1 2
+    ${Else}
+      ; Its attributes, which ${FileExists} could not read were the folder
+      ; above it closed too. Not a file, nor a link whose target is gone.
+      System::Call 'kernel32::GetFileAttributesW(w "$PreviousInstallDir") i .r1'
+      ${If} $1 != -1
+        IntOp $1 $1 & 0x410 ; FILE_ATTRIBUTE_DIRECTORY, _REPARSE_POINT
+      ${EndIf}
+      ${If} $1 = 16
+        StrCpy $1 2
+      ${Else}
+        StrCpy $1 ""
+      ${EndIf}
     ${EndIf}
   ${EndIf}
   ${If} $1 == ""
