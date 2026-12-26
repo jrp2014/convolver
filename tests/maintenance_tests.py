@@ -1119,6 +1119,17 @@ class Workspace(Repositories):
         self.assertIn('Forgotten registrations', result)
         self.assertNotIn('wt-away', self.git(self.clone, 'worktree', 'list').stdout)
 
+    def test_tidy_keeps_the_branch_of_an_absent_locked_worktree(self):
+        # The preview must not list a branch that --apply then keeps.
+        self.commit('finished', 'a')
+        self.push('finished', 1)
+        away = self.worktree('wt-away', 'finished')
+        self.git(self.clone, 'worktree', 'lock', str(away))
+        away.rename(away.with_name('unplugged'))
+        result = self.tidy('--verbose')
+        self.assertIn('Remove: 0', result)
+        self.assertIn('locked, and its folder is not there now', result)
+
     def test_find_clones_goes_on_past_a_checkout_with_no_commit(self):
         home = self.root / 'home'
         for name in ('a-new', 'b-old'):
@@ -1292,6 +1303,24 @@ class CiFlakes(unittest.TestCase):
         self.assertEqual(len(flakes_script.never_passed([run])), 1)
         # Earlier attempts that failed or were cancelled did not pass.
         self.assertEqual(flakes_script.passed_once('owner/name', [run], attempts(['failure', 'cancelled', 'x'])), set())
+
+    def test_an_attempt_that_passed_before_a_cancelled_rerun(self):
+        # The commit's other run failed; the pass is in the cancelled run's first attempt.
+        runs = [
+            self.run_record(1, 'a', 'cancelled', attempt=2, branch='main'),
+            self.run_record(2, 'a', 'failure', branch='main'),
+        ]
+
+        def answer(path):
+            if '/jobs' in path:
+                return {'jobs': []}
+            if '/attempts/' in path:
+                return {'conclusion': 'success'}
+            return {'total_count': 2, 'workflow_runs': runs}
+
+        with unittest.mock.patch.object(flakes_script, 'gh', answer), contextlib.redirect_stdout(io.StringIO()) as out:
+            flakes_script.main(['--days', '0.01'])
+        self.assertIn('0 workflows that failed on a commit of main', out.getvalue())
 
     def test_failed_steps_of_a_job_stopped_at_its_limit(self):
         def job(*steps):
