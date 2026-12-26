@@ -9,8 +9,8 @@
 // list, Bypass too; that a dropped file loads, marks the project changed and
 // is reloaded by hand and when it changes; that Copy Diagnostics fills the
 // clipboard; that UI Automation (what Narrator and NVDA read) names the
-// controls; that Tab moves between them; and that a taller window asks the
-// host to resize. With a path argument it keeps a picture of the window
+// controls; that Tab moves between them; and that the window follows the
+// host's size. With a path argument it keeps a picture of the window
 // there (a .bmp), for CI to keep with the run. The test plays the host
 // with the same handler and frame as editor_tests.mm (view_host.hpp).
 #ifndef _WIN32_WINNT
@@ -202,6 +202,19 @@ void show_workspace(HWND view, convolver::view::Workspace workspace) {
     const auto at = std::ranges::find(convolver::view::workspaces, workspace) -
                     convolver::view::workspaces.begin();
     click(item(view, win::workspace_first + static_cast<int>(at)));
+}
+// The analysis runs on a worker. Refresh until its headline appears.
+void show_and_wait_for_response(HWND shown) {
+    show_workspace(shown, convolver::view::Workspace::response);
+    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
+        Sleep(50);
+        tick(shown, win::refresh_timer);
+    }
+}
+void select_response_view(HWND shown, HWND views, WPARAM index) {
+    SendMessageW(views, CB_SETCURSEL, index, 0);
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
+                 reinterpret_cast<LPARAM>(views));
 }
 // Plays `blocks` blocks of 512 frames at `level` through the mono
 // processor, as a host's audio thread does, so the meters move. With the
@@ -1142,10 +1155,13 @@ void window(const fs::path& picture) {
                 what + ": a screen reader reads " + utf8(spoken) + ", not " + utf8(value));
     };
     handler.edits.clear();
-    SendMessageW(mode, CB_SETCURSEL, 2, 0);
-    SendMessageW(shown, WM_COMMAND,
-                 MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(mode));
+    const auto choose_gain = [&](WPARAM index) {
+        SendMessageW(mode, CB_SETCURSEL, index, 0);
+        SendMessageW(shown, WM_COMMAND,
+                     MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(mode));
+    };
+    choose_gain(2);
     pump();
     tick(shown, win::refresh_timer);
     require(handler.kinds(gain_mode_id) == "bpe" &&
@@ -1167,11 +1183,7 @@ void window(const fs::path& picture) {
     // and (PLUG-110) its slot stays, so nothing under it moves; the host's
     // No clipping brings it back.
     HWND gain_note = setting(shown, 1, win::value);
-    const auto mix_top = [&] {
-        RECT r{};
-        GetWindowRect(setting(shown, 2, win::control), &r);
-        return r.top;
-    };
+    const auto mix_top = [&] { return own_rect(setting(shown, 2, win::control)).top; };
     const LONG with_note = mix_top();
     c.setParamNormalized(gain_mode_id, 0.0);
     tick(shown, win::refresh_timer);
@@ -1199,10 +1211,7 @@ void window(const fs::path& picture) {
                 "Gain did not follow the matching report: " + utf8(text(gain_box)));
     };
     check_delay(convolver::GainMode::estimate); // Hide the old note until the report arrives.
-    SendMessageW(mode, CB_SETCURSEL, 0, 0);
-    SendMessageW(shown, WM_COMMAND,
-                 MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(mode));
+    choose_gain(0);
     pump();
     require(p.settings().gain_mode == convolver::GainMode::set && IsWindowEnabled(gain) &&
                 IsWindowEnabled(gain_box) && text(gain_box) == L"0",
@@ -1398,11 +1407,7 @@ void window(const fs::path& picture) {
     // EDGE-2 step 7: Response shows the dropped filter's analysis, which
     // runs on its own thread: its plot and the finding about the selected
     // speaker; Routing puts a table in the plot's place.
-    show_workspace(shown, convolver::view::Workspace::response);
-    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
-        Sleep(50);
-        tick(shown, win::refresh_timer);
-    }
+    show_and_wait_for_response(shown);
     {
         const auto headline = text(item(shown, win::response_headline));
         require(checked(item(shown, win::workspace_first)) &&
@@ -1412,16 +1417,12 @@ void window(const fs::path& picture) {
                     !IsWindowVisible(item(shown, win::output_summary)),
                 "Response after the analysis: " + utf8(headline));
         HWND views = item(shown, win::response_view);
-        SendMessageW(views, CB_SETCURSEL, 4, 0); // Routing.
-        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                     reinterpret_cast<LPARAM>(views));
+        select_response_view(shown, views, 4); // Routing.
         HWND table = item(shown, win::response_routing);
         require(IsWindowVisible(table) && !IsWindowVisible(item(shown, win::response_plot)) &&
                     SendMessageW(table, LVM_GETITEMCOUNT, 0, 0) > 0,
                 "the Routing table");
-        SendMessageW(views, CB_SETCURSEL, 1, 0); // Frequency again.
-        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                     reinterpret_cast<LPARAM>(views));
+        select_response_view(shown, views, 1); // Frequency again.
         require(IsWindowVisible(item(shown, win::response_plot)), "Frequency again");
         // PLUG-111: Plot options is a button that drops a menu; its
         // commands come as WM_COMMAND, as the menu sends them.
@@ -1461,9 +1462,7 @@ void window(const fs::path& picture) {
         // nothing, in a view with a note under it (Impulse) and without.
         const auto mix_before = c.getParamNormalized(mix_id);
         for (const int view_index : {1, 0}) {
-            SendMessageW(views, CB_SETCURSEL, static_cast<WPARAM>(view_index), 0);
-            SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                         reinterpret_cast<LPARAM>(views));
+            select_response_view(shown, views, static_cast<WPARAM>(view_index));
             tick(shown, win::refresh_timer);
             const RECT steady = own_rect(shown);
             const RECT headline_at = own_rect(item(shown, win::response_headline));
@@ -1482,18 +1481,10 @@ void window(const fs::path& picture) {
                             " (was " + utf8(caption) + ")");
             }
         }
-        SendMessageW(views, CB_SETCURSEL, 1, 0);
-        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                     reinterpret_cast<LPARAM>(views));
+        select_response_view(shown, views, 1);
     }
     show_workspace(shown, convolver::view::Workspace::speakers);
     const auto manual = text(gain_box);
-    const auto choose_gain = [&](WPARAM index) {
-        SendMessageW(mode, CB_SETCURSEL, index, 0);
-        SendMessageW(shown, WM_COMMAND,
-                     MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
-                     reinterpret_cast<LPARAM>(mode));
-    };
     choose_gain(1);
     const auto calculated = c.report();
     require(calculated && !calculated->gain_played.empty() &&
@@ -1783,10 +1774,7 @@ void window(const fs::path& picture) {
         SelectObject(dc, old);
         ReleaseDC(box, dc);
         // The last line with text: where its last character is drawn.
-        std::wstring text(static_cast<std::size_t>(GetWindowTextLengthW(box)) + 1, L'\0');
-        text.resize(static_cast<std::size_t>(
-            GetWindowTextW(box, text.data(), static_cast<int>(text.size()))));
-        const auto last = text.find_last_not_of(L"\r\n");
+        const auto last = text(box).find_last_not_of(L"\r\n");
         require(last != std::wstring::npos, "Technical details are empty");
         const auto at = SendMessageW(box, EM_POSFROMCHAR, last, 0);
         const int text_bottom = static_cast<short>(HIWORD(at)) + metrics.tmHeight;
@@ -2279,11 +2267,7 @@ void window(const fs::path& picture) {
     // PLUG-110: the size the window opens at, on Response with that example,
     // playing and then with a file refused: what each part of the height
     // gets, and their pictures.
-    show_workspace(shown, convolver::view::Workspace::response);
-    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
-        Sleep(50);
-        tick(shown, win::refresh_timer);
-    }
+    show_and_wait_for_response(shown);
     const auto keep_response = [&](const char* name) {
         if (picture.empty())
             return;
@@ -2632,14 +2616,10 @@ void usable_everywhere() {
                     at + ": the workspace bar or the workspace");
             // Playback: each setting's control shown in the window (Gain,
             // Gain mode, Mix and Latency), never hidden.
-            int rows = 0;
             for (int row = 0; row < 4; ++row)
-                if (HWND control = setting(shown, row, win::control)) {
-                    ++rows;
-                    require(in_window(control), at + ": playback row " + std::to_string(row) +
-                                                    " hidden or outside the window");
-                }
-            require(rows == 4, at + ": " + std::to_string(rows) + " playback rows");
+                require(in_window(setting(shown, row, win::control)),
+                        at + ": playback row " + std::to_string(row) +
+                            " hidden or outside the window");
             if (HWND crossing = outside(shown))
                 require(false, at + ": control " + std::to_string(GetDlgCtrlID(crossing)) +
                                    " crosses the window's side");
@@ -2925,11 +2905,7 @@ void plot_options(const fs::path& picture) {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "options: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "options: no window");
-    show_workspace(shown, convolver::view::Workspace::response);
-    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
-        Sleep(50);
-        tick(shown, win::refresh_timer);
-    }
+    show_and_wait_for_response(shown);
     HWND options = item(shown, win::response_options);
     require(IsWindowVisible(options), "options: no Plot options");
     SetFocus(options);
@@ -3047,9 +3023,7 @@ void plot_options(const fs::path& picture) {
         const auto at = SendMessageW(views, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
                                      reinterpret_cast<LPARAM>(name));
         require(at != CB_ERR, "options: no view " + utf8(name));
-        SendMessageW(views, CB_SETCURSEL, static_cast<WPARAM>(at), 0);
-        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                     reinterpret_cast<LPARAM>(views));
+        select_response_view(shown, views, static_cast<WPARAM>(at));
         pump();
     };
     choose_view(L"Routing");
@@ -3136,11 +3110,7 @@ void radio_keys() {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "legend: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "legend: no window");
-    show_workspace(shown, convolver::view::Workspace::response);
-    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
-        Sleep(50);
-        tick(shown, win::refresh_timer);
-    }
+    show_and_wait_for_response(shown);
     const auto entry = [&](int i) { return item(shown, win::response_legend_first + i); };
     HWND first = entry(0), second = entry(1), third = entry(2);
     require(IsWindowVisible(second) && checked(first) && !checked(second),
@@ -3185,13 +3155,10 @@ void radio_keys() {
 
     // Impulse's Start and Whole are two such buttons.
     HWND views = item(shown, win::response_view), start = item(shown, win::response_start);
-    SendMessageW(views, CB_SETCURSEL,
-                 static_cast<WPARAM>(std::ranges::find(convolver::view::response_views,
-                                                       convolver::view::ResponseView::impulse) -
-                                     convolver::view::response_views.begin()),
-                 0);
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(views));
+    const auto impulse =
+        std::ranges::find(convolver::view::response_views, convolver::view::ResponseView::impulse);
+    select_response_view(shown, views,
+                         static_cast<WPARAM>(impulse - convolver::view::response_views.begin()));
     pump();
     HWND whole = item(shown, win::response_whole);
     SetFocus(start);
@@ -3243,11 +3210,7 @@ void window_resizing() {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "resizing: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "resizing: no window");
-    show_workspace(shown, convolver::view::Workspace::response);
-    for (int i = 0; i < 200 && !IsWindowVisible(item(shown, win::response_headline)); ++i) {
-        Sleep(50);
-        tick(shown, win::refresh_timer);
-    }
+    show_and_wait_for_response(shown);
     HWND plot = item(shown, win::response_plot);
     require(IsWindowVisible(plot), "resizing: no plot");
     const auto width_of = [](const RECT& r) { return r.right - r.left; };
@@ -3356,25 +3319,19 @@ void window_resizing() {
     // moves with the plot's height as a view chosen above it fills the room);
     // a greyed item's command (here Smoothing) does nothing.
     HWND views = item(shown, win::response_view);
-    SendMessageW(views, CB_SETCURSEL, 0, 0);
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(views));
+    select_response_view(shown, views, 0);
     options_at_end("760 units, in Impulse");
     require(width_of(own_rect(options)) == width_of(options_then) &&
                 same_rect(own_rect(shown), wide),
             "resizing: Impulse resized Plot options or the window");
     const auto caption_before = text(item(shown, win::response_caption));
     plot_command(win::plot_smoothing_first);
-    SendMessageW(views, CB_SETCURSEL, 1, 0);
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(views));
+    select_response_view(shown, views, 1);
     require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/6 octave.") !=
                 std::wstring::npos,
             "a greyed Smoothing acted: " + utf8(text(item(shown, win::response_caption))) +
                 " after " + utf8(caption_before));
-    SendMessageW(views, CB_SETCURSEL, 0, 0);
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(views));
+    select_response_view(shown, views, 0);
     // PLUG-110: another view, chosen above the plot, fills the plot's room
     // again: no blank under Response, and nothing to scroll.
     {
@@ -3384,9 +3341,7 @@ void window_resizing() {
                     std::to_string(info.nPage));
     }
     // Routing's output columns share the width the window has.
-    SendMessageW(views, CB_SETCURSEL, 4, 0);
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(views));
+    select_response_view(shown, views, 4);
     {
         HWND table = item(shown, win::response_routing);
         const auto column = [&] {
@@ -3421,9 +3376,7 @@ void window_resizing() {
                     std::to_string(inputs_before) + " and " + std::to_string(at_760));
         frame.asked.clear(); // A new scale asks, and only that.
     }
-    SendMessageW(views, CB_SETCURSEL, 1, 0);
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
-                 reinterpret_cast<LPARAM>(views));
+    select_response_view(shown, views, 1);
     // A shorter workspace keeps the height the user gave, the room left
     // above playback, whose last row stays at the bottom.
     {

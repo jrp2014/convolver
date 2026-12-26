@@ -87,13 +87,8 @@ using namespace Steinberg::Vst;
 using namespace convolver::view;
 using namespace convolver::vst3::resources;
 
-// The layout, in units of 1/96 inch, as the macOS window's points (the
-// AppKit window VST3 and the Audio Unit share): a width of 560 or more
-// and the height the window has (PLUG-110: frame_layout()), one column top
-// to bottom in reading and Tab order,
-// the form's labels right-aligned with a colon. PLUG-73: the sizes both
-// windows use come from the window model (layout in window_model.hpp); the
-// rest are Win32's own controls'.
+// Layout in units of 1/96 inch. The window model supplies the dimensions
+// shared with macOS. The rest are specific to Win32 controls.
 constexpr double margin = layout::margin;
 constexpr double inner = layout::inner;
 constexpr double form_label = layout::form_label;
@@ -121,19 +116,6 @@ constexpr COLORREF failure_colour = RGB(196, 43, 28);
 constexpr COLORREF warning_colour = RGB(157, 93, 0);
 constexpr COLORREF notice_colour = RGB(0, 95, 184);
 constexpr COLORREF positive_colour = RGB(16, 124, 16);
-
-// Text between the shared model's UTF-8 and Win32's UTF-16; line ends as an
-// edit box wants them.
-std::wstring wide(const std::string& text) {
-    if (text.empty())
-        return {};
-    const int n =
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(std::max(n, 0)), L'\0');
-    if (n > 0)
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
-    return out;
-}
 
 // PLUG-102: Speakers' rows as their box shows them: each output's name, the
 // speaker it is labelled for (where any output has one) and its level on
@@ -268,7 +250,6 @@ std::wstring trimmed(const std::wstring& text) {
     return text.substr(first, text.find_last_not_of(L' ') - first + 1);
 }
 
-// One of the settings (Gain, Gain mode, Mix, Latency) as a row of the form.
 // EDGE-2 step 7: the Response workspace's words as its controls show them
 // and the layout measures them.
 std::wstring response_caption(const ResponseContent& c) {
@@ -454,8 +435,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     bool selecting(HWND box) const;
     void read_settings();
     void read_bypass();
-    double plain(const Setting& s);
-    std::wstring gain_note_shown();
+    double plain(ParamID tag);
     int position(const Setting& s, double value) const;
     double value_at(const Setting& s, LRESULT position) const;
     std::wstring watch_note_text() const;
@@ -484,9 +464,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void show_log();
     void dropped(HDROP drop);
 
-    HWND parent_ = nullptr, hwnd_ = nullptr;
+    HWND hwnd_ = nullptr;
     double scale_ = 1;
-    std::optional<double> host_scale_; // From setContentScaleFactor, until attached.
     HFONT body_ = nullptr, small_ = nullptr, heading_ = nullptr, strong_ = nullptr;
     int status_slot_ = 0; // PLUG-116: the widest status_slot_words() word in strong_.
     HBRUSH tint_ = nullptr;
@@ -617,7 +596,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // The workspace's: as wide, less what its scroll bar takes from the
     // right margin, so it never changes as the bar comes and goes.
     int workspace_width() const;
-    std::optional<ResponseView> chosen_view_ = preferences_.view;
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
     std::optional<HostMeters> meters_read_;              // For the selected speaker's level bar.
@@ -699,10 +677,6 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     StatusPen status_pen_;
     std::vector<int> separators_;
     HWND tips_ = nullptr; // The tooltips, made with the controls.
-    // The status's colour, for its dot; the word itself is in the window's
-    // text colour (PLUG-73, as on macOS).
-    COLORREF status_colour_ = 0;
-    bool status_coloured_ = false; // False: No filter, Waiting for host, Bypassed.
 
     // PLUG-93: the open edit and the typed box, as the macOS window keeps them.
     SettingEdits edits_{host_edits()};
@@ -854,11 +828,10 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
     if (hwnd_)
         removed();     // A host that attaches again without removing first.
     forget_controls(); // What a window the host closed first left behind.
-    parent_ = static_cast<HWND>(parent);
     hwnd_ =
         CreateWindowExW(WS_EX_CONTROLPARENT | WS_EX_ACCEPTFILES, win::window_class, L"Convolver",
                         WS_CHILD | WS_CLIPCHILDREN | WS_TABSTOP, 0, 0, rect.getWidth(),
-                        rect.getHeight(), parent_, nullptr, own_module(), this);
+                        rect.getHeight(), static_cast<HWND>(parent), nullptr, own_module(), this);
     if (!hwnd_)
         return kResultFalse;
     const tresult result = EditorView::attached(parent, type);
@@ -885,7 +858,6 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) try {
 } catch (...) {
     attaching_ = false;
     close_window();
-    parent_ = nullptr;
     EditorView::removed();
     return kResultFalse;
 }
@@ -912,11 +884,9 @@ tresult PLUGIN_API Editor::removed() try {
     for (std::size_t i = 0; i < settings_.size(); ++i)
         edits_.drop_typing(i);
     close_window();
-    parent_ = nullptr;
     return EditorView::removed();
 } catch (...) { // ROBUST-21: the window goes all the same.
     close_window();
-    parent_ = nullptr;
     return EditorView::removed();
 }
 
@@ -1010,7 +980,6 @@ void Editor::forget_controls() {
 tresult PLUGIN_API Editor::setContentScaleFactor(ScaleFactor factor) try {
     if (!(factor > 0) || !std::isfinite(factor)) // ROBUST-21: nor infinite.
         return kInvalidArgument;
-    host_scale_ = factor;
     // A window that knows its DPI follows the DPI; the host's factor sizes
     // the view before it is attached. PLUG-93: on purpose, since hosts
     // differ in what they send: some send 1 whatever the screen's scaling
@@ -1039,10 +1008,8 @@ LRESULT CALLBACK Editor::window_proc(HWND window, UINT message, WPARAM w, LPARAM
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         // A host that destroyed its own window before removing the view:
         // the view no longer has a window.
-        if (editor && editor->hwnd_ == window) {
+        if (editor && editor->hwnd_ == window)
             editor->hwnd_ = nullptr;
-            editor->parent_ = nullptr;
-        }
         return DefWindowProcW(window, message, w, l);
     }
     if (!editor || editor->hwnd_ != window)
@@ -1349,16 +1316,11 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         const HDC dc = BeginPaint(hwnd_, &paint);
         const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
         const auto old_pen_colour = GetDCPenColor(dc);
-        // The status's dot, filled in its colour where macOS draws a filled
-        // symbol (Active, Load failed, Audio fault) and a ring where it draws
-        // an outline (Waiting for host, Mismatch, Bypassed, No filter); the
-        // status word beside it
-        // says the same. The plain statuses' ring is grey, as macOS draws
-        // their symbol in the secondary colour.
+        // Only the dot takes the status colour. The word beside it always
+        // uses the window's text colour.
         if (!IsRectEmpty(&dot_)) {
-            const COLORREF colour = contrast_          ? GetSysColor(COLOR_WINDOWTEXT)
-                                    : status_coloured_ ? status_colour_
-                                                       : grey_;
+            const COLORREF colour =
+                contrast_ ? GetSysColor(COLOR_WINDOWTEXT) : tone_colour(content_.tone);
             SelectObject(dc, status_pen_.get(std::max(1, px(1.5)), colour));
             const bool filled = content_.symbol == StatusSymbol::active ||
                                 content_.symbol == StatusSymbol::failed ||
@@ -1640,9 +1602,8 @@ void Editor::create_controls() {
     grey_ = GetSysColor(COLOR_GRAYTEXT);
     const DWORD label = SS_LEFT | SS_NOPREFIX;
     const DWORD shown = WS_VISIBLE;
-    // PLUG-102: made in reading order, which is the Tab order: the top line,
-    // the problems area, the description, the bar, Speakers, Details, then
-    // the settings.
+    // Tab reaches the problem controls before the workspace bar, even
+    // though lay_body_top() places the problem below the bar.
     // The top line: Choose Filter (PLUG-50, holding every file action), the
     // filter's file name (a long one loses its middle, so the extension
     // stays, and its tooltip has all of it), the status as a dot and a
@@ -1989,8 +1950,6 @@ void Editor::make_fonts() {
 void Editor::scale_to(double scale) {
     const double before = scale_;
     scale_ = scale > 0 ? scale : 1;
-    if (!hwnd_ && host_scale_)
-        scale_ = *host_scale_;
     // The old fonts stay until no control uses them.
     const std::array<HFONT, 4> old{body_, small_, heading_, strong_};
     make_fonts();
@@ -3318,13 +3277,9 @@ void Editor::refresh() {
 void Editor::show_response() {
     if (!hwnd_ || workspace_ != Workspace::response)
         return;
-    const auto value = [&](ParamID tag) {
-        Parameter* p = parameter(tag);
-        return p ? p->toPlain(controller->getParamNormalized(tag)) : static_cast<double>(NAN);
-    };
     answer_ = controller ? owner().response() : ResponseAnalysis::Answer{};
-    response_source_ = response_source(answer_, read_ ? &*read_ : nullptr, value(gain_id),
-                                       value(gain_mode_id), value(mix_id));
+    response_source_ = response_source(answer_, read_ ? &*read_ : nullptr, plain(gain_id),
+                                       plain(gain_mode_id), plain(mix_id));
     if (apply_response() && !arrange_held_)
         relayout();
     // The selected speaker's level, which never moves anything.
@@ -3336,16 +3291,14 @@ void Editor::show_response() {
         level_fill_ = fill;
         InvalidateRect(workspace_sheet_, &level_bar_, FALSE); // Where its sheet paints it.
     }
-    const std::wstring level = wide(speaker_level(meter_content(), o));
-    if (window_text(r_.level) != level)
-        set_text(r_.level, level);
+    set_text(r_.level, wide(speaker_level(meter_content(), o)));
 }
 
 // The view until the user chooses one: Frequency for a short filter, Decay
 // for a long one (default_view()).
 ResponseChoices Editor::response_choices() const {
     ResponseChoices c;
-    c.view = chosen_view_ ? *chosen_view_
+    c.view = preferences_.view ? *preferences_.view
              : response_source_.response && response_source_.state == ResponseAnalysis::State::ready
                  ? default_view(*response_source_.response)
                  : ResponseView::frequency;
@@ -3570,8 +3523,7 @@ bool Editor::response_command(int id, int code, HWND control) {
     switch (id) {
     case win::response_view:
         if (picked && chosen() >= 0 && static_cast<std::size_t>(chosen()) < response_views.size()) {
-            chosen_view_ = response_views[static_cast<std::size_t>(chosen())];
-            preferences_.view = chosen_view_;
+            preferences_.view = response_views[static_cast<std::size_t>(chosen())];
             response_chosen(true);
         }
         return true;
@@ -3765,11 +3717,8 @@ void Editor::show_meters() {
     show_speakers();
 }
 
-// PLUG-102: Speakers from the report's outputs and the meters
-// (speakers_content()). The rows are laid out again, and the window
-// resized, only when the outputs themselves change (a new report, or the
-// host starting or stopping the plug-in); otherwise only the words change,
-// and not the rows' while the reader has some of them selected.
+// Relayout only when the outputs themselves change. Keep selected rows
+// intact while the reader copies them.
 void Editor::show_speakers() {
     if (!hwnd_)
         return;
@@ -3864,10 +3813,6 @@ void Editor::show(const WindowContent& c) {
         screen_readers_.describe(bypass_, wide(c.bypass_help)); // DIAG-30: and read aloud.
         shown_bypass_help_ = c.bypass_help;
     }
-    // PLUG-73: the colour is the dot's; the word stays in the window's text
-    // colour, which reads at any tone, as on macOS.
-    status_coloured_ = c.tone != StatusTone::plain;
-    status_colour_ = tone_colour(c.tone);
     set_text(name_, wide(c.filter_name));
     set_tip(name_, wide(c.filter_name)); // PLUG-73: all of a long name, as on macOS.
     // The filter in one line, its taps in the tooltip, as on macOS.
@@ -4062,19 +4007,9 @@ void Editor::rebuild_audio(const std::vector<convolver::HostFact>& facts) {
     }
 }
 
-double Editor::plain(const Setting& s) {
-    Parameter* p = parameter(s.tag);
-    return p ? p->toPlain(controller->getParamNormalized(s.tag)) : NAN;
-}
-
-// PLUG-50: the note under the Gain row, only while the report is for the
-// mode the parameter has (gain_display()); read_settings() shows it and
-// arrange() makes room for it.
-std::wstring Editor::gain_note_shown() {
-    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN;
-    return gain_display(choice, content_.reported_gain_mode) == GainDisplay::automatic
-               ? wide(content_.gain_note)
-               : L"";
+double Editor::plain(ParamID tag) {
+    Parameter* p = parameter(tag);
+    return p ? p->toPlain(controller->getParamNormalized(tag)) : NAN;
 }
 
 int Editor::position(const Setting& s, double value) const {
@@ -4102,13 +4037,13 @@ std::wstring Editor::watch_note_text() const {
 // Shows the settings as the host has them now (automation, its own
 // controls), except the one the user is dragging or typing.
 void Editor::read_settings() {
-    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_]) : NAN;
+    const double choice = gain_mode_ != SIZE_MAX ? plain(settings_[gain_mode_].tag) : NAN;
     const auto display = gain_display(choice, content_.reported_gain_mode);
     const bool automatic = display != GainDisplay::manual;
     const bool pending = display == GainDisplay::pending;
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
-        const double value = i == gain_mode_ ? choice : plain(s);
+        const double value = i == gain_mode_ ? choice : plain(s.tag);
         if (std::isnan(value) || !s.control)
             continue;
         if (i + 1 == gain_mode_) {
@@ -4145,15 +4080,14 @@ void Editor::read_settings() {
             const auto index = static_cast<LRESULT>(std::lround(value));
             if (SendMessageW(s.control, CB_GETCURSEL, 0, 0) != index)
                 SendMessageW(s.control, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
-            // PLUG-50: under the Gain row, what its box cannot say; beside
-            // Latency, the time it adds; each in its slot (arrange()).
-            const std::wstring note =
-                i == gain_mode_
-                    ? gain_note_shown()
-                    : wide(latency_choice_note(index, content_.sample_rate, content_.latency_waits,
-                                               content_.latency_next_start));
-            if (window_text(s.value) != note)
-                SetWindowTextW(s.value, note.c_str());
+            // Show the Gain note only when the report matches the automatic mode.
+            if (i == gain_mode_)
+                set_text(s.value,
+                         display == GainDisplay::automatic ? wide(content_.gain_note) : L"");
+            else
+                set_text(s.value, wide(latency_choice_note(index, content_.sample_rate,
+                                                           content_.latency_waits,
+                                                           content_.latency_next_start)));
             continue;
         }
         if (!edits_.open(i))
@@ -4218,11 +4152,11 @@ void Editor::scrolled(HWND control, int code) {
         // tapered Gain's steps are coarser than its decibels, so writing the
         // step back would change a typed -40 dB (independent review).
         const auto at = SendMessageW(control, TBM_GETPOS, 0, 0);
-        if (const double now = plain(s); std::isfinite(now) && at == position(s, now))
+        if (const double now = plain(s.tag); std::isfinite(now) && at == position(s, now))
             return;
         edits_.drop_typing(i);
         edits_.set(i, value_at(s, at));
-        const auto number = setting_text(plain(s), s.minimum, s.maximum);
+        const auto number = setting_text(plain(s.tag), s.minimum, s.maximum);
         setting_text_ = true;
         set_text(s.value, wide(number));
         setting_text_ = false;
@@ -4249,7 +4183,7 @@ void Editor::command(int id, int code, HWND control) {
             (code == CBN_SELENDOK ||
              (code == CBN_SELCHANGE && !SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0)))) {
             const auto index = SendMessageW(control, CB_GETCURSEL, 0, 0);
-            if (index >= 0 && plain(s) == static_cast<double>(index))
+            if (index >= 0 && plain(s.tag) == static_cast<double>(index))
                 return; // The choice it already had.
             if (index >= 0)
                 edits_.set(i, static_cast<double>(index));
@@ -4480,9 +4414,8 @@ void Editor::reload() {
         MessageBeep(MB_OK);
 }
 
-// Once a second while the window is open, even behind another window (the
-// program that changes the files is then in front), and Reload When the
-// File Changes is ticked.
+// Auto-Reload While Window Is Open checks once a second, even when the
+// program changing the file is in front.
 void Editor::check_files() {
     if (!hwnd_ || !IsWindowVisible(hwnd_) || !watching_)
         return;
