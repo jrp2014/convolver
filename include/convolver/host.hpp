@@ -574,6 +574,9 @@ struct HostRequest {
     // PLUG-39: what the request is, which decides what an accepted one
     // changes (HostChange).
     HostRequestKind kind = HostRequestKind::restore;
+    // PLUG-119: a chosen_file read again by the window's Reload or
+    // Auto-Reload, not chosen anew: it never changes Gain mode.
+    bool reloaded = false;
     // In files order, before the first read of each source.
     std::vector<HostFileStamp> stamps{};
 };
@@ -1363,6 +1366,11 @@ class HostProcessor {
         Replacement(Replacement&&) noexcept;
         Replacement& operator=(Replacement&&) noexcept;
         ~Replacement();
+        // PLUG-119: before publish(), for a filter that brings another Gain
+        // mode with it: the filter it replaces fades out at the gain it
+        // plays, rather than ramping to its own gain in that mode, which
+        // may be louder.
+        void keep_outgoing_gain() noexcept;
 
       private:
         friend class HostProcessor;

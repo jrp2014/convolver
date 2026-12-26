@@ -945,15 +945,40 @@ ResponseAnalysis::Answer Controller::response() {
 void Controller::stop_response() {
     with_processor([](ProcessorLink& p) { p.stop_response(); });
 }
-bool Controller::load_file(const std::string& path) {
+// PLUG-119: the processor has the new Gain and mode together; the host is
+// told of both, Gain first, as one step where it groups edits.
+tresult Controller::manual_from_window(double gain) try {
+    if (!std::isfinite(gain))
+        return kInvalidArgument;
+    refresh_if_changed();
+    if (!with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); }))
+        return kResultFalse; // No processor played the gain taken over.
+    startGroupEdit();        // kNotImplemented where the host has no groups.
+    const auto tell = [&](ParamID id, ParamValue value) {
+        EditController::setParamNormalized(id, value);
+        beginEdit(id);
+        performEdit(id, EditController::getParamNormalized(id));
+        endEdit(id);
+    };
+    tell(gain_id, normalized_gain(gain));
+    tell(gain_mode_id, normalized_gain_mode(GainMode::set));
+    finishGroupEdit();
+    if (on_ui_thread())
+        refresh(false);
+    return kResultOk;
+} catch (...) {
+    return kInternalError;
+}
+bool Controller::load_file(const std::string& path, bool reloaded) {
     if (path.empty())
         return false;
     // First what the processor changed before: VST3-17's edit keeps the
     // Latency the controller shows, which a host without setDirty hands
     // back to setParamNormalized; a stale one would be taken as a choice.
     refresh_if_changed();
+    const ChosenLoad chosen{path, reloaded, gain_db(EditController::getParamNormalized(gain_id))};
     LoadAnswer answer;
-    with_processor([&](ProcessorLink& p) { answer = p.load_chosen(path); });
+    with_processor([&](ProcessorLink& p) { answer = p.load_chosen(chosen); });
     if (answer.accepted)
         accepted_file(answer);
     if (on_ui_thread())
@@ -970,16 +995,18 @@ void Controller::accepted_file(const LoadAnswer& answer) {
     // process() is ignored. The refresh that follows sees nothing more to
     // take, and asks the host to read a changed latency.
     bool edited = false;
+    const auto report_edit = [&](ParamID id, ParamValue value) {
+        if (EditController::getParamNormalized(id) == value)
+            return;
+        EditController::setParamNormalized(id, value);
+        beginEdit(id);
+        performEdit(id, EditController::getParamNormalized(id));
+        endEdit(id);
+        edited = true;
+    };
+    if (answer.turned_down) // PLUG-119: the same for the Gain mode it turned to.
+        report_edit(gain_mode_id, normalized_gain_mode(GainMode::estimate));
     if (const auto& settings = answer.settings) {
-        const auto report_edit = [&](ParamID id, ParamValue value) {
-            if (EditController::getParamNormalized(id) == value)
-                return;
-            EditController::setParamNormalized(id, value);
-            beginEdit(id);
-            performEdit(id, EditController::getParamNormalized(id));
-            endEdit(id);
-            edited = true;
-        };
         report_edit(gain_id, normalized_gain(settings->gain_db));
         report_edit(gain_mode_id, normalized_gain_mode(settings->gain_mode));
         report_edit(mix_id, std::clamp(settings->mix, 0.0, 1.0));

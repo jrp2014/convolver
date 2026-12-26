@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_instance.hpp"
 #include "advice.hpp"
+#include "gain_rules.hpp"
 #include "host_log.hpp"
 
 namespace convolver {
@@ -141,8 +142,20 @@ void HostInstance::fail_activation(const std::exception* error) noexcept {
 
 HostInstance::Installed HostInstance::install(HostState next, const HostRequest& request,
                                               const HostLayout& now, const Restart* restart,
-                                              std::unique_ptr<HostProcessor>* built) {
+                                              std::unique_ptr<HostProcessor>* built,
+                                              const LoudFile* loud) {
     Installed installed;
+    // PLUG-119. Once, with the gain found for the filter being accepted.
+    const bool chosen_now = loud && loud->settings && loud->to_estimated &&
+                            request.kind == HostRequestKind::chosen_file && !request.reloaded &&
+                            !next.settings;
+    const auto turn_down = [&](const std::optional<double>& estimate_db) noexcept {
+        if (!chosen_now || installed.too_loud_db)
+            return;
+        installed.too_loud_db = too_loud_db(loud->settings(), estimate_db);
+        if (installed.too_loud_db)
+            loud->to_estimated();
+    };
     installed.check = settling.check(request.kind);
     installed.known = settling.known(now);
     // PERF-72: settings that bring another Latency while a processor plays,
@@ -178,9 +191,23 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                     built->reset();
                 }
             }
-            p->play(c);
+            // As HostProcessor::play(), with the mode in place before the
+            // audio side can take the filter.
+            if (p->keep(c)) {
+                turn_down(c.gains.estimate_db);
+                return;
+            }
+            auto prepared = p->prepare(c);
+            turn_down(c.gains.estimate_db);
+            if (installed.too_loud_db)
+                prepared.keep_outgoing_gain();
+            p->publish(std::move(prepared));
         },
         request, host(), installed.check);
+    // With no processor, or one kept silent as the filter does not suit it.
+    if (filter.filter())
+        turn_down(filter.gains().estimate_db);
+    turned_down_db_ = installed.too_loud_db;
     if (built && *built) {
         // Accepted: nothing from here on can fail. As HostFilter::start()
         // starts a processor, and the fault count starts again for it.
@@ -211,6 +238,8 @@ void HostInstance::log_accepted(const Installed& installed, const HostLayout& no
                                  installed.change.settings.has_value(), settings, bypassed);
         },
         filter.failure().has_value() || !filter.notice().empty());
+    if (installed.too_loud_db)
+        lines.add([&] { return too_loud_line(*installed.too_loud_db); }, false);
 }
 
 void HostInstance::refuse(bool bypassed) noexcept {
@@ -219,6 +248,7 @@ void HostInstance::refuse(bool bypassed) noexcept {
 }
 
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
+    turned_down_db_.reset();
     auto change = convolver::change_gain_mode(filter, chosen);
     lines.add(std::move(change.line), change.problem); // Empty (out of memory): nothing.
 }

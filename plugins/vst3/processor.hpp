@@ -207,7 +207,8 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     PairView view(std::uint64_t report_shown) override;
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
-    LoadAnswer load_chosen(const std::string& path) override;
+    void chosen_manual_gain(double gain_db) override;
+    LoadAnswer load_chosen(const ChosenLoad&) override;
     std::optional<PairView> poll_window(std::uint64_t report_shown) override;
     void show_bypass(bool) override;
     AudioTrace audio_trace() const noexcept override;
@@ -292,9 +293,10 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Loads `next` as `request.kind` and applies what HostFilter::load()
     // returns (HostChange): restored state's bypass and settings, or a
     // chosen .vstpreset's Gain, Mix and Latency when it holds them (PLUG-26).
-    // Returns the settings it applied. Throws if it is refused, which
-    // HostFilter has recorded.
-    std::optional<HostSettings> install(HostState next, const HostRequest&);
+    // Returns what it applied. Throws if it is refused, which HostFilter has
+    // recorded. `loud`: PLUG-119, for a file chosen in the window.
+    HostInstance::Installed install(HostState next, const HostRequest&,
+                                    const HostInstance::LoudFile& loud = {});
     // install()'s settings and bypass, stored where process() reads them at
     // every block; with a processor built for a restored Latency
     // (PERF-72), before that processor is offered, so it plays them from
@@ -304,16 +306,16 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     // Under the control lock, after a refused request: a failed first load
     // plays silence, and the log says why (HostInstance::refuse()).
     void refused() noexcept;
-    // VST3-3, a file the window chose: reads the filter file at `path` (UTF-8) for
+    // VST3-3, a file the window chose: reads the filter file at its path (UTF-8) for
     // the host's rate and channels, as convolver-preset does, and loads it
     // as a state restore would; PLUG-26: or a Convolver .vstpreset
-    // (read_chosen_file()). True if it was accepted. `settings` receives the
-    // settings an accepted preset applied, or none.
-    bool load_file(std::string_view path, std::optional<HostSettings>& settings);
+    // (read_chosen_file()). True if it was accepted. `answer` receives the
+    // settings an accepted file changed, if any.
+    bool load_file(const ChosenLoad&, LoadAnswer& answer);
     // load_file()'s reading and install(): false after recording why the
     // file was refused; throws when install() refuses it, or when memory runs
     // out.
-    bool install_chosen(const std::string& path, std::optional<HostSettings>& settings);
+    bool install_chosen(const ChosenLoad&, LoadAnswer& answer);
     // VST3-3, under the control lock: what the window's report says besides
     // the HostFilter (view() builds it). The window looks for unexplained
     // faults at most every ten seconds (HostInstance::faults_due()), so an
@@ -513,6 +515,10 @@ class Controller final : public Steinberg::Vst::EditController,
     Steinberg::tresult performEdit(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue) override;
     // The window's part of a gesture, between beginEdit and endEdit.
     Steinberg::tresult edit_from_window(Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue);
+    // PLUG-119: Manual chosen in the window, taking over the gain that
+    // played (manual_gain(), in decibels): Gain and Gain mode, as a gesture
+    // each inside one group.
+    Steinberg::tresult manual_from_window(double gain);
     // The Status parameter's current value reads as the processor's line; other
     // values (a host asking how a value would read) as their status name.
     Steinberg::tresult PLUGIN_API getParamStringByValue(Steinberg::Vst::ParamID,
@@ -556,7 +562,8 @@ class Controller final : public Steinberg::Vst::EditController,
     // component state without a parameter change, so the host is told the
     // project changed (IComponentHandler2::setDirty); a host without setDirty
     // is shown an edit of Latency that keeps its value instead (VST3-17).
-    bool load_file(const std::string& path);
+    // `reloaded`: ChosenLoad::reloaded.
+    bool load_file(const std::string& path, bool reloaded = false);
     // IParameterFunctionName: Mix is the kDryWetMix parameter.
     Steinberg::tresult PLUGIN_API getParameterIDFromFunctionName(Steinberg::Vst::UnitID,
                                                                  Steinberg::FIDString,

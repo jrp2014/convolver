@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "gain_rules.hpp"
+
+#include "decimal_text.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace convolver {
+namespace {
+// Two Gains the window's box shows alike. A host may keep Gain as a float,
+// or as a share of its range, and hand back 0 dB a little off.
+bool same_gain(double a, double b) noexcept {
+    return std::abs(a - b) < 0.005;
+}
+
+// "−6.0 dB", with enough decimals not to read as `end` of Gain's range when
+// it is not.
+std::string decibels(double db, double end) {
+    int places = 1;
+    const auto text = [&] { return detail::fixed_text(std::abs(db), places); };
+    while (places < 6 && db != end && text() == detail::fixed_text(std::abs(end), places))
+        ++places;
+    return (db < 0 ? "\u2212" : "") + text() + " dB";
+}
+
+// As the window's other short notes call the modes.
+const char* short_name(GainMode mode) noexcept {
+    return mode == GainMode::no_clipping ? "Clip-safe" : "Auto";
+}
+} // namespace
+
+std::optional<double> too_loud_db(const HostSettings& s,
+                                  const std::optional<double>& estimate_db) noexcept {
+    if (s.gain_mode != GainMode::set || !same_gain(s.gain_db, 0) || !estimate_db ||
+        !(*estimate_db < -loud_file_db))
+        return std::nullopt;
+    return -*estimate_db;
+}
+
+std::string too_loud_note(double db) {
+    return "Set to Auto: this filter would play about " + std::to_string(std::lround(db)) +
+           " dB too loud at 0 dB.";
+}
+
+std::string too_loud_line(double db) {
+    return "Gain mode changed from Manual to Estimated: this filter would play about " +
+           std::to_string(std::lround(db)) +
+           " dB too loud at a Gain of 0 dB. Choose Manual to set its gain yourself.";
+}
+
+ManualGain manual_gain(GainMode from, const std::optional<double>& played_db, double stored_db) {
+    ManualGain m;
+    if (from == GainMode::set || !played_db || !std::isfinite(*played_db))
+        return m;
+    const std::string mode = short_name(from);
+    if (*played_db < min_gain_db) {
+        m.refused = true;
+        m.note = "Still " + mode + ": Manual cannot go as low as " +
+                 decibels(*played_db, min_gain_db) + ".";
+        return m;
+    }
+    if (*played_db > max_gain_db) {
+        m.gain_db = max_gain_db;
+        m.note =
+            "Stopped at 24 dB, below " + mode + "'s " + decibels(*played_db, max_gain_db) + ".";
+    } else {
+        // The figure itself, not the box's rounding of it. A host may keep a
+        // float: the nearest one not above it, since rounding up could let
+        // Clip-safe's gain clip.
+        auto gain = static_cast<float>(*played_db);
+        if (gain > *played_db)
+            gain = std::nextafter(gain, -std::numeric_limits<float>::infinity());
+        m.gain_db = gain;
+        m.note = "Taken from " + mode + ".";
+    }
+    // As the box shows it: a Gain it writes as 0 was never set.
+    if (std::isfinite(stored_db) && std::abs(stored_db) >= 0.05)
+        m.note += " Your earlier Manual gain was " + decibels(stored_db, 0) + ".";
+    return m;
+}
+
+std::vector<std::string> gain_rule_texts() {
+    return {too_loud_note(199.9), manual_gain(GainMode::no_clipping, -199.9, 0).note,
+            manual_gain(GainMode::no_clipping, -99.9, -99.9).note,
+            manual_gain(GainMode::no_clipping, 199.9, -99.9).note};
+}
+
+void ManualGainNote::read(std::uint64_t filter, GainMode reported,
+                          const std::optional<double>& played_db, double mode, double gain_db) {
+    now_ = {filter, mode, gain_db};
+    reported_ = reported;
+    played_db_ = played_db;
+    if (!note_.empty() && !(now_.filter == for_.filter && now_.mode == for_.mode &&
+                            same_gain(now_.gain_db, for_.gain_db)))
+        note_.clear();
+}
+
+ManualGain ManualGainNote::choose() {
+    // A figure that belongs to another mode than the host's is not the gain
+    // that plays (gain_display()).
+    const bool matches = now_.mode == static_cast<double>(reported_);
+    auto chosen = manual_gain(reported_, matches ? played_db_ : std::nullopt, now_.gain_db);
+    note_ = chosen.note;
+    for_ = now_;
+    if (!chosen.refused)
+        for_.mode = static_cast<double>(GainMode::set);
+    if (chosen.gain_db)
+        for_.gain_db = *chosen.gain_db;
+    return chosen;
+}
+
+} // namespace convolver

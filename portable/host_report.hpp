@@ -77,6 +77,8 @@ struct HostReportFacts {
     // How that window reads sound files, for the Software detail, such as
     // "macOS AudioToolbox"; empty when the format reads none.
     std::string file_reader;
+    // PLUG-119: HostInstance::turned_down_db(), for the note under Gain.
+    std::optional<double> turned_down_db{};
     bool operator==(const HostReportFacts&) const = default;
 };
 

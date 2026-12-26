@@ -256,7 +256,8 @@ struct HostProcessor::Impl {
         // filter plays.
         std::array<std::atomic<float>, gain_mode_count> figure{1.f, 1.f, 1.f};
         Prepared* next_retired = nullptr;
-        std::uint64_t number = 0; // Publications are numbered from 1, in order.
+        bool keeps_outgoing_gain = false; // Replacement::keep_outgoing_gain().
+        std::uint64_t number = 0;         // Publications are numbered from 1, in order.
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
@@ -557,7 +558,7 @@ struct HostProcessor::Impl {
             gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
-        if (previous) {
+        if (previous && !current->keeps_outgoing_gain) {
             if (const auto t = target_gain(*previous); t != previous_gain_target) {
                 previous_gain_target = t;
                 previous_gain_step =
@@ -1052,6 +1053,10 @@ HostProcessor::Replacement::Replacement(std::unique_ptr<Data> data) noexcept
 HostProcessor::Replacement::Replacement(Replacement&&) noexcept = default;
 HostProcessor::Replacement& HostProcessor::Replacement::operator=(Replacement&&) noexcept = default;
 HostProcessor::Replacement::~Replacement() = default;
+void HostProcessor::Replacement::keep_outgoing_gain() noexcept {
+    if (data_ && data_->prepared)
+        data_->prepared->keeps_outgoing_gain = true;
+}
 HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     auto prepared =
         with_played(p, [&](const Configuration& c) { return impl_->prepare(c, p.dry, p.gains); });

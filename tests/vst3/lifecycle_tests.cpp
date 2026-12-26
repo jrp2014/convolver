@@ -205,7 +205,9 @@ class Vst3 final : public lc::Driver {
     // The window's Choose Filter, as the controller asks it (link.hpp), on
     // the calling thread. True if the processor accepted the file.
     bool load_file(const std::string& path) {
-        return static_cast<convolver::vst3::ProcessorLink&>(*processor_).load_chosen(path).accepted;
+        return static_cast<convolver::vst3::ProcessorLink&>(*processor_)
+            .load_chosen({.path = path})
+            .accepted;
     }
 
   private:

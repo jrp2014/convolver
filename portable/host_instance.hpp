@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -230,10 +231,27 @@ class HostInstance {
         // PERF-72: the request's Latency plays already, in a processor built
         // for it (the overload below); the adapter applies no Latency change.
         bool restarted = false;
+        // PLUG-119: Gain mode went from Manual to Estimated for this file
+        // (LoudFile): too_loud_db().
+        std::optional<double> too_loud_db;
     };
     Installed install(HostState next, const HostRequest& request, const HostLayout& now) {
-        return install(std::move(next), request, now, nullptr, nullptr);
+        return install(std::move(next), request, now, nullptr, nullptr, nullptr);
     }
+    // PLUG-119: how install() turns Gain mode to Estimated for a file
+    // chosen in the window that is far too loud for the default Gain
+    // (too_loud_db()): `settings`, Gain and Gain mode as the window shows
+    // them now, and `to_estimated`, which makes Estimated the mode the audio
+    // side plays. It is called under the control lock, after the filter is
+    // prepared and just before the audio side can take it, so the filter is
+    // never heard at 0 dB and a file that fails changes nothing. The adapter
+    // then tells the host (Installed::too_loud_db). Never for restored
+    // state, a preset with its own settings, or a reload
+    // (HostRequest::reloaded). Neither may throw.
+    struct LoudFile {
+        std::function<HostSettings()> settings;
+        std::function<void()> to_estimated;
+    };
     // PERF-72: what install() needs to build a new processor when the
     // request's settings bring another Latency than the processor playing:
     // the host's largest block, the adapter's bypass, used when the request
@@ -259,15 +277,15 @@ class HostInstance {
     // (Installed::restarted). If that processor cannot be built, the
     // processor playing prepares the filter as install() does,
     // and the adapter's Latency change then tries the new Latency again and
-    // says why it cannot be applied.
+    // says why it cannot be applied. `loud`: see LoudFile.
     template <class Offer>
     Installed install(HostState next, const HostRequest& request, const HostLayout& now,
-                      const Restart& restart, const Offer& offer) {
+                      const Restart& restart, const Offer& offer, const LoudFile& loud = {}) {
         static_assert(std::is_nothrow_invocable_v<const Offer&, std::unique_ptr<HostProcessor>,
                                                   const Installed&>,
                       "handing the processor over must not fail (ROBUST-8)");
         std::unique_ptr<HostProcessor> built;
-        auto installed = install(std::move(next), request, now, &restart, &built);
+        auto installed = install(std::move(next), request, now, &restart, &built, &loud);
         if (built)
             offer(std::move(built), std::as_const(installed));
         return installed;
@@ -301,15 +319,22 @@ class HostInstance {
     }
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
+    // PLUG-119: too_loud_db() of the accepted file, while the Gain mode it
+    // changed still stands, for the report's note (HostReportFacts).
+    std::optional<double> turned_down_db() const noexcept {
+        return turned_down_db_;
+    }
 
   private:
     // install()'s work; with `restart`, `built` receives the processor built
     // for the request's Latency, ready to offer.
     Installed install(HostState next, const HostRequest&, const HostLayout& now,
-                      const Restart* restart, std::unique_ptr<HostProcessor>* built);
+                      const Restart* restart, std::unique_ptr<HostProcessor>* built,
+                      const LoudFile* loud);
 
     const std::string tag_;
     std::chrono::steady_clock::time_point faults_at_{}; // Under control_.
+    std::optional<double> turned_down_db_;              // Under control_.
 };
 
 } // namespace convolver
