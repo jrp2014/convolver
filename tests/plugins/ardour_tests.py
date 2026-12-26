@@ -281,7 +281,7 @@ def show_backtraces(name):
         print(f'--- {name}: the stack of every thread in {core.name}', flush=True)
         command = ['gdb', '-batch', '-nx', '-ex', 'thread apply all bt', executable, str(core)]
         try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=300, check=False)
+            result = subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=300, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
             print(f'gdb could not read it: {error}')
         else:
@@ -522,6 +522,8 @@ def main():
                     mode=mode[0] if mode else '',
                 ),
             )
+    # A core dump left by a process whose parent ended normally.
+    show_backtraces('a process that crashed while the test ran')
     print(f'Ardour ({format_name}): worst error against the oracle {worst:.3g}')
 
 

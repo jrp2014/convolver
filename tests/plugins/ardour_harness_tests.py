@@ -71,6 +71,19 @@ class Backtraces(unittest.TestCase):
             self.assertEqual(command[5:], ['/opt/ardour/lib/ardour9/utils/ardour9-new_session', str(core)])
             self.assertIn('#0 crash', output.getvalue())
             self.assertFalse(core.exists(), 'a core dump shown is removed')
+            with patch.dict('os.environ', {ardour_tests.CORES: folder}):
+                self.assertEqual(ardour_tests.show_backtraces('again'), 0)
+
+    def test_without_gdb_the_core_is_still_removed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            core = pathlib.Path(folder) / 'core.!usr!bin!sleep.7'
+            core.write_bytes(b'')
+            with patch.dict('os.environ', {ardour_tests.CORES: folder}), patch.object(
+                subprocess, 'run', side_effect=FileNotFoundError('gdb')
+            ), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(ardour_tests.show_backtraces('x'), 0)
+            self.assertIn('gdb could not read it', output.getvalue())
+            self.assertFalse(core.exists())
 
     def test_without_the_folder_nothing_is_read(self):
         with patch.dict('os.environ', clear=False) as environment, patch.object(subprocess, 'run') as run:

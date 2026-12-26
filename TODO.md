@@ -1117,9 +1117,10 @@ A smaller note from jrp's outside review of the 1.4.31 release
   found the reopening script releasing Ardour's track and plug-in after
   the session, which TEST-12 fixed, but that comes after the step that
   crashed. CI now keeps a crash's core dump and prints every thread's
-  stack from it with gdb (#861). Run the failed job again once. **Done when** a crash comes with
-  a backtrace that explains it (and, if it is Ardour's, is reported to
-  Ardour), or none has come back in CI by the end of March 2027.
+  stack from it with gdb (#861). Run the failed job again once.
+  **Done when** a crash comes with a backtrace that explains it (and, if
+  it is Ardour's, is reported to Ardour), or none has come back in CI by
+  the end of March 2027.
 
 - [ ] **CI-112 — Watch speed and loading responsiveness overnight.** The
   workloads' everyday budget (PERF-21), loading responsiveness on macOS
