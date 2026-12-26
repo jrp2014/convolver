@@ -24,9 +24,10 @@
 //   burst N           send N Bypass changes at once (on, off, on, ...)
 //   leave             read until the plug-in closes the socket, then end
 //                     at once with status 0
-//   held              have another process attach to this one as a debugger
+//   held [refused]    have another process attach to this one as a debugger
 //                     does, and record "held PID" (that process's), or
-//                     "not-held REASON" where the system does not allow it
+//                     "not-held REASON" where the system does not allow it.
+//                     "refused" simulates that refusal on any system.
 //   ignore            stop reading and never exit
 //   close             close the socket and never exit
 // After the last command it reads until the plug-in closes the socket.
@@ -47,6 +48,7 @@
 #include <string>
 #include <sys/prctl.h>
 #include <sys/ptrace.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -240,21 +242,41 @@ int main(int argc, char** argv) {
             std::array<int, 2> said{-1, -1};
             const pid_t self = ::getpid();
             pid_t holder = -1;
-            int error = EPIPE;
+            int error = 0;
             if (::pipe2(said.data(), O_CLOEXEC) == 0 && (holder = ::fork()) == 0) {
                 ::close(fd);
                 ::close(said[0]);
-                error = ::ptrace(PTRACE_SEIZE, self, nullptr, nullptr) == 0 ? 0 : errno;
+                if (rest == "refused")
+                    error = EPERM;
+                else
+                    error = ::ptrace(PTRACE_SEIZE, self, nullptr, nullptr) == 0 ? 0 : errno;
                 // The reader takes anything but a whole answer as a failure.
-                const ssize_t wrote = ::write(said[1], &error, sizeof error);
-                static_cast<void>(wrote);
+                if (::write(said[1], &error, sizeof error) != sizeof error || error)
+                    std::_Exit(1);
+                ::close(said[1]);
                 for (;;)
                     ::pause();
             }
-            ::close(said[1]);
-            if (holder < 0 || ::read(said[0], &error, sizeof error) != sizeof error)
-                error = holder < 0 ? errno : EPIPE;
-            ::close(said[0]);
+            if (holder < 0)
+                error = errno;
+            if (said[1] >= 0)
+                ::close(said[1]);
+            if (holder > 0) {
+                ssize_t got;
+                do {
+                    got = ::read(said[0], &error, sizeof error);
+                } while (got < 0 && errno == EINTR);
+                if (got != sizeof error) {
+                    error = EPIPE;
+                    ::kill(holder, SIGKILL);
+                }
+                // Only a successful attachment hands the PID to the test.
+                if (error)
+                    while (::waitpid(holder, nullptr, 0) < 0 && errno == EINTR) {
+                    }
+            }
+            if (said[0] >= 0)
+                ::close(said[0]);
             note(error == 0 ? "held " + std::to_string(holder)
                             : std::string("not-held ") + std::strerror(error));
         } else if (command == "close") {

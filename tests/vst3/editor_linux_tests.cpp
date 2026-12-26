@@ -2421,10 +2421,9 @@ void host_killed(const char* program, std::size_t free_before) {
 
 int main(int argc, char** argv) {
     if (argc == 2) {
-        auto found = cases.find(argv[1]);
-        if (found == cases.end())
-            found = alone.find(argv[1]);
-        if (found == alone.end()) {
+        const auto& group = cases.contains(argv[1]) ? cases : alone;
+        const auto found = group.find(argv[1]);
+        if (found == group.end()) {
             std::cerr << "no case named " << argv[1] << '\n';
             return 2;
         }

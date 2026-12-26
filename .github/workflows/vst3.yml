@@ -708,10 +708,12 @@ jobs:
           grep -q 'window\.face\.qt6\.100' window-tests.txt
           grep -q 'window\.face\.qt6\.150' window-tests.txt
           grep -q 'window\.face\.qt6\.200' window-tests.txt
+          grep -q 'window\.face\.qt6\.wayland' window-tests.txt
           grep -q 'window\.face\.qt6\.gtk-dialog' window-tests.txt
           grep -q 'window\.face\.gtk4\.100' window-tests.txt
           grep -q 'window\.face\.gtk4\.150' window-tests.txt
           grep -q 'window\.face\.gtk4\.200' window-tests.txt
+          grep -q 'window\.face\.gtk4\.wayland' window-tests.txt
           grep -q 'vst3\.editor' window-tests.txt
           grep -q 'window\.program' window-tests.txt
           grep -q 'window\.headless' window-tests.txt

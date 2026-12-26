@@ -233,8 +233,8 @@ void starts_and_stops() {
     }
 }
 
-// This process's children, running or waiting to be collected.
-std::vector<std::string> children() {
+// Children of a process, running or waiting to be collected.
+std::vector<std::string> children(pid_t of = ::getpid()) {
     std::vector<std::string> found;
     for (const auto& entry : std::filesystem::directory_iterator("/proc")) {
         const std::string name = entry.path().filename();
@@ -245,10 +245,25 @@ std::vector<std::string> children() {
         while (std::getline(status, line))
             if (line.starts_with("PPid:"))
                 parent = line.substr(5);
-        if (!parent.empty() && std::stol(parent) == ::getpid())
+        if (!parent.empty() && std::stol(parent) == of)
             found.push_back(name);
     }
     return found;
+}
+
+// A refused attachment gives the test no PID to release. The scripted
+// program must collect its helper before it reports the refusal.
+void refused_attachment() {
+    Scripted script("held refused\nignore\n");
+    std::string error;
+    auto program = Program::start(program_path(), 1, error);
+    require(program != nullptr, error);
+    script.wait_for("ignore");
+    require(!script.last("not-held ").empty(), "the scripted attachment was not refused");
+    const auto running = children();
+    require(running.size() == 1, "expected only the scripted window program");
+    require(children(static_cast<pid_t>(std::stol(running.front()))).empty(),
+            "a refused attachment left a helper running or uncollected");
 }
 
 // A program that something else holds after it is killed, as a debugger
@@ -691,6 +706,7 @@ int main() {
         sockets();
         faces();
         starts_and_stops();
+        refused_attachment();
         held_by_another();
         kernel_answers();
         session_socket();

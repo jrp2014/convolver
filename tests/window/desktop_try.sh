@@ -161,12 +161,14 @@ to open its window. Start with the volume low.
  3. Bypass. Click Bypass: does the echo stop and the window say Bypassed?
     Click it again: is the echo back?
  4. Space. Click Bypass once more, then press Space twice. Did Space switch
-    Bypass both times, and leave Ardour's transport alone?
+    Bypass both times, and leave Ardour's transport alone? Turn Bypass off
+    if it is on, resume playback if needed and check that the echo is back.
  5. A refused file. Choose Filter..., open not-a-filter.wav. Does the window
     say it could not load it, and does the echo play on?
  6. The keyboard after the dialog. Choose Filter..., press Escape, then press
     Space. Did Space open the dialog again (good), or start or stop Ardour
-    (the fault looked for)? Do this five times and count the faults.
+    (the fault looked for)? Close any reopened dialog with Escape and
+    resume playback if needed. Try five times in all and count the faults.
  7. Resizing. Drag Ardour's plug-in window larger, then smaller. Does
     Convolver's window follow, with nothing cut off or left blank?
  8. Closing with the dialog open. Choose Filter..., then close Ardour's
@@ -179,7 +181,9 @@ to open its window. Start with the volume low.
     Put the scale back afterwards.
 10. Orca. Press Super+Alt+S, click in Convolver's window and press Tab a
     few times. What does Orca say for Bypass, Details and Choose Filter?
-    Does it say anything when a new filter loads? Super+Alt+S turns it off.
+    Load small-room.txt. Does Orca say anything when the new filter loads?
+    Press Super+Alt+S to turn Orca off. Load echo.txt again and listen for
+    the three repeats before saving.
 11. A saved session. Save, quit Ardour, start it the same way and open the
     session. Does echo.txt still play, and does the window open again?
 
