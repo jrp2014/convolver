@@ -105,6 +105,14 @@
       }
     },
     {
+      "kind": "upgrade",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-26-release-evidence-1.4.99.md#windows-by-hand",
+      "files": {
+        "Convolver-1.4.99-windows-x86_64-unsigned-setup.exe": "a51f84e01e1b1c217338c86e426f91ba335c5ab29ca373bd6e557a9b97677fad"
+      }
+    },
+    {
       "kind": "license_review",
       "result": "passed",
       "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-26-release-evidence-1.4.99.md#dependency-recheck",

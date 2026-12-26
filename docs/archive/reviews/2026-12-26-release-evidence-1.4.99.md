@@ -30,8 +30,8 @@ Walkthrough: extended (finished).
 
 All 31 automatic checks passed. Of the 61 guided answers, 52 were ok, nine
 were skipped and none failed, and the script finished. The Convolver log's
-"Audio fault" lines all came from `auval`, whose validations passed; no
-host showed Audio fault (J1).
+"Audio fault" lines all came from `auval`, whose scored validation, of the
+Intel Audio Unit, passed; no host showed Audio fault (J1).
 
 - **Upgrade from 1.4.71.** The published 1.4.71, installed by its own
   installer, saved a REAPER project with the echo at −3 dB (B1); the 1.4.99
@@ -72,17 +72,19 @@ What this run left open:
 - **F6, skipped.** Command-W pressed at once after choosing Reservoir in
   REAPER closed the window, which reopened on Echo. The Convolver log holds
   no request for that choice: its numbers go from 5 (Echo) straight to 6
-  (Reservoir chosen again), and a refused load is numbered too. The window
-  hands a chosen file to the plug-in inside the menu item's action and
-  returns once it has loaded or been refused (`fileChosen:` in
-  `plugins/editor/mac/diagnostic_view.mm`), so a choice that arrives cannot
-  be lost when the window closes. The menu choice therefore never reached
-  the plug-in; that the key press ended the menu first is suspected, not
-  proved. Nothing froze and no stale plot showed, but closing the window
+  (Reservoir chosen again), and a refused load is numbered too. A choice
+  made while the window is open is loaded or refused, and numbered, before
+  the menu action returns (`fileChosen:` in
+  `plugins/editor/mac/diagnostic_view.mm`), so this one never reached the
+  plug-in. Either the key press ended the menu first, or the action ran
+  after the window had gone, when it only beeps; which is not known. Echo
+  went on playing, the reopened window said so, and choosing Reservoir again
+  worked. Nothing froze and no stale plot showed, but closing the window
   *during* an analysis (PLUG-126) was not observed in either host.
 - **Skipped in both hosts:** the window near the bottom of the screen (Q3),
-  every focus stop and Space key (Q5), dragging the corner to resize
-  (Q6/Q7) and VoiceOver (M1). The parts of each that were seen are in the
+  every focus stop and Space key (Q5), the window's size and corner (Q6/Q7:
+  dragging it in REAPER; GarageBand's window has a fixed size) and
+  VoiceOver (M1). The parts of each that were seen are in the
   answers. REAPER closing during Q5 was jrp's doing, not a crash.
 - **Dark** (M2) read well in REAPER; no pictures were kept.
 
@@ -113,7 +115,7 @@ six passed:
   the account nor its folder (DIAG-51).
 
 Narrator, a second Windows host and the 32-bit package in a host were left
-out, as for 1.4.80.
+out.
 
 Candidate 1.4.99 (`0203ef7c0ad2`), upgrade from 1.4.71.
 
