@@ -20,6 +20,17 @@
   over the calculated gain, and the note under Gain names the earlier Manual
   gain (PLUG-119). See
   [choosing Manual](../docs/project/plans/2026-12-26-simpler-first-use.md#choosing-manual).
+- **26 December 2026.** Latency becomes a small grey line at the foot of the
+  window, still visible, keyboard-accessible and easy to click (PLUG-119).
+  See [Latency](../docs/project/plans/2026-12-26-simpler-first-use.md#latency).
+- **26 December 2026.** The Windows window stays light and keeps its native
+  controls; a Dark appearance is to be looked at separately. See
+  [jrp's decisions](../docs/project/plans/2026-12-26-simpler-first-use.md#jrps-decisions).
+- **26 December 2026.** Response's first finding for a reverb is one plain
+  sentence, "Fades by 60 dB in …", with the technical figures one click
+  away; it says "Estimated decay time" when extended from a shorter fade,
+  and explains when no reliable estimate can be made (PLUG-119). See
+  [a reverb's first finding](../docs/project/plans/2026-12-26-simpler-first-use.md#a-reverbs-first-finding).
 
 ## Decisions: Configuration and sound
 

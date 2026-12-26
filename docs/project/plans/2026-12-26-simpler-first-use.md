@@ -13,9 +13,8 @@ gets the room that saves. Choosing Manual keeps the level you were hearing.
 A reverb far too loud for the defaults is not played at full force.
 Latency takes less notice than Gain and Mix.
 
-jrp decided the loud-filter rule, the note about the earlier gain and the
-first view on 26 December 2026 ([his decisions](#jrps-decisions)). Parts
-marked **(proposed)** still wait for his answer.
+jrp decided the open questions on 26 December 2026
+([his decisions](#jrps-decisions)).
 
 Contents: [where things stand](#where-things-stand) ·
 [the empty window](#the-empty-window) ·
@@ -91,7 +90,8 @@ From the top, the first view has (jrp, 26 December 2026):
 1. **View**, **Input** where there is a choice, **Show Bands** in Decay,
    and **Plot options ▾** at the end of the same row.
 2. The plot, with its legend, which still selects the speaker.
-3. The main finding, with its "Try:" line.
+3. The main finding, with its "Try:" line. A reverb's is
+   [one plain sentence](#a-reverbs-first-finding).
 4. **More about this filter** and, in Decay, **Decay times by band**, side
    by side.
 
@@ -118,6 +118,37 @@ The agreed picture of a single reverb on 19 December already had neither
 **Plot shows** nor a **Speaker** row; both came with the build. The macOS
 window has not been tried. Its rows are nearly the same, so a
 similar gain is likely.
+
+### A reverb's first finding
+
+For Convolver's Concert hall example the window now says: "the energy
+decays 84 dB before the response ends at 2.11 s. T30 1.96 s; no EDT: the
+curve falls 2.4 dB from one sample to the next, and EDT allows 1.0 dB." It
+becomes one plain sentence, and these figures and reasons move whole to
+**More about this filter** and **Copy Data**. The command line keeps its
+wording.
+
+| What the analysis gives | The sentence |
+| --- | --- |
+| T30 or T20, and the curve itself falls by 60 dB | "Fades by 60 dB in 1.9 s.", the time where the plotted curve crosses −60 dB |
+| T30 or T20, but the curve ends or meets its noise floor before 60 dB | "Estimated decay time 1.9 s, from the first 35 dB of the fade.", or 25 dB for T20 |
+| Neither, because the fade is too short | "No reliable decay time: the filter ends before it has faded far enough." |
+| Neither, because the level falls in steps | "No reliable decay time: the level falls in steps, as separate echoes do." |
+| Neither, because the fade is not steady | "No reliable decay time: the fade is not steady." |
+| Neither, because the end is too near | "No reliable decay time: noise or a cut-off near the end may shape the fade." |
+
+The [three checks](../decisions.md#diagnostics) that decide whether a decay
+time is given do not change, and no new threshold is added. Reading the
+first kind from the curve keeps the sentence and the plot in agreement. The
+examples differ a little from T30, which is a straight line fitted to part
+of the fade and extended:
+
+| Example, 48 kHz | Curve crosses −60 dB | T30 |
+| --- | --- | --- |
+| Small room | 0.38 s | 0.41 s |
+| Concert hall | 1.91 s | 1.96 s |
+| Cathedral | 4.59 s | 4.74 s |
+| Reservoir | 24.1 s | 23.0 s |
 
 **Problems never go behind a disclosure.** A finding that warns, such as a
 large bass boost, stays in the first view with the finding.
@@ -204,10 +235,17 @@ would play about 36 dB too loud at 0 dB."
 ## Latency
 
 jrp decided on 26 December 2026 that Latency is less prominent than Gain
-and Mix. **(proposed)** How:
+and Mix, and how:
 
-- It keeps its place at the foot of the window, on one line, with its label
-  in the secondary text colour and a smaller menu.
+- It is one small line at the foot of the window, in the secondary text
+  colour, with a menu that has no border.
+- It stays easy to use: always in view, a click target at least as tall as
+  the other menus, in the Tab order after Mix, opened and changed from the
+  keyboard as they are, with the same focus ring, and still a menu named
+  Latency to VoiceOver and Narrator.
+- On Windows a real combo box is drawn without its border, so that the
+  system still gives it its keyboard and Narrator behaviour. If that does
+  not work well, a smaller standard combo box is used instead.
 - Its note says the time it adds, as now, and nothing at 0 but "No added
   delay".
 - Processor use appears only when it matters. When blocks have been late,
@@ -253,7 +291,8 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 
 ## Steps and tests
 
-1. **Pictures** at 560 × 640, Light and Dark, for jrp to agree. Drawn on
+1. **Pictures** at 560 × 640, for jrp to agree: macOS in Light and Dark,
+   Windows in Light. Drawn on
    26 December 2026 with the recommended choices: the empty window, a loud
    reverb set to Auto, and a correction after Clip-safe gave its gain to
    Manual. They are mock-ups, not the built window.
@@ -277,7 +316,9 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 | The rule for a loud filter | Just either side of −12 dB; Gain at 0.1 dB; every way of choosing a file; a filter replaced while another loads; a project closed during a load |
 | The empty window | Both buttons by pointer and keyboard; examples present and missing; after a first load fails |
 | The first view | The window tests at every size and text scale: the finding is whole at 560 × 640 with no problem showing, and the fade is there exactly when the workspace has more beyond that edge |
-| Light, Dark and high contrast | The window tests' pictures, and the contrast check |
+| A reverb's first finding | Each row of its table, with the sentence's time equal to the plot's crossing; the figures still under **More about this filter** and in **Copy Data** |
+| Latency | Keyboard, focus and accessible name on both systems, and the height of its click target |
+| Light, Dark and high contrast | The window tests' pictures (Dark on macOS), and the contrast check |
 
 ## jrp's decisions
 
@@ -294,18 +335,17 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 3. **The first view.** **Plot shows**, the caption and the **Speaker** row
    leave it. This reverses his decision of 13 December 2026 to keep a
    speaker row in Response. Mute and Solo then take two clicks from there.
+4. **Latency.** A small grey line at the foot, kept visible,
+   keyboard-accessible and easy to click. Not chosen: today's size in grey,
+   or moving it to **Details**.
+5. **Dark on Windows.** The Windows window stays light and keeps its native
+   controls; Dark is to be looked at separately. The system's standard
+   controls have no supported dark style.
+6. **The first finding for reverbs.** "Fades by 60 dB in …", with the
+   technical figures one click away. It says "Estimated decay time" when
+   the figure is extended from a shorter measured fade, and explains when
+   no reliable estimate can be made.
 
-Still with him, recommendation first:
-
-- **How quiet Latency is**: a small grey line at the foot, as drawn, whose
-  borderless menu would be Convolver's own control on Windows; or today's
-  size in grey; or in **Details**.
-- **Dark on Windows**: the window stays light in this work; or a Dark
-  appearance is built, with most controls drawn by Convolver. It is light
-  only today, because the system's standard controls have no supported
-  dark style. TODO asks for Dark pictures on both systems, so they are
-  drawn as a proposal.
-- **The first finding for reverbs**: "Fades by 60 dB in 1.5 s.", with the
-  rest in **More about this filter**; or today's wording, which says how
-  far the energy falls before the response ends, and why a decay time is
-  missing.
+He was asked about the last with Concert hall's T30, 2.0 s. The sentence
+gives 1.9 s, read from the curve, for the reason
+[above](#a-reverbs-first-finding).

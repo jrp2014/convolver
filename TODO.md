@@ -56,7 +56,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-118**, **PLUG-99**, **PLUG-124**, **AU-25** | Keep button accessible names on copy, smaller Mac diagnostic buttons, Windows mixed-DPI opening size, and REAPER Audio Unit keys | AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure, Gain-mode adopt/trim and visually de-emphasised Latency | Design pull request with Light/Dark 560 × 640 pictures first; then implementation and refreshed user-guide screenshots |
+| **PLUG-119** | Simpler first use, Response disclosure, Gain-mode adopt/trim and visually de-emphasised Latency | Design pull request with 560 × 640 pictures first; then implementation and refreshed user-guide screenshots |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -135,8 +135,8 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
-  A design pull request with pictures at 560 × 640, Light and Dark, on both
-  systems comes first ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)):
+  A design pull request with pictures at 560 × 640 (macOS in Light and Dark,
+  Windows in Light: jrp, 26 December 2026) comes first ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)):
   - the no-filter state with **Try an Example** and a drop cue in plain view;
   - Response's first level (plot, essential controls and principal finding)
     with secondary metrics behind the existing disclosure (problems never go
