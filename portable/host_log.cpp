@@ -278,9 +278,7 @@ namespace {
 std::string request_words(const HostRequest& r) {
     return "Request " + std::to_string(r.number) + ": ";
 }
-} // namespace
 
-namespace {
 // PLUG-23: the inputs a filter ignores, as a sentence after "Playing ...".
 std::string ignored_sentence(const Configuration& c, const HostLayout& host) {
     auto ignored = ignored_inputs(c, host);
@@ -295,35 +293,34 @@ std::string ignored_sentence(const Configuration& c, const HostLayout& host) {
 }
 } // namespace
 
-std::string loaded_line(const HostFilter& filter, bool host_known) {
+std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout>& host) {
     const auto request = request_words(filter.accepted());
-    if (const auto& f = filter.failure(); f && f->kind == HostFailureKind::saved_failure)
+    const auto& f = filter.failure();
+    const auto& c = filter.filter();
+    if (f && f->kind == HostFailureKind::saved_failure)
         return request + "Loaded a saved project or preset. Convolver plays silence: " +
                detail::advice_line(f->message);
+    if (!c)
+        return request + "Loaded a saved project or preset with no filter.";
+    std::string line = request;
     // EDGE-1: a list kept whole, and the entry chosen for the host, so the
     // log says which one plays (jrp: the choice must be clear to the user).
     if (const auto* e = filter.list_entry())
-        return request + "Loaded a configuration list keeping " +
-               std::to_string(filter.list()->size()) + " entries" +
-               (!host_known ? "; Convolver chooses the entry when the host starts the plug-in."
-                : filter.kept_unsuited()
-                    ? "."
-                    : "; for the host's settings it uses " + entry_words(*e, filter) + ", " +
-                          filter_words(*filter.filter()) +
-                          (filter.notice().empty() ? "."
-                                                   : "; " + detail::advice_line(filter.notice())));
-    if (const auto& c = filter.filter())
-        return request + "Loaded " + filter_words(*c) +
-               (!host_known               ? "; waiting for audio settings from the host."
-                : filter.notice().empty() ? "."
-                                          : "; " + detail::advice_line(filter.notice()));
-    return request + "Loaded a saved project or preset with no filter.";
-}
-
-std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout>& host) {
-    auto line = loaded_line(filter, host.has_value());
-    const auto& f = filter.failure();
-    if (const auto& c = filter.filter(); host && c && !(f && f->silent)) {
+        line += "Loaded a configuration list keeping " + std::to_string(filter.list()->size()) +
+                " entries" +
+                (!host ? "; Convolver chooses the entry when the host starts the plug-in."
+                 : filter.kept_unsuited()
+                     ? "."
+                     : "; for the host's settings it uses " + entry_words(*e, filter) + ", " +
+                           filter_words(*c) +
+                           (filter.notice().empty() ? "."
+                                                    : "; " + detail::advice_line(filter.notice())));
+    else
+        line += "Loaded " + filter_words(*c) +
+                (!host                     ? "; waiting for audio settings from the host."
+                 : filter.notice().empty() ? "."
+                                           : "; " + detail::advice_line(filter.notice()));
+    if (host && !(f && f->silent)) {
         line += ignored_sentence(*c, *host);
         if (auto routing = routing_sentence(*c, *host); !routing.empty())
             line += " " + routing;
@@ -350,8 +347,8 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
     if (kept && f && f->silent && filter.filter())
         line += " The filter does not suit the host's present audio settings, so Convolver keeps "
                 "it until they do. " +
-                failure_consequence(*f, &*known, settings, dry_signal(filter, *known), bypassed) +
-                " " + detail::as_sentence(detail::advice_line(f->message));
+                failure_consequence(*f, &*known, dry_signal(filter, *known), bypassed) + " " +
+                detail::as_sentence(detail::advice_line(f->message));
     if (kept && check == HostLoadCheck::keep_unless_one_plays)
         line += kept_rather_than_refused_sentence;
     else if (check == HostLoadCheck::keep_until_suited && kind == HostRequestKind::chosen_file)
@@ -578,8 +575,8 @@ std::string bypass_sentence(bool host_known, bool dry) {
                        : "Bypass is on: the outputs are silent.";
 }
 
-std::string failure_consequence(const HostFailure& failure, const HostLayout* host,
-                                const HostSettings& used, bool dry, bool bypassed) {
+std::string failure_consequence(const HostFailure& failure, const HostLayout* host, bool dry,
+                                bool bypassed) {
     // PLUG-36, PLUG-39 step 4: bypass plays the input wherever there is a dry
     // signal, so with bypass on the words describe that, never the filter.
     if (!failure.silent) {
@@ -589,36 +586,19 @@ std::string failure_consequence(const HostFailure& failure, const HostLayout* ho
             return "The previous filter is kept. " + bypass_sentence(true, dry);
         return "The previous filter keeps playing.";
     }
-    // A filter the adapter could not start has no processor, so nothing
-    // plays, not even Mix's dry share (as host_status() says). With bypass
-    // on and no dry signal, bypass is silent too, which the line says.
-    if (!host || failure.kind == HostFailureKind::activation)
-        return "Convolver plays silence.";
-    if (!dry)
-        return bypassed ? bypass_sentence(true, false) : "Convolver plays silence.";
-    if (bypassed)
-        return "Bypass is on: only the dry signal plays.";
-    const auto s = unfiltered_sound(used, false);
-    if (s.silent)
-        return "Convolver plays silence.";
-    const auto mix = setting_text(100 * detail::clamp_mix(used.mix), 0, 100) + "%";
-    return "With Mix at " + mix + " wet, only the dry signal plays: the input " +
-           (s.unchanged ? std::string("unchanged") : "at " + s.level) + ".";
+    // No dry signal after a silent failure (dry_signal_rule()), so with bypass
+    // on the line says that bypass is silent too. A filter the adapter could
+    // not start has no processor, so there nothing is bypassed.
+    return bypassed && host && failure.kind != HostFailureKind::activation
+               ? bypass_sentence(true, false)
+               : "Convolver plays silence.";
 }
 
 std::string playing_words(const HostFilter& filter, const HostLayout& host,
                           const HostSettings& used, bool bypassed) {
-    // PLUG-10: with a dry signal, Mix's dry share plays even when no filter
-    // does, and Gain changes the input that passes with no filter loaded.
     const bool equal = dry_signal(filter, host);
-    const auto sound = [&](bool identity) {
-        return equal ? unfiltered_sound(used, identity) : UnfilteredSound{true, false, {}};
-    };
-    const auto dry_words = [](const UnfilteredSound& s) {
-        return s.unchanged ? std::string("unchanged") : "at " + s.level;
-    };
     if (const auto& f = filter.failure(); f && f->silent)
-        return failure_consequence(*f, &host, used, equal, bypassed) + " " +
+        return failure_consequence(*f, &host, equal, bypassed) + " " +
                detail::as_sentence(detail::advice_line(failure_message(*f)));
     if (const auto& c = filter.filter()) {
         // As HostProcessor bypasses: the input when there is a dry signal,
@@ -630,12 +610,8 @@ std::string playing_words(const HostFilter& filter, const HostLayout& host,
             line += " " + detail::as_sentence(detail::advice_line(filter.notice()));
         return line;
     }
-    if (filter.failed()) {
-        const auto s = sound(false);
-        return s.silent ? "Playing silence after a failed load."
-                        : "Playing only the dry signal after a failed load: the input " +
-                              dry_words(s) + ".";
-    }
+    if (filter.failed())
+        return "Playing silence after a failed load.";
     return "No filter. " + no_filter_words(filter, host, used, bypassed);
 }
 
@@ -646,7 +622,7 @@ std::string no_filter_words(const HostFilter& filter, const HostLayout& host,
         return "Inputs and outputs differ, so Convolver plays silence.";
     if (bypassed)
         return "Bypass is on: audio passes unchanged.";
-    const auto s = unfiltered_sound(used, true);
+    const auto s = unfiltered_sound(used);
     return s.unchanged ? std::string("Audio passes unchanged.")
                        : "Audio passes at " + s.level + ", set by Gain and Mix.";
 }

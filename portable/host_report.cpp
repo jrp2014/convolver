@@ -353,11 +353,11 @@ std::string kept_words(const HostFilter& filter, const HostReportFacts& facts) {
                (failure.kind == HostFailureKind::sample_rate ? "at " + either(wanted) + " Hz."
                                                              : "with " + either(wanted) + ".") +
                // PLUG-84: silent until then, bypass too.
-               (host && facts.bypassed  ? std::string(" Until then the outputs are silent, with "
-                                                      "bypass on too.")
-                : host && facts.running ? " " + failure_consequence(*filter.failure(), &*host,
-                                                                    facts.settings, dry, false)
-                                        : std::string());
+               (host && facts.bypassed ? std::string(" Until then the outputs are silent, with "
+                                                     "bypass on too.")
+                : host && facts.running
+                    ? " " + failure_consequence(*filter.failure(), &*host, dry, false)
+                    : std::string());
     }
     // A retained filter that failed to start has no processor to pass even dry audio.
     if (filter.failure()->silent)
@@ -418,8 +418,8 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         if (kept_after_refusal)
             m.plays = kept_words(filter, facts);
         else {
-            m.plays = failure_consequence(*explained, layout, facts.settings,
-                                          layout && dry_signal(filter, *layout), facts.bypassed);
+            m.plays = failure_consequence(*explained, layout, layout && dry_signal(filter, *layout),
+                                          facts.bypassed);
             // PLUG-42 (jrp, 21 November 2026): a filter kept although it
             // does not suit the host plays at the next start that suits it.
             if (filter.kept_unsuited()) {

@@ -657,32 +657,6 @@ bool same_configuration(const Configuration& a, const Configuration& b) noexcept
            });
 }
 
-bool same_host_state(const HostStateView& a, const HostStateView& b) noexcept {
-    // The fields determine the version. Compare doubles by their stored
-    // bits so that positive and negative zero remain distinct.
-    const auto bits = [](double v) { return std::bit_cast<std::uint64_t>(v); };
-    if (a.bypass != b.bypass || a.failed != b.failed || a.preset_name != b.preset_name ||
-        a.settings.has_value() != b.settings.has_value() ||
-        (a.configuration != nullptr) != (b.configuration != nullptr) ||
-        (a.list != nullptr) != (b.list != nullptr))
-        return false;
-    if (a.settings) {
-        const auto &x = *a.settings, &y = *b.settings;
-        if (bits(x.gain_db) != bits(y.gain_db) || bits(x.mix) != bits(y.mix) ||
-            x.latency != y.latency || x.gain_mode != y.gain_mode)
-            return false;
-    }
-    if (a.list && a.list != b.list &&
-        !std::ranges::equal(*a.list, *b.list, [](const HostListEntry& x, const HostListEntry& y) {
-            return x.position == y.position && x.sound_file == y.sound_file &&
-                   x.ambisonic == y.ambisonic && x.label == y.label &&
-                   (x.filter == y.filter || same_configuration(*x.filter, *y.filter));
-        }))
-        return false;
-    return !a.configuration || a.configuration == b.configuration ||
-           same_configuration(*a.configuration, *b.configuration);
-}
-
 std::string list_label(std::string_view name) {
     auto size = std::min(name.size(), max_list_label_bytes);
     // Back to the start of a character: a continuation byte is 10xxxxxx.
