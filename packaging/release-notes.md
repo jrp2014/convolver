@@ -107,7 +107,8 @@ pre-commit runs it whenever the file changes.
   speaker, every workspace beside **Show**, and both **Start** and
   **Whole**, and Space chooses the one it reached: before, it skipped all
   but the chosen one, and did nothing after a choice in the legend until a
-  click ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
+  click. Choosing **Start** or **Whole** there no longer clears the mark on
+  the chosen speaker ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
 - A configuration list is refused if one of its files is replaced by another
   kind while it loads. Before, putting a B-format file in place of a
   four-channel impulse response at that moment could make the plug-in play
@@ -120,8 +121,8 @@ pre-commit runs it whenever the file changes.
 - A silent Windows installation (`/S`) on a computer without the Visual C++
   runtime ends with exit code 1, instead of waiting for an answer nobody
   can give ([Windows]({docs}/install.md#windows)).
-- Coming from the 1.4.82 preview, only the last five changes are new, and
-  Convolver Doctor no longer mistakes a copy of the plug-in in a folder
+- Coming from the 1.4.82 preview, only the five changes just above are new,
+  and Convolver Doctor no longer mistakes a copy of the plug-in in a folder
   below the shared VST3 folder for the installed one.
 
 ## Known limitations

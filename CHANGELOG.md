@@ -70,6 +70,9 @@ yet folded in are in [`changes/`](changes/README.md).
 - The LV2 plug-in could stay on Loading and show the wrong file when the
   host had no room for the worker's reply. The status now shows the result
   and the file chooser names the filter that plays (ROBUST-30).
+
+### For contributors
+
 - Version source changes (TEST-12): a run that found `main` moved on by a
   newer merge, before or as it pushed, failed and left a red run on `main`,
   although the newer merge's run versioned both changes. It now ends
@@ -84,9 +87,6 @@ yet folded in are in [`changes/`](changes/README.md).
   failed with "there is no published checksum" (twice on 25 December
   2026). It is now read through GitHub's API when that address does not
   answer, and a failure says why the checksum was not read.
-
-### For contributors
-
 - Tests (TEST-19): the upgrade checks (`upgrade.cli`, `vst3.upgrade`,
   `lv2.upgrade`) no longer have a mode that requires identical samples. It
   applied only to a build of the captured release's own version, and a
