@@ -216,21 +216,18 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
     // ready for a filter it has not read (response_property), as values, so
     // this works with the unit in another process too. While a load holds
     // the unit it shows what it read last.
-    struct ResponseRead {
-        convolver::ResponseAnalysis::Answer answer;
-    };
-    auto response = std::make_shared<ResponseRead>();
+    auto response = std::make_shared<convolver::ResponseAnalysis::Answer>();
     view.responseSource = ^convolver::ResponseAnalysis::Answer(void) {
         id value = CFBridgingRelease(property_value(unit, convolver::au::response_state_property));
         if (![value isKindOfClass:[NSData class]])
-            return response->answer;
+            return *response;
         NSData* data = value;
         try {
             auto state = convolver::decode_response_state(
                 std::string_view(static_cast<const char*>(data.bytes), data.length));
             if (!state)
-                return response->answer;
-            auto& kept = response->answer;
+                return *response;
+            auto& kept = *response;
             const bool same = kept.state == convolver::ResponseAnalysis::State::ready &&
                               kept.response && kept.identity == state->identity;
             if (state->state == convolver::ResponseAnalysis::State::ready && !same) {
@@ -258,7 +255,7 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
             kept = std::move(*state);
         } catch (...) { // Out of memory: what was read last.
         }
-        return response->answer;
+        return *response;
     };
     view.responseStop = ^{
       const UInt32 any = 1;

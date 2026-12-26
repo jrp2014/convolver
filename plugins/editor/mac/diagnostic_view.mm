@@ -39,13 +39,6 @@ constexpr CGFloat text_width = inner - 2 * padding;
 constexpr NSTimeInterval refresh_interval = refresh_ms / 1000.0;
 constexpr unsigned ticks_per_check = files_ms / refresh_ms; // Files are checked once a second.
 
-// UTF-8 text from the shared window model (portable/window_model.hpp) as a
-// string.
-NSString* ns(const std::string& text) {
-    NSString* value = [NSString stringWithUTF8String:text.c_str()];
-    return value ? value : @"";
-}
-
 // The status as a symbol and a colour; the status word is always written
 // beside them, so neither is the only signal.
 NSColor* status_colour(StatusTone tone) {
@@ -95,23 +88,11 @@ NSBox* separator() {
 // One Audio fact's value: the value, then its note in the secondary colour,
 // or a problem note in orange after a warning sign, so the words say it too.
 NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
-    NSMutableAttributedString* text = [[NSMutableAttributedString alloc]
-        initWithString:value
-            attributes:@{
-                NSFontAttributeName : body_font(),
-                NSForegroundColorAttributeName : [NSColor labelColor]
-            }];
-    if (note.length == 0)
-        return text;
-    NSString* shown =
-        problem ? [@"  ⚠︎ " stringByAppendingString:note] : [@" " stringByAppendingString:note];
-    [text appendAttributedString:[[NSAttributedString alloc]
-                                     initWithString:shown
-                                         attributes:@{
-                                             NSFontAttributeName : body_font(),
-                                             NSForegroundColorAttributeName :
-                                                     problem ? warning_colour() : secondary_text()
-                                         }]];
+    NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
+    append_text(text, value, body_font(), [NSColor labelColor]);
+    if (note.length)
+        append_text(text, [(problem ? @"  ⚠︎ " : @" ") stringByAppendingString:note], body_font(),
+                    problem ? warning_colour() : secondary_text());
     return text;
 }
 
@@ -164,15 +145,7 @@ NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
     feed.paragraphSpacing = 3;
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
     const auto add = [&](const std::string& part, NSColor* colour, NSParagraphStyle* style,
-                         NSFont* in) {
-        [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:ns(part)
-                                             attributes:@{
-                                                 NSFontAttributeName : in,
-                                                 NSForegroundColorAttributeName : colour,
-                                                 NSParagraphStyleAttributeName : style
-                                             }]];
-    };
+                         NSFont* in) { append_text(text, ns(part), in, colour, style); };
     NSMutableParagraphStyle* rest = [[NSMutableParagraphStyle alloc] init];
     rest.lineBreakMode = NSLineBreakByTruncatingTail;
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -218,28 +191,13 @@ NSAttributedString* reference_text(const std::vector<convolver::HostReference>& 
                                                        options:@{}] ];
     row.headIndent = fact_label;
     row.paragraphSpacing = 2;
-    NSDictionary* name_style = @{
-        NSFontAttributeName : small_font(),
-        NSForegroundColorAttributeName : secondary_text(),
-        NSParagraphStyleAttributeName : row
-    };
-    NSDictionary* value_style = @{
-        NSFontAttributeName : small_font(),
-        NSForegroundColorAttributeName : [NSColor labelColor],
-        NSParagraphStyleAttributeName : row
-    };
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
     for (const auto& [label, content] : lines) {
-        NSString* name = ns(label);
-        NSString* value = ns(content);
         if (text.length)
-            [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n"
-                                                                         attributes:value_style]];
-        [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:[name stringByAppendingString:@"\t"]
-                                             attributes:name_style]];
-        [text appendAttributedString:[[NSAttributedString alloc] initWithString:value
-                                                                     attributes:value_style]];
+            append_text(text, @"\n", small_font(), [NSColor labelColor], row);
+        append_text(text, [ns(label) stringByAppendingString:@"\t"], small_font(), secondary_text(),
+                    row);
+        append_text(text, ns(content), small_font(), [NSColor labelColor], row);
     }
     return text;
 }
@@ -291,13 +249,7 @@ NSAttributedString* message_text(const TopMessage& m) {
     row.paragraphSpacing = 4;
     NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
     const auto add = [&](NSString* part, NSFont* font, NSColor* colour, NSParagraphStyle* style) {
-        [text appendAttributedString:[[NSAttributedString alloc]
-                                         initWithString:part
-                                             attributes:@{
-                                                 NSFontAttributeName : font,
-                                                 NSForegroundColorAttributeName : colour,
-                                                 NSParagraphStyleAttributeName : style
-                                             }]];
+        append_text(text, part, font, colour, style);
     };
     const auto paragraph = [&](const std::string& words, NSFont* font, NSColor* colour) {
         if (words.empty())
@@ -387,7 +339,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 } // namespace
 
-// The Choose Filter menu asks the view to fill in its recent files as it opens.
 #ifndef CONVOLVER_FLIPPED_VIEW
 #error                                                                                             \
     "CONVOLVER_FLIPPED_VIEW names the window's container class; each format's CMakeLists.txt defines it."
@@ -403,6 +354,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 @end
 
+// The Choose Filter menu asks the view to fill in its recent files as it opens.
 @interface CONVOLVER_DIAGNOSTIC_VIEW () <NSMenuDelegate>
 // PLUG-45: examplesFolder as a path, empty without one.
 - (std::filesystem::path)examplesFolderPath;
@@ -615,6 +567,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [_statusSymbol.widthAnchor constraintEqualToConstant:symbol_size],
         [_statusSymbol.heightAnchor constraintEqualToConstant:symbol_size]
     ]];
+    // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
+    // the label colour, which reads at any tone; the symbol carries the colour.
     _statusField = label([NSFont systemFontOfSize:[NSFont systemFontSize]
                                            weight:NSFontWeightSemibold],
                          [NSColor labelColor]);
@@ -713,7 +667,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _problemHeadlineField = wrapping([NSFont systemFontOfSize:[NSFont systemFontSize]
                                                        weight:NSFontWeightSemibold],
                                      [NSColor labelColor], words_width);
-    _problemHeadlineField.accessibilityLabel = @"Problem";
     widths_.prose_text(_problemHeadlineField);
     scroll_ = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, words_width, 40)];
     scroll_.hasVerticalScroller = YES;
@@ -959,13 +912,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _audioLabels = @[];
     _audioValues = @[];
     // Reference material for problem reports, folded away and smaller.
-    _referenceButton = [[NSButton alloc] initWithFrame:NSZeroRect];
-    _referenceButton.bezelStyle = NSBezelStyleDisclosure;
-    [_referenceButton setButtonType:NSButtonTypePushOnPushOff];
-    _referenceButton.title = @"";
-    _referenceButton.target = self;
-    _referenceButton.action = @selector(referenceToggled:);
-    _referenceButton.accessibilityLabel = @(words::technical_details);
+    _referenceButton = disclosure(self, @selector(referenceToggled:), words::technical_details);
     NSTextField* caption = label(small_font(), secondary_text());
     caption.stringValue = @(words::technical_details);
     caption.selectable = NO;
@@ -980,15 +927,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                     target:self
                                     action:@selector(showLog:)];
     _logButton.toolTip = ns(log_help("the Finder"));
-    NSStackView* disclosure = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 4);
-    [disclosure addView:_referenceButton inGravity:NSStackViewGravityLeading];
-    [disclosure addView:caption inGravity:NSStackViewGravityLeading];
-    [disclosure addView:_diagnosticsButton inGravity:NSStackViewGravityTrailing];
-    [disclosure addView:_logButton inGravity:NSStackViewGravityTrailing];
-    [disclosure setCustomSpacing:12 afterView:_diagnosticsButton];
-    widths_.prose(disclosure, inner); // Its buttons stay by the text.
-    [details addArrangedSubview:disclosure];
-    [details setCustomSpacing:0 afterView:disclosure];
+    NSStackView* reference = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 4);
+    [reference addView:_referenceButton inGravity:NSStackViewGravityLeading];
+    [reference addView:caption inGravity:NSStackViewGravityLeading];
+    [reference addView:_diagnosticsButton inGravity:NSStackViewGravityTrailing];
+    [reference addView:_logButton inGravity:NSStackViewGravityTrailing];
+    [reference setCustomSpacing:12 afterView:_diagnosticsButton];
+    widths_.prose(reference, inner); // Its buttons stay by the text.
+    [details addArrangedSubview:reference];
+    [details setCustomSpacing:0 afterView:reference];
     // PLUG-110: Technical details whole, in the workspace that scrolls,
     // rather than a scroll view of its own inside it.
     _referenceField = wrapping(small_font(), secondary_text(), inner);
@@ -1019,10 +966,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         widths_.view(line, inner);
         [playback_ addArrangedSubview:line];
     }
-    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     settings_ = [[CONVOLVER_SETTING_ROWS alloc] initWithSettings:settings
                                                           chosen:^{
-                                                            [weakSelf choiceChanged];
+                                                            [weakView choiceChanged];
                                                           }];
     mix_ = NSNotFound;
     _mixNoteField = wrapping(small_font(), secondary_text(), layout::form_content);
@@ -1072,7 +1018,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self refresh];
     // PLUG-110: the opening size, now that the least height can be measured.
     // A size the screen or the least height limits is not the user's, so
-    // it is not remembered (userSize_ stays as read). The view has no window
+    // it is not remembered (sized_ stays NO). The view has no window
     // yet: the main screen is the one with the key window, the host's.
     NSRect screen = NSScreen.mainScreen.visibleFrame;
     const auto opening = opening_size({static_cast<double>(remembered.window_width),
@@ -1857,11 +1803,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (_responseWorkspace.hidden)
         return;
     const auto value = [&](ConvolverSettingKind kind) {
-        for (CONVOLVER_SETTING* s in settingList_) {
-            ConvolverSettingGetter get = s.readValue;
-            if (s.kind == kind && get)
-                return get();
-        }
+        for (CONVOLVER_SETTING* s in settingList_)
+            if (s.kind == kind)
+                return s.readValue();
         return static_cast<double>(NAN);
     };
     const auto answer = _responseSource ? _responseSource() : convolver::ResponseAnalysis::Answer{};
@@ -1954,11 +1898,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [self fit];
     // Said once as it happens, as a new problem is.
     if (u->announce && self.window)
-        NSAccessibilityPostNotificationWithUserInfo(
-            _workspaceBar, NSAccessibilityAnnouncementRequestedNotification, @{
-                NSAccessibilityAnnouncementKey : summary,
-                NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
-            });
+        say(_workspaceBar, summary, NSAccessibilityPriorityHigh);
 }
 
 // EDGE-23: the Processing time lines in Technical details, which the meter
@@ -2021,9 +1961,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // wider one (or its going) is fitted again here, not only on a resize.
     if (reworded && !building_)
         [self fitTopLine:NSWidth(self.frame)];
-    // PLUG-52 (jrp's look at the window, 26 November 2026): the word in
-    // the label colour, which reads at any tone; the symbol carries the colour.
-    _statusField.textColor = [NSColor labelColor];
     _statusField.toolTip = loaded
                                ? @"Loaded: the filter is ready. Check the host's power button "
                                  @"for bypass. The host can bypass this plug-in without telling it."
@@ -2104,11 +2041,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // A new problem while the window is open is said once, as it is shown;
     // a notice, or the same problem again, is not.
     if (message_announced(before, *m, !announce))
-        NSAccessibilityPostNotificationWithUserInfo(
-            _problemsArea, NSAccessibilityAnnouncementRequestedNotification, @{
-                NSAccessibilityAnnouncementKey : ns(m->headline),
-                NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
-            });
+        say(_problemsArea, ns(m->headline), NSAccessibilityPriorityHigh);
 }
 
 // PLUG-76: at the end of the description's line while Auto-Reload While
@@ -2266,23 +2199,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)readBypass {
     if (!bypass_)
         return;
-    ConvolverSettingGetter get = bypass_.readValue;
-    const double value = get ? get() : NAN;
+    const double value = bypass_.readValue();
     _bypassButton.enabled = !std::isnan(value);
     _bypassButton.state = value >= 0.5 ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 // One click is one edit: begin, set, end, as the VST3 SDK asks of an editor.
 - (void)bypassClicked:(NSButton*)button {
-    ConvolverSettingGesture begin = bypass_.beginEdit;
-    ConvolverSettingSetter set = bypass_.writeValue;
-    ConvolverSettingGesture end = bypass_.endEdit;
-    if (begin)
-        begin();
-    if (set)
-        set(button.state == NSControlStateValueOn ? 1.0 : 0.0);
-    if (end)
-        end();
+    bypass_.beginEdit();
+    bypass_.writeValue(button.state == NSControlStateValueOn ? 1.0 : 0.0);
+    bypass_.endEdit();
     [self refresh];
 }
 
@@ -2382,12 +2308,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSButton* pressed = sender == _problemFixButton ? _problemFixButton : _diagnosticsButton;
     pressed.title = @(copied ? words::copied : words::copy_failed);
     // DIAG-30: VoiceOver says so too, as the title change alone is silent.
-    NSAccessibilityPostNotificationWithUserInfo(
-        pressed, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey : copied ? @"Diagnostics copied"
-                                                    : @"Could not copy diagnostics. Try again.",
-            NSAccessibilityPriorityKey : @(NSAccessibilityPriorityHigh)
-        });
+    say(pressed, copied ? @"Diagnostics copied" : @"Could not copy diagnostics. Try again.",
+        NSAccessibilityPriorityHigh);
     // The other button, if it still says so from an earlier press, says
     // Copy Diagnostics again at once: that press's restore is superseded.
     NSButton* other = pressed == _problemFixButton ? _diagnosticsButton : _problemFixButton;

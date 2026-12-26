@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -286,7 +285,7 @@ class Effect final : public ausdk::AUBase {
     // (memory ran out building the message) still fails a first load, as
     // silence_failed_first_load() says; then notifies. Takes the control lock.
     void fail_unrecorded() noexcept;
-    void timing_changed();
+    void timing_changed() noexcept;
     // AU-17: tells the host's property listeners about the unit's own
     // changes (the `notice_*` bits), on the main thread. AUBase keeps its
     // listeners in a plain vector that hosts change on their main thread
@@ -299,6 +298,13 @@ class Effect final : public ausdk::AUBase {
     static constexpr std::uintptr_t notice_latency = 1, notice_tail = 2, notice_report = 4,
                                     notice_class_info = 8, notice_present_preset = 16,
                                     notice_load = 32;
+    static constexpr std::array<std::pair<AudioUnitPropertyID, std::uintptr_t>, 6> told_on_main{
+        {{kAudioUnitProperty_Latency, notice_latency},
+         {kAudioUnitProperty_TailTime, notice_tail},
+         {report_property, notice_report},
+         {kAudioUnitProperty_ClassInfo, notice_class_info},
+         {kAudioUnitProperty_PresentPreset, notice_present_preset},
+         {load_property, notice_load}}};
     void tell_listeners(std::uintptr_t notices) noexcept;
     void deliver_notices(std::uintptr_t notices) noexcept;
     // ROBUST-19: writes a line to the Convolver log (HostLines::add(),

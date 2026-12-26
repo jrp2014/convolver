@@ -46,7 +46,7 @@ typedef void (^ConvolverResponseStop)(void);
 @interface CONVOLVER_RESPONSE_PLOT : NSView <AXChart>
 @property(nonatomic, strong, nullable) AXChartDescriptor* accessibilityChartDescriptor;
 - (void)showContent:(const convolver::view::ResponseContent&)content;
-// Show Cursor, or the plot focused.
+// Show Cursor, as Plot options has it.
 @property(nonatomic) BOOL showsCursor;
 // Whether it is drawn: Show Cursor, or the plot focused.
 @property(readonly, nonatomic) BOOL cursorShown;

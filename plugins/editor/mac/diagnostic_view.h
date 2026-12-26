@@ -42,7 +42,7 @@ typedef BOOL (^ConvolverMeterReset)(void);
 
 @interface CONVOLVER_DIAGNOSTIC_VIEW : NSView
 // `settings` (Gain, Mix and Latency, described in setting_rows.h) appear
-// as rows of the form under the file buttons: a host that shows this window
+// as rows of the form along the bottom of the window: a host that shows this window
 // shows it instead of its generic controls. `bypass`, when a format gives
 // it, is a Bypass checkbox at the end of the title line, for the format's own bypass. Its
 // callbacks bracket each click so the host records it as one change. Without
@@ -89,8 +89,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 - (BOOL)finishChoosing:(NSUInteger)request URL:(nullable NSURL*)url;
 // Setting `i` back to its default, as Option-click on its slider does.
 - (void)resetSetting:(NSUInteger)i;
-// What the window does once a second while it is open and Reload When the
-// File Changes is ticked: compares the modification time and size of each
+// What the window does once a second while it is open and Auto-Reload While
+// Window Is Open is ticked: compares the modification time and size of each
 // file the playing filter was read from (the report's "filter files") with
 // those when it was loaded, and reloads the filter's file (its "filter
 // path") once a change has stayed the same for one check, so a file still
