@@ -126,12 +126,20 @@ bool free_soon(const Entry& entry) {
 // files must allow; whole asks the same of its folders as removing it does.
 int check(const std::filesystem::path& path, Need file_need, bool whole) {
     std::error_code error;
-    const auto status = std::filesystem::symlink_status(path, error);
-    if (status.type() == std::filesystem::file_type::not_found) {
-        return 0; // First: some libraries set `error` for a missing path too.
-    }
-    if (error) {
-        return 2;
+    std::filesystem::file_status status;
+    for (int attempt = 0;; ++attempt) {
+        status = std::filesystem::symlink_status(path, error);
+        if (status.type() == std::filesystem::file_type::not_found) {
+            return 0; // First: some libraries set `error` for a missing path too.
+        }
+        if (!error) {
+            break;
+        }
+        if (attempt == 8) {
+            return 2;
+        }
+        // It may be one that is just being deleted.
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
     }
     std::vector<Entry> entries;
     if (std::filesystem::is_directory(status)) {

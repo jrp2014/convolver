@@ -448,6 +448,19 @@ ResponsePreferences read_response_preferences(const std::filesystem::path& file)
     return p;
 }
 
+namespace {
+// Once: every choice in Response saves them again.
+void unsaved_preferences(const std::exception& error) noexcept {
+    static std::atomic<bool> logged{false};
+    if (logged.exchange(true))
+        return;
+    try {
+        host_log("Editor", std::string("Response settings not saved. ") + error.what());
+    } catch (...) { // Out of memory for the line too.
+    }
+}
+} // namespace
+
 bool write_response_preferences(const std::filesystem::path& file,
                                 const ResponsePreferences& p) noexcept {
     try {
@@ -472,12 +485,10 @@ bool write_response_preferences(const std::filesystem::path& file,
         detail::replace_text_file(file, text, "Response settings");
         return true;
     } catch (const std::exception& error) {
-        // Once: every choice in Response saves them again.
-        static std::atomic<bool> logged{false};
-        if (!logged.exchange(true))
-            host_log("Editor", std::string("Response settings not saved. ") + error.what());
-        return false;
+        unsaved_preferences(error);
+    } catch (...) {
     }
+    return false;
 }
 
 ResponsePreferences with_remembered_size(const std::filesystem::path& file, ResponsePreferences p) {

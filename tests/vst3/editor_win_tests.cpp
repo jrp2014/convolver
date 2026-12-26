@@ -2123,8 +2123,19 @@ void window(const fs::path& picture) {
         require(tinted(), "the problem's box is not tinted");
         SendMessageW(shown, WM_SETTINGCHANGE, SPI_SETNONCLIENTMETRICS, 0);
         SendMessageW(shown, WM_SYSCOLORCHANGE, 0, 0);
-        SendMessageW(shown, WM_THEMECHANGED, 0, 0);
         require(tinted(), "the problem's box lost its tint after a settings change");
+        // PLUG-127: high contrast turned off, in a host that passes neither
+        // message on: Windows' message to every window, or the next refresh.
+        for (const bool themed : {true, false}) {
+            SendMessageW(shown, win::test_contrast, 1, 0);
+            require(!tinted(), "the problem's box is tinted in high contrast");
+            if (themed)
+                SendMessageW(shown, WM_THEMECHANGED, 0, 0);
+            else
+                tick(shown, win::refresh_timer);
+            require(tinted(), std::string("high contrast turned off was not noticed ") +
+                                  (themed ? "from WM_THEMECHANGED" : "at a refresh"));
+        }
     }
 
     const auto tips_open = tip_windows().size();

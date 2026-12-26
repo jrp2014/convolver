@@ -21,7 +21,11 @@
     other options that contradict each other do; it ended with 1. Only builds
     with FFTW have it, which the packages are not.
 
+## For contributors
+
+- A sentence no host could show is gone from the plug-ins' report (DIAG-53).
+
 ## Done
 
-- [x] **DIAG-53 — Correct six messages the codebase audit found.**
+- [x] **DIAG-53 — Correct five messages the codebase audit found.**
   26 December 2026 ([messages](../docs/use/troubleshooting.md)).
