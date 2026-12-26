@@ -316,8 +316,8 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
                                     .fix = "Write the preset's name after --name."});
             continue;
         }
-        const auto limit = rate ? static_cast<std::size_t>(convolver::max_sample_rate)
-                                : convolver::max_channel_count;
+        const auto limit = static_cast<unsigned long>(rate ? std::size_t{convolver::max_sample_rate}
+                                                           : convolver::max_channel_count);
         unsigned long value = 0;
         if (!positive(value_text, limit, value))
             return usage_error({.problem = option + " " + value_text +
