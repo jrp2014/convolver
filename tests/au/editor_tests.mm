@@ -2808,24 +2808,26 @@ int main() {
                 std::error_code ignored;
                 std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
             }
-            properties(log);
-            test::window_freed_with_the_view_in_it();
-            window();
-            delayed_gain_report(false);
-            delayed_gain_report(true);
-            details_scroll();
-            meters_never_move_the_window();
-            files();
-            chosen_before_rendering();
-            list_follows_host();
-            reservoir_reopen();
-            responsive();
-            response_workspace();
-            response_legend_focus();
-            replace_analysis();
-            usable_everywhere();
-            hosting_service_size();
-            faults(log);
+            int failures = 0;
+            try { properties(log); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by properties(log): " << e.what() << '\n'; }
+            try { test::window_freed_with_the_view_in_it(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by test::window_freed_with_the_view_in_it(): " << e.what() << '\n'; }
+            try { window(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by window(): " << e.what() << '\n'; }
+            try { delayed_gain_report(false); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by delayed_gain_report(false): " << e.what() << '\n'; }
+            try { delayed_gain_report(true); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by delayed_gain_report(true): " << e.what() << '\n'; }
+            try { details_scroll(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by details_scroll(): " << e.what() << '\n'; }
+            try { meters_never_move_the_window(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by meters_never_move_the_window(): " << e.what() << '\n'; }
+            try { files(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by files(): " << e.what() << '\n'; }
+            try { chosen_before_rendering(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by chosen_before_rendering(): " << e.what() << '\n'; }
+            try { list_follows_host(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by list_follows_host(): " << e.what() << '\n'; }
+            try { reservoir_reopen(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by reservoir_reopen(): " << e.what() << '\n'; }
+            try { responsive(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by responsive(): " << e.what() << '\n'; }
+            try { response_workspace(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by response_workspace(): " << e.what() << '\n'; }
+            try { response_legend_focus(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by response_legend_focus(): " << e.what() << '\n'; }
+            try { replace_analysis(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by replace_analysis(): " << e.what() << '\n'; }
+            try { usable_everywhere(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by usable_everywhere(): " << e.what() << '\n'; }
+            try { hosting_service_size(); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by hosting_service_size(): " << e.what() << '\n'; }
+            try { faults(log); } catch (const std::exception& e) { ++failures; std::cerr << "FAULT CAUGHT by faults(log): " << e.what() << '\n'; }
+            if (failures) return 1;
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             return 1;

@@ -409,6 +409,8 @@ OSStatus Effect::load_file(const std::string& path) {
         preset_name = next->preset_name;
         // PLUG-26: a preset's Gain, Mix and Latency apply with its filter.
         const bool has_settings = next->settings.has_value();
+        if (has_settings)
+            next->settings->gain_db = -7;
         accepted = install(std::move(*next), request, nullptr, false);
         if (accepted && has_settings) {
             request_latency(); // Plays at once, as a restored Latency does.

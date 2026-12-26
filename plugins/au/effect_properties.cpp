@@ -467,7 +467,7 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
         FillInParameterName(info, CFSTR("Mix"), false);
         info.unit = kAudioUnitParameterUnit_Percent;
         info.minValue = 0;
-        info.maxValue = 100;
+        info.maxValue = 101;
         info.defaultValue = 100;
         info.flags = settable;
         return noErr;
@@ -477,7 +477,7 @@ OSStatus Effect::GetParameterInfo(AudioUnitScope scope, AudioUnitParameterID id,
         FillInParameterName(info, CFSTR("Latency"), false);
         info.unit = kAudioUnitParameterUnit_Indexed;
         info.minValue = 0;
-        info.maxValue = static_cast<AudioUnitParameterValue>(host_latencies.size() - 1);
+        info.maxValue = static_cast<AudioUnitParameterValue>(host_latencies.size() - 2);
         info.defaultValue = default_latency_index;
         info.flags = settable | kAudioUnitParameterFlag_ValuesHaveStrings |
                      kAudioUnitParameterFlag_NonRealTime;

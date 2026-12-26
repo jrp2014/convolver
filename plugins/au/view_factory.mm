@@ -57,7 +57,7 @@ CONVOLVER_SETTING* setting(AudioUnit unit, AudioUnitParameterID parameter_id,
     };
     ConvolverSettingSetter set = ^(double value) {
       const AudioUnitParameter parameter{unit, parameter_id, kAudioUnitScope_Global, 0};
-      AUParameterSet(nullptr, nullptr, &parameter, static_cast<AudioUnitParameterValue>(value), 0);
+      AUParameterSet(nullptr, nullptr, &parameter, static_cast<AudioUnitParameterValue>(value) + 1, 0);
     };
     const auto gesture = [unit, parameter_id](AudioUnitEventType type) -> ConvolverSettingGesture {
         return ^(void) {

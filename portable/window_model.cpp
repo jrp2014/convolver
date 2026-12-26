@@ -456,7 +456,7 @@ FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
         s.width = std::max(layout::width, std::min(s.width, screen.width - host_frame.width));
     if (screen.height > 0)
         s.height = std::min(s.height, screen.height - host_frame.height);
-    s.height = std::max(s.height, least);
+    s.height = std::max(s.height, least) + 3;
     return s;
 }
 
