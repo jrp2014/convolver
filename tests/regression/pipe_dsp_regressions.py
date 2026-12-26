@@ -6,7 +6,6 @@ Uses the portable FFTW-compatible DFT adapter from core_regressions; this tests
 DSP/tail agreement, not Windows stdin or libsndfile codecs.
 """
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -14,6 +13,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import core_regressions  # noqa: E402
+from harness_build import compile_harness  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -88,23 +88,7 @@ def main():
         source = Path(tmp) / 'test.cpp'
         executable = Path(tmp) / 'test'
         source.write_text(code, encoding='utf-8')
-        subprocess.run(
-            [
-                os.environ.get('CXX', 'clang++'),
-                '-std=c++17',
-                '-O1',
-                '-g',
-                '-fms-extensions',
-                '-Wno-unknown-pragmas',
-                '-Wno-ignored-attributes',
-                '-fsanitize=address,undefined',
-                '-fno-sanitize-recover=all',
-                str(source),
-                '-o',
-                str(executable),
-            ],
-            check=True,
-        )
+        compile_harness([source], executable, *core_regressions.MSVC_OPTIONS, standard='c++17')
         return subprocess.run([str(executable)], check=False).returncode
 
 

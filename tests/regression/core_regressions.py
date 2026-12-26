@@ -9,14 +9,17 @@ Requires the review branch delay-line API (not the original 4.3 release API).
 """
 
 import argparse
-import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
+from harness_build import compile_harness
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+# Clang's settings for sources written for Visual C++.
+MSVC_OPTIONS = ('-fms-extensions', '-Wno-unknown-pragmas', '-Wno-ignored-attributes')
 
 
 def generate(revision):
@@ -113,24 +116,7 @@ def main():
         source = Path(temp) / 'core.cpp'
         source.write_text(generate(args.revision), encoding='utf-8')
         binary = Path(temp) / 'core'
-        subprocess.run(
-            [
-                os.environ.get('CXX', 'clang++'),
-                '-std=c++17',
-                '-O1',
-                '-g',
-                '-fms-extensions',
-                '-Wno-unknown-pragmas',
-                '-Wno-ignored-attributes',
-                '-fsanitize=address,undefined',
-                '-fno-sanitize-recover=all',
-                '-fno-omit-frame-pointer',
-                str(source),
-                '-o',
-                str(binary),
-            ],
-            check=True,
-        )
+        compile_harness([source], binary, *MSVC_OPTIONS, standard='c++17')
         return subprocess.run([str(binary), args.case], check=False).returncode
 
 

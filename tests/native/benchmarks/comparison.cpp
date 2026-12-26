@@ -2,6 +2,7 @@
 // EDGE-4. Compare a single engine with the continuously running pair.
 // See docs/develop/fft-measurements.md for the workloads and timing limits.
 #include "comparison.hpp"
+#include "noise_fixture.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -15,43 +16,12 @@
 namespace {
 using namespace convolver;
 using Clock = std::chrono::steady_clock;
-constexpr unsigned rate = 48000;
-struct Workload {
-    std::string_view name;
-    unsigned inputs, outputs, taps;
-    bool dense;
-};
 constexpr Workload cases[] = {
     {"room", 2, 2, 65536, false},         {"crossover", 2, 6, 65536, false},
     {"eight", 8, 8, 65536, false},        {"matrix", 8, 8, 65536, true},
     {"stereo10", 2, 2, 10 * rate, false}, {"stereo30", 2, 2, 30 * rate, false},
     {"true30", 2, 2, 30 * rate, true},
 };
-struct Noise {
-    std::uint32_t seed;
-    float operator()() {
-        seed = 1664525U * seed + 1013904223U;
-        return static_cast<float>(seed >> 8) / 16777216.f - .5f;
-    }
-};
-// Same routing and decay as zita.cpp, with distinct taps in each slot.
-Configuration fixture(const Workload& w, Noise noise) {
-    Configuration c{rate, w.inputs, w.outputs, 0, {}, {}, {}};
-    for (unsigned o = 0; o < w.outputs; ++o)
-        for (unsigned i = 0; i < w.inputs; ++i) {
-            if (!w.dense && i != o % w.inputs)
-                continue;
-            auto& p = c.paths.emplace_back();
-            p.inputs = {{i, 1}};
-            p.outputs = {{o, 1}};
-            p.impulse.resize(w.taps);
-            for (unsigned t = 0; t < w.taps; ++t) {
-                const double envelope = w.taps > 65536 ? std::exp(-6. * t / w.taps) : 1;
-                p.impulse[t] = static_cast<float>(noise() * .001 * envelope);
-            }
-        }
-    return c;
-}
 void measure(const Workload& w, const Configuration& a, const Configuration& b, unsigned block) {
     Engine single(a);
     const std::array<ComparisonFilter, 2> filters{{{a}, {b}}};

@@ -102,51 +102,13 @@ class EvidenceTests(Fixture):
             'answers': {},
             'finished': True,
         }
-        for key in ('B.vst3', 'C.vst3', 'C.au', 'H.vst3', 'H.au'):
-            version = '1.0.0' if key == 'B.vst3' else self.version
-            self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': version}
-        for key in (
-            'A.arm',
-            'A.intel',
-            'C.vst3-arch',
-            'C.au-arch',
-            'C.vst3-signature',
-            'C.au-signature',
-            'H.vst3-arch',
-            'H.au-arch',
-            'H.vst3-signature',
-            'H.au-signature',
-            'D.render1',
-            'H.render',
-            'H.auval',
-        ):
-            self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': ''}
-        for key in (
-            'B1',
-            'B1.window',
-            'E1',
-            'E1.version',
-            'E1.window',
-            'F1',
-            'F1.rate',
-            'F1.window',
-            'F2',
-            'F2.rate',
-            'F2.window',
-            'G1.version',
-            'G2',
-            'G2.rate',
-            'G2.window',
-            'H.intel',
-            'H2.version',
-            'H2',
-            'H2.rate',
-            'H1.version',
-            'H1',
-            'H1.rate',
-            'H1.window',
-        ):
-            self.session['answers'][key] = {'label': key, 'result': 'ok', 'note': ''}
+        # F2 is REAPER's second sample rate, which no host test requires.
+        for checks, answers in (*REQUIRED.values(), ('', 'F2 F2.rate F2.window')):
+            for key in checks.split():
+                version = '1.0.0' if key == 'B.vst3' else self.version if key in INSTALLED else ''
+                self.session['automatic'][key] = {'label': key, 'result': 'pass', 'note': version}
+            for key in answers.split():
+                self.session['answers'][key] = {'label': key, 'result': 'ok', 'note': ''}
         self.session['answers']['G2'].update(label='Did the echo fade three times?', note='three repeats')
 
     @property

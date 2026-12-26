@@ -2,7 +2,7 @@
 // Compares the two uniformly partitioned FFT convolution schemes on one path:
 //   OLA: overlap-add with a history of input spectra (portable/engine.cpp)
 //   OLS: overlap-save accumulating into future output spectra
-//        (convolver/convolution/convolution.cpp, doPartitionedConvolution)
+//        (historical/convolution/convolution.cpp, doPartitionedConvolution)
 // Both use the same FFTW plans (N = 2B, FFTW_MEASURE) and the same split
 // real/imaginary multiply-accumulate loop, so only the scheme differs.
 // Run with tests/native/benchmarks/run_overlap_schemes.sh.

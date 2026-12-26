@@ -2,6 +2,7 @@
 // PERF-79. One engine and workload per Linux process so RSS and FFTW planning
 // history belong to just that run. See run_zita.sh and fft-measurements.md.
 #include "convolver/engine.hpp"
+#include "noise_fixture.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -22,46 +23,12 @@
 namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
-constexpr unsigned rate = 48000;
-struct Workload {
-    std::string_view name;
-    unsigned inputs, outputs, taps;
-    bool dense;
-};
 constexpr Workload cases[] = {
     {"short", 2, 2, 2048, false},         {"room", 2, 2, 65536, false},
     {"crossover", 2, 6, 65536, false},    {"matrix", 8, 8, 65536, true},
     {"reverb10", 2, 2, 10 * rate, false}, {"reverb30", 2, 2, 30 * rate, false},
     {"reverb60", 2, 2, 60 * rate, false}, {"true30", 2, 2, 30 * rate, true},
 };
-
-struct Noise {
-    std::uint32_t state;
-    float next() {
-        state = state * 1664525U + 1013904223U;
-        return static_cast<float>(state >> 8) / 16777216.0F - 0.5F;
-    }
-};
-
-convolver::Configuration fixture(const Workload& w) {
-    convolver::Configuration c{rate, w.inputs, w.outputs, 0, {}, {}, {}};
-    Noise noise{42};
-    for (unsigned o = 0; o < w.outputs; ++o) {
-        for (unsigned i = 0; i < w.inputs; ++i) {
-            if (!w.dense && i != o % w.inputs)
-                continue;
-            auto& p = c.paths.emplace_back();
-            p.inputs = {{i, 1}};
-            p.outputs = {{o, 1}};
-            p.impulse.resize(w.taps);
-            for (unsigned t = 0; t < w.taps; ++t) {
-                const double envelope = w.taps > 65536 ? std::exp(-6.0 * t / w.taps) : 1;
-                p.impulse[t] = static_cast<float>(noise.next() * envelope * 0.001);
-            }
-        }
-    }
-    return c;
-}
 
 void check(int status) {
     if (status != 0)
@@ -151,7 +118,7 @@ double verify(auto& engine, const convolver::Configuration& c, unsigned block) {
 
 template <class Engine>
 void measure(const Workload& w, unsigned block, std::string_view engine_name) {
-    auto c = fixture(w);
+    auto c = fixture(w, Noise{42});
     const auto start = Clock::now();
     Engine engine(c, block);
     const double prep = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -163,7 +130,7 @@ void measure(const Workload& w, unsigned block, std::string_view engine_name) {
     std::vector<float> input(paced * w.inputs), out(block * w.outputs);
     Noise noise{314159};
     for (auto& x : input)
-        x = noise.next();
+        x = noise();
     auto process = [&](unsigned pos) {
         engine.process(
             std::span<const float>(input).subspan((pos % paced) * w.inputs, block * w.inputs), out,

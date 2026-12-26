@@ -5,38 +5,20 @@
 Extract only the ordered bad/fail clauses; parsing and Windows I/O are not run.
 """
 
-import argparse
-import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
+from harness_build import compile_harness
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--revision')
-    args = parser.parse_args()
     methods = []
     for index, name in enumerate(('channelpaths.cpp', 'convolution.cpp')):
-        relative = 'historical/convolution/' + name
-        if args.revision:
-            # The historical tree was called convolver/ before 21 October 2026.
-            shown = subprocess.run(
-                ['git', 'show', args.revision + ':' + relative], cwd=ROOT, capture_output=True, check=False
-            )
-            if shown.returncode != 0:
-                shown = subprocess.run(
-                    ['git', 'show', args.revision + ':convolver/convolution/' + name],
-                    cwd=ROOT,
-                    capture_output=True,
-                    check=True,
-                )
-            text = shown.stdout.decode()
-        else:
-            text = (ROOT / relative).read_text(encoding='utf-8')
+        text = (ROOT / 'historical/convolution' / name).read_text(encoding='utf-8')
         clause = r'else if \(config_?\(\)\.(?:fail|bad)\(\)\)\s*\{.*?\}'
         pattern = clause + r'\s*' + clause
         clauses = re.search(pattern, text, re.DOTALL).group()
@@ -72,18 +54,7 @@ int main() {
         cpp = Path(tmp) / 'test.cpp'
         exe = Path(tmp) / 'test'
         cpp.write_text(code, encoding='utf-8')
-        subprocess.run(
-            [
-                os.environ.get('CXX', 'clang++'),
-                '-std=c++11',
-                '-fsanitize=address,undefined',
-                '-fno-sanitize-recover=all',
-                str(cpp),
-                '-o',
-                str(exe),
-            ],
-            check=True,
-        )
+        compile_harness([cpp], exe)
         return subprocess.run([str(exe)], check=False).returncode
 
 

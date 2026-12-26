@@ -46,7 +46,7 @@ class CallbackPeaks(unittest.TestCase):
             with ExitStack() as stack:
                 stack.enter_context(patch('sys.argv', ['peaks', 'benchmark', 'ACCELERATE', '--rounds', '3']))
                 stack.enter_context(patch.object(peaks, 'Path', side_effect=lambda name: root / name))
-                stack.enter_context(patch.object(peaks, 'processor', return_value='test'))
+                stack.enter_context(patch.object(peaks.workloads, 'cpu_name', return_value='test'))
                 run = stack.enter_context(patch.object(peaks.subprocess, 'check_output', side_effect=outputs))
                 stack.enter_context(redirect_stdout(summary))
                 peaks.main()
