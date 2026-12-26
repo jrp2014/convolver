@@ -254,10 +254,12 @@ quiet. It also needs no saved layout signature, no "held" state and no
 
 ## Saving, presets and undo
 
-- **Saved** in CNVS version 7, in one block for the instance, whose bytes the
-  filter bank design defines: for each output its name (up to 64 bytes of
-  UTF-8), trim in dB, delay in milliseconds, polarity and mute; and for the
-  instance, **Never play unfiltered sound**. A project in which nothing was
+- **Saved** in CNVS version 7, in one block for the instance. The filter bank
+  design defines its bytes, rewritten for these rules in
+  [pull request 881](https://github.com/jrp2014/convolver/pull/881); they
+  replace what that design said of output settings on 12 December. The block
+  holds, for each output, its name (up to 64 bytes of UTF-8), trim in dB,
+  delay in milliseconds, polarity and mute; and for the instance, **Never play unfiltered sound**. A project in which nothing was
   ever adjusted, named or ticked keeps today's version.
 - **Solo is never saved.** Reopening a project plays every output that is not
   muted. Until then a solo lasts until it is cleared, through a closed window, a
@@ -272,17 +274,19 @@ quiet. It also needs no saved layout signature, no "held" state and no
   the host's menu. A project opens in a new instance, which starts neutral, so
   it still sounds as saved, and a state the host marks as a session it is
   opening (VST3) always starts neutral.
-- **Once anything has been adjusted** in an instance, its state holds the
-  settings even after they return to neutral, so that an undo or a preset
-  saved then restores neutral. The one case left is an undo to before the
-  first adjustment, which keeps the adjustment; **Reset Alignment…** clears it.
+- **Once anything has been adjusted** in an instance, or a state it opened
+  held output settings, its state holds the settings even after they return to
+  neutral, so that an undo or a preset saved then restores neutral. The one
+  case left is an undo to before the first adjustment, which keeps the adjustment; **Reset Alignment…** clears it.
   jrp chose that: a protective mute comes before an exact undo.
 - **A state that does not record Never play unfiltered sound** leaves the
   instance's setting as it is, whatever else that state carries, output
   settings included. So a preset that adjusts speakers never lifts or sets the
   protection. Only a new instance, or one in which a VST3 host opens a
-  project, starts from the default. Once the user has set the box, every state
-  the instance writes records it, ticked or not.
+  project, starts from the default. Once the user has set the box, or a
+  state the instance opened has recorded it, every state the instance writes
+  records it, ticked or not. A project opened and saved again therefore never
+  loses the tick.
 - **The 64 MiB check** counts the settings the instance already holds when a
   state brings none. If the filter and those settings together pass the limit,
   the preset or restore is refused before it replaces anything, with the
@@ -345,14 +349,31 @@ user confirms it.
   fades to silence, swaps the filter and the settings together, and fades in.
   If the user chooses the copy by hand
   instead, Convolver finds that it equals the filter before with the present
-  settings written in, and does the same with a notice.
+  settings written in, and does the same with a notice. That holds even where
+  **Use the Copy** would not be offered: the notice then says what could not
+  be kept, the level or the alignment of unfiltered sound.
+- **The copy plays at the level you aligned at.** Its trims are now in the
+  filter, so its own calculated gains differ: cut every output by 6 dB, and
+  Clip-safe would raise the copy by the same 6 dB. In Auto or Clip-safe,
+  taking over the copy therefore sets Gain mode to Manual and Gain to the
+  gain that was playing, as changing to Manual does (PLUG-119). The note under
+  Gain says so ("Gain is Manual at −3.0 dB, the level you aligned at. Clip-safe
+  would play the copy 6.0 dB louder."). Full-scale input still cannot clip
+  where it could not before. In Manual, Gain stays as it is. With **Match
+  levels** on, the filters are matched afresh from the copies, and Gain is set
+  so that the one playing keeps its level. If Gain's range cannot hold that
+  level, **Use the Copy** says why and changes nothing.
+- **Unfiltered sound loses the alignment,** because it is now in the filter.
+  Where some of it is playing, with Mix below 100% or with **No filter** as a
+  side of the comparison, the copy cannot sound the same, so **Use the Copy**
+  is not offered. The save itself still is.
 - **With two filters loaded** (EDGE-4) the panel applies to both, so one copy
   would leave the other side unaligned. **Use the Copy** then needs a copy of
   each, and offers to save both.
 - **The copy is checked** by loading it and comparing its output with the
   panel's: delays exact to the sample, levels within the rounding of the
-  written numbers. The `.cfg` reader cuts a delay down to whole samples, so
-  each is written as a number that reads back as the sample count playing.
+  written numbers, in every Gain mode. The `.cfg` reader cuts a delay down to
+  whole samples, so each is written as a number that reads back as the sample count playing.
 
 A route holds a gain below 1 in one number, so a cut needs only that number to
 change.
@@ -421,10 +442,13 @@ the engine's is.
    call applies whole.
 8. **State:** round trips, the 64 MiB limit, unknown flags and values out of
    range refused, Solo absent, projects with nothing adjusted unchanged; a state
-   without output settings, or without the box recorded, leaves both alone.
+   without output settings, or without the box recorded, leaves both alone; a
+   project that holds them, opened and saved again untouched, still does.
 9. **The windows' own tests** on macOS and Windows: names, Tab order, typed
    values, refusals, 16 outputs at 560 × 640, and Reset asking first.
-10. **Save Aligned Copy…:** the copy sounds as the panel did, the original
+10. **Save Aligned Copy…:** the copy sounds as the panel did, in all three
+    Gain modes, with every output cut by the same amount and with only the
+    loudest cut, and with **Match levels** on and off; the original
     keeps its bytes, and an alignment never applies twice, whichever way the
     copy is loaded, nor is it missing for a moment while the copy takes over.
 11. **jrp's check:** one crossover in REAPER through the shipped example, with
@@ -455,6 +479,7 @@ All on 26 December 2026:
 | A preset or undo without output settings | Leaves the present ones alone, with a prominent notice |
 | Delays finer than a sample | Not now; the saved format has room |
 | **Save Aligned Copy…** | The last step; never overwrites the original or applies an alignment twice |
+| Gain when the copy takes over | Manual, at the gain that was playing. Told to jrp as going ahead unless he objects |
 | How long Solo lasts | Until it is cleared or the project reopens, with a warning in every view |
 | What Linux gets first | The settings in words, Reset and the box, then the full panel. Told to jrp as going ahead unless he objects |
 
