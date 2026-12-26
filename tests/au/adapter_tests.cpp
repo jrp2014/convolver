@@ -2329,11 +2329,11 @@ void status_parameter() {
     // One whose taps are too large for a gain is silent in Clip-safe at Mix
     // 100%, and Active while Mix lets the dry signal through. A Mix that
     // crosses 100% wakes the Latency work, which updates the Status value.
-    Configuration loud{48000, 2, 2, 0, {}, {}, {}};
+    Configuration no_gain{48000, 2, 2, 0, {}, {}, {}};
     for (std::size_t ch = 0; ch < 2; ++ch)
         for (int twice = 0; twice < 2; ++twice)
-            loud.paths.push_back({{3e38f}, {{ch, 1}}, {{ch, 1}}});
-    check(unit.load(state_of(loud)), "status loud preset");
+            no_gain.paths.push_back({{3e38f}, {{ch, 1}}, {{ch, 1}}});
+    check(unit.load(state_of(no_gain)), "status loud preset");
     set_parameter(unit, au::gain_mode_parameter, 2); // Clip-safe.
     require(latency_settled(unit), "the Latency work did not finish after Clip-safe");
     require(value() == HostStatus::silent && contains(shown(), "no gain for this filter"),
