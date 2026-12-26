@@ -4,7 +4,7 @@
 
 Status 0 when Windows would let the installer remove every file named or
 below a folder named (a missing path passes), 1 with the first file it would
-not, 2 for a command line it cannot read. On Windows the files are also held
+not, 2 for a path it cannot examine or a command line it cannot read. On Windows the files are also held
 as other programs hold them: open sharing only reading, as a reader or an
 uninstaller does; mapped as a running program or a loaded library, which a
 --movable file may be (the installer renames it, REL-54); and open sharing
@@ -116,6 +116,12 @@ def main():
         expect('--movable without a path', probe(program, '--movable')[0], 2)
         expect('--whole without a path', probe(program, tool, '--whole')[0], 2)
         expect('a whole folder', probe(program, '--whole', bundle), (0, ''))
+        # A path that is there, or may be, but cannot be examined is not "missing".
+        if sys.platform != 'win32':
+            expect('an over-long name', probe(program, root / ('x' * 300)), (2, ''))
+            loop = root / 'loop'
+            loop.symlink_to('loop')
+            expect('a path through a link to itself', probe(program, loop / 'file'), (2, ''))
         if sys.platform == 'win32':
             share_read, share_write, share_delete = 0x1, 0x2, 0x4
             with Held(binary, share_read):

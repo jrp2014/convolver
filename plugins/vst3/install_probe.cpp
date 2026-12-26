@@ -27,8 +27,8 @@
 // A file another program holds can be one a virus scanner has open for a
 // moment, so each is tried for up to 2 s. Status 0: everything passed.
 // Status 1: the first that did not, as an absolute path, on standard output
-// in the ANSI code page, as the installer reads it. Status 2: a folder could
-// not be listed, or the command line is wrong.
+// in the ANSI code page, as the installer reads it. Status 2: a path could
+// not be examined or a folder listed, or the command line is wrong.
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -127,8 +127,11 @@ bool free_soon(const Entry& entry) {
 int check(const std::filesystem::path& path, Need file_need, bool whole) {
     std::error_code error;
     const auto status = std::filesystem::symlink_status(path, error);
-    if (error || !std::filesystem::exists(status)) {
-        return 0;
+    if (status.type() == std::filesystem::file_type::not_found) {
+        return 0; // First: some libraries set `error` for a missing path too.
+    }
+    if (error) {
+        return 2;
     }
     std::vector<Entry> entries;
     if (std::filesystem::is_directory(status)) {
