@@ -792,18 +792,18 @@ int run(int argc, char** argv) {
                 raw = convolver::RawSpec{static_cast<int>(rate), channels};
             } else if (option == "--raw-format" || option == "--raw-filter-format") {
                 audio_options = true;
-                const bool filter = option == "--raw-filter-format";
+                const bool for_filter = option == "--raw-filter-format";
                 const auto name = value();
                 const auto parsed = convolver::parse_raw_encoding(name);
                 if (!parsed)
-                    bad_option(
-                        (filter ? "unsupported raw filter format: " : "unsupported raw format: ") +
-                            name,
-                        {},
-                        "Use s16le, s24le, s32le, f32le or f64le, or the same with be for "
-                        "big-endian.");
-                (filter ? raw_filter_encoding : raw_encoding) = *parsed;
-                (filter ? raw_filter_format : raw_format) = true;
+                    bad_option((for_filter ? "unsupported raw filter format: "
+                                           : "unsupported raw format: ") +
+                                   name,
+                               {},
+                               "Use s16le, s24le, s32le, f32le or f64le, or the same with be for "
+                               "big-endian.");
+                (for_filter ? raw_filter_encoding : raw_encoding) = *parsed;
+                (for_filter ? raw_filter_format : raw_format) = true;
             } else if (option == "--gain-db") {
                 audio_options = true;
                 auto text = value();
