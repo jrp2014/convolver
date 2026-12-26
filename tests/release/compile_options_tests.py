@@ -10,10 +10,11 @@ way an option can reach the compiler: the check refuses or accepts what
 the compiler gets, whatever the CMake that put it there looks like.
 """
 
+import contextlib
 import importlib.util
+import itertools
 import json
 import os
-import queue
 import re
 import shutil
 import subprocess
@@ -246,83 +247,75 @@ class CompileOptions(unittest.TestCase):
         SPEC.loader.exec_module(cls.verifier)
         cls.pool_dir = tempfile.TemporaryDirectory(prefix='convolver-compile-options-')
         cls.free_workspaces = {}
-        cls.next_id = 0
+        cls.numbers = itertools.count()
         cls.lock = threading.Lock()
 
     @classmethod
     def tearDownClass(cls):
         cls.pool_dir.cleanup()
 
-    def _borrow_workspace(self, configuration):
-        """Borrow or create a warm (source, build, baseline_cache) workspace.
-
-        Probing the C and C++ compilers once per worker instead of once per
-        case keeps every CMake configure and file-API reply real while avoiding
-        redundant compiler detection. With a multi-config generator, one
-        workspace serves both Release and Debug.
-        """
-        cls = type(self)
-        pool_key = 'multi' if generator() else configuration
-        with cls.lock:
-            free = cls.free_workspaces.setdefault(pool_key, queue.Queue())
-        try:
-            return pool_key, free.get_nowait()
-        except queue.Empty:
-            pass
-        with cls.lock:
-            index = cls.next_id
-            cls.next_id += 1
-        folder = Path(cls.pool_dir.name) / f'w{index}-{pool_key}'
-        source, build, baseline = folder / 'source', folder / 'build', folder / 'CMakeCache.baseline'
-        (source / 'portable').mkdir(parents=True, exist_ok=True)
-        (source / 'sub').mkdir()
-        for name in ('cli.cpp', 'portable/kernels.cpp', 'portable/kernels_avx2.cpp', 'objects.cpp', 'sub/sdk.cpp'):
-            (source / name).write_text('int f() { return 0; }\n', encoding='utf-8')
-        (source / 'fft.c').write_text('int g(void) { return 0; }\n', encoding='utf-8')
-        (source / 'CMakeLists.txt').write_text(PROJECT.format(case=''), encoding='utf-8')
-        (source / 'sub/CMakeLists.txt').write_text(SUBDIRECTORY.format(flags='', imported=''), encoding='utf-8')
+    def configure(self, source, build, configuration, case=(), subdirectory=('', '')):
+        """Write one case into a workspace and run CMake on it."""
+        flags, imported = subdirectory
+        (source / 'CMakeLists.txt').write_text(PROJECT.format(case='\n'.join(case)), encoding='utf-8')
+        (source / 'sub/CMakeLists.txt').write_text(
+            SUBDIRECTORY.format(flags=flags, imported=imported), encoding='utf-8'
+        )
         options = generator() or [f'-DCMAKE_BUILD_TYPE={configuration}']
         configured = subprocess.run(
             ['cmake', '-S', str(source), '-B', str(build), *options], capture_output=True, text=True, check=False
         )
         self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+
+    def new_workspace(self, name, configuration):
+        folder = Path(self.pool_dir.name) / name
+        source, build, baseline = folder / 'source', folder / 'build', folder / 'CMakeCache.baseline'
+        (source / 'portable').mkdir(parents=True)
+        (source / 'sub').mkdir()
+        for path in ('cli.cpp', 'portable/kernels.cpp', 'portable/kernels_avx2.cpp', 'objects.cpp', 'sub/sdk.cpp'):
+            (source / path).write_text('int f() { return 0; }\n', encoding='utf-8')
+        (source / 'fft.c').write_text('int g(void) { return 0; }\n', encoding='utf-8')
+        self.configure(source, build, configuration)
         shutil.copyfile(build / 'CMakeCache.txt', baseline)
-        return pool_key, (source, build, baseline)
+        return source, build, baseline
 
-    def _release_workspace(self, pool_key, workspace):
-        type(self).free_workspaces[pool_key].put(workspace)
+    @contextlib.contextmanager
+    def workspace(self, configuration='Release'):
+        """Borrow a (source, build) pair that CMake has already configured once.
 
-    def record(self, case, folder=None, configuration='Release', subdirectory=('', '')):
-        """Configure the project with one case and read what it records."""
-        borrowed = None
-        if folder is None:
-            borrowed = self._borrow_workspace(configuration)
-            source, build, baseline = borrowed[1]
+        Finding the C and C++ compilers once per worker instead of once per
+        case is what saves the time; each case still runs CMake and reads its
+        own file-API reply. With a multi-config generator, one workspace
+        serves both Release and Debug.
+        """
+        key = 'multi' if generator() else configuration
+        with self.lock:
+            free = self.free_workspaces.setdefault(key, [])
+            workspace = free.pop() if free else None
+            name = f'w{next(self.numbers)}-{key}'
+        source, build, baseline = workspace or self.new_workspace(name, configuration)
+        try:
             shutil.copyfile(baseline, build / 'CMakeCache.txt')
             shutil.rmtree(build / '.cmake/api/v1/reply', ignore_errors=True)
-        else:
-            source, build = folder / 'source', folder / 'build'
-            (source / 'portable').mkdir(parents=True, exist_ok=True)
-            (source / 'sub').mkdir()
-            for name in ('cli.cpp', 'portable/kernels.cpp', 'portable/kernels_avx2.cpp', 'objects.cpp', 'sub/sdk.cpp'):
-                (source / name).write_text('int f() { return 0; }\n', encoding='utf-8')
-            (source / 'fft.c').write_text('int g(void) { return 0; }\n', encoding='utf-8')
-        try:
-            (source / 'CMakeLists.txt').write_text(PROJECT.format(case='\n'.join(case)), encoding='utf-8')
-            flags, imported = subdirectory
-            (source / 'sub/CMakeLists.txt').write_text(
-                SUBDIRECTORY.format(flags=flags, imported=imported), encoding='utf-8'
-            )
             self.verifier.request_compile_options(build)
-            options = generator() or [f'-DCMAKE_BUILD_TYPE={configuration}']
-            configured = subprocess.run(
-                ['cmake', '-S', str(source), '-B', str(build), *options], capture_output=True, text=True, check=False
-            )
-            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
-            return self.verifier.recorded_compile_options(build, configuration, ['convolver'])
+            yield source, build
         finally:
-            if borrowed is not None:
-                self._release_workspace(*borrowed)
+            with self.lock:
+                free.append((source, build, baseline))
+
+    def record(self, case, configuration='Release', subdirectory=('', '')):
+        """Configure the project with one case and read what it records."""
+        with self.workspace(configuration) as (source, build):
+            self.configure(source, build, configuration, case, subdirectory)
+            return self.verifier.recorded_compile_options(build, configuration, ['convolver'])
+
+    def record_all(self, cases):
+        """Yield each case's name and a function that returns its record, or
+        raises what went wrong, so that the caller's subTest names the case."""
+        with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 6)) as pool:
+            futures = {name: pool.submit(self.record, *arguments) for name, arguments in cases.items()}
+        for name, future in futures.items():
+            yield name, future.result
 
     def check(self, recorded):
         build = {'configuration': 'Release', 'flags': '-O3 -DNDEBUG', 'compile_options': recorded}
@@ -334,81 +327,52 @@ class CompileOptions(unittest.TestCase):
             'imported library of a subdirectory': ('', '-mbmi2'),
         }
 
-        def run_case(item):
-            name, (case, scope) = item
-            recorded = self.record(case, subdirectory=subdirectories.get(name, ('', '')))
-            return name, scope, recorded
-
-        workers = min(os.cpu_count() or 1, 6, len(REFUSED))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(run_case, REFUSED.items()))
-        for name, scope, recorded in results:
+        cases = {
+            name: (case, 'Release', subdirectories.get(name, ('', ''))) for name, (case, _scope) in REFUSED.items()
+        }
+        for name, result in self.record_all(cases):
+            scope = REFUSED[name][1]
             with self.subTest(name):
+                recorded = result()
                 pattern = scope.pattern if isinstance(scope, re.Pattern) else re.escape(scope)
                 with self.assertRaisesRegex(ValueError, f'on {pattern}'):
                     self.check(recorded)
 
     def test_accepted(self):
-        workers = min(os.cpu_count() or 1, 4, len(ACCEPTED))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(lambda item: (item[0], self.record(item[1])), ACCEPTED.items()))
-        for name, recorded in results:
+        for name, result in self.record_all({name: (case,) for name, case in ACCEPTED.items()}):
             with self.subTest(name):
+                recorded = result()
                 self.check(recorded)
                 self.assertIn('-mavx2 -mfma', recorded['convolver_core portable/kernels_avx2.cpp'])
 
     def test_debug_records_its_own_options(self):
         """What Release leaves out is in Debug's record, so the record is resolved, not missing."""
-        recorded = self.record(ACCEPTED['processor options for Debug only'], configuration='Debug')
+        recorded = self.record(ACCEPTED['processor options for Debug only'], 'Debug')
         self.assertIn('-march=native -mavx2', recorded['convolver cli.cpp'])
         self.assertIn('-march=native', recorded['debug_code objects.cpp'])
 
     def test_a_prebuilt_object_is_refused(self):
         """Code compiled outside the build, with options nobody can see."""
-        pool_key, workspace = self._borrow_workspace('Release')
-        source, build, baseline = workspace
-        prebuilt = source / 'prebuilt.o'
-        try:
+        case = ['target_sources(convolver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/prebuilt.o)']
+        with self.workspace() as (source, build):
+            prebuilt = source / 'prebuilt.o'
             prebuilt.write_bytes(b'')
-            shutil.copyfile(baseline, build / 'CMakeCache.txt')
-            shutil.rmtree(build / '.cmake/api/v1/reply', ignore_errors=True)
-            case = ['target_sources(convolver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/prebuilt.o)']
-            (source / 'CMakeLists.txt').write_text(PROJECT.format(case='\n'.join(case)), encoding='utf-8')
-            (source / 'sub/CMakeLists.txt').write_text(SUBDIRECTORY.format(flags='', imported=''), encoding='utf-8')
-            self.verifier.request_compile_options(build)
-            options = generator() or ['-DCMAKE_BUILD_TYPE=Release']
-            configured = subprocess.run(
-                ['cmake', '-S', str(source), '-B', str(build), *options], capture_output=True, text=True, check=False
-            )
-            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
-            with self.assertRaisesRegex(ValueError, r'convolver: no target makes \S*prebuilt\.o'):
-                self.verifier.recorded_compile_options(build, 'Release', ['convolver'])
-        finally:
-            prebuilt.unlink(missing_ok=True)
-            self._release_workspace(pool_key, workspace)
+            try:
+                self.configure(source, build, 'Release', case)
+                with self.assertRaisesRegex(ValueError, r'convolver: no target makes \S*prebuilt\.o'):
+                    self.verifier.recorded_compile_options(build, 'Release', ['convolver'])
+            finally:
+                prebuilt.unlink()
 
     def test_nothing_recorded_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, 'no file API reply'):
             self.verifier.recorded_compile_options(Path(temporary), 'Release', ['convolver'])
 
     def test_a_packaged_target_missing_from_the_model_is_refused(self):
-        pool_key, workspace = self._borrow_workspace('Release')
-        source, build, baseline = workspace
-        try:
-            shutil.copyfile(baseline, build / 'CMakeCache.txt')
-            shutil.rmtree(build / '.cmake/api/v1/reply', ignore_errors=True)
-            (source / 'CMakeLists.txt').write_text(PROJECT.format(case=''), encoding='utf-8')
-            (source / 'sub/CMakeLists.txt').write_text(SUBDIRECTORY.format(flags='', imported=''), encoding='utf-8')
-            self.verifier.request_compile_options(build)
-            options = generator() or ['-DCMAKE_BUILD_TYPE=Release']
-            configured = subprocess.run(
-                ['cmake', '-S', str(source), '-B', str(build), *options], capture_output=True, text=True, check=False
-            )
-            self.assertEqual(configured.returncode, 0, configured.stdout + configured.stderr)
+        with self.workspace() as (source, build):
+            self.configure(source, build, 'Release')
             with self.assertRaisesRegex(ValueError, 'not in the CMake code model: convolver_vst3'):
                 self.verifier.recorded_compile_options(build, 'Release', ['convolver', 'convolver_vst3'])
-        finally:
-            self._release_workspace(pool_key, workspace)
 
 
 class VisualStudioModel(unittest.TestCase):
