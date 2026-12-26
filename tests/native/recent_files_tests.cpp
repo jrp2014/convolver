@@ -8,12 +8,14 @@
 #include "recent_files.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -200,6 +202,25 @@ void run(const fs::path& dir) {
     }
     require(forget_recent_files() && recent_files().empty(), "Clear Menu");
 
+#ifdef _WIN32
+    // PLUG-129: another program that reads the list for a moment, sharing
+    // reading and writing but not deletion as std::ifstream does, only
+    // delays a save.
+    require(remember_recent_file("/filters/a.cfg"), "remembering");
+    {
+        std::ifstream held(recent_files_path());
+        require(held.is_open(), "holding the list");
+        require(!remember_recent_file("/filters/held.cfg"), "a held list was replaced");
+        std::thread reader([&held] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            held.close();
+        });
+        const bool saved = remember_recent_file("/filters/b.cfg");
+        reader.join();
+        require(saved && recent_files().front() == "/filters/b.cfg",
+                "a list held for a moment was not saved: " + joined(recent_files()));
+    }
+#endif
 #ifndef _WIN32 // Setting a variable empty removes it on Windows.
     const auto list = recent_files_path();
     fs::remove(list);

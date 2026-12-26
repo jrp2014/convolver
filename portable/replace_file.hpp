@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 
 namespace convolver::detail {
 // Puts `text` in `path` whole, through a file beside it renamed over it, so
@@ -55,6 +56,15 @@ inline void replace_text_file(const std::filesystem::path& path, std::string_vie
         }
     }
     std::filesystem::rename(temporary, path, ec);
+#ifdef _WIN32
+    // PLUG-129: Windows replaces no file that another program has open
+    // without sharing deletion, as another host reading it or a virus scan
+    // does for a moment: try for up to 0.1 s.
+    for (int attempt = 0; attempt < 5 && ec == std::errc::permission_denied; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::filesystem::rename(temporary, path, ec);
+    }
+#endif
     if (ec) {
         const auto code = ec;
         std::filesystem::remove(temporary, ec);
