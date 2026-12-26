@@ -30,9 +30,9 @@
 // reports is the one chosen), then for the latency and 50 ms more, while
 // the replacement's crossfade ends; the input starts after it. The input's
 // first frame is OUTPUT's first frame.
-// Prints the latency the unit reports, in frames, as "latency N", and, for
-// --latency without --round-trip, "latency notified N" once the host's
-// property listener has been called while the unit reported the chosen N.
+// Prints the latency the unit reports, in frames, as "latency N". --latency
+// without --round-trip fails unless the host's property listener is called
+// while the unit reports the chosen N.
 
 import AVFoundation
 import AudioToolbox
@@ -368,7 +368,6 @@ if let latency = chosenLatency, !roundTrip {
     }
     finishReplacement()
     print("chose Latency \(latency) while running")
-    print("latency notified \(latency)")
 }
 // Notices still queued for the main thread arrive before the result.
 RunLoop.main.run(until: Date().addingTimeInterval(0.1))
