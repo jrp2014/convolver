@@ -156,9 +156,9 @@ COPIES_ALLOWED = (
     'packaging/windows/installer.nsi',
 )
 RECORDS = ('historical/', 'docs/', 'TODO.md')
-# Files a published release wrote, kept byte for byte (COMPAT-1): LV2 state
-# names the plug-in by its URI, as every saved session does.
-RELEASE_FILES = re.compile(r'tests/upgrade/\d+\.\d+\.\d+/')
+# Files a published release wrote, kept byte for byte (COMPAT-1, TEST-27): LV2
+# state names the plug-in by its URI, as every saved session does.
+RELEASE_FILES = re.compile(r'tests/upgrade/(?:\d+\.\d+\.\d+|objects)/')
 
 
 def lookup(registry, path):

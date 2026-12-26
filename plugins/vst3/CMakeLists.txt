@@ -334,11 +334,13 @@ if(CONVOLVER_BUILD_TESTS)
         # ROBUST-20: unloading the bundle while a leaked instance's freeing
         # thread runs returns, and on Windows the library then unloads on
         # that thread as it ends, where Convolver once joined the thread from
-        # itself; with 1.0.0's packaged presets.
-        set(unload_presets "${PROJECT_SOURCE_DIR}/tests/upgrade/1.0.0/package/examples")
-        add_test(NAME vst3.unload COMMAND convolver_vst3_render --unload-leaked "${vst3_bundle}"
-            "${unload_presets}/identity-48000-stereo/identity-48000-stereo.vstpreset"
-            "${unload_presets}/echo-48000-stereo/echo-48000-stereo.vstpreset")
+        # itself; with 1.0.0's packaged presets (resolved from TEST-27's store).
+        add_test(NAME vst3.unload COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
+            "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/upgrade/store.py"
+            run --release 1.0.0 --
+            "$<TARGET_FILE:convolver_vst3_render>" --unload-leaked "${vst3_bundle}"
+            @package/examples/identity-48000-stereo/identity-48000-stereo.vstpreset
+            @package/examples/echo-48000-stereo/echo-48000-stereo.vstpreset)
         set_tests_properties(vst3.unload PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 120)
         add_dependencies(check convolver_vst3_render)
     else()

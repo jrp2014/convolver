@@ -26,8 +26,9 @@ DIR is the unpacked Linux ZIP, whose SHA-256 must be the folder's record.
 --reference names the folder's case whose filter the project holds: the
 script reports how far the render falls from that case's expected audio at
 the project's gain, as evidence that the state holds what the person chose.
-The script writes `reaper/` and `reaper.json` and refuses to write if either
-exists: a retained file is never regenerated (tests/upgrade/README.md).
+The script stores the project and render in `tests/upgrade/objects/` and writes
+`reaper.json`, and refuses to write if `reaper/` or `reaper.json` exists: a
+retained file is never regenerated (tests/upgrade/README.md).
 """
 
 import argparse
@@ -42,8 +43,10 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'plugins'))
 import fixtures  # noqa: E402  (tests/plugins/fixtures.py: WAV helpers)
+import store  # noqa: E402  (tests/upgrade/store.py: content-addressed fixture store)
 from capture import machine, render_vst3, sha256  # noqa: E402
 
 SPEC = importlib.util.spec_from_file_location('run_upgrade', HERE / 'run_upgrade.py')
@@ -87,8 +90,11 @@ def main():
         sys.exit('the package is not the version and commit the folder was captured from')
     if (out / 'reaper').exists() or (out / 'reaper.json').exists():
         sys.exit(f'{out} already holds a REAPER project: retained files are never regenerated')
+    file_map = store.load_file_map(out)
     reference = next(c for c in record['cases'] if c['name'] == args.reference)
-    expected_reference = fixtures.read_float_wav(out / reference['checks'][0]['expected'])
+    expected_reference = fixtures.read_float_wav(
+        store.resolve_file(out, reference['checks'][0]['expected'], file_map, out.parent)
+    )
 
     original = args.project.read_bytes()
     project = original.decode('utf-8')
@@ -125,17 +131,18 @@ def main():
         rendered, latency = render_vst3(
             args.render, bundle, out, dict(case, preset=preset), len(expected_reference[0]), work
         )
-    case['check']['latency'] = latency
-    scale = 10.0 ** (chosen['gain_db'] / 20.0)
-    worst = max(abs(a - e * scale) for x, y in zip(rendered, expected_reference) for a, e in zip(x, y))
-    print(f'{case["name"]}: {name}, {chosen}; latency {latency}')
-    print(f'largest difference from {args.reference} at {chosen["gain_db"]:.4f} dB: {worst:.3g}')
-    if not math.isfinite(worst):
-        sys.exit('the render is not finite')
+        case['check']['latency'] = latency
+        scale = 10.0 ** (chosen['gain_db'] / 20.0)
+        worst = max(abs(a - e * scale) for x, y in zip(rendered, expected_reference) for a, e in zip(x, y))
+        print(f'{case["name"]}: {name}, {chosen}; latency {latency}')
+        print(f'largest difference from {args.reference} at {chosen["gain_db"]:.4f} dB: {worst:.3g}')
+        if not math.isfinite(worst):
+            sys.exit('the render is not finite')
+        rendered_wav = work / 'rendered.wav'
+        fixtures.write_float_wav(rendered_wav, case['rate'], rendered)
+        expected_digest = store.put_file(rendered_wav, root=out.parent)
 
-    (out / 'reaper').mkdir()
-    (out / case['project']).write_text(kept, encoding='utf-8')
-    fixtures.write_float_wav(out / case['check']['expected'], case['rate'], rendered)
+    project_digest = store.put_bytes(kept.encode('utf-8'), root=out.parent)
     reaper = {
         'schema': 1,
         'version': args.version,
@@ -156,8 +163,8 @@ def main():
             },
         },
         'files': {
-            case['project']: sha256(out / case['project']),
-            case['check']['expected']: sha256(out / case['check']['expected']),
+            case['project']: project_digest,
+            case['check']['expected']: expected_digest,
         },
         'cases': [case],
     }

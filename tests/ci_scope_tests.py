@@ -1070,11 +1070,12 @@ FORMAT_REFERENCES = {
     },
 }
 
-# A published release's retained upgrade-test folder (COMPAT-1). Its records
-# name the build's files, compile options included, but nothing builds from
-# them, they are never edited, and a change under tests/upgrade/ runs every
-# format's workflow anyway (UPGRADE_WORKFLOWS in scripts/ci_scope.py).
-RETAINED = re.compile(r'tests/upgrade/\d+\.\d+\.\d+/')
+# A published release's retained upgrade-test folder or object store (COMPAT-1,
+# TEST-27). Its records name the build's files, compile options included, but
+# nothing builds from them, they are never edited, and a change under
+# tests/upgrade/ runs every format's workflow anyway (UPGRADE_WORKFLOWS in
+# scripts/ci_scope.py).
+RETAINED = re.compile(r'tests/upgrade/(?:\d+\.\d+\.\d+|objects)/')
 
 
 @functools.lru_cache(maxsize=1)
@@ -1083,8 +1084,9 @@ def tracked():
 
     Cached once for the test run so the isolation tests do not re-read tracked
     source files repeatedly, and skips retained release snapshots under
-    tests/upgrade/<version>/ (~145 MB of immutable audio/plist fixtures that no
-    workflow executes and whose folder already triggers every format workflow).
+    tests/upgrade/<version>/ and tests/upgrade/objects/ (immutable fixtures
+    that no workflow executes and whose folder already triggers every format
+    workflow).
     """
     listed = (
         subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, env=CLEAN, check=True, capture_output=True)
