@@ -4,8 +4,9 @@
 ## For contributors
 
 - Tests that could not fail, or checked less than they said (TEST-20):
-  - the lifecycle tests' `play` step ends with every filter change's fade
-    over, as the checks after it assume;
+  - the lifecycle tests' `play` step stops inside a filter change's fade at
+    the default Latency, so that a stop, reset or new state during a fade is
+    tested again;
   - the plug-in harness plays 512 frames past the filter's tail at every
     Latency; it played none at Latency 0, the default;
   - the engine's allocation checks also see aligned allocations, which its

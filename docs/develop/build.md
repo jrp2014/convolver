@@ -645,7 +645,7 @@ releases, and where its archive is downloaded.
 | AudioUnitSDK | `AudioUnitSDK-` tags | AU builds | Job summary, source manifest, Convolver log |
 | PFFFT | `marton78/pffft` tags (`v1.3.2`); the archive of the tag's commit. CMake refuses a release older than 1.3.2, the first whose setup checks its allocations (FFT-2): a lower bound, not a pin | PFFFT builds, so the Linux and Windows plug-ins and their packages; a fresh build directory resolves it when CMake configures ([FFT backend](#fft-backend)) | CMake's output, `_deps/pffft/.convolver-source.json`, source and artifact manifests, the package's `PFFFT.txt` notice, `convolver --version` |
 | FFTW | `fftw3` tags; the archive from fftw.org | Source builds with the FFTW backend (none of the preview packages) | Job summary, source manifest |
-| libsndfile | `libsndfile` tags; the release archive, checked against the digest GitHub publishes | Preview packages and their candidates | Job summary, source and artifact manifests, `convolver --version` |
+| libsndfile | `libsndfile` tags; the release archive, checked against the digest GitHub publishes, if any | Preview packages and their candidates | Job summary, source and artifact manifests, `convolver --version` |
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
 | pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |

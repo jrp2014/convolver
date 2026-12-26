@@ -3,10 +3,10 @@
 
 ## For contributors
 
-- Test helpers and benchmarks (TEST-21): the Jalv check reports a program
-  that ended with an error under the debugger; a JACK server
-  that does not start shows its log, where reading it failed; `run_long_reverb.sh` and
-  `compare_engines.py` work with generators that build several
+- Test helpers and benchmarks (TEST-21): the Jalv check passes once Jalv no
+  longer crashes, where it failed; a JACK server that does not start shows
+  its log, where reading it failed; `run_long_reverb.sh` names the processor
+  on a Mac; `compare_engines.py` works with generators that build several
   configurations; and the VST3 plug-in configures with MinGW without
   Microsoft's linker options.
 
