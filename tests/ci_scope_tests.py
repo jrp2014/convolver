@@ -133,8 +133,10 @@ class Classification(unittest.TestCase):
             # The files kept from releases, Markdown included, and their checks (CI-42).
             'tests/upgrade/0.13.2/package/presets/README.md': 'upgrade',
             'tests/upgrade/0.13.2/expected/echo-44100-mono.wav': 'upgrade',
+            'tests/upgrade/objects/aa/0123456789abcdef': 'upgrade',
             'tests/upgrade/README.md': 'upgrade',
             'tests/upgrade/run_upgrade.py': 'upgrade',
+            'tests/upgrade/store.py': 'upgrade',
             'tests/upgrade/vst3_render.cpp': 'upgrade',
             # The headless Ardour test (HOST-9); the fixtures it imports are
             # code (below).
@@ -1209,7 +1211,7 @@ class ReleaseIsolation(unittest.TestCase):
 # script and its tests are not checked.
 UPGRADE_REFERENCES = {
     'CMakeLists.txt': 'registers upgrade.cli wherever the CLI is built',
-    'plugins/vst3/CMakeLists.txt': 'registers vst3.upgrade and builds convolver_vst3_render',
+    'plugins/vst3/CMakeLists.txt': 'registers vst3.upgrade and vst3.unload (store.py) and builds convolver_vst3_render',
     'plugins/lv2/CMakeLists.txt': 'registers lv2.upgrade and builds convolver_lv2_render',
     '.github/workflows/au.yml': 'restores the Audio Unit state with run_upgrade.py --au-render',
     '.gitattributes': 'keeps the version folders byte for byte; builds nothing',

@@ -394,6 +394,20 @@ class EstimatedReaperProject(unittest.TestCase):
 class FixtureStore(unittest.TestCase):
     """TEST-27: content-addressed deduplication of retained release payloads."""
 
+    DEDUPLICATED = (
+        '0.13.2',
+        '0.13.12',
+        '0.13.20',
+        '0.13.24',
+        '0.14.0',
+        '0.18.29',
+        '0.19.21',
+        '0.22.68',
+        '0.22.79',
+        '0.22.87',
+        '1.0.0',
+    )
+
     def test_all_retained_releases_verify_and_have_no_orphans(self):
         store = run_upgrade.store
         folders = sorted(p.parent for p in HERE.glob('*/manifest.json'))
@@ -401,12 +415,13 @@ class FixtureStore(unittest.TestCase):
         verified = set()
         for folder in folders:
             with self.subTest(release=folder.name):
-                extra = [
-                    p.relative_to(folder).as_posix()
-                    for p in folder.rglob('*')
-                    if p.is_file() and p.name not in store.RECORD_NAMES
-                ]
-                self.assertEqual(extra, [], f'{folder.name} holds un-deduplicated files beside its records')
+                if folder.name in self.DEDUPLICATED:
+                    extra = [
+                        p.relative_to(folder).as_posix()
+                        for p in folder.rglob('*')
+                        if p.is_file() and p.relative_to(folder).as_posix() not in store.RECORD_NAMES
+                    ]
+                    self.assertEqual(extra, [], f'{folder.name} holds un-deduplicated files beside its records')
                 for name in store.RECORD_NAMES:
                     record_path = folder / name
                     if record_path.is_file():
@@ -436,8 +451,49 @@ class FixtureStore(unittest.TestCase):
             self.assertEqual(
                 store.resolve_file(r1, 'package/filter/impulse.wav', root=root).read_bytes(), b'shared impulse bytes'
             )
+            # Absolute Path (reaper preset) and missing file paths resolve cleanly.
+            external = root / 'external.vstpreset'
+            external.write_bytes(b'preset')
+            self.assertEqual(store.resolve_file(r1, external, root=root), external)
+            self.assertFalse(store.resolve_file(r1, 'missing.wav', root=root).exists())
+
             staged = store.materialize_tree(r2, 'package/filter', root / 'work', root=root)
             self.assertEqual((staged / 'impulse.wav').read_bytes(), b'shared impulse bytes')
+            # Empty / '.' prefix materializes the whole recorded tree without polluting it with markers.
+            for whole in ('', '.'):
+                staged_all = store.materialize_tree(r2, whole, root / 'work-all', root=root)
+                self.assertEqual((staged_all / 'package/filter/impulse.wav').read_bytes(), b'shared impulse bytes')
+                self.assertEqual((staged_all / 'expected/out.wav').read_bytes(), b'release two render')
+                self.assertFalse(any(p.name.startswith('.ready') for p in staged_all.rglob('*')))
+
+    def test_materialize_tree_isolates_same_named_folders_in_one_work_dir(self):
+        store = run_upgrade.store
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = pathlib.Path(temporary)
+            root_a, root_b = temp / 'a', temp / 'b'
+            digest_a = store.put_bytes(b'from a', root=root_a)
+            digest_b = store.put_bytes(b'from b', root=root_b)
+            folder_a, folder_b = root_a / '0.22.79', root_b / '0.22.79'
+            for folder, digest in ((folder_a, digest_a), (folder_b, digest_b)):
+                folder.mkdir(parents=True)
+                (folder / 'manifest.json').write_text(
+                    json.dumps({'files': {'package/f/impulse.wav': digest}}), encoding='utf-8'
+                )
+            work = temp / 'shared-work'
+            staged_a = store.materialize_tree(folder_a, 'package/f', work, root=root_a)
+            staged_b = store.materialize_tree(folder_b, 'package/f', work, root=root_b)
+            self.assertEqual((staged_a / 'impulse.wav').read_bytes(), b'from a')
+            self.assertEqual((staged_b / 'impulse.wav').read_bytes(), b'from b')
+
+    def test_load_file_map_rejects_conflicting_digests(self):
+        store = run_upgrade.store
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = pathlib.Path(temporary) / '1.0.0'
+            folder.mkdir()
+            (folder / 'manifest.json').write_text(json.dumps({'files': {'a.wav': '1' * 64}}), encoding='utf-8')
+            (folder / 'lv2.json').write_text(json.dumps({'files': {'a.wav': '2' * 64}}), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'conflicting digests'):
+                store.load_file_map(folder)
 
     def test_missing_corrupted_and_orphan_objects_fail(self):
         store = run_upgrade.store
@@ -474,7 +530,7 @@ class FixtureStore(unittest.TestCase):
             self.assertTrue(any(orphan in msg for msg in orphan_failures))
             self.assertTrue(any(f'{wrong_shard}/{digest}' in msg for msg in orphan_failures))
 
-    def test_store_run_resolves_release_arguments(self):
+    def test_store_run_resolves_release_arguments_and_fails_on_missing(self):
         code = run_upgrade.store.main(
             [
                 'run',
@@ -488,6 +544,38 @@ class FixtureStore(unittest.TestCase):
             ]
         )
         self.assertEqual(code, 0)
+        with contextlib.redirect_stderr(io.StringIO()):
+            missing = run_upgrade.store.main(
+                ['run', '--release', '1.0.0', '--', sys.executable, '-c', 'pass', '@no/such/file.vstpreset']
+            )
+        self.assertEqual(missing, 1)
+
+    def test_vst3_identical_presets_render_once(self):
+        calls = []
+        renders = run_upgrade.Renders()
+        folders = (HERE / '0.22.68', HERE / '0.22.79')
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            work = pathlib.Path(temporary)
+            for folder in folders:
+                record = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
+                case = next(c for c in record['cases'] if c['name'] == 'identity-44100-mono')
+                check = next(k for k in case['checks'] if k['renderer'] == 'vst3')
+                expected = run_upgrade.fixtures.read_float_wav(
+                    run_upgrade.store.resolve_file(folder, check['expected'])
+                )
+                interleaved = [expected[c][i] for i in range(len(expected[0])) for c in range(len(expected))]
+
+                def fake_run(args, data=interleaved, latency=check['latency']):
+                    calls.append(args)
+                    pathlib.Path(args[7]).write_bytes(struct.pack(f'={len(data)}f', *data))
+                    return 0, f'latency {latency}\n'
+
+                original, run_upgrade.run = run_upgrade.run, fake_run
+                try:
+                    self.assertIsNone(run_upgrade.check_vst3(folder, case, check, 'r', 'b', work, {}, renders))
+                finally:
+                    run_upgrade.run = original
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == '__main__':

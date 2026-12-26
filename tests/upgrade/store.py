@@ -66,6 +66,7 @@ def put_bytes(data, root=None):
     try:
         with os.fdopen(fd, 'wb') as handle:
             handle.write(data)
+        tmp.chmod(0o644)
         tmp.replace(target)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -84,7 +85,11 @@ def load_file_map(folder):
         record_path = folder / name
         if record_path.is_file():
             record = json.loads(record_path.read_text(encoding='utf-8'))
-            mapping.update(record.get('files', {}))
+            for rel, digest in record.get('files', {}).items():
+                previous = mapping.get(rel)
+                if previous is not None and previous != digest:
+                    raise ValueError(f'{folder.name}: conflicting digests for {rel}: {previous} vs {digest}')
+                mapping[rel] = digest
     return mapping
 
 
@@ -116,24 +121,37 @@ def materialize_tree(folder, rel_prefix, work, file_map=None, root=None):
     see the exact release directory layout.
     """
     prefix = Path(rel_prefix).as_posix().rstrip('/')
-    direct = folder / prefix
-    if direct.is_dir() and any(p.is_file() for p in direct.rglob('*')):
+    whole_folder = prefix in ('', '.')
+    direct = folder if whole_folder else folder / prefix
+    if not whole_folder and direct.is_dir() and any(p.is_file() for p in direct.rglob('*')):
         return direct
     mapping = load_file_map(folder) if file_map is None else file_map
+    if whole_folder and mapping and all((folder / name).is_file() for name in mapping):
+        return folder
     objects_root = _objects_root(folder, root)
-    staged_root = work / 'staged' / folder.name
-    staged = staged_root / prefix
-    marker = staged_root / ('.ready-' + sha256_bytes(prefix.encode('utf-8'))[:16])
+    scope_id = sha256_bytes(f'{folder.resolve()}\0{objects_root.resolve()}'.encode())[:12]
+    staged_root = work / 'staged' / f'{folder.name}-{scope_id}'
+    staged = staged_root if whole_folder else staged_root / prefix
+    marker_key = sha256_bytes(f'{scope_id}\0{"" if whole_folder else prefix}'.encode())[:16]
+    marker = work / 'markers' / f'{marker_key}.ready'
     if marker.is_file():
         return staged
-    head = prefix + '/'
-    matched = [(name, digest) for name, digest in mapping.items() if name == prefix or name.startswith(head)]
+    if whole_folder:
+        matched = list(mapping.items())
+    else:
+        head = prefix + '/'
+        matched = [(name, digest) for name, digest in mapping.items() if name == prefix or name.startswith(head)]
     if not matched:
         return direct
     for name, digest in matched:
         dest = staged_root / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(object_path(digest, objects_root).read_bytes())
+        src = folder / name
+        if src.is_file():
+            dest.write_bytes(src.read_bytes())
+        else:
+            dest.write_bytes(object_path(digest, objects_root).read_bytes())
+    marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text('ok\n', encoding='utf-8')
     return staged
 

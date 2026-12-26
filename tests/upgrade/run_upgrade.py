@@ -160,11 +160,11 @@ class Renders:
 
     Releases keep many byte-identical filters, presets, states and inputs, so
     most checks repeat a render already made (CI-78). A render is the same when
-    the renderer is given the same bytes and settings: a filter or preset with
-    the files in its folder (a .cfg names the impulse files beside it), an LV2
-    state folder, or an Audio Unit ClassInfo, which holds its filter. Each
-    comparison still runs, with its own release's expected audio and latency,
-    and fails under its own release's name.
+    the renderer is given the same bytes and settings: a filter with the files
+    in its folder (a .cfg names the impulse files beside it), a .vstpreset
+    (which embeds its filter), an LV2 state folder, or an Audio Unit ClassInfo,
+    which holds its filter. Each comparison still runs, with its own release's
+    expected audio and latency, and fails under its own release's name.
     """
 
     def __init__(self):
@@ -383,8 +383,7 @@ def check_reaper(folder, case, render, bundle, work, worst_seen, renders=None, f
         return f'{label}: {error}'
     if len(states) <= case['fx']:
         return f'{label}: the project holds {len(states)} Convolver states, not number {case["fx"] + 1}'
-    # A folder of its own, so that the render shared between checks (Renders)
-    # is keyed by this state's bytes alone.
+    # Keep each project's temporary .vstpreset at its own path in work.
     place = work / 'reaper' / folder.name / case['name']
     place.mkdir(parents=True, exist_ok=True)
     preset = place / 'state.vstpreset'

@@ -14,8 +14,9 @@ before REL-32 hold them in `presets/` and `examples/first-use/`.
 DIR is the unpacked `Convolver-X.Y.Z-linux-x86_64.zip` (`-preview-` after the
 version in earlier previews); give every
 published ZIP with --zip so the record holds each one's SHA-256. The script
-refuses to write into an existing folder: a retained file is never
-regenerated (tests/upgrade/README.md).
+stores new payloads in `tests/upgrade/objects/` and writes `manifest.json` in
+the release's folder, refusing to write into an existing folder: a retained
+file is never regenerated (tests/upgrade/README.md).
 """
 
 import argparse
@@ -152,6 +153,8 @@ def main():
     manifest = json.loads((package / 'artifact-manifest.json').read_text(encoding='utf-8'))
     if manifest['version'] != args.version or manifest['source_commit'] != args.source_commit:
         sys.exit('the package is not the named version and commit')
+    packages = {z.name: sha256(z) for z in args.zip}
+    version_text = run([cli, '--version']).splitlines()
 
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
@@ -194,14 +197,13 @@ def main():
             for p in sorted(stage.rglob('*'))
             if p.is_file()
         }
-    version_text = run([cli, '--version']).splitlines()
     record = {
         'schema': 1,
         'version': args.version,
         'tag': f'v{args.version}',
         'source_commit': args.source_commit,
         'candidate_run': f'https://github.com/jrp2014/convolver/actions/runs/{args.run_id}',
-        'packages': {z.name: sha256(z) for z in args.zip},
+        'packages': packages,
         'captured': {
             'date': dt.datetime.now(tz=dt.timezone.utc).date().isoformat(),
             'by': 'tests/upgrade/capture.py',

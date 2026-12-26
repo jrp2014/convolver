@@ -3,9 +3,10 @@
 
 Run on Linux x86-64, after capture.py has made the release's folder, with a
 REAPER project that a person saved with the release's own VST3 plug-in and
-the release's Linux package unpacked. The project is copied into the
-release's folder as `reaper/NAME.rpp`, with each media file's path cut to its
-file name (a path on the person's computer says nothing about Convolver).
+the release's Linux package unpacked. The project is kept under the logical
+path `reaper/NAME.rpp` in `tests/upgrade/objects/`, with each media file's
+path cut to its file name (a path on the person's computer says nothing about
+Convolver).
 Nothing else is changed: a preset's path in PRESETNAME and in REAPER's
 program-name chunk stays, since cutting it would change the block.
 Its Convolver state is taken out as run_upgrade.py takes it, restored by the
@@ -92,9 +93,7 @@ def main():
         sys.exit(f'{out} already holds a REAPER project: retained files are never regenerated')
     file_map = store.load_file_map(out)
     reference = next(c for c in record['cases'] if c['name'] == args.reference)
-    expected_reference = fixtures.read_float_wav(
-        store.resolve_file(out, reference['checks'][0]['expected'], file_map, out.parent)
-    )
+    expected_reference = fixtures.read_float_wav(store.resolve_file(out, reference['checks'][0]['expected'], file_map))
 
     original = args.project.read_bytes()
     project = original.decode('utf-8')

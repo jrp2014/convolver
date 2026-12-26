@@ -123,16 +123,16 @@ def main():
 
     file_map = store.load_file_map(out)
     found = []
-    files = {}
+    staged = []
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         for case, name, settings, expected_name in cases:
             filter_rel = Path(case['filter'])
-            filter_dir = store.materialize_tree(out, filter_rel.parent, work, file_map, root=out.parent)
+            filter_dir = store.materialize_tree(out, filter_rel.parent, work, file_map)
             preset = work / f'{name}.aupreset'
             run([preset_tool, filter_dir / filter_rel.name, preset])
-            expected = fixtures.read_float_wav(store.resolve_file(out, expected_name, file_map, out.parent))
-            input_path = store.resolve_file(out, case['input'], file_map, out.parent)
+            expected = fixtures.read_float_wav(store.resolve_file(out, expected_name, file_map))
+            input_path = store.resolve_file(out, case['input'], file_map)
             saved = work / f'{name}.plist'
             audio, reported, early = render(
                 args.renderer, preset, {**case, 'input_path': input_path}, settings, expected, work, saved
@@ -151,9 +151,7 @@ def main():
                 sys.exit(f"{name}: the release's unit differs from {expected_name} by {worst:.3g}, above {limit:.3g}")
             state = f'au-state/{name}.plist'
             classinfo = plistlib.loads(saved.read_bytes())
-            files[state] = store.put_bytes(
-                plistlib.dumps(classinfo, fmt=plistlib.FMT_XML, sort_keys=True), root=out.parent
-            )
+            staged.append((state, plistlib.dumps(classinfo, fmt=plistlib.FMT_XML, sort_keys=True)))
             print(f'{name}: latency {latency}, largest difference {worst:.3g} ({worst / limit:.1%} of the bound)')
             found.append(
                 {
@@ -170,6 +168,7 @@ def main():
                 }
             )
     swift = subprocess.run(['xcrun', 'swiftc', '--version'], capture_output=True, text=True, check=False)
+    files = {state: store.put_bytes(data, root=out.parent) for state, data in sorted(staged)}
     au_record = {
         'schema': 1,
         'version': args.version,
@@ -188,7 +187,7 @@ def main():
             'its ClassInfo, written here by plistlib; a second instance restored that ClassInfo and rendered, '
             'within the bound of the expected audio',
         },
-        'files': dict(sorted(files.items())),
+        'files': files,
         'cases': found,
     }
     (out / 'au.json').write_text(json.dumps(au_record, indent=2) + '\n', encoding='utf-8')

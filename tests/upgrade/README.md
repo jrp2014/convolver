@@ -271,10 +271,10 @@ of 256).
 ## Rules
 
 - Never regenerate or edit a retained file; the runner fails if one changes.
-  The version folders are checked out byte for byte (`.gitattributes`), left
-  alone by the formatters and markdownlint, and any change in this folder
-  runs the native, VST3, LV2 and Audio Unit workflows, the four whose tests
-  read it
+  The version folders and `objects/` are checked out byte for byte
+  (`.gitattributes`), left alone by the formatters and markdownlint, and any
+  change in this folder runs the native, VST3, LV2 and Audio Unit workflows,
+  the four whose tests read it
   ([CI triggers](../../docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
   A deliberate incompatibility is jrp's decision, recorded in the
   [decisions log](../../docs/project/decisions.md), and the check it breaks is

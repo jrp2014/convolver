@@ -104,7 +104,7 @@ def main():
         stage = work / 'stage'
         for case, name, settings in cases:
             filter_rel = Path(case['filter'])
-            filter_dir = store.materialize_tree(out, filter_rel.parent, work, file_map, root=out.parent)
+            filter_dir = store.materialize_tree(out, filter_rel.parent, work, file_map)
             source = filter_dir / filter_rel.name
             state = stage / 'lv2-state' / name
             state.mkdir(parents=True)
@@ -127,8 +127,8 @@ def main():
                 ]
             )
             reference = next(c for c in case['checks'] if c['renderer'] == 'cli' and c['block_size'] == 0)
-            cli_audio = fixtures.read_float_wav(store.resolve_file(out, reference['expected'], file_map, out.parent))
-            input_path = store.resolve_file(out, case['input'], file_map, out.parent)
+            cli_audio = fixtures.read_float_wav(store.resolve_file(out, reference['expected'], file_map))
+            input_path = store.resolve_file(out, case['input'], file_map)
             audio, latency = render(
                 args.render, bundle, state, {**case, 'input_path': input_path}, len(cli_audio[0]), work
             )
@@ -150,6 +150,8 @@ def main():
                     'expected': expected,
                 }
             )
+        lilv_version = run(['pkg-config', '--modversion', 'lilv-0']).strip()
+        cli_version = run([package / 'bin' / 'convolver', '--version']).splitlines()
         new_files = [p for p in sorted((stage / 'lv2-state').rglob('*')) if p.is_file()]
         new_files += [stage / c['expected'] for c in found if c['expected'].endswith('.lv2.wav')]
         files = {p.relative_to(stage).as_posix(): store.put_file(p, root=out.parent) for p in sorted(set(new_files))}
@@ -162,9 +164,9 @@ def main():
             'by': 'tests/upgrade/capture_lv2.py',
             'from': linux_zip,
             'machine': machine(),
-            'lilv': run(['pkg-config', '--modversion', 'lilv-0']).strip(),
+            'lilv': lilv_version,
             # Includes the kernels this machine's CPU gives the release.
-            'cli_version': run([package / 'bin' / 'convolver', '--version']).splitlines(),
+            'cli_version': cli_version,
             'build': record['captured']['build'],
             'host_blocks': HOST_BLOCKS,
             'how': 'the filter chosen through the filter parameter, then lilv_state_new_from_instance and '
