@@ -1221,6 +1221,65 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **REL-64 — Stop an upgrade that cannot examine an installed file.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([installing](docs/use/install.md)).
+- [x] **PLUG-128 — Take a typed `-6dB` on macOS.** 26 December 2026, from the
+  codebase audit of v1.4.82 ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-127 — Correct four faults in the Windows window.** 26 December
+  2026, from the codebase audit of v1.4.82
+  ([the window](docs/use/plugin-window.md)).
+- [x] **PLUG-126 — Correct six faults in the Response view.** 26 December
+  2026, from the codebase audit of v1.4.82
+  ([Response](docs/use/plugin-window.md)).
+- [x] **DIAG-53 — Correct five messages the codebase audit found.**
+  26 December 2026 ([messages](docs/use/troubleshooting.md)).
+- [x] **AU-24 — Audio Unit refusal figures read whole.** 26 December 2026
+  ([the Convolver log](docs/develop/plugin-contract.md)).
+- [x] **ROBUST-40 — Simplify setup and property reads in the plug-in adapter
+  tests.** 26 December 2026 ([VST3](tests/vst3/adapter_tests.cpp),
+  [Audio Unit](tests/au/adapter_tests.cpp)).
+- [x] **ROBUST-39 — Share the CTest preset defaults.** 26 December 2026
+  ([presets](CMakePresets.json)).
+- [x] **ROBUST-42 — Keep Git test templates stable during copies.**
+  26 December 2026 ([maintenance tests](tests/maintenance_tests.py),
+  [change fragment tests](tests/fold_changes_tests.py)).
+- [x] **ROBUST-41 — Consolidate editor message handling and SDK setup.**
+  26 December 2026 ([Windows editor](plugins/vst3/editor_win.cpp),
+  [Mac view](plugins/editor/mac/diagnostic_view.h)).
+- [x] **REL-60 — Avoid copying ELF section data and buffer dependency archives only in chunks during release checks.** 25 December 2026
+  ([Guide](docs/develop/releasing.md)).
+- [x] **CI-133 — Build only the Release targets the Audio Unit checks use and compile their Swift renderer once.** 25 December 2026
+  ([Guide](docs/develop/ci.md)).
+- [x] **TEST-16 — Cache tracked-file scans and run `ci_scope_tests.py` CLI
+  cases in-process.** 25 December 2026.
+- [x] **TEST-15 — Reuse warm CMake workspaces in parallel across
+  `compile_options_tests.py`.** 25 December 2026.
+- [x] **TEST-22 — Capture REAPER projects as safely as LV2 states.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([upgrade tests](tests/upgrade/README.md)).
+- [x] **TEST-21 — Correct five faults in test helpers and benchmarks.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([testing](docs/develop/testing.md)).
+- [x] **TEST-20 — Make the tests that could not fail able to.** 26 December
+  2026, from the codebase audit of v1.4.82
+  ([plug-in comparisons](docs/develop/plugin-testing.md#plug-in-comparisons)).
+- [x] **ROBUST-43 — Correct the maintenance scripts' five faults.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([maintenance](scripts/maintenance/README.md)).
+- [x] **REL-63 — Refuse a release download that was cut short.** 26 December
+  2026, from the codebase audit of v1.4.82
+  ([supporting libraries](docs/develop/build.md#supporting-libraries)).
+- [x] **CI-139 — Make CI steps and the cloud setup report what went wrong.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([evidence from failed CI runs](docs/develop/ci.md#evidence-from-failed-ci-runs)).
+- [x] **CI-128 — Run the Linux Clang backends side by side.** 26 December
+  2026, PR #812
+  ([CI](docs/develop/ci.md#which-configurations-run-which-tests)).
+- [x] **CI-100 — Keep or drop the Linux Clang split.** 26 December 2026,
+  PR #812: jrp chose to finish the three-job split (CI-128), which replaces
+  the two jobs
+  ([CI](docs/develop/ci.md#which-configurations-run-which-tests)).
 - [x] **TEST-19 — One rule for the upgrade checks.** 25 December 2026
   ([the checks](tests/upgrade/README.md#the-checks)).
 - [x] **REL-62 — No support for the `host` component or universal Mac

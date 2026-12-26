@@ -39,6 +39,59 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### Fixed
 
+- The Windows installer (REL-64) took a file or folder that Windows would not
+  let it examine for one that was not there, and went on to replace the
+  installed version. It now stops before it changes anything, as it does for
+  files in use. No report of this is known.
+- Gain on macOS (PLUG-128, VST3 and Audio Unit): a value typed with its unit
+  and no space, such as `-6dB`, was refused with a beep and the old value put
+  back. It is now taken, as `-6 dB` was and as Windows takes it.
+- The Windows window (PLUG-127, VST3):
+  - a click on Response's words left the typing in the Gain or Mix box
+    unapplied, where a click on any other words applied it;
+  - when the window moved to a monitor with another scale, or the host
+    changed its scale, Response's Routing table kept its old column widths
+    and could cut its cells short;
+  - when high contrast was turned on or off with the window open, a host
+    that did not pass the change on left the old colours, and a refusal's
+    text could be close to unreadable until the window was reopened. The
+    window now notices by itself;
+  - at 150% scaling and more, a mark's words in the Response plot covered
+    part of its ring.
+- The Response view (PLUG-126), in the macOS window (VST3 and Audio Unit) and
+  the Windows window (VST3):
+  - Impulse, for an output that stays silent, drew a "First arrival 0.000 ms"
+    mark left of the plot. It now draws none;
+  - a choice that could not be saved, because another program held the file or
+    the disk was full, was forgotten without a word. The Convolver log now
+    says so once, and why. Two hosts saving at the same moment can no longer
+    leave the file empty, which put every choice back to its default;
+  - on macOS, a drag that left the plot stopped the cursor where the pointer
+    crossed the edge, or short of it. It now follows to the plot's end, as on
+    Windows ([Response](docs/use/plugin-window.md));
+  - on macOS in VST3, closing the window during an analysis left the
+    analysis running until it was done. It now stops, as in the other windows.
+- Messages (DIAG-53), in every plug-in format and the command-line tools on
+  every platform unless one is named:
+  - a folder chosen, dropped or named as a filter is now called a folder.
+    The message said that reading had failed part way and to copy the file to
+    a local disk (macOS and Linux), or suggested a permission problem
+    (Windows);
+  - after a mono filter was refused, and the track then became one it suits,
+    Status in the plug-ins gave channel counts that no longer conflicted. It
+    now says that the channels have changed since;
+  - `convolver-equalizer-apo` gives the column of a mistake in a `.cfg`, as
+    `convolver --validate` does; it gave only the line;
+  - `convolver --validate --profile portable-paths` warns about a colon in a
+    file's name, which Windows cannot store; it called the name valid
+    ([publishing filters](docs/use/publish-filters.md));
+  - `convolver --tune-fft` with `--fft-plan estimate` ends with status 2, as
+    other options that contradict each other do; it ended with 1. Only builds
+    with FFTW have it, which the packages are not.
+- The Convolver log in the Audio Unit (AU-24): when a host's renders were
+  refused twice in quick succession for different reasons, one line could mix
+  the two refusals' figures. The line now holds the latest refusal's figures
+  alone, as in VST3.
 - Windows installers (REL-61): a silent installation (`/S`) on a computer
   without the Microsoft Visual C++ runtime ends with exit code 1. It showed
   a message and waited for an answer, which an unattended installation never
@@ -73,6 +126,98 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ### For contributors
 
+- The Audio Unit window (PLUG-126) refuses an analysis with too few values for
+  its cells instead of reading past them; Convolver itself never sends one.
+  Recent Filters and the Response choices are saved by one function,
+  `portable/replace_file.hpp`.
+- A sentence no host could show is gone from the plug-ins' report (DIAG-53).
+- The VST3 adapter tests share processor setup, connection and audio buffer
+  helpers. The Audio Unit tests use one helper to read the current Status
+  text and another to decode the window's report (ROBUST-40).
+- The eight CTest presets (ROBUST-39) now inherit the same two-job limit
+  and failure output setting from a hidden preset.
+- The change fragment and maintenance tests prevent background Git
+  maintenance from removing a lock while they copy a fixture. Workspace
+  tests reuse the clone and Git failure helpers (ROBUST-42).
+- The Windows editor shares scroll commands between axes and tooltip
+  setup across messages. Its four source files use one Windows target
+  header. The Mac header describes the current order of the controls
+  (ROBUST-41).
+- Avoid copying ELF section data and buffer dependency archives only in chunks during release checks (REL-60).
+- Build only the Release targets the Audio Unit checks use and compile their Swift renderer once (CI-133).
+- Tests (TEST-16): cache the read-only tracked-file snapshot across isolation
+  checks in `tests/ci_scope_tests.py` and run `Command` test cases through
+  `ci_scope.main()` in-process while keeping an explicit subprocess CLI smoke
+  test.
+- Tests (TEST-15): reuse a warm compiler-probed CMake build directory per
+  worker thread across cases in `tests/release/compile_options_tests.py`,
+  running every case through real CMake and its file API without repeating
+  compiler detection 32 times.
+- The upgrade tests (TEST-22): `capture_reaper.py` runs on Python 3.10 and
+  earlier, and refuses a package other than the one its folder was captured
+  from; and a REAPER project saved in Gain mode Estimated is compared at its
+  level, as LV2 and Audio Unit states are.
+- Test helpers and benchmarks (TEST-21): the Jalv check passes once Jalv no
+  longer crashes, where it failed; a JACK server that does not start shows
+  its log, where reading it failed; `run_long_reverb.sh` names the processor
+  on a Mac; `compare_engines.py` works with generators that build several
+  configurations; and the VST3 plug-in configures with MinGW without
+  Microsoft's linker options.
+- Tests that could not fail, or checked less than they said (TEST-20):
+  - the lifecycle tests' `play` step stops inside a filter change's fade at
+    the default Latency, so that a stop, reset or new state during a fade is
+    tested again;
+  - the plug-in harness plays 512 frames past the filter's tail at every
+    Latency; it played none at Latency 0, the default;
+  - the engine's allocation checks also see aligned allocations, which its
+    FFT buffers use;
+  - a Response value that is not a number fails its bound, the plug-in
+    identities check covers Gain mode's parameter, and the VST3 preset check
+    asks for a missing filter and requires that no preset is written;
+  - a failed check in the VST3 adapter tests is reported as itself: it could
+    end the whole program, or fail later tests with a hook left behind;
+  - the VST3 sync test draws its random case again until it is one the
+    test can judge.
+- `workspace.sh tidy` (ROBUST-43) could lose work: forgetting a worktree
+  whose folder was away, on an unplugged disk for example, dropped the only
+  record of a commit made there on no branch. It now keeps the registration
+  and says how to save the commit
+  ([maintenance](scripts/maintenance/README.md)).
+- `workspace.sh find-clones` (ROBUST-43) goes on past a checkout with no
+  commit yet, where it stopped without a word. `host_doctor.py` reports a
+  damaged XML file instead of stopping. The documentation link check no
+  longer takes a code block opened inside another as the end of the first,
+  and `mac_smoke.sh` leaves no `auval` running when it is interrupted.
+- Release downloads (REL-63): an archive whose download stops early is now
+  downloaded again, and refused if it stays short. It was accepted, and
+  recorded under the short file's checksum, for every dependency that
+  publishes no checksum of its own.
+- When GitHub does not say whether it publishes a digest for an archive
+  (REL-63), the record and a warning now say that the archive went
+  unchecked, instead of recording that no digest exists. The release
+  workflow signs in for that question, which GitHub answers only so many
+  times an hour otherwise.
+- `resolve.py` (REL-63) explains a `--version` without a name, and a Git
+  host that does not answer in time, in one line instead of a traceback.
+- CI (CI-139): the LV2 sanitizer job and the VST3 job fail when their test
+  selection matches nothing; the LV2 ThreadSanitizer job checks that the
+  plug-in is instrumented, as the VST3 one does; the fuzz job fails when the
+  kept corpus cannot be copied, instead of starting from nothing; the LV2
+  tools job notes a pass on a re-run; and the job with the next compilers
+  keeps its JUnit report.
+- Cloud sessions (CI-139) say when the newest CMake or Clang could not be
+  put in place; they went on with the older one without a word.
+- CI (CI-128): each Linux Clang sanitizer suite (FFTW, PFFFT and Ooura) has
+  its own runner, with the portable static analysis in the PFFFT job and the
+  core-only build in the Ooura job. A replay of step times from four recent
+  runs puts the slowest of these jobs about a minute sooner, for one more
+  runner. See
+  [which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests).
+- CI (CI-100): the trial of two Linux Clang jobs is measured and over. Over
+  335 passed Linux-only pull request runs its slower job took a median 9.0
+  minutes, against 10.8 for the single job before it. Three jobs (CI-128)
+  replace it. See
+  [which configurations run which tests](docs/develop/ci.md#which-configurations-run-which-tests).
 - Version source changes (TEST-12): a run that found `main` moved on by a
   newer merge, before or as it pushed, failed and left a red run on `main`,
   although the newer merge's run versioned both changes. It now ends
