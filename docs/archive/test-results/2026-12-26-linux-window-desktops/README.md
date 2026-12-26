@@ -190,3 +190,7 @@ real window.
   Qtractor's resize with the Qt face; an input method; drag and drop.
 - **The Qt face with KDE's own file dialog,** which Qt shows on Plasma.
 - macOS and Windows builds are unaffected and were not run.
+
+[`tests/window/desktop_try.sh`](../../../../tests/window/desktop_try.sh)
+prepares an Ubuntu desktop for the first two groups and prints the steps
+to do by hand there.

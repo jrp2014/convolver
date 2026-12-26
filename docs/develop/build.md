@@ -706,6 +706,14 @@ the code follows it. `convolver_window_suite` builds everything the
 `window` tests use. What was tried in Ardour, and what still needs a
 person at a desktop, is in the
 [record of 22 December 2026](../archive/test-results/2026-12-22-linux-window-ardour/README.md).
+On an Ubuntu desktop,
+[`tests/window/desktop_try.sh`](../../tests/window/desktop_try.sh) does all
+of this for a person trying the prototype: `prepare` installs the
+packages, fetches the SDK, builds, runs the `window` tests, puts the
+plug-in in `~/.vst3` and prints the steps to do by hand in Ardour;
+`run qt6 ardour` starts a host with a window program and the Convolver log
+in the work folder; `report` gathers the versions, the tests' results and
+that log into one file to send back.
 
 ```sh
 cmake -S . -B build-window -DCMAKE_BUILD_TYPE=Debug \

@@ -1047,6 +1047,7 @@ FORMAT_REFERENCES = {
         'plugins/window/CMakeLists.txt': "a comment; the Linux window is the VST3 workflow's too (PLUG-112)",
         'tests/window/scripted_program.cpp': 'a comment',
         'tests/window/faces_test.py': 'a comment',
+        'tests/window/desktop_try.sh': "builds the VST3 plug-in with the Linux window on a person's desktop (PLUG-112)",
     },
     'au': {
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',

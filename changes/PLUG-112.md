@@ -72,6 +72,9 @@
   program a click on **Choose Filter…** in the instant after its dialog
   closed did nothing. Left open: Qt cannot close the portal's dialog when
   the host hides its window, and three notes on what Orca reads.
+  `tests/window/desktop_try.sh` prepares an Ubuntu desktop for what is
+  left (sound, a real pointer and keyboard, the desktop's own scaling,
+  Orca speaking), prints the steps and gathers a report.
 
 - A pull request that changes only the Linux window's folders
   (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
