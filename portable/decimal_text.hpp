@@ -7,6 +7,7 @@
 // placed the dimmed Gain slider at the wrong value. These use the classic
 // locale whatever the host chose. Not for the audio thread (they allocate).
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cfenv>
 #include <charconv>
@@ -64,10 +65,27 @@ inline std::string fixed_text(double value, int places, bool plus = false) {
 inline std::string general_text(double value, int significant, bool plus = false) {
     return printf_text(value, std::chars_format::general, significant, plus);
 }
-// A number written by fixed_text() or general_text(), read the same way; none
-// for text that does not start with one.
+// The decimal number `text` starts with, after any spaces, read the same way
+// whatever follows it; none for text that does not start with one. Only the
+// number's own characters reach the stream: libc++ (macOS) also takes in
+// letters that hexadecimal numbers use, and so refused "-6dB".
 inline std::optional<double> decimal_value(std::string_view text) {
-    std::istringstream in{std::string(text)};
+    text.remove_prefix(std::min(text.size(), text.find_first_not_of(" \t\r\n\v\f")));
+    const auto digits = [&](std::size_t from) {
+        return std::min(text.size(), text.find_first_not_of("0123456789", from));
+    };
+    const auto sign = [&](std::size_t from) {
+        return from + (from < text.size() && (text[from] == '+' || text[from] == '-'));
+    };
+    auto end = digits(sign(0));
+    if (end < text.size() && text[end] == '.')
+        end = digits(end + 1);
+    if (end < text.size() && (text[end] == 'e' || text[end] == 'E')) {
+        const auto power = sign(end + 1);
+        if (const auto last = digits(power); last > power)
+            end = last;
+    }
+    std::istringstream in{std::string(text.substr(0, end))};
     in.imbue(std::locale::classic());
     double value = 0;
     in >> value;
