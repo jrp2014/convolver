@@ -960,6 +960,11 @@ int run(int argc, char** argv) {
                            "It only measures FFT plans and saves them; it filters nothing.",
                            "Run --tune-fft on its own, then pass the file to --fft-wisdom when "
                            "filtering.");
+            if (explicit_plan && fft_options.planning == convolver::FftPlanning::estimate)
+                bad_option("--tune-fft cannot use --fft-plan estimate",
+                           "Estimate planning measures nothing, so there is nothing to save.",
+                           "Use --fft-plan measure, patient or exhaustive, or leave it out for "
+                           "patient.");
             // Reject existing targets before the potentially lengthy calibration.
             if (convolver::detail::output_exists(tune, false))
                 refuse(utf8_string(tune) + " already exists", "--tune-fft never replaces a file.",

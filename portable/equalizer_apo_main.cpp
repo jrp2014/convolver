@@ -48,6 +48,8 @@ std::string location(const convolver::SourcePosition& p) {
     auto s = utf8_string(p.file);
     if (p.line)
         s += ':' + std::to_string(p.line);
+    if (p.column)
+        s += ':' + std::to_string(p.column);
     return s + ": ";
 }
 
