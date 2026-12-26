@@ -651,6 +651,9 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
         return;
     }
     constexpr auto relaxed = std::memory_order_relaxed;
+    const auto sequence = refusal_sequence_.load(relaxed);
+    refusal_sequence_.store(sequence + 1, relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     refused_frames_.store(frames, relaxed);
     refused_largest_.store(GetMaxFramesPerSlice(), relaxed);
     refused_inputs_.store(inputs, relaxed);
@@ -658,8 +661,7 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
     refused_status_.store(status, relaxed);
     refused_bus_.store(bus, relaxed);
     render_refusal_.store(why, relaxed);
-    // Last: observe_faults() reads it first, then the figures above.
-    refused_renders_.fetch_add(1, std::memory_order_release);
+    refusal_sequence_.store(sequence + 2, std::memory_order_release);
     AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
     host->refuse_call();
     AUSDK_RT_UNSAFE_END
