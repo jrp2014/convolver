@@ -69,10 +69,10 @@ in [the window's frame](2026-12-12-filter-banks-outputs-and-display.md#layout-an
 - **Above the rows:** the input's own peak, so that a recording which already
   clips is not blamed on the filter; **Reset All Peaks**, **Reset All
   Alignment…**, and **Clear Solo** while any output is soloed.
-- **In Response:** whatever the simpler first use (PLUG-119) leaves there.
-  The earlier design keeps the selected speaker's row, with Mute, Solo and
-  **Adjust…**; whether it stays is asked with that plan. Nothing here needs
-  it: every control is in Speakers.
+- **Not in Response.** jrp moved the selected speaker's row out of Response on
+  26 December 2026 to give the graph its room (PLUG-119), so Mute and Solo are
+  two clicks away there: **Speakers**, then the box. The speaker selected in
+  the plot's legend is the row already selected when Speakers opens.
 
 The view is called **Speakers**, or **Outputs** while no output has a name,
 as in today's window (decision 14 of the earlier design). A name comes from
