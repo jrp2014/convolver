@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // EDGE-2 step 7: the Response plot on Windows (editor_win_plot.hpp).
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0A00 // Windows 10, as editor_win.cpp.
-#endif
-#ifndef WINVER
-#define WINVER _WIN32_WINNT
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#include "editor_win_target.hpp"
+
 #include "editor_win_plot.hpp"
+
 #include "editor_win.hpp"
 #include "editor_win_resources.hpp"
 
