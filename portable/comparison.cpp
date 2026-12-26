@@ -87,7 +87,7 @@ std::optional<double> pink_level_db(const Configuration& c) {
         const double angle =
             -2 * std::numbers::pi * static_cast<double>(r) / static_cast<double>(n);
         const auto step = std::polar(1., angle);
-        detail::visit_kernels(c, [&](std::size_t, std::size_t count, const auto& tap) {
+        detail::visit_kernels(c, [&](std::size_t, std::size_t, std::size_t count, const auto& tap) {
             if (r == 0 && count <= size) {
                 for (std::size_t i = 0; i < count; ++i)
                     data[i] = tap(i);

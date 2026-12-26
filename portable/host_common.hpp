@@ -41,9 +41,13 @@ inline bool channels_fit(std::size_t inputs, std::size_t outputs, const HostLayo
            mono_on_each_channel(inputs, outputs, host);
 }
 
-// A playing filter's own answer: a dry signal only with equal counts (PLUG-23).
-inline bool own_dry(const Configuration& c) noexcept {
-    return c.input_channels == c.output_channels;
+// A playing filter's own answer: a dry signal only with equal counts (PLUG-23)
+// and every output fed by the input of its own number (PLUG-130; `own_inputs`
+// is kernel_sums()'s). A crossover laid out with as many inputs as outputs
+// feeds some driver from another input; that driver's own input may carry
+// full-range sound the filter never sends it.
+inline bool own_dry(const Configuration& c, bool own_inputs) noexcept {
+    return c.input_channels == c.output_channels && own_inputs;
 }
 inline float gain_from_db(double db) noexcept {
     return static_cast<float>(std::pow(10.0, db / 20));

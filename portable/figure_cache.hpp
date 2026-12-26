@@ -37,6 +37,7 @@ struct FilterFigures {
     double peak = 0;      // worst_case_peak (kernel_sums)
     std::size_t tail = 0; // configuration_tail_frames
     bool silent = false;  // plays_silence
+    bool dry = false;     // own_dry
     FilterGains gains;    // filter_gains()
 };
 // The figures cached for `key`, if any. Does not throw.

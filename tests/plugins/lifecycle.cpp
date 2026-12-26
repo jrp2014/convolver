@@ -435,7 +435,9 @@ struct Audible {
     }
 };
 // Contract, bypass: the dry signal needs as many inputs as outputs in what
-// plays: the filter when it plays; with none playing, the host. A kept filter
+// plays: the filter when it plays, which must also feed every output from the
+// input of its own number (PLUG-130; the model's taps and gains are never
+// zero); with none playing, the host. A kept filter
 // that does not suit the host has none (PLUG-84, jrp, 6 December 2026), nor
 // is there one after a failed load with no filter kept, with one input and
 // one output too (PLUG-23, jrp, 7 November 2026).
@@ -443,6 +445,15 @@ bool has_dry(const Context& x, const Model& m) {
     const auto& h = m.host;
     if (m.filter) {
         const auto& c = configuration(x.filters, *m.filter);
+        const auto feeds = [](const std::vector<Route>& routes, std::size_t channel) {
+            return std::ranges::any_of(routes,
+                                       [&](const Route& r) { return r.channel == channel; });
+        };
+        for (std::size_t o = 0; o < c.output_channels; ++o)
+            if (std::ranges::none_of(c.paths, [&](const FilterPath& p) {
+                    return feeds(p.inputs, o) && feeds(p.outputs, o);
+                }))
+                return false;
         return !mismatch(c, h) && c.input_channels == c.output_channels;
     }
     return h.inputs == h.outputs && !m.failed;

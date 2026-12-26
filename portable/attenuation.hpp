@@ -17,6 +17,9 @@ namespace convolver::detail {
 struct KernelSums {
     double peak = 0;
     double noise_gain = 0;
+    // PLUG-130: whether the input of its own number reaches every output
+    // through the filter: some combined tap k_oo[n] is not zero, for each o.
+    bool own_inputs = false;
 };
 KernelSums kernel_sums(const Configuration&);
 // PERF-61: configuration_tail_frames(c), validating `c` as it does, without

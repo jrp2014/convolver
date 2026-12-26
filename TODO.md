@@ -210,7 +210,10 @@ and preserves its
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
   graphical peak/level bars and an input peak/clip indicator
-  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel)).
+  ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#the-outputs-panel)),
+  and a "Never play unfiltered sound" tick box saved with the project, for driver
+  filters the [bypass](docs/use/plugin-settings.md#bypass) rule cannot
+  recognise.
 - [ ] **EDGE-9 — Delays finer than a sample.** Opt-in fractional delay baked
   into the filter, cost/bandwidth/error verified independently and shown in
   samples and milliseconds; `.cfg` delays stay whole samples.
@@ -325,6 +328,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
 | Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
+| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or one driver's filter by itself: the filter alone does not show that it protects a driver | EDGE-20 (tick box) | [What Convolver cannot recognise](docs/use/plugin-settings.md#what-convolver-cannot-recognise) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

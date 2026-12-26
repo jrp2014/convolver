@@ -510,9 +510,7 @@ top, the window has:
     - **Output routing:** a line for each output with what reaches it through
       the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
       frames (1.0 ms)`; several paths into one output are joined by `;`. An
-      output that no path feeds says what plays there instead: `nothing:
-      silent, in bypass too`, or, where there is a [dry signal](plugin-settings.md#bypass), its
-      own input, only as Mix's dry share and in bypass. A filter that is not
+      output that no path feeds says `nothing: silent, in bypass too`. A filter that is not
       playing (kept for another rate or channels, or one the host could not
       start) has each line marked `(not playing)`, and every output is then
       silent, in bypass too.
@@ -626,7 +624,8 @@ above, except:
   and undo. The host may have a separate bypass switch. In
   [VSTHost](plugin-hosts.md#vsthost), that switch can stay clear while
   Convolver passes the dry input. Audio Unit hosts provide their own
-  bypass button.
+  bypass button. Don't use either with a filter that protects a speaker
+  driver ([bypass](plugin-settings.md#bypass)).
 - The filter's name after reopening comes from the small record of the
   file's name that VST3 keeps with the project and its presets (see the
   top line, above), whether or

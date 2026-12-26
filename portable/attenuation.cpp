@@ -40,18 +40,23 @@ double attenuation_db(double peak) {
 detail::KernelSums detail::kernel_sums(const Configuration& c) {
     KernelSums sums;
     double loudest = 0; // The largest output's sum of squares.
-    std::size_t current = 0;
+    std::size_t current = 0, fed_by_own = 0;
     double total = 0, energy = 0;
     const auto finish = [&] {
         sums.peak = std::max(sums.peak, total);
         loudest = std::max(loudest, energy);
         total = energy = 0;
     };
-    visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
+    visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t length, const auto& tap) {
         if (o != current) {
             finish();
             current = o;
         }
+        for (std::size_t n = 0; i == o && n < length; ++n)
+            if (tap(n) != 0) {
+                ++fed_by_own;
+                break;
+            }
         for (std::size_t n = 0; n < length; ++n) {
             const double v = tap(n);
             total += std::abs(v);
@@ -60,6 +65,7 @@ detail::KernelSums detail::kernel_sums(const Configuration& c) {
     });
     finish();
     sums.noise_gain = std::sqrt(loudest);
+    sums.own_inputs = fed_by_own == c.output_channels;
     return sums;
 }
 bool detail::plays_silence(const Configuration& c) noexcept {
@@ -416,7 +422,7 @@ double noise_peak(const Configuration& c, double worst_peak) {
     constexpr std::size_t minimum_frames = 65536;
     const auto frames = static_cast<double>(std::max(10 * longest, minimum_frames) + longest);
     std::vector<OutputShape> shapes(c.output_channels);
-    visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
+    visit_kernels(c, [&](std::size_t o, std::size_t, std::size_t length, const auto& tap) {
         for (std::size_t n = 0; n < length; ++n)
             shapes[o].largest = std::max(shapes[o].largest, std::abs(tap(n)));
     });
@@ -424,7 +430,7 @@ double noise_peak(const Configuration& c, double worst_peak) {
     // up to the largest float times a gain, cannot overflow them.
     const detail::ScopedFlushDenormals flush;
     Transforms transforms;
-    visit_kernels(c, [&](std::size_t o, std::size_t length, const auto& tap) {
+    visit_kernels(c, [&](std::size_t o, std::size_t, std::size_t length, const auto& tap) {
         if (shapes[o].largest > 0)
             add_taps(shapes[o], length, tap, transforms);
     });
