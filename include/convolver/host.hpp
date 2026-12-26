@@ -16,8 +16,7 @@
 
 // The plug-ins' host layer (Convolver::host). REL-19: not installed with the
 // library, and not a library API: it changes with the plug-ins, in any
-// version. The installed library is engine.hpp, advice.hpp, io.hpp and
-// inspection.hpp.
+// version. The installed library is engine.hpp, io.hpp and inspection.hpp.
 namespace convolver {
 // PLUG-10: the settings every adapter offers as host parameters
 // (docs/develop/plugin-contract.md#settings). The defaults leave the sound as
@@ -98,7 +97,6 @@ const char* gain_mode_name(GainMode) noexcept; // "Manual", "Estimated", "Clip-s
 // (Static)". The log and messages keep gain_mode_name().
 const char* gain_mode_label(GainMode) noexcept;
 
-// Versioned self-contained host state. All codec calls are control-thread only.
 // EDGE-1: one entry of a configuration list a plug-in keeps whole, so that
 // each host start chooses the entry that suits the host's rate and channel
 // counts again, with the original files gone (the list's import keeps each
@@ -135,6 +133,7 @@ inline constexpr std::size_t host_list_channels = 16;
 // refuse a list.
 std::string list_label(std::string_view name);
 
+// Versioned self-contained host state. All codec calls are control-thread only.
 struct HostState {
     // Absent means an empty instance: identity at the host's rate and layout for
     // equal counts, otherwise (or when failed is set) silence.
@@ -144,7 +143,7 @@ struct HostState {
     bool bypass = false;
     // A load failed and nothing was accepted, so the instance plays silence;
     // saved so that reopening a project stays silent. Never with a configuration.
-    // Encoded as version 2; all other states stay version 1.
+    // Encoded as version 2 when nothing below needs a later one.
     bool failed = false;
     // Saved and applied by the VST3 adapter only (VST3-4): the settings its
     // parameters held. Encoded as version 3 whenever present, defaults

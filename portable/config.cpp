@@ -423,12 +423,6 @@ std::vector<std::string> differences(const SelectionCandidate& c, const Configur
                          "true stereo");
     return result;
 }
-std::string joined(const std::vector<std::string>& parts, const char* separator) {
-    std::string text;
-    for (const auto& p : parts)
-        text += (text.empty() ? "" : separator) + p;
-    return text;
-}
 // The fix for a rate no filter has, and the note that says why.
 std::string resample_fix(int wanted, const std::string& available, bool list, Chooser who) {
     return std::string(list ? "Add an entry for " : "Use a filter made for ") + hertz(wanted) +
@@ -451,10 +445,6 @@ std::string resample_note(bool list) {
                    "picks the matching one automatically.");
 }
 // Adds a sentence to an advice part.
-void append(std::string& part, const std::string& sentence) {
-    if (!sentence.empty())
-        part += (part.empty() ? "" : " ") + sentence;
-}
 // `who` chose the wanted properties (explain_no_match()). For a plug-in host
 // the advice names the host's settings, not command-line options. It names no
 // window: the LV2 plug-in has none, and its host's file chooser loads the file.
@@ -496,9 +486,7 @@ Advice explain_one(const std::filesystem::path& filter, const SelectionCandidate
         append(a.fix, resample_fix(w.sample_rate, hertz(c.sample_rate), false, who));
         a.note = resample_note(false);
     }
-    const bool channels_differ =
-        !laid && ((w.input_channels && w.input_channels != c.input_channels) ||
-                  (w.output_channels && w.output_channels != c.output_channels));
+    const bool channels_differ = !laid && counts_differ;
     if (plugin && !c.sound_file && channels_differ) {
         // A host sets both counts: one cause and one fix for the two.
         const auto counts = [](std::size_t in, std::size_t out) {
@@ -1287,9 +1275,6 @@ bool Resolver::visit(const std::filesystem::path& path) {
     }
     return false;
 }
-} // namespace convolver::detail
-
-namespace convolver::detail {
 namespace {
 // IO-25: a list is walked only as far as the entry it chooses, so the files
 // its later entries name are added here, for the command line, which refuses
@@ -1356,7 +1341,10 @@ Configuration load_configuration(const std::filesystem::path& path,
     // one-channel filter as it is: HostFilter plays it on each of the host's
     // channels, so its state plays on mono and stereo tracks alike.
     bool defaults = false;
-    const bool keep_one_channel = load.plugin || load.from_options;
+    const auto who = load.plugin         ? Chooser::host
+                     : load.from_options ? Chooser::options
+                                         : Chooser::audio;
+    const bool keep_one_channel = who != Chooser::audio;
     const bool second_pass = selection.input_channels && load.default_layouts;
     const auto lay_out = [&](Configuration c, FilterLayout layout) {
         if (load.chosen_layout)
@@ -1382,10 +1370,7 @@ Configuration load_configuration(const std::filesystem::path& path,
         (*leaf.choose)();
         auto cfg = detail::configuration_graph(parsed);
         const auto decoded = detail::decode_impulses(*leaf.document, cfg, budget, files,
-                                                     selection.raw_filter_encoding,
-                                                     load.plugin         ? Chooser::host
-                                                     : load.from_options ? Chooser::options
-                                                                         : Chooser::audio);
+                                                     selection.raw_filter_encoding, who);
         if (load.raw_filters) {
             for (const auto& ir : decoded)
                 if (ir.raw &&
@@ -1416,9 +1401,6 @@ Configuration load_configuration(const std::filesystem::path& path,
             return false;
         }))
         return std::move(*selected);
-    const auto who = load.plugin         ? Chooser::host
-                     : load.from_options ? Chooser::options
-                                         : Chooser::audio;
     auto explanation = explain_no_match(path, list, candidates, selection,
                                         who == Chooser::host      ? "this host"
                                         : who == Chooser::options ? "the requested selection"
@@ -1455,28 +1437,19 @@ std::vector<ImportedEntry> import_configuration_list(const std::filesystem::path
     // of inputs and outputs a plug-in takes.
     std::vector<bool> kept(entries.size());
     // Keep source order within each rate so ties and the fallback
-    // rules stay with pick_entry. A single rate needs no extra index.
-    const auto select = [&](const auto& candidates, int rate, const auto& index) {
+    // rules stay with pick_entry.
+    std::map<int, std::vector<std::size_t>> groups;
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        groups[entries[i].sample_rate].push_back(i);
+    std::vector<ListCandidate> candidates;
+    for (const auto& [rate, indices] : groups) {
+        candidates.clear();
+        for (const auto i : indices)
+            candidates.push_back(entries[i]);
         for (std::size_t in = 1; in <= channels; ++in)
             for (std::size_t out = 1; out <= channels; ++out)
                 if (const auto pick = pick_entry(candidates, rate, in, out))
-                    kept[index(pick->index)] = true;
-    };
-    if (!entries.empty() && std::ranges::all_of(entries, [&](const auto& e) {
-            return e.sample_rate == entries.front().sample_rate;
-        })) {
-        select(entries, entries.front().sample_rate, [](std::size_t i) { return i; });
-    } else {
-        std::map<int, std::vector<std::size_t>> groups;
-        for (std::size_t i = 0; i < entries.size(); ++i)
-            groups[entries[i].sample_rate].push_back(i);
-        std::vector<ListCandidate> candidates;
-        for (const auto& [rate, indices] : groups) {
-            candidates.clear();
-            for (const auto i : indices)
-                candidates.push_back(entries[i]);
-            select(candidates, rate, [&](std::size_t i) { return indices[i]; });
-        }
+                    kept[indices[pick->index]] = true;
     }
     if (std::ranges::find(kept, true) == kept.end()) {
         // At most shown_entries of them (ROBUST-18: as ROBUST-2 limits the

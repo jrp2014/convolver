@@ -298,7 +298,7 @@ format.
   restores a state on another thread; a file chosen in the window is
   loaded on the main thread itself, so the window waits for it. Property 64002 (read and write, a `CFString`)
   loads a filter file chosen in the window: the unit reads it with
-  `read_chosen_file()` ([`chosen_file.hpp`](../../portable/chosen_file.hpp)):
+  `read_chosen_file()` ([`chosen_file.cpp`](../../portable/chosen_file.cpp)):
   a filter file through `read_filter_file()`
   ([`filter_file.hpp`](../../portable/filter_file.hpp), the step
   `convolver-preset` uses) and macOS's AudioToolbox rather than libsndfile

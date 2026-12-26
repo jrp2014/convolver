@@ -4,7 +4,6 @@
 #include "fft.hpp"
 #include "fft_ooura_transform.hpp"
 #include <optional>
-#include <stdexcept>
 
 namespace convolver {
 const char* fft_backend_name() noexcept {
@@ -14,13 +13,9 @@ const char* fft_backend_version() noexcept {
     return "fftsg (built in)";
 }
 namespace detail {
-std::size_t fft_storage(std::size_t n) noexcept {
-    // time, shared spectrum (frequency/sum) and work; tables are shared (PERF-43).
-    return n ? 2 * n + (n + 2) : 0;
+std::size_t fft_work(std::size_t n) noexcept {
+    return n;
 }
-FftScratch::FftScratch(std::size_t max_length)
-    : max_length_(max_length), time_(max_length), spectrum_(max_length ? max_length + 2 : 0),
-      work_(max_length) {}
 
 struct RealFft::Impl {
     FftScratch owned;

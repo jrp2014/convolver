@@ -142,8 +142,7 @@ class HostInstance {
     HostFilter filter;
     // The processor the audio thread plays, with one reader.
     PlayingProcessor<HostProcessor, 1> playing;
-    // What the host's starts and stops say about its configuration. LV2,
-    // whose configuration is fixed, never starts it.
+    // What the host's starts and stops say about its configuration.
     HostSettling settling;
 
     HostProcessor* host() const noexcept {
@@ -211,7 +210,7 @@ class HostInstance {
     bool start(const HostLayout& now, std::size_t max_frames, const HostSettings&,
                bool bypassed) noexcept;
     // The host stops it: no processor plays. `wait`: until the audio thread
-    // holds none, so every one is freed (VST3, LV2); otherwise the next
+    // holds none, so every one is freed (VST3); otherwise the next
     // control call frees one a call still holds (the Audio Unit: a render's
     // input callback may call into the unit, so it is not waited for under
     // the lock).

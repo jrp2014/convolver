@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // HostProcessor: the plug-ins' audio path (buffering, Gain, Mix, bypass,
-// mute, filter replacement and fault counting), moved out of host.cpp
-// unchanged (PLUG-24). HostFilter and the rest of the shared adapter
-// contract stay in host.cpp.
+// mute, filter replacement and fault counting). HostFilter and the
+// rest of the shared adapter contract are in host.cpp.
 #include "convolver/host.hpp"
 #include "denormals.hpp"
 #include "engine_access.hpp"
@@ -138,7 +137,6 @@ class HostProcessor::Reclaimer {
             }
         }
         start();
-        wake_.notify_one();
     }
 
   private:
@@ -458,6 +456,8 @@ struct HostProcessor::Impl {
             return set_gain;
         return p.figure[static_cast<std::size_t>(mode)].load(std::memory_order_relaxed);
     }
+    // Mix ramps as set; each filter applies it only if it has a dry signal
+    // (process()), so a replacement that changes that never jumps.
     float mix_setting = 1, mix = 1, mix_target = 1, mix_step = 0;
     // Bypass and mute ramp by whole frames, counted out of setting_ramp, so
     // they end exactly at 0 and 1 at every rate (PLUG-18): a float step
@@ -548,12 +548,7 @@ struct HostProcessor::Impl {
         mode = settings.gain_mode;
         gain = gain_target = target_gain(*current);
         mix_setting = static_cast<float>(clamp_mix(settings.mix));
-        mix = mix_target = target_mix();
-    }
-    // Mix ramps as set; each filter applies it only if it has a dry signal
-    // (process()), so a replacement that changes that never jumps.
-    float target_mix() const noexcept {
-        return mix_setting;
+        mix = mix_target = mix_setting;
     }
     // Audio thread, at the start of a call: a new gain or mix starts a ramp.
     void retarget() noexcept {
@@ -570,7 +565,7 @@ struct HostProcessor::Impl {
                 previous_gain_ramp = setting_ramp;
             }
         }
-        if (const auto t = target_mix(); t != mix_target) {
+        if (const auto t = mix_setting; t != mix_target) {
             mix_target = t;
             mix_step = (t - mix) / static_cast<float>(setting_ramp);
             mix_ramp = setting_ramp;
@@ -619,9 +614,6 @@ struct HostProcessor::Impl {
         if (playing.load(std::memory_order_relaxed))
             Reclaimer::shared().watch(this);
     }
-    void replace(const Configuration& c, bool has_dry, const FilterGains& gains = {}) {
-        publish(prepare(c, has_dry, gains));
-    }
     // The audio producer only links; the control consumer owns deletion.
     // Collection must never hold up adoption of another pending filter.
     void retire(Prepared* item) noexcept {
@@ -658,7 +650,7 @@ struct HostProcessor::Impl {
         dry_frames = bypass ? setting_ramp : 0;
         // The stream starts again: the settings apply at once, without ramps.
         gain = gain_target = target_gain(*current);
-        mix = mix_target = target_mix();
+        mix = mix_target = mix_setting;
         gain_ramp = mix_ramp = 0;
         // PLUG-10: nothing plays until the host starts again.
         const auto sequence = meter_writes.load(std::memory_order_relaxed);
@@ -1048,7 +1040,8 @@ HostProcessor::HostProcessor(const HostPlayback& p, std::size_t maximum, AnyLate
       serial_(next_serial()) {}
 HostProcessor::~HostProcessor() = default;
 void HostProcessor::replace(const HostPlayback& p) {
-    with_played(p, [&](const Configuration& c) { impl_->replace(c, p.dry, p.gains); });
+    with_played(p,
+                [&](const Configuration& c) { impl_->publish(impl_->prepare(c, p.dry, p.gains)); });
 }
 struct HostProcessor::Replacement::Data {
     const Impl* owner = nullptr;

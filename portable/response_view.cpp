@@ -9,14 +9,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
-#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
-#include <numbers>
-#include <span>
 #include <system_error>
 #include <utility>
 
@@ -28,18 +25,14 @@ constexpr std::size_t most_curves = 8; // Up to eight curves (the plan's "What i
 constexpr double long_decay_s = 0.5;
 constexpr const char* minus = "\u2212";
 
-// "−6" with a true minus sign, as the window writes negative figures.
-std::string signed_text(const std::string& ascii) {
-    return ascii.starts_with('-') ? minus + ascii.substr(1) : ascii;
-}
 std::string number(double v, int places) {
-    return signed_text(detail::fixed_text(v, places));
+    return detail::signed_text(detail::fixed_text(v, places));
 }
 std::string level(double db) {
-    return signed_text(level_text(db));
+    return detail::signed_text(level_text(db));
 }
 std::string seconds(double s) {
-    return signed_text(seconds_text(s));
+    return detail::signed_text(seconds_text(s));
 }
 // The summaries' minus signs, which are ASCII, as the window writes them.
 std::string window_text(std::string text) {
@@ -275,20 +268,13 @@ void interpret(Finding& f, ResponseView v, const PairResponse& p, const std::vec
     switch (v) {
     case ResponseView::frequency: {
         const auto e = extremes(level, s);
-        if (e.boost && (!e.cut || level[*e.boost] >= -level[*e.cut])) {
-            const auto at = hertz_text(s.centre[*e.boost]);
+        const bool louder = e.boost && (!e.cut || level[*e.boost] >= -level[*e.cut]);
+        if (const auto cell = louder ? e.boost : e.cut) {
+            const auto at = hertz_text(s.centre[*cell]);
             f.try_line =
                 "Switch Bypass on and off during music with plenty of sound near " + at + ".";
-            f.might_mean = "Sound near " + at + " is louder than the input by up to " +
-                           level_text_plain(level[*e.boost]) +
-                           ". How much you hear it depends on your speakers and room, which "
-                           "the filter alone cannot show.";
-        } else if (e.cut) {
-            const auto at = hertz_text(s.centre[*e.cut]);
-            f.try_line =
-                "Switch Bypass on and off during music with plenty of sound near " + at + ".";
-            f.might_mean = "Sound near " + at + " is quieter than the input by up to " +
-                           level_text_plain(-level[*e.cut]) +
+            f.might_mean = "Sound near " + at + " is " + (louder ? "louder" : "quieter") +
+                           " than the input by up to " + level_text_plain(level[*cell]) +
                            ". How much you hear it depends on your speakers and room, which "
                            "the filter alone cannot show.";
         } else {
@@ -951,20 +937,19 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         const FilterResponse& designed = *source.response;
         const auto lines = routing_summary(designed);
         std::vector<std::size_t> outs;
-        std::vector<std::size_t> ins = inputs;
         for (const auto& p : designed.pairs)
             if (std::ranges::find(outs, p.output) == outs.end())
                 outs.push_back(p.output);
         std::ranges::sort(outs);
-        for (const auto i : ins)
+        for (const auto i : inputs)
             c.routing.rows.push_back("In " + std::to_string(i + 1));
         for (const auto o : outs)
             c.routing.columns.push_back(output_label(source.outputs, o));
-        c.routing.cells.assign(ins.size(), std::vector<std::string>(outs.size()));
+        c.routing.cells.assign(inputs.size(), std::vector<std::string>(outs.size()));
         for (std::size_t n = 0; n < designed.pairs.size(); ++n) {
             const auto& p = designed.pairs[n];
             const auto row =
-                static_cast<std::size_t>(std::ranges::find(ins, p.input) - ins.begin());
+                static_cast<std::size_t>(std::ranges::find(inputs, p.input) - inputs.begin());
             const auto col =
                 static_cast<std::size_t>(std::ranges::find(outs, p.output) - outs.begin());
             const auto prefix = pair_name(p) + ": ";

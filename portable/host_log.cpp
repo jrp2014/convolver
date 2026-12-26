@@ -186,9 +186,7 @@ std::string entry_words(const HostListEntry& e, const HostFilter& filter) {
     return e.label + " (the list's entry " + std::to_string(e.position) +
            (filter.entry_true_stereo() ? ", as true stereo" : "") + ")";
 }
-} // namespace
 
-namespace {
 std::atomic<const char*> sdk_description{nullptr};
 } // namespace
 

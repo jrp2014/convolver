@@ -59,25 +59,19 @@ bool stdout_is_pipe() noexcept {
 detail::AdvisedError<std::runtime_error>
 write_error(const std::filesystem::path& path, std::string_view reason, bool closing = false) {
     const auto system = detail::system_words(reason);
-    if (path == "-" && !stdout_is_pipe())
-        return detail::AdvisedError<std::runtime_error>(
-            {.problem = closing
-                            ? "cannot finish writing the audio to standard output"
-                            : "cannot write the audio to standard output: writing stopped part way",
-             .cause = "The system reported a fault while writing it" + system + ".",
-             .fix =
-                 "Check that the disk or device that standard output is sent to has room and still "
-                 "accepts data, then run the command again."});
-    if (path == "-")
+    if (path == "-") {
+        const bool pipe = stdout_is_pipe();
         return detail::AdvisedError<std::runtime_error>(
             {.problem = closing
                             ? "cannot finish writing the audio to standard output"
                             : "cannot write the audio to standard output: writing stopped part way",
              .cause = "The system reported a fault while writing it" + system +
-                      ", most often because the program reading it stopped.",
-             .fix =
-                 "Check that the next program in the command is still running and reads all of the "
-                 "audio, then run the command again."});
+                      (pipe ? ", most often because the program reading it stopped." : "."),
+             .fix = pipe ? "Check that the next program in the command is still running and reads "
+                           "all of the audio, then run the command again."
+                         : "Check that the disk or device that standard output is sent to has room "
+                           "and still accepts data, then run the command again."});
+    }
     const auto name = detail::utf8_string(path);
     return detail::AdvisedError<std::runtime_error>(
         {.problem = closing ? "cannot finish writing audio output " + name
@@ -624,7 +618,7 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
         // unimplemented; say which codec is missing and what to do instead.
         // Only regular files are sniffed: reopening a named pipe would block.
         std::error_code regular_error;
-        if (!raw && path != "-" && std::filesystem::is_regular_file(path, regular_error) &&
+        if (!raw && std::filesystem::is_regular_file(path, regular_error) &&
             !available(Container::flac))
             if (const auto codec = compressed_codec(path))
                 throw detail::AdvisedError<std::runtime_error>(
@@ -654,15 +648,14 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
     // cannot be read beforehand, and libsndfile reports the float, A-law and
     // µ-law samples of such a file as integer PCM. Only that report is
     // ambiguous: a Wave64 file it reports as float, A-law or µ-law is what
-    // it says. Standard input ("-") carries only RAW samples and never
-    // reaches here; it is named for symmetry with inspect_header().
+    // it says.
     std::error_code regular_error;
     const auto subtype = sf.format & SF_FORMAT_SUBMASK;
     const bool integer_pcm = subtype == SF_FORMAT_PCM_U8 || subtype == SF_FORMAT_PCM_S8 ||
                              subtype == SF_FORMAT_PCM_16 || subtype == SF_FORMAT_PCM_24 ||
                              subtype == SF_FORMAT_PCM_32;
     if ((sf.format & SF_FORMAT_TYPEMASK) == SF_FORMAT_W64 && integer_pcm &&
-        (path == "-" || !std::filesystem::is_regular_file(path, regular_error)))
+        !std::filesystem::is_regular_file(path, regular_error))
         throw detail::AdvisedError<std::runtime_error>(
             {.problem = "cannot read sound file " + detail::utf8_string(path) +
                         ": a Wave64 file with PCM samples is not read from a pipe",
@@ -674,7 +667,7 @@ void open_reading(Reading& r, const std::filesystem::path& path, std::optional<R
                     "pipe."});
     r.info = {sf.samplerate, static_cast<std::size_t>(sf.channels)};
     detail::validate_file_info(path, r.info);
-    if (path != "-" && sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
+    if (sf.frames >= 0 && sf.frames != SF_COUNT_MAX)
         r.frames = detail::declared_count(static_cast<std::uint64_t>(sf.frames));
 }
 std::size_t read_frames(Reading& r, std::span<float> data) {

@@ -973,7 +973,6 @@ void tune_fft(std::size_t b, FftOptions options) {
             "FFT tuning requires measure, patient or exhaustive planning, without wisdom-only");
     // The engine's transforms are those of its stages, the same for every
     // latency (PERF-2): plan each size a long filter would use.
-    (void)b;
     const auto& layout = detail::partition_layout();
     for (std::size_t n = layout.first;; n = std::min(n * layout.growth, layout.largest)) {
         detail::RealFft fft(2 * n, options);
@@ -985,9 +984,6 @@ void tune_fft(std::size_t b, FftOptions options) {
     if (layout.largest > detail::fitting_largest)
         detail::RealFft fft(2 * detail::fitting_largest, options);
 }
-// PERF-15: preparation flushes subnormals too. A long filter's decaying tail
-// has subnormal samples and spectra, and transforming them without flushing
-// made a 30 s filter's preparation about three times slower.
 namespace detail {
 void force_storage_limit(std::size_t floats) noexcept {
     forced_storage_limit = floats;
@@ -1010,6 +1006,9 @@ std::size_t offline_latency(const Configuration& c) {
     }
 }
 } // namespace detail
+// PERF-15: preparation flushes subnormals too. A long filter's decaying tail
+// has subnormal samples and spectra, and transforming them without flushing
+// made a 30 s filter's preparation about three times slower.
 Engine::Engine(const Configuration& c, std::size_t b, FftOptions options)
     : impl_([&] {
           const detail::ScopedFlushDenormals flush;

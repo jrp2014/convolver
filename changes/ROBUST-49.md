@@ -7,8 +7,10 @@
   than once (ROBUST-49). The plug-in core no longer handles a filter that
   failed to load and then "plays the dry signal", which cannot happen; the
   refusals about a fractional sample rate, the settings a message names and
-  the lines about a loaded filter are each written in one place. No sound,
-  message or saved file changes.
+  the lines about a loaded filter are each written in one place. The four FFT
+  backends share the rule for their scratch buffers, and joining sentences,
+  lists, channel counts and minus signs is done by one function each. No
+  sound, message or saved file changes.
 
 ## Done
 

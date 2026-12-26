@@ -54,4 +54,11 @@ inline double clamp_gain_db(double db) noexcept {
 inline double clamp_mix(double mix) noexcept {
     return std::isnan(mix) ? 1 : std::clamp(mix, 0.0, 1.0);
 }
+// "2 inputs and 1 output".
+inline std::string counts(std::size_t inputs, std::size_t outputs) {
+    const auto count = [](std::size_t n, const char* noun) {
+        return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
+    };
+    return count(inputs, "input") + " and " + count(outputs, "output");
+}
 } // namespace convolver::detail

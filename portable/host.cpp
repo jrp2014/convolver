@@ -32,15 +32,10 @@
 namespace convolver {
 using detail::clamp_gain_db;
 using detail::clamp_mix;
+using detail::counts;
 using detail::gain_from_db;
 using detail::own_dry;
 namespace {
-std::string count(std::size_t n, const char* noun) {
-    return std::to_string(n) + " " + noun + (n == 1 ? "" : "s");
-}
-std::string counts(std::size_t inputs, std::size_t outputs) {
-    return count(inputs, "input") + " and " + count(outputs, "output");
-}
 using detail::Advice;
 using detail::advice_text;
 // EDGE-3: what plays on `host`: the accepted filter itself, shared; one with
