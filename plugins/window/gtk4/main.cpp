@@ -500,15 +500,33 @@ int main(int argc, char** argv) {
         const std::string word = newer ? "gl" : "gl-disable";
         const std::string words = held && *held ? std::string(held) + "," + word : word;
         ::setenv(name, words.c_str(), 1);
-        // The plain renderer redraws only where it finds a change, and
-        // with some fonts (Noto Sans, Ubuntu's own, at 100%) it leaves a
-        // pixel or two of a line's earlier words beside the new ones: a
-        // plain GTK 4.22 window does the same. The window is small and
-        // changes seldom, so it is drawn whole each time.
-        const char* drawing = std::getenv("GSK_DEBUG");
-        const std::string whole = "full-redraw";
-        ::setenv("GSK_DEBUG",
-                 (drawing && *drawing ? std::string(drawing) + "," + whole : whole).c_str(), 1);
+        // The plain renderer redraws only where it finds a change, and it
+        // can leave a pixel or two of a line's earlier words beside the
+        // new ones (GTK 4.22 with Noto Sans at 10 points, which is what
+        // "Sans" means on Ubuntu; a plain GTK window does the same). So
+        // this program's windows are drawn whole each time: Convolver's
+        // is small and changes seldom, and GTK's file dialog costs a
+        // little more of the processor while it is open. GTK takes the
+        // word outside its own debug builds from 4.14; before that it
+        // would only complain. A user's "all" holds the word already, and
+        // GTK reads any word beside "all" as one to leave out.
+        const std::string_view drawing = std::getenv("GSK_DEBUG") ? std::getenv("GSK_DEBUG") : "";
+        const auto holds = [&](std::string_view sought) {
+            for (std::size_t from = 0; from <= drawing.size();) {
+                const std::size_t to =
+                    std::min(drawing.find_first_of(":;, \t", from), drawing.size());
+                if (drawing.substr(from, to - from) == sought)
+                    return true;
+                from = to + 1;
+            }
+            return false;
+        };
+        const bool taken = gtk_get_major_version() > 4 || gtk_get_minor_version() >= 14;
+        if (taken && !holds("all") && !holds("full-redraw")) {
+            const std::string whole = "full-redraw";
+            ::setenv("GSK_DEBUG",
+                     (drawing.empty() ? whole : std::string(drawing) + "," + whole).c_str(), 1);
+        }
     }
     g_log_set_writer_func(written, nullptr, nullptr);
     // What a screen reader calls the program (GTK gives it the program's

@@ -79,7 +79,7 @@ platforms and formats until the window and feature set settle.
 | 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
-| 8 | **PLUG-112**, **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window, its prototype (PLUG-112, #777) and beyond it, CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
+| 8 | **PLUG-112**, **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window beyond its prototype (PLUG-112, #777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
 
 ### Engineering hygiene and passive watches
 

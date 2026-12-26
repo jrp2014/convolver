@@ -106,16 +106,17 @@ Four results in detail:
 
 ## Pictures
 
-Each sheet has the Qt window program's window and the VSTGUI view's.
+[The pictures](pictures.png) are on one sheet, each under its number.
+Each has the Qt window program's window and the VSTGUI view's.
 
 | Picture | Shows |
 | --- | --- |
-| [1-in-ardour-8.4.png](1-in-ardour-8.4.png) | Both in Ardour 8.4 |
-| [2-refused-file-at-least-size.png](2-refused-file-at-least-size.png) | Both with a refused file, at the least size |
-| [3-long-filter-name.png](3-long-filter-name.png) | Both with a long filter name |
-| [4-file-dialogs.png](4-file-dialogs.png) | Qt's dialog and VSTGUI's Zenity dialog |
-| [5-window-program-crashed.png](5-window-program-crashed.png) | What the plug-in shows after the Qt window program was killed |
-| [6-in-ardour-9-build.png](6-in-ardour-9-build.png) | Both in the Ardour snapshot |
+| 1 | Both in Ardour 8.4 |
+| 2 | Both with a refused file, at the least size |
+| 3 | Both with a long filter name |
+| 4 | Qt's dialog and VSTGUI's Zenity dialog |
+| 5 | What the plug-in shows after the Qt window program was killed |
+| 6 | Both in the Ardour snapshot |
 
 ## Read, not tried
 

@@ -86,10 +86,9 @@ window had the host's new size, read with `xwininfo`.
 | The window program ended from outside | The log says which signal and that closing and reopening starts it again; that did (GTK face) | Not tried | Not tried |
 | The host killed | No window program left | No window program left | No window program left |
 
-The GTK face had not been in a real host before. Pictures:
-[Ardour with the GTK face](ardour-8.4-gtk4.png),
-[Carla with the GTK face](carla-2.5.8-gtk4.png),
-[Qtractor with the Qt face](qtractor-1.7.1-qt6.png).
+The GTK face had not been in a real host before.
+[The pictures](pictures.png), on one sheet: Ardour and Carla with the GTK
+face, Qtractor with the Qt face.
 
 ## The portal's file dialog
 

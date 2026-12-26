@@ -26,8 +26,8 @@ is unchanged.
 The tester's answers by step are [`answers.txt`](answers.txt), word for
 word, and the script's report with versions, hashes, the automated tests'
 results and the Convolver log is [`report.txt`](report.txt). The
-recordings are not kept here; what they hold, measured again when the
-report arrived, is [`recordings.txt`](recordings.txt).
+recordings are not kept here; [what they hold](#the-recordings) was
+measured again when the report arrived.
 
 ## What was observed
 
@@ -35,24 +35,25 @@ Both window programs, in Ardour 9:
 
 | Step | Qt 6 | GTK 4 |
 | --- | --- | --- |
-| The window opens in Ardour's, sharp and whole | Yes; it first reached a little below the screen and showed whole once moved up | Yes, reopened from the saved session |
+| The window opens in Ardour's, sharp and whole | Yes; it first reached a little below the screen and showed whole once moved up | It opened with the saved session; nothing was said of how sharp it was |
 | **Choose Filter…** in front, `echo.txt` loads, three fading repeats heard | Yes: peaks 2048, 1024, 512 and 256 at 0, 300, 600 and 900 ms | Yes, the same |
 | **Bypass** by a click: the word changes and the repeats stop | Yes: dry clicks at 4096 | Yes |
 | Space on **Bypass** toggles it and leaves Ardour's transport alone | Yes, twice | Yes, twice |
 | A refused file: the window says so, `echo.txt` keeps playing | Yes | Not run |
 | The keyboard after the dialog closes: Space opens it again | 5 of 5 | 5 of 5 |
 | Resizing: the controls follow, no strip left unpainted | Yes | Not run |
-| Saved, quit and reopened: `echo.txt`, Active, the repeats, with no file chosen again | Yes | Yes (it opened the session the Qt run saved) |
+| Saved, quit and reopened: `echo.txt`, Active, the repeats, with no file chosen again | Yes | It opened the session the Qt run saved; `echo.txt` was chosen again before the repeats were recorded, so this was not shown |
 
 Also observed:
 
-- **Closing with the dialog open** could not be done: GNOME would not
-  close Ardour's plug-in window, or open its title-bar menu, while the
-  file dialog was open over it. After Escape both worked, and the window
+- **Closing with the dialog open** could not be done: the close button
+  of Ardour's plug-in window did nothing, and its title-bar menu would
+  not open, while the file dialog was open over it (GNOME 50.1, with the
+  input driven by a program). After Escape both worked, and the window
   reopened with `echo.txt` and no old dialog.
 - **Scaling.** At 200% the Qt window reopened with large, sharp controls
   while Ardour's own strip stayed small. At 125% the controls were
-  legible and fitted. Back at 100% the controls were their normal size,
+  legible and fitted, slightly softer through the scaled view. Back at 100% the controls were their normal size,
   and Ardour's window kept a larger area with white space beneath the
   details. The modes were set with `gdctl`, since the machine's first
   mode offered 100% only.
@@ -87,42 +88,58 @@ tester stopped them.
 The message was wrong about the cause. Both names were drawn letter for
 letter. What the test measured as the width of "room.wav" was the name
 and, 123 pixels from its start, **a pixel left over from the longer name
-before it**. [The picture kept by the failed run](gtk4-100-failed.png)
-shows it, enlarged [here](gtk4-100-failed-top-line.png): a speck to the
-right of "room.wav", and more above the line under it.
+before it**. [The pictures](pictures.png) show it: the first is the
+window's top line from the failed run's own picture, enlarged, with a
+speck to the right of "room.wav" and more above the line under it; the
+second is that picture whole.
 
 Proved on the cloud machine's copy of Ubuntu 26.04 (x86-64, GTK 4.22.4):
 
-- With Ubuntu's desktop font installed (`fonts-noto-core`: "sans" is Noto
-  Sans) the test fails at 100% with the same two numbers, every time
-  (three of three). With the font CI's machine has (DejaVu Sans) it
+- The journey's windows have no desktop settings, so they draw with what
+  fontconfig gives for "sans" at GTK's own 10 points. On an Ubuntu
+  desktop that is Noto Sans (`fonts-noto-core`); on CI's machine it was
+  DejaVu Sans. With `fonts-noto-core` installed the test fails at 100%
+  with the same two numbers, three times of three, and without it it
   passes. So the font decides it, not the processor.
 - A plain GTK window, with no Convolver code, a bold label and the Cairo
   renderer, leaves two pixels of the old words at their far end when the
-  label is given shorter words. The same window with
+  label is given shorter words in Noto Sans 10. The same window with
   `GSK_DEBUG=full-redraw`, or with another renderer than Cairo's, leaves
-  none.
-- GTK 4.14.5 with the Inter font (Ubuntu 24.04) left none either. Which
-  of the two, the font or the version, was not separated.
+  none. Neither does it with Noto Sans 11 or DejaVu Sans 10.
+- The [independent review](https://github.com/jrp2014/convolver/pull/777#issuecomment-8104880634)
+  added: none with Ubuntu Sans 11, which is the Ubuntu desktop's
+  interface font, or Adwaita Sans 10; and none on GTK 4.14.5 (Ubuntu
+  24.04) with Noto Sans, where the journey passes without the fix. So
+  GTK 4.22.4 shows it and 4.14.5 does not, with Pango and Cairo
+  differing between the two as well.
 
-So the fault is in how GTK's Cairo renderer redraws a changed line with
-that font, and the GTK face showed it because it uses that renderer (it
-needs no graphics driver). It was not noticed in Ardour by eye: the
-tester called both windows sharp and readable.
+So the fault is in how GTK 4.22's Cairo renderer redraws a changed line,
+for some fonts and sizes, and the GTK face showed it because it uses that
+renderer (it needs no graphics driver). **Not shown:** that a user saw it.
+Nobody looked for it in Ardour, the tester said nothing of how the GTK
+window was drawn, and the font the GTK window drew with inside Ardour was
+not recorded: a desktop gives a program its interface font, with which
+the plain window left nothing.
 
 ### What came of it
 
-- **The GTK face draws its window whole each time** (it adds
-  `full-redraw` to `GSK_DEBUG`, keeping what the variable holds). With
-  that the journey passes at 100% with Noto Sans.
+- **The GTK face draws its windows whole each time** (it adds
+  `full-redraw` to `GSK_DEBUG`, unless the variable already holds it or
+  `all`). With that the journey passes at 100% with Noto Sans. GTK takes
+  that word in its ordinary builds from 4.14, so the face adds it from
+  4.14 only; the leftover was not seen on GTK older than 4.22. The
+  setting covers GTK's file dialog too, which is in the same process:
+  the review measured about half a second more processor time in ten
+  with the dialog open at 100%, and a second and a half more at 200%.
 - **The journey names the fault for what it is.** After a long name gives
   way to a short one, the host's window is resized, which draws it
   afresh, and the name must measure the same before and after. Without
   the fix this fails with `"room.wav" is drawn 123 wide after a longer
-  name and 66 when drawn afresh`; with it, it passes.
-- **CI's window job installs `fonts-noto-core`,** so that its tests draw
-  with the font an Ubuntu desktop has, and the journey's notes say which
-  font "sans" is.
+  name and 66 when drawn afresh`; with it, it passes. It looks at the
+  name only, not at the line under it.
+- **The journey asks for Noto Sans** on every machine that has it, CI's
+  window job and the cloud session's set-up install `fonts-noto-core`,
+  and the journey's notes say which font "sans" was.
 - **The journey ends what its session bus started.** With gvfs's network
   services installed (`gvfs-backends`, `wsdd`), GTK's file dialog starts
   them through the test's own session bus, and `wsdd` outlived the bus:
@@ -130,12 +147,37 @@ tester called both windows sharp and readable.
   open for eight minutes. The bus now runs in a process group of its own,
   which the test ends when it finishes: the same journey takes 48 seconds
   and leaves no `wsdd`.
-- **The script's step 8** now says that GNOME does not allow the close.
+- **The script's step 8** now says what to do where the desktop does not
+  allow the close.
 
-With those changes and both packages installed, on the copy of Ubuntu
-26.04: both faces at 100%, 150% and 200% under Openbox and in GNOME's
-Wayland session, the GTK face in KDE's, and the Qt face with GTK's file
-dialog, ten journeys, all passed.
+With those changes, on the cloud machine: the fourteen window tests in
+the sanitizer build on Ubuntu 24.04 (GTK 4.14.5), drawing with Noto Sans,
+all passed; and on the copy of Ubuntu 26.04, with `fonts-noto-core`,
+`gvfs-backends` and `wsdd` installed, both faces at 100%, 150% and 200%
+under Openbox and in GNOME's Wayland session, the GTK face in KDE's, and
+the Qt face with GTK's file dialog, ten journeys, all passed.
+
+## The recordings
+
+Extracts of the virtual machine's stereo output monitor (48 kHz, 16-bit)
+came with the report. Measured on 26 December 2026: left channel, 10 ms
+bins, peaks above 20, as the start in seconds and the peak in 16-bit
+units. The two Orca clips hold speech and are not listed.
+
+| Recording | Starts and peaks |
+| --- | --- |
+| `02-echo.wav` | 0.14 2048, 0.44 1024, 0.74 512, 1.04 256, 2.14 2048, 2.44 1024, 2.74 512, 3.04 256 |
+| `03-active.wav` | 1.07 2048, 1.37 1024, 1.67 512, 1.97 256, 2.07 2048, 2.37 1024, 2.67 512, 2.97 256 |
+| `03-bypassed.wav` | 0.29 4096, 1.29 4096, 2.29 4096 |
+| `05-after-refusal.wav` | 0.14 2048, 0.44 1024, 0.74 512, 1.04 256, 2.14 2048, 2.44 1024, 2.74 512, 3.04 256 |
+| `10-before-save.wav` | 0.11 2048, 0.41 1024, 0.71 512, 1.01 256, then the same group at 1.11 and 2.11 |
+| `11-restored.wav` | 0.08 2048, 0.38 1024, 0.68 512, 0.98 256, then the same group at 1.08 and 2.08 |
+| `12-gtk-bypassed.wav` | 0.18 4096, 2.18 4096, 3.18 4096 |
+| `12-gtk-echo.wav` | 0.09 2048, 0.39 1024, 0.69 512, 0.99 256, then the same group at 1.09 and 2.09 |
+
+A dry click peaks at 4096. Through `echo.txt` it comes at half that and
+again at 300, 600 and 900 ms, halved each time, which is what that filter
+is made to do.
 
 ## Not checked
 

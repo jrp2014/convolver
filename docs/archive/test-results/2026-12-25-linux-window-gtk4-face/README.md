@@ -88,9 +88,8 @@ The time and memory first written here for the GTK 4 face were 88 to 119
 ms and 94 to 95 MB, three times the Qt face's memory. Most of that was
 not GTK: see the first point below.
 
-Pictures after a refused file, at 100% and 150%:
-[GTK 4 at 100%](gtk4-at-100.png), [Qt 6 at 100%](qt6-at-100.png),
-[GTK 4 at 150%](gtk4-at-150.png), [Qt 6 at 150%](qt6-at-150.png).
+[Pictures](pictures.png) after a refused file, on one sheet: GTK 4 and
+Qt 6 at 100%, then both at 150%.
 
 ## What the independent review and CI found
 

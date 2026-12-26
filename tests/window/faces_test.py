@@ -1249,11 +1249,10 @@ def check(args, env, scratch, notes, host_libraries):
         plain_drawn = settled(lambda: drawn_width(pixels(named)), "the first filter's name to be drawn")
         plain_tip = tooltip("for the first filter's name", named, "the name's")
         # Nothing of the longer name is left beside the shorter one that
-        # follows it. GTK's plain renderer redraws only where it finds a
-        # change, and with Noto Sans at 100% it left a pixel of the old
-        # name at its far end (seen on an Ubuntu desktop on 26 December
-        # 2026; CI's machine had no such font). A window that changes size
-        # is drawn afresh.
+        # follows it. A renderer that redraws only where it finds a change
+        # can leave a pixel of the old name at its far end: GTK 4.22's
+        # plain renderer does with Noto Sans at 10 points, the font this
+        # test asks for. A window that changes size is drawn afresh.
         held = fills(area)
         one.done(f'area {held[0] + 2} {held[1]}', 'sized ')
         wait_for(lambda: fills(area) == (held[0] + 2, held[1]), "the face's window to be drawn afresh, a little wider")
@@ -1906,6 +1905,22 @@ def main():
             # the toolkits leak by design at exit.
             ASAN_OPTIONS=os.environ.get('ASAN_OPTIONS', 'detect_leaks=0'),
         )
+        # The same font on every machine that has it: what "sans" means
+        # on an Ubuntu desktop. A renderer's fault can depend on the font
+        # (see the leftover check), and CI's machine and a cloud session
+        # would otherwise each draw with their own.
+        fonts = scratch / 'home' / '.config' / 'fontconfig'
+        fonts.mkdir(parents=True)
+        (fonts / 'fonts.conf').write_text(
+            '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n'
+            + ''.join(
+                f'  <alias binding="strong"><family>{family}</family>'
+                '<prefer><family>Noto Sans</family></prefer></alias>\n'
+                for family in ('sans-serif', 'sans', 'Sans')
+            )
+            + '</fontconfig>\n',
+            encoding='utf-8',
+        )
         # A host that brings its own copies of libraries and names their
         # folder to the dynamic linker, as Ardour's bundle does: one of the
         # toolkit's libraries there is no library at all. The window
@@ -2041,7 +2056,8 @@ def main():
                 for sent in (signal.SIGTERM, signal.SIGKILL):
                     try:
                         os.killpg(bus.pid, sent)
-                    except ProcessLookupError:
+                    except OSError:
+                        # Nothing is left of the group, or it is not ours to end.
                         break
                     time.sleep(0.2)
     record = '\n\n'.join(notes)

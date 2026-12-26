@@ -40,8 +40,5 @@ g++ -std=c++17 -fPIC -o qwindow qwindow.cpp $(pkg-config --cflags --libs Qt6Widg
 cc -Wno-deprecated-declarations -o webwindow webwindow.c $(pkg-config --cflags --libs gtk+-3.0 x11 webkit2gtk-4.1)
 ```
 
-The pictures show each variant in the stand-in host's window:
-[GTK 3](gtk-controls-in-plain-x11-host.png),
-[GTK 4](gtk4-controls-in-plain-x11-host.png),
-[Qt 6](qt6-controls-in-plain-x11-host.png) and the
-[web page](web-page-in-plain-x11-host.png).
+[The pictures](pictures.png), on one sheet, show each variant in the
+stand-in host's window: GTK 3, GTK 4, Qt 6 and the web page.

@@ -13,7 +13,7 @@
   absorbs the filter chooser proposal of 21 December 2026 (pull request
   770): what hosts offer today, four convolution plug-ins' choosers, the
   file dialog and sandboxes, use without a display, the host journeys that
-  count as working and the LV2 checks; VST3-13 and LV2-6 now point to it.
+  count as working and the LV2 checks.
 
 - The prototype itself (opt-in, `CONVOLVER_BUILD_LINUX_WINDOW`; nothing
   released is built with it): a Qt 6 window program that the VST3 plug-in
@@ -80,15 +80,16 @@
   (GNOME on Wayland, 64-bit Arm, in a virtual machine) with Ardour 9
   ([the record](../docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md)).
   Both window programs played the filter, took **Bypass** by a click and
-  by Space, got the keyboard back after the file dialog five times in
-  five, and reopened a saved session as it was. Two automated tests of
-  the GTK 4 program failed there. The cause: with the desktop's font
-  (Noto Sans) GTK's Cairo renderer leaves a pixel or two of a line's
-  earlier words beside the new ones. The GTK 4 program now draws its
-  window whole each time, the journey checks for such leftovers, and CI's
-  window job installs that font. The journey also ends the helper
-  programs that a desktop's file services start through its session bus,
-  which had kept two tests waiting.
+  by Space, and got the keyboard back after the file dialog five times in
+  five; a session saved with the Qt 6 program reopened as it was. Two
+  automated tests of the GTK 4 program failed there. The cause: with the
+  font that "sans" means on an Ubuntu desktop (Noto Sans, at 10 points)
+  GTK 4.22's Cairo renderer leaves a pixel or two of a line's earlier
+  words beside the new ones. The GTK 4 program now draws its windows
+  whole each time, the journey checks for such leftovers and asks for
+  Noto Sans, and CI's window job installs it. The journey also ends the
+  helper programs that a desktop's file services start through its
+  session bus, which had kept two tests waiting.
 
 - A pull request that changes only the Linux window's folders
   (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
