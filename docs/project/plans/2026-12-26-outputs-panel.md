@@ -277,9 +277,16 @@ quiet. It also needs no saved layout signature, no "held" state and no
   saved then restores neutral. The one case left is an undo to before the
   first adjustment, which keeps the adjustment; **Reset Alignment…** clears it.
   jrp chose that: a protective mute comes before an exact undo.
-- **Never play unfiltered sound** follows the same rule by itself. A state that
-  never recorded it leaves the box as it is, even when that state holds other
-  output settings.
+- **A state that does not record Never play unfiltered sound** leaves the
+  instance's setting as it is, whatever else that state carries, output
+  settings included. So a preset that adjusts speakers never lifts or sets the
+  protection. Only a new instance, or one in which a VST3 host opens a
+  project, starts from the default. Once the user has set the box, every state
+  the instance writes records it, ticked or not.
+- **The 64 MiB check** counts the settings the instance already holds when a
+  state brings none. If the filter and those settings together pass the limit,
+  the preset or restore is refused before it replaces anything, with the
+  sizes.
 - **A state that does record a lifted mute, or the box unticked, is obeyed,**
   because the Audio Unit and LV2 cannot tell a preset from a project that must
   reopen as saved. A notice names what it lifted, and so does the log.
