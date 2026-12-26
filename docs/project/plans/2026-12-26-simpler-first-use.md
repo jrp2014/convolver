@@ -113,18 +113,21 @@ included:
 | A correction, Frequency | 150 | 241 | 218 |
 | With a message above it | 110 | 174 | 151 |
 
-The macOS window has not been tried. Its rows are nearly the same, so a
+The agreed picture of a single reverb on 19 December already had neither
+**Plot shows** nor a **Speaker** row; both came with the build. The macOS
+window has not been tried. Its rows are nearly the same, so a
 similar gain is likely.
 
 **Problems never go behind a disclosure.** A finding that warns, such as a
 large bass boost, stays in the first view with the finding.
 
-**The scroll cue (proposed).** The first view fits without scrolling. Once
-a disclosure is open, or a problem leaves less room, the workspace scrolls.
-A soft shadow then lies along the edge that has more beyond it, and the
-scroll bar stays visible, as on macOS since PLUG-109. Opening a disclosure
-scrolls its first lines into view. In high contrast a plain line takes the
-shadow's place.
+**The scroll cue.** The first view fits without scrolling. Once a
+disclosure is open, or a problem leaves less room, the workspace scrolls.
+The edge that has more beyond it then fades out, as in the design agreed on
+[19 December](../../archive/test-results/2026-12-19-option-e-design/README.md),
+and the scroll bar stays visible, as on macOS since PLUG-109. Opening a
+disclosure scrolls its first lines into view. In high contrast a plain line
+takes the fade's place.
 
 ## Choosing Manual
 
@@ -249,7 +252,10 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 
 ## Steps and tests
 
-1. **Pictures** at 560 × 640, Light and Dark, for jrp to agree.
+1. **Pictures** at 560 × 640, Light and Dark, for jrp to agree. Drawn on
+   26 December 2026 with the recommended choices: the empty window, a loud
+   reverb set to Auto, and a correction after Clip-safe gave its gain to
+   Manual. They are mock-ups, not the built window.
 2. **Gain** in one pull request for both windows: taking over the
    calculated gain and the rule for a loud filter, in shared code with the
    windows' notes. It needs an independent review, because it changes what
@@ -269,7 +275,7 @@ work. It has the filter's name, the status, Bypass and Choose Filter.
 | Not outside the window | Gain mode changed by the host, a project and a preset leaves Gain alone in VST3, the Audio Unit and LV2 |
 | The rule for a loud filter | Just either side of −12 dB; Gain at 0.1 dB; every way of choosing a file; a filter replaced while another loads; a project closed during a load |
 | The empty window | Both buttons by pointer and keyboard; examples present and missing; after a first load fails |
-| The first view | The window tests at every size and text scale: the finding is whole at 560 × 640 with no problem showing, and the shadow is there exactly when the workspace scrolls |
+| The first view | The window tests at every size and text scale: the finding is whole at 560 × 640 with no problem showing, and the fade is there exactly when the workspace has more beyond that edge |
 | Light, Dark and high contrast | The window tests' pictures, and the contrast check |
 
 ## Questions for jrp
@@ -287,6 +293,15 @@ Asked on 26 December 2026, with the recommendation first:
    first reverses his decision of 13 December 2026 to keep a speaker row in
    Response.
 
-To ask next: how quiet Latency should be, the scroll cue, whether the
-Windows window gets a Dark appearance (it is light only today, so TODO's
-Dark pictures would need one), and a plainer first finding for reverbs.
+To ask next:
+
+- **How quiet Latency should be.** The pictures draw its menu without a
+  border, which is not a standard Windows control.
+- **Whether the Windows window gets a Dark appearance.** It is light only
+  today, because the system's standard controls have no supported dark
+  style. TODO asks for Dark pictures on both systems, so they are drawn as
+  a proposal.
+- **A plainer first finding for reverbs**, such as "Fades by 60 dB in
+  1.5 s.", as the pictures show. Today's says how far the energy falls
+  before the response ends, and why a decay time is missing; that would
+  move to **More about this filter**.
