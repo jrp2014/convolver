@@ -209,6 +209,7 @@ PLATFORM_FILES = (
     'tests/vst3/editor_win_tests.cpp',
     'tests/native/audio_toolbox_tests.cpp',  # macOS: tests audio_toolbox.cpp.
     'tests/native/freed_window.h',  # macOS: a case both window tests there share.
+    'tests/native/editor_log.hpp',  # Every platform's window tests set their log with it.
     'tests/vst3/view_host.hpp',  # Only the macOS and Windows window tests include it.
 )
 PLATFORM_SUFFIXES = ('.mm', '.m', '.ps1', '.bat', '.cmd', '.rc', '.manifest', '.plist', '.in', '.map', '.def')

@@ -596,9 +596,11 @@ cmd_tidy() {
         # The first entry is always the main checkout, which holds the Git data.
         if [ "$first" = yes ]; then first=no; stays "the main checkout"; continue; fi
         if [ "$prunable" = yes ] || [ ! -d "$p" ]; then
+          # Git prunes no locked registration, so its branch stays too.
+          if [ "$locked" = yes ]; then stays "locked, and its folder is not there now"; continue; fi
           # Pruning drops the only reference to a detached commit, which no
           # backup bundle holds: it must be on GitHub, or in a branch or tag.
-          if [ "$locked" = no ] && [ -z "$branch" ] && ! on_github "$head" &&
+          if [ -z "$branch" ] && ! on_github "$head" &&
             [ -z "$(git -C "$REPO" for-each-ref --count=1 --contains "$head" refs/heads refs/tags 2>/dev/null)" ]; then
             say "  $label: its commit is in no branch or tag, and not on GitHub" >>"$unsaved_lines"
           fi

@@ -23,6 +23,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
@@ -43,6 +44,14 @@ CASE = next(
 
 
 class CaptureLayout(unittest.TestCase):
+    def test_names_the_system_without_os_release(self):
+        # Python 3.9 and older have no freedesktop_os_release.
+        with mock.patch.object(capture, 'platform', spec=['system', 'libc_ver', 'machine']) as platform:
+            platform.system.return_value = 'Linux'
+            platform.libc_ver.return_value = ('glibc', '2.31')
+            platform.machine.return_value = 'x86_64'
+            self.assertEqual(capture.machine(), 'Linux, glibc 2.31, x86_64')
+
     def test_captures_old_and_new_package_paths(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

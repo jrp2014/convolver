@@ -581,6 +581,7 @@ class Classification(unittest.TestCase):
             ['tests/vst3/editor_tests.mm'],
             ['tests/vst3/vsthost.ps1'],
             ['tests/vst3/view_host.hpp'],  # Only the macOS and Windows window tests.
+            ['tests/native/editor_log.hpp'],  # Set apart for Windows, and in its window test.
             ['plugins/au/effect.cpp'],
             ['plugins/editor/mac/view.mm'],
             ['CMakeLists.txt'],  # The build configuration.
