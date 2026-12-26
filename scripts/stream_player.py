@@ -7,6 +7,7 @@ import argparse
 import hmac
 import json
 import secrets
+import signal
 import socket
 import socketserver
 import subprocess
@@ -166,6 +167,28 @@ def controller(client, names):
     return server, f'{origin}/#{token}'
 
 
+def start_without_interrupts(thread):
+    """Start the thread with Ctrl-C blocked in it, and in the request threads
+    it starts, so that only the main thread can take the signal (TEST-12).
+    The system gives a signal sent to the process to any thread that does not
+    block it. On macOS a SIGINT sent to this script alone went to the server
+    thread, so the main thread stayed in player.wait() and the script kept
+    running (CI, 26 December 2026). From a terminal, Ctrl-C reaches
+    convolver-stream too, which then ends and lets player.wait() return.
+    A Ctrl-C that comes while the signal is blocked here waits, and arrives
+    as soon as it is unblocked. Windows has no signal masks; Python raises
+    KeyboardInterrupt in its main thread there, and a console Ctrl-C reaches
+    convolver-stream too."""
+    if not hasattr(signal, 'pthread_sigmask'):
+        thread.start()
+        return
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    try:
+        thread.start()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', type=Path, default=Path('build/convolver-stream'))
@@ -195,7 +218,7 @@ def main():
                 server, url = controller(client, [f'{i} - {p.name}' for i, p in enumerate(args.filters)])
                 with server:
                     thread = threading.Thread(target=server.serve_forever, daemon=True)
-                    thread.start()
+                    start_without_interrupts(thread)
                     try:
                         # ROBUST-25: the address only once the server runs and
                         # shutdown() is sure to stop it. Printed earlier, a

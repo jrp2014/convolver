@@ -6,6 +6,7 @@ import json
 import math
 import shlex
 import shutil
+import time
 from pathlib import Path, PurePosixPath
 
 from contract import load_policy
@@ -405,6 +406,33 @@ def moduleinfo_reader(build_dir):
     return found[0]
 
 
+def copy_program(source, target, attempts=5):
+    """Copy a program that the installer carries. TEST-12: Windows once
+    refused to create install-probe.exe in the folder made a moment before
+    (Errno 22, which the C runtime gives for a Windows error it has no name
+    for; the Windows x86 candidate on main, 26 December 2026), and the next run
+    passed. Something on the machine, probably its virus scanner, held the
+    new name. Retried for up to 7.5 s; a lasting failure still stops the
+    build with the last error."""
+    for attempt in range(attempts - 1):
+        error = copy_or_error(source, target)
+        if error is None:
+            return
+        print(f'Copying {Path(source).name} failed ({error}); retrying', flush=True)
+        time.sleep(0.5 * 2**attempt)
+    shutil.copyfile(source, target)
+
+
+def copy_or_error(source, target):
+    try:
+        shutil.copyfile(source, target)
+    except (FileNotFoundError, IsADirectoryError, shutil.SameFileError):
+        raise  # Waiting does not change these.
+    except OSError as error:
+        return error
+    return None
+
+
 def install_probe(build_dir):
     """REL-55: the Windows installer's check for files in use in a build
     folder (convolver_vst3_install_probe, plugins/vst3/CMakeLists.txt)."""
@@ -470,9 +498,9 @@ def prepare(stage, output, system, policy, architecture='x86_64', reader=None, p
         (output / 'uninstall-files.nsh').write_text('\n'.join(uninstall) + '\n', encoding='utf-8')
         (output / 'version.nsh').write_text(f'!define CONVOLVER_VERSION "{policy["version"]}"\n', encoding='utf-8')
         # REL-31: run on a per-user copy's moduleinfo.json before installing.
-        shutil.copyfile(reader, output / 'moduleinfo-reader.exe')
+        copy_program(reader, output / 'moduleinfo-reader.exe')
         # REL-55: run on the previous version's files before removing any.
-        shutil.copyfile(probe, output / 'install-probe.exe')
+        copy_program(probe, output / 'install-probe.exe')
         previous = ' '.join(f'"{name}"' for name in (*INSTALL_FOLDER_NAMES, *OLDER_INSTALL_FOLDER_NAMES))
         (output / 'previous-files.nsh').write_text(
             f"; REL-55: what the previous version installed in its install folder.\nStrCpy $0 '{previous}'\n",

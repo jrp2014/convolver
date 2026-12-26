@@ -12,11 +12,13 @@ Usage: preset_tests.py CONVOLVER_PRESET
 
 import base64
 import errno
+import faulthandler
 import json
 import os
 import plistlib
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -464,7 +466,6 @@ def interrupted_write_tests(root):
     if sys.platform == 'win32':
         return
     import resource  # POSIX only
-    import signal
 
     sizes = {}
     for name in ('size.vstpreset', 'size.aupreset'):
@@ -654,4 +655,16 @@ def reading_tests(root):
 
 
 if __name__ == '__main__':
+    # TEST-12: one run hung until CTest's 120 s limit and printed nothing,
+    # its progress lines still in the pipe's buffer (macOS CI, 26 December 2026).
+    # Show each section as it passes, and every thread's stack before CTest
+    # gives up, so a hang names the call that waited. On POSIX by an alarm,
+    # not dump_traceback_later's watchdog thread: interrupted_write_tests
+    # forks with preexec_fn, which is unsafe while another thread runs.
+    sys.stdout.reconfigure(line_buffering=True)
+    if hasattr(signal, 'SIGALRM'):
+        faulthandler.register(signal.SIGALRM, all_threads=True)
+        signal.alarm(100)
+    else:
+        faulthandler.dump_traceback_later(100)
     main()

@@ -38,6 +38,41 @@ class InstallerTests(unittest.TestCase):
         versions = distribution.findall('volume-check/allowed-os-versions/os-version')
         self.assertEqual([version.attrib for version in versions], [{'min': '15.0'}])
 
+    def test_program_copy_retries_a_refused_name(self):
+        # TEST-12: Windows once refused to create install-probe.exe; the copy
+        # retries, and a lasting failure still stops the build.
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / 'probe.exe', Path(folder) / 'install-probe.exe'
+            source.write_bytes(b'probe')
+            real = shutil.copyfile
+            calls = []
+
+            def refuse_once(*args):
+                calls.append(args)
+                if len(calls) == 1:
+                    raise OSError(22, 'Invalid argument', str(target))
+                return real(*args)
+
+            with patch.object(self.installers.shutil, 'copyfile', refuse_once), patch.object(
+                self.installers.time, 'sleep'
+            ) as sleep, patch('builtins.print'):
+                self.installers.copy_program(source, target)
+            self.assertEqual(target.read_bytes(), b'probe')
+            self.assertEqual(len(calls), 2)
+            sleep.assert_called_once_with(0.5)
+            refused = OSError(22, 'Invalid argument', str(target))
+            with patch.object(self.installers.shutil, 'copyfile', side_effect=refused) as copy, patch.object(
+                self.installers.time, 'sleep'
+            ) as sleep, patch('builtins.print'), self.assertRaises(OSError) as raised:
+                self.installers.copy_program(source, target)
+            self.assertIs(raised.exception, refused)
+            self.assertEqual(copy.call_count, 5)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.5, 1, 2, 4])
+            # A missing program fails at once.
+            with patch.object(self.installers.time, 'sleep') as sleep, self.assertRaises(FileNotFoundError):
+                self.installers.copy_program(Path(folder) / 'missing.exe', target)
+            sleep.assert_not_called()
+
     def test_owned_paths(self):
         owned = self.installers.destinations(
             [
