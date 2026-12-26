@@ -78,12 +78,11 @@ void operator delete(void* p) noexcept {
 #include "replaced_allocation.hpp"
 using namespace convolver;
 using ::convolver::test::require;
-// A message's text, for searching: DIAG-4 records keep their parts.
-const std::string& text_of(const std::string& text) {
-    return text;
+bool contains(std::string_view text, std::string_view part) {
+    return text.find(part) != std::string_view::npos;
 }
-std::string text_of(const Advice& advice) {
-    return detail::advice_text(advice);
+bool contains(const Advice& advice, std::string_view part) {
+    return contains(detail::advice_text(advice), part);
 }
 Configuration mono(float gain = 1) {
     return {48000, 1, 1, 0, {}, {}, {{{gain, .25f}, {{0, 1}}, {{0, 1}}}}};
@@ -638,9 +637,6 @@ void filter_contract() {
 // succeeds (or, for a failure found at activation, the next activation).
 void failure_reasons() {
     using Kind = HostFailureKind;
-    const auto contains = [](const auto& text, const char* part) {
-        return text_of(text).find(part) != std::string::npos;
-    };
     const HostLayout stereo{48000, 2, 2};
     Configuration a{48000, 2, 2, 0, {}, {}, {{{1, .5f}, {{0, 1}}, {{1, 1}}}}};
     auto other_rate = a;
@@ -802,9 +798,6 @@ void failure_reasons() {
 // VST3-1: a filter's output channel mask is compared with the host's speakers,
 // only ever as advice; channels stay routed by bus index.
 void speaker_notices() {
-    const auto contains = [](const auto& text, const char* part) {
-        return text_of(text).find(part) != std::string::npos;
-    };
     Configuration c{48000, 2, 6, 0x3F, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
     const HostLayout back{48000, 2, 6, 0x3, 0x3F}, side{48000, 2, 6, 0x3, 0x60F},
         music{48000, 2, 6, 0x3, 0x633}, unnamed{48000, 2, 6};
@@ -1956,10 +1949,9 @@ void kept_unless_one_plays() {
                     [&] { f.load(HostState{crossover}, stereo, {}, {}, nullptr, check); }),
                 "a replacement that does not suit accepted while a filter plays");
         require(f.rejection() && !f.rejection()->silent, "the refusal not recorded");
-        require(text_of(f.rejection()->message)
-                        .find("The filter Convolver has now stays selected when the host restarts "
-                              "the plug-in, even with settings that suit this one") !=
-                    std::string::npos,
+        require(contains(f.rejection()->message,
+                         "The filter Convolver has now stays selected when the host restarts "
+                         "the plug-in, even with settings that suit this one"),
                 "the refusal does not say the playing filter stays selected");
         const auto again = test::started(f, stereo);
         require(f.filter() && f.filter()->output_channels == 2 && again.filter &&
@@ -1987,8 +1979,7 @@ void kept_unless_one_plays() {
         require(r && r->list && r->kind == HostFailureKind::channels && !r->silent &&
                     r->sample_rate == 48000 && r->inputs == 2 && r->outputs == 6,
                 "the list's refusal does not name its suggested entry");
-        require(text_of(r->message).find("even with settings that suit this list") !=
-                    std::string::npos,
+        require(contains(r->message, "even with settings that suit this list"),
                 "the list's refusal does not say the playing filter stays selected");
         require(!f.list() && f.filter() && f.filter()->output_channels == 2,
                 "the refused list replaced the playing filter");
@@ -2664,11 +2655,8 @@ using ::convolver::test::private_temp;
 // DIAG-1: the status line a host shows, and the Convolver log.
 void status_lines() {
     using Status = HostStatus;
-    const auto contains = [](const auto& text, const char* part) {
-        return text_of(text).find(part) != std::string::npos;
-    };
-    const auto check = [&](const HostStatusLine& line, Status status, const char* part,
-                           const char* what) {
+    const auto check = [](const HostStatusLine& line, Status status, const char* part,
+                          const char* what) {
         bool ascii = true;
         for (const char ch : line.text)
             ascii = ascii && static_cast<unsigned char>(ch) >= 32 &&
@@ -3078,7 +3066,7 @@ void status_lines() {
                 contains(session, fft_backend_name()) && contains(session, "CPU kernels ") &&
                 contains(session, cpu_kernels_name()) && contains(session, ", process "),
             "execution line");
-    require(contains(text, session.c_str()), "execution line not logged first");
+    require(contains(text, session), "execution line not logged first");
     // DIAG-50: which build ran, and from which file: here this test program.
     require(contains(session, sizeof(void*) == 8 ? " (64-bit " : " (32-bit "),
             "architecture missing from the execution line: " + session);

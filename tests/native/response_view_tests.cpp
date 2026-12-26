@@ -567,11 +567,7 @@ void plot_options_menu() {
     }
     require(plot_options_shown(response_content(s, ch)), "shown beside the Routing table");
     // Several paths to a speaker: Show Paths applies.
-    Configuration two;
-    two.sample_rate = rate;
-    two.input_channels = 1;
-    two.output_channels = 1;
-    two.paths.push_back({{1}, {{0, 1}}, {{0, 1}}});
+    Configuration two = mono(rate, {1});
     two.paths.push_back({{0, 0.5f}, {{0, 1}}, {{0, 1}}});
     const auto r2 = analyse_response(two);
     ch.view = ResponseView::frequency;
