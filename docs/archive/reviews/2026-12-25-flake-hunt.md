@@ -78,8 +78,8 @@ merged.
   signal 11 while reopening a session twice on 25 December: the LV2
   crossover at Latency 256 (`claude/project-thread-nm2b3a-build`) and the
   VST3 stereo session at Latency 1024 on `main` at 0350b6a; and
-  `ardour9-new_session` again on `main` at e5b10280 on 26 December, after
-  this survey. Each came
+  `ardour9-new_session` again on `main` at e5b10280 and ce556f21 on 26
+  December, after this survey. Each came
   straight after Ardour's "Falling back to Reasonable Synth for Midi
   Audition" warning: 3 of 444 Ardour jobs from 22 to 25 December before
   the one on `main`. The tool that loads no plug-in

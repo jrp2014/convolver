@@ -1261,6 +1261,14 @@ runs on 9.0; on 9.11, 24 and 27 of 30 session creations and 4 and 12 of
 20 reopenings in two series, none with the setting. Every Ardour process must exit successfully, and
 the test also fails if glibc prints that message on standard error even
 when the process exits with status zero.
+
+In CI, a process that a signal ends leaves a core dump, and the test prints
+every thread's stack from it with gdb (TEST-13: Ardour 9.11's tools now and
+then end with signal 11 as they start, too rarely to repeat outside CI).
+The [Ardour action](../../.github/actions/ardour/action.yml) sends core
+dumps to a folder it names in `CONVOLVER_ARDOUR_CORES` and installs gdb;
+before the first case, the test crashes a `sleep` on purpose and warns if
+gdb could not read its core dump.
 [`ardour_harness_tests.py`](../../tests/plugins/ardour_harness_tests.py)
 checks these rules, the tool lookup, the export's single attempt and the
 build script's choice of release and package list in pre-commit.

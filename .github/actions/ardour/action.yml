@@ -81,3 +81,21 @@ runs:
           cat "$prefix/convolver-build.json"
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
+    # TEST-13: Ardour 9.11's tools now and then end with signal 11 as they
+    # start, too rarely to repeat outside CI. The system writes a crash's
+    # core dump here, named by the program's path, and ardour_tests.py
+    # prints every thread's stack from it with gdb. Without them the test
+    # still runs; a crash then has no backtrace.
+    - name: Keep the core dump of a crash
+      shell: bash
+      run: |
+        cores="$RUNNER_TEMP/ardour-cores"
+        mkdir -p "$cores"
+        if echo "$cores/core.%E.%p" | sudo tee /proc/sys/kernel/core_pattern > /dev/null; then
+          echo "CONVOLVER_ARDOUR_CORES=$cores" >> "$GITHUB_ENV"
+        else
+          echo "::warning::Core dumps could not be sent to $cores: a crash will have no backtrace"
+        fi
+        if ! scripts/apt_install.sh --no-install-recommends gdb; then
+          echo "::warning::gdb could not be installed: a crash will have no backtrace"
+        fi
