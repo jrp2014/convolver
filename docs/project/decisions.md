@@ -845,7 +845,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   "Developer preview; production qualification incomplete." (jrp chose
   "Release." from three wordings, including "Production release." and the
   version line alone).
-- **1 December 2026.** The upgrade check asks for identical samples only from
+- **1 December 2026** (replaced 25 December 2026: every version is held to
+  the bound). The upgrade check asks for identical samples only from
   a build of the captured release's own version; later versions are held to
   the 1e-5 bound even when everything else that affects rounding matches the
   capture, so that a later rounding change that stays within the bound does
@@ -1039,7 +1040,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
   `first-use-mono.vstpreset`, `first-use-stereo.vstpreset` and
   `first-use-crossover.vstpreset`. See [Check a stereo filter in a
   host](../use/check-a-stereo-filter.md).
-- **9 November 2026.** Audio from an older release's files may change with a
+- **9 November 2026** (replaced in part 25 December 2026: identical samples
+  are no longer required anywhere). Audio from an older release's files may change with a
   newer compiler, its version or flags, as long as it stays within the stated
   tolerance; identical samples are required only where everything that affects
   rounding matches the capture ("a compiler version change can change output,

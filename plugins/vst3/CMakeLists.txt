@@ -316,18 +316,9 @@ if(CONVOLVER_BUILD_TESTS)
             target_link_options(convolver_vst3_render PRIVATE
                 "/MANIFEST:EMBED" "/MANIFESTINPUT:${PROJECT_SOURCE_DIR}/tests/vst3/windows-utf8.manifest")
         endif()
-        # The CLI only reports which CPU kernels run here; upgrade.cli checks it.
-        set(upgrade_kernels "")
-        if(TARGET convolver_cli)
-            set(upgrade_kernels --kernels-from "$<TARGET_FILE:convolver_cli>")
-        endif()
         add_test(NAME vst3.upgrade COMMAND "${CMAKE_COMMAND}" -E env "PYTHONDONTWRITEBYTECODE=1"
             "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/upgrade/run_upgrade.py"
-            --vst3-render "$<TARGET_FILE:convolver_vst3_render>" --vst3-bundle "${vst3_bundle}"
-            --vst3-backend "${fft_backend}" ${upgrade_kernels}
-            --compiler "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}" --configuration "$<CONFIG>"
-            # As the package manifest records them; "=" keeps a leading "-" a value.
-            "--flags=${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_RELEASE}")
+            --vst3-render "$<TARGET_FILE:convolver_vst3_render>" --vst3-bundle "${vst3_bundle}")
         set_tests_properties(vst3.upgrade PROPERTIES LABELS "vst3;real-libraries;upgrade" TIMEOUT 300)
         # HOST-24: the bundle in Pedalboard, a JUCE host that changes the block
         # size and rate while the plug-in is active; skipped without the

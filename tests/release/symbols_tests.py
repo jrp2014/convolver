@@ -58,7 +58,7 @@ def elf(build_id=None, debuglink=None, debug_info=None, *, nobits_debug_info=Fal
 
 
 def macho(uuid, dwarf_size=0, cputype=0x0100000C):
-    """A thin 64-bit Mach-O file with an LC_UUID and, optionally, __DWARF,__debug_info."""
+    """A 64-bit Mach-O file with an LC_UUID and, optionally, __DWARF,__debug_info."""
     commands = struct.pack('<II16s', 0x1B, 24, uuid)
     if dwarf_size:
         data_offset = 32 + len(commands) + 72 + 80
@@ -73,18 +73,6 @@ def macho(uuid, dwarf_size=0, cputype=0x0100000C):
         '<IiiIIIII', 0xFEEDFACF, cputype, 0, 10 if dwarf_size else 2, 2 if dwarf_size else 1, len(commands), 0, 0
     )
     return header + commands + b'\xab' * dwarf_size
-
-
-def universal(*slices):
-    out = struct.pack('>II', 0xCAFEBABE, len(slices))
-    offset = 8 + 20 * len(slices)
-    offset += -offset % 4096
-    body = b''
-    for data, cputype in slices:
-        start = offset + len(body)
-        out += struct.pack('>iiIII', cputype, 0, start, len(data), 12)
-        body += data + b'\0' * (-len(data) % 4096)
-    return out + b'\0' * (offset - len(out)) + body
 
 
 def pe(guid, age, pdb_path, *, pe32=False):
@@ -277,20 +265,18 @@ class SymbolTests(unittest.TestCase):
         shutil.rmtree(self.stage / 'Components')
         self.fails('Darwin', 'Components/Convolver.component/Contents/MacOS/Convolver', 'found 0')
 
-    def test_darwin_universal(self):
+    def test_darwin_other_architecture(self):
         self.darwin()
-        a, b = b'\x0a' * 16, b'\x0b' * 16
-        self.write(
-            self.stage / 'bin/convolver-preset',
-            universal((macho(a, cputype=0x01000007), 0x01000007), (macho(b), 0x0100000C)),
-        )
+        uuid = b'\x0a' * 16
+        self.write(self.stage / 'bin/convolver-preset', macho(uuid, cputype=0x01000007))
         dwarf = self.kept / 'convolver-preset.dSYM/Contents/Resources/DWARF/convolver-preset'
-        dwarf.write_bytes(universal((macho(a, 64, 0x01000007), 0x01000007), (macho(b, 64), 0x0100000C)))
-        found = symbols.check(self.kept, self.stage, 'Darwin')
-        self.assertIn('(arm64)', found['convolver-preset.dSYM'])
-        self.assertIn('(x86_64)', found['convolver-preset.dSYM'])
-        dwarf.write_bytes(macho(b, 64))
-        self.fails('Darwin', 'covers arm64', 'x86_64')
+        dwarf.write_bytes(macho(uuid, 64))
+        self.fails('Darwin', 'covers arm64', 'built for x86_64')
+
+    def test_darwin_universal_file_is_refused(self):
+        self.darwin()
+        self.write(self.stage / 'bin/convolver-preset', struct.pack('>II', 0xCAFEBABE, 2) + b'\0' * 4096)
+        self.fails('Darwin', 'convolver-preset is not a little-endian Mach-O file for one architecture')
 
     # Windows
 
