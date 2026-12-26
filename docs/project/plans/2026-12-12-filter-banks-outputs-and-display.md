@@ -813,7 +813,10 @@ unchanged and C 4.0 dB down.
   comparison shows each filter's gain, so the change is in view.
 - **Gain mode is the instance's, so adding or replacing a filter that does
   not play never changes it**: that would change the level of the one that
-  does. A second filter far louder than the first is turned down by
+  does. PLUG-119's rule for loud files (Gain still at 0 dB in Manual, and a
+  file chosen in the window that needs more than 12 dB of reduction: Gain
+  mode changes to Auto; jrp, 26 December 2026) applies only where the chosen
+  file becomes the filter that plays. A second filter far louder than the first is turned down by
   **Match levels**, and with it off the problems area says that it could
   clip before it is played.
 - **A silent filter** (every path zero, or a loudness more than
