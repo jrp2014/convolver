@@ -163,7 +163,6 @@ class SymbolTests(unittest.TestCase):
             symbols.check(self.kept, self.stage, system)
         for fragment in fragments:
             self.assertIn(fragment, str(caught.exception))
-        return str(caught.exception)
 
     def test_kept_names_differ_ignoring_case(self):
         # macOS and Windows folders ignore case: Convolver.dSYM and
@@ -357,7 +356,6 @@ class SymbolTests(unittest.TestCase):
 
     @unittest.skipUnless(platform.system() == 'Linux' and shutil.which('objcopy'), 'needs Linux binutils')
     def test_real_elf(self):
-        built = {}
         for (name, pattern), value in zip(symbols.TARGETS['Linux'], (1, 2, 3, 4, 5)):
             binary = self.stage / pattern.replace('*', 'x86_64-linux')
             binary.parent.mkdir(parents=True, exist_ok=True)
@@ -367,7 +365,6 @@ class SymbolTests(unittest.TestCase):
             # As cmake/ConvolverDebugSymbols.cmake does.
             subprocess.run(['objcopy', '--only-keep-debug', str(binary), str(debug)], check=True)
             subprocess.run(['objcopy', '--strip-debug', f'--add-gnu-debuglink={debug}', str(binary)], check=True)
-            built[name] = binary
         found = symbols.check(self.kept, self.stage, 'Linux')
         self.assertRegex(found['convolver-preset.debug'], r'^GNU build ID [0-9a-f]{40}$')
         # The symbols of another binary are refused.

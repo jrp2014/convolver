@@ -50,7 +50,6 @@ constexpr std::uint32_t four_char(std::string_view code) noexcept {
 
 // LV2: a plug-in's URI is lv2_base_uri followed by its fixed layout's id.
 inline constexpr std::string_view lv2_base_uri = "@CONVOLVER_ID_LV2_BASE@";
-inline constexpr std::string_view lv2_bundle = "@CONVOLVER_ID_LV2_BUNDLE@";
 
 // Channel counts accepted on each side (formats with configurable buses).
 inline constexpr int min_channels = @convolver_min_channels@;
