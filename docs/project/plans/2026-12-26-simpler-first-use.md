@@ -125,6 +125,17 @@ The agreed picture of a single reverb on 19 December already had neither
 window has not been tried. Its rows are nearly the same, so a
 similar gain is likely.
 
+**Problems never go behind a disclosure.** A finding that warns, such as a
+large bass boost, stays in the first view with the finding.
+
+**The scroll cue.** The first view fits without scrolling. Once a
+disclosure is open, or a problem leaves less room, the workspace scrolls.
+The edge that has more beyond it then fades out, as in the design agreed on
+[19 December](../../archive/test-results/2026-12-19-option-e-design/README.md),
+and the scroll bar stays visible, as on macOS since PLUG-109. Opening a
+disclosure scrolls its first lines into view. In high contrast a plain line
+takes the fade's place.
+
 ### A reverb's first finding
 
 For Convolver's Concert hall example the window now says: "the energy
@@ -156,17 +167,6 @@ of the fade and extended:
 | Cathedral | 4.59 s | 4.74 s |
 | Reservoir | 24.1 s | 23.0 s |
 
-**Problems never go behind a disclosure.** A finding that warns, such as a
-large bass boost, stays in the first view with the finding.
-
-**The scroll cue.** The first view fits without scrolling. Once a
-disclosure is open, or a problem leaves less room, the workspace scrolls.
-The edge that has more beyond it then fades out, as in the design agreed on
-[19 December](../../archive/test-results/2026-12-19-option-e-design/README.md),
-and the scroll bar stays visible, as on macOS since PLUG-109. Opening a
-disclosure scrolls its first lines into view. In high contrast a plain line
-takes the fade's place.
-
 ## Choosing Manual
 
 jrp decided on 26 December 2026 that changing from Auto (Estimated) or
@@ -183,10 +183,10 @@ Clip-safe (Static) to Manual takes over the calculated gain.
   worked out), Gain keeps its value.
 - **A gain outside −100 to +24 dB** becomes the nearest end of the range,
   and the note says so.
-- **The earlier Manual gain** (jrp, 26 December 2026). The note under Gain reads "Taken
-  from Clip-safe. Your earlier Manual gain was −6.0 dB.", or only its first
-  sentence where Gain was still 0 dB. It stays until Gain, the mode or the
-  filter changes, or the window closes, and is not saved.
+- **The earlier Manual gain** (jrp, 26 December 2026). The note under Gain
+  reads "Taken from Clip-safe. Your earlier Manual gain was −6.0 dB.", or
+  only its first sentence where Gain was still 0 dB. It stays until Gain,
+  the mode or the filter changes, or the window closes, and is not saved.
 
 **A risk to design out.** In VST3, Gain reaches the processor through the
 host's queue while Gain mode goes to it directly. Sent as two changes, the
@@ -220,10 +220,10 @@ Auto for everyone is not the answer. It also turns quiet filters up: a
 test correction with 12 dB of headroom built in would play 11.4 dB louder
 than designed.
 
-jrp decided on 26 December 2026: Manual at 0 dB stays the default. When a file chosen in the
-window becomes the filter that plays, Gain mode is Manual, Gain is exactly
-0 dB, and Auto's gain is below −12 dB, Convolver changes Gain mode to
-**Auto (Estimated)**. The note under Gain says: "Set to Auto: this filter
+jrp decided on 26 December 2026: Manual at 0 dB stays the default. When a
+file chosen in the window becomes the filter that plays, Gain mode is
+Manual, Gain is exactly 0 dB, and Auto's gain is below −12 dB, Convolver
+changes Gain mode to **Auto (Estimated)**. The note under Gain says: "Set to Auto: this filter
 would play about 36 dB too loud at 0 dB."
 
 - The largest reduction any example needs is 9.9 dB, so every example
