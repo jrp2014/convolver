@@ -17,17 +17,7 @@ namespace convolver::vst3::win {
 namespace {
 using namespace convolver::view;
 using resources::blend;
-
-std::wstring wide(const std::string& text) {
-    if (text.empty())
-        return {};
-    const int n =
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring out(static_cast<std::size_t>(std::max(n, 0)), L'\0');
-    if (n > 0)
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), n);
-    return out;
-}
+using resources::wide;
 
 int round_px(double v) {
     return static_cast<int>(std::lround(v));

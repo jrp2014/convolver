@@ -19,11 +19,8 @@ inline constexpr wchar_t plot_class[] = L"ConvolverVST3ResponsePlot";
 // in the body, the workspace shown (whenever it is taller than its room).
 inline constexpr wchar_t pane_class[] = L"ConvolverVST3Pane";
 
-// The controls. PLUG-102: in the Option E layout (step 1 of the filter
-// banks plan), top to bottom and in Tab order, as the macOS window: the top
-// line; the problems area; the filter described, with the watch note; the
-// workspace bar and the workspace it shows (Response, Speakers or
-// Details); then the settings.
+// Control identifiers. Creation order determines Tab order. The layout
+// puts the description and workspace bar above the problems area.
 enum Control : int {
     choose = 100, // PLUG-50: Choose Filter, a split button with the file actions.
     filter_name,
