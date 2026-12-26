@@ -19,8 +19,7 @@ stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
 and a quieter Latency row), get a real independent newcomer walkthrough
 (REL-3), merge the Linux window prototype (#777) after his trial of it on an
 Ubuntu desktop, hold the rest of the Linux window (VST3-13) and CLAP (#766)
-until after PLUG-119, EDGE-4 and EDGE-20, deduplicate `tests/upgrade/`
-fixtures, and keep resampling (IO-2), Windows signing (REL-42) and scoped
+until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
 `main` CI (#818) parked for now.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
