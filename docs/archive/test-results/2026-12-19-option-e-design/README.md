@@ -63,12 +63,14 @@ disclosure open. Each mock-up's full row is in the size tables.
 | [`sizes-macos.md`](sizes-macos.md), [`sizes-windows.md`](sizes-windows.md) | Every mock-up's height by region, the flexible part at the size, rows cut short, and the contrast of each colour |
 | [`accessibility-macos.md`](accessibility-macos.md), [`accessibility-windows.md`](accessibility-windows.md) | Every control's role and accessible name as VoiceOver and Microsoft Active Accessibility read it |
 | [`walkthrough-checks.txt`](walkthrough-checks.txt) | The 63 scripted checks of the interactive mock-up, all passing |
-| [`macos/`](macos/) | Each mock-up in Light, and four in Dark |
-| [`windows/`](windows/) | Each mock-up at 100%, and six at 150% |
-| [`walkthrough/`](walkthrough/) | Each step of the scripted walkthrough, the bottom edge at 560 and the Speakers view 22 points short |
+| [`macos/`](https://github.com/jrp2014/convolver/tree/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/macos) at v1.4.99 | Each mock-up in Light, and four in Dark |
+| [`windows/`](https://github.com/jrp2014/convolver/tree/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/windows) at v1.4.99 | Each mock-up at 100%, and six at 150% |
+| [`walkthrough/`](https://github.com/jrp2014/convolver/tree/v1.4.99/docs/archive/test-results/2026-12-19-option-e-design/walkthrough) at v1.4.99 | Each step of the scripted walkthrough, the bottom edge at 560 and the Speakers view 22 points short |
 
-The pictures are reduced to 256 colours to keep the repository small;
-the contrast figures were measured on the originals.
+The pictures were removed from `main` on 26 December 2026 to keep the
+number of files down (DOC-108); the links open them at the v1.4.99 tag.
+They are reduced to 256 colours; the contrast figures were measured on the
+originals.
 
 Two things the record does not settle, which PLUG-102 checks on the real
 window. The macOS size tables give only how many controls Tab reaches

@@ -60,7 +60,8 @@ as the `fuzz-findings` artifact.
 ## Seeds
 
 `make_seeds.py` regenerates the configuration, list and IR seeds from the
-[compatibility corpus](../compatibility/README.md). The host-state seeds
+[compatibility corpus](../compatibility/README.md), one file for each
+distinct input: cases that share one keep the first case's copy. The host-state seeds
 (`identity`, `bypass`, `matrix`, the version-2 `failed` and `failed-bypass`,
 and the version-6 `list`, `native.state`'s literal fixture of a configuration
 list) come from the C++ state encoder and are committed as they are. The
