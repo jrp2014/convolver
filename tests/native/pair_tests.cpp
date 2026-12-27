@@ -358,13 +358,15 @@ void removed_before_it_is_taken() {
     const auto a = decay(300, 2), b = decay(400, 3), c = decay(2000, 4);
     const auto input = noise(6000);
     // The slot, whether it plays, and whether it was empty before.
-    struct Case {
+    struct Removal {
         std::size_t slot;
         bool plays, empty;
     };
-    for (const auto& [slot, plays, empty] :
-         {Case{0, false, false}, Case{0, true, false}, Case{1, false, false}, Case{1, true, false},
-          Case{1, false, true}}) {
+    const std::vector<Removal> removals{
+        {0, false, false}, {0, true, false}, {1, false, false}, {1, true, false}, {1, false, true}};
+    for (const auto& removal : removals) {
+        const auto slot = removal.slot;
+        const bool plays = removal.plays, empty = removal.empty;
         const auto& stays = slot ? a : b;
         // Any setting that came with it, or was to start with it.
         for (const int what : {0, 1, 2, 3}) {
@@ -516,9 +518,9 @@ void cancelled_in_a_change() {
     const auto fixed = [](HostProcessor& h) { h.set_gain_mode(GainMode::no_clipping); };
     const auto silenced = [](HostProcessor& h) { h.silence(); };
     // After silence() there is nothing to wait for, so only a request before.
-    for (const auto& [change, last] : {std::pair{Event{1100, quieter}, 1105},
-                                       {Event{1100, fixed}, 1105},
-                                       {Event{1100, silenced}, 1095}})
+    const std::vector<std::pair<Event, int>> changes{
+        {{1100, quieter}, 1105}, {{1100, fixed}, 1105}, {{1100, silenced}, 1095}};
+    for (const auto& [change, last] : changes)
         for (const int asked : {1095, 1100, 1105}) {
             if (asked > last)
                 continue;
@@ -905,14 +907,14 @@ void with_the_rest() {
 
 // Random orders of every change, against a small model of the rules.
 constexpr unsigned rounds = 60;
+struct Voice {
+    std::vector<float> out;
+    std::size_t tail = 0, ready = 0;
+};
 void any_order() {
     std::mt19937 random(4);
     const auto below = [&](std::size_t n) {
         return std::uniform_int_distribution<std::size_t>(0, n - 1)(random);
-    };
-    struct Voice {
-        std::vector<float> out;
-        std::size_t tail = 0, ready = 0;
     };
     for (unsigned round = 0; round < rounds; ++round) {
         const std::size_t callback = std::array<std::size_t, 4>{1, 7, 61, 300}[below(4)];
@@ -1023,8 +1025,6 @@ void any_order() {
 }
 } // namespace
 int main(int argc, char** argv) {
-    // A list of its own: MSVC 14.44 stops with an internal error on this one
-    // written inside the call.
     const std::vector<test::Case> cases = {
         {"switches_at_once", switches_at_once},
         {"beside_what_plays", beside_what_plays},
