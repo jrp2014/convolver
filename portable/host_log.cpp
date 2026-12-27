@@ -416,10 +416,14 @@ std::string rejected_line(const HostFilter& filter, bool started, bool bypassed)
 }
 
 std::string setting_text(double value, double low, double high) {
-    // Two significant digits for a value too small for one decimal.
+    // Two significant digits for a value too small for one decimal, to four
+    // decimals at most. PLUG-131: a host that keeps a setting in single
+    // precision gives Gain's 0 dB back as 7.15e-07 dB (Ardour), and over
+    // Gain's range such a host resolves about 0.00001 dB, so later decimals
+    // would show the host's rounding as if it were a setting.
     int decimals = 1;
     if (value != 0 && std::abs(value) < .05)
-        decimals = std::min(6, 1 - static_cast<int>(std::floor(std::log10(std::abs(value)))));
+        decimals = std::min(4, 1 - static_cast<int>(std::floor(std::log10(std::abs(value)))));
     const auto text = [&](int places) {
         std::string out = detail::fixed_text(value, places);
         if (out.find('.') != std::string::npos) {

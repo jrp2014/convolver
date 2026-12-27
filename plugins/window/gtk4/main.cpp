@@ -673,8 +673,11 @@ void add_slider(Face& face, GtkWidget* rows, int at, Setting setting, Row& row) 
     gtk_widget_set_hexpand(row.slider, TRUE);
     g_object_set_data(G_OBJECT(row.slider), "face", &face);
     row.box = gtk_entry_new();
-    gtk_editable_set_width_chars(GTK_EDITABLE(row.box), 7);
-    gtk_editable_set_max_width_chars(GTK_EDITABLE(row.box), 7);
+    // Room for the longest value text, a value just inside an end of its
+    // range (-99.999999): a narrower box cut the last digit off (jrp's
+    // desktop run of 27 December 2026).
+    gtk_editable_set_width_chars(GTK_EDITABLE(row.box), 10);
+    gtk_editable_set_max_width_chars(GTK_EDITABLE(row.box), 10);
     gtk_editable_set_alignment(GTK_EDITABLE(row.box), 1);
     row.unit = line(false);
     gtk_grid_attach(GTK_GRID(rows), row.label, 0, at, 1, 1);

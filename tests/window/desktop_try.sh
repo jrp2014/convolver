@@ -198,8 +198,9 @@ to open its window. Start with the volume low.
     Type -6 in the box and press Return: does it show -6 and play at that
     level? Type "loud" and press Return: is it refused with the desktop's
     bell or flash, the box showing -6 again? Ctrl-click the slider: is it
-    back at 0? Then one press of Ctrl+Z with Ardour's main window in
-    front: does it undo the whole of the last change and no more?
+    back at 0, the box showing 0? Ardour's Undo is for edits on its
+    timeline and takes no plug-in's settings, so leave Ctrl+Z alone here
+    (step 18 asks about REAPER's).
 12. Mix and Latency. Drag Mix to Dry: do the echoes go and the clicks
     stay? Ctrl-click it: are they back? Choose another Latency: does the
     sound go on, and does the note beside the menu say what it adds?
@@ -229,7 +230,10 @@ of "reaper" if it is not on the PATH):
   $script run any reaper
 18. Repeat steps 1, 2, 4, 6, 7, 11, 13 and 14 there. REAPER may keep
     Space, Return and Escape for itself: say which keys reach Convolver's
-    window, in a setting's box and on Choose Filter.
+    window, in a setting's box and on Choose Filter. After step 11's
+    Ctrl-click, one press of Ctrl+Z with REAPER's main window in front:
+    does Gain go back to -6, in the box and on the slider, and nothing
+    else change?
 
 Afterwards:
   $script report

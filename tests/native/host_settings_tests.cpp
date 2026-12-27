@@ -522,10 +522,15 @@ void settings_text() {
         require(settings_words(settings, HostDrySignal::present) ==
                     std::string(words) + ", latency 0 frames",
                 "settings words: " + settings_words(settings, HostDrySignal::present));
-    // The window's slider text: never an exponent, never a range end it is not.
+    // The window's slider text: never an exponent, never a range end it is
+    // not, and never a host's rounding of 0 (PLUG-131: Ardour gives 0 dB
+    // back as 7.15e-07 dB, and 0 dB typed after -6 as -4.3e-06 dB).
     for (const auto& [value, text] :
          {std::pair{23.97, "23.97"}, std::pair{24.0, "24"}, std::pair{-1e-9, "0"},
-          std::pair{1e-5, "0.00001"}, std::pair{-.0, "0"}, std::pair{-12.04, "-12"}})
+          std::pair{7.15e-7, "0"}, std::pair{-4.3e-6, "0"}, std::pair{1e-5, "0"},
+          std::pair{.00012, "0.0001"}, std::pair{-.0025, "-0.0025"}, std::pair{.031, "0.031"},
+          std::pair{23.999998, "23.999998"}, std::pair{-99.99999, "-99.99999"}, std::pair{-.0, "0"},
+          std::pair{-12.04, "-12"}})
         require(setting_text(value, min_gain_db, max_gain_db) == text,
                 "setting text: " + setting_text(value, min_gain_db, max_gain_db));
     HostFilter filter;

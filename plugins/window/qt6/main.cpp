@@ -456,9 +456,11 @@ class Window final : public QWidget {
         made.slider = new Slide([this, setting] { session_.slider_reset(setting); });
         made.box = new QLineEdit;
         made.box->setAlignment(Qt::AlignRight);
+        // Room for the longest value text, a value just inside an end of its
+        // range, with the box's own margins.
         made.box->setFixedWidth(
-            made.box->fontMetrics().horizontalAdvance(QStringLiteral("-000.0")) +
-            3 * made.box->fontMetrics().averageCharWidth());
+            made.box->fontMetrics().horizontalAdvance(QStringLiteral("-99.999999")) +
+            2 * made.box->fontMetrics().averageCharWidth());
         made.unit = new QLabel;
         rows->addWidget(made.label, row, 0);
         rows->addWidget(made.slider, row, 1);

@@ -1562,6 +1562,29 @@ def check(args, env, scratch, notes, host_libraries):
         )
         one.done('set mix 40', 'host-set ')
         wait_for(lambda: says(mix_box, 40), lambda: f"Mix's box to show the host's 40, not {screen.typed(mix_box)!r}")
+
+        # The longest value text is one just inside an end of its range, and the box shows all of it: one more
+        # digit is drawn wider. (GTK's box was a character too narrow for "0.000001" on jrp's desktop,
+        # 27 December 2026; a box that cuts its text draws both of these at its own width.)
+        def drawn_in_box(value):
+            one.done(f'set gain {value}', 'host-set ')
+            wait_for(
+                lambda: screen.typed(gain_box) == value,
+                lambda: f"Gain's box to show the host's {value}, not {screen.typed(gain_box)!r}",
+            )
+            edge = round(3 * units)  # The box's own frame, which is not text.
+
+            def inside():
+                left, top, width, height = pixels(gain_box)
+                return drawn_width((left + edge, top + edge, width - 2 * edge, height - 2 * edge))
+
+            return settled(inside, f"{value} to be drawn in Gain's box")
+
+        shorter, longest = drawn_in_box('-99.9999'), drawn_in_box('-99.99999')
+        require(
+            longest >= shorter + 3,
+            f"Gain's box cuts its longest text: -99.99999 is drawn {longest} pixels wide and -99.9999 {shorter}",
+        )
         one.done('set latency 0', 'host-set ')
         one.done('set mix 100', 'host-set ')
         one.done('set gain 0', 'host-set ')
