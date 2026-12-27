@@ -36,6 +36,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <span>
@@ -204,7 +205,7 @@ void retired_filters_freed() {
 }
 void lifecycle() {
     auto c = mono();
-    c.paths[0].impulse = {0};
+    c.paths[0].impulse = {.25f};
     HostProcessor host(filter_playback(c), 64, 8);
     std::array<float, 64> input{}, output{};
     input.fill(1);
@@ -222,7 +223,7 @@ void lifecycle() {
     for (int k = 0; k < 3; ++k)
         host.process(in, out, 64);
     for (auto v : output)
-        require(v == 0, "bypass does not return to wet");
+        require(v == .25f, "bypass does not return to wet");
     c.paths[0].impulse = {1};
     host.replace(filter_playback(c));
     for (int k = 0; k < 8; ++k) {
@@ -913,6 +914,197 @@ void unequal_bypass() {
         for (std::size_t o = 0; o < outputs; ++o)
             for (int i = 0; i < 32; ++i)
                 require(out[o][i] == 0, "unequal bypass must play silence");
+    }
+}
+// PLUG-130: which filters with as many inputs as outputs have a dry signal:
+// those that feed every output from the input of its own number.
+void own_input_rule() {
+    const auto route = [](std::vector<float> taps, std::size_t from, std::size_t to,
+                          float gain = 1) {
+        return FilterPath{std::move(taps), {{from, 1}}, {{to, gain}}};
+    };
+    const auto square = [](std::size_t n, std::vector<FilterPath> paths) {
+        return Configuration{48000, n, n, 0, {}, {}, std::move(paths)};
+    };
+    const std::vector<float> on{.5f, .25f}, none{0, 0}, tiny{1e-40f, 1e-40f};
+    struct Case {
+        const char* what;
+        Configuration filter;
+        bool dry;
+    };
+    const Case cases[]{
+        {"stereo correction", square(2, {route(on, 0, 0), route(on, 1, 1)}), true},
+        {"true stereo",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 0), route(on, 1, 1)}), true},
+        {"one input and one output", square(1, {route(on, 0, 0)}), true},
+        {"a channel swap", square(2, {route(on, 0, 1), route(on, 1, 0)}), false},
+        {"one input to both outputs", square(2, {route(on, 0, 0), route(on, 0, 1)}), false},
+        {"a two-way crossover, tweeters first",
+         square(4, {route(on, 0, 0), route(on, 1, 1), route(on, 0, 2), route(on, 1, 3)}), false},
+        {"an output that nothing feeds", square(3, {route(on, 0, 0), route(on, 1, 1)}), false},
+        // A full matrix often holds zeros where nothing is routed.
+        {"an own route whose taps are all zero",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(none, 1, 1)}), false},
+        {"an own route whose taps are too small to play",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(tiny, 1, 1)}), false},
+        {"an own route at gain 0",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, 0)}), false},
+        {"own routes that cancel",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1), route(on, 1, 1, -1)}),
+         false},
+        // Dither in a cell that should be empty, and what is left of gains
+        // that should cancel: at least 40 dB below what the output plays.
+        {"an own route holding only dither",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route({6e-8f, -6e-8f}, 1, 1)}), false},
+        {"own routes that almost cancel",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, .1f), route(on, 1, 1, .2f),
+                    route(on, 1, 1, -.30000002f)}),
+         false},
+        {"an own route 41 dB down",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, .0089f)}), false},
+        {"an own route 39 dB down",
+         square(2, {route(on, 0, 0), route(on, 0, 1), route(on, 1, 1, .0112f)}), true},
+        // What counts is the share of the output, not the level.
+        {"a very quiet filter", square(2, {route(on, 0, 0, 1e-6f), route(on, 1, 1, 1e-6f)}), true},
+        {"silence", square(1, {route(none, 0, 0)}), false},
+        // Documented limits (docs/use/plugin-settings.md#bypass): the routes
+        // of these are those of room correction, so they keep a dry signal.
+        {"a crossover that sums both inputs into both outputs",
+         square(2, {FilterPath{on, {{0, 1}, {1, 1}}, {{0, 1}}},
+                    FilterPath{{-.5f, .25f}, {{0, 1}, {1, 1}}, {{1, 1}}}}),
+         true},
+    };
+    for (const auto& k : cases) {
+        const std::string what = k.what;
+        const HostLayout host{48000, k.filter.input_channels, k.filter.output_channels};
+        require(filter_playback(k.filter).dry == k.dry, what + ": filter_playback()");
+        // Accepted twice: found, then taken from the figure cache.
+        for (int again = 0; again < 2; ++again) {
+            HostFilter f(8);
+            HostPlayback installed;
+            f.load(HostState{k.filter}, host, [&](const HostPlayback& p) { installed = p; });
+            require(installed.dry == k.dry && test::started(f, host).dry == k.dry &&
+                        dry_signal(f, host) == k.dry,
+                    what + ": HostFilter, a load and a start");
+            for (const auto& known : {std::optional(host), std::optional<HostLayout>()})
+                require(dry_signal_rule(f, known) ==
+                            (k.dry ? HostDrySignal::present : HostDrySignal::filter_routes),
+                        what + ": the reason");
+        }
+    }
+    // EDGE-3: a mono filter on each channel keeps its dry signal.
+    HostFilter each(8);
+    each.load(HostState{square(1, {route(on, 0, 0)})}, HostLayout{48000, 4, 4});
+    require(test::started(each, {48000, 4, 4}).dry && dry_signal(each, {48000, 4, 4}),
+            "a mono filter on four channels has no dry signal");
+    // EDGE-1: a list, whose entry is chosen at each start by its own rule;
+    // before the host is known, a dry signal while some entry can give one.
+    const auto entry = [](std::uint32_t position, const Configuration& c) {
+        return HostListEntry{position, false, false, "entry", std::make_shared<Configuration>(c)};
+    };
+    auto stereo = cases[0].filter;
+    const auto& crossover = cases[5].filter;
+    for (const bool mixed : {true, false}) {
+        HostState state;
+        auto second = mixed ? stereo : crossover;
+        second.sample_rate = 96000;
+        state.list =
+            std::make_shared<const HostList>(HostList{entry(1, crossover), entry(2, second)});
+        HostFilter f(8);
+        f.load(std::move(state), std::nullopt);
+        require(dry_signal_rule(f, std::nullopt) ==
+                    (mixed ? HostDrySignal::present : HostDrySignal::filter_routes),
+                "a list before the host is known");
+        const HostLayout four{48000, 4, 4};
+        f.activate(f.activation(four));
+        require(dry_signal_rule(f, four) == HostDrySignal::filter_routes &&
+                    !test::started(f, four).dry,
+                "a list's crossover entry has a dry signal");
+    }
+}
+// PLUG-130: a stereo two-way crossover laid out as 4 in, 4 out, with the
+// tweeters on outputs 1 and 2, on a host that sends full-range stereo on
+// inputs 1 and 2. No setting of Bypass or Mix may send a tweeter more of a
+// 100 Hz tone than the filter does.
+void equal_count_crossover() {
+    constexpr int taps = 511;
+    constexpr double pi = std::numbers::pi, rate = 48000, split = 2500;
+    std::vector<double> low(taps);
+    double sum = 0;
+    for (int n = 0; n < taps; ++n) {
+        const double x = n - (taps - 1) / 2.0, w = 2 * pi * n / (taps - 1);
+        const double blackman = .42 - .5 * std::cos(w) + .08 * std::cos(2 * w);
+        low[static_cast<std::size_t>(n)] =
+            blackman * (x == 0 ? 2 * split / rate : std::sin(2 * pi * split / rate * x) / (pi * x));
+        sum += low[static_cast<std::size_t>(n)];
+    }
+    std::vector<float> woofer(taps), tweeter(taps);
+    for (std::size_t n = 0; n < taps; ++n) {
+        woofer[n] = static_cast<float>(low[n] / sum);
+        tweeter[n] = static_cast<float>((n == (taps - 1) / 2 ? 1 : 0) - low[n] / sum);
+    }
+    Configuration c{48000, 4, 4, 0, {}, {}, {}};
+    for (std::size_t o = 0; o < 4; ++o)
+        c.paths.push_back({o < 2 ? tweeter : woofer, {{o % 2, 1}}, {{o, 1}}});
+    const HostLayout four{48000, 4, 4};
+    HostFilter f(8);
+    f.load(HostState{c}, four);
+    constexpr std::size_t block = 512, total = 24 * block;
+    struct Peaks {
+        float tweeters = 0, woofers = 0;
+    };
+    // The loudest sample once the filter has settled, `change` made half way
+    // through and heard to the end, its ramp included.
+    const auto play = [&](const HostSettings& settings, const auto& start, const auto& change) {
+        HostProcessor host(test::started(f, four), block, settings);
+        start(host);
+        std::vector<std::vector<float>> in(4, std::vector<float>(block)), out = in;
+        Peaks peaks;
+        for (std::size_t at = 0; at < total; at += block) {
+            for (std::size_t t = 0; t < block; ++t)
+                in[0][t] = in[1][t] = static_cast<float>(
+                    .5 * std::sin(2 * pi * 100 * static_cast<double>(at + t) / rate));
+            std::vector<const float*> from;
+            std::vector<float*> to;
+            for (std::size_t ch = 0; ch < 4; ++ch) {
+                from.push_back(in[ch].data());
+                to.push_back(out[ch].data());
+            }
+            if (at == total / 2)
+                change(host);
+            audio_thread = true;
+            const bool ok = host.process(from, to, block);
+            audio_thread = false;
+            require(ok, "the crossover refused a block");
+            if (at < 2 * block)
+                continue; // The tone's own start, which holds high frequencies.
+            for (std::size_t t = 0; t < block; ++t) {
+                peaks.tweeters =
+                    std::max({peaks.tweeters, std::abs(out[0][t]), std::abs(out[1][t])});
+                if (at >= total - block)
+                    peaks.woofers =
+                        std::max({peaks.woofers, std::abs(out[2][t]), std::abs(out[3][t])});
+            }
+        }
+        return peaks;
+    };
+    const auto nothing = [](HostProcessor&) {};
+    const auto bypass = [](HostProcessor& h) { h.set_bypass(true); };
+    const auto dry = [](HostProcessor& h) { h.set_mix(0); };
+    const HostSettings plain{}, half{0, .5}, late{0, .5, 256};
+    const auto filtered = play(plain, nothing, nothing);
+    require(filtered.tweeters < 1e-5f && std::abs(filtered.woofers - .5f) < 1e-3f,
+            "the crossover's own output: tweeters " + std::to_string(filtered.tweeters));
+    for (const auto& [what, peaks, silent] :
+         {std::tuple{"Bypass switched on", play(plain, nothing, bypass), true},
+          std::tuple{"started bypassed", play(plain, bypass, nothing), true},
+          std::tuple{"Mix moved to 0%", play(plain, nothing, dry), false},
+          std::tuple{"started at Mix 50%", play(half, nothing, nothing), false},
+          std::tuple{"Mix 50%, Latency 256, then Bypass", play(late, nothing, bypass), true}}) {
+        require(peaks.tweeters < 1e-5f, std::string(what) + ": 100 Hz reaches the tweeters at " +
+                                            std::to_string(peaks.tweeters));
+        require(silent ? peaks.woofers == 0 : std::abs(peaks.woofers - .5f) < 1e-3f,
+                std::string(what) + ": the woofers play " + std::to_string(peaks.woofers));
     }
 }
 // PLUG-23: REAPER gives a VST3 plug-in as many inputs as outputs, so a 2-in,
@@ -1786,6 +1978,27 @@ void saved_state_limit() {
     require(upgraded.failure() && upgraded.failure()->kind == Kind::too_large &&
                 encode_host_state(upgraded.snapshot().view()) == playing,
             "refusing a preview's oversized state did not keep the playing filter");
+    // EDGE-4, EDGE-20: nor does one that holds what nothing plays yet, which
+    // is refused as newer rather than played without it.
+    HostState bank, outputs, box;
+    HostSlot slot;
+    slot.name = "A";
+    slot.filter = std::make_shared<const Configuration>(filter(8));
+    bank.bank = std::make_shared<const HostBank>(HostBank{{}, {slot}});
+    outputs.configuration = box.configuration = filter(8);
+    outputs.outputs.emplace(1);
+    box.never_unfiltered = true;
+    for (auto* state : {&bank, &outputs, &box}) {
+        bool refused = false;
+        try {
+            upgraded.load(std::move(*state), host, install);
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        require(refused && upgraded.failure() && upgraded.failure()->kind == Kind::state_newer &&
+                    encode_host_state(upgraded.snapshot().view()) == playing,
+                "a state that holds what nothing plays was not refused");
+    }
     // The message names earlier versions only for a state they could have
     // saved: one sample beyond, it is simply too large.
     const auto beyond = host_state_size_error(HostState{filter(preview_limit + 1)});
@@ -2680,7 +2893,8 @@ void status_lines() {
         }
     };
     const HostLayout stereo{48000, 2, 2}, crossover_bus{48000, 2, 6};
-    const Configuration a{48000, 2, 2, 0, {}, {}, {{{1, .5f}, {{0, 1}}, {{1, 1}}}}};
+    const Configuration a{
+        48000, 2, 2, 0, {}, {}, {{{1, .5f}, {{0, 1}}, {{0, 1}}}, {{1, .5f}, {{1, 1}}, {{1, 1}}}}};
     auto other_rate = a;
     other_rate.sample_rate = 44100;
     Configuration crossover{48000, 2, 6, 0, {}, {}, {{{1}, {{0, 1}}, {{0, 1}}}}};
@@ -2727,6 +2941,18 @@ void status_lines() {
         check(host_status(split, six, true, {}, true), Status::bypassed,
               "Bypassed: silent, as the filter's inputs and outputs differ.",
               "bypassed, unequal counts");
+    }
+    {
+        // PLUG-130: as many inputs as outputs, but Out 1 plays In 2.
+        auto swapped = a;
+        std::swap(swapped.paths[0].inputs, swapped.paths[1].inputs);
+        HostFilter swap(8);
+        swap.load(HostState{swapped}, stereo);
+        check(host_status(swap, stereo, true, {}, true), Status::bypassed,
+              "Bypassed: silent, as not every output is fed by its own input.",
+              "bypassed, swapped channels");
+        require(host_status(swap, stereo, true, {0, 0}).text.find("dry") == std::string::npos,
+                "Mix 0% is said to play the dry signal of a channel swap");
     }
     check(host_status(f, std::nullopt, true, {}, true), Status::bypassed,
           "Bypassed: no filter is applied.", "bypassed before the host starts");
@@ -3475,7 +3701,7 @@ void long_callbacks_chunked() {
     crossover.paths.push_back({{0.25f, 0.5f}, {{1, 1}}, {{5, 1}}});
     Configuration six{48000, 6, 6, 0, {}, {}, {}};
     for (std::size_t c = 0; c < 6; ++c)
-        six.paths.push_back({{0.5f, -0.25f}, {{c, 1}}, {{5 - c, 1}}});
+        six.paths.push_back({{0.5f, -0.25f}, {{c, 1}, {5 - c, 1}}, {{c, 1}}});
     const auto wide = render(crossover, six, 6, 0, 64);
     same(render(crossover, six, 6, 0, total - first), wide, "one long callback, six inputs");
     // Before the replacement: inputs 1 and 2, delayed, and nothing from the
@@ -3489,7 +3715,9 @@ void long_callbacks_chunked() {
     // signal, so Mix 35% applies, and Gain -3 dB to its share.
     const double gain = std::pow(10.0, -3.0 / 20);
     for (std::size_t i = total - 100; i < total; ++i)
-        require(std::abs(wide[0][i] - (0.35 * gain * (0.5f * in[5][i] - 0.25f * in[5][i - 1]) +
+        require(std::abs(wide[0][i] - (0.35 * gain *
+                                           (0.5f * (in[0][i] + in[5][i]) -
+                                            0.25f * (in[0][i - 1] + in[5][i - 1])) +
                                        0.65 * in[0][i])) < 1e-5,
                 "the six-input filter after the crossfade, frame " + std::to_string(i));
 }
@@ -4001,6 +4229,8 @@ int main(int argc, char** argv) {
             {"failure_reasons", failure_reasons},
             {"speaker_notices", speaker_notices},
             {"unequal_bypass", unequal_bypass},
+            {"own_input_rule", own_input_rule},
+            {"equal_count_crossover", equal_count_crossover},
             {"wider_inputs", wider_inputs},
             {"muting", muting},
             {"control_silence", control_silence},

@@ -61,7 +61,7 @@ number.
 
 | Index | Symbol | Kind | Meaning |
 | --- | --- | --- | --- |
-| 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade) |
+| 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade); leave it at 1 with a filter that protects a speaker driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)) |
 | 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting); hosts show it as Reported latency |
 | 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault |
 | 3… | `in_1` … `in_N` | Audio input | Input channels in order |

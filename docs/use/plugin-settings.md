@@ -15,12 +15,17 @@ suits a filter, and what plays when Convolver is bypassed.
   and 0 frames) Convolver plays the filter as it is, with no added delay.
 - Choose Clip-safe for room correction or a crossover, Auto (Estimated) for
   a reverb, and Manual for a filter you have already levelled.
+- In Convolver's window, a file that would play far too loud starts in Auto
+  (Estimated), and choosing Manual keeps the level you were hearing.
 - At Latency 0, the default, Convolver adds no processing delay. A larger
   Latency uses less processor time, and the host's delay compensation lines
   the tracks up.
-- Bypass fades to the input, delayed by the latency. Where the filter's
-  input and output counts differ, as in a crossover, or where Convolver
-  cannot tell that passing the input is safe, bypass plays silence instead.
+- Bypass fades to the input, delayed by the latency. Where the filter sends
+  some output none of its own input, as most crossovers do, or no filter
+  suits the track, bypass plays silence instead.
+- **Convolver cannot recognise every filter that protects a speaker driver.**
+  Don't use Bypass, or Mix below 100%, with one
+  ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 
 Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
 [bypass](#bypass)
@@ -37,7 +42,7 @@ defaults Convolver plays the filter as it is, with no added delay.
 | --- | --- | --- | --- |
 | **Gain** | −100 to +24 dB | 0 dB | Scales the filtered signal, as the command line's `--gain-db` does. Negative values make room for a filter that boosts some frequencies; positive values make up level. |
 | **Gain mode** | Manual, Auto (Estimated) or Clip-safe (Static) | Manual | Which gain plays: your Gain, or one Convolver works out for each filter ([Gain mode](#gain-mode), below). |
-| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because its Gain mode has no gain for it (see below) still lets Mix's input share through. |
+| **Mix** | 0 to 100% | 100% | The share of filtered sound; the rest is the input, delayed by the latency so the two line up. Where bypass plays silence there is no dry signal, so the mix stays at 100%: when the filter's input and output counts differ or not every output is fed by its own input, and in the cases [bypass](#bypass) lists when no filter plays, a kept filter that does not fit (Mismatch) among them. A filter that is silent only because its Gain mode has no gain for it (see below) still lets Mix's input share through. |
 | **Latency** | 0, 64, 128, 256, 512, 1024, 2048 or 4096 frames | 0 frames | How long Convolver delays the audio, in frames (samples per channel): at 48 kHz, 256 frames is 5.3 ms. At 0 Convolver adds no processing delay; any delay in the filter itself still plays. A larger value uses less processor time, most of all for short filters. It is the command line's `--block-size`. A change during playback leaves a short gap; see [latency and tail](#latency-and-tail). |
 
 ### Gain mode
@@ -53,9 +58,10 @@ defaults Convolver plays the filter as it is, with no added delay.
   than Auto (Estimated), and louder than 0 dB for a filter that can only
   make input quieter.
 
-Each filter gets its own gain when it loads, so loading
-another filter changes the level to suit it, and Gain keeps its value for
-Manual. A filter that plays
+In Auto (Estimated) and Clip-safe (Static), each filter gets its own gain
+when it loads, so loading another filter changes the level to suit it. Gain
+keeps its value for Manual, and the host's own Gain mode control returns to
+it. A filter that plays
 as silence (every tap zero, or below the smallest normal float) has 0 dB
 in both modes. Neither mode is a limiter: input above full scale, such
 as floating-point audio another plug-in makes louder than 0 dBFS, can
@@ -65,6 +71,46 @@ In the window the menu starts the Gain row, whose box then shows the gain
 the mode plays. When Clip-safe (Static) plays a filter far quieter than
 music needs, as it does a long reverb, the note under the Gain row says so
 and suggests Auto (Estimated), as does the log when Clip-safe is chosen.
+
+#### Choosing Manual in the window
+
+Choosing **Manual** in Convolver's window keeps the level you were hearing:
+Gain takes the gain that Auto (Estimated) or Clip-safe (Static) was playing,
+ready to change by ear. The note under the Gain row says so and gives the
+Gain it replaced, in case you want it back: `Taken from Clip-safe. Your
+earlier Manual gain was −6.0 dB.` The note goes when you change Gain or
+Gain mode, load another filter or close the window.
+
+Gain goes from −100 to +24 dB. Where the gain that was playing is above
++24 dB, Gain stops there and the note says so. Where it is below −100 dB,
+Manual would play the filter louder, so nothing changes and the note says
+why: `Still Clip-safe: Manual cannot go as low as −106.0 dB.`
+
+Only the window does this. A Gain mode changed in the host's own controls,
+by a preset or by a project leaves Gain as it is, as does every change in
+LV2, which has no window.
+
+#### A file that would play far too loud
+
+Many reverbs are saved at full scale and play 30 dB or more too loud at the
+default Gain of 0 dB. When you choose a filter file in Convolver's window
+that Auto (Estimated) would turn down by more than 12 dB, while Gain mode is
+Manual and Gain is 0 dB, Convolver changes Gain mode to Auto (Estimated)
+before the filter is heard. The note under the Gain row says so: `Set to
+Auto: this filter would play about 36 dB too loud at 0 dB.` Choose Manual
+to set the level yourself from there.
+
+It happens however you choose the file in the window: **Choose File…**,
+dropping it, **Recent Filters** or **Try an Example**. A preset that holds
+only a filter, as `convolver-preset` makes, counts as a file. It never
+happens for:
+
+- a reopened project, or a preset loaded in the host or holding its own
+  settings, which play as they were saved;
+- **Reload** and **Auto-Reload While Window Is Open**, so once you have
+  chosen Manual at 0 dB for a file, reading it again keeps your choice;
+- a Gain other than 0 dB, or another Gain mode, which are your own choice;
+- LV2, whose files are chosen in the host.
 
 ### Order of the settings
 
@@ -88,7 +134,7 @@ flowchart LR
     mix --> bypass --> out
 ```
 
-Where there is no dry signal, as with a crossover, Mix stays at 100% and
+Where there is no dry signal, as with most crossovers, Mix stays at 100% and
 Bypass fades to silence; the Mix row above and [bypass](#bypass) say when
 that is.
 
@@ -98,7 +144,7 @@ that is.
 | --- | --- | --- |
 | Room correction or a crossover that boosts some frequencies | **Clip-safe (Static)** | No input within full scale can clip, whatever the music |
 | A reverb or another long filter | **Auto (Estimated)** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
-| A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
+| A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter. At a Gain of exactly 0 dB, a file chosen in the window that is [far too loud](#a-file-that-would-play-far-too-loud) starts in Auto (Estimated) instead |
 
 ### Automation
 
@@ -106,8 +152,8 @@ Which settings a host can automate, and how a change sounds:
 
 | Setting | Automation | A change |
 | --- | --- | --- |
-| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play a gain worked out from the filter, so automating Gain moves the control but not the level until you choose Manual |
-| **Mix** | Yes, in every format | Fades over 1.3 ms. Heard only where there is a dry signal: with none, such as for a crossover with more outputs than inputs, Mix stays at 100% ([bypass](#bypass)) |
+| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play a gain worked out from the filter, so automating Gain moves the control but not the level until Gain mode is Manual. Choosing Manual in Convolver's window also sets Gain ([choosing Manual](#choosing-manual-in-the-window)), so choose it before you record automation |
+| **Mix** | Yes, in every format | Fades over 1.3 ms. Heard only where there is a dry signal: with none, such as for most crossovers, Mix stays at 100% ([bypass](#bypass)) |
 | **Bypass** | VST3's Bypass and LV2's `enabled` control, yes; in an Audio Unit, the host's own bypass button | Fades over 1.3 ms; in VST3 at the exact point in the block where the host puts it |
 | **Gain mode** | No: choose it from the menu | Fades like Gain |
 | **Latency** | No, except in LV2 hosts built on JUCE, which automate it anyway | Leaves a short gap ([latency and tail](#latency-and-tail)) |
@@ -151,7 +197,8 @@ block boundaries:
   as it is.
 - The host saves the settings in the project and in presets it saves itself.
   A preset made by `convolver-preset` holds the filter only, so loading it
-  leaves the settings as they are. In VST3 and the Audio Unit, the
+  leaves the settings as they are, unless you choose it in Convolver's window
+  and it would play [far too loud](#a-file-that-would-play-far-too-loud). In VST3 and the Audio Unit, the
   [Convolver log](plugin-status.md#the-convolver-log) lists the settings each
   time the plug-in starts, and again when it restores saved settings (some
   hosts, GarageBand among them, start the plug-in before restoring the
@@ -247,16 +294,29 @@ The host's bypass switch fades over 1.3 ms to the input, delayed by the
 latency so nothing jumps in time, and back. The filter keeps running
 underneath, so switching back loses nothing.
 
-When the filter's input and output counts differ, bypass fades every output
-to silence instead: no output has an unfiltered counterpart, and bypassing a
-crossover must not send full-range audio to a tweeter. What counts is the
-filter, not the track: a 2→6 crossover on a six-channel REAPER track is
-bypassed to silence, and a 2-in, 2-out filter given six inputs and two
-outputs bypasses to inputs 1 and 2. Mix has no effect when the filter's
-counts differ: the sound stays fully filtered at any Mix.
+Some filters have no dry signal. Bypass then fades every output to silence
+instead, and Mix has no effect, so the sound stays fully filtered at any Mix.
+A filter has a dry signal only when both of these hold:
 
-When no filter plays, bypass and Mix pass the input only where Convolver can
-tell that is safe:
+- It has as many inputs as outputs.
+- It feeds every output from the input of the same number: output 1 from
+  input 1, output 2 from input 2 and so on, whatever else it adds. An input at
+  least 40 dB weaker than everything that output plays does not count.
+
+Stereo correction and true-stereo reverb have one. Most crossovers have none,
+because full-range sound can damage a tweeter; nor has a filter that swaps
+channels, copies one input to several outputs or leaves an output unfed. What
+counts is the filter, not the track.
+
+**Convolver cannot recognise every filter that protects a driver.** With one,
+keep Bypass off and Mix at 100%. [Crossovers, Bypass and
+Mix](crossovers-and-bypass.md) explains the danger, the filters Convolver
+misses, how to check yours, and what changed for projects saved with releases
+up to 1.4.99.
+
+### When no filter plays
+
+Bypass and Mix then pass the input only in the first of these cases:
 
 | Situation | Bypass and Mix |
 | --- | --- |
@@ -279,12 +339,14 @@ signal)`. In the window, the tooltips of the status word and (VST3) the
 Bypass checkbox say the same as Status: they say the input passes only where
 bypass passes it, and otherwise that the outputs are silent, and why.
 
-There are two kinds of bypass, and only the first follows these rules:
+### Two kinds of bypass
+
+Only the first of these follows the rules above:
 
 - **Convolver's own Bypass**: its Bypass parameter, the Bypass checkbox
   in the VST3 plug-in's window, and the host's bypass button in hosts that pass it on to the
   plug-in. Convolver stays in the signal path and decides what plays, as
-  above, so a crossover is never fed full-range audio.
+  above.
 - **Switching the effect off in the host**, or taking it offline: some
   hosts then route the track's audio around Convolver, unfiltered, to its
   outputs. Convolver cannot prevent that.

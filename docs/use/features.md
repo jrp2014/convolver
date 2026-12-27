@@ -104,9 +104,10 @@ one choice plays them at every rate, and how to check the package first.
   ([plug-in comparisons](../develop/plugin-testing.md#plug-in-comparisons)).
   A first filter that cannot be loaded plays silence, not your unfiltered
   audio, and a replacement that does not fit leaves the playing filter in
-  place. For filters with different input and output counts, such as a
-  2→6 crossover, Convolver's own bypass fades to silence instead of
-  passing unfiltered audio; a host that takes the plug-in out of the signal
+  place. For filters that do not feed every output from its own input, such as
+  a 2→6 crossover, Convolver's own bypass fades to silence instead of
+  passing unfiltered audio. It [cannot recognise every
+  crossover](crossovers-and-bypass.md#what-convolver-cannot-recognise), and a host that takes the plug-in out of the signal
   path can still route audio around it, so check which kind of bypass your
   host's button uses ([bypass](plugin-settings.md#bypass)). Example
   presets and renders from published releases since 0.13.2 are kept, and
@@ -140,7 +141,10 @@ Also:
   noise-based estimate, or the gain at which no input within full scale can
   clip, worked out from the filter's taps ([settings](plugin-settings.md#settings));
   the command-line tool has `--gain-db auto` and `no-clip`
-  ([gain](command-line.md#gain-and-attenuation)).
+  ([gain](command-line.md#gain-and-attenuation)). A file chosen in the
+  plug-in's window that would play
+  [far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud) is
+  turned down before you hear it.
 - **Dither defaults informed by measurement** for the command-line tool's
   integer output ([dither](command-line-formats.md#integer-formats-dither-and-noise-shaping)).
 - **Free, on macOS, Windows and Linux:** GPL source, no copy protection or

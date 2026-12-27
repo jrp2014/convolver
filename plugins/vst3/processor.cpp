@@ -571,6 +571,7 @@ HostReportFacts Processor::report_facts() const {
     facts.bypassed = shown_bypass_.load();
     facts.log_written = host_log_written();
     facts.chooses_files = chooses_files();
+    facts.turned_down_db = core_.turned_down_db();
 #ifdef __APPLE__
     facts.file_reader = "macOS AudioToolbox";
 #else
@@ -657,9 +658,24 @@ void Processor::chosen_gain_mode(GainMode mode) {
     }
     core_.write_log();
 }
-LoadAnswer Processor::load_chosen(const std::string& path) {
+bool Processor::chosen_manual_gain(const TakenGain& taken) {
+    {
+        const Locked lock(*this);
+        if (restored_at_.load() != taken.restored_at)
+            return false;
+        // Gain first: segment() reads the mode first, so a block that plays
+        // Manual plays this Gain, or the host's newer one.
+        double earlier = taken.earlier_db;
+        gain_db_.compare_exchange_strong(earlier,
+                                         std::clamp(taken.gain_db, min_gain_db, max_gain_db));
+        choose_gain_mode(GainMode::set);
+    }
+    core_.write_log();
+    return true;
+}
+LoadAnswer Processor::load_chosen(const ChosenLoad& chosen) {
     LoadAnswer answer;
-    answer.accepted = load_file(path, answer.settings);
+    answer.accepted = load_file(chosen, answer);
     core_.write_log();
     return answer;
 }
@@ -845,7 +861,8 @@ tresult Processor::load_state(IBStream* stream) {
         return kResultFalse;
     }
 }
-std::optional<HostSettings> Processor::install(HostState next, const HostRequest& request) {
+HostInstance::Installed Processor::install(HostState next, const HostRequest& request,
+                                           const HostInstance::LoudFile& loud) {
     // While active, a prepared replacement is published; inactive, the next
     // activation installs it. A file chosen in the window is refused for not
     // suiting the host only while the host plays audio through the plug-in
@@ -858,19 +875,20 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
     // are played by a processor built for it, so the filter is prepared
     // once; the settings are in place before process() can play it.
     const auto mode_before = gain_mode_.load();
-    const auto installed =
-        core_.install(std::move(next), request, now,
-                      {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
-                       .bypassed = bypass_.load(),
-                       .prepare = latency_preparation_for_tests},
-                      [this](std::unique_ptr<HostProcessor> built,
-                             const HostInstance::Installed& accepted) noexcept {
-                          take(accepted);
-                          core_.playing.offer(std::move(built));
-                          publish_timing(); // As choose_latency() does: the new latency at once.
-                          if (const auto hook = offered_for_tests)
-                              hook();
-                      });
+    auto installed = core_.install(
+        std::move(next), request, now,
+        {.max_frames = static_cast<std::size_t>(processSetup.maxSamplesPerBlock),
+         .bypassed = bypass_.load(),
+         .prepare = latency_preparation_for_tests},
+        [this](std::unique_ptr<HostProcessor> built,
+               const HostInstance::Installed& accepted) noexcept {
+            take(accepted);
+            core_.playing.offer(std::move(built));
+            publish_timing(); // As choose_latency() does: the new latency at once.
+            if (const auto hook = offered_for_tests)
+                hook();
+        },
+        loud);
     // Nothing from here on can throw: the request is accepted, and load()
     // has held the fault signal to match.
     publish_timing();
@@ -892,7 +910,7 @@ std::optional<HostSettings> Processor::install(HostState next, const HostRequest
             choose_latency(saved->latency);
     }
     core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
-    return change.settings;
+    return installed;
 }
 void Processor::take(const HostInstance::Installed& installed) noexcept {
     const auto& change = installed.change;
@@ -913,16 +931,14 @@ void Processor::refused() noexcept {
     core_.refuse(bypass_.load());
     publish_timing();
 }
-bool Processor::load_file(std::string_view chosen, std::optional<HostSettings>& settings) {
-    settings.reset();
+bool Processor::load_file(const ChosenLoad& chosen, LoadAnswer& answer) {
     const Locked lock(*this);
     observe_faults();
-    // A refusal is recorded where it is found and answered below; copying
-    // the path needs memory too, and a first load that runs out fails as a
-    // refusal does (ROBUST-7).
+    // A refusal is recorded where it is found and answered below; a first
+    // load that runs out of memory fails as a refusal does (ROBUST-7).
     const bool accepted = [&] {
         try {
-            return install_chosen(std::string(chosen), settings);
+            return install_chosen(chosen, answer);
         } catch (...) {
             return false;
         }
@@ -933,7 +949,7 @@ bool Processor::load_file(std::string_view chosen, std::optional<HostSettings>& 
     }
     return true;
 }
-bool Processor::install_chosen(const std::string& path, std::optional<HostSettings>& settings) {
+bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
     // PLUG-27: a file that does not suit the host is refused only while the
     // host plays audio through the plug-in. Otherwise its rate and channels
     // may be a placeholder (Audacity sets its window's copy up at 44.1 kHz
@@ -948,13 +964,23 @@ bool Processor::install_chosen(const std::string& path, std::optional<HostSettin
     // PLUG-26: a Convolver .vstpreset too. PLUG-53: a chosen .vstpreset's
     // filter file name, shown beside the preset's own name
     // (HostState::preset_name).
-    auto chosen = read_chosen_request(path, check, *files_);
+    auto chosen = read_chosen_request(load.path, check, *files_);
     if (!chosen.state) {
         const auto& why = chosen.failure;
         core_.filter.reject(why.kind, why.message, chosen.request, why.filter(), why.host);
         return false;
     }
-    settings = install(std::move(*chosen.state), chosen.request);
+    chosen.request.reloaded = load.reloaded;
+    // PLUG-119: the Gain the window shows, with the mode that plays.
+    const HostInstance::LoudFile loud{[this, &load] {
+                                          auto now = settings();
+                                          now.gain_db = load.gain_db;
+                                          return now;
+                                      },
+                                      [this] { gain_mode_.store(GainMode::estimate); }};
+    const auto installed = install(std::move(*chosen.state), chosen.request, loud);
+    answer.settings = installed.change.settings;
+    answer.turned_down = installed.too_loud_db.has_value();
     return true;
 }
 Advice Processor::notice() {
@@ -1066,9 +1092,10 @@ bool Processor::segment(HostProcessor& host, ProcessData& d, int32 start, int32 
     }
     const bool bypass = bypass_.load();
     host.set_bypass(bypass);
+    // PLUG-119: the mode first (chosen_manual_gain()).
+    host.set_gain_mode(gain_mode_.load());
     const double gain = gain_db_.load();
     host.set_gain_db(gain);
-    host.set_gain_mode(gain_mode_.load());
     const double mix = mix_.load();
     host.set_mix(mix);
     const bool processed = host.process(std::span(in).first(static_cast<std::size_t>(inputs_)),

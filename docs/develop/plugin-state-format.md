@@ -18,7 +18,8 @@ in every format. The rest of the adapter contract is in
   container (`.vstpreset`, `.aupreset`, an LV2 preset bundle), whose
   names are permanent.
 
-Contents: [host state](#host-state) · [preset files](#preset-files)
+Contents: [host state](#host-state) ([version 7](#version-7),
+[saving and restoring](#saving-and-restoring)) · [preset files](#preset-files)
 
 ## Host state
 
@@ -78,7 +79,7 @@ state has none, clears the name of the preset before it, and every adapter
 saves it again with the filter. Older builds refuse a version-5 state with
 the "newer" message: jrp accepted that previews up to 0.18.29 cannot open
 projects and presets saved with a name, to be said plainly in the release
-notes. Decoders read all six; encoders write version 1 whenever nothing
+notes. Decoders read all of versions 1 to 6; encoders write version 1 whenever nothing
 new is recorded (every state without settings or a name: the Audio Unit's
 and LV2's states for a filter that came from no named preset), so older
 builds still read those. Every published preview reads version 3, since VST3-4 came
@@ -127,6 +128,97 @@ one read as it is (`detail::read_as_is()`: N inputs, N outputs, path i from
 input i to output i at unity, no delays), any entry's filter that fails the
 checks a single filter meets, and trailing bytes, and checks each count
 against the bytes left before allocating (`native.state`).
+
+### Version 7
+
+Version 7 (EDGE-4, EDGE-20 and EDGE-12; jrp, 26 December 2026) holds up to
+eight filters to choose between, the output settings and **Never play
+unfiltered sound**, with 16-bit and 24-bit samples stored at their own size.
+**No plug-in reads or writes it yet.** They and `convolver-preset` read up to
+`plugin_state_version` (6) and refuse a version 7 state as newer, because
+none of them could play it as saved. The codec reads it only for a caller
+that passes `newest_state_version`. What a plug-in does with each value, and
+the tests that must pass before one writes it, are in the
+[filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
+
+`encode_host_state()` writes it only when the state has a `bank`, `outputs`
+or `never_unfiltered`, or holds one filter or list that passes 64 MiB as
+floats and fits packed. `host_state_size_error()` accepts that last kind only
+from a caller that reads version 7, so today's plug-ins refuse such a filter
+as before. Until something plays them, `HostFilter::load()` refuses a state
+with any of the three. One filter or list beside output settings is
+written as slot A, and a single slot A that says nothing about itself is read
+back as `HostState::configuration` or `list`.
+
+Words are 32-bit and little-endian. A double is two words, the low
+one first. Text is a length in bytes and then UTF-8, zero-padded to whole
+words. All are as in versions 1 to 6. The names of presets, slots and
+outputs hold no control characters. A source name can come from a file whose
+name has one, so whoever sets it calls `slot_source_name()`, which puts a
+space for each and cuts it to length. A list entry's label
+keeps version 6's rule, any valid UTF-8, so no list that a project holds
+today becomes impossible to save.
+
+| Field | Words | Notes |
+| --- | --- | --- |
+| Magic `CNVS`, version 7 | 2 | |
+| Flags | 1 | 2 bypass and 8 settings as before; 4 a failed first load, never with 32; 32 slots, 64 output settings; 128 **Never play unfiltered sound** is recorded, and 256, only with 128, that it is ticked; at least one of 32, 64 and 128; 1, 16 and any other refused |
+| Preset name, settings | as version 6 | So `decode_host_state_header()` reads versions 5 to 7 alike. The name is the whole bank's, for a preset that holds one |
+| **With flag 32: the bank** | | Without it the instance is empty, or has flag 4 |
+| Slot count | 1 | 1 to 8 |
+| Slot that plays | 1 | 0 to 7 for A to H; a slot listed below |
+| Its partner | 1 | A listed slot other than the one that plays; 8, for none, exactly when there is one slot |
+| Matching | 1 | Bit 0 **Match levels**, bit 1 **Match timing**, neither with one slot; bit 2, the delays below are worked out, without which all are zero; other bits refused |
+| **For each slot, in letter order** | | |
+| Letter | 1 | 0 to 7, strictly increasing |
+| Kind | 1 | 1 a filter, 2 a list, 3 no filter; at most one slot of kind 3, and never alone |
+| Marks | 1 | Bit 0 the uncorrected reference, on at most one slot and never on kind 3; bit 1 the slot's name is its preset's, only with a name and two or more slots; other bits refused |
+| Entry | 1 | For a list with Matching's bit 2, which of its stored entries the delay was worked out for: its index, from 0 and below the entry count, not the position the entry itself stores; otherwise 0 |
+| Offset | 2 | A double, −200 to 0 dB: the slot's own offset, a reduction [kept from a comparison](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#level-matching-and-blind-mode), on top of which **Match levels** is worked out; 0 for most |
+| Delay | 2 | A double: the timing delay it plays with or, with one slot, keeps, 0 to 2,000 ms, rounded to a whole sample at the host's rate |
+| Slot name | text | 0 to 200 bytes: the user's name for it or, with bit 1 of its marks, the name of the preset it came from |
+| Source name | text | 0 to 255 bytes: the file's name with its extension, cut as a list entry's label is; 0 where it is not known, and always for kind 3 |
+| **With flag 64: the output settings, for the instance** | | Without it the state holds none, which differs from settings that are all neutral |
+| Output count | 1 | 1 to 256. Outputs of the filter past it are neutral; settings past the filter's outputs are kept |
+| For each output: name | text | 0 to 64 bytes |
+| Trim, Delay | 4 | Two doubles: −24 to 0 dB, and 0 to 50 ms, so delays finer than a sample need no later version |
+| Flags | 1 | Bit 0 polarity inverted, bit 1 mute; other bits refused |
+| **With flag 32: the filters** | | One for each slot of kind 1 or 2, in letter order |
+| A filter | | The version 7 filter record |
+| Or a list | | As version 6 stores one, from its entry count on, with version 7 filter records |
+
+The **version 7 filter record** is the earlier one with two changes:
+
+- **Its loudness** comes first: one word (0 not measured, 1 measured, 2
+  silent) and a double in dB, −100 to 200 and zero unless measured. It is
+  the figure for the filter as stored: one below the range is written as
+  silent and one above it as not measured, and a slot's own offset is
+  limited to its own range, so no filter that plays is impossible to save.
+- **Each impulse** is its tap count, one word for its encoding, and its
+  samples: 0 for 32-bit floats as today, 1 for 16-bit and 2 for 24-bit
+  integers, which stand for their value over 2^15 and 2^23. The integers are
+  two's complement, low byte first, one after another with no gaps, and
+  zero-padded to a whole word at the end. The writer uses one only where
+  decoding gives back every float of that impulse bit for bit (a negative
+  zero or a subnormal, for example, stays float), so packing never changes the sound.
+
+Everything before the output settings is at most `host_state_header_bytes`
+(4,224), so `decode_host_state_header()` gives the slots and their names from
+the start of a state, without its filters. Decoding refuses a letter out of
+order, a slot that plays or a partner that is not listed, a value outside its
+range or not finite, an unknown bit, kind or packing, nonzero padding, and
+trailing bytes, and checks each count against the bytes left before
+allocating. The writer refuses the same before it writes anything, except
+that it brings a figure past its range within it, as above.
+
+`largest_host_state_size()` is the most a state can grow to while it keeps
+its filters: the 4 KiB room for the preset name and settings, every slot's
+name and source at its longest, and settings for every output of its widest
+filter. `host_state_size_error()` refuses a version 7 state by it, so that a
+rename or a trim never makes an accepted state impossible to save
+(`native.state`).
+
+### Saving and restoring
 
 A save (VST3 `getState`, the Audio Unit's `SaveState`, LV2 `save`) takes a
 `HostSnapshot` under the control lock (PERF-26; jrp's review of `7bd024f`):

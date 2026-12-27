@@ -35,7 +35,7 @@ example (some hosts show only the status name in the first column):
 | Waiting for host | `Filter loaded: 44100 Hz, 2 in, 2 out; waiting for audio settings from the host.` (for a file chosen in the window: `Filter selected. Waiting for the host's audio settings.`, see [when a chosen file is checked](plugin-filters.md#loading-a-filter); for a configuration list: `Configuration list loaded (3 entries); waiting for audio settings from the host to choose one.`) |
 | Mismatch (a kept filter that does not suit the host) | `Silent, waiting for 44100 Hz: the host runs at 48000 Hz. Details in the Convolver log.` (`Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out. …` for the channels; `Silent, bypass too, waiting for …` while bypassed) |
 | Audio fault | `Audio fault: output too large, silenced and the filter restarted. Details in the Convolver log.` |
-| Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover) |
+| Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover, and `Bypassed: silent, as not every output is fed by its own input.` for one with equal counts that leaves some output without its own input, such as a stereo two-way crossover with 4 inputs and 4 outputs) |
 
 If a host's own parameter list ever shows an older Status than
 Convolver's window or its log, trust the window and
@@ -47,11 +47,10 @@ transport: a paused or stopped project still reads Active, as the filter is
 ready to play the moment audio arrives. **Silent** replaces Active when
 the filter suits the host but nothing is heard: every value in its IR
 files is zero or too small to play, or the Gain mode cannot work out a
-gain for it, and Mix lets no dry signal through (Mix at 100%, or a filter
-whose inputs and outputs differ). Where Mix still lets the dry signal
-through, the status stays Active and the text says `The filter plays as
-silence: only the dry signal plays` (or `The Gain mode has no gain for this
-filter: only the dry signal plays.`). The window says “Only the dry signal
+gain for it and Mix lets no dry signal through (Mix at 100%, or a filter
+[without a dry signal](plugin-settings.md#bypass)). Where Mix still lets the
+dry signal through, the status stays Active and the text says `The Gain mode
+has no gain for this filter: only the dry signal plays.` The window says “Only the dry signal
 plays.” Silent clears when a filter that sounds loads, or when the
 Gain mode or Mix lets sound through. LV2 hosts show it as running, as
 they do Active. **Bypassed** shows while the host's
@@ -72,8 +71,8 @@ fit reads `Silent, bypass too, waiting for 44100 Hz: the host runs at 48000
 Hz.`, and with no filter loaded it reads `No filter. Bypass is on: audio
 passes unchanged.` whatever Gain and Mix are. Where bypass plays silence,
 after a failed load with no filter kept, with a kept filter that does not
-fit, or when the filter's or the host's inputs and outputs differ, it still
-says so. The
+fit, with a filter [without a dry signal](plugin-settings.md#bypass), or when
+the host's inputs and outputs differ, it still says so. The
 window's report and the Convolver log say what bypass plays. If the plug-in
 could not start the selected filter and then refuses another, the selected
 filter stays silent even with bypass on. A

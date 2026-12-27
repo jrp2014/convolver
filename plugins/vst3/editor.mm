@@ -161,8 +161,14 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
     NSMutableArray<CONVOLVER_SETTING*>* settings = [NSMutableArray array];
     if (CONVOLVER_SETTING* gain = setting(link_, gain_id, ConvolverSettingKind::gain))
         [settings addObject:gain];
-    if (CONVOLVER_SETTING* mode = choice(link_, gain_mode_id, ConvolverSettingKind::gainMode))
+    if (CONVOLVER_SETTING* mode = choice(link_, gain_mode_id, ConvolverSettingKind::gainMode)) {
+        // PLUG-119: the processor takes both together.
+        mode.takeManualGain = ^(double gain) {
+          if (Controller* c = held->controller)
+              c->manual_from_window(gain);
+        };
         [settings addObject:mode];
+    }
     if (CONVOLVER_SETTING* mix = setting(link_, mix_id, ConvolverSettingKind::mix))
         [settings addObject:mix];
     if (CONVOLVER_SETTING* latency = choice(link_, latency_id, ConvolverSettingKind::latency))
@@ -172,10 +178,10 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
     CONVOLVER_SETTING* bypass = setting(link_, bypass_id, ConvolverSettingKind::bypass);
     // A chosen or dropped file goes to the processor by path, through the
     // controller: the processor reads it, as for a state the host restores.
-    ConvolverFileLoader loader = ^BOOL(NSString* path) {
+    ConvolverFileLoader loader = ^BOOL(NSString* path, BOOL reloaded) {
       Controller* c = held->controller;
       const char* utf8 = path.UTF8String;
-      return c && utf8 && c->load_file(utf8) ? YES : NO;
+      return c && utf8 && c->load_file(utf8, reloaded) ? YES : NO;
     };
     view_ = [[CONVOLVER_DIAGNOSTIC_VIEW alloc] initWithFrame:NSZeroRect
                                                       report:report

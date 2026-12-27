@@ -32,7 +32,9 @@ The screenshot shows 1.4.53 in REAPER, playing a configuration list. Later versi
   in one plug-in instance. Set the routing, gain and delay for each driver
   in a [configuration file](docs/use/configuration.md). VST3 and Audio Unit
   support up to 16 inputs and 16 outputs. LV2 offers
-  [fixed layouts](docs/use/plugin-lv2.md#lv2-channel-layouts).
+  [fixed layouts](docs/use/plugin-lv2.md#lv2-channel-layouts). Before you
+  connect a tweeter, read
+  [what Bypass and Mix do](docs/use/crossovers-and-bypass.md).
 - **Reverb.** Load a mono, stereo or four-channel true stereo impulse response.
   Try **Reservoir** to hear a 30-second reverb on a stereo track.
 - **Live updates.** Turn on **Auto-Reload While Window Is Open** and save

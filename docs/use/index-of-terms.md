@@ -20,7 +20,7 @@ of their own.
 | `auto` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
 | Block size, `block-size` | [File rendering](command-line.md#file-rendering), [latency and processor time](processing.md#latency-and-processor-time) |
 | Blocks (partitions) | [How a filter is split](processing.md#how-a-filter-is-split) |
-| Bypass | [Bypass](plugin-settings.md#bypass) |
+| Bypass | [Bypass](plugin-settings.md#bypass), [with a crossover](crossovers-and-bypass.md) |
 | `.cfg` | [Configuration files](configuration.md), [fields](configuration.md#fields-and-their-checks), [examples](configuration-examples.md) |
 | Channel counts | [Channels](plugins.md#channels), [limits](command-line.md#limits) |
 | Clip-safe Gain mode | [Settings](plugin-settings.md#settings) |
@@ -32,11 +32,11 @@ of their own.
 | `convolver-equalizer-apo` | [Equalizer APO export](equalizer-apo.md) |
 | `convolver-preset` | [Make a preset](presets.md#make-a-preset) |
 | Cross-talk cancellation | [A two-by-two matrix](configuration-examples.md#a-two-by-two-matrix) |
-| Crossover | [A crossover example](configuration.md#a-crossover-example), [check a crossover in a host](check-a-crossover-in-a-host.md) |
+| Crossover | [A crossover example](configuration.md#a-crossover-example), [check a crossover in a host](check-a-crossover-in-a-host.md), [Bypass and Mix with one](crossovers-and-bypass.md) |
 | Delays, input and output | [File layout](configuration.md#file-layout), [line up speakers in time](configuration-examples.md#line-up-speakers-in-time) |
 | Diagnostic codes (`syntax`, `missing-asset` and the rest) | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations), [fields](configuration.md#fields-and-their-checks) |
 | `dither`, `dither-seed` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |
-| Dry and wet | [Settings](plugin-settings.md#settings) (Mix) |
+| Dry and wet | [Settings](plugin-settings.md#settings) (Mix), [which filters have a dry signal](plugin-settings.md#bypass) |
 | Equalizer APO | [Equalizer APO export](equalizer-apo.md) |
 | Error messages | [Reading Convolver's messages](troubleshooting.md#reading-convolvers-messages), [troubleshooting](troubleshooting.md) |
 | Estimated Gain mode | [Settings](plugin-settings.md#settings) |
@@ -48,7 +48,7 @@ of their own.
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |
 | Gain above 1 in a route | [A gain above 1](configuration-examples.md#a-gain-above-1) |
-| Gain mode | [Settings](plugin-settings.md#settings) |
+| Gain mode | [Gain mode](plugin-settings.md#gain-mode), [choosing Manual](plugin-settings.md#choosing-manual-in-the-window) |
 | `help`, `version` | [Options](command-line.md#options) |
 | Header line | [File layout](configuration.md#file-layout) |
 | `input`, input files | [Input files](command-line.md#input-files) |

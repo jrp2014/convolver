@@ -323,7 +323,7 @@ if(CONVOLVER_BUILD_NATIVE)
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
-        portable/response_view.cpp)
+        portable/response_view.cpp portable/gain_rules.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -666,6 +666,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # PLUG-10: gain and mix.
         convolver_native_test(native.host_settings convolver_host_settings_tests
             SOURCES tests/native/host_settings_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-20: each output's trim, polarity, mute, solo and delay.
+        convolver_native_test(native.output_stage convolver_output_stage_tests
+            SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # PLUG-9: the editor report and Copy diagnostics.
         convolver_native_test(native.host_report convolver_host_report_tests
             SOURCES tests/native/host_report_tests.cpp LIBRARIES Convolver::host)

@@ -74,6 +74,7 @@
 #include "../native/require.hpp"
 #include "../native/temp_path.hpp"
 #include "../plugins/test_log.hpp"
+#include "gain_rules.hpp"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "presets.hpp"
 #include "processor.hpp"
@@ -81,6 +82,7 @@
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -219,20 +221,26 @@ class Proxy final : public IConnectionPoint {
 // whether every callback came on the UI thread.
 class Host final : public IComponentHandler, public IComponentHandler2 {
   public:
-    tresult PLUGIN_API beginEdit(ParamID) override {
+    tresult PLUGIN_API beginEdit(ParamID id) override {
         note_thread();
+        gesture('b', id);
         return kResultOk;
     }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         note_thread();
+        if (id == refused)
+            return kResultFalse;
         values[id] = value;
         queue(id, value);
         if (hand_back && controller)
             controller->setParamNormalized(id, value);
+        if (id == gain_id && during_gain_edit)
+            std::exchange(during_gain_edit, nullptr)();
         return kResultOk;
     }
-    tresult PLUGIN_API endEdit(ParamID) override {
+    tresult PLUGIN_API endEdit(ParamID id) override {
         note_thread();
+        gesture('e', id);
         return kResultOk;
     }
     tresult PLUGIN_API restartComponent(int32 flags) override {
@@ -260,10 +268,14 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
         return kNotImplemented;
     }
     tresult PLUGIN_API startGroupEdit() override {
-        return kNotImplemented;
+        note_thread();
+        gestures += "( ";
+        return kResultOk;
     }
     tresult PLUGIN_API finishGroupEdit() override {
-        return kNotImplemented;
+        note_thread();
+        gestures += ") ";
+        return kResultOk;
     }
     tresult PLUGIN_API queryInterface(const TUID _iid, void** obj) override {
         QUERY_INTERFACE(_iid, obj, FUnknown::iid, IComponentHandler)
@@ -309,6 +321,13 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     Processor* processor = nullptr;
     Controller* controller = nullptr;
     std::map<ParamID, ParamValue> values, pending;
+    // Appended in parts: GCC 12.3 warns falsely of "b" + a temporary.
+    void gesture(char kind, ParamID id) {
+        gestures += kind;
+        gestures += std::to_string(id);
+        gestures += ' ';
+    }
+    std::string gestures; // "b1 e1 ": begin and end of parameter 1; "( " and ") ": a group.
     std::optional<uint32> latency_read;
     std::thread::id ui_thread = std::this_thread::get_id();
     bool off_thread = false;
@@ -316,6 +335,8 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     // Audacity 4.0.2 (VST3-17): no IComponentHandler2, so no setDirty, and
     // every edit handed straight back to setParamNormalized.
     bool hand_back = false;
+    ParamID refused = kNoParamId;           // The host refuses edits of it, as with a full queue.
+    std::function<void()> during_gain_edit; // What it does before the next one returns.
     int restarting = 0, restarts = 0;
     bool reentered = false, runaway = false;
 };
@@ -1048,6 +1069,228 @@ void float_host() {
     require(failed.empty(), "float host: " + (failed.empty() ? "" : failed.front()));
 }
 
+// PLUG-119: Manual chosen in the window takes over Clip-safe's or
+// Estimated's gain with no block at another level, although the host has
+// not passed the new Gain on yet, and the host is told of one step.
+void manual_from_window() {
+    const auto host_level = [](Pair& pair, bool passes_edits) {
+        const std::vector<float> ones(block, 1.f);
+        return process(pair.p, passes_edits ? &pair.host.pending : nullptr, ones);
+    };
+    for (const auto connection : {Connection::direct, Connection::delaying})
+        for (const auto mode : {GainMode::estimate, GainMode::no_clipping})
+            for (const bool hand_back : {false, true}) {
+                const std::string what = std::string("Manual from the window (") +
+                                         convolver::gain_mode_name(mode) +
+                                         (hand_back ? ", handed back): " : "): ");
+                Pair pair(connection, kRealtime, hand_back);
+                Model m{40, settings_of(-3, 1, 0, mode), false};
+                pair.start(m);
+                pair.settle();
+                for (int i = 0; i < 4; ++i)
+                    host_level(pair, true);
+                const float before = host_level(pair, true).back();
+                const auto report = pair.c.report();
+                require(report && report->gain_played_db && *report->gain_played_db < -20,
+                        what + "the report gives no gain to take over");
+                const auto chosen = convolver::manual_gain(mode, report->gain_played_db, -3);
+                require(chosen.gain_db.has_value(), what + "nothing to take over");
+                pair.host.gestures.clear();
+                require(pair.c.manual_from_window(*chosen.gain_db) == kResultOk, what + "refused");
+                const auto gain = std::to_string(gain_id), other = std::to_string(gain_mode_id);
+                const auto edits = "b" + gain + " e" + gain + " b" + other + " e" + other + " ";
+                require(pair.host.gestures == (hand_back ? edits : "( " + edits + ") "),
+                        what + "the host saw " + pair.host.gestures);
+                // First the blocks before the host's queue reaches process().
+                for (int i = 0; i < 6; ++i)
+                    for (const float v : host_level(pair, i >= 3))
+                        require(std::abs(v - before) < before * 1e-5f,
+                                what + "a sample played " + std::to_string(v) + ", not " +
+                                    std::to_string(before));
+                m.settings.gain_mode = GainMode::set;
+                m.settings.gain_db = *chosen.gain_db;
+                pair.settle();
+                const auto failed = judge(pair, m);
+                require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
+                // A Gain the host automates afterwards wins as ever.
+                pair.host.automate(gain_id, normalized_gain(-6));
+                m.settings.gain_db = -6;
+                pair.settle();
+                const auto after = judge(pair, m);
+                require(after.empty(),
+                        what + "automation: " + (after.empty() ? "" : after.front()));
+            }
+    // A host that refuses the Gain, as with a full queue, keeps the earlier
+    // one: nothing changes, and handing that Gain back is not heard either.
+    for (const bool hand_back : {false, true}) {
+        const std::string what = "Manual from the window, Gain refused by the host: ";
+        Pair pair(Connection::direct, kRealtime, hand_back);
+        Model m{40, settings_of(-3, 1, 0, GainMode::estimate), false};
+        pair.start(m);
+        pair.settle();
+        for (int i = 0; i < 4; ++i)
+            host_level(pair, true);
+        const float before = host_level(pair, true).back();
+        pair.host.gestures.clear();
+        pair.host.refused = gain_id;
+        require(pair.c.manual_from_window(-32) != kResultOk, what + "accepted");
+        pair.host.refused = kNoParamId;
+        const auto gain = std::to_string(gain_id);
+        const auto edits = "b" + gain + " e" + gain + " ";
+        require(pair.host.gestures == (hand_back ? edits : "( " + edits + ") "),
+                what + "the host saw " + pair.host.gestures);
+        pair.host.automate(gain_id, normalized_gain(-3));
+        for (int i = 0; i < 6; ++i)
+            for (const float v : host_level(pair, i >= 3))
+                require(std::abs(v - before) < before * 1e-5f, what + "a sample played " +
+                                                                   std::to_string(v) + ", not " +
+                                                                   std::to_string(before));
+        pair.settle();
+        const auto failed = judge(pair, m);
+        require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
+    }
+    // What the host does before the Gain edit returns is newer than the
+    // choice: a Gain it plays stays, and a project it restores plays as saved.
+    for (const auto connection : {Connection::direct, Connection::delaying})
+        for (const int during : {0, 1, 2, 3}) {
+            const std::string what =
+                std::string("Manual from the window, during the Gain edit ") +
+                std::array{"a louder Gain", "a quieter Gain", "a project at Manual",
+                           "a project at Clip-safe"}[static_cast<std::size_t>(during)] +
+                (connection == Connection::direct ? ": " : ", delayed: ");
+            Pair pair(connection);
+            Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};
+            pair.start(m);
+            pair.settle();
+            m.settings = std::array{
+                settings_of(-10, 1, 0, GainMode::set), settings_of(-50, 1, 0, GainMode::set),
+                settings_of(-60, 1, 0, GainMode::set),
+                settings_of(-5, 1, 0, GainMode::no_clipping)}[static_cast<std::size_t>(during)];
+            pair.host.during_gain_edit = [&] {
+                if (during < 2) {
+                    pair.host.automate(gain_id, normalized_gain(m.settings.gain_db));
+                    pair.play();
+                } else {
+                    require(pair.restore(state_with(rate, m.tap, m.settings, false), false, false),
+                            what + "not restored");
+                }
+            };
+            const auto result = pair.c.manual_from_window(-32);
+            require((result == kResultOk) == (during < 2),
+                    what + "answered " + std::to_string(result));
+            pair.settle();
+            const auto failed = judge(pair, m);
+            require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
+        }
+    // Chosen while the halves are apart, both wait for the next pairing.
+    {
+        Pair pair(Connection::direct);
+        Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};
+        pair.start(m);
+        pair.settle();
+        pair.p.disconnect(&pair.c);
+        pair.c.disconnect(&pair.p);
+        require(pair.c.manual_from_window(-32) == kResultOk &&
+                    gain_mode(pair.c.getParamNormalized(gain_mode_id)) == GainMode::set,
+                "Manual from the window while unpaired: refused");
+        require(pair.p.connect(&pair.c) == kResultOk && pair.c.connect(&pair.p) == kResultOk,
+                "Manual from the window: connected again");
+        m.settings = settings_of(-32, 1, 0, GainMode::set);
+        pair.settle();
+        const auto failed = judge(pair, m);
+        require(failed.empty(),
+                "Manual from the window while unpaired: " + (failed.empty() ? "" : failed.front()));
+    }
+    // The same where the halves are apart and only the controller is restored.
+    {
+        Pair pair(Connection::direct);
+        pair.start({40, settings_of(-3, 1, 0, GainMode::estimate), false});
+        pair.settle();
+        pair.p.disconnect(&pair.c);
+        pair.c.disconnect(&pair.p);
+        pair.host.during_gain_edit = [&] {
+            const auto stream = stream_of(
+                state_with(rate, 40, settings_of(-5, 1, 0, GainMode::no_clipping), false));
+            require(pair.c.setComponentState(stream.get()) == kResultOk,
+                    "Manual from the window while unpaired: not restored");
+        };
+        require(pair.c.manual_from_window(-32) != kResultOk &&
+                    gain_mode(pair.c.getParamNormalized(gain_mode_id)) == GainMode::no_clipping &&
+                    pair.c.getParamNormalized(gain_id) == normalized_gain(-5),
+                "Manual from the window while unpaired: a restore during the Gain edit lost");
+        require(pair.p.connect(&pair.c) == kResultOk && pair.c.connect(&pair.p) == kResultOk,
+                "Manual from the window: connected again after a restore");
+    }
+    // The host's own menu leaves Gain alone.
+    Pair pair(Connection::direct);
+    Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};
+    pair.start(m);
+    pair.c.setParamNormalized(gain_mode_id, normalized_gain_mode(GainMode::set));
+    pair.host.values[gain_mode_id] = normalized_gain_mode(GainMode::set);
+    m.settings.gain_mode = GainMode::set;
+    pair.settle();
+    const auto failed = judge(pair, m);
+    require(failed.empty(), "Manual from the host: " + (failed.empty() ? "" : failed.front()));
+}
+// PLUG-119: a file chosen in the window that is far too loud for the default
+// Gain turns Gain mode to Estimated, and the host's parameter with it.
+void loud_file_from_window(const std::filesystem::path& folder) {
+    constexpr float loud = 100;
+    const auto file = folder / "loud.vstpreset";
+    {
+        auto state = state_with(rate, loud, HostSettings{}, false);
+        state.settings.reset();
+        const auto bytes = convolver::presets::vst3_preset(state);
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    const auto check = [](Pair& pair, const Model& m, const std::string& what) {
+        pair.settle();
+        const auto failed = judge(pair, m);
+        require(failed.empty(),
+                "loud file, " + what + ": " + (failed.empty() ? "" : failed.front()));
+    };
+    for (const auto connection : {Connection::direct, Connection::delaying})
+        for (const bool hand_back : {false, true}) {
+            Pair pair(connection, kRealtime, hand_back);
+            pair.start(initial);
+            pair.settle();
+            pair.host.gestures.clear();
+            require(pair.c.load_file(file.string()), "loud file: refused");
+            const auto id = std::to_string(gain_mode_id);
+            require(pair.host.gestures.find("b" + id + " e" + id + " ") == 0,
+                    "loud file: the host was not told of Gain mode: " + pair.host.gestures);
+            Model m{loud, settings_of(0, 1, 0, GainMode::estimate), false};
+            const auto report = pair.c.report();
+            require(report &&
+                        report->gain_note.find("Set to Auto: this filter would play about") == 0,
+                    "loud file: the note says " + (report ? report->gain_note : std::string()));
+            check(pair, m, "chosen");
+            // Manual and 0 dB, then Reload: the user's choice stands.
+            pair.c.setParamNormalized(gain_mode_id, normalized_gain_mode(GainMode::set));
+            pair.host.values[gain_mode_id] = normalized_gain_mode(GainMode::set);
+            require(pair.c.load_file(file.string(), true), "loud file: reload refused");
+            m.settings.gain_mode = GainMode::set;
+            require(pair.c.report()->gain_note.empty(), "loud file: a note in Manual");
+            check(pair, m, "read again");
+        }
+    // A Gain just set, which has not reached the processor yet, stands.
+    Pair pair(Connection::direct);
+    pair.start(initial);
+    require(pair.c.edit_from_window(gain_id, normalized_gain(-50)) == kResultOk &&
+                pair.p.settings().gain_db == 0,
+            "loud file: the edit reached the processor at once");
+    require(pair.c.load_file(file.string()), "loud file: refused after an edit");
+    check(pair, {loud, settings_of(-50, 1, 0, GainMode::set), false}, "after an edit of Gain");
+    // A project or the host's preset plays as it was saved.
+    Pair restored(Connection::direct);
+    restored.start(initial);
+    const Model saved{loud, HostSettings{}, false};
+    restored.restore(state_with(rate, loud, saved.settings, false), false, false);
+    check(restored, saved, "restored");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1174,6 +1417,8 @@ int main(int argc, char** argv) {
         {"save_before_delivery", save_before_delivery},
         {"choice_before_pairing", choice_before_pairing},
         {"float_host", float_host},
+        {"manual_from_window", manual_from_window},
+        {"loud_file_from_window", [&] { loud_file_from_window(folder); }},
         {"bypass_status", bypass_status},
     };
     std::size_t failed_cases = 0;

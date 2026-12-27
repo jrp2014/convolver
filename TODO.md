@@ -57,7 +57,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-118**, **PLUG-99**, **PLUG-124**, **AU-25** | Keep button accessible names on copy, smaller Mac diagnostic buttons, Windows mixed-DPI opening size, and REAPER Audio Unit keys | AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure, Gain-mode adopt/trim and visually de-emphasised Latency | Design pull request with 560 × 640 pictures first; then implementation and refreshed user-guide screenshots |
+| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | The Gain part is done; the layout follows the agreed pictures, with refreshed user-guide screenshots |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 | **PLUG-131** | Show a Gain that a host has rounded away from 0 as 0, not 0.000001 | Seen in Ardour 8.4; the text is every window's |
 
@@ -138,19 +138,19 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
-  A design pull request with pictures at 560 × 640 (macOS in Light and Dark,
-  Windows in Light: jrp, 26 December 2026) comes first ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)):
+  jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
+  Its Gain part (Manual takes over the calculated gain, and a file that is far
+  too loud starts in Auto) is done, but for a check in REAPER and Logic that
+  host undo after Manual is chosen in the window restores Gain and Gain mode,
+  together or one after the other. What remains otherwise is the layout:
   - the no-filter state with **Try an Example** and a drop cue in plain view;
   - Response's first level (plot, essential controls and principal finding)
     with secondary metrics behind the existing disclosure (problems never go
     behind it) and a clear scroll cue at the workspace edge;
-  - switching from Auto (Estimated) or Clip-safe (Static) to Manual adopts
-    (or trims from) the computed gain instead of snapping back to the old
-    Manual value (jrp, 26 December 2026);
   - Latency visually de-emphasised relative to Gain and Mix, with optional
     CPU context from PERF-2 considered there (jrp, 26 December 2026).
-  **Done when** jrp agrees the pictures, both windows match them with tests,
-  and the user-guide screenshots and prose are refreshed.
+  **Done when** both windows match the pictures with tests, and the
+  user-guide screenshots and prose are refreshed.
 
 ## User experience and distribution
 
@@ -214,16 +214,17 @@ and preserves its
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). **Remains:**
-  window, host switching, saved state (CNVS 7), automation, blind mode,
-  Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  window, host switching, saving a bank (the CNVS 7 codec is built, and no
+  plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
 - [ ] **EDGE-12 — Filters larger than the saved-state limit and compact
   packing.** Compact lossless or narrow-width sample encoding in CNVS 7 so
   multi-rate lists and filter banks fit comfortably under 64 MiB, plus
-  storage for filters above the limit if needed; state-format change needs
-  jrp's decision.
+  storage for filters above the limit if needed. **Remains:** the packing is
+  built in the CNVS 7 codec, for the plug-ins to use with EDGE-4; storage
+  above the limit needs jrp's decision.
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
@@ -341,6 +342,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
 | Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
+| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver | EDGE-20 (tick box) | [What Convolver cannot recognise](docs/use/crossovers-and-bypass.md#what-convolver-cannot-recognise) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

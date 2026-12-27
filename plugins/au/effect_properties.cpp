@@ -294,6 +294,7 @@ HostReportFacts Effect::report_facts(const Diagnostics& d) {
     facts.log_written = d.log_written;
     facts.bypassed = bypass_.load();
     facts.chooses_files = true; // Choose Filter in the window (load_property).
+    facts.turned_down_db = core_.turned_down_db();
 #if defined(CONVOLVER_AU_READER_LIBSNDFILE)
     facts.file_reader = sndfile_version();
 #else
@@ -592,7 +593,7 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         writable = false;
         return noErr;
     }
-    if (id == load_property) {
+    if (id == load_property || id == reload_property) {
         size = sizeof(CFStringRef);
         writable = true;
         return noErr;
@@ -790,8 +791,8 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
 }
 
 // Bypass is stored for Render to apply with HostProcessor::set_bypass: a 1.33 ms
-// ramp to the input delayed by the latency (equal counts) or to silence
-// (unequal counts), with the filter running on underneath. Never a reset.
+// ramp to the input delayed by the latency, or to silence where the filter has
+// no dry signal, with the filter running on underneath. Never a reset.
 OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element,
                              const void* data, UInt32 size) {
     if (scope != kAudioUnitScope_Global)
@@ -850,7 +851,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         }
         return noErr;
     }
-    if (id == load_property) {
+    if (id == load_property || id == reload_property) {
         CFStringRef path = nullptr;
         if (!data || size < sizeof path)
             return kAudioUnitErr_InvalidPropertyValue;
@@ -858,7 +859,7 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         if (!path || CFGetTypeID(path) != CFStringGetTypeID())
             return kAudioUnitErr_InvalidPropertyValue;
         try {
-            return load_file(file_path(path));
+            return load_file(file_path(path), id == reload_property);
         } catch (...) {
             // Out of memory before the failure could be recorded (ROBUST-7);
             // an accepted file has a filter, which this leaves playing.

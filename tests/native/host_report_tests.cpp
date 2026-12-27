@@ -2352,7 +2352,7 @@ void output_routes() {
             "a later path exceeded the output's routing limit");
 
     // A matrix, 3 in → 3 out with crossfeed: two paths reach Out 1 and
-    // Out 2; nothing reaches Out 3, where In 3's dry share plays.
+    // Out 2; nothing reaches Out 3, so there is no dry signal (PLUG-130).
     Configuration matrix{48000, 3, 3, 0, {}, {}, {}};
     matrix.paths = {{{1.f}, {{0, 1}}, {{0, 1}}},
                     {{1.f}, {{1, .3f}}, {{0, 1}}},
@@ -2364,8 +2364,7 @@ void output_routes() {
     const std::vector<std::pair<std::string, std::string>> expected_matrix{
         {"Out 1", "In 1; In 2 ×0.3"},
         {"Out 2", "In 2; In 1 ×0.3"},
-        {"Out 3", "nothing through the filter; In 3 plays here only as Mix's dry share and in "
-                  "bypass"}};
+        {"Out 3", "nothing: silent, in bypass too"}};
     const auto rm = host_report(m, facts(three));
     require(outputs_of(rm) == expected_matrix, "matrix outputs:\n" + joined(outputs_of(rm)));
     // Two paths and the output's own delay: the paths are bracketed, so the
@@ -2548,6 +2547,29 @@ void bypass_follows_status() {
         unknown.bypassed = true;
         all.push_back(
             {"activation failure, layout unknown, bypassed", host_report(f, unknown), true});
+    }
+    {
+        // PLUG-130: as many inputs as outputs, with the channels swapped.
+        auto swapped = filter(44100, 2);
+        std::swap(swapped.paths[0].outputs, swapped.paths[1].outputs);
+        swapped.paths[0].impulse = {4.f}; // Loud enough to clip.
+        HostFilter f(8);
+        f.load(HostState{swapped}, stereo, [](const HostPlayback&) {});
+        const auto r = host_report(f, bypassed(stereo));
+        require(r.plays == "The outputs are silent: not every output is fed by its own input, so "
+                           "the filter has no unfiltered signal to play. Turn bypass off to hear "
+                           "the filter." &&
+                    r.mix_note == "Not every output is fed by its own input, so there is no dry "
+                                  "signal: Mix has no effect, and bypass plays silence.",
+                "a bypassed channel swap: " + r.plays + " | " + r.mix_note);
+        all.push_back({"channels swapped", r, true});
+        // Mix has no effect on it, so the headroom note leaves Mix out too.
+        const auto headroom = [&](double mix) {
+            return fact(host_report(f, facts(stereo, HostSettings{0, mix, 0})), "Theoretical peak")
+                .note;
+        };
+        require(contains(headroom(1), "set Manual gain to ") && headroom(1) == headroom(0),
+                "Mix 0%: " + headroom(0) + " | " + headroom(1));
     }
     {
         // No filter on a track whose inputs and outputs differ.
@@ -2896,24 +2918,15 @@ void window_warnings() {
                 sw.fix == "Check the IR files and their export levels.",
             "a silent filter: " + sw.problem + " / tone " +
                 std::to_string(static_cast<int>(sw.tone)));
-    // DIAG-40: where Mix lets the dry signal through, the outputs are not
-    // silent, so the status stays Active (in the warning colour, for the
-    // problem the box gives); bypass still shows Bypassed, and a refused
-    // file leaves the kept filter's Silent on the badge.
-    const auto dry = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
-    const auto dw = view::window_content(&dry, true, true);
-    require(dry.status.status == HostStatus::active && dw.status_name == "Active" &&
-                dw.tone == view::StatusTone::warning && dw.boxed(),
-            "a silent filter at Mix 50%: " + dw.status_name);
-    // The message and the Status line say what is heard (second outside
-    // review of #656).
-    require(dw.plays == "Only the dry signal plays." &&
-                contains(dry.status.text, "The filter plays as silence: only the dry signal plays"),
-            "a silent filter at Mix 50% does not say the dry signal plays: " + dw.plays + " / " +
-                dry.status.text);
-    require(view::window_content(&sr, true, true).plays.empty() &&
-                !contains(sr.status.text, "dry signal"),
-            "a Silent filter at Mix 100% says the dry signal plays");
+    // PLUG-130: no input reaches its outputs, so it has no dry signal and is
+    // Silent at any Mix; bypass still shows Bypassed, and a refused file
+    // leaves the kept filter's Silent on the badge.
+    const auto half_silent = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
+    for (const auto* report : {&sr, &half_silent})
+        require(report->status.status == HostStatus::silent &&
+                    view::window_content(report, true, true).plays.empty() &&
+                    !contains(report->status.text, "dry signal"),
+                "a silent filter says the dry signal plays: " + report->status.text);
     auto bypassed_facts = facts(stereo);
     bypassed_facts.bypassed = true;
     require(host_report(silent, bypassed_facts).status.status == HostStatus::bypassed,
@@ -2930,14 +2943,6 @@ void window_warnings() {
                 kw.message_tone() == view::StatusTone::failure &&
                 !contains(kw.filter_note(), "Still playing") && contains(kw.plays, "plays silence"),
             "a refusal while a silent filter is kept: " + kw.status_name + " / " + kw.plays);
-    const auto dry_kept = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
-    require(
-        dry_kept.playback_status == HostStatus::active &&
-            !contains(dry_kept.filter_note(), "Still playing") &&
-            contains(dry_kept.plays, "“zeros.wav” is still selected. Only the dry signal plays") &&
-            !contains(dry_kept.explanation, "keeps playing"),
-        "refusal with a silent filter at Mix 50%: " + dry_kept.filter_note() + " / " +
-            dry_kept.plays);
     // A filter that plays: Active stays green, with no box.
     HostFilter plays(8);
     plays.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
@@ -2953,7 +2958,9 @@ void window_warnings() {
     for (int i = 0; i < 2; ++i)
         huge.paths.push_back({{3e38f}, {{0, 1}}, {{0, 1}}});
     HostFilter loud(8);
-    loud.load(HostState{huge}, mono, [](const HostPlayback&) {});
+    loud.load(
+        HostState{huge}, mono, [](const HostPlayback&) {},
+        HostRequest{HostFilterSource::file, "/filters/loud.wav"});
     for (const auto mode : {GainMode::no_clipping, GainMode::estimate}) {
         const HostSettings s{0, 1, 0, mode};
         const auto r = host_report(loud, facts(mono, s));
@@ -2996,6 +3003,21 @@ void window_warnings() {
     const auto manual = host_report(loud, facts(mono));
     require(manual.problem.empty() && manual.gain_note.empty(),
             "Manual has a gain: " + manual.problem);
+    // The same with a file refused meanwhile: the kept filter's name, and
+    // that only the dry signal plays.
+    try {
+        loud.load(
+            HostState{filter(44100, 1)}, mono, [](const HostPlayback&) {},
+            HostRequest{HostFilterSource::file, "/filters/other-rate.cfg"});
+    } catch (const std::invalid_argument&) {
+    }
+    const auto dry_kept = host_report(loud, facts(mono, half));
+    require(
+        dry_kept.playback_status == HostStatus::active &&
+            !contains(dry_kept.filter_note(), "Still playing") &&
+            contains(dry_kept.plays, "“loud.wav” is still selected. Only the dry signal plays") &&
+            !contains(dry_kept.explanation, "keeps playing"),
+        "refusal with no gain at Mix 50%: " + dry_kept.filter_note() + " / " + dry_kept.plays);
 }
 
 int main() {

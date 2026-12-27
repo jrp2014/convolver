@@ -77,7 +77,9 @@ VST3 plug-ins, `Convolver.vst3`
 
 **Crossover safety.** Convolver can mute the outputs to protect your
 speakers. The host's own bypass can send full-range audio to individual
-drivers. Don't use the host's bypass while checking the [routing](plugin-settings.md#bypass).
+drivers, and so can Convolver's Bypass and Mix with a crossover it [cannot
+recognise](crossovers-and-bypass.md#what-convolver-cannot-recognise). Don't use them
+while checking the [routing](plugin-settings.md#bypass).
 
 <details markdown="1">
 <summary>Other causes, channel exceptions and log messages</summary>
@@ -89,11 +91,13 @@ drivers. Don't use the host's bypass while checking the [routing](plugin-setting
 | A project was opened at another rate or layout | Set the host back to the rate and layout the filter was made for, and the filter returns (LV2: reopen the session at them); saving in between keeps the filter ([details](plugin-filters.md#when-a-filter-does-not-fit)) |
 | No filter is loaded, and the input and output counts differ (a crossover, for example) | Choose a filter in Convolver's window, or load a preset |
 | The project was saved after its first filter failed | Choose or load a matching filter |
-| Bypass is on, and the filter's input and output counts differ | Switch bypass off |
+| Bypass is on, and the filter's input and output counts differ or it does not feed every output from its own input | Switch bypass off ([bypass](plugin-settings.md#bypass)) |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | The window says “The filter produces no sound” or Status says “The filter plays as silence” | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |
 | A reverb is almost silent in Gain mode Clip-safe | Clip-safe turns a filter down by its worst case, which for a long reverb can be 30 to 40 dB below what music needs; the note under the Gain row says so. Choose Auto (Estimated), or Manual with a Gain a few decibels below Estimated's gain ([settings](plugin-settings.md#settings)) |
+| Gain mode changed to Auto when you chose a file | The file would have played more than 12 dB too loud at a Gain of 0 dB, so Convolver turned it down; the note under the Gain row says by how much. Choose Manual to set the level yourself, starting from the gain that plays ([a file that would play far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud)) |
+| Choosing Manual changed your Gain | In Convolver's window Manual takes over the gain that Auto or Clip-safe was playing, so the level does not jump. The note under the Gain row gives your earlier Gain: type it in the box to have it back, or use the host's own Gain mode control, which leaves Gain alone ([choosing Manual](plugin-settings.md#choosing-manual-in-the-window)) |
 | Status is Silent and says "Silent: the Gain mode has no gain for this filter." | Gain mode is Estimated or Clip-safe, and the filter's taps are so large that no gain can be worked out for it; Convolver's window says so in an orange box. Check how the IR files were exported or scaled, and export them again at a sensible level. In Clip-safe, the box names Auto (Estimated) when that mode has a gain for the filter ([settings](plugin-settings.md#settings)) |
 | The filter plays but some channels are missing, and Status ends "plug-in inputs … ignored" | The track gives more inputs than the filter reads: it reads the first ones only. Put the source on those inputs ([channels](plugins.md#channels)) |
 | Status says "Filter loaded" but the output is silent | The [Convolver log](plugin-status.md#the-convolver-log) (the host's log for LV2) says whether the host sent audio while Convolver was not running, and in VST3 whether it gave Convolver no input or nowhere to write its output, and how often, once the host saves the project or stops the plug-in, or while Convolver's VST3 or Audio Unit window is open. Check the track's routing and Convolver's pins; report audio sent while Convolver was not running to the host's developers |

@@ -35,7 +35,8 @@ and are maintained here.
   ([below](#default-routings)), and Convolver says so.
 - Bypass ramps over 1.33 ms (64 samples at 48 kHz) to the input delayed by
   the latency, or to silence when there is no dry signal: the filter's
-  counts differ, or with no filter playing, the host's or a kept filter's
+  counts differ or it does not feed every output from its own input, or with
+  no filter playing, the host's or a kept filter's
   differ, or a load failed and no filter is kept ([bypass](#bypass)).
 - Gain and mix are host parameters whose defaults keep the sound unchanged
   ([settings](#settings)), in every format.
@@ -404,8 +405,8 @@ format changes without being chosen again.
   one.", the List entry line says none is chosen yet, the facts under the
   filter's name give the entries' rates and channels and the longest
   length, and no entry's routing, tail, headroom or gain figure is shown;
-  Mix's note says there is no dry signal only when no entry has as many
-  inputs as outputs (`native.host_report` `kept_list`).
+  Mix's note says there is no dry signal only when no entry can give one (`native.host` `own_input_rule`,
+  `native.host_report` `kept_list`).
   Saving writes the
   whole list, state version 6 ([state format](plugin-state-format.md#host-state)),
   never which entry played. `filter_identity` and name offers use the
@@ -449,7 +450,7 @@ rules it follows.
 | State | What plays (active, Bypass off) | What is saved | Status |
 | --- | --- | --- | --- |
 | **Empty:** nothing accepted, or an empty state accepted | Equal host counts: identity, at the level Gain and Mix give it. Unequal: silence | No filter | No filter |
-| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter's own counts are equal | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
+| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter has a [dry signal](#bypass) | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
 | **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 or the Audio Unit (PLUG-84), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
@@ -506,8 +507,8 @@ message, so the status never reads Active with no processor playing
 
 | Event | Empty | Active | Kept | Failed | Tests |
 | --- | --- | --- | --- | --- | --- |
-| Bypass | The untouched input where the host's counts are equal, else silence | The input where the filter's counts are equal, else silence | Silence (PLUG-84) | Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
-| Mix below 100% | The input at the level Gain and Mix give it, where the counts are equal | The filter with the dry share, where its counts are equal | Silence (PLUG-84) | Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
+| Bypass | The untouched input where the host's counts are equal, else silence | The input where the filter has a dry signal ([bypass](#bypass)), else silence | Silence (PLUG-84) | Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `own_input_rule`, `equal_count_crossover`, `status_lines`; `native.host_report` `cases` |
+| Mix below 100% | The input at the level Gain and Mix give it, where the counts are equal | The filter with the dry share, where it has a dry signal | Silence (PLUG-84) | Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
 | Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | The affected samples or call play silence | The same, and an overflow restarts the filter | Silence | Silence | `native.host` `processing_faults`; harness `nonfinite-input` |
 
 Only an accepted filter or empty state moves an instance out of Failed;
@@ -537,9 +538,9 @@ first match wins:
 4. Active, or Waiting for host before the host's configuration is known.
    Active becomes Silent when the filter's outputs are silent and no dry
    signal plays (DIAG-40, jrp, 13 December 2026): every value in its IR
-   files is zero or too small to play (`filter_plays_silence()`), or the
-   Gain mode has no gain for it, and Mix is 100% or the filter's counts
-   differ. With Mix's dry share audible it stays Active, and the report
+   files is zero or too small to play (`filter_plays_silence()`), so it has no
+   dry signal either (PLUG-130), or the Gain mode has no gain for it, and Mix
+   is 100% or the filter has no dry signal. With Mix's dry share audible it stays Active, and the report
    says only the dry signal plays. `host_status_value()` with the settings
    gives it; LV2's port shows running for it, as for Active.
 5. Load failed after a failed load.
@@ -675,11 +676,21 @@ Bypass ramps over 1.33 ms to the dry signal and back, with the dry path
 delayed by the reported latency so wet and dry line up. Wet processing carries
 on during bypass, so switching back does not lose history.
 
-Which counts decide is what plays (`dry_signal_rule()` in `host.hpp`):
+What decides is what plays (`dry_signal_rule()` in `host.hpp`):
 
-- **A filter plays:** its own counts, not the host's. A 2→6 crossover on a
-  6-in, 6-out bus has no dry signal; a 2→2 filter on a 6-in, 2-out bus has
-  one.
+- **A filter plays:** its own counts, not the host's, and its routes
+  (PLUG-130). It has a dry signal only with as many inputs as outputs, and
+  when every output is fed by the input of its own number: that input's
+  combined response, route gains included, holds more than 1/10,000 (−40 dB)
+  of the output's sum of squared taps (`own_input_share`; `own_dry()`, found
+  once per accepted filter with its other figures). 24-bit dither in an unused
+  cell of a crossover's matrix is therefore not a feed; 16-bit dither can add
+  up to one over 65,536 taps or more. A 2→6 crossover on a 6-in, 6-out bus
+  has no dry signal, nor has a stereo two-way with 4 inputs and 4 outputs; a stereo correction on a
+  6-in, 2-out bus has one. The routes cannot tell every crossover from room
+  correction: one that sums its inputs into every output, or one driver's own
+  filter, has a dry signal
+  ([what users are told](../use/crossovers-and-bypass.md#what-convolver-cannot-recognise)).
 - **No filter plays, none loaded:** the host's counts.
 - **A kept filter does not suit the host** (another rate, say): no dry
   signal, whatever the counts (PLUG-84, jrp, 6 December 2026, replacing
@@ -700,7 +711,7 @@ Which counts decide is what plays (`dry_signal_rule()` in `host.hpp`):
 Each prepared filter carries the answer: `HostPlayback` holds the
 configuration and whether it has a dry signal, and `HostFilter::activation()`,
 the `HostFilter::load()` install callback and `HostProcessor` take it.
-`filter_playback()` gives a playing filter its own counts' answer and
+`filter_playback()` gives a playing filter its own answer and
 `unfiltered_playback()` the answer for no filter; processing, bypass, Mix and
 the diagnostics all follow that flag, never the shape of the silent
 configuration. A failed first load while the instance plays mutes the
@@ -717,11 +728,13 @@ Bypass here is the plug-in's own bypass parameter. A host that removes the
 effect from its signal path (off, offline, or its own pass-through) routes
 around the plug-in, and no adapter can stop that.
 
-- **Equal input and output counts:** the dry signal is input *c* on output *c*.
+- **With a dry signal:** it is input *c* on output *c*.
 - **Unequal counts:** every output ramps to silence. No output has an unfiltered counterpart: bypassing a 2→6
   crossover must not send full-range audio to a tweeter, and a 1→2 filter that
   forks a mono input to two outputs cannot tell which output the input belongs
   on. This matches the contract for an empty instance with unequal counts.
+- **Equal counts, but some output not fed by its own input:** every output
+  ramps to silence, as with unequal counts (PLUG-130).
 
 `HostProcessor` implements this, so every adapter that drives it through
 `set_bypass` follows the rule; the PLUG-2 `bypass` case checks it. An adapter
@@ -778,7 +791,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   figure from `estimate_attenuation()`, its noise estimate and its
   no-clipping bound, the figures `convolver --gain-db auto` and `no-clip`
   apply. The bound holds for input within full scale; Clip-safe is not a
-  limiter, so floating-point input above full scale can still clip. Gain keeps its value meanwhile and plays again in Manual mode. The
+  limiter, so floating-point input above full scale can still clip. Gain keeps
+  its value meanwhile and plays again in Manual mode; only Manual chosen in
+  Convolver's own window sets it
+  ([Gain from the window](#gain-from-the-window)). The
   figures are applied as they are, never clamped to Gain's range, and each
   filter carries its own (`FilterGains` in `HostPlayback`). In a
   replacement the new filter starts at its own gain in every mode, without
@@ -827,7 +843,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   Not automatable, like Latency.
 - **Mix** is the filtered share, 0 to 1, of the output before bypass; the
   rest is the latency-aligned dry signal that bypass uses. Without a dry
-  signal ([bypass](#bypass): unequal counts, a load failed and no filter
+  signal ([bypass](#bypass): unequal counts, an output its own input does not
+  feed, a load failed and no filter
   is kept, or a kept filter does not suit the host) the mix is always 1, and
   the window report's `mix_note` field says why; the macOS window shows it
   under Mix and dims the Mix slider (PLUG-22).
@@ -1034,6 +1051,66 @@ the plan's Gain modes (12 November 2026); its meters follow later
   from its own thread and a load preparing a filter must not hold it up;
   while another call holds the lock, it returns the value it last read
   ([calls that do not wait](#calls-that-do-not-wait-for-the-control-lock)).
+
+### Gain from the window
+
+PLUG-119 (jrp, 26 December 2026,
+[plan](../project/plans/2026-12-26-simpler-first-use.md)). Two rules apply to
+what a user does in Convolver's own window, and to nothing else: not to the
+host's controls, automation, a restored project, a preset with settings, or
+LV2. Both are shared code in
+[`gain_rules.hpp`](../../portable/gain_rules.hpp), so every window behaves
+and words its notes alike.
+
+- **A file that is far too loud.** A chosen file whose estimate is below −12
+  dB (`loud_file_db`) changes Gain mode to Estimated when the mode is Manual
+  and Gain is 0 dB (`too_loud_db()`; within 0.005 dB, as a host may hand 0
+  back a little off). The adapter passes `HostInstance::install()` a
+  `LoudFile`: how to read its settings, and how to store the new mode. The
+  mode changes after the filter is prepared and before it is offered, and the
+  processor takes the two as one (`HostProcessor::bring_gain_mode()`): the
+  file plays at the estimate from its first frame (unless Gain mode is chosen
+  or restored again before that: `drop_brought_gain_mode()`), also in a block
+  whose callback had already read Manual, and what plays until then keeps its
+  gain, while an earlier crossfade ends and through its own fade-out, since
+  its own estimate could be louder. A load refused later in the transaction
+  changes nothing.
+  - It applies to a file the window chose, a bundled example and a preset
+    without settings. `HostRequest::reloaded` marks Reload and Auto-Reload,
+    which never change the mode. A configuration list with no entry for the
+    host yet uses the entry it suggests.
+  - The report's `gain_note` says so until another request is accepted or
+    the mode changes (`HostInstance::turned_down_db()`), and one line goes to
+    the log. The host is told of the mode as of any other edit. The Linux
+    window program (PLUG-112, not in any release) loads files the same way
+    but does not show the note yet.
+- **Choosing Manual.** The window sets Gain to the gain that plays
+  (`gain_played_db`), then the mode (`manual_gain()`). The value is the
+  nearest float not above the figure, so that Clip-safe's bound still holds.
+  Above +24 dB it stops there. Below −100 dB the choice is refused with a
+  note, since the range's end would be louder. The window keeps the note
+  (`ManualGainNote`): it goes when Gain, the mode or the filter changes, or
+  with the window, and is never saved.
+- **No block may play Manual chosen in the window at the old Gain.** Gain
+  reaches a VST3 processor through the host's parameter queue, a block or more
+  after the mode, which the controller hands over directly. So the controller
+  gives the host the Gain edit, then calls
+  `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
+  while the audio thread reads the mode and then Gain. Then the host gets the
+  mode edit, in one group with Gain's, and the queue brings the same Gain
+  later. A host's redo of that group is the host's own change: its mode can
+  arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
+  its mode parameter, and `Render` reads them the other way round.
+- **What the host does during the Gain edit wins.** A host that refuses the
+  edit still has the earlier Gain, so Gain and Gain mode both stay as they
+  were. A project restored, or the two halves paired, before the edit returns
+  ends the choice. A Gain the host plays by then stays, under Manual.
+- **Tests.** `native.window_model` (`manual_gain_tests`: ranges, rounding,
+  notes and when they go), `native.host_instance` (`loud_file_rule`, and
+  `loud_file_turned_down`, which plays the replacement), `vst3.sync`
+  (`manual_from_window`, sample by sample with a host that delays its queue,
+  and `loud_file_from_window`), `au.adapter` (`chosen_loud_file`) and both
+  systems' window tests.
 
 ## Channel layouts
 

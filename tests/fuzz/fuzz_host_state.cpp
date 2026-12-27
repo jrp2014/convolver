@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Embedded host state decoding. Accepted state must re-encode to the same bytes,
-// and decoding through a reader callback (PERF-53) must reach the same verdict
-// and state without reading past the declared size.
+// Embedded host state decoding, version 7 included. Accepted state must re-encode
+// to the same bytes, or from version 7, whose writer packs samples and writes an
+// earlier version where one says as much, to bytes that do; and decoding through a reader
+// callback (PERF-53) must reach the same verdict and state without reading past the declared size.
 #include "convolver/host.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -15,9 +17,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::vector<std::byte> again;
     bool accepted = false;
     try {
-        const auto state = convolver::decode_host_state(bytes);
+        const auto state = convolver::decode_host_state(bytes, convolver::newest_state_version);
         again = convolver::encode_host_state(state);
-        if (again.size() != size || std::memcmp(again.data(), data, size) != 0)
+        if (again.size() != convolver::encoded_host_state_size(state))
+            std::abort();
+        if (size > 4 && data[4] == 7) {
+            const auto read = convolver::decode_host_state(again, convolver::newest_state_version);
+            if (convolver::encode_host_state(read) != again)
+                std::abort();
+            // The names, read from the start alone, are the whole state's.
+            const auto start = bytes.first(std::min(size, convolver::host_state_header_bytes));
+            const auto header =
+                convolver::decode_host_state_header(start, size, convolver::newest_state_version);
+            if (state.bank && header.slots.size() != state.bank->slots.size())
+                std::abort();
+        } else if (again.size() != size || std::memcmp(again.data(), data, size) != 0)
             std::abort();
         accepted = true;
     } catch (const std::invalid_argument&) {
@@ -33,7 +47,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     };
     bool streamed = false;
     try {
-        const auto state = convolver::decode_host_state(size, read);
+        const auto state =
+            convolver::decode_host_state(size, read, convolver::newest_state_version);
         if (convolver::encode_host_state(state) != again)
             std::abort();
         streamed = true;

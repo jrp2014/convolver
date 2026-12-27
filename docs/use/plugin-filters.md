@@ -68,7 +68,9 @@ host's preset menu loads it. Its filter must suit the host's rate and
 channels as any preset's must, and the Gain, Gain mode, Mix and Latency
 saved in it apply too; the host is told, so its controls and the saved project show
 them. A preset made by `convolver-preset` holds only a filter and leaves
-the settings as they are. A preset a host saved at the default
+the settings as they are, except that one far too loud for the default Gain
+is turned down as a file is
+([details](plugin-settings.md#a-file-that-would-play-far-too-loud)). A preset a host saved at the default
 settings (0 dB, Manual, 100%, 0 frames) sets them back to the defaults, as the
 host's own preset menu does. One saved at the defaults by an earlier
 version holds no settings, since that version recorded only settings that

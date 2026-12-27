@@ -599,10 +599,9 @@ void empty_instance(const Context& x) {
 }
 
 // Bypass ramps over 64 samples to the input delayed by the reported latency
-// (input c to output c), and back. With unequal counts bypass ramps every
-// output to silence instead (owner's decision, 22 October 2026).
-void bypass(const Context& x) {
-    const auto& a = x.c();
+// (input c to output c), and back. Where `a` has no dry signal bypass ramps
+// every output to silence instead (owner's decision, 22 October 2026).
+void bypass_with(const Context& x, const Configuration& a, bool has_dry) {
     const auto ni = a.input_channels, no = a.output_channels;
     const std::size_t on = 900, off = 1800;
     auto s = x.start(&a);
@@ -621,7 +620,7 @@ void bypass(const Context& x) {
         if (t >= on)
             mix = std::clamp(mix + (t < off ? 1. / 64 : -1. / 64), 0., 1.);
         for (std::size_t c = 0; c < no; ++c) {
-            const double dry = ni == no && t >= latency && t - latency < x.f.frames()
+            const double dry = has_dry && t >= latency && t - latency < x.f.frames()
                                    ? x.f.input[(t - latency) * ni + c]
                                    : 0;
             expected[t * no + c] = (1 - mix) * wet[t * no + c] + mix * dry;
@@ -629,6 +628,20 @@ void bypass(const Context& x) {
     }
     close(out, expected, no, "through bypass");
     x.adapter.destroy();
+}
+void bypass(const Context& x) {
+    bypass_with(x, x.c(), x.c().input_channels == x.c().output_channels);
+}
+// PLUG-130: as many inputs as outputs, but each output fed by another's
+// input, as a crossover's tweeters can be: bypass plays silence.
+void bypass_crossed(const Context& x) {
+    auto a = x.c();
+    if (a.input_channels != a.output_channels || a.output_channels < 2)
+        throw Skipped("the fixture's channels cannot be crossed");
+    for (auto& path : a.paths)
+        for (auto& route : path.outputs)
+            route.channel = (route.channel + 1) % a.output_channels;
+    bypass_with(x, a, false);
 }
 
 // Reset clears all history: exact silence afterwards, then the filter plays
@@ -749,6 +762,7 @@ int run(Adapter& adapter, const std::filesystem::path& listing, const Options& o
         check(at("failed-initial-load"), [&] { failed_initial_load(x); });
         check(at("empty-instance"), [&] { empty_instance(x); });
         check(at("bypass"), [&] { bypass(x); });
+        check(at("bypass-crossed"), [&] { bypass_crossed(x); });
         check(at("reset"), [&] { reset(x); });
         check(at("silence-flags"), [&] { silence_flags(x); });
         check(at("nonfinite-input"), [&] { nonfinite_input(x); });

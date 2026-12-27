@@ -169,7 +169,9 @@ quarter of it a quarter of a second later, so you hear each sound once
 more, quieter.
 
 At the default Gain mode, Manual, Convolver plays your Gain and does not
-lower the level for you. With your own filters, leave headroom, turn down
+lower the level for you, except that a file you choose in Convolver's window
+that would play [far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud)
+starts in Auto (Estimated). With your own filters, leave headroom, turn down
 **Gain**, or choose the Gain mode **Clip-safe (Static)** (room correction
 and crossovers) or **Auto (Estimated)** (reverbs), which set the level for
 each filter
@@ -256,8 +258,9 @@ Active once the filter plays.
   tail that is still sounding; hosts differ in when they line the audio up
   again ([latency and tail](plugin-settings.md#latency-and-tail)).
 - A host's own switch that turns an effect off or offline can route audio
-  around Convolver unfiltered, unlike Convolver's bypass. With a crossover
-  that can send full-range audio to a tweeter ([bypass](plugin-settings.md#bypass)).
+  around Convolver unfiltered. With a crossover that can send full-range
+  audio to a tweeter, and so can Convolver's own Bypass and Mix with some
+  crossovers ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 - VST3 and the Audio Unit take 1 to 16 channels per side. For LV2,
   choose a [fixed layout](plugin-lv2.md#lv2-channel-layouts).
 - Processing is single precision, including in hosts that use 64-bit buffers.

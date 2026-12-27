@@ -58,4 +58,9 @@ inline constexpr AudioUnitPropertyID response_property = 64007;
 // EDGE-2 step 7: write-only, global. A UInt32 of any value: the window
 // stopped showing Response or closed, so the analysis in progress stops.
 inline constexpr AudioUnitPropertyID stop_response_property = 64008;
+// PLUG-119: write-only, global. load_property for the window's Reload and
+// Auto-Reload: the same file read again, which never changes Gain mode, as a
+// file chosen anew can when it is far too loud (HostInstance::LoudFile).
+// Listeners are told of load_property.
+inline constexpr AudioUnitPropertyID reload_property = 64009;
 } // namespace convolver::au
