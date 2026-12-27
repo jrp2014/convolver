@@ -77,7 +77,7 @@ void output_route_tests() {
     facts.host = layout;
     facts.running = true;
     const auto report = host_report(filter, facts);
-    const auto c = window_content(&report, true, true);
+    const auto c = window_content(&report, true, Examples::listed);
     std::vector<std::pair<std::string, std::string>> outputs;
     for (const auto& line : c.reference)
         if (line.first.starts_with("Out "))
@@ -92,7 +92,7 @@ void output_route_tests() {
 
 void content_tests() {
     const auto fields = sample_report();
-    const auto c = window_content(&fields, true, true);
+    const auto c = window_content(&fields, true, Examples::listed);
     require(c.available && c.status == HostStatus::load_failed, "status");
     require(c.status_name == "Load failed" && c.tone == StatusTone::failure &&
                 c.symbol == StatusSymbol::failed,
@@ -111,10 +111,11 @@ void content_tests() {
             "filter note after a refusal: " + c.filter_note());
     require(c.facts_shown, "the filter's facts");
     // The same report shows the same content: no redraw.
-    require(window_content(&fields, true, true) == c, "equal content for an equal report");
+    require(window_content(&fields, true, Examples::listed) == c,
+            "equal content for an equal report");
 
     // A window that cannot load files gives no Choose action.
-    const auto fixed = window_content(&fields, false, true);
+    const auto fixed = window_content(&fields, false, Examples::listed);
     require(fixed.filter_note() == "Could not load “room-48k.wav”." &&
                 fixed.action == WindowAction::none,
             "a window without loading");
@@ -123,18 +124,18 @@ void content_tests() {
     auto report = sample_report();
     report.action = "copy diagnostics";
     report.filter_refused.clear();
-    const auto c2 = window_content(&report, false, true);
+    const auto c2 = window_content(&report, false, Examples::listed);
     require(c2.action == WindowAction::copy_diagnostics && c2.filter_note().empty(),
             "copy diagnostics");
     // PLUG-44: no drop hint under the name; the Fix and Choose…'s tooltip
     // name dropping a file.
-    require(window_content(&report, true, true).filter_note().empty(),
+    require(window_content(&report, true, Examples::listed).filter_note().empty(),
             "a drop hint under the name");
 
     // Active, nothing to say: no message, no box.
     HostReport active;
     active.status.status = HostStatus::active;
-    const auto c3 = window_content(&active, true, true);
+    const auto c3 = window_content(&active, true, Examples::listed);
     require(c3.tone == StatusTone::positive && c3.symbol == StatusSymbol::active &&
                 !c3.message_shown() && !c3.boxed() && !c3.facts_shown && c3.audio.empty(),
             "active and quiet");
@@ -145,7 +146,7 @@ void content_tests() {
           std::tuple{HostStatus::bypassed, StatusTone::plain, StatusSymbol::bypassed},
           std::tuple{HostStatus::silent, StatusTone::warning, StatusSymbol::fault}}) {
         active.status.status = status;
-        const auto c4 = window_content(&active, true, true);
+        const auto c4 = window_content(&active, true, Examples::listed);
         require(c4.tone == tone && c4.symbol == symbol,
                 "status look for " + std::to_string(static_cast<int>(status)));
     }
@@ -158,7 +159,7 @@ void content_tests() {
           std::pair{HostStatus::bypassed, "Bypassed:"},
           std::pair{HostStatus::mismatch, "Mismatch:"}, std::pair{HostStatus::silent, "Silent:"}}) {
         active.status.status = status;
-        const auto help = window_content(&active, true, true).status_help;
+        const auto help = window_content(&active, true, Examples::listed).status_help;
         require(help.rfind(word, 0) == 0, "status help: " + help);
         if (status == HostStatus::fault)
             require(help.find("silenced output that grew too large, invalid input samples or an "
@@ -166,7 +167,7 @@ void content_tests() {
                         help.find("Copy Diagnostics") != std::string::npos,
                     "fault help: " + help);
     }
-    require(window_content(nullptr, true, true).status_help.empty(),
+    require(window_content(nullptr, true, Examples::listed).status_help.empty(),
             "status help without a report");
     // The sliders' tooltips name the click that resets them, and nothing for
     // a setting that is not a slider.
@@ -195,13 +196,13 @@ void content_tests() {
         HostReport kept;
         kept.status.status = HostStatus::mismatch;
         kept.problem = "The saved filter is for 44100 Hz, and the host runs at 48000 Hz.";
-        const auto c5 = window_content(&kept, true, true);
+        const auto c5 = window_content(&kept, true, Examples::listed);
         require(c5.tone == StatusTone::warning && c5.symbol == StatusSymbol::waiting &&
                     c5.status_name == "Mismatch" && c5.boxed(),
                 "a silent kept filter is a warning");
         HostReport early;
         early.status.status = HostStatus::unchecked;
-        const auto c6 = window_content(&early, true, true);
+        const auto c6 = window_content(&early, true, Examples::listed);
         require(c6.tone == StatusTone::plain && c6.status_name == "Waiting for host",
                 "waiting for the host is plain");
         // DIAG-39: Active with a problem of its own (a filter that plays as
@@ -209,47 +210,72 @@ void content_tests() {
         HostReport noticed;
         noticed.status.status = HostStatus::active;
         noticed.problem = "The filter plays as silence.";
-        const auto c7 = window_content(&noticed, true, true);
+        const auto c7 = window_content(&noticed, true, Examples::listed);
         require(c7.tone == StatusTone::warning && c7.message_tone() == StatusTone::warning &&
                     c7.symbol == StatusSymbol::fault && c7.status_name == "Active",
                 "Active with a problem is a warning");
     }
 
-    // REL-32 (jrp's 0.23.0 smoke test, 6 December 2026): with no filter, a
-    // window that chooses files drops the fix, which its Choose Filter
-    // button says, but still names the examples (PLUG-45: Try an Example); one that cannot
-    // choose files keeps the whole fix. PLUG-94: only a window whose menu
-    // lists examples names them, with no filter or with faults and none.
+    // PLUG-119: with nothing loaded, a window that chooses files leads with
+    // what to do and has both ways to start. PLUG-94: it names the examples
+    // only where its menu lists them. One that cannot choose files keeps the
+    // report's fix, and one without the menu (Linux) says what plays.
     {
         HostReport empty;
         empty.status.status = HostStatus::no_filter;
         empty.plays = "Audio passes unchanged.";
         empty.fix = "Choose a filter.";
         empty.action = "choose filter";
-        const auto chooses = window_content(&empty, true, true);
-        require(chooses.fix.empty() && chooses.note == host_examples_hint &&
-                    chooses.message_shown() && chooses.filter_name == "No filter loaded",
-                "no filter, Choose Filter: " + chooses.note);
-        const auto presets = window_content(&empty, false, true);
-        require(presets.fix == empty.fix && presets.note.empty(),
-                "no filter, presets only: " + presets.note);
-        const auto bare = window_content(&empty, true, false);
-        require(bare.fix.empty() && bare.note.empty() && bare.message_shown(),
-                "no filter, no examples in the menu: " + bare.note);
+        const auto chooses = window_content(&empty, true, Examples::listed);
+        require(chooses.start && chooses.fix == words::choose_to_start &&
+                    chooses.plays == "Until then audio passes unchanged. Try an Example plays one "
+                                     "at once, such as a concert hall reverb. You can also drop a "
+                                     "filter's file on this window." &&
+                    chooses.note.empty() && chooses.filter_name == "No filter loaded",
+                "no filter, Choose Filter: " + chooses.plays);
+        const auto bare = window_content(&empty, true, Examples::missing);
+        require(bare.start && bare.plays == "Until then audio passes unchanged. You can also drop "
+                                            "a filter's file on this window.",
+                "no filter, no examples installed: " + bare.plays);
+        const auto presets = window_content(&empty, false, Examples::listed);
+        require(!presets.start && presets.fix == empty.fix && presets.plays == empty.plays,
+                "no filter, presets only: " + presets.plays);
+        const auto small = window_content(&empty, true, Examples::none);
+        require(!small.start && small.fix.empty() && small.plays == empty.plays,
+                "no filter, no Try an Example menu: " + small.plays);
+        for (const char* plays :
+             {"Inputs and outputs differ, so Convolver plays silence.",
+              "Bypass is on: audio passes unchanged.",
+              "Nothing plays until the host starts the plug-in. The host has not sent its audio "
+              "settings yet."}) {
+            empty.plays = plays;
+            require(window_content(&empty, true, Examples::missing)
+                        .plays.starts_with(std::string(plays) + " You can also drop"),
+                    std::string("what plays, as it is: ") + plays);
+        }
+        // Faults counted with nothing loaded, and a first load that failed:
+        // the reason leads, and both buttons stay.
         HostReport faulted = empty;
-        faulted.status.status = HostStatus::fault;
-        faulted.note = "Choose a filter.";
-        require(window_content(&faulted, true, true).note ==
-                        std::string("Choose a filter. ") + host_examples_hint &&
-                    window_content(&faulted, true, false).note == faulted.note,
-                "faults with no filter: " + window_content(&faulted, true, true).note);
+        faulted.problem = "The host sent samples that are not numbers.";
+        for (const auto status : {HostStatus::fault, HostStatus::load_failed}) {
+            faulted.status.status = status;
+            const auto shown = window_content(&faulted, true, Examples::listed);
+            const auto top = top_message(shown);
+            require(shown.start && shown.fix == faulted.fix && shown.plays == faulted.plays &&
+                        top && top->start && top->headline == faulted.problem,
+                    "a problem with no filter keeps its words: " + shown.plays);
+        }
+        // A filter that plays on after a refusal is not a first use.
         faulted.filter_rate = "48000 Hz";
-        require(window_content(&faulted, true, true).note == faulted.note,
-                "faults with a filter: " + window_content(&faulted, true, true).note);
+        require(!window_content(&faulted, true, Examples::listed).start,
+                "a filter is loaded: Choose File… alone");
+        require(no_examples("/there") == "No examples found in /there" &&
+                    no_examples({}) == "Folder unavailable",
+                "what Try an Example says without any");
     }
 
     // No report: the window says so and how to recover.
-    const auto none = window_content(nullptr, true, true);
+    const auto none = window_content(nullptr, true, Examples::listed);
     require(!none.available && !none.status && none.status_name == "Status unavailable" &&
                 none.title == "Convolver" && none.boxed() && !none.fix.empty() &&
                 none.filter_note().empty(),
@@ -566,6 +592,7 @@ void frame_tests() {
                        .top = 120,
                        .message = 1,
                        .workspace = 0,
+                       .filter = true,
                        .drawn = true,
                        .view = 0,
                        .input = 0};
@@ -587,8 +614,30 @@ void frame_tests() {
             "the rest of the top grew");
     require(changed([](FrameKey& k) { k.drawn = false; }) == FrameChange::content,
             "an analysis's first answer, or its going");
+    // PLUG-119: Response's first row comes with the first filter, before
+    // its answer: a plot kept from without one would make it scroll.
+    require(changed([](FrameKey& k) { k.filter = false; }) == FrameChange::content,
+            "the first filter, or its going");
     require(changed([](FrameKey& k) { k.view = 1; }) == FrameChange::choice, "another View");
     require(changed([](FrameKey& k) { k.input = 1; }) == FrameChange::choice, "another Input");
+    require(changed([](FrameKey& k) { k.caption = 34; }) == FrameChange::choice,
+            "words on what is heard came, for which the plot gives the room");
+
+    // PLUG-119: blocks that ran late, once there are a few.
+    HostMeters late;
+    require(!late_message(std::nullopt, true) && !late_message(late, true), "nothing ran late");
+    late.processing.overruns = late_blocks_noticed - 1;
+    require(!late_message(late, true), "a stray late block is no notice");
+    late.processing.overruns = late_blocks_noticed;
+    const auto larger = late_message(late, true), largest = late_message(late, false);
+    require(larger && larger->kind == TopKind::notice && !larger->start &&
+                larger->action == WindowAction::none &&
+                larger->fix.find("larger Latency") != std::string::npos,
+            "late blocks point to Latency");
+    require(largest && largest->fix.find("Latency") == std::string::npos && !largest->fix.empty(),
+            "late blocks at the largest Latency point elsewhere");
+    late.processing.overruns = 5000;
+    require(late_message(late, true) == larger, "more late blocks lay nothing out again");
     require(changed([](FrameKey& k) {
                 k.width = 700;
                 k.workspace = 1;
@@ -1421,7 +1470,7 @@ void processing_time_tests() {
 // outputs and the meters.
 void top_tests() {
     const auto refused_report = sample_report();
-    const auto refused = top_message(window_content(&refused_report, true, true));
+    const auto refused = top_message(window_content(&refused_report, true, Examples::listed));
     require(refused &&
                 *refused == TopMessage{TopKind::failure, "Could not load “room-48k.wav”.",
                                        "The earlier filter still plays.", "The file was refused.",
@@ -1429,7 +1478,7 @@ void top_tests() {
                                        "Choose a filter made for 44100 Hz.", "A note.",
                                        WindowAction::choose_filter},
             "a refusal: what was refused, what plays, why, the cause and the fix, apart");
-    require(filter_description(window_content(&refused_report, true, true)) ==
+    require(filter_description(window_content(&refused_report, true, Examples::listed)) ==
                 "2 in → 2 out · 44100 Hz · 1.37 s long",
             "the filter described");
 
@@ -1437,7 +1486,7 @@ void top_tests() {
     auto kept = sample_report();
     kept.filter_refused = "Could not load “room-96k.cfg”.";
     kept.filter_playing = "Still playing “room-48k.cfg”\nFrom “rooms.txt”.";
-    const auto still = top_message(window_content(&kept, false, true));
+    const auto still = top_message(window_content(&kept, false, Examples::listed));
     require(still && still->headline == kept.filter_refused &&
                 still->plays == kept.filter_playing && still->action == WindowAction::none,
             "what still plays; no Choose File where the window cannot load");
@@ -1448,28 +1497,28 @@ void top_tests() {
     active.filter_channels = "2 in → 6 out";
     active.filter_length = "0.68 s";
     active.filter_speakers = "Front left, front right";
-    require(!top_message(window_content(&active, true, true)), "nothing to say");
-    require(filter_description(window_content(&active, true, true)) ==
+    require(!top_message(window_content(&active, true, Examples::listed)), "nothing to say");
+    require(filter_description(window_content(&active, true, Examples::listed)) ==
                 "2 in → 6 out · 48000 Hz · 0.68 s long · Front left, front right",
             "the speakers come last");
     active.problem = "The four-channel file plays as true stereo.";
-    const auto noted = top_message(window_content(&active, true, true));
+    const auto noted = top_message(window_content(&active, true, Examples::listed));
     require(noted && noted->kind == TopKind::warning && noted->headline == active.problem &&
                 noted->reason.empty(),
             "a notice about a filter that plays is a warning");
     // The box follows the Status's tone: orange beside an orange Status.
     for (const auto status : {HostStatus::mismatch, HostStatus::fault, HostStatus::silent}) {
         active.status.status = status;
-        const auto c = window_content(&active, true, true);
+        const auto c = window_content(&active, true, Examples::listed);
         require(c.tone == StatusTone::warning && top_message(c)->kind == TopKind::warning,
                 "Audio fault, Mismatch and Silent are warnings, as their Status");
     }
     active.status.status = HostStatus::mismatch;
-    require(filter_description(window_content(&active, true, true))
+    require(filter_description(window_content(&active, true, Examples::listed))
                 .starts_with("Filter: 2 in → 6 out · 48000 Hz"),
             "the retained filter rate must not look like the host rate");
     active.status.status = HostStatus::load_failed;
-    require(top_message(window_content(&active, true, true))->kind == TopKind::failure,
+    require(top_message(window_content(&active, true, Examples::listed))->kind == TopKind::failure,
             "Load failed is a failure");
 
     HostReport empty;
@@ -1477,15 +1526,14 @@ void top_tests() {
     empty.plays = "Audio passes unchanged.";
     empty.fix = "Choose a filter.";
     empty.action = "choose filter";
-    const auto start = top_message(window_content(&empty, true, true));
-    require(start && start->kind == TopKind::notice &&
-                start->headline == "Audio passes unchanged." && start->plays.empty() &&
-                start->note == host_examples_hint &&
-                filter_description(window_content(&empty, true, true)).empty(),
+    const auto start = top_message(window_content(&empty, true, Examples::listed));
+    require(start && start->kind == TopKind::notice && start->headline == words::choose_to_start &&
+                start->start && start->plays.starts_with("Until then audio passes unchanged. ") &&
+                filter_description(window_content(&empty, true, Examples::listed)).empty(),
             "no filter: a notice in the problems area's place, not a problem: " +
                 (start ? start->headline : std::string("none")));
 
-    const auto none = top_message(window_content(nullptr, true, true));
+    const auto none = top_message(window_content(nullptr, true, Examples::listed));
     require(none && none->kind == TopKind::failure &&
                 none->headline == "Could not read the plug-in's current status.",
             "no report is a failure");
@@ -1494,7 +1542,7 @@ void top_tests() {
     auto routed = sample_report();
     routed.outputs = {{"Out 1", "Front left", "In 1"},
                       {"Out 2", "Front right", "In 2 delayed 1 frame"}};
-    const auto c = window_content(&routed, true, true);
+    const auto c = window_content(&routed, true, Examples::listed);
     const auto before = speakers_content(c, OutputMeterReader().read(std::nullopt));
     const std::vector<SpeakerRow> listed{
         {"Out 1", "Front left", "In 1", "", false},
@@ -1522,7 +1570,8 @@ void top_tests() {
                 second.rows[0].level != first.rows[0].level,
             "a meter refresh changes only levels and the summary: " + first.rows[0].level);
     // Without a filter, the meters' rows alone.
-    const auto unfiltered = speakers_content(window_content(&empty, true, true), reader.read(m));
+    const auto unfiltered =
+        speakers_content(window_content(&empty, true, Examples::listed), reader.read(m));
     require(unfiltered.rows.size() == 2 && unfiltered.rows[0].name == "Out 1" &&
                 unfiltered.rows[0].feed.empty() && !unfiltered.rows[0].level.empty(),
             "no filter: the meters' rows");
@@ -1530,8 +1579,8 @@ void top_tests() {
     auto wide = sample_report();
     for (std::size_t i = 1; i <= meter_rows + 4; ++i)
         wide.outputs.push_back({"Out " + std::to_string(i), "", "In 1"});
-    const auto many =
-        speakers_content(window_content(&wide, true, true), OutputMeterReader().read(std::nullopt));
+    const auto many = speakers_content(window_content(&wide, true, Examples::listed),
+                                       OutputMeterReader().read(std::nullopt));
     require(many.rows.size() == meter_rows + 1 && many.rows.back().name == "Out 17 to Out 20" &&
                 many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
             "many outputs: " + many.rows.back().name);

@@ -194,7 +194,7 @@ measurement workflow runs only when started by hand, as on each preview's
 tag for [the everyday budget](fft-measurements.md#the-everyday-budget)
 ([supported workloads](fft-measurements.md#supported-workloads)). Its
 `peaks` option compares the two PERF-68 schedules on the
-[hosted runners](fft-measurements.md#hosted-callback-comparisons).
+[hosted runners](fft-measurements.md#callback-peaks).
 Windows ARM64 runs PFFFT with native MSVC and ClangCL in separate
 jobs. Each checks the same FFT, engine and stress tests before timing.
 After code changed on `main`, the overnight workflow runs every building workflow
