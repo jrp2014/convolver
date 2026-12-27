@@ -251,6 +251,16 @@ void at_once() {
              {replaced(at, b), {at, [&](HostProcessor& h) { said = h.waiting_frames(); }}});
         require(said == latency + 1999, "the dry signal of a filter with no gain was cut short");
     }
+    {
+        // Nor does the input of an instance with no filter that may not play it.
+        auto empty = filter_playback(mono({1}));
+        empty.unfiltered = true;
+        HostProcessor host(empty, 64, with(0, 1, latency));
+        host.set_never_unfiltered(true);
+        const auto output = play(host, input, 64, {replaced(at, b)});
+        close(output, joined(std::vector<float>(input.size()), b_plays, at + latency),
+              "a first filter where unfiltered sound may not play");
+    }
     // Nothing plays while muted, or with no gain in this mode, whatever comes in.
     for (const bool mute : {true, false}) {
         auto none = filter_playback(a);
@@ -565,6 +575,32 @@ void settings_during_the_wait() {
     close({output.begin(), output.begin() + heard}, {down.begin(), down.end()},
           "a quieter Gain mode during the wait", at + 300 + ramp);
 }
+// EDGE-20: a mute that the filter before needs, lifted by what comes with the
+// next one, stays until that one is heard alone, also when it comes twice.
+void mute_lifted_with_its_filter() {
+    const auto a = decay(300, 2), b = decay(1500, 3);
+    const auto input = noise(4000);
+    const std::size_t at = 1000, heard = at + 1499;
+    const std::vector<HostOutputPlay> muted{{0, 0}}, open{{1, 0}};
+    for (const std::size_t callback : {std::size_t{1}, std::size_t{37}, std::size_t{512}}) {
+        HostProcessor host(filter_playback(a), callback);
+        host.set_outputs(muted);
+        const auto lift = [&](HostProcessor& h) {
+            h.set_outputs(open, h.publications() + 1);
+            h.replace(filter_playback(b));
+        };
+        const auto output =
+            play(host, input, callback,
+                 {{at - 500, lift}, {at, lift}, {at + 700, [&](HostProcessor& h) {
+                                                     h.set_outputs(open, h.publications());
+                                                 }}});
+        const auto plays = uninterrupted({b}, input);
+        close({output.begin(), output.begin() + heard + fade}, std::vector<double>(output.size()),
+              "a mute lifted during the wait");
+        close(output, {plays.begin(), plays.end()}, "after the mute was lifted",
+              heard + fade + ramp);
+    }
+}
 // Bypass and mute act on what is heard; a reset ends the wait.
 void stopped_during_the_wait() {
     const auto a = decay(300, 2), b = decay(1500, 3);
@@ -686,6 +722,7 @@ int main(int argc, char** argv) {
             {"newest_wins", newest_wins},
             {"at_once", at_once},
             {"settings_during_the_wait", settings_during_the_wait},
+            {"mute_lifted_with_its_filter", mute_lifted_with_its_filter},
             {"stopped_during_the_wait", stopped_during_the_wait},
             {"broken_filter_waits", broken_filter_waits},
             {"reported", reported},

@@ -5,9 +5,11 @@
 #include "decimal_text.hpp"
 #include "host_common.hpp"
 #include "immortal.hpp"
+#include "output_settings.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -338,6 +340,10 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 settings_words(settings, dry_signal_rule(filter, known.value_or(current)),
                                filter.filter() ? &filter.gains() : nullptr) +
                 ".";
+    // EDGE-20: what the load did to the output settings, then what they are.
+    if (const auto& note = filter.outputs_note(); !note.empty())
+        line += " " + note;
+    line += detail::outputs_sentences(filter.outputs(), known ? known->sample_rate : 0);
     const auto& f = filter.failure();
     const bool kept = known && filter.kept_unsuited();
     // What plays meanwhile, as the Status says: silence, bypassed or not
@@ -635,8 +641,11 @@ std::string playing_words(const HostFilter& filter, const HostLayout& host,
 std::string no_filter_words(const HostFilter& filter, const HostLayout& host,
                             const HostSettings& used, bool bypassed) {
     // PLUG-10: Gain and Mix set the level of the input that passes.
-    if (!dry_signal(filter, host))
-        return "Inputs and outputs differ, so Convolver plays silence.";
+    if (const auto rule = dry_signal_rule(filter, host); rule != HostDrySignal::present) {
+        std::string why = no_dry_reason(rule);
+        why[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])));
+        return why + ", so Convolver plays silence.";
+    }
     if (bypassed)
         return "Bypass is on: audio passes unchanged.";
     const auto s = unfiltered_sound(used);
@@ -654,7 +663,7 @@ std::string started_line(const HostFilter& filter, const HostLayout& host, std::
                 settings_words(*settings, dry_signal_rule(filter, host),
                                filter.filter() ? &filter.gains() : nullptr) +
                 ".";
-    return line;
+    return line + detail::outputs_sentences(filter.outputs(), host.sample_rate);
 }
 
 std::filesystem::path host_log_path() {

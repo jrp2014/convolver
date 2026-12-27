@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.replacement`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
@@ -602,6 +602,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   bit-identical in every Gain mode; the meters, silence flags and tail; a
   set published while audio plays, taken whole; a missing buffer; and values
   out of range. The audio thread is checked for allocation throughout.
+- `native.output_settings`: what an instance does with those settings
+  ([rules](plugin-contract.md#output-settings), EDGE-20): what each load
+  keeps, replaces or lifts and what its note says, that every processor plays
+  them from its first frame, that a load lifts nothing until the filter
+  before has gone, from its delay too (every frame, at several latencies,
+  delays and callback sizes),
+  what a project saves, the refusals, and what
+  Status, the log and the report say.
 - `native.playing_processor`: the playing processor's ownership
   (`PlayingProcessor`, PLUG-39 step 3) with a probe that records its own
   destruction: a reader adopts the newest offer; the control side returns
@@ -757,7 +765,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   invalid coefficients and bounded decoding. [Version 7](plugin-state-format.md#version-7)
   (EDGE-4, EDGE-20, EDGE-12) has its own cases: a wire fixture written word by
   word that uses every field, the names read from the start alone, the
-  plug-ins' reader refusing it as newer, every truncation refused and every
+  plug-ins' reader refusing its bank as newer, every truncation refused and every
   changed bit refused or read back as itself, each rule of the slots and
   outputs broken in turn, every field at its ends and figures past them,
   impulses packed bit for bit (every 16-bit value, random 24-bit ones, and

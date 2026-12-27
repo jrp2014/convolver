@@ -257,6 +257,7 @@ struct HostProcessor::Impl {
         // Whether this filter has a dry signal (input c to output c), as
         // HostPlayback says: decided by HostFilter, never from the counts here.
         bool dry;
+        bool unfiltered; // EDGE-20: HostPlayback::unfiltered.
         // PLUG-10: the linear gain each GainMode plays for this filter (Set's
         // entry unused), as applied_gain_db() gives it; 0 (silence) where
         // there is none. Why there is none stays on the control side, in
@@ -275,9 +276,10 @@ struct HostProcessor::Impl {
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
         // PERF-55: every engine of one processor has the same stagger.
+        // `c`: the filter of `p` as it plays (with_played()).
         Prepared(const Configuration& c, const HostPlayback& p, std::size_t block,
                  std::uint64_t instance)
-            : engine(c, block), dry(p.dry),
+            : engine(c, block), dry(p.dry), unfiltered(p.unfiltered),
               wait(p.at_once ? 0 : std::min(engine.tail_frames(), longest_wait(c.sample_rate))),
               settings(p.settings), unknown_settings(p.unknown_settings) {
             if (const auto hook = preparing_filter_for_tests)
@@ -563,14 +565,24 @@ struct HostProcessor::Impl {
     // silence() (ROBUST-3): the publications to mute, plus one, for the
     // audio thread to apply at its next call; 0 when none is waiting.
     std::atomic<std::uint64_t> silence_through{0};
-    bool bypass = false;
-    // EDGE-20: set_never_unfiltered(), and how far the dry signal may still
-    // play: all of setting_ramp, or ramping to 0 and back.
-    std::atomic<bool> never_unfiltered{false};
+    // EDGE-20: set_never_unfiltered(). Unfiltered sound may play once this
+    // publication plays alone: 0 at once, `never` while the box is on. And
+    // how far it still plays: all of setting_ramp, or ramping to 0 and back.
+    static constexpr std::uint64_t never = std::numeric_limits<std::uint64_t>::max();
+    std::atomic<std::uint64_t> unfiltered_after{0};
     std::size_t unfiltered_frames = setting_ramp;
     // EDGE-20: what each output plays after everything above.
     // Built once the constructor has checked the channels and the rate.
     std::optional<detail::OutputStage> stage;
+    // EDGE-20: for the control side, the last publication that played alone
+    // for so long that no output's delay reads what came before.
+    std::atomic<std::uint64_t> heard_alone{0};
+    // The newest publication that plays alone, or the one it replaces until
+    // the crossfade ends. Audio thread.
+    std::uint64_t played_alone() const noexcept {
+        return previous ? previous->number : current->number;
+    }
+    bool bypass = false;
     bool started = false; // Audio processed since construction or reset.
     // PERF-50: `started`, for the control side. A filter published while
     // no audio plays is installed at the first callback, retiring the one
@@ -656,10 +668,12 @@ struct HostProcessor::Impl {
         return previous && warm;
     }
     // EDGE-4, audio thread: whether what plays is silent whatever the input:
-    // muted (a failed load), or without a gain in this mode.
+    // muted (a failed load), without a gain in this mode, or no filter while
+    // unfiltered sound may not play.
     bool nothing_plays() const noexcept {
-        const auto none = [](const Prepared& p, bool mute, float at, float to, float mixed) {
-            return mute || (at == 0 && to == 0 && !(p.dry && mixed < 1));
+        const auto none = [this](const Prepared& p, bool mute, float at, float to, float mixed) {
+            return mute || (p.unfiltered && !unfiltered_frames) ||
+                   (at == 0 && to == 0 && !(p.dry && mixed < 1));
         };
         return previous ? none(*previous, previous_muted, previous_gain, previous_gain_target,
                                previous_mix_target)
@@ -891,9 +905,7 @@ struct HostProcessor::Impl {
                 // gain until it is gone: its own in that mode may be louder.
                 const auto waits_for = mode_waits_for.load(std::memory_order_acquire);
                 const bool brings_mode = current->number < waits_for && next->number >= waits_for;
-                if (replaces_waiting) {
-                    retire(current);
-                } else if (started) {
+                if (started && !replaces_waiting) {
                     previous = current;
                     previous_level_frames = level_frames;
                     previous_muted = muted;
@@ -911,8 +923,10 @@ struct HostProcessor::Impl {
                     previous_ceiling = std::numeric_limits<float>::infinity();
                     previous_holds = previous_mix_holds = false;
                 } else {
-                    // Nothing has been heard yet (initial restoration): install
-                    // directly, so output follows the filter from the first frame.
+                    // Nobody has heard this one: it still waits, or no audio has
+                    // played (initial restoration), when the new one is
+                    // installed directly, so output follows it from the first
+                    // frame.
                     retire(current);
                 }
                 current = next;
@@ -963,15 +977,18 @@ struct HostProcessor::Impl {
             }
         }
         retarget(last_applied);
-        stage->adopt(!started);
-        const bool filtered_only = never_unfiltered.load(std::memory_order_relaxed);
+        // EDGE-20: after the pending filter, never before it: what the control
+        // side set before publishing a filter is then in place when that
+        // filter first plays.
+        stage->adopt(!started, played_alone());
+        const auto allowed_after = unfiltered_after.load(std::memory_order_relaxed);
         if (!started) {
             // Before any audio since construction or reset there is nothing
             // to ramp from: settings changed since then apply at once, as
             // reset() applies them. A latency used to hide these ramps, but
             // at zero latency the first frames are heard (PERF-2).
             dry_frames = bypass ? setting_ramp : 0;
-            unfiltered_frames = filtered_only ? 0 : setting_ramp;
+            unfiltered_frames = allowed_after > played_alone() ? 0 : setting_ramp;
             gain = gain_target;
             mix = mix_target;
             gain_ramp = mix_ramp = 0;
@@ -986,9 +1003,15 @@ struct HostProcessor::Impl {
             // EDGE-4: a chunk is heard from the new filter throughout or not
             // at all.
             const bool unheard = waiting();
-            auto n = std::min(frames - offset, chunk);
+            // EDGE-20: what waits for the filter before to go starts at the
+            // frame after its last, whatever the callback's size.
+            const auto alone = played_alone();
+            auto n = std::min({frames - offset, chunk, stage->release(!previous, alone)});
+            const bool filtered_only = allowed_after > alone;
             if (unheard)
                 n = std::min(n, warm);
+            else if (previous && (stage->used() || (filtered_only && allowed_after != never)))
+                n = std::min(n, crossfade - fade);
             const bool first_heard = previous && !unheard && !fade;
             // PERF-7: each input checked once, here, in its own type (a
             // finite float is always within float range), and the engine
@@ -1099,13 +1122,20 @@ struct HostProcessor::Impl {
                 const bool dry_now = current->dry, dry_before = previous && previous->dry;
                 const double now = blend, before = 1.0 - now;
                 // EDGE-20: with no unfiltered sound allowed, every filter plays
-                // as one without a dry signal does.
+                // as one without a dry signal does, and an empty instance's
+                // input not at all: `allowed` is its share, 1 for a filter.
                 const double unfiltered = share(unfiltered_frames);
-                const auto mixed = [&](float at) {
-                    return unfiltered_frames == setting_ramp ? at : 1.0 - (1.0 - at) * unfiltered;
+                const auto mix_of = [&](const Prepared* p, bool has_dry, float at) {
+                    if (!has_dry)
+                        return 1.;
+                    return p->unfiltered || unfiltered_frames == setting_ramp
+                               ? double(at)
+                               : 1.0 - (1.0 - at) * unfiltered;
                 };
-                const double mix_now = dry_now ? mixed(mix) : 1.,
-                             mix_before = dry_before ? mixed(previous_mix) : 1.;
+                const double mix_now = mix_of(current, dry_now, mix);
+                const double mix_before = mix_of(previous, dry_before, previous_mix);
+                const double allowed = current->unfiltered ? unfiltered : 1.;
+                const double allowed_before = previous && previous->unfiltered ? unfiltered : 1.;
                 const double level = share(level_frames);
                 const double previous_level = previous ? share(previous_level_frames) : 1.0;
                 const double gain_before = previous ? previous_gain : gain;
@@ -1115,11 +1145,13 @@ struct HostProcessor::Impl {
                 const double passed =
                     (dry_now ? now * level : 0.0) + (dry_before ? before * previous_level : 0.0);
                 const double played = 1.0 - bypassed;
-                wet_share[t] = played * now * mix_now * gain * level;
-                old_share[t] = played * before * mix_before * gain_before * previous_level;
-                dry_share[t] = played * (now * (1.0 - mix_now) * level +
-                                         before * (1.0 - mix_before) * previous_level) +
-                               bypassed * passed * unfiltered;
+                wet_share[t] = played * now * mix_now * gain * level * allowed;
+                old_share[t] =
+                    played * before * mix_before * gain_before * previous_level * allowed_before;
+                dry_share[t] =
+                    played * (now * (1.0 - mix_now) * level * allowed +
+                              before * (1.0 - mix_before) * previous_level * allowed_before) +
+                    bypassed * passed * unfiltered;
             }
             // Bypass passes input c to output c when the filter has a dry
             // signal (dry_signal_rule()); otherwise it plays silence on every
@@ -1203,6 +1235,9 @@ struct HostProcessor::Impl {
                     silent &= ~(std::uint64_t{1} << c);
             }
             stage->advance(n);
+            if (!previous && stage->clear() &&
+                heard_alone.load(std::memory_order_relaxed) != current->number)
+                heard_alone.store(current->number, std::memory_order_release);
             publish_meters(n, fall, first_heard);
             if (unheard)
                 warm -= n;
@@ -1363,11 +1398,18 @@ void HostProcessor::set_gain_mode(GainMode mode) noexcept {
 std::size_t HostProcessor::max_output_delay_frames(int rate) noexcept {
     return rate > 0 ? static_cast<std::size_t>(std::llround(rate * max_output_delay_ms / 1000)) : 0;
 }
-void HostProcessor::set_outputs(std::span<const HostOutputPlay> plays) noexcept {
-    impl_->stage->set(plays);
+void HostProcessor::set_outputs(std::span<const HostOutputPlay> plays,
+                                std::uint64_t after) noexcept {
+    impl_->stage->set(plays, after, impl_->heard_alone.load(std::memory_order_acquire));
 }
-void HostProcessor::set_never_unfiltered(bool never) noexcept {
-    impl_->never_unfiltered.store(never, std::memory_order_relaxed);
+int HostProcessor::sample_rate() const noexcept {
+    return impl_->rate;
+}
+void HostProcessor::set_never_unfiltered(bool on, std::uint64_t after) noexcept {
+    auto& allowed = impl_->unfiltered_after;
+    // Off already, it may wait for an earlier filter, whose turn comes first.
+    allowed.store(on ? Impl::never : std::min(after, allowed.load(std::memory_order_relaxed)),
+                  std::memory_order_relaxed);
 }
 void HostProcessor::update_gains(const FilterGains& gains) noexcept {
     impl_->latest->set_gains(gains);

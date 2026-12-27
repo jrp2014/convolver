@@ -94,7 +94,7 @@ class OouraTransform {
         auto tables = std::make_shared<Tables>();
         tables->twiddles.resize(length / 2);
         tables->bit_reversal.resize(
-            2 + static_cast<std::size_t>(std::sqrt(static_cast<double>(length / 2))) + 1);
+            2 + static_cast<std::size_t>(std::sqrt(static_cast<double>(length) / 2)) + 1);
         tables->bit_reversal[0] = 0;
         std::vector<float> dummy(length);
         ooura::rdft(static_cast<int>(length), 1, dummy.data(), tables->bit_reversal.data(),

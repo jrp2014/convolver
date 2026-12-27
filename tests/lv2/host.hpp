@@ -174,6 +174,8 @@ class Plugin {
     // With CONVOLVER_AUDIO_GUARD: the plug-in's restore() runs with
     // audio_guard::Starve(first, second).
     std::optional<std::pair<std::size_t, bool>> starve_restore;
+    // The same for the plug-in's next activate(), whose next allocation fails.
+    bool starve_activate = false;
     struct Saved {
         LV2_State_Status status = LV2_STATE_SUCCESS;
         std::vector<std::byte> bytes; // Under <base>state.

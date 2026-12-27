@@ -8,6 +8,7 @@
 #include "host_common.hpp"
 #include "host_log.hpp"
 #include "list_selection.hpp"
+#include "output_settings.hpp"
 #include "true_stereo.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -530,9 +531,12 @@ HostPlayback filter_playback(Configuration c) {
 }
 
 HostPlayback unfiltered_playback(const HostLayout& host, bool failed, bool dry) {
-    return {std::make_shared<const Configuration>(unfiltered_configuration(host, failed)),
-            dry && host.inputs == host.outputs,
-            {}};
+    HostPlayback playback{
+        std::make_shared<const Configuration>(unfiltered_configuration(host, failed)),
+        dry && host.inputs == host.outputs,
+        {}};
+    playback.unfiltered = !failed && host.inputs == host.outputs;
+    return playback;
 }
 
 bool suits_host(const Configuration& c, const HostLayout& host) noexcept {
@@ -663,6 +667,8 @@ HostSnapshot HostFilter::snapshot() const {
     saved.failed = failed();
     if (current_.filter)
         saved.preset_name = accepted_.preset;
+    saved.outputs = outputs_.settings;
+    saved.never_unfiltered = outputs_.never_unfiltered;
     // PERF-84: what HostFilter holds was validated when it was accepted.
     if (list_)
         saved.validated = saved.list = list_;
@@ -839,6 +845,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     std::optional<ListPick> picked;   // The entry for `host`, when one fits.
     std::size_t entry = 0;            // The entry `accepted` is.
     std::uint64_t listed = 0;         // list_identity() of `list`.
+    HostOutputs speakers;             // EDGE-20: outputs(), once accepted.
+    std::string speakers_note;
     try {
         if ((state.failed && (next || list)) || (next && list))
             refuse(HostFailureKind::state_unreadable,
@@ -886,18 +894,35 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                              "Choose the list again in a plug-in format that takes more channels, "
                              "or remove the entry from the list."},
                         request, nullptr, std::nullopt);
-        // EDGE-4, EDGE-20: nothing plays a bank, output settings or "Never
-        // play unfiltered sound" yet, so a state that holds one is refused
-        // rather than played without it (a lost mute could harm a tweeter).
-        // No reader an adapter calls returns one (plugin_state_version).
-        if (state.bank || state.outputs || state.never_unfiltered)
+        // EDGE-4: nothing plays a bank yet, so a state that holds one is
+        // refused rather than played as an empty instance. No reader an
+        // adapter calls returns one (HostBanks).
+        if (state.bank)
             refuse(HostFailureKind::state_newer,
-                   {.problem = "it holds filters to compare, output settings or speaker protection "
-                               "that this version of Convolver cannot apply",
+                   {.problem = "it holds filters to compare, which this version of Convolver "
+                               "cannot play",
                     .fix = "Update Convolver to load it."},
                    request, carried, std::nullopt);
+        if (state.outputs)
+            if (auto why = output_settings_error(*state.outputs); !why.empty())
+                refuse(HostFailureKind::state_unreadable, std::move(why), request, carried,
+                       std::nullopt);
+        // EDGE-20 (jrp, 26 December 2026): the settings describe the speakers
+        // wired to the outputs, so a state that holds none leaves the
+        // instance's own alone, except in a project the host is opening,
+        // which starts afresh. What the state records is obeyed.
+        const bool opening = request.kind == HostRequestKind::session;
+        if (!opening)
+            speakers = outputs_;
+        if (state.outputs)
+            speakers.settings = std::move(state.outputs);
+        if (state.never_unfiltered)
+            speakers.never_unfiltered = state.never_unfiltered;
         // PLUG-12: what is accepted is saved, so a filter the saved state
-        // cannot hold is refused here, before it plays.
+        // cannot hold is refused here, before it plays, with the output
+        // settings that would be saved with it.
+        state.outputs = speakers.settings;
+        state.never_unfiltered = speakers.never_unfiltered;
         if (next || list)
             if (auto why = host_state_size_error(state); !why.empty())
                 refuse(HostFailureKind::too_large, std::move(why), request, carried, std::nullopt);
@@ -1043,6 +1068,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                        "the project or preset again."};
             saved_failure = std::move(f);
         }
+        speakers_note = detail::outputs_load_note(outputs_, speakers, current_.filter.get(),
+                                                  accepted.filter.get(),
+                                                  request.kind != HostRequestKind::session);
         if (host && install) {
             // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
             // suit plays silence, with no dry share and no bypass, as a
@@ -1061,6 +1089,18 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             const auto before = counting ? counting->publications() : 0;
             const auto install_begun = Clock::now();
             times.installed = true;
+            // EDGE-20: with the filter, so that the one before it plays on
+            // with its mutes until it has gone, and before the handover, as
+            // the audio thread may take the filter at once. Where the filter
+            // goes to a processor of its own (HostInstance's Restart),
+            // `counting` never plays that publication: it keeps the quieter
+            // of both until the new one takes its place.
+            if (counting)
+                detail::give_outputs(*counting, speakers, outputs_, before + 1);
+            const auto undo = [&]() noexcept {
+                if (counting)
+                    detail::give_outputs(*counting, outputs_, speakers, before);
+            };
             try {
                 if (accepted.filter && !kept_failure) {
                     // Shared, not copied: a filter can be large.
@@ -1077,14 +1117,20 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     playback.unknown_settings =
                         request.kind == HostRequestKind::restore && !state.settings;
                     install(playback);
+                    // Kept: nothing is published, so nothing to wait for but
+                    // a filter that came before.
+                    if (counting && playback.playing && counting->publications() == before)
+                        detail::give_outputs(*counting, speakers, outputs_, before);
                 } else {
                     install(unfiltered);
                     if (kept_failure && heard_before && counting)
                         counting->silence(before);
                 }
             } catch (const SupersededRequest&) {
+                undo();
                 throw; // Abandoned: nothing recorded or changed.
             } catch (const std::exception& e) {
+                undo();
                 refuse(HostFailureKind::preparation, preparation_message(detail::advice_of(e)),
                        request, carried, std::nullopt);
             }
@@ -1135,6 +1181,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     load_failure_ = std::move(saved_failure);
     start_failure_ = std::move(kept_failure);
     notice_ = std::move(notice);
+    // The processor has them already, unless nothing was installed.
+    commit_outputs(std::move(speakers), times.installed ? nullptr : counting);
+    outputs_note_ = std::move(speakers_note);
     times.checks = std::max(0.0, seconds_since(begun) - times.figures - times.playback);
     load_times_ = times;
     // A new filter, or a new start for the same one: Fault clears. One
@@ -1249,6 +1298,7 @@ std::unique_ptr<HostProcessor> HostFilter::start(const HostLayout& host, std::si
     auto processor =
         std::make_unique<HostProcessor>(found.playback, max_frames, settings, host.inputs);
     processor->set_bypass(bypassed);
+    give_outputs(*processor);
     processor->reset();
     activate(std::move(found)); // Nothing above changed this filter.
     // Before it plays, so its first block cannot show Fault over a failure.
@@ -1547,8 +1597,10 @@ std::string played_gain_words(GainMode mode, double db) {
 }
 } // namespace
 
-HostDrySignal dry_signal_rule(const HostFilter& filter,
-                              const std::optional<HostLayout>& host) noexcept {
+namespace {
+// dry_signal_rule() but for the user's choice.
+HostDrySignal playing_dry_signal(const HostFilter& filter,
+                                 const std::optional<HostLayout>& host) noexcept {
     // PLUG-84 (jrp, 6 December 2026): a kept filter that does not suit the
     // host has none, whatever the counts, as after a failed load. DIAG-34:
     // not while it is waiting() and the host is hidden from the rule
@@ -1584,6 +1636,17 @@ HostDrySignal dry_signal_rule(const HostFilter& filter,
             : differ(*c);
     return counts_differ ? HostDrySignal::filter_counts : HostDrySignal::filter_routes;
 }
+} // namespace
+
+HostDrySignal dry_signal_rule(const HostFilter& filter,
+                              const std::optional<HostLayout>& host) noexcept {
+    // EDGE-20: the choice matters only where there would be a dry signal, so
+    // the reason a filter itself gives comes first.
+    const auto rule = playing_dry_signal(filter, host);
+    return rule == HostDrySignal::present && filter.outputs().never_unfiltered.value_or(false)
+               ? HostDrySignal::chosen
+               : rule;
+}
 
 const char* no_dry_reason(HostDrySignal rule) noexcept {
     switch (rule) {
@@ -1599,6 +1662,8 @@ const char* no_dry_reason(HostDrySignal rule) noexcept {
         return "the filter does not suit the host's audio settings";
     case HostDrySignal::host_counts:
         return "inputs and outputs differ";
+    case HostDrySignal::chosen:
+        return "you chose never to play unfiltered sound";
     }
     return "";
 }
@@ -1780,7 +1845,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
         if (!host)
             line.text = "No filter loaded." + load;
         else if (!dry_known)
-            line.text = "No filter: silent, as inputs and outputs differ." + load;
+            line.text =
+                std::string("No filter: silent, as ") + no_dry_reason(dry_rule) + "." + load;
         else if (bypassed)
             line.text = "No filter. Bypass is on: audio passes unchanged." + load;
         else if (const auto sound = unfiltered_sound(settings); !sound.unchanged)

@@ -753,8 +753,8 @@ jrp's rule: **a project reopens sounding exactly as it did when saved.**
 
 #### Version 7, byte by byte
 
-Approved by jrp on 26 December 2026; its reading and writing are built,
-and no plug-in uses them yet. It covers the bank (EDGE-4), the output settings (EDGE-20 and
+Approved by jrp on 26 December 2026; its reading and writing are built, and
+the plug-ins use them for the output settings, not yet for a bank. It covers the bank (EDGE-4), the output settings (EDGE-20 and
 EDGE-9) and compact samples (EDGE-12) together, so those need one change of
 format, not three. Later features that save a setting of their own (EDGE-6,
 EDGE-13, EDGE-14, EDGE-26) will each need another version, as every new
