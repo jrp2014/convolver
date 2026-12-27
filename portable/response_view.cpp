@@ -537,7 +537,7 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
     return s;
 }
 
-std::string decay_finding(const PairResponse& p, int sample_rate) {
+DecayFinding decay_finding(const PairResponse& p, int sample_rate) {
     const auto& curve = p.decay[0];
     const std::size_t t20 = 1, t30 = 2;
     // A decay in words: "1.9 s", "0.38 s", "45.0 ms".
@@ -562,19 +562,22 @@ std::string decay_finding(const PairResponse& p, int sample_rate) {
             const double frame = frame_of(n - 1) + part * (frame_of(n) - frame_of(n - 1));
             const double fall = frame - static_cast<double>(p.first_arrival_frame);
             if (fall > 0)
-                return "Fades by 60 dB in " + words(fall / sample_rate) + ".";
+                return {"Fades by 60 dB in " + words(fall / sample_rate) + ".", ""};
         }
-        return "Estimated decay time " + words(*time) + ", from the first " +
-               number(-decay_intervals[given].lower_db, 0) + " dB of the fade.";
+        const auto& fit = decay_intervals[given];
+        return {"Estimated decay time " + words(*time) + ".",
+                std::string("The estimate is ") + fit.name +
+                    ": a straight line fitted to the fade from " + number(fit.upper_db, 0) +
+                    " to " + number(fit.lower_db, 0) + " dB and extended to 60 dB."};
     }
     const std::string none = "No reliable decay time: ";
     switch (curve.times[t20].issue) {
     case DecayIssue::coverage:
-        return none + "the level falls in steps, as separate echoes do.";
+        return {none + "the level falls in steps, as separate echoes do.", ""};
     case DecayIssue::linearity:
-        return none + "the fade is not steady.";
+        return {none + "the fade is not steady.", ""};
     case DecayIssue::end:
-        return none + "noise or a cut-off near the end may shape the fade.";
+        return {none + "noise or a cut-off near the end may shape the fade.", ""};
     case DecayIssue::none:
     case DecayIssue::silent:
     case DecayIssue::range:
@@ -584,8 +587,8 @@ std::string decay_finding(const PairResponse& p, int sample_rate) {
     }
     // Too short a fade. The end of the filter stopped it, unless noise did.
     if (curve.noise_floor == NoiseFloor::found)
-        return none + "the fade meets the filter's noise before it has faded far enough.";
-    return none + "the filter ends before it has faded far enough.";
+        return {none + "the fade meets the filter's noise before it has faded far enough.", ""};
+    return {none + "the filter ends before it has faded far enough.", ""};
 }
 
 ResponseContent response_content(const ResponseSource& source, const ResponseChoices& choices) {
@@ -1060,7 +1063,9 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
                 // PLUG-119: the figures move behind More, whole. Headed by
                 // the speaker only where there is another to tell it from.
                 c.finding.more.push_back(std::move(c.finding.headline));
-                auto words = decay_finding(selected, shown.sample_rate);
+                auto [words, fitted] = decay_finding(selected, shown.sample_rate);
+                if (!fitted.empty())
+                    c.finding.more.push_back(std::move(fitted));
                 if (c.legend.size() > 1) {
                     words[0] =
                         static_cast<char>(std::tolower(static_cast<unsigned char>(words[0])));

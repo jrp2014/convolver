@@ -1137,14 +1137,43 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
     return m;
 }
 
-std::optional<TopMessage> late_message(const std::optional<HostMeters>& meters, bool larger) {
-    if (!meters || meters->processing.overruns < late_blocks_noticed)
+void LateBlocks::read(const std::optional<HostMeters>& meters, double now) {
+    if (!meters) {
+        *this = {};
+        return;
+    }
+    const auto count = meters->processing.overruns;
+    std::uint64_t more = 0;
+    if (!count_ || now - read_at_ >= late_blocks_seconds) {
+        times_.clear();
+    } else if (count < *count_) { // The count began again.
+        times_.clear();
+        more = count;
+    } else {
+        more = count - *count_;
+    }
+    count_ = count;
+    read_at_ = now;
+    std::erase_if(times_, [&](double t) { return now - t >= late_blocks_seconds; });
+    times_.insert(times_.end(),
+                  static_cast<std::size_t>(std::min<std::uint64_t>(more, late_blocks_noticed)),
+                  now);
+    if (times_.size() > late_blocks_noticed)
+        times_.erase(times_.begin(), times_.end() - late_blocks_noticed);
+    if (times_.empty())
+        noticed_ = false;
+    else if (times_.size() == late_blocks_noticed)
+        noticed_ = true;
+}
+
+std::optional<TopMessage> late_message(const LateBlocks& late, bool larger) {
+    if (!late.noticed())
         return std::nullopt;
     TopMessage m;
     m.headline = "Convolver has run late, so the sound may have clicked.";
     m.fix = larger ? "Choose a larger Latency, below: it uses less processor time."
                    : "Close other plug-ins or programs, or choose a shorter filter.";
-    m.note = "Details has the figures. Clear Peaks starts them again.";
+    m.note = "Details has the figures.";
     return m;
 }
 

@@ -366,12 +366,12 @@ otherwise it has the current layout. From the top, the window has:
   until then, and that you can drop a filter's file on the window. If a
   first filter is refused, the red box has both buttons too.
 
-  <a id="when-convolver-runs-late"></a>**When Convolver runs late.** If three or more blocks have taken longer
+  <a id="when-convolver-runs-late"></a>**When Convolver runs late.** If three or more blocks within ten seconds take longer
   than the host's largest block lasts, and there is nothing else to say, a blue notice
   says that the sound may have clicked and suggests a larger **Latency**, or
   closing other programs when Latency is already at its largest. It goes
-  when you press **Clear Peaks** in Speakers, load another filter or the host starts the plug-in
-  again. **Processing time**, in Details, has the figures.
+  after ten seconds without a late block. A stray late block needs nothing
+  done, so it brings no notice; **Processing time**, in Details, counts them all.
 - **Response**: a plot of what the playing filter does, from the chosen
   input to each output it reaches, and one finding about the selected
   speaker under it. Convolver analyses the filter in the background while
@@ -436,10 +436,10 @@ otherwise it has the current layout. From the top, the window has:
       1.9 s.” is read from the curve: the time from the first arrival until
       it has fallen by 60 dB. A filter whose fade is cut off, or meets
       noise, before that gets an estimate from the part that can be measured:
-      “Estimated decay time 1.9 s, from the first 35 dB of the fade.”
-      When neither can be relied on, as for separate echoes, it says so and
-      why. The figures behind the sentence (T30, T20, EDT and the noise
-      floor) are in **More about this filter**.
+      “Estimated decay time 1.9 s.” When neither can be relied on, as for
+      separate echoes, it says so and why. The figures behind the sentence
+      (T30, T20, EDT and the noise floor), and for an estimate the part of
+      the fade it comes from, are in **More about this filter**.
 
     A suggestion follows after **Try:** where there is one, and a warning
     where the filter boosts the bass by more than 6 dB above its level
