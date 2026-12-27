@@ -308,9 +308,12 @@ plus active CI checks and passive flake watches.
   Seen once on v1.4.71 (23 December 2026); check now dumps visible VSTHost
   windows and dialogs. Close if not seen again by the end of March 2027.
 - [ ] **TEST-13 — Watch: headless Ardour 9.11 startup segfaults.**
-  Seen six times 22–26 December 2026 (including `ardour9-new_session` with no
-  plug-in); CI now keeps core dumps and prints gdb backtraces (#861). Report
-  to Ardour when a backtrace lands, or close at the end of March 2027.
+  Seven times 22–27 December 2026. The seventh left a backtrace: a race on
+  `session_port.rc`'s record in `ardour9-new_session`, repeated outside CI and
+  now avoided; suspected, not shown, for `ardour9-lua`
+  ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)).
+  Remains: jrp reports it to Ardour. Close once reported if no Ardour tool
+  has ended with signal 11 by the end of March 2027.
 
 ## Documented limitations
 

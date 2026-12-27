@@ -137,8 +137,16 @@ These still apply to new work:
   not a step of Convolver's. Run the job again.
 - An Ardour job whose `ardour9-new_session` or `ardour9-lua` ends with
   exit code -11 straight after "Falling back to Reasonable Synth for Midi
-  Audition" has met Ardour 9.11's crash as it starts, which TEST-13 tracks:
-  run the job again once.
+  Audition" had most likely, until 27 December 2026, met a race of Ardour
+  9.11's that the test now avoids
+  ([Ardour, headless](plugin-testing.md#ardour-headless)). If it comes
+  back, read the backtrace in the log before running the job again, and add
+  it to TEST-13.
+- A Windows runner can stall on file writes: on 27 December 2026, for about
+  100 seconds, every test that writes files took 3 to 34 times as long as
+  usual while those that only compute kept their times, and `versioning`
+  met its time limit (TEST-29). When a test times out, compare the other
+  tests' times in the same job with a passing run before suspecting a hang.
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one

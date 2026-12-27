@@ -219,7 +219,20 @@ def plugin_uri(inputs, outputs):
 FATAL = 'FATAL: exception not rethrown'
 
 
+def forget_ports(environment):
+    """TEST-13: remove the file in which Ardour 9.11 keeps where its audition,
+    click and timecode ports were connected. When a process has read one, its
+    audio backend's thread updates that record while the main thread saves it,
+    with no lock, and the process can end with signal 11. Without the file
+    there is no record to update; these tests use none of those ports."""
+    configuration = environment.get('XDG_CONFIG_HOME')
+    if configuration:
+        for ports in pathlib.Path(configuration).glob('ardour*/session_port.rc'):
+            ports.unlink()
+
+
 def run(command, environment, timeout=300, *, check=True):
+    forget_ports(environment)
     print('+', ' '.join(str(part) for part in command), flush=True)
     result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout, check=False)
     sys.stdout.write(result.stdout)
@@ -251,9 +264,9 @@ def core_folder():
 
 
 def allow_core_dumps():
-    """TEST-13: Ardour 9.11's tools now and then end with signal 11 as they
-    start, too rarely to repeat outside CI. Let them write core dumps where
-    the job asks for them, and check first that a crash writes one gdb reads."""
+    """TEST-13: let Ardour's tools write core dumps where the job asks for
+    them, for a crash forget_ports() does not prevent, and check first that a
+    crash writes one gdb reads."""
     folder = core_folder()
     if not folder:
         return
