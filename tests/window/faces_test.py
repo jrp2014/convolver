@@ -908,6 +908,31 @@ def check(args, env, scratch, notes, host_libraries):
             }
         return found
 
+    def described(window):
+        """What a window is, for a failure's message, now and half a second on.
+
+        Its title, size, whether it is shown, its class and its owner.
+        """
+
+        def now():
+            facts = [
+                line.strip()
+                for line in run(['xwininfo', '-id', str(window)], env).stdout.splitlines()
+                if any(word in line for word in ('xwininfo:', 'Width:', 'Height:', 'Map State:'))
+            ]
+            facts += [
+                line.strip()
+                for line in run(
+                    ['xprop', '-id', str(window), 'WM_CLASS', 'WM_TRANSIENT_FOR', '_NET_WM_STATE'], env
+                ).stdout.splitlines()
+                if line.strip()
+            ]
+            return '; '.join(facts) or 'no such window'
+
+        first = now()
+        time.sleep(0.5)
+        return f'{first} | half a second later: {now()}'
+
     def logged(text):
         return log.exists() and text in log.read_text(encoding='utf-8', errors='replace')
 
@@ -1999,7 +2024,8 @@ def check(args, env, scratch, notes, host_libraries):
         one.done('show', 'unhidden')
         managed(top)
         wait_for(lambda: fills(area), 'the editor to fill the reopened window')
-        require(str(window) not in shown('.'), 'the old dialog returned with the editor')
+        if str(window) in shown('.'):
+            raise Failure(f'the old dialog returned with the editor: {described(window)}')
         require(one.state('filter') == 'room.wav' and kept('room.wav'), 'a hidden dialog changed the filter')
 
         # The user loads another filter, opens the dialog again, and the
