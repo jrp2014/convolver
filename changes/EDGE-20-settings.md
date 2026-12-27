@@ -7,8 +7,8 @@
   trim, delay, polarity, mute and name and **Never play unfiltered sound**,
   plays them, saves them with the project in state version 7, and shows them
   in the Convolver log and the diagnostics
-  ([rules](../docs/develop/plugin-contract.md#output-settings)). No window or
-  tool sets them yet, so nothing changes for a project saved today, which
+  ([rules](../docs/develop/plugin-contract.md#output-settings)). No window
+  sets them yet, so nothing changes for a project saved today, which
   keeps its state version and its bytes. A project that holds them cannot be
   opened as saved in 1.4.99 or earlier, which plays silence and, if the
   project is saved there, loses the filter

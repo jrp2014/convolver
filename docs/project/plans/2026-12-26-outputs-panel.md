@@ -471,8 +471,7 @@ the engine's is.
 
 ## Steps
 
-Built so far: step 0, and in step 1 all but `convolver-stream`: the output
-stage, and the settings in each instance with their saving, log and report.
+Built so far: steps 0 and 1.
 
 | Step | What | Depends on |
 | --- | --- | --- |

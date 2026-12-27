@@ -246,8 +246,7 @@ and preserves its
   and `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
   Complete the standalone `convolver-stream` control protocol with prepared
-  slots (EDGE-4), per-output controls (EDGE-20), Windows transport and
-  listening checks.
+  slots (EDGE-4), Windows transport and listening checks.
 
 ## Held platform and format work
 

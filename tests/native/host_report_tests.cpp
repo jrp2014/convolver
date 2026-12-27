@@ -1618,7 +1618,8 @@ void log_agrees() {
             contains(host_report(f, facts(mono)).explanation, "Put Convolver on a stereo track"),
         "log line lacks the mono-track hint: " + line);
     const auto hint = std::string("Put Convolver on a stereo track");
-    const auto& explained = host_report(f, facts(mono)).explanation;
+    // A copy: with MSVC a reference to a member the report inherits read as empty.
+    const auto explained = host_report(f, facts(mono)).explanation;
     require(explained.find(hint) == explained.rfind(hint), "hint given twice: " + explained);
     // DIAG-12: with no filter, the window says what plays under its "No filter loaded"
     // heading, and the log's start line says "No filter." and then the same.
