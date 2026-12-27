@@ -168,7 +168,9 @@ quarter of it a quarter of a second later, so you hear each sound once
 more, quieter.
 
 At the default Gain mode, Manual, Convolver plays your Gain and does not
-lower the level for you. With your own filters, leave headroom, turn down
+lower the level for you, except that a file you choose in Convolver's window
+that would play [far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud)
+starts in Auto (Estimated). With your own filters, leave headroom, turn down
 **Gain**, or choose the Gain mode **Clip-safe (Static)** (room correction
 and crossovers) or **Auto (Estimated)** (reverbs), which set the level for
 each filter
