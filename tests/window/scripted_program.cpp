@@ -117,9 +117,10 @@ void describe(const Message& message) {
     if (message.kind != Kind::summary)
         return;
     // "settings gain=-6@437500 mode=Manual mix=100@1000000 latency=Lowest
-    // refused=0 said=0": a slider's box and position, with "!" where it
-    // takes no changes; a menu's chosen entry; the two counts; then the
-    // notes, where there are any.
+    // refused=0 said=0 notes=|| says=": a slider's box and position, with
+    // "!" where it takes no changes; a menu's chosen entry; the two
+    // counts; the notes, where there are any; and what a screen reader
+    // was last to say.
     if (const auto s = read_summary(message.payload)) {
         const auto slider = [](const Slider& one) {
             return one.text + '@' + std::to_string(one.position) + (one.takes ? "" : "!");
@@ -131,7 +132,8 @@ void describe(const Message& message) {
         settings << "settings gain=" << slider(s->gain) << " mode=" << menu(s->gain_mode)
                  << " mix=" << slider(s->mix) << " latency=" << menu(s->latency)
                  << " refused=" << s->refused << " said=" << s->said_count
-                 << " notes=" << s->gain_mode.note << '|' << s->mix.note << '|' << s->latency.note;
+                 << " notes=" << s->gain_mode.note << '|' << s->mix.note << '|' << s->latency.note
+                 << " says=" << s->said;
         note(settings.str());
     }
 }

@@ -73,12 +73,16 @@ if(X11_FOUND)
     convolver_warnings(convolver_window_embed_x11)
 endif()
 
-find_package(Qt6 6.2 QUIET COMPONENTS Widgets)
+find_package(Qt6 6.2 QUIET COMPONENTS Widgets DBus)
 if(Qt6_FOUND AND X11_FOUND AND TARGET X11::xcb)
     add_executable(convolver_window_qt6 qt6/main.cpp)
     # libxcb for what Qt's own connection to the X server says of itself
-    # (Qt's X11 platform is built on libxcb and loads it in any case).
-    target_link_libraries(convolver_window_qt6 PRIVATE Qt6::Widgets convolver_window_embed_x11 X11::xcb)
+    # (Qt's X11 platform is built on libxcb and loads it in any case), and
+    # Qt's D-Bus library for what a screen reader is told to say (Qt's own
+    # accessibility on Linux is built on it and loads it in any case).
+    target_link_libraries(
+        convolver_window_qt6 PRIVATE Qt6::Widgets Qt6::DBus convolver_window_embed_x11 X11::xcb
+    )
     convolver_window_face_program(qt6)
     # Qt's GTK platform theme, with which Qt shows GTK's file dialog in
     # place of its own, as it does on a GNOME desktop: where it is

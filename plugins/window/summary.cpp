@@ -4,6 +4,7 @@
 #include "window_model.hpp"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace convolver::window {
 namespace {
@@ -112,6 +113,26 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings) {
                                                content.sample_rate, content.latency_waits,
                                                content.latency_next_start);
     return s;
+}
+
+void Said::next(const HostReport* report, std::optional<bool> load) {
+    const view::WindowContent content = view::window_content(report, true, false);
+    const auto top = view::top_message(content);
+    const bool opened = opened_;
+    const auto before = shown_;
+    shown_ = top;
+    opened_ = false;
+    std::string words;
+    if (top && top->kind != view::TopKind::notice) {
+        if (load || view::message_announced(before, *top, opened))
+            words = std::string(view::kind_word(top->kind)) + ": " + top->headline;
+    } else if (load && *load) {
+        words = std::string(view::words::loaded) + " " + content.filter_name + ".";
+    }
+    if (words.empty())
+        return;
+    words_ = std::move(words);
+    ++count_;
 }
 
 double value_at(Setting setting, std::uint32_t position, const SettingNow& now) {

@@ -25,7 +25,10 @@ what Mutter's says (announce_frames()). With --dialog gtk3 the file dialog
 is GTK's, which Qt shows in place of its own on a GNOME desktop (through its
 GTK platform theme, qt6-gtk-platformtheme): the same journey, without the
 one step whose order of events a dialog on a connection of its own cannot
-be given.
+be given. With --screen-reader the Orca screen reader is at work in the
+session, the journey waits for it as a listener does (listened()), and
+Orca must have said the result of a load and of a refused file; that one
+step is left out here too.
 
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
@@ -34,7 +37,8 @@ Needs Xvfb, openbox (or the window manager asked for), xdotool, xwininfo, xprop 
 (x11-xserver-utils), dbus-daemon,
 the AT-SPI bus launcher (at-spi2-core) and PyGObject with the Atspi
 introspection data (python3-gi, gir1.2-atspi-2.0); import, identify and
-convert (ImageMagick) for the pictures and what is drawn.
+convert (ImageMagick) for the pictures and what is drawn; orca for
+--screen-reader.
 """
 
 import argparse
@@ -463,6 +467,54 @@ def first_words(program, env):
             sent.append((0, 'the program neither ended nor closed its socket'))
         process.wait()
     return sent
+
+
+def screen_reader(env, scratch):
+    """Starts Orca with its speech going nowhere and what it says written to a file (spoken())."""
+    home = Path(env['HOME'])
+    settings = home / '.config' / 'speech-dispatcher'
+    settings.mkdir(parents=True, exist_ok=True)
+    # No sound device is needed: the speech is made and thrown away.
+    (settings / 'speechd.conf').write_text('AudioOutputMethod "libao"\n', encoding='utf-8')
+    (home / '.libao').write_text('default_driver=null\n', encoding='utf-8')
+    said = scratch / 'orca.txt'
+    env['CONVOLVER_TEST_SPOKEN'] = str(said)
+    return subprocess.Popen(
+        [sys.executable, shutil.which('orca'), '--debug-file', str(said)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def spoken(env):
+    """What Orca has said so far, a line each."""
+    said = Path(env['CONVOLVER_TEST_SPOKEN'])
+    if not said.exists():
+        return []
+    return re.findall(r"SPEECH OUTPUT: '(.*?)' \{", said.read_text(encoding='utf-8', errors='replace'))
+
+
+def listened(env, limit=90.0):
+    """Waits, as a listener does, until Orca has said what it had to say.
+
+    Orca writes down each thing it is told of and what it does about it, so
+    it has caught up when its record stops growing. A journey that does not
+    wait gets ahead of it: after a file dialog closes Orca works for seconds
+    through what the dialog's hundreds of parts told it as they went, more
+    than 50 things wait, and it then drops some kinds of news unread.
+    """
+    said = Path(env['CONVOLVER_TEST_SPOKEN'])
+    end = time.monotonic() + limit
+    size, since = -1, time.monotonic()
+    while time.monotonic() < end:
+        now = said.stat().st_size if said.exists() else 0
+        if now != size:
+            size, since = now, time.monotonic()
+        elif time.monotonic() - since >= 1.0:
+            return
+        time.sleep(0.1)
+    raise Failure(f'the screen reader was still at work after {limit:.0f} seconds')
 
 
 def xlib(env):
@@ -1410,6 +1462,8 @@ def check(args, env, scratch, notes, host_libraries):
 
         def gone(window, why):
             wait_for(lambda: str(window) not in shown('.'), f'the file dialog to close {why}')
+            if args.screen_reader:
+                listened(env)
 
         def choose(path):
             window = dialog_for(path)
@@ -1647,10 +1701,12 @@ def check(args, env, scratch, notes, host_libraries):
         chooser = screen.find(face, BUTTONS, CHOOSE)
         window = open_dialog()
         xdo('mousemove', *(str(n) for n in centre(chooser)))
-        if own_dialog:
+        if own_dialog or args.screen_reader:
             # The desktop's own dialog is on a connection of its own, and
             # the X server orders a key for it and a click for the window
             # only within each connection: "at once" cannot be had to order.
+            # Nor with a screen reader, which a toolkit asks about each key
+            # before it uses it, and not about a click.
             again = window
         else:
             # Escape closes the dialog and the click follows in the same
@@ -2086,6 +2142,11 @@ def main():
         'server, or Mutter or KWin as a Wayland session with its own X server (XWayland)',
     )
     parser.add_argument('--keep', help='a folder for the picture and the accessibility list')
+    parser.add_argument(
+        '--screen-reader',
+        action='store_true',
+        help='run the Orca screen reader in the session and check what it says when a load finishes',
+    )
     args = parser.parse_args()
     if args.keep:
         Path(args.keep).mkdir(parents=True, exist_ok=True)
@@ -2265,6 +2326,10 @@ def main():
             if args.face == 'gtk4':
                 text_resolution(env, args.scale / whole)
             time.sleep(1.0)
+            reader = None
+            if args.screen_reader:
+                reader = screen_reader(env, scratch)
+                started.append(reader)
             announce_frames(env)
             os.environ.update(
                 {
@@ -2274,9 +2339,34 @@ def main():
                 }
             )
             check(args, env, scratch, notes, host_libraries)
+            if reader:
+                # A screen reader says the result of a load when it
+                # finishes: its user does not have to go and look. Read
+                # once Orca has ended, as it keeps the last of its record
+                # back until then.
+                listened(env)
+                reader.terminate()
+                try:
+                    reader.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    reader.kill()
+                    reader.wait()
+                said = spoken(env)
+                for words in ('Loaded room.wav.', 'Problem: Could not load “notes.wav”.'):
+                    require(
+                        any(words in line for line in said),
+                        f'the screen reader did not say "{words}"; of loads and problems it said:\n'
+                        + '\n'.join(line for line in said if 'Loaded' in line or 'Problem' in line),
+                    )
+                notes.append(
+                    'Orca said: ' + ' | '.join(line for line in said if 'Loaded' in line or 'Problem' in line) + '.'
+                )
         except Failure as error:
             failure = str(error)
         finally:
+            if args.screen_reader and args.keep and (scratch / 'orca.txt').exists():
+                Path(args.keep).mkdir(parents=True, exist_ok=True)
+                shutil.copy(scratch / 'orca.txt', Path(args.keep) / f'{kept_name(args)}-orca.txt')
             for process in reversed(started):
                 process.terminate()
             for process in started:

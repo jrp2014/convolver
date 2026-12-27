@@ -367,12 +367,38 @@ that lasts:
   show the gain the mode plays, the box's tooltip says to choose Manual,
   and an edit of it that was open ends.
 
-When a load finishes, the summary carries what to say and a count that
-goes up with each: the program has the desktop's screen reader say it
-once ("Loaded room.cfg", or the problem's headline), since a reader
-otherwise learns of it only by going to look. How each toolkit does
-that with the versions releases are built against is settled by trying
-it with Orca, and recorded.
+When a load asked for in the window finishes, the summary carries what
+to say and a count that goes up with each: the program has the
+desktop's screen reader say it once ("Loaded room.cfg.", or "Problem:"
+and the headline, again when the same file fails again), since a reader
+otherwise learns of it only by going to look. A problem that comes
+while the window is open without being asked for there (the host
+restores a project whose filter is missing) is said once too; what the
+window opens with is not. The plug-in chooses the words
+(`window::Said`), so both programs say the same.
+
+Both programs send the accessibility bus's announcement, which Orca
+says when it has finished what it is saying:
+
+- **GTK 4** has a call for it from 4.14. Releases are built with 4.6,
+  so the program looks the call up when it runs: with an older GTK it
+  says nothing, as before.
+- **Qt 6** has a call for it from 6.8. Releases are built with 6.2, so
+  the program sends the signal itself, on the connection Qt keeps to
+  the accessibility bus and from the object Qt gave the window there.
+  With no screen reader Qt has no such connection and nothing is sent.
+- A screen reader from before announcements (Orca 43 and older, as on
+  Ubuntu 22.04) ignores it.
+
+Tried with Orca 46 on 27 December 2026: it said each of twelve loads
+and problems of the journey in both programs. A first try in Qt, a part
+of the window with the notification role that appears, was heard for
+one load in twelve: after a file dialog closes Orca has hundreds of
+things to read, and with more than fifty waiting it drops what appears
+or changes anywhere but where the keyboard is. It keeps announcements.
+The journey runs with Orca as `window.face.qt6.orca` and
+`window.face.gtk4.orca`, and waits as a listener does for Orca to
+finish before it goes on.
 
 ## Trial of 22 December 2026
 

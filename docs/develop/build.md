@@ -707,7 +707,15 @@ has no window on Linux. With it, on Linux:
   CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
   GTK's file dialog, which Qt shows in place of its own on a GNOME
   desktop. That dialog is another library's, on a connection of its own
-  to the X server in the window program's process.
+  to the X server in the window program's process;
+- where the Orca screen reader is installed (`orca`; CI installs it for
+  its window job), CTest gains `window.face.qt6.orca` and
+  `window.face.gtk4.orca`: the same journey at 100% with Orca at work in
+  the session, its speech thrown away and what it says written down. It
+  must say the result of a load and of a refused file. The two never run
+  together, since a second Orca for the same user ends at once, and
+  each takes about three times as long as the plain journey, which
+  waits for Orca to finish reading after every file dialog.
 
 Who owns each piece of the window's state, the states of one opening and
 what the two processes send each other are in the plan's

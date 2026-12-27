@@ -2517,6 +2517,68 @@ void gain_mode_from_host() {
     shut(view, host);
 }
 
+// What the window has a screen reader say (window::Said): the result of a
+// load asked for in the window, each time; a problem that arrives while
+// the window is open, once; and nothing for what the window opens with.
+void says() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    // The window opens on a problem: a file that the host's side refused.
+    require(!plug.c.load_file(files.bad.string()), "the bad file was accepted");
+    const std::string answer = "\nexpect summary\n";
+    Scripted script("hello\nshown\nexpect summary\nnote open\ngate good\nload " +
+                    files.good.string() + answer + "note good\ngate bad\nload " +
+                    files.bad.string() + answer + "note bad\ngate again\nload " +
+                    files.bad.string() + answer + "note again\ngate host" + answer +
+                    "note without\nexpect summary\nnote host\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto told = [&](const char* noted, const std::string& count, const std::string& words) {
+        script.wait_for(std::string("noted ") + noted, 1, turn);
+        const std::string last = script.last("settings ");
+        require(last.find(" said=" + count + " ") != std::string::npos && last.ends_with(words),
+                std::string("what is said at \"") + noted + "\": " + last);
+    };
+    told("open", "0", " says=");
+    script.open("good");
+    told("good", "1", " says=Loaded room one.wav.");
+    script.open("bad");
+    told("bad", "2", " says=Problem: Could not load “notes.wav”.");
+    // The same problem again is said again when the user asked again.
+    script.open("again");
+    told("again", "3", " says=Problem: Could not load “notes.wav”.");
+    // A load that is not the window's: its problem is said once, as it is
+    // new, and not again while it stays.
+    // (The program reads each summary when its script says so; the
+    // plug-in sends them as the host's loop turns.)
+    require(plug.c.load_file(files.good.string()), "the host's load");
+    // Longer than the window's timer (view::refresh_ms), by which it
+    // follows what was not its own doing.
+    const auto turns = [&] {
+        const auto until =
+            Clock::now() + std::chrono::milliseconds(convolver::view::refresh_ms + 200);
+        while (Clock::now() < until) {
+            turn();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+    turns();
+    require(!plug.c.load_file(files.bad.string()), "the host's refused load");
+    script.open("host");
+    script.wait_for("noted without", 1, turn);
+    require(script.last("summary ").starts_with("summary Active|room one.wav||") &&
+                script.last("settings ").find(" said=3 ") != std::string::npos,
+            "a load that was not the window's was said: " + script.last("settings "));
+    told("host", "4", " says=Problem: Could not load “notes.wav”.");
+    require(!plug.c.load_file(files.bad.string()), "the host's refused load, again");
+    turns();
+    require(script.last("settings ").find(" said=4 ") != std::string::npos,
+            "a problem that stayed was said again: " + script.last("settings "));
+    shut(view, host);
+}
+
 // Run one at a time, after the others.
 const std::map<std::string, void (*)()> alone{
     {"slots", slots},
@@ -2565,6 +2627,7 @@ const std::map<std::string, void (*)()> cases{
     {"reopened-choice", [] { hidden_choice(true); }},
     {"late-bypass", late_bypass},
     {"settings", settings},
+    {"says", says},
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},
     {"edit-ends-when-hidden", [] { edit_ends(2); }},

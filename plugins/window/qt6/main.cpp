@@ -10,10 +10,14 @@
 #include "../embed_x11.hpp"
 #include "../face.hpp"
 #include <QAbstractNativeEventFilter>
+#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
 #include <QFileDialog>
 #include <QFont>
 #include <QGridLayout>
@@ -176,6 +180,27 @@ class Explanation final : public QTextEdit {
     QStringList parts_{QString(), QString(), QString()};
 };
 
+// Has a screen reader say `words` now (a finished load's result), as the
+// window's own announcement. Qt has a call for that only from 6.8, and
+// releases are built with an older one, so this sends the accessibility
+// bus's Announcement signal itself, on the connection Qt keeps to that bus
+// (Qt names it "a11y") and from the object Qt gave the window there. With
+// no screen reader Qt has no such connection and nothing is sent; a reader
+// too old to know announcements ignores the signal.
+void announce(QWidget& window, const QString& words) {
+    const QDBusConnection bus(QStringLiteral("a11y"));
+    QAccessibleInterface* object = QAccessible::queryAccessibleInterface(&window);
+    if (!bus.isConnected() || !object || words.isEmpty())
+        return;
+    const QString path = QStringLiteral("/org/a11y/atspi/accessible/") +
+                         QString::number(QAccessible::uniqueId(object));
+    constexpr int polite = 1; // Said when the reader has finished what it is saying.
+    QDBusMessage signal = QDBusMessage::createSignal(
+        path, QStringLiteral("org.a11y.atspi.Event.Object"), QStringLiteral("Announcement"));
+    signal << QString() << polite << 0 << QVariant::fromValue(QDBusVariant(words)) << QVariantMap();
+    bus.send(signal);
+}
+
 // A note under or beside a setting: small plain text in a slot as tall as
 // the longest text it can show needs at the window's least width, so that
 // a note coming, going or changing moves no control.
@@ -325,6 +350,10 @@ class Window final : public QWidget {
     // Text entered in a setting's box was not a number.
     void refused() {
         QApplication::beep();
+    }
+    // A load finished: its result, for a screen reader.
+    void say() {
+        announce(*this, QString::fromStdString(session_.shown().said));
     }
 
     // The size the window needs, in the screen's pixels: what its controls
@@ -796,6 +825,8 @@ int main(int argc, char** argv) {
             window.end_choice();
         if (update.refused)
             window.refused();
+        if (update.say)
+            window.say();
     });
     session.shown_in_host(window.needs());
     return QApplication::exec();

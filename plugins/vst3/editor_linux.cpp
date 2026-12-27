@@ -42,6 +42,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace convolver::vst3 {
 namespace {
@@ -189,6 +190,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         // changes, and how many texts typed in a box were refused.
         bool gain_takes = true, mix_takes = true;
         std::uint32_t refused = 0;
+        // What the window has a screen reader say, and the outcome of a
+        // load asked for in the window that the next summary is to say.
+        window::Said reader;
+        std::optional<bool> loaded;
     };
 
     // Ends the opening: stops the program, leaves the host's run loop.
@@ -657,6 +662,11 @@ void Editor::send_summary() {
     summary.request = o.request;
     summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
     summary.refused = o.refused;
+    // What a screen reader is to say of this report, and of a load asked
+    // for in the window that has just finished.
+    o.reader.next(report ? &*report : nullptr, std::exchange(o.loaded, std::nullopt));
+    summary.said = o.reader.words();
+    summary.said_count = o.reader.count();
     o.gain_takes = summary.gain.takes;
     o.mix_takes = summary.mix.takes;
     // Gain, once a Gain mode sets it, takes no more of an edit that was open.
@@ -756,7 +766,7 @@ void Editor::handle(const window::Message& message) {
         ++o.request; // Dealt with: a later answer to the same summary is old.
         // The summary then says what happened: the new filter, or the
         // refusal and what still plays.
-        controller_.load_file(asked->what);
+        o.loaded = controller_.load_file(asked->what);
         return send_summary();
     }
     case Kind::set_bypass: {

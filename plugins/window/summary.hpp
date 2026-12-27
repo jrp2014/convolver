@@ -11,6 +11,9 @@
 #pragma once
 #include "host_report.hpp"
 #include "messages.hpp"
+#include "window_model.hpp"
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,6 +32,32 @@ struct SettingsNow {
 // give) and `settings`. The caller sets `request`, `bypass` and what is
 // said and counted.
 Summary summary_of(const HostReport* report, const SettingsNow& settings);
+// What the window has a screen reader say, and how often it has had
+// something to say (Summary's `said` and `said_count`): a problem that is
+// new while the window is open, by the rule the other windows announce
+// theirs by (view::message_announced), and the result of a load asked for
+// in this window, which a reader otherwise learns only by going to look
+// ("Loaded room.wav.", or the problem and its headline, also when it is
+// the problem already shown: the user asked again). What a window opens
+// with is not said.
+class Said {
+  public:
+    // `report` as the window is told of it now. `load`: a load asked for
+    // in this window has just finished, accepted or not; none otherwise.
+    void next(const HostReport* report, std::optional<bool> load);
+    const std::string& words() const noexcept {
+        return words_;
+    }
+    std::uint32_t count() const noexcept {
+        return count_;
+    }
+
+  private:
+    std::optional<view::TopMessage> shown_;
+    bool opened_ = true; // Nothing has been shown yet.
+    std::string words_;
+    std::uint32_t count_ = 0;
+};
 // The value a slider's position (0 to `whole`) stands for: Gain along the
 // window's taper, Mix evenly between its ends.
 double value_at(Setting setting, std::uint32_t position, const SettingNow& now);

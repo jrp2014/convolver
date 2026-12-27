@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <gdk/x11/gdkx.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
@@ -518,6 +519,19 @@ void menu_chosen(GtkDropDown* menu, GParamSpec*, gpointer data) {
         menu == GTK_DROP_DOWN(face.gain_mode.menu) ? Setting::gain_mode : Setting::latency, entry);
 }
 
+// A load finished: its result, for a screen reader. GTK has a call for
+// that from 4.14, and releases are built with an older GTK, so the call
+// is looked up in the GTK the program runs with; with an older one nothing
+// is said.
+void say(Face& face, const std::string& words) {
+    using Announce = void (*)(GtkAccessible*, const char*, int);
+    static const auto announce =
+        reinterpret_cast<Announce>(dlsym(RTLD_DEFAULT, "gtk_accessible_announce"));
+    constexpr int medium = 1; // GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM.
+    if (announce && !words.empty())
+        announce(GTK_ACCESSIBLE(face.window), words.c_str(), medium);
+}
+
 // A click in the window takes the keyboard for it (embed_x11.hpp).
 void clicked(GtkGestureClick* click, int, double, double, gpointer data) {
     auto& face = *static_cast<Face*>(data);
@@ -540,6 +554,8 @@ gboolean readable(int, GIOCondition, gpointer data) {
     // Text entered in a setting's box was not a number.
     if (update.refused)
         gdk_display_beep(gtk_widget_get_display(face.window));
+    if (update.say)
+        say(face, valid(face.session->shown().said));
     return G_SOURCE_CONTINUE;
 }
 

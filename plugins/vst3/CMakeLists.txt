@@ -458,6 +458,25 @@ if(CONVOLVER_BUILD_TESTS)
                 set_tests_properties(window.face.qt6.gtk-dialog PROPERTIES
                     LABELS "vst3;window;real-libraries" TIMEOUT 240)
             endif()
+            # And each face with a screen reader at work, where Orca is
+            # installed: a finished load's result has to be heard, and a
+            # reader changes how a toolkit handles keys. One at a time,
+            # as a second Orca for the same user ends at once.
+            find_program(convolver_orca orca)
+            if(convolver_orca)
+                foreach(face IN LISTS convolver_window_faces)
+                    string(REPLACE "convolver_window_" "" face_name "${face}")
+                    add_test(NAME window.face.${face_name}.orca
+                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                            --screen-reader
+                            --keep "${Convolver_BINARY_DIR}/window/faces")
+                    set_tests_properties(window.face.${face_name}.orca PROPERTIES
+                        LABELS "vst3;window;real-libraries" TIMEOUT 480 RESOURCE_LOCK orca)
+                endforeach()
+            else()
+                message(STATUS "Linux window: no test with a screen reader (needs orca)")
+            endif()
         endif()
     endif()
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
