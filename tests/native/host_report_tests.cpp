@@ -2771,6 +2771,32 @@ void meters_words() {
     m.outputs[1].overs = 1;
     m.outputs[1].peak = 1.01f;
     require(contains(meters_text(m), "; 1 sample over full scale\n"), "one sample over");
+    // EDGE-4: a filter loaded during playback that is not heard yet, rounded
+    // up, and nothing for a wait nobody could read.
+    for (const auto& [frames, words] :
+         {std::pair<std::size_t, const char*>{65535, "plays in 1.4 s"},
+          {144000, "plays in 3.0 s"},
+          {67200, "plays in 1.4 s"},
+          {67201, "plays in 1.5 s"},
+          {4801, "plays in 0.2 s"},
+          {4800, ""},
+          {0, ""}})
+        require(plays_in_words(frames, 48000) == words,
+                "the wait in words: " + plays_in_words(frames, 48000));
+    require(plays_in_words(std::nullopt, 48000).empty() && plays_in_words(48000, 0).empty(),
+            "a wait in words without one, or without a rate");
+    require(waits_line(4800, 48000).empty() && waits_line(std::nullopt, 48000).empty() &&
+                contains(waits_line(48000, 48000), "The new filter plays in 1.0 s"),
+            "the log's line for a wait");
+    require(!contains(meters_text(m), "plays in"), "meters with no wait");
+    m.waiting = 65535;
+    require(
+        contains(meters_text(m),
+                 "The filter loaded last plays in 1.4 s; what played before goes on until then\n"),
+        "meters during a wait:\n" + meters_text(m));
+    require(decode_meters(encode_meters(m)) == m, "a wait through the encoding");
+    m.waiting = 0;
+    require(decode_meters(encode_meters(m)) == m, "the end of a wait through the encoding");
     // The Audio Unit's transport: whole or not at all.
     const auto bytes = encode_meters(m);
     require(decode_meters(bytes) == m, "meters through their encoding");

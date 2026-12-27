@@ -160,6 +160,8 @@ std::string StreamControl::request(std::string_view line) {
                     files_.at(proposed.filter),
                     ConfigurationSelection{layout_.sample_rate, layout_.inputs, layout_.outputs}));
                 playback.gains = filter_gains(*playback.filter);
+                // EDGE-4: the group's settings are the new filter's.
+                playback.settings = proposed.settings;
                 replacement_ = processor_.prepare(playback);
             } catch (const std::exception&) {
                 return R"({"ok":false,"error":"Cannot load filter for this stream"})";

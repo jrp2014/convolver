@@ -474,7 +474,10 @@ escapes. Each line gets one reply, in order.
 - A reply such as `{"ok":true,"queued":1}` accepts the entire update.
   The pump applies it immediately before the next block. The revision
   advances after that block, with the processor's ordinary ramps and
-  crossfade. Only one group can wait. A busy channel, bad value, repeated
+  crossfade. A filter it loads is heard once it has waited
+  ([replacement and threads](plugin-contract.md#replacement-and-threads)),
+  with the settings of its group; the old filter plays with its own until
+  then. Only one group can wait. A busy channel, bad value, repeated
   field, unknown field or failed load returns `ok` false and an `error`
   string without queuing any part of the new group.
 - At zero processing latency each block holds the greater of 256 frames

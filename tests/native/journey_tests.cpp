@@ -249,18 +249,20 @@ void long_reverb_small_buffers(const fs::path& dir, std::size_t block) {
                 "the 30 s filter at " + tag + ", output " + std::to_string(c + 1));
     }
     // Replaced 1 s in, while the first filter rings (its taps at 15 and
-    // 30 s still to come); a new impulse half a second later meets only
-    // the second filter, through to its last tap.
-    const std::size_t replaced = rate / block * block, again = replaced + rate / 2;
+    // 30 s still to come) and goes on for 3 s at most (EDGE-4); a new impulse
+    // half a second after that meets only the second filter, through to its
+    // last tap.
+    const std::size_t replaced = rate / block * block, longest_wait = 3 * rate,
+                      again = replaced + longest_wait + rate / 2;
     const std::vector<Taps> later{{{0, 1.f}, {again, 1.f}}, {{100, 1.f}, {again + 7, -1.f}}};
     const auto swapped = play(*a.playback, host, later, again + 8 + length, block,
                               {{replaced, [&](HostProcessor& p) { p.replace(*b.playback); }}});
     for (std::size_t c = 0; c < 2; ++c) {
         Taps expected;
         add_response(expected, {{again + (c ? 7 : 0), c ? -1.f : 1.f}}, second[c]);
-        // From well after the crossfade has ended (a block's warm-up and
-        // 256 frames, with 4096 to spare) to the second filter's tail end.
-        compare(swapped[c], expected, replaced + 2 * block + 4096, swapped[c].size(),
+        // From well after the crossfade has ended (the wait, a block's warm-up
+        // and 256 frames, with 4096 to spare) to the second filter's tail end.
+        compare(swapped[c], expected, replaced + longest_wait + 2 * block + 4096, swapped[c].size(),
                 "after a long filter replaced the 30 s one at " + tag + ", output " +
                     std::to_string(c + 1));
     }

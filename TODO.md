@@ -194,7 +194,9 @@ and preserves its
   (A–H), Before/Now Auto-Reload comparison, attenuation-only K-weighted level
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
-  the window, host automation and program lists (VST3-2). **Remains:**
+  the window, host automation and program lists (VST3-2). A filter replaced
+  during playback already waits until it can play without a gap.
+  **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
   window, host switching, saving a bank (the CNVS 7 codec is built, and no
   plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program

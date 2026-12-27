@@ -242,6 +242,9 @@ void HostInstance::log_accepted(const Installed& installed, const HostLayout& no
                                  installed.change.settings.has_value(), settings, bypassed);
         },
         filter.failure().has_value() || !filter.notice().empty());
+    // EDGE-4: the accepted line says it is loaded; this, when it is heard.
+    if (const auto* p = host())
+        lines.add([&] { return waits_line(p->waiting_frames(), now.sample_rate); }, false);
     if (installed.too_loud_db)
         lines.add([&] { return too_loud_line(*installed.too_loud_db); }, false);
 }

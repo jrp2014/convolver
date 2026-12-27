@@ -479,8 +479,9 @@ format.
   thread; Codex review, 12 December 2026). `output_level()` and
   `output_overs()` give LV2's ports their totals on the audio thread. An
   accepted `HostFilter::load()` resets them with the fault baseline, and a
-  new processor (a host start, a new Latency) starts at zero; the old
-  filter's crossfade after a load is measured as the new filter's start. The window
+  new processor (a host start, a new Latency) starts at zero. While the new
+  filter waits they show the old one, and they start again when the new one
+  is first heard (EDGE-4), its crossfade included. The window
   reads them at each refresh, apart from the report, which seldom changes:
   `view::OutputMeterReader` words them for both windows and takes a frame
   count that has not moved for `meter_stop_ms` (a second) as a host no

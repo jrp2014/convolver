@@ -259,8 +259,9 @@ Active once the filter plays.
   choose a [fixed layout](plugin-lv2.md#lv2-channel-layouts).
 - Processing is single precision, including in hosts that use 64-bit buffers.
 - After the input stops, the filter's tail still plays out.
-- A new filter chosen while audio plays fades over from the old one, and
-  starts fresh: it cannot filter audio that played before it was loaded. A
+- A new filter chosen while audio plays takes over after as long as it lasts,
+  at most 3 seconds, and the old one plays until then
+  ([replacing a filter](plugin-filters.md#replacing-a-filter)). A
   file chosen in Convolver's window that does not fit is refused, and the
   old one keeps playing; a preset from the host's own menu that does not
   fit is kept, and plays silence until the host's settings suit it.

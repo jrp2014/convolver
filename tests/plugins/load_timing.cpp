@@ -477,16 +477,20 @@ std::pair<std::string, std::optional<double>> stages_in(const std::string& log) 
     return {sentence, ms / 1000};
 }
 
+std::size_t wait_frames(const Configuration& c, int rate) {
+    return std::min(configuration_tail_frames(c), 3 * static_cast<std::size_t>(rate));
+}
+
 std::size_t crossfade_frames(int rate) {
     return std::max<std::size_t>(1, (static_cast<std::size_t>(rate) * 256 + 24000) / 48000);
 }
 
 std::optional<double> heard_after(const std::vector<CallbackRecord>& callbacks, double begun,
-                                  double ended, std::size_t block, std::size_t crossfade) {
+                                  double ended, std::size_t block, std::size_t frames) {
     const auto first = std::find_if(callbacks.begin(), callbacks.end(),
                                     [&](const CallbackRecord& c) { return c.entered >= ended; });
     const auto needed =
-        static_cast<std::ptrdiff_t>((crossfade + block - 1) / std::max<std::size_t>(1, block));
+        static_cast<std::ptrdiff_t>((frames + block - 1) / std::max<std::size_t>(1, block));
     if (block == 0 || callbacks.end() - first < needed)
         return std::nullopt;
     return (first + needed - 1)->returned - begun;
@@ -1094,7 +1098,12 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                             timed();
                         } else
                             timed();
-                        audio.wait_for(settle);
+                        // EDGE-4: a filter waits while the one before plays,
+                        // both engines at work, so the phase lasts until
+                        // it is heard.
+                        const auto unheard = wait_frames(f->configuration, w.host.sample_rate);
+                        audio.wait_for(settle +
+                                       Seconds(static_cast<double>(unheard) / w.host.sample_rate));
                         auto p = phase(f == &x ? "first load" : "replacement", false, audio.take());
                         p.held = held.count();
                         p.caller_cpu = caller_cpu;
@@ -1104,7 +1113,7 @@ Result run(lifecycle::Driver& driver, const std::vector<Entry>& entries,
                             std::tie(p.stages, p.prepared) = stages_in(logged->text());
                         if (p.accepted && !e.audio_waits)
                             p.heard = heard_after(p.callbacks, begun_at, ended_at, w.block,
-                                                  crossfade_frames(w.host.sample_rate));
+                                                  unheard + crossfade_frames(w.host.sample_rate));
                         rec.phases.push_back(std::move(p));
                     }
                     if (o.warm)

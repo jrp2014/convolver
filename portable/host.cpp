@@ -1072,6 +1072,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // session the host is opening keeps nothing from before.
                     playback.playing =
                         same && plays_suiting() && request.kind != HostRequestKind::session;
+                    playback.at_once = request.kind == HostRequestKind::session;
+                    playback.settings = state.settings;
+                    playback.unknown_settings =
+                        request.kind == HostRequestKind::restore && !state.settings;
                     install(playback);
                 } else {
                     install(unfiltered);

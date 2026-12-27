@@ -304,13 +304,17 @@ because the same hole opens today whenever Choose File…, Reload,
 Auto-Reload or a preset replaces a filter while audio plays. The new filter
 is prepared and accepted as today, then hears the music silently while the
 old one plays on at full level, and the 5.33 ms crossfade follows. This is
-the first pull request of step 2 and useful before any bank exists.
+the first pull request of step 2 and useful before any bank exists. The
+processor's part, the log's and Copy diagnostics' are built; the window's
+"plays in 1.4 s" is not yet
+([as built](../../develop/plugin-contract.md#replacement-and-threads)).
 
 - **How long.** The new filter's whole declared tail or 3 seconds, whichever
-  is shorter, counted in samples and fixed when it is prepared. A
+  is shorter, counted in samples, fixed when it is prepared, less the
+  silence in the track just before (as built). A
   65,536-tap correction at 44.1 kHz changes after 1.5 s with no drop. It is
   installed at once, as today, when nothing has been processed yet, when the
-  host is stopped and resets, when what plays is already silent, and when
+  host is stopped and resets, when nothing plays that could go on, and when
   the host opens a project (`HostRequestKind::session`), so nothing of one
   project is heard in the next.
 - **A reverb longer than 3 seconds** fades in with the part of its tail
