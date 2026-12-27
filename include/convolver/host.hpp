@@ -322,6 +322,9 @@ inline constexpr std::uint32_t plugin_state_version = 6, newest_state_version = 
 inline constexpr std::size_t host_settings_room_bytes = 4096;
 // Throws std::length_error when the encoding would exceed max_host_state_bytes
 // (encoded_host_state_size()), before allocating it.
+// A filter past that limit whose samples fit packed is written as version 7, so
+// a caller that reads only plugin_state_version asks host_state_size_error()
+// first, as every plug-in and convolver-preset does.
 std::vector<std::byte> encode_host_state(const HostState&);
 std::vector<std::byte> encode_host_state(const HostStateView&);
 // PERF-53: the same bytes, written in order through `write` in pieces, so a
