@@ -77,7 +77,17 @@ void FileDialog::close() {
 
 bool copy_text(HWND owner, const std::wstring& text) {
     bool success = false;
-    if (!text.empty() && OpenClipboard(owner)) {
+    // Another program, such as a clipboard history, may hold the clipboard
+    // for a moment: tried for a quarter of a second.
+    const auto open = [&] {
+        for (int i = 0; i < 10; ++i) {
+            if (OpenClipboard(owner))
+                return true;
+            Sleep(25);
+        }
+        return OpenClipboard(owner) != FALSE;
+    };
+    if (!text.empty() && open()) {
         const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
         if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
             if (void* to = GlobalLock(memory)) {

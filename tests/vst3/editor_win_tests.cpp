@@ -366,8 +366,12 @@ void drop(HWND view, const fs::path& file) {
 
 std::wstring clipboard() {
     std::wstring out;
-    if (!OpenClipboard(nullptr))
-        return out;
+    // Another program may hold it for a moment.
+    for (int i = 0; !OpenClipboard(nullptr); ++i) {
+        if (i == 40)
+            return out;
+        Sleep(25);
+    }
     if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
         if (const auto* chars = static_cast<const wchar_t*>(GlobalLock(data))) {
             out = chars;
@@ -1845,15 +1849,31 @@ void window(const fs::path& picture) {
             require(copied_bg == box_bg && copied_bg != GetSysColor(COLOR_WINDOW),
                     "problem_fix_copied did not paint with the problem box tint");
         }
-        // Pressing Details' Copy Diagnostics clears problem_fix_copied and vice versa.
+        // Pressing Details' Copy Diagnostics clears problem_fix_copied and vice
+        // versa. The clipboard is held for a moment first, as another program
+        // can hold it: the copy waits.
+        std::atomic<int> taken = 0;
+        std::thread holder([&] {
+            taken = OpenClipboard(nullptr) ? 1 : -1;
+            Sleep(100);
+            if (taken == 1)
+                CloseClipboard();
+        });
+        while (!taken)
+            Sleep(1);
         click(diagnostics);
+        holder.join();
         require(IsWindowVisible(diagnostics_copied) && text(diagnostics_copied) == L"Copied" &&
                     !IsWindowVisible(fix_copied) && text(fix_copied).empty(),
-                "Details Copy Diagnostics did not clear problem_fix_copied");
+                "Details Copy Diagnostics did not clear problem_fix_copied: it says '" +
+                    utf8(text(diagnostics_copied)) + "', the other '" + utf8(text(fix_copied)) +
+                    "'");
         click(fix);
         require(IsWindowVisible(fix_copied) && text(fix_copied) == L"Copied" &&
                     !IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty(),
-                "problem_fix Copy Diagnostics did not clear diagnostics_copied");
+                "problem_fix Copy Diagnostics did not clear diagnostics_copied: it says '" +
+                    utf8(text(fix_copied)) + "', the other '" + utf8(text(diagnostics_copied)) +
+                    "'");
         tick(shown, win::copied_timer);
         require(!IsWindowVisible(fix_copied) && text(fix_copied).empty() &&
                     !IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty(),

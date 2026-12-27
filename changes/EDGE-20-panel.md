@@ -25,6 +25,12 @@
   listed 16 and counted the rest. The rows' text can no longer be selected;
   **Copy Diagnostics** has the settings.
 
+## Fixed
+
+- Plug-in window on Windows: **Copy Diagnostics** and **Copy Data** wait up to
+  a quarter of a second for another program that holds the clipboard, instead
+  of saying at once that the copy failed.
+
 ## For contributors
 
 - What the windows show of each output's settings, and what an action there
