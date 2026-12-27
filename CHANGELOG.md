@@ -25,6 +25,869 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- VST3-13: the VST3 plug-in on Linux has a window: **Choose Filter…**,
+  the filter's name and description, the status, any problem with what
+  still plays and the fix, **Bypass**, and Gain, Gain mode, Mix and
+  Latency. It is smaller than the window on macOS and Windows (no
+  Response, Speakers or Details). A small program in the plug-in's bundle
+  draws it with the Qt 6 (6.2 or later) or GTK 4 (4.6 or later) already
+  on the computer; the package holds neither, and without them the
+  plug-in works as before through the host's own controls
+  ([the window on Linux](docs/use/plugin-window.md#on-linux)).
+- Plug-in windows (EDGE-20): line up speakers while you listen. On macOS and
+  Windows, **Show: Speakers** (or **Outputs**) has **Mute** and **Solo** for each
+  output, a level bar, and one box to set the selected output's trim (−24 to
+  0 dB), delay (up to 50 ms), polarity and name. You hear a change at once,
+  with no gap or click. It applies under Bypass too, never makes a speaker
+  louder than the filter does, stays when you load another filter and is saved
+  with the project. A project saved with any of these cannot be opened in
+  Convolver 1.4.99 or earlier. See
+  [line up speakers while listening](docs/use/line-up-speakers.md).
+- Plug-in windows (EDGE-20): **Never play unfiltered sound**, a tick box in the
+  same view, protects a driver connected directly whatever the filter: Bypass
+  is then silent and Mix adds nothing unfiltered. See
+  [crossovers, Bypass and Mix](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound).
+- Plug-in windows (PLUG-119): with no filter loaded, the window says "Choose
+  a filter to start." and has **Choose File…** and **Try an Example** side by
+  side. Before, the examples were reached only through the Choose Filter
+  menu. See [with no filter loaded](docs/use/plugin-window.md#with-no-filter-loaded).
+- Plug-in windows (PLUG-119): when Convolver has run late several times, so
+  that the sound may have clicked, a notice says so and suggests a larger
+  Latency. See
+  [when Convolver runs late](docs/use/plugin-window.md#when-convolver-runs-late).
+- Plug-in windows (PLUG-119): Response, Speakers and Details fade out at the
+  edge that has more beyond it, so it is plain that they scroll.
+- Plug-in windows (PLUG-119): a filter file that would play more than 12 dB
+  too loud at the default Gain now starts in Gain mode Auto (Estimated), and
+  the window says so. It happens only when you choose the file in
+  Convolver's window with Gain at 0 dB and Gain mode Manual. Reopened
+  projects, presets that hold settings, Reload and the host's own controls
+  keep the level they had. See [Gain mode](docs/use/plugin-settings.md#gain-mode).
+- Guides (DOC-109): [Crossovers, Bypass and Mix](docs/use/crossovers-and-bypass.md)
+  explains why sound that has not been through the filter can damage a
+  tweeter, when Bypass and Mix play silence instead, which crossovers
+  Convolver cannot recognise, how to check your own filter and how to stay
+  safe.
+
+### Changed
+
+- Plug-in windows (EDGE-20): Response draws each speaker with its trim, delay
+  and polarity, and a muted one faintly.
+- Plug-in windows (EDGE-20): Speakers has a row for every output, where it
+  listed 16 and counted the rest. The rows' text can no longer be selected;
+  **Copy Diagnostics** has the settings.
+- VST3 plug-in (VST3-39): encode UTF-8 text directly to UTF-16 `String128` in `plugins/vst3/text.hpp` without using the VST3 SDK's shared stateful `StringConvert`.
+- Plug-in windows (PLUG-119): the notice that Convolver has run late shows
+  when three blocks run late within ten seconds, and goes after ten seconds
+  without one, so a stray late block brings no lasting warning. **Processing
+  time** in Details still counts them all. See
+  [when Convolver runs late](docs/use/plugin-window.md#when-convolver-runs-late).
+- Plug-in windows (PLUG-119): a reverb whose fade is cut short now says only
+  "Estimated decay time 1.9 s." **More about this filter** says which part of
+  the fade the estimate comes from.
+- Plug-in windows (PLUG-119): Response gives the plot much more room.
+  **Plot shows** is now in **Plot options**; the words under the plot appear
+  only while what you hear differs from it; and the selected speaker's level
+  is in Speakers only. See
+  [the window](docs/use/plugin-window.md#what-the-window-shows).
+- Plug-in windows (PLUG-119): for a reverb, Response now says in one sentence
+  how long it takes to fade, such as "Fades by 60 dB in 1.9 s." It gives an
+  estimate where the fade is cut short, and the reason where there is no
+  reliable one. The figures are in More about this filter.
+- Plug-in windows (PLUG-119): Latency is one small grey line at the foot of
+  the window.
+- Windows (PLUG-119): where the examples are missing, **Try an Example** is
+  dimmed and names the folder that was checked. Before, it was left out.
+- `convolver --inspect`, `--validate`, `--pipewire-config` and `--compare`
+  report a mistake on the command line as rendering does (DIAG-56): the
+  problem, its cause where that helps and a fix, with exit status 2 as
+  before. They printed one line and then the whole list of options, and
+  `--compare` said only that it takes two files, whatever was wrong. Now a
+  value an option does not take is quoted with the range it must be in, two
+  options that cannot be used together are both named, an option one of
+  these modes does not have is named, `--compare` says how many files it was
+  given or which option it does not take, and `--compare` after another
+  option says that it must come first. `--help` after the mode still
+  prints its options. An option given twice still keeps its last value, and
+  a second `--inspect`, `--validate` or `--pipewire-config` is still
+  refused. See
+  [exit status](docs/use/command-line.md#exit-status).
+- macOS plug-in window (PLUG-99): **Copy Diagnostics** and **Show Log in
+  Finder** in the **Details** tab now use macOS's small control size and small
+  font so **Choose Filter** stands out as the primary action, leaving the
+  **Technical details** disclosure and its label unchanged. See
+  [the plug-in window](docs/use/plugin-window.md).
+- Plug-in window (PLUG-118): **Copy Diagnostics**, the problem box's copy
+  button and **Plot options** now keep their titles and accessible names after
+  a copy instead of turning into "Copied" for two seconds. The confirmation
+  appears in a quiet status label beside (or beneath, in the problem box) the
+  button without moving any control, and VoiceOver and Narrator announce the
+  result. See [the plug-in window](docs/use/plugin-window.md).
+- Changing filters while audio plays (EDGE-4): the sound no longer drops out.
+  The old filter plays on until the new one has heard the music it depends
+  on, for as long as the new filter lasts and at most 3 seconds, and then
+  they crossfade. Before, the new filter faded in at once with nothing to
+  play from: a linear-phase filter of 65,536 taps was silent for about 740 ms
+  and a room correction dropped by 46 dB. This holds for Choose Filter,
+  Reload, Auto-Reload and presets, in every format. The Convolver log says
+  when the new filter plays. See
+  [replacing a filter](docs/use/plugin-filters.md#replacing-a-filter).
+- Plug-in windows (PLUG-119): choosing Manual in Convolver's window now keeps
+  the level you were hearing: Gain takes the gain that Auto (Estimated) or
+  Clip-safe (Static) worked out, and a note gives your earlier Manual gain.
+  Before, the level jumped to the Gain set earlier. Where Manual cannot go as
+  low as the gain that was playing, Gain mode stays as it was and the window
+  says why. The host's own controls still change only what you set. See
+  [Gain mode](docs/use/plugin-settings.md#gain-mode).
+
+### Fixed
+
+- PLUG-131: a Gain of 0 dB reads 0 in the VST3 plug-in's windows in a
+  host that keeps settings in single precision. Ardour gave 0 dB back as
+  7.15e-07 dB and the windows' Gain box showed "0.000001", while Status,
+  the log and the sound already took it as 0 dB. The windows now read
+  Gain as the processor does, so a Gain within 0.00001 dB of 0 is 0 dB
+  in all of them.
+- Plug-in window on Windows: **Copy Diagnostics** and **Copy Data** wait up to
+  a quarter of a second for another program that holds the clipboard, instead
+  of saying at once that the copy failed.
+- Plug-ins (ROBUST-64): a line written to the Convolver log while the host was
+  shutting down could read memory already freed. The log now works until the
+  process has ended.
+- Audio Unit (ROBUST-64): Status is updated at once when Mix reaches or leaves
+  0%, as it already was at 100%.
+- LV2 plug-in (ROBUST-64): restoring a project whose saved filter path has the
+  wrong type now tells the host so, instead of reporting an unknown error.
+- Command line (ROBUST-64): a sound file that cannot be opened is explained in
+  the same words as in the plug-ins, and a folder given in its place is named
+  as one.
+- Packaged guides (ROBUST-64): the PowerShell example that writes a RAW filter
+  ([configuration examples](docs/use/configuration-examples.md)) no longer
+  has part of its command turned into a link.
+- User guides (ROBUST-64): correct the short names VST3 hosts show for Gain
+  mode and Latency, the command line's default latency and its number of modes.
+- Windows VST3 window (PLUG-124): opening on a monitor scaled differently from
+  the primary display now sizes the initial window in the target monitor's
+  pixels instead of converting at the primary display's system DPI before
+  attachment. See [the plug-in window](docs/use/plugin-window.md).
+- Diagnostics (DIAG-54): a kept configuration list that does not suit the
+  host's sample rate or channels now reports every kept entry's sample rates,
+  channel layouts and longest filter in the **Filter** facts, matching an
+  unchosen list instead of describing only the first entry. See
+  [troubleshooting](docs/use/troubleshooting.md).
+- The Response view's Decay plot draws each point of a decay curve at the
+  frame the analysis took it at (ROBUST-63). A point was up to one frame
+  early, about 21 microseconds at 48 kHz; the levels and the decay times
+  were already right.
+- `convolver --fft-wisdom FILE` says what is wrong with a wisdom file it
+  cannot use, and what to do (DIAG-55): an empty file, a file that is not
+  FFTW wisdom or that another version or build of FFTW saved, one over
+  1 MiB and one the system cannot read each name the file, the cause and a
+  fix. They said only "invalid FFTW wisdom" or "FFTW wisdom file exceeds
+  1 MiB". See [FFT tuning](docs/use/command-line-fft-tuning.md).
+- VST3 (VST3-41): a host that releases the plug-in only while the host itself
+  is quitting no longer makes it read memory already freed, which could crash
+  the host as it closed.
+- Plug-ins and the library (VST3-41): a filter prepared while the process is
+  quitting no longer uses FFT tables already freed. This affects the builds
+  that keep such tables: those with PFFFT, Ooura or Accelerate.
+- Plug-ins and `convolver-stream` (PLUG-130): Bypass and a Mix below 100% no
+  longer send full-range sound to a tweeter when a crossover has as many
+  inputs as outputs, such as a stereo two-way laid out as 4 in, 4 out. They
+  now pass the input only through a filter that feeds every output from the
+  input of the same number, less than 40 dB weaker than all that output plays;
+  with any other filter Bypass is silent and Mix stays at 100%. Projects saved with one follow this when they reopen, and so
+  do filters that protect nothing but swap channels, copy one input to several
+  outputs or leave an output unfed. **Convolver still cannot recognise** a
+  crossover that sums several inputs into every output, one driver's filter
+  by itself, or a filter that feeds each driver from its own input: leave
+  Bypass off and Mix at 100% with those. See [bypass](docs/use/plugin-settings.md#bypass).
+- User documentation (DOC-107): the Windows section of
+  [Convolver's window](docs/use/plugin-window.md#on-windows) now says the
+  **Show** bar has three buttons (**Response**, **Speakers** / **Outputs** and
+  **Details**) rather than two.
+- `convolver --help` (ROBUST-50) no longer shows `--block-size` as if
+  `--tune-fft` needed it, and names `--fft-time-limit` beside `--fft-plan`
+  there. See [the command line](docs/use/command-line.md).
+- **Status after a refused file** (ROBUST-49): when a kept filter did not suit
+  the host, another file was then refused and the host's audio settings were no
+  longer known, the Status line at a Mix below 100% said "Load failed, no
+  filter plays" where every other view says the plug-in is silent. It now says
+  "Silent" too.
+- The Windows installer (REL-65) stops before it changes anything when
+  Windows will not list the folder that holds the installed version. It took
+  the folder for an empty one, installed over it without running the old
+  uninstaller, and left behind any file that only the old version had. No
+  report of this is known.
+- On Windows, Recent Filters and the Response view's choices (PLUG-129) are
+  saved when another program, such as a second host or a virus scan, has
+  their file open for a moment. That one change was lost. The save is now
+  tried for about a tenth of a second.
+
+### For contributors
+
+- VST3-13: `falls-shown-can-run` in `vst3.editor` failed once in CI's
+  Ubuntu 22.04 job (`dbc7036`): it wrote the next program's script as
+  soon as the first program had recorded its start, and that program,
+  which opens its script after recording, took the new script for its
+  own and ended with 127. The case now waits until the first program
+  is reading its script. With the test's program held for 50 ms
+  between the two the case failed in the same way every time, and
+  passes with the wait.
+- VST3-13: two faults found on 27 December 2026 by driving the build at
+  `e1c2cf1` in REAPER 7.86 (x86-64) under Openbox on a cloud machine,
+  with both window programs
+  ([the record](docs/archive/test-results/2026-12-27-linux-window-keys/README.md#after-the-file-dialog-and-with-no-display)).
+  After **Choose Filter…** closed, Space did nothing (0 of 5): the
+  keyboard was with REAPER's main window when the dialog had gone, and
+  when the plug-in's window took it back REAPER moved it to its own
+  window for the plug-in and then to that window's keyboard window, as
+  it does after a click. Both programs now look once more 60 ms after
+  that take, as they do after a click. The test host answers the
+  keyboard coming into its window from a window outside it
+  (`keys late`) and can be a window the window manager passes over
+  (`tool on`), and the journey's new step fails without the change. And
+  REAPER ended with a segmentation fault when it rendered, with no
+  display, a project saved with Convolver's window open: it makes an
+  X11 window of its own for the view it is offered. With no display
+  named (`DISPLAY` not set) the plug-in now offers no view, and the
+  Convolver log says why the first time a host asks. Left as it is: a
+  `DISPLAY` that names a display that is not there, which the plug-in
+  would have to connect to in order to find out
+  ([REAPER](docs/use/plugin-hosts.md#reaper)).
+- VST3-13: both Linux windows recover the keyboard when REAPER takes
+  it back after a click. The [Ubuntu checks](docs/archive/test-results/2026-12-27-linux-window-keys/README.md)
+  cover both windows in REAPER, Ardour and Carla. The test host now
+  moves the keyboard after the click as well as at the click's time. Each
+  program looks once more 60 ms after a click, with a menu's list open
+  too, which the Qt program needed after a menu was opened with the
+  pointer, and the journey's step that
+  measures Gain's box waits for the picture to change before it reads it
+  (three GTK journeys on CI had read the value before's).
+- Linux window (VST3-13): the
+  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)
+  now has the choice of face made and the web page dropped, and its
+  step 3, the small VST3 window in the released Linux package, is the
+  work in hand. VST3-13 in the open-work list says what it is done when.
+- Linux window (VST3-13, TEST-28): jrp ran the fixed prototype's
+  automated tests on his Ubuntu desktop on 27 December 2026: twelve of
+  twelve on the second run, the two GTK tests that had failed among
+  them. In the first run `vst3.editor` was stopped at its time limit
+  after its main cases, with nothing reported; the cause was not found
+  and it was not reproduced elsewhere
+  ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known)).
+  TEST-28 watches for it, and `vst3.editor` on Linux now ends itself
+  ten seconds before CTest's limit, saying which case it was waiting for
+  and what each of its processes was waiting in
+  ([the Linux window prototype](docs/develop/build.md#the-linux-window-prototype)).
+- Linux window (VST3-13): the window programs now show the playback
+  settings under the top line, Gain, Gain mode, Mix and Latency, as the
+  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#the-small-windows-settings)
+  sets out. The plug-in works out every value and text and the programs
+  say only what the user did; a drag is one change to the host, and an
+  edit left open ends with the program, the view, a hidden window or a
+  restored project. The window opens 560 by 420. Still built only with
+  `CONVOLVER_BUILD_LINUX_WINDOW`, so nothing released changes yet.
+- Linux window tests (VST3-13): the journey
+  (`tests/window/faces_test.py`) uses the settings in both programs, and
+  found two faults that are fixed here: a box kept text that was not a
+  number, and in the Qt 6 program a double click in the window left the
+  keyboard with the host, so that what was typed next went to the host.
+  Its list of the windows shown no longer takes a listing that failed
+  for an empty one: `xdotool` prints no window at all when one goes
+  while it lists them, which let a wait for the file dialog to close
+  pass at once. That fits the one failure of
+  `window.face.qt6.gtk-dialog` on 27 December 2026 ("the old dialog
+  returned with the editor"), whose cause is not otherwise shown.
+- VST3-13: the Linux window has the desktop's screen reader say the
+  result of a load asked for in it ("Loaded room.wav.", or "Problem:"
+  and the headline), and a problem that comes while it is open. The
+  plug-in chooses the words; both programs send the accessibility bus's
+  announcement (GTK 4 from 4.14, looked up as the program runs; Qt 6 by
+  sending the signal on Qt's own connection to that bus, as Qt has a
+  call for it only from 6.8). CTest gains `window.face.qt6.orca` and
+  `window.face.gtk4.orca` where Orca is installed, and CI's window job
+  installs it: the journey with Orca at work, which must say both. With
+  Orca 46 it said all twelve loads and problems of the journey in each
+  program, and so did Orca 50 with Qt 6.10 and GTK 4.22.
+- VST3-13: the Linux window starts the window program that can run. The
+  plug-in tries the Qt 6 program and, when it shows before any window
+  that it cannot run here (it ends as a program does whose library is
+  missing, says that Qt could not start, or is of another version),
+  starts the GTK 4 program in its place, in that opening and every later
+  one in the host's run; each program is tried once. When neither can
+  run, the log names both with what each did, the window says so in the
+  host's, and Status stops naming the chooser. A crash, a hang or a host
+  window that has gone passes nothing over. `CONVOLVER_WINDOW_FACE` may
+  name several programs in order (`gtk4,qt6`). New cases in
+  `vst3.editor` (`falls-*`) and the journey `window.face.gtk4.after-qt6`.
+- VST3-13: the Linux package is built with the window. Its policy
+  (`window_programs` in `packaging/release-policy.json`) names the two
+  programs the package must hold beside the VST3 library and the desktop
+  libraries each may need; `verify_artifact.py` refuses a package without
+  them, with another, or with a toolkit's library needed by the plug-in
+  or a tool. The Linux candidate job installs Qt 6 and GTK 4 and runs the
+  window's tests with Ubuntu 22.04's. A change to the window's files
+  builds the candidates in a pull request, the Linux one alone for a
+  change to those files only.
+- VST3-13: with Ubuntu 22.04's toolkits (Qt 6.2.4 and GTK 4.6.9), which
+  the Linux candidate job builds and tests the window with: one line of
+  the Qt 6 program did not compile (Qt 6.2 has no `|` for two of its
+  flag types). The GTK 4 journeys failed where the journey misread GTK
+  4.6's accessibility list, which says "showing" of a window and of
+  nothing in it, calls a menu's button a push button and names a
+  dialog's buttons "_Open Open"; the window itself was right. The GTK 4
+  program no longer hands GTK 4.6 a debug word that it only complains
+  of on the host's standard error (`gl-disable`, taken in ordinary
+  builds from GTK 4.8), so with GTK 4.6 GDK readies OpenGL.
+- VST3-13: the small window in Ardour 8.4, Carla 2.5.8 and Qtractor
+  1.7.1 with both programs, on a cloud machine
+  ([the record](docs/archive/test-results/2026-12-27-linux-window-hosts/README.md)).
+  In Carla a click in the window left the keyboard with Carla, so Space
+  on **Bypass** went to Carla: a window manager that offers the host's
+  window the keyboard at every click (Openbox) was answered by Carla,
+  which gave it to a window of its own after the window program took
+  it (the JUCE library Carla hosts VST3 plug-ins with answers so, as
+  its source reads; that was not shown in Carla itself). Both programs now take it again, once for
+  each click and at the click's own time; the journey has a step with a
+  test host that answers as JUCE does. A new instance's Gain read
+  "0.000001" in Ardour: PLUG-131.
+- VST3-13: jrp's trial on his Ubuntu desktop (GNOME on Wayland, Ardour
+  9.0.0, Carla 2.5.10, Orca 50.3) of the source build at `4ecf7c5`
+  ([the record](docs/archive/test-results/2026-12-27-linux-window-ubuntu-desktop/README.md)).
+  Sound, Bypass, the keyboard, scaling and Orca's spoken load results
+  passed with both programs. Two things came of it. The value boxes of
+  both programs have room for the longest value text: the GTK box cut
+  the last digit of "0.000001", and the journey's new step, which has
+  the host set values just inside an end of Gain's range and measures
+  what is drawn, showed the Qt box cutting a text one character longer. And the
+  trial's step 11 asked Ardour's Undo to take back a Gain change, which
+  Ardour does not do for any plug-in's settings: the step now asks that
+  of REAPER, and the [guide](docs/use/plugin-hosts.md#ardour) says
+  what Ardour's Undo covers.
+- VST3-13: the checks that the plug-in needs nothing of a desktop to
+  scan, restore a project and play now run on the package as built, not
+  only in the build tree
+  ([the plan's table](docs/project/plans/2026-12-22-linux-plugin-window.md#without-a-display)
+  says what each runs on). `window.headless` gained a second pass with a
+  display named and requires that one process does it all, and
+  `package_smoke.py` runs it on the packaged plug-in. The package probe
+  loads the packaged plug-in as a host does (Linux), plays each example
+  preset with its filter files deleted, restores the state that instance
+  saved into a second instance and plays that (every platform), and on
+  Linux fails if its process holds a desktop library or has started a
+  program. Each new rule was seen to fail: with libxcb put into the
+  process, and with a library that starts a program. Not done: playing
+  through the packaged plug-in on the stock images that have no desktop
+  libraries, which load it and list its classes; that needs a host
+  program sent to those machines.
+- VST3-13: from the independent review of `7e5a50c`. The view no longer
+  touches an opening that the host removed while being told an edit had
+  ended (five places after such a call; `edit-end-removes-view-restore`
+  in `vst3.editor` fails without them). The source rebuild
+  (`tests/release/source_build.py`) builds the window programs where
+  the system's packages hold them, as the candidate build does. The
+  note shown when no window program can run names Qt 6 and GTK 4, and
+  the guides say that this note is what the first window then shows,
+  before the host's own controls. The architecture page's change and
+  test map names the Linux window.
+- VST3-13: the journey's Tab check no longer takes a closed menu's entry
+  for the control with the keyboard. Qt 6.10 says of the chosen entry of
+  each closed menu that it has the keyboard, which failed the Qt 6
+  journey five times in CI's window job (Ubuntu 26.04) and not with Qt
+  6.4; it now leaves out what is inside a part that is not showing.
+- VST3-13: three causes of a window journey that failed now and then,
+  all in the test and all shown with GTK 4.6.9. It read a tooltip's
+  place from a list of the screen's windows and asked afterwards whether
+  the window was shown, and GTK 4.6 makes its tooltip's window at the
+  screen's corner and moves it just before showing it: the Linux
+  candidate job failed two GTK journeys on `ae82a53` with "the tooltip
+  is at 0, 0". Both now come from one answer (with GTK 4.6.9, 4 of 28 repeats
+  stopped there before and 0 of 64 after). The host's lines and what
+  the window programs write as errors went to one file, where a
+  toolkit's warning cut a line in two and the journey did not find it:
+  the errors now have a file of their own, shown when a journey fails.
+  And the journey's own window for a stand-in plug-in was closed with
+  its connection just before the host started, so the X server gave the
+  host's window the same number: a window manager still letting the
+  first one go made the host's window that one's size, 700 by 300, with
+  half the controls outside it (seen once in 90 runs, and every time
+  with the window manager held for that moment). The connection now
+  stays open until the journey ends.
+- VST3-13: the second look of the independent review. The note the
+  plug-in draws when no window program can run had a second line longer
+  than the window is wide in the X server's 9x15 font: its three lines
+  are now at most 60 characters, which the build checks. Two more uses
+  of an opening after a call to the host are guarded (a chosen preset's
+  settings told to the host, and the end of an edit as the view is
+  removed), with a case where the host removes the view as a chosen
+  preset loads (`edit-end-removes-view-load`).
+- VST3-13: the Linux window follows the Gain rules of PLUG-119, as the
+  other windows do. A chosen file that would play far too loud at 0 dB
+  plays in Auto (Estimated), with the note beside Gain mode. Manual
+  chosen in the window's menu takes over the gain that plays, or is
+  refused with a note (and the desktop's bell) where Manual cannot go as
+  low. `manual-from-window` in `vst3.editor` covers the view, and the
+  window journey chooses the file and Manual in both window programs
+  (run here with Qt 6.4 and 6.10, GTK 4.6, 4.14 and 4.22). The adapter
+  contract no longer says that the Linux window lacks the note.
+- VST3-13: two faults with a slider held at an awkward moment, from the
+  automatic review of the ready pull request. A drag that a restored
+  project overtook went on changing the restored project: the window
+  program sent what was left of the drag under the newest request
+  number, which the plug-in takes. It now sends it under the number the
+  drag began with, which the plug-in drops as it drops every change
+  made before the restore, and the slider shows the restored project's
+  value under the user's hand (the Qt 6 program had left it where the
+  hand was). The plug-in tells the window from which request number it
+  takes changes (the window protocol is version 5), so a new number
+  for another reason, such as a file choice dealt with, leaves a drag
+  alone on both sides; a press after a release that never came begins a
+  change under the newest number. And a
+  Mix drag that was open when Mix stopped taking changes (no dry signal
+  any more) stayed open for the host until the next edit: it now ends
+  then, as Gain's does when a Gain mode takes over. `window.program` and
+  `mix-held-without-dry` in `vst3.editor` fail without the two changes,
+  and the window journey drags Mix while the host restores the project
+  (run here with Qt 6.4 and 6.10, GTK 4.6, 4.14 and 4.22; it stopped in
+  both programs before).
+- Linux window (PLUG-112): the prototype is finished and merged. What it
+  left unchecked (REAPER, a Plasma session, a hand on a real pointer and
+  keyboard) is checked with the window that ships (VST3-13), and its web
+  face was dropped before it was built.
+- `scripts/mac_smoke.sh` (HOST-1, PLUG-119, EDGE-20): the window pass follows
+  Undo back after Manual is chosen in the window (E3), tries each output's
+  controls in both hosts and reopens them with a REAPER project (Q9), and
+  takes a picture of Response for the guides. See
+  [the smoke test](docs/develop/host-testing.md#smoke-test-for-a-release).
+- What the windows show of each output's settings, and what an action there
+  does, are in `portable/outputs_view.*`; the controls are in
+  `plugins/editor/mac/outputs_workspace.*` and
+  `plugins/vst3/editor_win_outputs.*`. The VST3 plug-in and the Audio Unit
+  take a window's edits (EDGE-20,
+  [rules](docs/develop/plugin-contract.md#output-settings)).
+- The [build guide](docs/develop/build.md#dependencies) explains how to
+  speed up FFTW planning on Ubuntu on 64-bit Arm (DOC-111).
+- `native.stream` (TEST-12, TEST-30): `stream_player.py` looks up every half
+  second while it waits for `convolver-stream`, so a Ctrl-C sent to the
+  script alone ends it even when another thread takes the signal or it
+  comes just before the wait begins. Python notes such a SIGINT, but the
+  wait went on. The test timed out on macOS on 26 December 2026 for the
+  first reason. It did so again on the 27th with Ctrl-C blocked in the
+  other threads, most likely for the second: a SIGINT sent at that moment
+  hung the script every time on Linux, but the log of the macOS run does
+  not show where it waited. The script no longer blocks the signal, and
+  the test prints every thread's stack if it times out again. From a
+  terminal, Ctrl-C also reaches `convolver-stream`, which ends, so this was
+  seen only in the test.
+- The `versioning` test (TEST-29) may take 300 seconds, not 120, and prints
+  a line for each test it finishes, which CTest shows if it stops it. It
+  starts Git over 400 times and usually takes 34 to 55 seconds on Windows
+  runners. On 27 December 2026 one runner slowed down for about 100 seconds
+  and the test met its limit on `main`, with nothing to say where. See
+  [intermittent failures](docs/develop/ci.md#intermittent-failures).
+- The Ardour checks (TEST-13) avoid a crash of Ardour 9.11's own that ended
+  `ardour9-new_session` in CI five times from 22 to 27 December 2026. CI's
+  first backtrace of it shows the main thread writing a record of port
+  connections; Ardour's source and a reproduction show its audio backend's
+  thread changing that record with no lock. The test now removes the file
+  the record is read from before each Ardour process, until CI builds a
+  release with Ardour's fix (after 9.11) for every writer. Two crashes of
+  `ardour9-lua` are not explained by this. See
+  [Ardour, headless](docs/develop/plugin-testing.md#ardour-headless).
+- `HostProcessor` (EDGE-4): holds a second filter beside the one that plays,
+  for comparing the two. Both hear everything, so `select()` switches between
+  them with a 5.33 ms crossfade and no gap; `set_match_levels()` turns the
+  louder one down, from each filter's loudness (`pink_level_db()`, now found
+  about four times faster), and `lag_frames()` finds how much later one
+  arrives than the other. The private comparison prototype is gone. No
+  plug-in uses any of it yet
+  ([two filters](docs/develop/plugin-contract.md#two-filters-in-one-processor)).
+- Core and windows (ROBUST-64): guards against states no user is known to have
+  met: Response analysis at sample rates of 20 Hz or below and for a filter
+  whose identity is 0, a failed `decode_response()` changing its caller's
+  identity, host sample rates outside an integer's range, an export for
+  Equalizer APO with no filters, a control destroyed as it takes the focus in
+  the Windows editor, and memory running out while the Linux window program
+  starts.
+- Tooling and workflows (ROBUST-64): validate macOS `Developer ID Application`
+  certificates with the `codesigning` policy, end `caffeinate` and REAPER when
+  `scripts/reaper_check.py` is interrupted, keep `tests/plugins/ardour_build.py`
+  working on Python 3.8, read nested fences, comments and quoted text correctly
+  in the repository checks, build everything the `check` target's tests need,
+  and stop heavy workflow steps when a run is cancelled.
+- Documentation (ROBUST-64): bring the
+  [implementation map](docs/develop/architecture.md),
+  [adapter contract](docs/develop/plugin-contract.md),
+  [diagnostics](docs/develop/plugin-diagnostics.md),
+  [plug-in testing](docs/develop/plugin-testing.md) and
+  [history](docs/project/history.md) up to date with the code.
+- Tests (PLUG-119): `first_view()` in both windows' tests. See
+  [plug-in format tests](docs/develop/plugin-testing.md#plug-in-format-tests).
+- Documentation (DOC-110): two long pages keep what is current and index
+  the rest. The dated sections of
+  [FFT and engine measurements](docs/develop/fft-measurements.md) are
+  an archived record,
+  [FFT and engine measurements, 24 October to 21 December 2026](docs/archive/reviews/2026-10-24-fft-and-engine-measurements.md),
+  moved unchanged apart from relative links; the page (4,191 lines, now
+  721) keeps the headlines, the everyday budget, an index of the records
+  that also keeps every link to its former sections working, and the
+  commands to measure again, with the Zita comparison's and the callback
+  peaks' commands now under [reproduce](docs/develop/fft-measurements.md#reproduce).
+  A new measurement gets a dated record of its own in `docs/archive/reviews/`.
+  The changelog's sections for the developer previews, 0.1.0 to 0.23.2, are
+  the [changelog before 1.0.0](docs/archive/releases/2026-12-06-changelog-before-1.0.md);
+  the [changelog](CHANGELOG.md) (10,891 lines, now 3,737) starts at 1.0.0.
+- Documentation (DOC-110): the
+  [rule for source comments](docs/develop/documentation.md#current-claims-and-dated-evidence)
+  says what the code already does: a comment may name the TODO ID, a
+  decision of jrp's with its date or a measurement with its date, so that a
+  reader can look it up, and leaves how the code came to be to the pull
+  request, TODO and the changelog. It had asked for no dates and no task
+  history, which about 2,300 comments that cite an ID and about 130 that
+  give a date did not follow.
+- `detail::bad_option()` in `portable/advice.hpp` throws a `UsageError`
+  with its cause and fix for every mode of `convolver` (DIAG-56); rendering
+  had its own copy, and inspection its own exception type.
+- `HostProcessor` (EDGE-4): a replacement waits for the new filter's tail;
+  `waiting_frames()` and `HostMeters::waiting` say how long is left, and
+  `HostPlayback` carries the settings that came with a filter
+  ([replacement and threads](docs/develop/plugin-contract.md#replacement-and-threads)).
+- `convolver-stream` (EDGE-20, EDGE-21): its control channel and its browser
+  page set each output's trim, delay, polarity, mute and solo and **Never
+  play unfiltered sound**, together at one block and with a new filter when
+  one is loaded
+  ([protocol](docs/develop/build.md#live-pcm-and-local-control)).
+- Output settings (EDGE-20): each plug-in instance now holds its outputs'
+  trim, delay, polarity, mute and name and **Never play unfiltered sound**,
+  plays them, saves them with the project in state version 7, and shows them
+  in the Convolver log and the diagnostics
+  ([rules](docs/develop/plugin-contract.md#output-settings)). No window
+  sets them yet, so nothing changes for a project saved today, which
+  keeps its state version and its bytes. A project that holds them cannot be
+  opened as saved in 1.4.99 or earlier, which plays silence and, if the
+  project is saved there, loses the filter
+  ([what was observed](docs/archive/test-results/2026-12-27-state-7-in-1.4.99/README.md)).
+- Static analysis runs about a hundred more clang-tidy checks on the
+  portable sources and the LV2 adapter (ROBUST-63): every bugprone check of
+  clang-tidy 23 that finds defects rather than style, among them an
+  exception leaving a `noexcept` function, dangling handles and unused
+  results, and a few others. `.clang-tidy` names each check, and the eight
+  bugprone checks it leaves out with the reason. The whole portable set
+  took 76 s on a 4-core cloud session, against 71 s for the earlier three
+  checks. See
+  [formatting and analysis](CONTRIBUTING.md#formatting-and-analysis).
+- The engine soak and long-reverb benchmark reject durations too short to
+  measure or too large to count, and a soak that ends before any output is
+  compared with the reference fails. The long-reverb and overlap checks reject
+  non-finite samples. The many-instance benchmark times at least one callback even
+  for a very short run (ROBUST-58).
+- The command-line tests compare repeated renders byte for byte, check
+  the rendered samples in each no-clip format, and require the group
+  delays, octave bands and historical samples they mean to test
+  (ROBUST-61).
+- The historical host tests now distinguish delayed samples from current
+  samples across a buffer wrap. The pipe tests check which convolution
+  method handles each stream, including the difference between zero and
+  one partition (ROBUST-59).
+- CI tests now exercise the Ubuntu mirror fallback, check which fetches
+  run under a time limit, require each project failure to report its
+  own verdict and check where packaging looks for the release policy
+  (ROBUST-62).
+- The Carla host checks require all seven documented cases (ROBUST-60).
+  When Carla runs the VST3 crossover in stereo, the silence check now
+  rejects missing outputs, short recordings and non-finite samples.
+- The release tests (ROBUST-53) now use the same helper to render and
+  compare first-use examples with the relocated and installed tools. The
+  Windows side-by-side test uses one helper to record file paths and
+  SHA-256 hashes for each installation and the folders they share.
+- Overnight CI and the workflow scope checks now read GitHub's commit
+  comparisons in one place (ROBUST-55). The release evidence script uses
+  the same paging loop for the latest jobs and for every attempt of the
+  responsiveness job. The rules for running CI and recording evidence stay
+  the same.
+- The native host lifecycle tests start processors through the same call as
+  the adapters. The host tests share message checks, and the Response tests
+  reuse the mono filter and invalid-input checks. The exit test uses a
+  single smart pointer to release the analysis instance after the library
+  closes (ROBUST-56).
+- Reader tests share binary fixture writers and refusal checks. The
+  nesting test uses a valid filter at the end of the list and checks the
+  diagnostic, so a missing file cannot stand in for the limit (ROBUST-57).
+- The Try an Example generator keeps each menu entry with the function
+  that makes its filter. The native test still checks the menu against
+  the window's own table (ROBUST-54).
+- Plug-in windows (PLUG-106): Auto-Reload checks the files of each filter you
+  choose with the background thread it already has, instead of starting one
+  for every filter. A thread still waiting for the system, as on a network
+  drive that has stopped answering, is left to end and a new one takes over,
+  as before. What reloads, and when, does not change.
+- Saved state (EDGE-4, EDGE-20, EDGE-12): the codec for
+  [version 7](docs/develop/plugin-state-format.md#version-7), which holds
+  a bank of filters, output settings, **Never play unfiltered sound** and
+  samples packed as 16-bit or 24-bit integers. The plug-ins read and write
+  its output settings and that box; a state that holds a
+  bank is still refused as newer, and one with neither keeps its older
+  version.
+- Output settings (EDGE-20): the shared plug-in processor can mute, trim,
+  invert and delay each output after the filter, and keep the unfiltered
+  signal out of Bypass and Mix whatever the filter
+  ([how](docs/develop/architecture.md)). With nothing set, the output
+  is bit for bit as before.
+- The [Linux plug-in window plan](docs/project/plans/2026-12-22-linux-plugin-window.md)
+  compares the toolkits a Linux window could use and proposes a window
+  program that the plug-in starts and the host shows inside its plug-in
+  window; the [trial](docs/archive/test-results/2026-12-22-linux-window-trial/README.md)
+  behind it is archived, and so is the
+  [VSTGUI view tried beside the prototype](docs/archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)
+  on 24 December 2026. PLUG-112 is its step 1, the prototype. The plan
+  absorbs the filter chooser proposal of 21 December 2026 (pull request
+  770): what hosts offer today, four convolution plug-ins' choosers, the
+  file dialog and sandboxes, use without a display, the host journeys that
+  count as working and the LV2 checks.
+- The prototype itself (opt-in, `CONVOLVER_BUILD_LINUX_WINDOW`; nothing
+  released is built with it): a Qt 6 window program that the VST3 plug-in
+  starts and the host shows in its plug-in window, the VST3 view that owns
+  it, and tests of both, in CI as the "Linux window prototype" job.
+  [The Linux window prototype](docs/develop/build.md#the-linux-window-prototype)
+  says how to build and try it, and the plan's
+  [who owns what](docs/project/plans/2026-12-22-linux-plugin-window.md#who-owns-what)
+  is its design: the host's X11 window alone decides the window's size and
+  life, one opening has four states and is never restarted in place (after its
+  program ends, the user reopening the window brings it back, also in a
+  host that only hides its window and one that destroys its own window
+  with the program's, as Ardour does both; until then the window says
+  that it has stopped), a
+  failure stays with its own opening unless it is evidence about the whole
+  host, the window is sent a bounded summary instead of the whole report,
+  and a file choice made before a project was restored is discarded.
+  Hiding the editor also closes its file dialog and invalidates any
+  pending choice, even if the host has already shown the editor again.
+  The plug-in itself keeps one plain X11 window in the host's for as long
+  as the view is attached
+  ([the holder](docs/project/plans/2026-12-22-linux-plugin-window.md#the-holder)),
+  through libxcb, which it loads only when a host opens the window: the
+  plug-in's library still names no desktop library, and scans, loads and
+  plays without a display.
+- The prototype's journey also passes under GNOME's and KDE's window
+  managers, and with GTK's file dialog, which Qt shows on a GNOME desktop
+  ([the record](docs/archive/test-results/2026-12-24-linux-window-managers/README.md)).
+  With that dialog the keyboard went to the host when it closed; the
+  window now waits for the dialog to go, and `window.face.qt6.gtk-dialog`
+  runs the journey with it where Qt's GTK platform theme is installed.
+- The prototype has a second window program, drawn with GTK 4
+  (`convolver-window-gtk4`, built where GTK 4 is installed and started
+  when `CONVOLVER_WINDOW_FACE=gtk4` names it), to the same messages and
+  behaviour as the Qt 6 one, and the same journey runs against both in
+  CI. The journey gained for both: Tab going round the window's
+  controls, the host's window at an odd size at 200%, what is drawn
+  following a control on a screen that says what GNOME's says (where the
+  GTK 4 window had stopped at its first picture), and a stand-in for the
+  plug-in that tells each face a file name that is not UTF-8. Where a
+  Mutter before version 50 is installed, each face also runs once under
+  it. [The record](docs/archive/test-results/2026-12-25-linux-window-gtk4-face/README.md)
+  has the two side by side.
+- The prototype was tried on 26 December 2026 as far as a cloud machine
+  allows: both window programs in GNOME's and KDE's Wayland sessions, in
+  Ardour 8.4, Carla 2.5.8 and Qtractor 1.7.1, with the desktop portal's
+  file dialog and with the Orca screen reader
+  ([the record](docs/archive/test-results/2026-12-26-linux-window-desktops/README.md),
+  which also lists what still needs a real desktop). The journey can now
+  run in a Wayland session (`--window-manager mutter-wayland` or
+  `kwin-wayland`), and CTest runs each program once in GNOME's where
+  `mutter` and `Xwayland` are installed. One fault was fixed: in the Qt 6
+  program a click on **Choose Filter…** in the instant after its dialog
+  closed did nothing. Left open: Qt cannot close the portal's dialog when
+  the host hides its window, and three notes on what Orca reads.
+  `tests/window/desktop_try.sh` prepares an Ubuntu desktop for what is
+  left (sound, a real pointer and keyboard, the desktop's own scaling,
+  Orca speaking), prints the steps and gathers a report.
+- That script was run on 26 December 2026 on an Ubuntu 26.04 desktop
+  (GNOME on Wayland, 64-bit Arm, in a virtual machine) with Ardour 9
+  ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md)).
+  Both window programs played the filter, took **Bypass** by a click and
+  by Space, and got the keyboard back after the file dialog five times in
+  five; a session saved with the Qt 6 program reopened as it was. Two
+  automated tests of the GTK 4 program failed there. The cause: with the
+  font that "sans" means on an Ubuntu desktop (Noto Sans, at 10 points)
+  GTK 4.22's Cairo renderer leaves a pixel or two of a line's earlier
+  words beside the new ones. The GTK 4 program now draws its windows
+  whole each time, the journey checks for such leftovers and asks for
+  Noto Sans, and CI's window job installs it. The journey also ends the
+  helper programs that a desktop's file services start through its
+  session bus, which had kept two tests waiting.
+- A pull request that changes only the Linux window's folders
+  (`plugins/window/`, `tests/window/`) runs the VST3 workflow alone, and a
+  ready one stays on the Linux jobs
+  ([one format's pull requests](docs/develop/ci.md#pull-requests-for-one-plug-in-format)).
+- Plans (PLUG-119): a plan for a simpler first use of the plug-in window,
+  with measurements of how loud a reverb plays at the default settings and
+  of the plot's height at 560 × 640. See
+  [simpler first use](docs/project/plans/2026-12-26-simpler-first-use.md).
+- Plans (EDGE-20): the Outputs panel has
+  [a plan of its own](docs/project/plans/2026-12-26-outputs-panel.md):
+  speaker safety for each control, the signal path, what a change of filter
+  does, saving, Linux, tests and steps.
+- Plans (EDGE-4, VST3-2, EDGE-12): the
+  [filter banks plan](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)
+  covers what remains: two filters running together, so that a switch
+  leaves no hole in the sound, then blind comparison, then up to eight
+  filters and the host's controls, with
+  [version 7 of the saved state](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte)
+  set out byte by byte.
+- The other 13 releases kept for the upgrade tests (`0.22.10` to `0.22.41`,
+  `0.23.2` and `1.2.7` to `1.4.99`) are in the object store too: the 4,780
+  files (381 MB) of all 24 releases are now 249 (30 MB), with every JSON
+  record and hash unchanged. A folder with only some of its files unpacked
+  is now completed from the store (TEST-27).
+- Repository (DOC-108): 130 fewer files. The Option E mock-up pictures are
+  now links to the v1.4.99 tag from
+  [their record](docs/archive/test-results/2026-12-19-option-e-design/README.md);
+  the text copies of the October 2026 guides are links to
+  [the same bytes in the history](docs/archive/documentation-2026-10-20/README.md);
+  and `make_seeds.py` keeps one [fuzz seed](tests/fuzz/README.md#seeds) for
+  each distinct input. The [workflow](docs/develop/workflow.md#clearing-processed-records)
+  says how to keep evidence in few files.
+- The Linux release candidate builds again (CI-141): since ROBUST-46, a line
+  in the tests' temporary folder helper set off GCC 12.3's false
+  `-Wrestrict` warning, an error in that build.
+- Added a content-addressed object store (`tests/upgrade/objects/<aa>/<sha256>`, managed by `tests/upgrade/store.py`) for retained release fixtures and migrated the first 11 releases (`0.13.2` to `0.19.21`, `0.22.68` to `0.22.87` and `1.0.0`) into it while leaving every release JSON record, byte and SHA-256 unchanged; the remaining 12 releases follow in a second pull request so each stays under GitHub's 3,000-file pull-request API limit (TEST-27).
+- Releases (REL-3): 1.4.99 was published on 26 December 2026, the first
+  full release after 1.4.71. The changelog has its heading, and the README,
+  the status page, TODO, the signing guide, the features page and the
+  [host compatibility](docs/project/host-compatibility.md) page name it.
+  The status page keeps 1.4.99's results, among them jrp's Windows checks
+  by hand; 1.4.71's results, and the candidate runs of 1.4.71 and of the
+  1.4.82 preview, moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+  The next release's notes no longer list the Windows setup limitation that
+  REL-65 fixed.
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.4.99, its LV2 and Audio Unit state included, which match 1.4.71's byte
+  for byte, their records apart, and a REAPER project that jrp's 1.4.99
+  smoke test saved with the published 1.4.71
+  ([files from released builds](tests/upgrade/README.md)).
+- The command-line tools and their Python tests share CMake settings.
+  The VST3 installer tools share compiler and linker settings, and
+  editor tests reuse their platform settings (ROBUST-48).
+- The Windows VST3 editor uses one Gain mode reading for the controls and
+  their note. The editor and plot share UTF-8 conversion, and sliders and
+  menu buttons share screen reader setup. The window tests reuse the steps
+  for choosing views and waiting for Response (ROBUST-44).
+- The VST3 adapter tests share the steps for sending parameter edits,
+  reading Status and Latency, and moving a controller between processors.
+  The restore tests check the saved filter in every sequence (ROBUST-45).
+- The engine and stress tests share the loop that plays the input and
+  drains the tail. Each still computes its own reference output. The
+  comparison test now checks the switch between identical filters under
+  the allocation guard. The journey tests reuse the same two input
+  impulses and report setup (ROBUST-46).
+- The file tests read the inspected WAV header and the bytes of a saved
+  VST3 preset directly. RAW input and output share one table of sample
+  names, and preset writers share the filter name checks (ROBUST-47).
+- Backlog rationalisation (DOC-107): moved 48 parked, dormant, specialist and
+  conditional items out of [TODO](TODO.md) into
+  [deferred items](docs/project/deferred.md) (recognised by
+  `scripts/check_repository.py`), and consolidated 15 host-verification
+  remnants of already-shipped work (AU-4, AU-6, VST3-11, VST3-12, VST3-33,
+  VST3-46 to VST3-48, PLUG-76, PLUG-102, PLUG-110, PERF-2, HOST-4, HOST-17
+  and EDGE-8) into HOST-1, REL-3 and
+  [Status](docs/project/status.md#checks-left-before-publication). The
+  items' earlier text is
+  [archived](docs/archive/todo/2026-12-26-open-item-history.md).
+- The Audio Unit and the macOS window lose repeated steps, checks for things
+  that cannot happen and code nothing used (ROBUST-52): the Audio Unit lists
+  once which properties it tells the host about from the main thread, and the
+  window's two source files share their helpers for styled text, VoiceOver
+  announcements, straight lines and disclosure triangles
+  (`plugins/editor/mac/view_layout.h`). Nothing the window shows or a host
+  sees changes.
+- The VST3 and LV2 adapters lose repeated steps, wrappers and a refusal that
+  could not happen (ROBUST-51): LV2's worker handles its three requests that
+  need no answer (a fault report, Gain mode, Latency) in one function, and the
+  VST3 processor no longer asks whether it has a sound-file reader, which every
+  build has. Comments that had gone out of date are corrected. Nothing a host
+  sees changes.
+- The command-line tools lose repeated steps and checks for cases that cannot
+  happen (ROBUST-50): `convolver-preset` reports every usage mistake through
+  one function, the inspection's JSON writes a measurement and a file's path
+  in one call each, `--compare` uses the shared usage error and pipe check,
+  and `convolver-equalizer-apo` no longer guards against filters its
+  inspection has already refused. Their output stays the same.
+- The portable library loses code that could never run and logic written more
+  than once (ROBUST-49). The plug-in core no longer handles a filter that
+  failed to load and then "plays the dry signal", which cannot happen; the
+  refusals about a fractional sample rate, the settings a message names and
+  the lines about a loaded filter are each written in one place. The four FFT
+  backends share the rule for their scratch buffers, and joining sentences,
+  lists, channel counts and minus signs is done by one function each. No other
+  message, and no sound or saved file, changes.
+- Releases (REL-3): 1.4.99's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 51964578528, its full CI and jrp's
+  extended run of the guided Mac smoke test, is in
+  `packaging/evidence/1.4.99.json` and its
+  [record](docs/archive/reviews/2026-12-26-release-evidence-1.4.99.md):
+  31 of 31 automatic checks, 52 guided answers ok, nine skipped and none
+  failed, the published 1.4.71 upgraded and its project reopened, and jrp's
+  six Windows checks at 200%, all passed.
+- The Audio Unit tests share the steps they repeated (TEST-26): reading and
+  setting a parameter, reading the window's report and the Status value in
+  `tests/au/au_host.hpp`; opening the window's view, putting it in an
+  off-screen host window and checking its opening size in `au.editor`.
+  `au.adapter`'s `render_requires_initialization` is gone, since
+  `refused_renders_logged` makes the same check first, and so are a few checks
+  that could not fail.
+- `plugins.presets` (TEST-12) prints each section as it passes and, if it
+  runs 100 seconds, every thread's stack: one run on macOS stopped at
+  CTest's limit with nothing to say where.
+- The Ardour checks (TEST-13) keep the core dump of a process that
+  crashes and print every thread's stack from it with gdb, so the
+  next crash of Ardour 9.11's tools as they start comes with a backtrace.
+  See [Ardour headless](docs/develop/plugin-testing.md#ardour-headless).
+- The Windows candidate's installer sources (TEST-12): the copy of the
+  programs the installer carries is retried for up to 7.5 seconds, as
+  Windows once refused to create `install-probe.exe` (Errno 22).
+- The LV2 tests keep one runner of lifecycle sequences instead of two
+  (TEST-25). `lv2.lifecycle` now also runs its sequences with 1 in, 1 out and
+  2 in, 6 out, and checks that the log explains a saved failure when a
+  session is reopened, and only then. `lv2.adapter`'s own runner, whose cases
+  were named `lifecycle/mono`, `lifecycle/stereo` and `lifecycle/crossover`,
+  is gone. The steps the LV2 tests repeated, such as opening an instance with
+  a filter file and holding a load part-way, are shared helpers.
+- Five faults in scripts (CI-140), from an outside audit of v1.4.98:
+  - an answer from GitHub that stops part way ended a release build's
+    dependency step instead of using its fallback;
+  - `ci_flakes.py` could list a commit of `main` as never passed when the
+    pass was in a run whose re-run was cancelled or still going;
+  - a pull request that changes only `tests/native/editor_log.hpp` now runs
+    Windows and macOS, whose window tests include it;
+  - the upgrade captures run on Python 3.8 and 3.9 again;
+  - `workspace.sh tidy` previewed the removal of a branch that `--apply`
+    then kept, when its locked worktree's folder was absent.
+- The Python tests share one copy of helpers they wrote several times
+  (TEST-24): `tests/plugins/fixtures.py` walks a WAV file's chunks for every
+  test that reads one, the compatibility corpus uses its WAV reader and
+  writer, and the command-line, branch-tidying and release tests each have
+  one helper for what they repeated. Two checks are stricter: the auto gain
+  mode's and the delayed 2-to-3 crossover's rendered samples are now
+  compared, and a T20 refusal must give the reason `end`.
+- Test and benchmark code that nothing used is gone (TEST-23):
+  - the benchmark programs `fft_breakdown.cpp` and `spectrum_layout.cpp`,
+    whose October results are in the archived measurements; the last copies
+    are at [v1.4.98](https://github.com/jrp2014/convolver/tree/v1.4.98/tests/native/benchmarks);
+  - the options of the `tests/regression/` scripts that served only the
+    October 2026 review (`--revision` stays on `core_regressions.py`);
+  - `compiler_flags.py`'s `--msvc` and `--no-avx2-kernels`;
+  - the copies of the regression scripts' compile step, and of the noise
+    filters and input that the comparison and Zita benchmarks share. A few
+    of the Zita benchmark's filter taps change in their last bit.
+- The native host tests (ROBUST-38) share the code that runs callbacks,
+  checks rejected inputs and compares saved state. The tests still supply
+  their own input channels, expected results and failure conditions.
+
 ## [1.4.99] - 2026-12-26
 
 ### Removed

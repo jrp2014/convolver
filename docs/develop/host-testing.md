@@ -403,8 +403,8 @@ The command above uses **window**. It includes the core run and the
 Choose the run using [the release guide](releasing.md#production-gates).
 
 - With no window changes or outstanding window checks,
-  `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out Q1–Q8,
-  M1–M2 and the two problem pictures. It still checks the previous project,
+  `CONVOLVER_SMOKE=core bash mac_smoke.sh . RUN_ID` leaves out E3,
+  Q1–Q9, M1–M2 and three of the pictures. It still checks the previous project,
   both installers, both formats, the audible list switch and Downloads.
 - For changes to lists, routing, project storage or window preferences,
   or a suspect reopened render, use
@@ -432,11 +432,16 @@ Audio Unit check here runs under Rosetta, unlike the native Intel CI job.
 | A | Check the local receipts and Gatekeeper assessment and prepare the listening clips and list. |
 | B–C | Save the previous release's echo at −3 dB, then upgrade using **Install for me only**. |
 | D | Run [REAPER from one command](#reaper-from-one-command) once with `auval` running alongside it ([repeat runs](#repeat-runs-for-a-silent-reopened-render)). |
-| E | Reopen the previous project, try Auto (Estimated) and bypass, then stay in REAPER. |
+| E | Reopen the previous project, try Auto (Estimated) and bypass. In the window pass choose Manual, follow Undo back to −3 dB (E3, PLUG-119) and capture Response with Concert hall. Stay in REAPER. |
 | F | Listen for the 48 kHz echo and the 96 kHz repeat with the window closed at the switch. In the window pass capture Mismatch at 44.1 kHz, return to 48 kHz and capture the refusal for Q2. Last, make the window as large as the screen allows and reopen it: REAPER's frame and the top line stay on the screen (PLUG-120). |
 | G | In GarageBand check that the window opens at its first size, not REAPER's large one (AU-28); at 44.1 kHz check the installed echo and bypass, the Downloads refusal and Music/Convolver advice (AU-22). |
 | H | Under Rosetta check REAPER's Kind, check the Intel VST3 version and echo, then remove it and check the Intel Audio Unit. Restore Apple silicon. |
 | J | Restore newer personal copies and collect and check the session log for Audio fault. |
+
+E3's Undo is worth repeating by hand in Logic Pro where it is installed, as
+GarageBand has no Undo for a plug-in's settings and the script leaves it out:
+set Gain to −3 dB, choose Auto (Estimated), then Manual, and use *Edit ›
+Undo* until Gain is back at −3 dB.
 
 I1–I3 keep their old numbers so earlier reports are easy to compare.
 The version, the sample rate and what you hear each have an answer of
@@ -465,11 +470,11 @@ written as it happens, and ends with `finished` only when the session does.
 The [evidence generator](releasing.md#drafting-the-release-evidence) reads
 that file. Keep the transcript for diagnosis.
 
-In window and extended modes four steps in C and F capture the installer's Destination
-Select and Convolver's window playing, showing Mismatch and refusing a
+In window and extended modes five steps in C, E and F capture the installer's Destination
+Select and Convolver's window on Response, on Speakers, showing Mismatch and refusing a
 file into
 `screenshots/`, each named after the guides' Mac image it replaces (jrp, 13
-December 2026); a capture that is skipped or refused never fails the test.
+December 2026) or adds (Response); a capture that is skipped or refused never fails the test.
 An automatic pass alone does not sign off a host. Send the Dark captures
 from M2 as well when checking the window.
 
@@ -1231,7 +1236,7 @@ It leaves out what is settled:
 Use the same candidate on both systems. **On Mac follow the script
 once.** The steps below give the detail behind its questions and can also
 be used for a standalone retest. In F and G, use the playing stereo track
-for Q1–Q8 and M1. In REAPER the list and its refusal supply Q1–Q2.
+for Q1–Q9 and M1. In REAPER the list and its refusal supply Q1–Q2.
 In GarageBand the wrong-rate file for Q2 is separate from the Downloads
 check. In extended mode, on Response in each host, switch Echo →
 Reservoir → Echo → Reservoir during playback. Reopen the editor during
@@ -1242,7 +1247,7 @@ In both window passes restart REAPER for M2.
 **On Windows use one REAPER project.** Take the two P2 pictures during
 Q1 and Q2, check scrolling (P1) during Q3, then scaling (P2) during Q6.
 Check the keys with Narrator off first. Reopen the editor in the same
-project for Q7. Do Q8 and P3, then P4 in the second host.
+project for Q7. Do Q8, Q9 and P3, then P4 in the second host.
 Answer each question in a line for each
 host, such as "Q3 GarageBand: yes", and send the answers and pictures to
 Claude, who writes the dated record with the details in
@@ -1262,7 +1267,7 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 ### Steps in every host
 
 1. Put the audio on a stereo track, turn on repeat, add Convolver and
-   choose **Try an Example › Echo** in the window's blue box. Play: each click comes
+   choose **Try an Example › Echo** where the empty window offers it. Play: each click comes
    back three times, 0.3 s apart and fading. From the top the window shows
    the filter's name with its status and, in VST3, **Bypass** (GarageBand
    switches the Audio Unit off itself), the filter's description, the
@@ -1339,6 +1344,17 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
    Tab to **Plot options**, open with Space, toggle **Show Cursor** with
    the arrows and Return, reopen with Return and dismiss with Escape.
    **Q8.** Did the menu get the keys while playback and layout stayed steady?
+9. Each output's controls (EDGE-20). Choose **Show: Speakers** (**Outputs**
+   while none has a name) with the echo playing. Tick **Solo** on the second
+   row, then press **Clear Solo**. Click the first row and set **Trim** to
+   −12 and **Delay** to 20 ms, each with Return. In REAPER tick **Never play
+   unfiltered sound**, then Convolver's **Bypass** on and off; save the project,
+   close it and open it again. At the end untick the box and press **Reset All
+   Alignment…**.
+   **Q9.** Is every row, level bar and box whole, lined up and easy to read?
+   With Solo, does only the second channel sound? Does the trim lower the first
+   channel at once, by 12 dB, without a click or gap? In REAPER, is Bypass
+   silent, and do the settings come back with the project?
 
 ### The macOS window with VoiceOver
 
@@ -1355,7 +1371,8 @@ In each Mac host. Step 2 is in REAPER only.
    Control-Option-Space. Then open the file to refuse
    again, and press **Copy Diagnostics** in Details. Turn VoiceOver off.
    **M1.** Was anything read with no name of its own, such as just "text"?
-   On Response, what did it say for the View menu, the legend, the plot,
+   On Speakers, did it name each row's Mute and Solo and the Adjust box
+   (EDGE-20)? On Response, what did it say for the View menu, the legend, the plot,
    Plot options and the finding under the plot, and did it reach
    the plot at all (EDGE-2)? Did it announce the refusal once, as it
    appeared, without moving the focus, and did it say "Diagnostics copied"?
