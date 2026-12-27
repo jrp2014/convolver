@@ -359,7 +359,7 @@ inline constexpr std::uint32_t plugin_state_version = 7;
 // play (plays_bank()), or reads every one.
 enum class HostBanks { refuse, read };
 // EDGE-4: whether this version plays the bank: one filter, or two to compare,
-// in any slots. No filter, and three or more, come with what chooses them.
+// in any slots; either may be No filter. Three or more come with what chooses them.
 bool plays_bank(const HostBank&) noexcept;
 // Whether a saved state can hold it, as storable_host_list().
 bool storable_host_bank(const HostBank&, bool validated = false);
