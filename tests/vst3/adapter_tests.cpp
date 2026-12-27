@@ -7487,6 +7487,47 @@ void processing(const std::filesystem::path& preset_path) {
     }
     stop_and_terminate(p);
 }
+// VST3-41: a host's plug-in instance, built before the adapter's own static
+// objects exist and released after static destruction (an exit handler that
+// closes its plug-ins late): closing it then still finds the table of
+// processors (Bridges) whole. A host cannot open one that late: the SDK's own
+// text converter, which the controller's parameters use, is gone by then.
+struct LateHost {
+    struct Pair {
+        HostApplication context;
+        Handler handler;
+        Processor processor;
+        Controller controller;
+        Pair() {
+            require(initialize_connected(context, handler, processor, controller), "connect");
+            require(controller.report().has_value(), "the controller reads its processor");
+        }
+    };
+    std::unique_ptr<Pair> pair;
+    LateHost() = default;
+    LateHost(const LateHost&) = delete;
+    LateHost& operator=(const LateHost&) = delete;
+    ~LateHost() {
+        if (!pair)
+            return;
+        try {
+            require(pair->processor.disconnect(&pair->controller) == kResultOk &&
+                        pair->controller.disconnect(&pair->processor) == kResultOk,
+                    "disconnect");
+            require(pair->controller.terminate() == kResultOk &&
+                        pair->processor.terminate() == kResultOk,
+                    "terminate");
+            pair.reset();
+        } catch (const std::exception& e) {
+            std::cerr << "after static destruction: " << e.what() << '\n';
+            std::_Exit(1);
+        }
+    }
+};
+LateHost late_host; // NOLINT(cert-err58-cpp): built before main, on purpose.
+void released_after_exit() {
+    late_host.pair = std::make_unique<LateHost::Pair>();
+}
 int run(const std::filesystem::path& preset_path, const std::optional<std::string>& preset_name,
         const std::vector<std::string>& names) {
     std::vector<convolver::test::Case> list{
@@ -7564,6 +7605,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"failure_records", failure_records},
         {"preset_name_heading", preset_name_heading},
         {"status_and_log", status_and_log},
+        {"released_after_exit", released_after_exit}, // Judged once main has returned.
     };
     // CI-78: with a preset (vst3.preset), only the cases that use it run;
     // the rest take no input, and vst3.adapter runs them.

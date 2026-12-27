@@ -23,6 +23,7 @@
 // changed_message only says "read me again".
 #include "convolver/host.hpp"
 #include "host_report.hpp"
+#include "immortal.hpp"
 #include "response_worker.hpp"
 #include <atomic>
 #include <condition_variable>
@@ -234,9 +235,13 @@ class Bridges {
         std::map<std::uint64_t, std::weak_ptr<Bridge>> bridges;
         std::mt19937 random{std::random_device{}()};
     };
+    // VST3-41: never destroyed, as a host may release a processor after
+    // static destruction (a later exit handler). A closed processor leaves
+    // no entry, so unloading leaks at most the map's own empty node, which
+    // only some standard libraries allocate.
     static Table& table() {
-        static Table t;
-        return t;
+        static detail::Immortal<Table> t;
+        return t.get();
     }
 };
 } // namespace convolver::vst3
