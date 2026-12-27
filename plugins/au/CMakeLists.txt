@@ -81,9 +81,9 @@ set(au_view_factory "ConvolverAUViewFactory_${au_class_version}")
 set(mac_editor "${PROJECT_SOURCE_DIR}/plugins/editor/mac")
 set(au_view_sources "${CMAKE_CURRENT_SOURCE_DIR}/view_factory.mm"
     "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
-    "${mac_editor}/response_workspace.mm")
-# EDGE-2 step 7: the Response workspace's plot and workspace classes.
-set(au_response_classes "CONVOLVER_RESPONSE_PLOT=ConvolverResponsePlot_${au_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverResponseWorkspace_${au_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverFlippedView_${au_class_version};CONVOLVER_EDGE_CUE=ConvolverEdgeCue_${au_class_version}")
+    "${mac_editor}/response_workspace.mm" "${mac_editor}/outputs_workspace.mm")
+# EDGE-2 step 7, EDGE-20: the classes of Response, Speakers and the parts under them.
+set(au_response_classes "CONVOLVER_RESPONSE_PLOT=ConvolverResponsePlot_${au_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverResponseWorkspace_${au_class_version};CONVOLVER_OUTPUT_ROW=ConvolverOutputRow_${au_class_version};CONVOLVER_OUTPUTS_WORKSPACE=ConvolverOutputsWorkspace_${au_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverFlippedView_${au_class_version};CONVOLVER_EDGE_CUE=ConvolverEdgeCue_${au_class_version}")
 set_source_files_properties(${au_view_sources} "${PROJECT_SOURCE_DIR}/tests/au/editor_tests.mm" PROPERTIES
     COMPILE_OPTIONS "-fobjc-arc"
     COMPILE_DEFINITIONS "CONVOLVER_AU_VIEW_FACTORY=${au_view_factory};CONVOLVER_DIAGNOSTIC_VIEW=ConvolverDiagnosticView_${au_class_version};CONVOLVER_SETTING_ROWS=ConvolverSettingRows_${au_class_version};CONVOLVER_SETTING=ConvolverSetting_${au_class_version};${au_response_classes}"

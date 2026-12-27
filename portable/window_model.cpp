@@ -15,7 +15,6 @@
 #include <list>
 #include <locale>
 #include <mutex>
-#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -973,10 +972,6 @@ namespace {
 double bar_fraction(double level) {
     return level > 0 ? std::clamp(1 - 20 * std::log10(level) / meter_bar_db, 0.0, 1.0) : 0;
 }
-// The outputs past meter_rows, counted in one row.
-std::string more_outputs(std::size_t rest) {
-    return std::to_string(rest) + " more outputs, listed by " + words::copy_diagnostics;
-}
 } // namespace
 
 std::string meter_help() {
@@ -1032,7 +1027,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
-    for (std::size_t c = 0; c < m.outputs.size() && c < rows_; ++c) {
+    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
         const auto& o = m.outputs[c];
         OutputMeterRow row;
         // Just after Clear Peaks the level can still be high from before
@@ -1050,18 +1045,6 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
             row.bar_peak = bar_fraction(o.peak);
         }
         content.rows.push_back(std::move(row));
-    }
-    if (m.outputs.size() > rows_) {
-        OutputMeterRow more;
-        const auto rest = m.outputs.size() - rows_;
-        for (std::size_t c = rows_; c < m.outputs.size(); ++c) {
-            more.active =
-                more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
-        }
-        more.name =
-            "Out " + std::to_string(rows_ + 1) + " to Out " + std::to_string(m.outputs.size());
-        more.level = more_outputs(rest);
-        content.rows.push_back(std::move(more));
     }
     // EDGE-23: at once when it starts or starts again (Clear Peaks, a new
     // filter or start), otherwise every processing_time_ms at most.
@@ -1205,79 +1188,6 @@ std::string filter_description(const WindowContent& c) {
     if (!c.filter_speakers.empty())
         text += " · " + c.filter_speakers;
     return text;
-}
-
-bool speakers_named(const std::vector<SpeakerRow>& rows) {
-    return std::ranges::any_of(std::span(rows).first(std::min(rows.size(), meter_rows)),
-                               [](const SpeakerRow& r) { return !r.speaker.empty(); });
-}
-
-namespace {
-// Whether two Speakers have the same rows apart from their levels, so the
-// window keeps its layout.
-bool same_outputs(const SpeakersContent& a, const SpeakersContent& b) {
-    return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
-        return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
-    });
-}
-} // namespace
-
-std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
-                                              const SpeakersContent& now, bool selecting) {
-    if (shown && *shown == now)
-        return std::nullopt;
-    SpeakersUpdate u;
-    u.lay_out = !shown || !same_outputs(*shown, now);
-    u.rows = u.lay_out || !selecting;
-    u.over_changed = !shown || shown->over != now.over;
-    u.announce = now.over && shown && !shown->over;
-    u.shown = now;
-    if (!u.rows)
-        u.shown.rows = shown->rows;
-    return u;
-}
-
-std::string speakers_tab_help(const SpeakersContent& s) {
-    if (!s.over)
-        return {};
-    return std::string("Samples went over full scale: ") +
-           workspace_name(Workspace::speakers, speakers_named(s.rows)) + " says what to do.";
-}
-
-SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters) {
-    SpeakersContent s;
-    s.summary = meters.available ? meters.summary : std::string(no_levels_yet);
-    s.over = meters.over;
-    // The meters' row for an output, by its name ("Out 3"), which both
-    // number the same way.
-    const auto level = [&](SpeakerRow& row) {
-        const auto at = std::ranges::find(meters.rows, row.name, &OutputMeterRow::name);
-        if (at != meters.rows.end()) {
-            row.level = at->level;
-            row.active = at->active;
-        }
-    };
-    if (c.outputs.empty()) {
-        for (const auto& m : meters.rows)
-            s.rows.push_back({m.name, {}, {}, m.level, m.active});
-        return s;
-    }
-    for (std::size_t i = 0; i < c.outputs.size() && i < meter_rows; ++i) {
-        const auto& out = c.outputs[i];
-        SpeakerRow row{out.name, out.speaker, out.feed, {}, false};
-        level(row);
-        s.rows.push_back(std::move(row));
-    }
-    if (c.outputs.size() > meter_rows) {
-        // The rest, counted in one row, as the meters count them.
-        SpeakerRow more;
-        more.name = c.outputs[meter_rows].name + " to " + c.outputs.back().name;
-        level(more);
-        if (more.level.empty())
-            more.level = more_outputs(c.outputs.size() - meter_rows);
-        s.rows.push_back(std::move(more));
-    }
-    return s;
 }
 
 } // namespace convolver::view

@@ -726,14 +726,10 @@ inline constexpr double meter_bar_db = -60;
 // any host's block, so a refresh between two blocks, or one made at once
 // after Clear Peaks or a load, does not show a playing output as stopped.
 inline constexpr int meter_stop_ms = 1000;
-// At most this many outputs get a line of their own; the rest are counted
-// in one more line, and Copy Diagnostics lists them all.
-inline constexpr std::size_t meter_rows = 16;
 struct OutputMeterRow {
     // "Out 2" and "−10.1 dBFS now, peak −3.2 dBFS, 14 samples over full
     // scale"; "Out 3" and "no audio now, peak −40.0 dBFS"; "Out 6" and "no
-    // audio yet". The outputs past meter_rows: "Out 17 to Out 24" and "8
-    // more outputs, listed by Copy Diagnostics".
+    // audio yet".
     std::string name, level;
     bool active = false; // Receiving audio now (meter_active_db).
     // EDGE-20: the level now and the peak on a level bar, 0 (empty) to 1.
@@ -749,7 +745,7 @@ struct OutputMeterContent {
     // Samples went over full scale: the summary is shown as a problem (in
     // words too: it says how many) and clip_advice() says what to do.
     bool over = false;
-    std::vector<OutputMeterRow> rows;
+    std::vector<OutputMeterRow> rows; // One for every output.
     // The section's tooltip: what the meters measure and since when.
     std::string help;
     // EDGE-23: the Processing time lines (processing_time_lines()), which
@@ -780,15 +776,12 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 class OutputMeterReader {
   public:
     using Clock = std::chrono::steady_clock;
-    // `rows`: the outputs with a row of their own (meter_rows).
-    explicit OutputMeterReader(std::size_t rows = meter_rows) : rows_(rows) {}
     // `meters`: the playing processor's, or nullopt when none plays. `now`
     // is for tests.
     OutputMeterContent read(const std::optional<HostMeters>& meters,
                             Clock::time_point now = Clock::now());
 
   private:
-    std::size_t rows_;
     std::optional<std::uint64_t> frames_;
     Clock::time_point changed_;
     // EDGE-23: the Processing time lines given, the calls they counted and
@@ -873,50 +866,6 @@ bool message_announced(const std::optional<TopMessage>& before, const TopMessage
 // speakers its outputs are labelled for; empty without a filter.
 std::string filter_description(const WindowContent& c);
 
-// Speakers: a row for each of the filter's outputs, the speaker it is
-// labelled for and what feeds it from the report, before anything plays;
-// its level from the meters once audio does. Without a filter, the meters'
-// rows alone. A meter refresh changes only levels and the summary, so the
-// window updates those in place: the rows change only with the report or
-// when the host starts or stops the plug-in.
-struct SpeakerRow {
-    std::string name;    // "Out 3", or "Out 17 to Out 24" for the rest.
-    std::string speaker; // "Front left"; empty when none is named.
-    std::string feed;    // "In 1 delayed 1 frame" (PLUG-51); empty without a filter.
-    std::string level;   // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
-    bool active = false; // Receiving audio now.
-    bool operator==(const SpeakerRow&) const = default;
-};
-struct SpeakersContent {
-    // The meters' summary, or what to expect while nothing is measured.
-    std::string summary;
-    bool over = false; // Samples went over full scale: clip_advice() applies.
-    std::vector<SpeakerRow> rows;
-    bool operator==(const SpeakersContent&) const = default;
-};
-SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
-// Whether any of the listed rows names a speaker.
-bool speakers_named(const std::vector<SpeakerRow>& rows);
-// PLUG-105: what a window changes to show `now` where it shows `shown`
-// (nothing yet when the window has just opened); nothing when they are the
-// same. `selecting`: the reader has some of the rows' text selected, so
-// rows whose levels alone changed are held back, as new text would drop
-// the selection, and remembered as not shown, so the first refresh after
-// shows them. A meter refresh never lays the rows out again or resizes the
-// window: only a change of the outputs themselves does (a new report, or
-// the host starting or stopping the plug-in).
-struct SpeakersUpdate {
-    bool lay_out = false;      // The outputs changed: lay the rows out and fit the window.
-    bool rows = false;         // Set the rows' text (otherwise held back).
-    bool over_changed = false; // Samples went over full scale, or Clear Peaks cleared it.
-    bool announce = false;     // Newly over while the window is open: said once.
-    SpeakersContent shown;     // What the window shows after: remember it.
-};
-std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
-                                              const SpeakersContent& now, bool selecting);
-// The bar's Speakers button's tooltip while samples are over full scale;
-// empty otherwise.
-std::string speakers_tab_help(const SpeakersContent& s);
 // Speakers' summary while nothing is measured.
 inline constexpr const char* no_levels_yet = "Output levels appear here once audio plays.";
 } // namespace convolver::view

@@ -1679,9 +1679,14 @@ void mix_note() {
                   [value.stringValue rangeOfString:@"inputs 3–6 ignored"].location != NSNotFound;
     require(ignored, "Host channels does not name the ignored inputs");
     [shown showWorkspace:1];
-    const auto rows = text(shown.outputRowsField.stringValue);
+    // Before audio starts, each unnamed band shows its number and source.
+    const auto rows = convolver::test::rows_text(shown);
+    std::string expected;
+    for (int i = 0; i < 6; ++i)
+        expected += (i ? "\nOut " : "Out ") + std::to_string(i + 1) + "\tno audio yet\t" +
+                    (i % 2 == 0 ? "In 1" : "In 2");
     const auto button = text([shown.workspaceBar labelForSegment:1]);
-    require(button == "Outputs" && rows == SurroundCrossover::expected_rows("\n", ""),
+    require(button == "Outputs" && rows == expected,
             "Outputs for a 2 to 6 crossover: " + rows + " | " + button);
     require(view->removed() == kResultOk, "mix note remove");
     view->release();
@@ -1909,10 +1914,11 @@ void output_section_follows_meters() {
         loader:nil];
     [view refresh];
     // PLUG-102: Speakers says what to expect before anything is measured.
-    require(
-        [view.outputSummaryField.stringValue isEqualToString:@(convolver::view::no_levels_yet)] &&
-            view.outputRowsField.hidden && !view.clearPeaksButton.enabled,
-        "Speakers without meters: " + text(view.outputSummaryField.stringValue));
+    CONVOLVER_OUTPUTS_WORKSPACE* speakers = view.speakersWorkspace;
+    require([speakers.summaryField.stringValue isEqualToString:@(convolver::view::no_levels_yet)] &&
+                speakers.list.hidden && speakers.adjustBox.hidden &&
+                !speakers.clearPeaksButton.enabled,
+            "Speakers without meters: " + text(speakers.summaryField.stringValue));
     auto meters = std::make_shared<convolver::HostMeters>();
     meters->sample_rate = 48000;
     meters->frames = 48000;
@@ -1930,33 +1936,300 @@ void output_section_follows_meters() {
       return YES;
     };
     [view refresh];
-    require([view.outputSummaryField.stringValue
+    require([speakers.summaryField.stringValue
                 isEqualToString:@"⚠︎ Peak +6.0 dBFS on Out 1 in 1.0 s; 3 samples over full scale"] &&
-                [view.outputAdviceField.stringValue containsString:@"Clip-safe"] &&
-                [view.outputRowsField.stringValue
-                    isEqualToString:@"Out 1\t−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full "
-                                    @"scale\nOut 2\tno audio yet"] &&
-                view.clearPeaksButton.enabled,
-            "Speakers: " + text(view.outputSummaryField.stringValue) + " | " +
-                text(view.outputRowsField.stringValue));
+                [speakers.lineField.stringValue containsString:@"Clip-safe"] &&
+                convolver::test::rows_text(view) ==
+                    "Out 1\t−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full scale\t\n"
+                    "Out 2\tno audio yet\t" &&
+                speakers.clearPeaksButton.enabled,
+            "Speakers: " + text(speakers.summaryField.stringValue) + " | " +
+                convolver::test::rows_text(view));
     // PLUG-102: samples over full scale stay in Speakers, with a sign on
     // its segment of the bar; the problems area is for the report's problem.
-    require([view.workspaceBar imageForSegment:1] != nil &&
+    require([[view.workspaceBar labelForSegment:1] isEqualToString:@"⚠︎ Outputs"] &&
                 [[view.workspaceBar toolTipForSegment:1] length] > 0,
             "no sign of clipping on the bar");
-    [view.clearPeaksButton performClick:nil];
-    require(resets == 1 && [view.outputAdviceField.stringValue containsString:@"Clip-safe"],
+    [speakers.clearPeaksButton performClick:nil];
+    require(resets == 1 && [speakers.lineField.stringValue containsString:@"Clip-safe"],
             "a refused Clear Peaks");
     [view refresh];
     require(resets == 2 &&
-                [view.outputAdviceField.stringValue
+                [speakers.lineField.stringValue
                     isEqualToString:@(convolver::view::meter_note().c_str())] &&
-                [view.outputSummaryField.stringValue
+                [speakers.summaryField.stringValue
                     isEqualToString:@"No audio in 0.0 s; no samples over full scale"] &&
-                [view.workspaceBar imageForSegment:1] == nil,
-            "after Clear Peaks: " + text(view.outputSummaryField.stringValue));
+                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Outputs"],
+            "after Clear Peaks: " + text(speakers.summaryField.stringValue));
     [view refresh];
     require(resets == 2, "Clear Peaks asked again once taken");
+}
+
+// EDGE-20: Speakers in the window a host opens, with a 2 to 6 crossover: the
+// rows select, mute and solo; a solo is said in every other view with its
+// button; the Adjust box sets, refuses and puts back as a user types; and what
+// can make a speaker louder asks first. Each is read back from the processor's
+// own report. With a picture named, the window's pictures of it stand beside.
+void outputs_panel(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    Controller& c = session.c;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "outputs: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "outputs: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "outputs: no view");
+    [host orderFrontRegardless];
+    CONVOLVER_OUTPUTS_WORKSPACE* s = shown.speakersWorkspace;
+    [shown showWorkspace:1];
+    play(session.p, .25f, 3, 6);
+    [shown refresh];
+    const auto held = [&] {
+        const auto report = c.report();
+        require(report.has_value(), "outputs: no report");
+        return report->speaker_settings;
+    };
+    const auto details = [&](NSUInteger i) { return text(s.rows[i].detailsField.stringValue); };
+    const auto line = [&] { return text(s.lineField.stringValue); };
+    const auto contains = [](const std::string& words, const char* part) {
+        return words.find(part) != std::string::npos;
+    };
+    const auto on = [](NSButton* button) { return button.state == NSControlStateValueOn; };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    // A row's box, wholly in view in the list.
+    const auto in_view = [&](NSUInteger i) {
+        NSView* row = s.rows[i];
+        return NSHeight(row.visibleRect) >= NSHeight(row.bounds) - 0.5;
+    };
+    require(s.rows.count == 6 && on(s.rows[0].selectButton) &&
+                text(s.adjustField.stringValue) == "Adjust Out 1" &&
+                text(s.trimField.stringValue) == "0.0" && !s.resetButton.enabled &&
+                !s.resetAllButton.enabled && !s.clearSoloButton.enabled,
+            "outputs: at first: " + text(s.adjustField.stringValue));
+    require(contains(text(s.rows[0].levelField.stringValue), "dBFS now") && details(0) == "In 1",
+            "outputs: a row: " + convolver::test::rows_text(shown));
+
+    // Everything of the panel has its room: nothing overlaps or is cut.
+    const auto placed = [&](NSView* v) { return [s convertRect:v.bounds fromView:v]; };
+    const auto apart = [&](NSView* a, NSView* b, const char* what) {
+        require(!NSIntersectsRect(NSInsetRect(placed(a), 1, 1), NSInsetRect(placed(b), 1, 1)),
+                std::string("outputs: ") + what + " overlap: " + text(NSStringFromRect(placed(a))) +
+                    " and " + text(NSStringFromRect(placed(b))));
+    };
+    apart(s.neverButton, s.clearSoloButton, "the box and Clear Solo");
+    apart(s.clearSoloButton, s.resetAllButton, "Clear Solo and Reset All Alignment");
+    apart(s.list, s.adjustBox, "the list and the Adjust box");
+    apart(s.adjustBox, s.lineField, "the Adjust box and the line under it");
+    apart(s.nameField, s.polarityMenu, "Name and Polarity");
+    apart(s.trimField, s.delayField, "Trim and Delay");
+    apart(s.delayField, s.delayUnitMenu, "Delay and its unit");
+    for (NSView* v in @[
+             s.neverButton, s.clearSoloButton, s.resetAllButton, s.resetButton, s.nameField,
+             s.polarityMenu, s.trimField, s.delayField, s.delayUnitMenu
+         ]) {
+        NSView* inside = [v isDescendantOf:s.adjustBox] ? s.adjustBox : s;
+        require(NSWidth(v.frame) >= v.fittingSize.width - 1 &&
+                    NSContainsRect(NSInsetRect(placed(inside), -1, -1), placed(v)),
+                "outputs: a control is cut: " + text(NSStringFromClass([v class])) + " " +
+                    text(v.accessibilityLabel) + " at " + text(NSStringFromRect(placed(v))) +
+                    ", needs " + text(NSStringFromSize(v.fittingSize)) + ", in " +
+                    text(NSStringFromRect(placed(inside))));
+    }
+
+    // Selecting: the button, or anywhere on the row.
+    [s.rows[4].selectButton performClick:nil];
+    require(on(s.rows[4].selectButton) && !on(s.rows[0].selectButton) &&
+                text(s.adjustField.stringValue) == "Adjust Out 5",
+            "outputs: selecting: " + text(s.adjustField.stringValue));
+    {
+        CONVOLVER_OUTPUT_ROW* row = s.rows[1];
+        NSView* words = row.detailsField;
+        const NSPoint at =
+            [row.superview convertPoint:NSMakePoint(NSMidX(words.frame), NSMidY(words.frame))
+                               fromView:row];
+        require([row hitTest:at] == row, "outputs: a click on a row's words reaches the words");
+        [row mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                                          location:[row convertPoint:words.frame.origin toView:nil]
+                                     modifierFlags:0
+                                         timestamp:0
+                                      windowNumber:host.windowNumber
+                                           context:nil
+                                       eventNumber:0
+                                        clickCount:1
+                                          pressure:1]];
+        require(on(row.selectButton) && !on(s.rows[4].selectButton),
+                "outputs: a click on a row's words");
+    }
+
+    // Mute and Solo.
+    const NSRect muted_at = placed(s.rows[4].muteButton);
+    [s.rows[4].muteButton performClick:nil];
+    require(on(s.rows[4].muteButton) && held().settings && (*held().settings)[4].muted &&
+                contains(details(4), "muted") &&
+                text([shown.workspaceBar labelForSegment:1]) == "\u2022 Outputs" &&
+                text([shown.workspaceBar toolTipForSegment:1]) == "Out 5 is muted.",
+            "outputs: Mute: " + details(4));
+    [s.rows[5].soloButton performClick:nil];
+    require(held().soloed == std::vector<std::size_t>{5} && s.clearSoloButton.enabled &&
+                contains(line(), "Out 6 is soloed") && shown.problemsArea.hidden &&
+                NSEqualRects(placed(s.rows[4].muteButton), muted_at) &&
+                contains(details(0), "another is soloed"),
+            "outputs: Solo: " + line());
+    keep("-outputs");
+    // Every other view says so in the problems area, with its button.
+    [shown showWorkspace:2];
+    require(!shown.problemsArea.hidden &&
+                contains(text(shown.problemHeadlineField.stringValue), "Out 6 is soloed") &&
+                text(shown.problemFixButton.title) == "Clear Solo",
+            "outputs: a solo from Details: " + text(shown.problemHeadlineField.stringValue));
+    keep("-solo");
+    [shown.problemFixButton performClick:nil];
+    require(held().soloed.empty() && shown.problemsArea.hidden,
+            "outputs: Clear Solo in the problems area");
+    [shown showWorkspace:1];
+    [s.rows[5].soloButton performClick:nil];
+    [s.clearSoloButton performClick:nil];
+    require(held().soloed.empty() && !s.clearSoloButton.enabled, "outputs: Clear Solo");
+
+    // The speaker chosen in Response's legend is the row selected here, and
+    // in view.
+    require(!in_view(5), "outputs: six rows without scrolling");
+    [shown showWorkspace:0];
+    [shown.responseWorkspace chooseOutput:5];
+    [shown showWorkspace:1];
+    require(text(s.adjustField.stringValue) == "Adjust Out 6" && on(s.rows[5].selectButton) &&
+                in_view(5),
+            "outputs: the legend's speaker: " + text(s.adjustField.stringValue));
+    [s.rows[4].selectButton performClick:nil];
+
+    // The Adjust box, typed in as a user types: Return sets, a refusal says
+    // why, and the value set stays or comes back.
+    const auto start = [&](NSTextField* box, NSString* typed) {
+        require([host makeFirstResponder:box] && box.currentEditor != nil,
+                "outputs: a box took no focus");
+        auto* editor = static_cast<NSTextView*>(box.currentEditor);
+        editor.selectedRange = NSMakeRange(0, editor.string.length);
+        [editor insertText:typed replacementRange:editor.selectedRange];
+    };
+    const auto type = [&](NSTextField* box, NSString* typed) {
+        start(box, typed);
+        [static_cast<NSTextView*>(box.currentEditor) insertNewline:nil];
+    };
+    type(s.trimField, @"-3");
+    require((*held().settings)[4].trim_db == -3 && text(s.trimField.stringValue) == "\u22123.0" &&
+                contains(details(4), "\u22123.0 dB"),
+            "outputs: Trim: " + text(s.trimField.stringValue) + ", " + details(4));
+    type(s.trimField, @"2");
+    require((*held().settings)[4].trim_db == -3 && text(s.trimField.stringValue) == "\u22123.0" &&
+                contains(line(), "Trim only lowers a speaker"),
+            "outputs: a trim above 0: " + line());
+    keep("-trim");
+    // A refresh while something is being typed leaves it.
+    start(s.trimField, @"-9");
+    [shown refresh];
+    require(text(s.trimField.currentEditor.string) == "-9",
+            "outputs: a refresh replaced what was typed: " +
+                text(s.trimField.currentEditor.string));
+    [s dropTyping];
+    [shown refresh];
+    [host makeFirstResponder:nil];
+    require((*held().settings)[4].trim_db == -3 && text(s.trimField.stringValue) == "\u22123.0",
+            "outputs: dropped typing was set: " + text(s.trimField.stringValue));
+    // A click elsewhere sets it for the speaker it was typed for.
+    start(s.delayField, @"0.5");
+    [s.rows[0].selectButton performClick:nil];
+    require((*held().settings)[4].delay_ms == .5 && (*held().settings)[0].delay_ms == 0 &&
+                text(s.delayField.stringValue) == "0",
+            "outputs: a delay left for another row: " + text(s.delayField.stringValue));
+    [s.rows[4].selectButton performClick:nil];
+    require(text(s.delayField.stringValue) == "0.5" &&
+                text(s.delayOtherField.stringValue) == "24 samples",
+            "outputs: Delay: " + text(s.delayField.stringValue));
+    const auto choose = [](NSPopUpButton* menu, NSInteger item) {
+        [menu selectItemAtIndex:item];
+        [menu sendAction:menu.action to:menu.target];
+    };
+    choose(s.delayUnitMenu, 1);
+    require(text(s.delayField.stringValue) == "24" &&
+                text(s.delayOtherField.stringValue) == "0.5 ms",
+            "outputs: in samples: " + text(s.delayOtherField.stringValue));
+    type(s.delayField, @"48");
+    require((*held().settings)[4].delay_ms == 1, "outputs: 48 samples");
+    choose(s.delayUnitMenu, 0);
+    choose(s.polarityMenu, 1);
+    require((*held().settings)[4].inverted && contains(details(4), "inverted"),
+            "outputs: Polarity: " + details(4));
+    type(s.nameField, @"Left treble");
+    require(text(s.adjustField.stringValue) == "Adjust Left treble" &&
+                text(s.rows[4].selectButton.title) == "Left treble \u00B7 Out 5" &&
+                text([shown.workspaceBar labelForSegment:1]) == "\u2022 Speakers",
+            "outputs: Name: " + text(s.adjustField.stringValue));
+    keep("-adjusted");
+
+    // Reset asks first, in a sheet; Cancel leaves everything.
+    const auto answer = [&](NSUInteger button) {
+        require(s.question != nil, "outputs: no question");
+        [s.question.buttons[button] performClick:nil];
+        for (int i = 0; i < 100 && (s.question || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(!s.question && !host.attachedSheet, "outputs: the question stayed open");
+    };
+    [s.resetButton performClick:nil];
+    answer(1);
+    require((*held().settings)[4].inverted, "outputs: Cancel reset it");
+    [s.resetButton performClick:nil];
+    answer(0);
+    require(!(*held().settings)[4].inverted && !(*held().settings)[4].muted &&
+                (*held().settings)[4].name == "Left treble" && !s.resetButton.enabled,
+            "outputs: Reset Alignment");
+    // The box: ticking it is one click, unticking it asks.
+    [s.neverButton performClick:nil];
+    require(on(s.neverButton) && held().never_unfiltered == true, "outputs: the box");
+    [s.neverButton performClick:nil];
+    require(on(s.neverButton), "outputs: the box unticked before the answer");
+    answer(1);
+    require(on(s.neverButton) && held().never_unfiltered == true,
+            "outputs: Cancel unticked the box");
+    [s.neverButton performClick:nil];
+    answer(0);
+    require(!on(s.neverButton) && held().never_unfiltered == false, "outputs: the box unticked");
+    // While Bypass is on, the description's line says the alignment stays.
+    [s.rows[2].muteButton performClick:nil];
+    c.setParamNormalized(bypass_id, 1.0);
+    [shown refresh];
+    require(contains(text(shown.watchNoteField.stringValue), "still applies while bypassed"),
+            "outputs: under Bypass: " + text(shown.watchNoteField.stringValue));
+    c.setParamNormalized(bypass_id, 0.0);
+    [shown refresh];
+
+    // Closing the window under a question answers it with Cancel.
+    [s.resetAllButton performClick:nil];
+    require(s.question != nil, "outputs: Reset All Alignment did not ask");
+    require(view->removed() == kResultOk, "outputs: remove");
+    view->release();
+    for (int i = 0; i < 100 && host.attachedSheet; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    require(!s.question && !host.attachedSheet && (*held().settings)[2].muted,
+            "outputs: the window closed under a question");
+    [host close];
+    session.close();
 }
 } // namespace
 
@@ -1973,6 +2246,7 @@ int main(int argc, char** argv) {
             window(picture);
             first_view(picture);
             mix_note();
+            outputs_panel(picture);
             host_keys();
             convolver::test::window_freed_with_the_view_in_it();
         } catch (const std::exception& e) {

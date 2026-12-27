@@ -602,7 +602,6 @@ NSString* legend_title(const LegendEntry& e) {
     NSStackView* stack_;
     ResponsePreferences preferences_;
     std::size_t input_;
-    std::size_t output_;
     ResponseAnalysis::Answer answer_; // Holds the response the source points into.
     ResponseSource source_;
     ResponseContent content_;
@@ -1051,7 +1050,7 @@ NSString* legend_title(const LegendEntry& e) {
                  ? default_view(*source_.response)
                  : ResponseView::frequency;
     c.input = input_;
-    c.output = output_;
+    c.output = _output;
     c.preferences = preferences_;
     return c;
 }
@@ -1330,7 +1329,7 @@ NSString* legend_title(const LegendEntry& e) {
 }
 
 - (void)chooseOutput:(std::size_t)output {
-    output_ = output;
+    _output = output;
     [self apply];
     if (_heightChanged)
         _heightChanged();

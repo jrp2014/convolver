@@ -727,7 +727,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int measured_wide_ = -1, measured_height_ = 0;
     int box_text_height(const std::wstring& text, int wide);
     HWND mix_note_ = nullptr;
-    OutputMeterReader meter_reader_{max_host_outputs}; // A row for every output.
+    OutputMeterReader meter_reader_;
     // The meters as last read; before the first read (and before the view
     // is attached), what they say before the host starts.
     std::optional<OutputMeterContent> meters_;
@@ -1056,7 +1056,7 @@ void Editor::forget_controls() {
     before_bar_ = nullptr;
     meters_.reset();
     shown_time_.clear();
-    meter_reader_ = OutputMeterReader(max_host_outputs);
+    meter_reader_ = OutputMeterReader();
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
     // destroyed here (PLUG-67): when the view is removed, and (ROBUST-18)

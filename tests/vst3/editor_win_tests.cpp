@@ -216,32 +216,6 @@ void select_response_view(HWND shown, HWND views, WPARAM index) {
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
 }
-// Plays `blocks` blocks of 512 frames at `level` through the mono
-// processor, as a host's audio thread does, so the meters move. With the
-// Latency of 1024 the window sets, a level reaches the outputs two blocks
-// later: three blocks show it. `channels`: those of a wider processor, each
-// at `level`.
-// `frames`: fewer than 512, for a processor that takes no more.
-void play(Processor& p, float level, int blocks = 1, int channels = 1, int frames = 512) {
-    const auto n = static_cast<std::size_t>(channels);
-    std::vector<float> in(512, level), out(512 * n, 0.f);
-    std::vector<float*> ins(n, in.data()), outs(n);
-    for (std::size_t i = 0; i < n; ++i)
-        outs[i] = out.data() + 512 * i;
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = channels;
-    input.channelBuffers32 = ins.data();
-    output.channelBuffers32 = outs.data();
-    ProcessData data{};
-    data.processMode = kRealtime;
-    data.symbolicSampleSize = kSample32;
-    data.numSamples = frames;
-    data.numInputs = data.numOutputs = 1;
-    data.inputs = &input;
-    data.outputs = &output;
-    for (int i = 0; i < blocks; ++i)
-        require(p.process(data) == kResultOk, "process");
-}
 // EDGE-20: a part of Speakers' row `i`, and what is painted under its name,
 // as its tooltip and screen readers have it: the level, then the details.
 HWND output_part(HWND view, int i, int part) {

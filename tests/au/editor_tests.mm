@@ -70,6 +70,7 @@ using au_test::Unit;
 
 namespace {
 using ::convolver::test::require;
+using ::convolver::test::rows_text;
 using ::convolver::view::response_view_name;
 using ::convolver::view::ResponseView;
 std::string text(NSString* s) {
@@ -528,12 +529,12 @@ void window() {
             "the workspace bar");
     [view showWorkspace:1];
     require(view.workspaceBar.selectedSegment == 1 && !view.speakersWorkspace.hidden &&
-                view.detailsWorkspace.hidden &&
-                contains(view.outputRowsField.stringValue, "Out 1") &&
-                contains(view.outputRowsField.stringValue, "Out 2") &&
-                view.outputAdviceField.stringValue.length > 0 &&
-                view.outputAdviceField.stringValue.length < view.outputAdviceField.toolTip.length,
-            "Speakers shows the outputs: " + text(view.outputRowsField.stringValue));
+                view.detailsWorkspace.hidden && contains(rows_text(view), "Out 1") &&
+                contains(rows_text(view), "Out 2") &&
+                view.speakersWorkspace.lineField.stringValue.length > 0 &&
+                view.speakersWorkspace.lineField.stringValue.length <
+                    view.speakersWorkspace.lineField.toolTip.length,
+            "Speakers shows the outputs: " + rows_text(view));
     const auto in_view = [&](NSView* v) { return [view convertRect:v.bounds fromView:v]; };
     const auto bottom_inside = [&](const char* where) {
         // PLUG-102: the last setting ends inside the view, 12 points above
@@ -1192,6 +1193,50 @@ void gain_from_the_window() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-20: what a user does in Speakers reaches the unit through its property
+// and is saved; a refusal keeps the value and says why beside it. The panel
+// itself is checked with the VST3's window.
+void outputs_from_the_window() {
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "Speakers formats");
+    check(unit.load(state_of(identity(48000, 2))), "Speakers filter");
+    check(unit.initialize(), "Speakers initialize");
+    auto* view = open_view(unit);
+    NSWindow* host = [[NSWindow alloc] initWithContentRect:view.frame
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    host.releasedWhenClosed = NO;
+    [host.contentView addSubview:view];
+    [view showWorkspace:1];
+    CONVOLVER_OUTPUTS_WORKSPACE* speakers = view.speakersWorkspace;
+    require(speakers.rows.count == 2, "Speakers' rows: " + rows_text(view));
+    [speakers.rows[1].muteButton performClick:nil];
+    const auto saved = [&] { return unit.saved().outputs; };
+    require(saved() && saved()->size() == 2 && (*saved())[1].muted &&
+                speakers.rows[1].muteButton.state == NSControlStateValueOn &&
+                contains(rows_text(view), "muted"),
+            "a mute in the window: " + rows_text(view));
+    [speakers.rows[1].selectButton performClick:nil];
+    NSTextField* trim = speakers.trimField;
+    const auto type = [&](NSString* typed) {
+        require([host makeFirstResponder:trim] && trim.currentEditor != nil,
+                "Trim did not start editing");
+        auto* editor = static_cast<NSTextView*>(trim.currentEditor);
+        [editor selectAll:nil];
+        [editor insertText:typed replacementRange:editor.selectedRange];
+        [static_cast<NSTextView*>(trim.currentEditor) insertNewline:nil];
+    };
+    type(@"-6");
+    require((*saved())[1].trim_db == -6, "a trim in the window: " + text(trim.stringValue));
+    type(@"3");
+    require((*saved())[1].trim_db == -6 && [trim.stringValue isEqualToString:@"\u22126.0"] &&
+                contains(speakers.lineField.stringValue, "Trim only lowers a speaker"),
+            "a trim above 0 in the window: " + text(speakers.lineField.stringValue));
+    [host close];
+    unit.uninitialize();
+}
+
 // PLUG-110: long Technical details scroll with the workspace, which keeps
 // the reader's place whatever a refresh brings, and each workspace keeps
 // its own place. Opening them near the bottom of the screen, as PLUG-109
@@ -1357,10 +1402,9 @@ void meters_never_move_the_window() {
             contains(view.explanationView.string, "Cause:\tThe file was made") &&
             contains(view.explanationView.string, "Fix:\tChoose a filter made for 48000 Hz.") &&
             [view.problemFixButton.title isEqualToString:@"Copy Diagnostics"] &&
-            contains(view.outputRowsField.stringValue, "Front left") &&
-            contains(view.outputRowsField.stringValue, "In 2"),
+            contains(rows_text(view), "Front left") && contains(rows_text(view), "In 2"),
         "the refusal whole, and the outputs: " + text(view.explanationView.string) + " | " +
-            text(view.outputRowsField.stringValue));
+            rows_text(view));
 
     // A selection in the problem's text, and "Copied" beside its fix (PLUG-118).
     [view.explanationView setSelectedRange:NSMakeRange(0, 6)];
@@ -1372,7 +1416,8 @@ void meters_never_move_the_window() {
                 " / " + text(view.problemFixCopiedField.stringValue));
     const NSRect frame = view.frame;
     const NSUInteger fits = view.fitCount;
-    NSString* summary = view.outputSummaryField.stringValue;
+    CONVOLVER_OUTPUTS_WORKSPACE* speakers = view.speakersWorkspace;
+    NSString* summary = speakers.summaryField.stringValue;
     const auto tick = [&](float level, std::uint64_t overs) {
         meters.frames += 48000;
         meters.outputs[0].level = level;
@@ -1386,7 +1431,7 @@ void meters_never_move_the_window() {
                 view.explanationView.selectedRange.length == 6 &&
                 [view.problemFixButton.title isEqualToString:@"Copy Diagnostics"] &&
                 [view.problemFixCopiedField.stringValue isEqualToString:@"Copied"] &&
-                ![view.outputSummaryField.stringValue isEqualToString:summary],
+                ![speakers.summaryField.stringValue isEqualToString:summary],
             "a meter refresh fitted the window (" + std::to_string(view.fitCount - fits) +
                 " times), moved it to " + text(NSStringFromRect(view.frame)) + " from " +
                 text(NSStringFromRect(frame)) + ", dropped the selection (" +
@@ -1394,19 +1439,19 @@ void meters_never_move_the_window() {
                 text(view.problemFixCopiedField.stringValue) + ")");
     // The summary, whose words change at every refresh, offers no selection
     // to lose.
-    require(!view.outputSummaryField.selectable, "the Speakers summary can be selected");
+    require(!speakers.summaryField.selectable, "the Speakers summary can be selected");
 
     // Samples over full scale: the summary, the slot and the bar say so;
     // nothing moves, from Speakers or Details; Clear Peaks puts it back.
-    NSString* help = view.outputAdviceField.stringValue;
+    NSString* help = speakers.lineField.stringValue;
     tick(2.f, 3);
     require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
-                [view.outputSummaryField.stringValue hasPrefix:@"⚠︎"] &&
-                contains(view.outputAdviceField.stringValue, "Clip-safe") &&
-                [view.workspaceBar imageForSegment:1] != nil &&
-                [view.workspaceBar imageForSegment:2] == nil,
+                [speakers.summaryField.stringValue hasPrefix:@"⚠︎"] &&
+                contains(speakers.lineField.stringValue, "Clip-safe") &&
+                [[view.workspaceBar labelForSegment:1] hasPrefix:@"⚠︎"] &&
+                [[view.workspaceBar labelForSegment:2] isEqualToString:@"Details"],
             "clipping moved the window to " + text(NSStringFromRect(view.frame)) +
-                " or was not shown: " + text(view.outputSummaryField.stringValue));
+                " or was not shown: " + text(speakers.summaryField.stringValue));
     // Long words on a row are cut, not wrapped: still no move.
     tick(2.f, 1234567890);
     require(view.fitCount == fits && NSEqualRects(view.frame, frame),
@@ -1488,34 +1533,21 @@ void meters_never_move_the_window() {
     [view clearPeaks:nil];
     tick(.25f, 0);
     tick(2.f, 2);
-    require(NSEqualRects(view.frame, on_details) && [view.workspaceBar imageForSegment:1] != nil,
+    require(NSEqualRects(view.frame, on_details) &&
+                [[view.workspaceBar labelForSegment:1] hasPrefix:@"⚠︎"],
             "clipping seen from Details moved the window");
     [view showWorkspace:1];
     [view clearPeaks:nil];
     tick(.25f, 0);
-    require(NSEqualRects(view.frame, frame) && [view.workspaceBar imageForSegment:1] == nil &&
-                [view.outputAdviceField.stringValue isEqualToString:help],
-            "after Clear Peaks: " + text(view.outputAdviceField.stringValue));
-    // A selection in Speakers' rows holds their words back; once it goes,
-    // the next refresh shows them, though the readings have not changed
-    // since (jrp's review of de48488b).
-    require([host makeFirstResponder:view.outputRowsField], "Speakers' rows refused the focus");
-    if (view.outputRowsField.currentEditor == nil)
-        [view.outputRowsField selectText:nil];
-    require(view.outputRowsField.currentEditor != nil, "Speakers' rows have no field editor");
-    view.outputRowsField.currentEditor.selectedRange = NSMakeRange(0, 3);
-    NSString* held_rows = view.outputRowsField.stringValue;
-    tick(.75f, 0);
-    require([view.outputRowsField.stringValue isEqualToString:held_rows] &&
-                view.outputRowsField.currentEditor.selectedRange.length == 3,
-            "a meter refresh replaced selected rows: " + text(view.outputRowsField.stringValue));
-    [host makeFirstResponder:nil];
-    [view refresh];
-    require(![view.outputRowsField.stringValue isEqualToString:held_rows] &&
-                contains(view.outputRowsField.stringValue, "−2.5 dBFS now"),
-            "rows held back while selected stayed stale after it: " +
-                text(view.outputRowsField.stringValue));
-    require(NSEqualRects(view.frame, frame), "showing the held rows moved the window");
+    require(NSEqualRects(view.frame, frame) &&
+                [[view.workspaceBar labelForSegment:1] isEqualToString:@"Speakers"] &&
+                [speakers.lineField.stringValue isEqualToString:help],
+            "after Clear Peaks: " + text(speakers.lineField.stringValue));
+    // EDGE-20: a box shows what the report says, not what was clicked: this
+    // view's plug-in takes no edit.
+    [speakers.rows[0].muteButton performClick:nil];
+    require(speakers.rows[0].muteButton.state == NSControlStateValueOff,
+            "a mute the report does not have stayed ticked");
 
     // Many outputs and a long problem scroll; everything stays inside.
     for (std::size_t i = 3; i <= 24; ++i)
@@ -1530,9 +1562,9 @@ void meters_never_move_the_window() {
         return NSHeight(document.frame) > NSHeight(document.enclosingScrollView.frame) + 1;
     };
     NSScrollView* workspace = view.speakersWorkspace.enclosingScrollView;
-    require(scrolls(view.explanationView) && scrolls(workspace.documentView) &&
-                view.outputRowsField.enclosingScrollView == workspace &&
-                NSEqualRects(view.frame, frame),
+    // EDGE-20: the list scrolls its own rows.
+    require(scrolls(view.explanationView) && scrolls(speakers.list.documentView) &&
+                speakers.rows.count == 24 && NSEqualRects(view.frame, frame),
             "the long problem and 24 outputs do not scroll, or the frame changed: " +
                 text(NSStringFromRect(view.frame)));
     all_inside("24 outputs and a long problem");
@@ -2014,14 +2046,13 @@ void files() {
         // PLUG-102: Speakers lists all six outputs, each with its route,
         // the unfed one too, inside the view.
         [wide_view showWorkspace:1];
-        NSString* rows = wide_view.outputRowsField.stringValue;
-        const NSRect rows_frame =
-            [wide_view convertRect:wide_view.outputRowsField.enclosingScrollView.bounds
-                          fromView:wide_view.outputRowsField.enclosingScrollView];
+        const std::string rows = rows_text(wide_view);
+        NSScrollView* pane = wide_view.speakersWorkspace.enclosingScrollView;
+        const NSRect rows_frame = [wide_view convertRect:pane.bounds fromView:pane];
         require(contains(rows, "Out 1") && contains(rows, "Out 6") &&
                     contains(rows, "nothing: silent") &&
                     NSMaxY(rows_frame) <= NSHeight(wide_view.frame),
-                "six outputs in Speakers: " + text(rows));
+                "six outputs in Speakers: " + rows);
         wide.set_bypass(false);
     }
     require(choose(wide, fewer.string()) != noErr, "a 2-out filter chosen on 6 outputs");
@@ -2892,6 +2923,7 @@ int main() {
             delayed_gain_report(false);
             delayed_gain_report(true);
             gain_from_the_window();
+            outputs_from_the_window();
             details_scroll();
             meters_never_move_the_window();
             files();

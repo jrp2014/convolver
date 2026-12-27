@@ -200,6 +200,12 @@ Editor::Editor(Controller& controller) : EditorView(&controller), link_(std::mak
           c->reset_meters();
       return YES; // The processor waits for its lock.
     };
+    // EDGE-20: what the user does to the outputs goes to the processor
+    // through the controller, which tells the host that the project changed.
+    view_.outputEdit = ^convolver::Advice(const convolver::OutputEdit& edit) {
+        Controller* c = held->controller;
+        return c ? c->edit_outputs(edit) : convolver::Advice{};
+    };
     // EDGE-2 step 7: Response asks the processor's analysis of its filter
     // through the controller, in-process, and stops it when not shown.
     view_.responseSource = ^convolver::ResponseAnalysis::Answer(void) {

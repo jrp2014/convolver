@@ -11,6 +11,7 @@
 #include "host_activation.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "outputs_view.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
 #include "window_model.hpp"
@@ -2318,11 +2319,9 @@ void output_routes() {
     {
         // Both editors derive the workspace button from the displayed rows.
         const auto workspace = [](const HostReport& report) {
-            const auto rows = view::speakers_content(
-                                  view::window_content(&report, true, view::Examples::listed), {})
-                                  .rows;
-            return std::string(
-                view::workspace_name(view::Workspace::speakers, view::speakers_named(rows)));
+            const auto content = view::outputs_content(
+                view::window_content(&report, true, view::Examples::listed), {});
+            return std::string(view::workspace_name(view::Workspace::speakers, content.named));
         };
         HostLayout surround{48000, 6, 6};
         surround.output_speakers = 0x3f; // FL FR FC LFE BL BR

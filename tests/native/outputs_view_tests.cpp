@@ -102,7 +102,7 @@ void many_rows() {
     HostWindowFacts facts;
     for (std::size_t c = 0; c < 20; ++c)
         facts.outputs.push_back({"Out " + std::to_string(c + 1), "", "In 1"});
-    OutputMeterReader every(max_host_outputs);
+    OutputMeterReader every;
     const auto c = outputs_content(facts, every.read(meters));
     require(c.rows.size() == 20 && c.rows[19].active && !c.rows[18].active,
             "the twentieth output's level");
@@ -116,8 +116,6 @@ void many_rows() {
     const auto ends = outputs_content(facts, every.read(meters));
     require(ends.rows[19].bar == 1 && ends.rows[18].bar == 0 && ends.rows[18].active,
             "a level past either end of the bar");
-    OutputMeterReader usual;
-    require(usual.read(meters).rows.size() == meter_rows + 1, "the levels alone");
 }
 
 void adjusting() {
