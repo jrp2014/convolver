@@ -78,7 +78,7 @@ VST3 plug-ins, `Convolver.vst3`
 **Crossover safety.** Convolver can mute the outputs to protect your
 speakers. The host's own bypass can send full-range audio to individual
 drivers, and so can Convolver's Bypass and Mix with a crossover it [cannot
-recognise](plugin-settings.md#what-convolver-cannot-recognise). Don't use them
+recognise](crossovers-and-bypass.md#what-convolver-cannot-recognise). Don't use them
 while checking the [routing](plugin-settings.md#bypass).
 
 <details markdown="1">

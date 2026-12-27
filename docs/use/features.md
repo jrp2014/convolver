@@ -106,7 +106,7 @@ one choice plays them at every rate, and how to check the package first.
   place. For filters that do not feed every output from its own input, such as
   a 2→6 crossover, Convolver's own bypass fades to silence instead of
   passing unfiltered audio. It [cannot recognise every
-  crossover](plugin-settings.md#what-convolver-cannot-recognise), and a host that takes the plug-in out of the signal
+  crossover](crossovers-and-bypass.md#what-convolver-cannot-recognise), and a host that takes the plug-in out of the signal
   path can still route audio around it, so check which kind of bypass your
   host's button uses ([bypass](plugin-settings.md#bypass)). Example
   presets and renders from published releases since 0.13.2 are kept, and

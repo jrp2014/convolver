@@ -690,7 +690,7 @@ What decides is what plays (`dry_signal_rule()` in `host.hpp`):
   6-in, 2-out bus has one. The routes cannot tell every crossover from room
   correction: one that sums its inputs into every output, or one driver's own
   filter, has a dry signal
-  ([what users are told](../use/plugin-settings.md#what-convolver-cannot-recognise)).
+  ([what users are told](../use/crossovers-and-bypass.md#what-convolver-cannot-recognise)).
 - **No filter plays, none loaded:** the host's counts.
 - **A kept filter does not suit the host** (another rate, say): no dry
   signal, whatever the counts (PLUG-84, jrp, 6 December 2026, replacing

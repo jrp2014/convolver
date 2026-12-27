@@ -628,7 +628,7 @@ above, except:
   [VSTHost](plugin-hosts.md#vsthost), that switch can stay clear while
   Convolver passes the dry input. Audio Unit hosts provide their own
   bypass button. Don't use either with a filter that protects a speaker
-  driver ([bypass](plugin-settings.md#bypass)).
+  driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 - The filter's name after reopening comes from the small record of the
   file's name that VST3 keeps with the project and its presets (see the
   top line, above), whether or

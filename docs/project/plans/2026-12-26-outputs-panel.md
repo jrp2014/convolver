@@ -100,7 +100,7 @@ is reached by Tab, and announces its new value once.
 | **Delay** | 0 to 50 ms, in whole samples; saved in milliseconds | Crossfades from the old delay to the new over 5.33 ms |
 | **Polarity** | Normal or Inverted | Ramps through zero over 1.33 ms |
 | **Reset Alignment…** | One output, or all | Asks first, naming what will change, unmuting included |
-| **Never play unfiltered sound** | On or off for the instance; saved; off at first | Bypass and Mix's unfiltered share ramp to silence. Turning it off asks first |
+| **Never play unfiltered sound** | On or off for the instance; saved; off at first | Bypass and Mix's unfiltered share ramp to silence over 1.33 ms, after that output's own delay. Turning it off asks first |
 
 A value outside the range is refused with the range and what to do instead.
 For a positive trim: "Trim only lowers a speaker. To raise this one by 2 dB,
@@ -185,10 +185,10 @@ today's output → delay line → × trim × polarity × mute or solo → meters
   factor is exactly 1 and the delay 0, and the output is bit-identical.
 - **The delay line** holds 50 ms for each output at the host's rate (2,400
   samples at 48 kHz, 9,600 at 192 kHz), allocated when the processor is
-  built. It is always written, so a first delay finds real audio there rather
-  than a gap. The step that builds it measures that cost against a processor
-  without it; if it is more than 1% of a stereo filter's time, writing starts
-  when the first setting is made.
+  built. It is written from the first time any setting arrives, so an
+  instance that never adjusts anything does no extra work. A first delay
+  starts once the line holds that much audio, at most 50 ms later, so nothing
+  is missing or clicks.
 - **Nothing allocates, locks or prepares a filter** on the audio thread. The
   control side publishes one complete set of settings, and the audio thread
   takes the newest at the start of a call, so several outputs changed

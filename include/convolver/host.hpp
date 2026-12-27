@@ -58,6 +58,16 @@ struct HostSettings {
     bool operator==(const HostSettings&) const = default;
 };
 
+// EDGE-20: what one output plays after the filter, Gain, Mix and bypass: a
+// delay in whole frames and one factor from -1 to 1, which is trim, polarity,
+// mute and solo together, so nothing here makes an output louder.
+inline constexpr double max_output_delay_ms = 50; // jrp, 12 December 2026.
+struct HostOutputPlay {
+    double gain = 1;
+    std::size_t delay = 0;
+    bool operator==(const HostOutputPlay&) const = default;
+};
+
 // PLUG-10: the gains in decibels that Estimated and Clip-safe play for a
 // filter: estimate_attenuation()'s noise_attenuation_db and
 // worst_case_attenuation_db, applied as they are (never clamped to the Gain
@@ -1442,6 +1452,29 @@ class HostProcessor {
     // history, so nothing is interrupted; the gain ramps like a Gain change. Does not allocate or
     // block.
     void update_gains(const FilterGains&) noexcept;
+    // EDGE-20, control thread, serialized with the calls above: what each
+    // output plays, whatever filter plays and under bypass too. One set for
+    // all of them, which the audio thread takes at the start of its next
+    // call, so outputs changed together change at the same frame. Factors
+    // ramp over 1.33 ms, through zero for polarity; a delay crossfades to the
+    // new one over 5.33 ms. Outputs past the end of the span are neutral
+    // (their samples untouched), ones past the processor's are ignored, and
+    // a value out of range is brought within it. Before any audio since
+    // construction or reset the set plays from the first frame. A new
+    // processor is neutral: give it the settings before it plays. Does not
+    // allocate or block.
+    void set_outputs(std::span<const HostOutputPlay>) noexcept;
+    // The longest HostOutputPlay::delay at `rate`: max_output_delay_ms.
+    static std::size_t max_output_delay_frames(int rate) noexcept;
+    // EDGE-20, any thread: "Never play unfiltered sound". While true every
+    // filter plays as one without a dry signal: bypass is silence and Mix is
+    // ignored. Ramps over 1.33 ms from the audio thread's next call, whatever
+    // HostPlayback::dry says; an output with a delay (set_outputs()) still
+    // plays what its delay holds, so it falls silent that much later, as it
+    // does after mute() and silence(). An instance with no filter plays its
+    // input through an identity filter, not as a dry signal, so its adapter
+    // must give it a silent one instead.
+    void set_never_unfiltered(bool) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
     // `playback` whose `playing` says HostFilter found its filter to be the
     // one this processor already plays, and a processor that has counted no
