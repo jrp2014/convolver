@@ -1110,7 +1110,9 @@ and words its notes alike.
   `loud_file_turned_down`, which plays the replacement), `vst3.sync`
   (`manual_from_window`, sample by sample with a host that delays its queue,
   and `loud_file_from_window`), `au.adapter` (`chosen_loud_file`) and both
-  systems' window tests.
+  systems' window tests. The Linux view:
+  `manual-from-window` in `vst3.editor`, and a step of the window journey in
+  both window programs (`tests/window/faces_test.py`).
 
 ## Channel layouts
 

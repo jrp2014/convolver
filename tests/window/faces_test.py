@@ -1244,7 +1244,9 @@ def check(args, env, scratch, notes, host_libraries):
                         return place
                 return None
 
-            tx, ty, tw, th = wait_for(tip, f'{whose} tooltip {when}')
+            # Twice the same: a window's size is asked a moment before
+            # whether it is shown.
+            tx, ty, tw, th = wait_for(lambda: (first := tip()) and tip() == first and first, f'{whose} tooltip {when}')
             apart = max(tx - px, px - (tx + tw), 0), max(ty - py, py - (ty + th), 0)
             require(
                 max(apart) <= 80 * scale, f'{when}, the tooltip is at {tx}, {ty}, away from the pointer at {px}, {py}'

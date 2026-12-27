@@ -159,8 +159,10 @@ struct Summary {
     // how many there have been: the program says it when the count goes up.
     std::string said;
     std::uint32_t said_count = 0;
-    // How many texts typed in a setting's box were refused as not a
-    // number: the program sounds the desktop's bell when it goes up.
+    // How many of the user's changes were refused (a text typed in a
+    // setting's box that is not a number, Manual chosen where it cannot go
+    // as low as the gain that plays): the program sounds the desktop's
+    // bell when it goes up.
     std::uint32_t refused = 0;
     bool operator==(const Summary&) const = default;
 };

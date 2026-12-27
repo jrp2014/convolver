@@ -779,10 +779,9 @@ bool Editor::choose_manual() {
         // again, and the note goes if they are not what it is about.
         controller_.manual_from_window(*chosen.gain_db);
     }
-    // Refused: the menu shows Manual until it is told again, and a second
-    // refusal's summary would be the first one's, which is not sent twice.
-    // The count makes it another, and the window rings the bell as for a
-    // refused number.
+    // Refused: the window rings the bell, as for a text that is not a
+    // number. (Its menu is put back by the summary that follows every
+    // change, sent even when it says what the last one said.)
     if (chosen.refused && opening_)
         ++opening_->refused;
     return chosen.refused || chosen.gain_db.has_value();
