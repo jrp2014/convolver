@@ -38,6 +38,7 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -611,6 +612,24 @@ class Window final : public QWidget {
     }
 
   public:
+    // A click in the window, at the X server's `time`, and the keyboard
+    // gone from the window: ClickKeyboard's rule (embed_x11.hpp).
+    void clicked(unsigned long time) {
+        if (auto* x = display()) {
+            convolver::window::take_keyboard(x, winId(), time);
+            click_.clicked(clock_now(), time);
+        }
+    }
+    void keyboard_lost() {
+        const auto time = click_.lost(clock_now());
+        auto* x = display();
+        if (!time || !x || dialog_ || !isVisible())
+            return;
+        if (convolver::window::keyboard_holder(x, convolver::window::host_window(x, parent_),
+                                               winId(),
+                                               id_mask()) == convolver::window::Keyboard::free)
+            convolver::window::take_keyboard(x, winId(), *time);
+    }
     // The host closed the editor or replaced the project. The old
     // dialog's answer would be discarded.
     void end_choice() {
@@ -634,7 +653,14 @@ class Window final : public QWidget {
     QLabel* mix_high_ = nullptr;
     Note* mix_note_ = nullptr;
     bool showing_ = false; // refresh() is setting a control: not the user's change.
+    static long long clock_now() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
     convolver::window::KeyboardWait wait_;
+    convolver::window::ClickKeyboard click_;
     QTimer looking_;
     QPointer<QFileDialog> dialog_;
     bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.
@@ -655,9 +681,7 @@ class Clicks final : public QObject {
             event->type() == QEvent::MouseButtonDblClick) {
             const auto* widget = qobject_cast<QWidget*>(watched);
             if (widget && widget->window() == &window_)
-                if (auto* x = display())
-                    convolver::window::take_keyboard(
-                        x, window_.winId(), static_cast<const QMouseEvent*>(event)->timestamp());
+                window_.clicked(static_cast<const QMouseEvent*>(event)->timestamp());
         } else if (watched == &window_ &&
                    (event->type() == QEvent::Enter || event->type() == QEvent::WindowActivate)) {
             if (auto* x = display())
@@ -709,6 +733,18 @@ class Notices final : public QAbstractNativeEventFilter {
             // Moved by a resize of the window it is in.
             if (is_above(reinterpret_cast<const xcb_gravity_notify_event_t*>(event)->window))
                 tell_place();
+        } else if (kind == XCB_FOCUS_OUT) {
+            // This window had the keyboard and another has it now: one it
+            // is in (Ancestor) or one elsewhere (Nonlinear). Not a grab (a
+            // menu's list), and not the other things X11 says with this
+            // event: as the window takes the keyboard from one it is in,
+            // with the pointer in it, it is told that the pointer no
+            // longer brings it the keys (Pointer).
+            const auto* lost = reinterpret_cast<const xcb_focus_out_event_t*>(event);
+            if (own_ && lost->event == own_ && lost->mode == XCB_NOTIFY_MODE_NORMAL &&
+                (lost->detail == XCB_NOTIFY_DETAIL_ANCESTOR ||
+                 lost->detail == XCB_NOTIFY_DETAIL_NONLINEAR))
+                window_.keyboard_lost();
         } else if (kind == XCB_REPARENT_NOTIFY) {
             // A window manager put a frame around the host's window, or
             // took it away; or the host moved its window into another.

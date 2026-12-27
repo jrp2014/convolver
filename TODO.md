@@ -59,6 +59,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-118**, **PLUG-99**, **PLUG-124**, **AU-25** | Keep button accessible names on copy, smaller Mac diagnostic buttons, Windows mixed-DPI opening size, and REAPER Audio Unit keys | AU-25 needs a REAPER check on a Mac first |
 | **PLUG-119** | Simpler first use, Response disclosure, Gain-mode adopt/trim and visually de-emphasised Latency | Design pull request with 560 × 640 pictures first; then implementation and refreshed user-guide screenshots |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
+| **PLUG-131** | Show a Gain that a host has rounded away from 0 as 0, not 0.000001 | Seen in Ardour 8.4; the text is every window's |
 
 ### Order after 1.0
 
@@ -155,6 +156,13 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 
 <a id="user-experience-and-distribution"></a>
 
+- [ ] **PLUG-131 — A new instance's Gain can read 0.000001 dB.** Ardour
+  8.4 gives a new VST3 instance's Gain as 7.15e-07 dB, and the window's
+  box shows "0.000001"
+  ([27 December 2026](docs/archive/test-results/2026-12-27-linux-window-hosts/README.md#other-things-seen)).
+  The text is the one every window and Status use for a setting's value.
+  **Done when** a value that differs from a whole step only by a host's
+  rounding is shown as that step, in every window.
 - [ ] **VST3-13 — Editor window on Linux.** Step 3 of the
   [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
   the small window in the released Linux package, VST3 first, from the

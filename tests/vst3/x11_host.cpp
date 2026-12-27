@@ -32,6 +32,13 @@
 //   set NAME PLAIN
 //              set gain, mode, mix or latency to this value, as a host's
 //              own control or its automation does
+//   keys on|off
+//              from now on, answer the window manager's offer of the
+//              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
+//              in the window) by giving it to a window of the host's own,
+//              at the offer's time and a moment after it came: what a
+//              host built with JUCE does, which takes the keyboard from a
+//              plug-in's window that took it at the same click
 //   setenv NAME VALUE
 //              for the window programs started from here on (a desktop
 //              whose scale has changed)
@@ -46,16 +53,22 @@
 //                          whenever the plug-in's own state changes: the
 //                          settings' values, and how many changes the
 //                          view began and ended
+//   keys-taken             after "keys on": the host answered an offer of
+//                          the keyboard by taking it
+//   host-key CODE          a key press reached a window of the host's
 #include "linux_host.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -83,6 +96,47 @@ struct HostWindow {
         XMapWindow(x, area);
         XMapWindow(x, top);
         XSync(x, False);
+        keys = 0;
+        due.reset();
+    }
+    // "keys": the host's own window for the keyboard, as JUCE keeps one in
+    // each of its windows, and the offer of the keyboard asked for.
+    void take_keys(bool on) {
+        if (!top)
+            return;
+        Atom offered = XInternAtom(x, "WM_TAKE_FOCUS", False);
+        XSetWMProtocols(x, top, &offered, on ? 1 : 0);
+        if (on && !keys) {
+            XSetWindowAttributes with{};
+            with.event_mask = KeyPressMask;
+            keys =
+                XCreateWindow(x, top, -1, -1, 1, 1, 0, 0, InputOnly, nullptr, CWEventMask, &with);
+            XMapWindow(x, keys);
+        } else if (!on && keys) {
+            XDestroyWindow(x, keys);
+            keys = 0;
+            due.reset();
+        }
+        XSync(x, False);
+    }
+    // True when `event` is the window manager's offer of the keyboard to
+    // this window: answered by answer(), a moment later.
+    bool offered(const XEvent& event) {
+        if (!keys || event.type != ClientMessage || event.xclient.window != top ||
+            event.xclient.message_type != XInternAtom(x, "WM_PROTOCOLS", False) ||
+            static_cast<Atom>(event.xclient.data.l[0]) != XInternAtom(x, "WM_TAKE_FOCUS", False))
+            return false;
+        due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(15),
+               static_cast<Time>(event.xclient.data.l[1])};
+        return true;
+    }
+    bool answer() {
+        if (!due || !keys || std::chrono::steady_clock::now() < due->first)
+            return false;
+        XSetInputFocus(x, keys, RevertToParent, due->second);
+        XSync(x, False);
+        due.reset();
+        return true;
     }
     void resize(int width, int height) {
         if (!top)
@@ -122,7 +176,9 @@ struct HostWindow {
         XSelectInput(x, top, StructureNotifyMask | KeyPressMask);
         XReparentWindow(x, area, top, 0, strip);
         XMapWindow(x, top);
-        XDestroyWindow(x, old);
+        XDestroyWindow(x, old); // And the host's window for the keyboard with it.
+        keys = 0;
+        due.reset();
         XSync(x, False);
     }
     // As a GTK socket does (Ardour's plug-in window): from now on the area
@@ -146,11 +202,14 @@ struct HostWindow {
     void destroy() {
         if (top)
             XDestroyWindow(x, top);
-        top = area = 0;
+        top = area = keys = 0;
+        due.reset();
         XSync(x, False);
     }
     Display* x;
     Window top = 0, area = 0;
+    Window keys = 0; // The host's own window for the keyboard ("keys on").
+    std::optional<std::pair<std::chrono::steady_clock::time_point, Time>> due; // An answer owed.
     bool adopting = false;
 };
 
@@ -280,6 +339,11 @@ struct Instance {
             // until it goes on.
             held = command == "hold";
             std::cout << prefix << (held ? "held" : "going") << std::endl;
+        } else if (command == "keys") {
+            std::string on;
+            words >> on;
+            window.take_keys(on == "on");
+            std::cout << prefix << "keys " << (on == "on" ? "on" : "off") << std::endl;
         } else if (command == "set") {
             // As a host's own control does: the controller is told, and
             // the processor with the next process() call.
@@ -343,15 +407,23 @@ int main() {
         std::string input;
         for (bool running = true; running;) {
             pollfd waiting[2] = {{STDIN_FILENO, POLLIN, 0}, {ConnectionNumber(x), POLLIN, 0}};
-            ::poll(waiting, 2, 20);
+            const bool owing = std::any_of(instances.begin(), instances.end(), [](const auto& one) {
+                return one.second->window.due.has_value();
+            });
+            ::poll(waiting, 2, owing ? 5 : 20);
+            for (auto& [number, each] : instances)
+                if (each->window.answer())
+                    std::cout << each->prefix << "keys-taken" << std::endl;
             while (XPending(x)) {
                 XEvent event;
                 XNextEvent(x, &event);
                 if (event.type == KeyPress)
                     std::cout << "host-key " << event.xkey.keycode << std::endl;
-                for (auto& [number, each] : instances)
+                for (auto& [number, each] : instances) {
                     if (each->window.lost(event))
                         std::cout << each->prefix << "area-destroyed" << std::endl;
+                    each->window.offered(event);
+                }
             }
             for (auto& [number, each] : instances)
                 if (!each->held)

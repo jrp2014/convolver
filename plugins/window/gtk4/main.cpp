@@ -12,6 +12,7 @@
 #include "../face.hpp"
 #include <X11/Xlib-xcb.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +32,7 @@
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 
 namespace {
+using convolver::window::ClickKeyboard;
 using convolver::window::KeyboardWait;
 using convolver::window::Session;
 using convolver::window::Setting;
@@ -93,9 +95,10 @@ struct Face {
     bool closed_for_user = false; // end_choice() closed the dialog, not the user.
     bool showing = false;         // refresh() is setting a control: not the user's change.
     bool done = false;
-    int put_back = 0;  // Times running that the window was put back at the host's top left.
-    KeyboardWait wait; // The looks for the keyboard since the dialog closed.
-    guint looking = 0; // The timer of the next look; 0 when none is due.
+    int put_back = 0;    // Times running that the window was put back at the host's top left.
+    KeyboardWait wait;   // The looks for the keyboard since the dialog closed.
+    ClickKeyboard click; // The last click, for the keyboard a host takes back after it.
+    guint looking = 0;   // The timer of the next look; 0 when none is due.
 };
 
 Window window_of(GtkWidget* widget) {
@@ -532,13 +535,38 @@ void say(Face& face, const std::string& words) {
         announce(GTK_ACCESSIBLE(face.window), words.c_str(), medium);
 }
 
-// A click in the window takes the keyboard for it (embed_x11.hpp).
+long long clock_now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+// A click in the window takes the keyboard for it, and takes it again
+// from a host that took it back at once: ClickKeyboard's rule
+// (embed_x11.hpp).
 void clicked(GtkGestureClick* click, int, double, double, gpointer data) {
     auto& face = *static_cast<Face*>(data);
-    if (face.own)
-        convolver::window::take_keyboard(
-            face.x, face.own,
-            gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click)));
+    if (!face.own)
+        return;
+    const unsigned long time =
+        gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click));
+    convolver::window::take_keyboard(face.x, face.own, time);
+    face.click.clicked(clock_now(), time);
+}
+// The window no longer has the keyboard, as GTK says it ("is-active"):
+// GDK reads the X server's own events for that, which come to it through
+// the input extension and not as the plain FocusOut.
+void keyboard_lost(GtkWindow* window, GParamSpec*, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    if (gtk_window_is_active(window))
+        return;
+    const auto time = face.click.lost(clock_now());
+    if (!time || face.dialog || face.done || !face.own || !gtk_widget_get_mapped(face.window))
+        return;
+    if (convolver::window::keyboard_holder(
+            face.x, convolver::window::host_window(face.x, face.parent), face.own,
+            id_mask(face.x)) == convolver::window::Keyboard::free)
+        convolver::window::take_keyboard(face.x, face.own, *time);
 }
 gboolean readable(int, GIOCondition, gpointer data) {
     auto& face = *static_cast<Face*>(data);
@@ -794,6 +822,7 @@ void build(Face& face) {
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0); // Any button.
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
     g_signal_connect(click, "pressed", G_CALLBACK(clicked), &face);
+    g_signal_connect(face.window, "notify::is-active", G_CALLBACK(keyboard_lost), &face);
     gtk_widget_add_controller(face.window, GTK_EVENT_CONTROLLER(click));
 }
 } // namespace

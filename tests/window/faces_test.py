@@ -11,7 +11,8 @@ screen reader reads (AT-SPI), and with the pointer and the keyboard
 the window shows, Bypass, the playback settings (typed, dragged, reset,
 chosen, and set by the host), the file dialog and its owner, a refused file, a
 cancelled dialog, a project restored while the dialog is open, keyboard
-focus, the host resizing its window with and without telling the view, a
+focus, a host that takes the keyboard back after each click, the host
+resizing its window with and without telling the view, a
 second instance in the same host whose program is killed while the first
 goes on, the host closing its window first, reopening at once with another
 size, reopening on a desktop whose scale has changed, the program ended
@@ -1280,6 +1281,34 @@ def check(args, env, scratch, notes, host_libraries):
         require(any(CHOOSE in stop for stop in stops), f'Tab from {start} did not reach Choose Filter: {stops}')
         require(host.count('host-key') == 0, "the host got the window's Tab keys")
         notes.append('Tab from Bypass goes to: ' + ', then '.join(stops) + '.')
+
+        # A host that takes the keyboard back after every click in the
+        # window: one built with JUCE gives it to a window of its own when
+        # the window manager offers its window the keyboard, which Openbox
+        # does at each click, and that lands after the window took it. The
+        # keyboard comes back to the window, and Space goes to Bypass.
+        (own_window,) = geometry(env, geometry(env, area)[1][0][0])[1]
+        one.done('keys on', 'keys on')
+        taken = host.count('keys-taken')
+        was = one.state('bypass')
+        click(bypass)
+        wait_for(lambda: one.state('bypass') != was, 'a click on Bypass, in a host that takes the keyboard')
+        if args.window_manager == 'openbox':
+            wait_for(
+                lambda: host.count('keys-taken') > taken,
+                'the test host to take the keyboard after a click, as the window manager offers it',
+            )
+        wait_for(
+            lambda: keyboard_x() == str(own_window[0]),
+            lambda: (
+                f'the keyboard to come back to the window ({own_window[0]}) from a host that took it after a click: '
+                f'the X server says window {keyboard_x()}'
+            ),
+        )
+        xdo('key', 'space')
+        wait_for(lambda: one.state('bypass') == was, 'Space on Bypass, in a host that takes the keyboard')
+        require(host.count('host-key') == 0, 'a host that takes the keyboard after a click got the Space')
+        one.done('keys off', 'keys off')
 
         # The playback settings (VST3-13): Gain, Gain mode, Mix and Latency,
         # each by the name a screen reader is told, changed as a user

@@ -201,7 +201,8 @@ edit, leave the slot on and use **Bypass** in **Parameters** if available.
   ([on Linux](plugin-window.md#on-linux)), look for
   **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10 shows
   **Bypass** when it hosts VST3 through JUCE. Its native VST3 host leaves
-  **Bypass** out of that list. We have not tested
+  **Bypass** out of that list. On Linux the window opened in Carla
+  2.5.8, chose a filter and changed every setting. We have not tested
   Convolver's window in Carla on Windows or macOS.
 
 ## VSTHost
@@ -291,6 +292,9 @@ build of Convolver 1.4.14, on 19 December 2026.
   [headless startup check](../project/host-compatibility.md#ardour-and-qtractor).
   Ubuntu 26.04 still packages Qtractor 1.5.11. For VST3 in that version,
   use Convolver 1.4.31 or later.
+- **The VST3 plug-in's window** opened in Qtractor 1.7.1 on Linux, chose
+  a filter and changed every setting
+  ([27 December 2026](../project/host-compatibility.md#ardour-and-qtractor)).
 
 ## Pedalboard
 

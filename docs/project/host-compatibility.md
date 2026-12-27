@@ -77,6 +77,15 @@ Parallels, using x64 and x86 emulation respectively.
 | Qtractor 1.5.11 · VST3 | [1.4.14 source](../archive/reviews/2026-12-19-qtractor-vst3-crash.md), same machine, manual insertion | **Failed.** Qtractor crashed during setup even without a filter. | [PR #724](https://github.com/jrp2014/convolver/pull/724) passed insertion, reopening both sessions and the audio comparison. |
 | Qtractor 1.5.11 and 1.7.1 · VST3 | [Ubuntu 24.04 x86-64, headless](../archive/reviews/2026-12-19-qtractor-vst3-crash.md#qtractor-171-20-december-2026), session startup | **1.4.14** crashed in 1.5.11 and loaded in 1.7.1. **`ed86b83` and `f1cfa89`** loaded in both. | The test builds bypassed the ALSA sequencer requirement. This checked startup and the log only, without manual insertion or audio measurement. |
 
+The Linux window (VST3, from the Qt 6 or the GTK 4 window program) in
+three hosts on a virtual display, with nothing listened to:
+
+| Host and format | Convolver and check | Observed result | Workaround or retest |
+| --- | --- | --- | --- |
+| Ardour 8.4.0 · VST3 window | [Source build of 27 December 2026, Ubuntu 24.04 x86-64](../archive/test-results/2026-12-27-linux-window-hosts/README.md), scripted input, both window programs | **Passed for these steps.** The file dialog, Bypass by a click and by Space, the four settings, two instances, a saved session reopened with both windows, and no window program left when Ardour was killed. A new instance's Gain read 0.000001 dB. | PLUG-131 for the Gain text. Sound and Ardour 9 with this window were not tried here. |
+| Qtractor 1.7.1 · VST3 window | [Same record](../archive/test-results/2026-12-27-linux-window-hosts/README.md), built from its tag, JACK's dummy driver | **Passed for these steps.** The file dialog, Bypass by a click and by Space, and the four settings, with both window programs. | None. |
+| Carla 2.5.8 · VST3 window | [Same record](../archive/test-results/2026-12-27-linux-window-hosts/README.md#the-keyboard-after-a-click-in-carla), `carla-single` on its dummy driver | **Failed before the fix.** After a click in Convolver's window Carla took the keyboard back, so Space on Bypass went to Carla. **Passed after it** for the same steps as Qtractor: the keyboard stayed with the window after each of 20 clicks with each program. | Tried under Openbox only. |
+
 ### Carla
 
 The [headless Linux runs](../develop/host-testing.md#jalv-and-carla) used

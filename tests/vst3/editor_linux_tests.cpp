@@ -1398,6 +1398,29 @@ void keyboard_waits() {
     require(never.then == Then::leave && never.asked == 42 && never.after == 2420,
             "a dialog that stays is looked at " + std::to_string(never.asked) + " times over " +
                 std::to_string(never.after) + " ms, not 42 times over 2420 ms");
+
+    // The keyboard gone from the window soon after a click in it
+    // (ClickKeyboard): the face looks where it went, with the click's own
+    // time, once for each click, and not when the click was a while ago.
+    using convolver::window::ClickKeyboard;
+    {
+        ClickKeyboard click;
+        require(!click.lost(1000), "the keyboard lost with no click before: nothing to look for");
+        click.clicked(1000, 77);
+        require(click.lost(1020) == 77UL,
+                "lost 20 ms after a click: looked for at the click's time");
+        require(!click.lost(1030), "lost again after the same click: once for each click");
+        click.clicked(2000, 78);
+        require(click.lost(2250) == 78UL, "lost 250 ms after a click: still the host's answer");
+        click.clicked(3000, 79);
+        require(!click.lost(3251), "lost 251 ms after a click: the user went elsewhere");
+        require(!click.lost(3010), "a click that was too old once is not looked at again");
+        click.clicked(4000, 80);
+        click.clicked(4100, 81);
+        require(click.lost(4200) == 81UL, "two clicks: the later one's time");
+        click.clicked(5000, 82);
+        require(!click.lost(4990), "a clock that went back: nothing");
+    }
 }
 #endif
 

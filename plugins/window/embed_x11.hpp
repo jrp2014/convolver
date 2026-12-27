@@ -133,6 +133,48 @@ class KeyboardWait {
     std::optional<Keyboard> before_; // The first of a look's two.
     int more_ = looks;
 };
+// A click in the window gives it the keyboard (take_keyboard()), and a
+// host may take the keyboard back a moment later. A window manager that
+// offers the host's window the keyboard at every click in it (Openbox
+// does, with WM_TAKE_FOCUS) is answered by a host built with JUCE, which
+// gives the keyboard to a window of its own, after this window took it:
+// seen in Carla 2.5.8, where Space after a click on Bypass went to Carla.
+// The click was in this window, so the keyboard comes back to it, once
+// for each click. A face tells this of each click and of each time its
+// window loses the keyboard (the X server's FocusOut), and when lost()
+// gives a time it asks keyboard_holder() and, found free, takes the
+// keyboard at that time: the click's own, for take_keyboard()'s reason.
+// The host's answer to the window manager carries the same time, which
+// the X server accepts from both; a host that takes the keyboard at a
+// later time keeps it. No X11 in it, so that the rule is tested as it is
+// (`keyboard-wait` in vst3.editor).
+class ClickKeyboard {
+  public:
+    // How long after a click a loss is taken for the host's answer to it.
+    // Carla's came within 20 ms. After that the user has gone elsewhere.
+    static constexpr long long within = 250; // ms
+    // `now`: a clock's milliseconds. `time`: the click's, from the X
+    // server.
+    constexpr void clicked(long long now, unsigned long time) {
+        click_ = Click{now, time};
+    }
+    constexpr std::optional<unsigned long> lost(long long now) {
+        if (!click_)
+            return std::nullopt;
+        const Click click = *click_;
+        click_.reset();
+        if (now < click.at || now - click.at > within)
+            return std::nullopt;
+        return click.time;
+    }
+
+  private:
+    struct Click {
+        long long at;
+        unsigned long time;
+    };
+    std::optional<Click> click_;
+};
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);
