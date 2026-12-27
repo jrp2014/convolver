@@ -2912,9 +2912,11 @@ void first_view(const fs::path& picture) {
     // Late blocks: a notice once there are three, which moves no setting and
     // goes with Clear Peaks, or by itself ten seconds after the last.
     expect(!IsWindowVisible(item(shown, win::problem_headline)), "first view: a problem");
+    auto last = GetTickCount64(); // Before the newest reading.
     const auto play_late = [&] {
         for (int i = 0; i < 400 && !IsWindowVisible(item(shown, win::problem_headline)); ++i) {
             play(p, 0.1F, 1024, 2, 1);
+            last = GetTickCount64();
             tick(shown, win::refresh_timer);
         }
         pump();
@@ -2937,7 +2939,6 @@ void first_view(const fs::path& picture) {
     expect(!IsWindowVisible(item(shown, win::problem_headline)),
            "first view: Clear Peaks left the notice of late blocks");
     play_late();
-    const auto last = GetTickCount64();
     while (IsWindowVisible(item(shown, win::problem_headline)) && GetTickCount64() - last < 20000) {
         Sleep(250);
         tick(shown, win::refresh_timer);

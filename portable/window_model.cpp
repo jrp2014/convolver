@@ -1143,14 +1143,12 @@ void LateBlocks::read(const std::optional<HostMeters>& meters, double now) {
         return;
     }
     const auto count = meters->processing.overruns;
-    std::uint64_t more = 0;
-    if (!count_ || now - read_at_ >= late_blocks_seconds) {
+    const bool unknown = !count_ || now - read_at_ >= late_blocks_seconds;
+    const bool restarted = count_ && count < *count_;
+    const auto more = unknown ? 0 : restarted ? count : count - *count_;
+    if (unknown || restarted) {
         times_.clear();
-    } else if (count < *count_) { // The count began again.
-        times_.clear();
-        more = count;
-    } else {
-        more = count - *count_;
+        noticed_ = false;
     }
     count_ = count;
     read_at_ = now;

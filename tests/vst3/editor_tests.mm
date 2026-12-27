@@ -1610,10 +1610,12 @@ void first_view(const std::filesystem::path& picture) {
     data.numInputs = data.numOutputs = 1;
     data.inputs = &input;
     data.outputs = &output;
+    auto last = std::chrono::steady_clock::now(); // Before the newest reading.
     const auto play_late = [&] {
         for (int i = 0; i < 400 && shown.problemsArea.hidden; ++i) {
             for (int k = 0; k < 1024; ++k)
                 expect(p.process(data) == kResultOk, "first view: process");
+            last = std::chrono::steady_clock::now();
             [shown refresh];
         }
         [shown layoutSubtreeIfNeeded];
@@ -1631,7 +1633,6 @@ void first_view(const std::filesystem::path& picture) {
     [shown refresh];
     expect(shown.problemsArea.hidden, "first view: Clear Peaks left the notice of late blocks");
     play_late();
-    const auto last = std::chrono::steady_clock::now();
     const auto since = [&] {
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - last).count();
     };

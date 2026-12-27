@@ -370,8 +370,11 @@ otherwise it has the current layout. From the top, the window has:
   than the host's largest block lasts, and there is nothing else to say, a blue notice
   says that the sound may have clicked and suggests a larger **Latency**, or
   closing other programs when Latency is already at its largest. It goes
-  after ten seconds without a late block. A stray late block needs nothing
-  done, so it brings no notice; **Processing time**, in Details, counts them all.
+  after ten seconds without a late block, or at once when you press **Clear
+  Peaks** in Speakers, load another filter or the host starts the plug-in
+  again. A stray late block needs nothing done, so it brings no notice.
+  **Processing time**, in Details, counts every one since the figures last
+  began.
 - **Response**: a plot of what the playing filter does, from the chosen
   input to each output it reaches, and one finding about the selected
   speaker under it. Convolver analyses the filter in the background while

@@ -283,7 +283,7 @@ void decay_sentence() {
                 "an estimate keeps its figures: " + (more.empty() ? "" : more[0]));
         says(more[1], std::string("The estimate is ") + time +
                           ": a straight line fitted to the fade from \u22125 to \u2212" + to +
-                          " dB and extended to 60 dB.");
+                          " dB and extended to a fall of 60 dB.");
     };
     fitted(1.12, "T30", "35");
     fitted(0.92, "T20", "25");

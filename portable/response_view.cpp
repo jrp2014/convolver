@@ -568,7 +568,7 @@ DecayFinding decay_finding(const PairResponse& p, int sample_rate) {
         return {"Estimated decay time " + words(*time) + ".",
                 std::string("The estimate is ") + fit.name +
                     ": a straight line fitted to the fade from " + number(fit.upper_db, 0) +
-                    " to " + number(fit.lower_db, 0) + " dB and extended to 60 dB."};
+                    " to " + number(fit.lower_db, 0) + " dB and extended to a fall of 60 dB."};
     }
     const std::string none = "No reliable decay time: ";
     switch (curve.times[t20].issue) {

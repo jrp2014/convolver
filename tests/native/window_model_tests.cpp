@@ -671,8 +671,11 @@ void frame_tests() {
         m.processing.overruns = 0;
         require(!read(136.5, 0), "Clear Peaks");
         require(!read(137, 2), "two since");
+        require(read(137.5, 6), "eight since");
         m.processing.overruns = 0;
-        require(read(137.5, 3), "a count that began again counts from none");
+        require(read(138, 3), "a count that began again counts from none");
+        m.processing.overruns = 0;
+        require(!read(138.5, 2), "and two of it are too few");
         // A window that was not looking does not know when they came.
         require(!read(160, 50), "late blocks while the window was closed");
         late.read(m, 160.5);
