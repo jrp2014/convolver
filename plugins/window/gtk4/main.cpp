@@ -825,18 +825,24 @@ int main(int argc, char** argv) {
     // (with Mesa's driver for no graphics card: two thirds of the
     // program's memory, nine threads and half its time to start), so with
     // the plain renderer GDK is told to leave OpenGL alone: `GDK_DISABLE`
-    // since GTK 4.16, a word in `GDK_DEBUG` before it.
+    // since GTK 4.16, a word in `GDK_DEBUG` before it. GTK takes that word
+    // outside its own debug builds from 4.8: GTK 4.6, which releases are
+    // built with, would only complain of it on the host's standard error,
+    // so there OpenGL is readied.
     ::setenv("GDK_BACKEND", "x11", 1);
     ::setenv("GSK_RENDERER", "cairo", 0);
     if (const char* renderer = std::getenv("GSK_RENDERER");
         renderer && std::string_view(renderer) == "cairo") {
-        // Added to what the variable holds already, which stands.
-        const bool newer = gtk_get_major_version() > 4 || gtk_get_minor_version() >= 16;
-        const char* name = newer ? "GDK_DISABLE" : "GDK_DEBUG";
-        const char* held = std::getenv(name);
-        const std::string word = newer ? "gl" : "gl-disable";
-        const std::string words = held && *held ? std::string(held) + "," + word : word;
-        ::setenv(name, words.c_str(), 1);
+        const unsigned minor = gtk_get_major_version() > 4 ? 99 : gtk_get_minor_version();
+        if (minor >= 8) {
+            // Added to what the variable holds already, which stands.
+            const bool newer = minor >= 16;
+            const char* name = newer ? "GDK_DISABLE" : "GDK_DEBUG";
+            const char* held = std::getenv(name);
+            const std::string word = newer ? "gl" : "gl-disable";
+            const std::string words = held && *held ? std::string(held) + "," + word : word;
+            ::setenv(name, words.c_str(), 1);
+        }
         // The plain renderer redraws only where it finds a change, and it
         // can leave a pixel or two of a line's earlier words beside the
         // new ones (GTK 4.22 with Noto Sans at 10 points, which is what
@@ -858,8 +864,7 @@ int main(int argc, char** argv) {
             }
             return false;
         };
-        const bool taken = gtk_get_major_version() > 4 || gtk_get_minor_version() >= 14;
-        if (taken && !holds("all") && !holds("full-redraw")) {
+        if (minor >= 14 && !holds("all") && !holds("full-redraw")) {
             const std::string whole = "full-redraw";
             ::setenv("GSK_DEBUG",
                      (drawing.empty() ? whole : std::string(drawing) + "," + whole).c_str(), 1);

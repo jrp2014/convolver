@@ -347,9 +347,26 @@ class Screen:
                 continue
             yield from self.shown(child, depth + 1)
 
+    def says_showing(self, application):
+        """Whether the application says which parts inside its windows are showing.
+
+        GTK 4.6, which releases are built with, says it of a window and of
+        nothing in it.
+        """
+        for node, depth in self.walk(application):
+            if depth < 2:
+                continue
+            try:
+                node.clear_cache()
+                if node.get_state_set().contains(self.atspi.StateType.SHOWING):
+                    return True
+            except Exception:  # noqa: BLE001, S112
+                continue
+        return False
+
     def focused(self, application):
         """The control that has the keyboard, in any of the application's windows."""
-        for node, _ in self.shown(application):
+        for node, _ in self.shown(application) if self.says_showing(application) else self.walk(application):
             try:
                 node.clear_cache()
                 if node.get_state_set().contains(self.atspi.StateType.FOCUSED):
@@ -1393,11 +1410,22 @@ def check(args, env, scratch, notes, host_libraries):
 
         # A menu, from the keyboard: Space opens it in a window of its own
         # over the host's, an arrow moves and Return chooses.
+        def on_menu(found):
+            # The menu itself (Qt), or the button inside it, which GTK 4.6
+            # calls a push button.
+            if screen.role(found) == 'combo box':
+                return True
+            try:
+                inside = screen.role(found.get_parent()) == 'combo box'
+            except Exception:  # noqa: BLE001
+                return False
+            return inside and screen.role(found) in ('toggle button', *BUTTONS)
+
         def choose_in(node, box_before, key, what):
             click(box_before)
             xdo('key', 'Tab')
             wait_for(
-                lambda: (found := screen.focused(face)) and screen.role(found) in ('combo box', 'toggle button'),
+                lambda: (found := screen.focused(face)) and on_menu(found),
                 lambda: f'the keyboard on the {what} menu, not {with_focus()}',
             )
             windows = set(root_children(env))
@@ -1511,7 +1539,20 @@ def check(args, env, scratch, notes, host_libraries):
             )
 
         def dialog_button(name):
-            return wait_for(lambda: screen.named(dialog(), BUTTONS, name), f"the file dialog's {name} button")
+            # GTK 4.6 names a button by its label twice, first as written
+            # with its underlined letter marked: "_Open Open".
+            def found():
+                marked = re.compile(rf'_?{name[0]}_?{re.escape(name[1:])} {re.escape(name)}')
+                for node, _ in screen.walk(dialog()):
+                    try:
+                        said = node.get_name()
+                    except Exception:  # noqa: BLE001, S112
+                        continue
+                    if screen.role(node) in BUTTONS and (said == name or marked.fullmatch(said)):
+                        return node
+                return None
+
+            return wait_for(found, f"the file dialog's {name} button")
 
         def gone(window, why):
             wait_for(lambda: str(window) not in shown('.'), f'the file dialog to close {why}')
