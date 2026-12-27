@@ -1366,11 +1366,6 @@ class HostProcessor {
         Replacement(Replacement&&) noexcept;
         Replacement& operator=(Replacement&&) noexcept;
         ~Replacement();
-        // PLUG-119: before publish(), for a filter that brings another Gain
-        // mode with it: the filter it replaces fades out at the gain it
-        // plays, rather than ramping to its own gain in that mode, which
-        // may be louder.
-        void keep_outgoing_gain() noexcept;
 
       private:
         friend class HostProcessor;
@@ -1380,6 +1375,13 @@ class HostProcessor {
     };
     Replacement prepare(const HostPlayback&) const;
     void publish(Replacement&&) noexcept;
+    // PLUG-119: for a filter that brings another Gain mode with it. Called
+    // between prepare() and publish(), before the audio thread can see that
+    // mode; publish() must follow. The filters playing keep their gain until
+    // this one, or a later one, has taken over and they have faded out,
+    // rather than ramping to their own gain in that mode, which may be
+    // louder.
+    void keep_gain_until(Replacement&) noexcept;
     // Frees the filters the audio thread has retired, off it. PERF-50: a
     // thread shared by the processors of the loaded library does this
     // shortly after each replacement's crossfade too, so a replaced filter

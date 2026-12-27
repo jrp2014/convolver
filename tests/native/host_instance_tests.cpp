@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <new>
@@ -394,8 +395,13 @@ void restored_latency_unbuildable() {
 struct LoudCase {
     HostInstance core{8, "Test #9"};
     HostSettings now;
+    std::function<void()> audio; // What the host plays just as the mode changes.
     const HostInstance::LoudFile loud{[this] { return now; },
-                                      [this] { now.gain_mode = GainMode::estimate; }};
+                                      [this] {
+                                          now.gain_mode = GainMode::estimate;
+                                          if (audio)
+                                              audio();
+                                      }};
     static Configuration tap(float gain) {
         return {48000, 1, 1, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
     }
@@ -456,6 +462,32 @@ void loud_file_turned_down() {
         c.core.install(HostState{LoudCase::tap(quiet)}, {}, mono_host);
         require(c.core.start(mono_host, 256, c.now, false), "loud: the start failed");
         c.play(20);
+        // The host plays on with the new mode before it can take the file,
+        // also while an earlier choice still fades in: no filter that plays
+        // moves to Estimated's gain for it.
+        for (const bool fading : {false, true}) {
+            if (fading) {
+                c.now.gain_mode = GainMode::set;
+                c.load(HostState{LoudCase::tap(quiet * .5f)}, true);
+                c.play(40);
+                c.load(HostState{LoudCase::tap(quiet)}, true);
+            }
+            const std::string when = fading ? " while a filter faded in" : "";
+            c.audio = [&] {
+                for (const float v : c.play(2))
+                    require(v <= quiet * 1.0001f,
+                            "the filter playing went to " + std::to_string(db_of(v)) +
+                                " dB before the loud file was handed over" + when);
+            };
+            c.load(HostState{LoudCase::tap(loud)});
+            c.audio = {};
+            const auto played = c.play(40);
+            require(*std::ranges::max_element(played) <= std::max(quiet, played.back()) * 1.0001f,
+                    "the loud file's crossfade went above both filters" + when);
+        }
+        c.now.gain_mode = GainMode::set;
+        c.load(HostState{LoudCase::tap(quiet)}, true);
+        c.play(40);
         const auto installed = c.load(HostState{LoudCase::tap(loud)});
         require(installed.too_loud_db && std::abs(*installed.too_loud_db - 36) < .01 &&
                     c.now.gain_mode == GainMode::estimate && c.now.gain_db == 0 &&

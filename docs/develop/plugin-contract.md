@@ -1051,9 +1051,10 @@ and words its notes alike.
   hand 0 back a little off). The adapter passes `HostInstance::install()` a
   `LoudFile`: how to read its settings, and how to store the new mode. The
   mode changes after the filter is prepared and before it is offered, so its
-  first block already plays the estimate. The outgoing filter keeps the gain
-  it plays while it fades (`Replacement::keep_outgoing_gain()`): its own
-  estimate could be louder. A load refused later in the transaction changes
+  first block already plays the estimate. What plays until then keeps its
+  gain, also after the audio thread has read the new mode, while an earlier
+  crossfade ends and through its own fade-out
+  (`HostProcessor::keep_gain_until()`): its own estimate could be louder. A load refused later in the transaction changes
   nothing.
   - It applies to a file the window chose, a bundled example and a preset
     without settings. `HostRequest::reloaded` marks Reload and Auto-Reload,
