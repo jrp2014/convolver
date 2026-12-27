@@ -913,12 +913,28 @@ void window(const std::filesystem::path& picture) {
             "Response for Echo: '" + response.content.message + "' " +
                 text(response.plot.accessibilityLabel));
 
-    // Copy Diagnostics puts the report and the log lines on the pasteboard.
+    // PLUG-99 & PLUG-118: Copy Diagnostics and Show Log in Finder are one size
+    // smaller than Choose Filter; copying keeps button names and shows Copied
+    // beside the button without moving it.
+    require(shown.diagnosticsButton.controlSize == NSControlSizeSmall &&
+                shown.logButton.controlSize == NSControlSizeSmall &&
+                shown.chooseButton.controlSize == NSControlSizeRegular,
+            "VST3 diagnostic button sizes");
     shown.pasteboard = [NSPasteboard pasteboardWithUniqueName];
     [shown.diagnosticsButton performClick:nil];
     NSString* copied = [shown.pasteboard stringForType:NSPasteboardTypeString];
-    require([copied rangeOfString:@"Recent Convolver log lines for VST3 #"].location != NSNotFound,
-            "diagnostics: " + text(copied));
+    require([copied rangeOfString:@"Recent Convolver log lines for VST3 #"].location !=
+                    NSNotFound &&
+                [shown.diagnosticsButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [shown.diagnosticsCopiedField.stringValue isEqualToString:@"Copied"],
+            "diagnostics: " + text(copied) + " | button " + text(shown.diagnosticsButton.title) +
+                " | status " + text(shown.diagnosticsCopiedField.stringValue));
+    response.pasteboard = shown.pasteboard;
+    [response copyData:nil];
+    require([[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Plot options"] &&
+                [response.dataCopiedField.stringValue isEqualToString:@"Copied"],
+            "VST3 Copy Data: button " + text([response.optionsMenu itemAtIndex:0].title) +
+                " | status " + text(response.dataCopiedField.stringValue));
 
     // PLUG-110: showing the reference lines (in Details) never changes the
     // view's size or asks the host for another; the workspace scrolls, with

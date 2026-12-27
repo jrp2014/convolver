@@ -123,6 +123,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSTextField* problemHeadlineField;
 @property(readonly, nonatomic) NSTextView* explanationView;
 @property(readonly, nonatomic) NSButton* problemFixButton;
+// PLUG-118: "Copied" or "Copy failed" under the fix's copy button for copied_ms.
+@property(readonly, nonatomic) NSTextField* problemFixCopiedField;
 // The filter described ("2 in → 2 out · 48000 Hz · 1.37 s long", then its
 // speakers), with the single-line watch note at the end of the same line.
 @property(readonly, nonatomic) NSTextField* descriptionField;
@@ -206,6 +208,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSButton* referenceButton;
 @property(readonly, nonatomic) NSTextField* referenceField;
 @property(readonly, nonatomic) NSButton* diagnosticsButton;
+// PLUG-118: "Copied" or "Copy failed" beside Copy Diagnostics for copied_ms.
+@property(readonly, nonatomic) NSTextField* diagnosticsCopiedField;
 @property(readonly, nonatomic) NSButton* logButton;
 // The Bypass checkbox at the end of the top line, hidden when the format
 // gave no `bypass`.

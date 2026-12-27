@@ -107,6 +107,52 @@ constexpr double icon = 20; // The problems area's symbol.
 // which Segoe UI has).
 constexpr const wchar_t* options_title = L"Plot options \u25BC";
 
+// PLUG-124: the work area and effective scale of the monitor the window opens
+// on, read before attachment (when no HWND exists yet).
+struct MonitorMetrics {
+    long work_width = 0;
+    long work_height = 0;
+    double scale = 1;
+};
+#ifdef CONVOLVER_TEST_DPI
+win::TestMonitor test_monitor_{};
+#endif
+MonitorMetrics opening_monitor(double fallback_scale) {
+    HWND front = GetForegroundWindow();
+    DWORD process = 0;
+    if (front)
+        GetWindowThreadProcessId(front, &process);
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    const HMONITOR monitor = front && process == GetCurrentProcessId()
+                                 ? MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY)
+                                 : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof info;
+    RECT work{};
+    if (GetMonitorInfoW(monitor, &info))
+        work = info.rcWork;
+    else
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    UINT dpi_x = 0, dpi_y = 0;
+    MonitorMetrics metrics;
+    metrics.work_width = work.right - work.left;
+    metrics.work_height = work.bottom - work.top;
+    metrics.scale =
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0
+            ? dpi_x / 96.0
+            : fallback_scale;
+#ifdef CONVOLVER_TEST_DPI
+    if (test_monitor_.work_width > 0 && test_monitor_.work_height > 0) {
+        metrics.work_width = test_monitor_.work_width;
+        metrics.work_height = test_monitor_.work_height;
+    }
+    if (test_monitor_.dpi > 0)
+        metrics.scale = test_monitor_.dpi / 96.0;
+#endif
+    return metrics;
+}
+
 // PLUG-102: the colours that say what a status or a problem is, each
 // at least 4.5:1 against the window's white, as the words beside them say
 // it too: red for a failure (Load failed, a refused file), orange for a
@@ -354,7 +400,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
               DWORD extended = 0);
     HWND making_ = nullptr; // Where make() puts a control (PLUG-110): the window if none.
     void value_for_screen_readers(Setting& s, const std::string& text);
-    void scale_to(double scale);
+    void scale_to(double scale, std::optional<MonitorMetrics> monitor = std::nullopt);
     void make_fonts();
     void delete_fonts();
     COLORREF tone_colour(StatusTone) const;
@@ -420,7 +466,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // the first line it shows, so the next arrow key goes on from there.
     void page(HWND control, bool down);
     // The window's opening size for the host's getSize(), in pixels.
-    void open_at_size();
+    void open_at_size(std::optional<MonitorMetrics> monitor = std::nullopt);
 
     // Reading the report and the settings.
     void refresh();
@@ -454,6 +500,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void reload();
     void check_files();
     void copy_diagnostics(HWND pressed);
+    void show_copied(HWND label, HWND button, bool success);
+    void clear_copied(HWND label);
     // DIAG-34: under this instance's tag, so its Copy Diagnostics has it.
     void log(const std::string& line) {
         if (controller)
@@ -479,15 +527,17 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND name_ = nullptr, status_ = nullptr, bypass_ = nullptr;
     std::string shown_bypass_help_; // DIAG-30: what screen readers last got for Bypass.
     // PLUG-102: the problems area, what it shows (set only when that
-    // changes, so a selection in its text and the fix's "Copied" stay), the
-    // fix its button carries out and the symbol drawn beside the headline.
+    // changes, so a selection in its text and the fix's "Copied" confirmation
+    // stay), the fix its button carries out and the symbol drawn beside the
+    // headline.
     HWND headline_ = nullptr, message_ = nullptr, problem_fix_ = nullptr;
+    HWND problem_fix_copied_ = nullptr; // PLUG-118: "Copied" under the fix's copy button.
     std::optional<TopMessage> message_shown_;
     WindowAction fix_action_ = WindowAction::none;
     HICON problem_icon_ = nullptr;
     TopKind icon_kind_ = TopKind::notice;
     int icon_size_ = 0;
-    HWND copied_ = nullptr; // The button that says "Copied" for copied_ms.
+    HWND copied_ = nullptr; // The copy button whose confirmation label shows for copied_ms.
     HWND description_ = nullptr, watch_note_ = nullptr;
     // The bar: "Show:" and a button for each workspace, in workspaces' order.
     HWND show_label_ = nullptr;
@@ -503,7 +553,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
         HWND view_label = nullptr, view = nullptr, input_label = nullptr, input = nullptr;
         HWND start = nullptr, whole = nullptr, bands = nullptr, plot = nullptr;
         HWND routing = nullptr, cursor = nullptr, shows_label = nullptr, shows = nullptr;
-        HWND options = nullptr, caption = nullptr; // PLUG-111: Plot options, a menu's button.
+        HWND options = nullptr, copied = nullptr, caption = nullptr; // PLUG-111, PLUG-118.
         HWND headline = nullptr, try_line = nullptr, advisory = nullptr;
         HWND more_toggle = nullptr, more = nullptr, decay_toggle = nullptr, decay = nullptr;
         HWND speaker_label = nullptr, speaker = nullptr, level = nullptr;
@@ -619,7 +669,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void plot_command(int id);
     // Details.
     HWND title_ = nullptr, audio_heading_ = nullptr;
-    HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
+    HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, diagnostics_copied_ = nullptr;
+    HWND log_ = nullptr, reference_ = nullptr;
     // DIAG-50: a hidden box like Technical details', which measures how
     // tall its text is. The edit control breaks lines where DrawText does
     // not (after a hyphen, as in "64-bit" or "x86_64-win"), so DrawText
@@ -742,10 +793,11 @@ Editor::Editor(Controller& owner) : EditorView(&owner) {
             gain_mode_ = i;
     }
     measure_ = CreateCompatibleDC(nullptr);
-    // The size the host asks for before attaching: at the host's scale if it
-    // gave one, else the system's.
+    // PLUG-124: the size the host asks for before attaching uses the host
+    // monitor's own DPI (unless the host overrides via setContentScaleFactor).
     content_ = read_content();
-    scale_to(GetDpiForSystem() / 96.0);
+    const auto monitor = opening_monitor(GetDpiForSystem() / 96.0);
+    scale_to(monitor.scale, monitor);
 }
 
 Editor::~Editor() {
@@ -957,12 +1009,13 @@ void Editor::forget_controls() {
     // was typed in a box went with it, so the next window's box is not
     // taken for typed in.
     choose_ = name_ = status_ = bypass_ = nullptr;
-    headline_ = message_ = problem_fix_ = nullptr;
+    headline_ = message_ = problem_fix_ = problem_fix_copied_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
     workspace_buttons_ = {};
     output_summary_ = clear_peaks_ = output_rows_ = output_advice_ = nullptr;
     title_ = audio_heading_ = nullptr;
-    reference_toggle_ = diagnostics_ = log_ = reference_ = measure_box_ = nullptr;
+    reference_toggle_ = diagnostics_ = diagnostics_copied_ = log_ = reference_ = measure_box_ =
+        nullptr;
     measured_wide_ = -1;
     mix_note_ = nullptr;
     plot_.detach();
@@ -1249,12 +1302,12 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             check_files();
         } else if (w == win::data_copied_timer) {
             KillTimer(hwnd_, win::data_copied_timer);
-            set_text(r_.options, options_title);
+            clear_copied(r_.copied);
         } else if (w == win::copied_timer) {
             KillTimer(hwnd_, win::copied_timer);
             copied_ = nullptr;
-            set_text(diagnostics_, wide(words::copy_diagnostics));
-            set_text(problem_fix_, wide(fix_title(fix_action_)));
+            clear_copied(diagnostics_copied_);
+            clear_copied(problem_fix_copied_);
         }
         return 0;
     case WM_COMMAND:
@@ -1278,6 +1331,19 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case win::test_contrast:
         contrast_ = w != 0;
         return 0;
+    case win::test_copy_fix: {
+        content_ = read_content();
+        if (w) {
+            content_.tone = StatusTone::warning;
+            content_.problem = "Audio fault.";
+            content_.plays = "The filter keeps playing.";
+            content_.fix = "Copy Diagnostics.";
+            content_.action = WindowAction::copy_diagnostics;
+        }
+        show_message(top_message(content_), false);
+        relayout();
+        return 0;
+    }
 #endif
     case WM_DPICHANGED_AFTERPARENT:
         scale_to(GetDpiForWindow(hwnd_) / 96.0);
@@ -1301,7 +1367,8 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         SetTextColor(dc, found != colours_.end() && !contrast_ ? found->second
                                                                : GetSysColor(COLOR_WINDOWTEXT));
         const bool boxed = !contrast_ && message_shown_ && tint_ &&
-                           (control == headline_ || control == message_ || control == problem_fix_);
+                           (control == headline_ || control == message_ ||
+                            control == problem_fix_ || control == problem_fix_copied_);
         SetBkColor(dc, boxed ? tint_colour_ : GetSysColor(COLOR_WINDOW));
         return reinterpret_cast<LRESULT>(boxed ? tint_ : GetSysColorBrush(COLOR_WINDOW));
     }
@@ -1640,6 +1707,8 @@ void Editor::create_controls() {
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
     screen_readers_.name(message_, wide(words::status_details));
     problem_fix_ = make(L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, win::problem_fix);
+    problem_fix_copied_ = make(L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, win::problem_fix_copied);
+    colours_[problem_fix_copied_] = grey_;
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
     description_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::description);
@@ -1711,8 +1780,11 @@ void Editor::create_controls() {
     for (const char* item : {effective_response, filter_only})
         SendMessageW(r_.shows, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(item).c_str()));
     screen_readers_.name(r_.shows, L"Plot shows");
-    // PLUG-111: a button that drops Plot options' menu below it; the arrow
-    // says so, and screen readers hear a menu button of that name.
+    // PLUG-111, PLUG-118: a button that drops Plot options' menu below it; the
+    // arrow says so, its title and accessible name stay Plot options, and Copy
+    // Data's answer shows beside it.
+    r_.copied = make(L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, win::response_copied);
+    colours_[r_.copied] = grey_;
     r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
     screen_readers_.menu_button(r_.options, wide(words::plot_options));
     r_.caption = make(L"STATIC", L"", label | SS_NOTIFY, win::response_caption);
@@ -1754,6 +1826,8 @@ void Editor::create_controls() {
     audio_heading_ = make(L"STATIC", wide(words::host_and_signal), label, win::audio_heading);
     reference_toggle_ = make(L"BUTTON", L"Show technical details", WS_TABSTOP | BS_AUTOCHECKBOX,
                              win::reference_toggle);
+    diagnostics_copied_ = make(L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, win::diagnostics_copied);
+    colours_[diagnostics_copied_] = grey_;
     diagnostics_ = make(L"BUTTON", wide(words::copy_diagnostics), WS_TABSTOP | BS_PUSHBUTTON,
                         win::diagnostics);
     log_ = make(L"BUTTON", L"Show Log in Explorer", WS_TABSTOP | BS_PUSHBUTTON, win::log);
@@ -1947,7 +2021,7 @@ void Editor::make_fonts() {
         status_slot_ = std::max(status_slot_, extent(strong_, wide(word)).cx);
 }
 
-void Editor::scale_to(double scale) {
+void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
     const double before = scale_;
     scale_ = scale > 0 ? scale : 1;
     // The old fonts stay until no control uses them.
@@ -1973,8 +2047,8 @@ void Editor::scale_to(double scale) {
             font(button, body_);
         // Speakers' rows in the text size (jrp's review of #675).
         font(output_rows_, body_);
-        for (HWND control :
-             {watch_note_, output_advice_, title_, mix_note_, reference_, measure_box_})
+        for (HWND control : {watch_note_, output_advice_, title_, mix_note_, reference_,
+                             measure_box_, problem_fix_copied_, diagnostics_copied_})
             font(control, small_);
         measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
@@ -1983,8 +2057,8 @@ void Editor::scale_to(double scale) {
                              r_.try_line, r_.advisory, r_.speaker_label, r_.speaker})
             font(control, body_);
         for (HWND control :
-             {r_.start, r_.whole, r_.cursor, r_.shows_label, r_.shows, r_.options, r_.caption,
-              r_.more_toggle, r_.more, r_.decay_toggle, r_.decay, r_.level})
+             {r_.start, r_.whole, r_.cursor, r_.shows_label, r_.shows, r_.options, r_.copied,
+              r_.caption, r_.more_toggle, r_.more, r_.decay_toggle, r_.decay, r_.level})
             font(control, small_);
         font(r_.headline, strong_);
         for (HWND button : r_.legend)
@@ -2016,7 +2090,7 @@ void Editor::scale_to(double scale) {
     if (speakers_shown_)
         set_rows_tabs(speakers_shown_->rows);
     if (!hwnd_) {
-        open_at_size(); // What getSize() gives the host.
+        open_at_size(monitor); // What getSize() gives the host.
         return;
     }
     // PLUG-110: while the host attaches the view, the opening size at the
@@ -2054,41 +2128,19 @@ void Editor::scale_to(double scale) {
 // 560 by 640 units, within the work area of the host window's monitor
 // less the host's frame (PLUG-120), and no shorter than the least height.
 // A size the screen limits is not the user's, so it is not remembered.
-void Editor::open_at_size() {
-    // The view has no window yet, so the host's is the foreground window
-    // when it is this process's (the host just asked for the view), or else
-    // the one under the pointer (a bridged host's window is another
-    // process's). SPI_GETWORKAREA gave the primary monitor's.
-    HWND front = GetForegroundWindow();
-    DWORD process = 0;
-    if (front)
-        GetWindowThreadProcessId(front, &process);
-    POINT pointer{};
-    GetCursorPos(&pointer);
-    const HMONITOR monitor = front && process == GetCurrentProcessId()
-                                 ? MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY)
-                                 : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{};
-    info.cbSize = sizeof info;
-    RECT work{};
-    if (GetMonitorInfoW(monitor, &info))
-        work = info.rcWork;
-    else
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    // The work area is in that monitor's pixels, which may be at another
-    // scale than the system's or the host's (scale_): in units at its own.
-    UINT dpi_x = 0, dpi_y = 0;
-    const double monitor_scale =
-        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0
-            ? dpi_x / 96.0
-            : scale_;
+void Editor::open_at_size(std::optional<MonitorMetrics> measured) {
+    // PLUG-120, PLUG-124: clamp the remembered size to the host monitor's work
+    // area and convert to pixels at scale_ (the host monitor's DPI, or the
+    // host's explicit content scale when setContentScaleFactor ran).
+    const auto monitor = measured ? *measured : opening_monitor(scale_);
+    const double monitor_scale = monitor.scale > 0 ? monitor.scale : scale_;
     const double remembered_width = preferences_.window_width;
     const double remembered_height = preferences_.window_height;
     width_ = window_width(remembered_width);
-    const auto opening = opening_size(
-        {remembered_width, remembered_height},
-        {(work.right - work.left) / monitor_scale, (work.bottom - work.top) / monitor_scale},
-        least_pixels(width_) / scale_);
+    const auto opening =
+        opening_size({remembered_width, remembered_height},
+                     {monitor.work_width / monitor_scale, monitor.work_height / monitor_scale},
+                     least_pixels(width_) / scale_);
     width_ = window_width(opening.width);
     height_ = opening.height;
     rect = ViewRect(0, 0, px(opening.width), px(opening.height));
@@ -2640,10 +2692,16 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             p.put(message_, 0, 0, 0, 0, false);
         }
         const bool fixable = top->action != WindowAction::none;
+        const bool copy_fix = fixable && top->action == WindowAction::copy_diagnostics;
+        const bool fix_copied = copy_fix && !window_text(problem_fix_copied_).empty();
         p.put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
               fixable);
-        const int bottom =
-            std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
+        p.put(problem_fix_copied_, left + body_prose - 1 - inset - fix_wide,
+              inside + button + px(2), fix_wide, m.small_line, fix_copied);
+        const int fix_end = !fixable   ? 0
+                            : copy_fix ? inside + button + px(2) + m.small_line
+                                       : inside + button;
+        const int bottom = std::max({words_end, inside + symbol, fix_end}) + inset + 1;
         if (p.placing)
             box_ = RECT{left, box_top, left + body_prose, bottom};
         // A line across the window sets the problem, which is the whole
@@ -2653,7 +2711,7 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             separators_.push_back(y);
         y += std::max(px(layout::problem_line), 1);
     } else {
-        for (HWND control : {headline_, message_, problem_fix_})
+        for (HWND control : {headline_, message_, problem_fix_, problem_fix_copied_})
             p.put(control, 0, 0, 0, 0, false);
     }
     return y + px(layout::above_workspace);
@@ -2756,22 +2814,25 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     if (has_cursor)
         y += small_line + px(6);
     // Plot shows, and Plot options' button at the line's end, at
-    // every width (PLUG-111), as wide as the widest of its titles
-    // (Copy Data's answer stands in it), so a title moves nothing.
+    // every width (PLUG-111); its title stays Plot options and Copy Data's
+    // answer shows in r_.copied beside it (PLUG-118).
     const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
     const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
                                     extent(small_, wide(filter_only)).cx) +
                            px(36);
-    int options_wide = 0;
-    for (const std::wstring& title :
-         {std::wstring(options_title), wide(words::copied), wide(words::copy_failed)})
-        options_wide = std::max(options_wide, small_button(title));
+    const int options_wide = small_button(options_title);
+    const int shows_right = left + shows_label_wide + px(6) + shows_wide;
+    const int options_x = left + full - options_wide;
+    const int copied_left = shows_right + px(8);
+    const int copied_wide = std::max(options_x - px(8) - copied_left, 0);
+    const bool show_options = on && plot_options_shown(rc);
     p.put(r_.shows_label, left, y + (small_button_h - small_line) / 2, shows_label_wide, small_line,
           on);
     p.put(r_.shows, left + shows_label_wide + px(6), y, shows_wide, small_button_h + small_line * 3,
           on);
-    p.put(r_.options, left + full - options_wide, y, options_wide, small_button_h,
-          on && plot_options_shown(rc));
+    p.put(r_.copied, copied_left, y + (small_button_h - small_line) / 2, copied_wide, small_line,
+          show_options && copied_wide > 0 && !window_text(r_.copied).empty());
+    p.put(r_.options, options_x, y, options_wide, small_button_h, show_options);
     if (on)
         y += small_button_h + px(4);
     // The caption, then the finding about the selected speaker.
@@ -2918,12 +2979,27 @@ int Editor::lay_details(Pass& p, const Measures& m, int y) {
     const int log_wide = button_wide(L"Show Log in Explorer");
     const int copy_wide = button_wide(wide(words::copy_diagnostics));
     const std::wstring toggle = L"Show technical details";
-    p.put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
+    const int toggle_wide = check_wide(toggle);
+    const int copy_x = left + prose - log_wide - px(12) - copy_wide;
+    const int copied_left = left + toggle_wide + px(8);
+    const int copied_wide = std::max(copy_x - px(8) - copied_left, 0);
+    const int min_copied_wide = std::max(extent(small_, wide(words::copied)).cx,
+                                         extent(small_, wide(words::copy_failed)).cx) +
+                                px(4);
+    const bool beside = copied_wide >= min_copied_wide;
+    p.put(reference_toggle_, left, y + (button - px(check_height)) / 2, toggle_wide,
           px(check_height), d);
-    p.put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
+    if (beside) {
+        p.put(diagnostics_copied_, copied_left, y + (button - small_line) / 2, copied_wide,
+              small_line, d && !window_text(diagnostics_copied_).empty());
+    } else {
+        p.put(diagnostics_copied_, copy_x, y + button + px(2), copy_wide, small_line,
+              d && !window_text(diagnostics_copied_).empty());
+    }
+    p.put(diagnostics_, copy_x, y, copy_wide, button, d);
     p.put(log_, left + prose - log_wide, y, log_wide, button, d);
     if (d)
-        y += button + px(8);
+        y += button + (beside ? 0 : px(2) + small_line) + px(8);
     p.put(reference_, left, y, prose, details_h, details_shown);
     if (details_shown)
         y += details_h;
@@ -3318,6 +3394,8 @@ bool Editor::apply_response() {
     const auto before = response_shown_;
     response_shown_ = response_;
     const auto& c = response_;
+    if (!plot_options_shown(c))
+        clear_copied(r_.copied);
     const bool routing = c.message.empty() && c.view == ResponseView::routing;
     const auto choose_item = [](HWND combo, std::ptrdiff_t i) {
         if (combo && SendMessageW(combo, CB_GETCURSEL, 0, 0) != i)
@@ -3659,14 +3737,15 @@ void Editor::plot_command(int id) {
 }
 
 // Copy Data: the curves shown as tab-separated values, the mode first;
-// Plot options' button says so for two seconds, and screen readers are told
-// (its name stays Plot options), as VoiceOver is.
+// Plot options keeps its title and accessible name, Copy Data's answer shows
+// beside it for two seconds (PLUG-118), and screen readers are told, as
+// VoiceOver is.
 void Editor::copy_response_data() {
     const bool success =
         response_.message.empty() && win::copy_text(hwnd_, crlf(wide(copy_data(response_))));
     if (!success)
         MessageBeep(MB_OK);
-    set_text(r_.options, wide(success ? words::copied : words::copy_failed));
+    show_copied(r_.copied, r_.options, success);
     screen_readers_.announce(r_.options,
                              wide(success ? words::data_copied : words::data_not_copied), !success);
     SetTimer(hwnd_, win::data_copied_timer, static_cast<UINT>(copied_ms), nullptr);
@@ -3844,8 +3923,8 @@ void Editor::show(const WindowContent& c) {
 }
 
 // PLUG-102: the problems area, from the report alone (top_message()), set
-// only when the message changes, so a selection in its text and the fix
-// button's "Copied" stay while the window refreshes. The layout follows
+// only when the message changes, so a selection in its text and the fix's
+// "Copied" confirmation stay while the window refreshes. The layout follows
 // in show().
 void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) {
     if (message_shown_ == m)
@@ -3853,8 +3932,12 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     const auto before = message_shown_;
     message_shown_ = m;
     ++message_count_; // PLUG-110, PLUG-117: the height is shared out again.
-    if (!m)
+    if (!m) {
+        if (copied_ == problem_fix_)
+            copied_ = nullptr;
+        clear_copied(problem_fix_copied_);
         return;
+    }
     const std::wstring headline = crlf(wide(m->headline));
     set_text(headline_, headline);
     // Screen readers say which kind it is, as the symbol's shape and
@@ -3867,6 +3950,7 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
         set_text(problem_fix_, wide(fix_title(m->action)));
         if (copied_ == problem_fix_)
             copied_ = nullptr;
+        clear_copied(problem_fix_copied_);
     }
     make_icon();
     make_tint();
@@ -4426,19 +4510,43 @@ void Editor::check_files() {
         load(*path);
 }
 
-// Copy Diagnostics, from its own button or the problem's fix (`pressed`).
+// PLUG-118: Copy Diagnostics, from its own button or the problem's fix
+// (`pressed`). Both buttons keep their titles and accessible names; the
+// confirmation shows beside whichever was pressed and screen readers announce
+// it.
 void Editor::copy_diagnostics(HWND pressed) {
     const std::string text = controller ? owner().diagnostics() : std::string();
     const bool success = win::copy_text(hwnd_, crlf(wide(text)));
     if (!success)
         MessageBeep(MB_OK);
-    // The button pressed says so for two seconds.
-    if (copied_ && copied_ != pressed)
-        set_text(copied_, copied_ == problem_fix_ ? wide(fix_title(fix_action_))
-                                                  : wide(words::copy_diagnostics));
+    HWND status = pressed == problem_fix_ ? problem_fix_copied_ : diagnostics_copied_;
+    HWND other = pressed == problem_fix_ ? diagnostics_copied_ : problem_fix_copied_;
+    clear_copied(other);
     copied_ = pressed;
-    set_text(pressed, wide(success ? words::copied : words::copy_failed));
+    show_copied(status, pressed, success);
+    screen_readers_.announce(
+        pressed, wide(success ? words::diagnostics_copied : words::diagnostics_not_copied),
+        !success);
     SetTimer(hwnd_, win::copied_timer, static_cast<UINT>(copied_ms), nullptr);
+}
+
+void Editor::show_copied(HWND label, HWND button, bool success) {
+    if (!label)
+        return;
+    colours_[label] = success ? grey_ : failure_colour;
+    set_text(label, wide(success ? words::copied : words::copy_failed));
+    RECT area{};
+    GetClientRect(label, &area);
+    if (button && IsWindowVisible(button) && area.right > area.left)
+        ShowWindow(label, SW_SHOWNA);
+    InvalidateRect(label, nullptr, TRUE);
+}
+
+void Editor::clear_copied(HWND label) {
+    if (!label)
+        return;
+    set_text(label, L"");
+    ShowWindow(label, SW_HIDE);
 }
 
 // Selects the log in File Explorer, or opens its folder when the file is not
@@ -4460,6 +4568,14 @@ void Editor::dropped(HDROP drop) {
         MessageBeep(MB_OK); // Taken, even if refused: the window says why.
 }
 } // namespace
+
+#ifdef CONVOLVER_TEST_DPI
+namespace win {
+void set_test_monitor(TestMonitor monitor) noexcept {
+    test_monitor_ = monitor;
+}
+} // namespace win
+#endif
 
 IPlugView* create_editor(Controller& controller) {
     return new Editor(controller);
