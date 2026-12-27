@@ -656,6 +656,9 @@ NSTextField* caption(const char* name) {
 // Sends an edit and shows what became of it: the settings as they are now, or
 // why they stayed.
 - (void)send:(const OutputEdit&)edit {
+    // A host told of the edit may close the window: what sent this lives
+    // until the event it answers has been dealt with.
+    CFAutorelease(CFBridgingRetain(self));
     auto why = _edit ? _edit(edit) : convolver::Advice{};
     const bool refused = !why.empty();
     if (refused)

@@ -683,6 +683,19 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     };
     std::optional<HostKey> host_key_;
     bool delivering_ = false;
+    // Held while a host is told of an edit to the outputs: it may remove and
+    // release the view before it answers.
+    struct Held {
+        explicit Held(Editor& e) : editor(e) {
+            editor.addRef();
+        }
+        ~Held() {
+            editor.release(); // May delete the view: nothing after it.
+        }
+        Held(const Held&) = delete;
+        Held& operator=(const Held&) = delete;
+        Editor& editor;
+    };
     // Held while onKeyDown() or onKeyUp() passes a key on: a button's click
     // can run a modal loop (Choose Filter's menu, the file dialog) in which
     // the host removes and releases the view.
@@ -4373,7 +4386,10 @@ void Editor::enable(HWND control, bool on) {
 // Sends an edit to the plug-in and shows what became of it: the settings as
 // they are now, or beside the box why they stayed.
 void Editor::send_output(const OutputEdit& edit) {
+    const Held held{*this};
     auto why = controller ? owner().edit_outputs(edit) : Advice{};
+    if (!hwnd_)
+        return;
     const bool refused = !why.empty();
     if (refused)
         refused_ = std::move(why);
@@ -4490,6 +4506,7 @@ void Editor::stop_asking() {
 bool Editor::output_command(int id, int code, HWND control) {
     if (!control)
         return false;
+    const Held held{*this};
     if (control == o_.name || control == o_.trim || control == o_.delay) {
         if (code == EN_CHANGE && !setting_text_)
             outputs_typed_ = control;

@@ -2295,6 +2295,33 @@ void outputs_panel(const std::filesystem::path& picture) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
     require(!s.question && !host.attachedSheet && (*held().settings)[2].muted,
             "outputs: the window closed under a question");
+
+    // A host told that the project changed may close the window at once: the
+    // panel lives until the edit that told it is done.
+    view = c.createView(ViewType::kEditor);
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "outputs: attach again");
+    __weak CONVOLVER_OUTPUTS_WORKSPACE* again = nil;
+    NSButton* mute_again = nil;
+    @autoreleasepool {
+        CONVOLVER_DIAGNOSTIC_VIEW* next = find_view(host.contentView);
+        [next showWorkspace:1];
+        [next refresh];
+        again = next.speakersWorkspace;
+        mute_again = next.speakersWorkspace.rows[1].muteButton;
+    }
+    bool alive = false;
+    session.handler.on_dirty = [&] {
+        @autoreleasepool {
+            require(view->removed() == kResultOk, "outputs: remove in an edit");
+            view->release();
+        }
+        alive = again != nil;
+    };
+    [mute_again performClick:nil];
+    require(!session.handler.on_dirty && alive && (*held().settings)[1].muted,
+            "outputs: the panel went under its own Mute");
     [host close];
     session.close();
 }

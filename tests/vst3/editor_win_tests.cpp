@@ -4076,6 +4076,48 @@ void outputs_panel(const fs::path& picture) {
     session.close();
 }
 
+// A host told that the project changed may close the window at once: the view
+// lives until the edit that told it is done.
+void outputs_closed_by_the_host() {
+    SurroundCrossover session;
+    for (const bool typed : {false, true}) {
+        IPlugView* view = session.c.createView(ViewType::kEditor);
+        ViewRect size;
+        require(view && view->getSize(&size) == kResultTrue, "outputs closed: view");
+        HWND host = host_window(size.getWidth(), size.getHeight());
+        require(view->attached(host, kPlatformTypeHWND) == kResultOk, "outputs closed: attach");
+        HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+        SendMessageW(item(shown, win::workspace_first + 1), BM_CLICK, 0, 0);
+        tick(shown, win::refresh_timer);
+        HWND trim = item(shown, win::adjust_trim);
+        HWND mute = output_part(shown, 1, win::output_mute);
+        require(trim && mute, "outputs closed: no Trim or Mute");
+        if (typed) {
+            SetFocus(trim);
+            SetWindowTextW(trim, L"-3");
+        }
+        uint32 left = 0;
+        session.handler.on_dirty = [&] {
+            require(view->removed() == kResultOk, "outputs closed: remove");
+            left = view->release();
+        };
+        if (typed)
+            SetFocus(host); // Leaving the box sets it.
+        else
+            SendMessageW(mute, BM_CLICK, 0, 0);
+        require(!session.handler.on_dirty && left > 0 && !IsWindow(shown),
+                std::string("outputs closed: the view went under its own ") +
+                    (typed ? "Trim" : "Mute"));
+        const auto report = session.c.report();
+        require(report && report->speaker_settings.settings &&
+                    (typed ? (*report->speaker_settings.settings)[0].trim_db == -3
+                           : (*report->speaker_settings.settings)[1].muted),
+                "outputs closed: the edit was lost");
+        DestroyWindow(host);
+    }
+    session.close();
+}
+
 void window_resizing() {
     std::error_code ignored;
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
@@ -4472,6 +4514,7 @@ int main(int argc, char** argv) {
         step("plot_options", [&] { plot_options(picture); });
         step("radio_keys", radio_keys);
         step("outputs_panel", [&] { outputs_panel(picture); });
+        step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);
