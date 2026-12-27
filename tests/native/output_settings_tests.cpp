@@ -750,7 +750,8 @@ void in_words() {
     facts.format = "Test";
     facts.host = four;
     const auto row = [&](const std::string& name) {
-        for (const auto& [label, text] : host_report(i.core.filter, facts).reference)
+        const auto report = host_report(i.core.filter, facts);
+        for (const auto& [label, text] : report.reference)
             if (label == name)
                 return text;
         return std::string();
