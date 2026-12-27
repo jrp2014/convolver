@@ -719,7 +719,8 @@ says what a filter does. The LV2 plug-in has no window.
   be shown for another reason, the plug-in loads, plays and saves as it
   does with the window. The first plug-in window you open then holds a
   note in place of the controls, which says that the window cannot be
-  shown in this host and that the Convolver log says why. From then on
+  shown, that it needs Qt 6 or GTK 4 and that the Convolver log says what
+  failed. From then on
   the host shows its own controls
   ([on Linux](first-sound-in-a-host.md#on-linux)). After installing Qt 6
   or GTK 4, restart the host: the plug-in does not try again until then.

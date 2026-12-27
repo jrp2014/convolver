@@ -97,15 +97,24 @@ def wait_for(done, what, limit=WAIT):
         time.sleep(0.05)
 
 
+def errors_of(log):
+    """Where the errors go that are written beside a host's lines."""
+    return Path(log).with_name(Path(log).stem + '-errors.txt')
+
+
 class Host:
     """The test host, with the lines it writes."""
 
     def __init__(self, program, env, log):
         self.lines = []
-        # Closed in stop().
+        # Both closed in stop(). What the host and the window programs it
+        # starts write as errors goes to a file of its own: in one file with
+        # the host's lines, a toolkit's warning written at the same moment
+        # as a line cut it in two, and the line was not found.
         self.out = Path(log).open('w+', encoding='utf-8')  # noqa: SIM115
+        self.errors = errors_of(log).open('w', encoding='utf-8')
         self.process = subprocess.Popen(
-            [program], env=env, stdin=subprocess.PIPE, stdout=self.out, stderr=subprocess.STDOUT, text=True
+            [program], env=env, stdin=subprocess.PIPE, stdout=self.out, stderr=self.errors, text=True
         )
 
     def read(self):
@@ -128,6 +137,7 @@ class Host:
                 self.process.kill()
                 self.process.wait()
         self.out.close()
+        self.errors.close()
         return self.process.returncode
 
 
@@ -561,6 +571,9 @@ def listened(env, limit=90.0):
     raise Failure(f'the screen reader was still at work after {limit:.0f} seconds')
 
 
+KEPT_OPEN = []  # Connections to the X server that stay open until the test ends (told()).
+
+
 def xlib(env):
     """Xlib and a connection of the test's own to the X server."""
     x11 = ctypes.CDLL(ctypes.util.find_library('X11') or 'libX11.so.6')
@@ -732,7 +745,16 @@ def told(program, env, screen):
         if process and process.poll() is None:
             process.kill()
             process.wait()
-        x11.XCloseDisplay(display)
+        # The window goes and the connection stays, for the rest of the
+        # run. A window's number belongs to its connection, and the X
+        # server gives a closed connection's numbers to the next program
+        # that connects: the host's window got this window's number while
+        # the window manager was still letting this one go, and the window
+        # manager made it this one's size, 700 by 300, with half the
+        # controls outside it.
+        x11.XDestroyWindow(display, ctypes.c_ulong(parent))
+        x11.XSync(display, 0)
+        KEPT_OPEN.append((x11, display))
 
 
 def announce_frames(env):
@@ -790,17 +812,25 @@ def root_children(env):
     """The windows directly on the screen that are shown: number and place."""
     out = run(['xwininfo', '-root', '-children'], env).stdout
     found = {}
-    for number, width, height, x, y in re.findall(
-        r'^\s+(0x[0-9a-f]+) .*?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)', out, re.MULTILINE
-    ):
+    for number in re.findall(r'^\s+(0x[0-9a-f]+) ', out, re.MULTILINE):
         # A toolkit may keep a window it has taken off the screen (GTK keeps
-        # its tooltip's), so each is asked whether it is shown.
-        if (
-            int(width) > 8
-            and int(height) > 8
-            and 'Map State: IsViewable' in run(['xwininfo', '-id', number], env).stdout
-        ):
-            found[int(number, 16)] = (int(x), int(y), int(width), int(height))
+        # its tooltip's), so each is asked whether it is shown, and the same
+        # answer gives its place. The place in the list above is older than
+        # that answer: GTK 4.6 makes its tooltip's window 100 by 100 at the
+        # screen's corner and moves it just before showing it, and a place
+        # from the list beside a later "shown" was the corner's.
+        own = run(['xwininfo', '-id', number], env).stdout
+        if 'Map State: IsViewable' not in own:
+            continue
+        place = [
+            re.search(rf'^\s+{name}:\s+(-?\d+)$', own, re.MULTILINE)
+            for name in ('Absolute upper-left X', 'Absolute upper-left Y', 'Width', 'Height')
+        ]
+        if not all(place):
+            continue  # it went while it was being asked
+        x, y, width, height = (int(part.group(1)) for part in place)
+        if width > 8 and height > 8:
+            found[int(number, 16)] = (x, y, width, height)
     return found
 
 
@@ -2243,6 +2273,9 @@ def check(args, env, scratch, notes, host_libraries):
         if log.exists():
             notes.append('Convolver log:\n' + log.read_text(encoding='utf-8', errors='replace'))
         notes.append('Host:\n' + (scratch / 'host.txt').read_text(encoding='utf-8', errors='replace'))
+        errors = errors_of(scratch / 'host.txt').read_text(encoding='utf-8', errors='replace')
+        if errors.strip():
+            notes.append('Errors written by the host and the window programs:\n' + errors)
     require(killed and status == -signal.SIGKILL, f'the host exited with status {status} before the test killed it')
 
 

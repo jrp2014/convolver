@@ -136,7 +136,7 @@ endif()
 target_link_libraries(convolver_vst3 PRIVATE Convolver::host sdk ${vst3_file_libraries}
     ${vst3_editor_libraries})
 add_dependencies(convolver_vst3 convolver_build_version)
-# PLUG-112, a prototype: the window programs beside the plug-in's library,
+# PLUG-112, VST3-13: the window programs beside the plug-in's library,
 # where the view looks for them. The copy in the bundle is the rule's own
 # output and follows its program, so the build makes it again when the
 # program changes and when the copy has been deleted, and the plug-in
@@ -306,7 +306,7 @@ if(CONVOLVER_BUILD_TESTS)
             "${CMAKE_CURRENT_BINARY_DIR}/${editor_picture}")
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
     elseif(CONVOLVER_BUILD_LINUX_WINDOW)
-        # PLUG-112, a prototype: the view with this test as the host and
+        # PLUG-112, VST3-13: the view with this test as the host and
         # the scripted window program, which is beside the test, where the
         # view looks for its program. The host's window is a real X11
         # window: the test starts an X server without a screen (Xvfb) for
@@ -680,7 +680,7 @@ if(CONVOLVER_BUILD_TESTS)
     endforeach()
 endif()
 
-# PLUG-112, a prototype: everything the tests labelled "window" run, for the
+# PLUG-112, VST3-13: everything the tests labelled "window" run, for the
 # CI job that builds the opt-in Linux window.
 if(CONVOLVER_BUILD_TESTS AND CONVOLVER_BUILD_LINUX_WINDOW AND TARGET convolver_window_tests)
     add_custom_target(convolver_window_suite)

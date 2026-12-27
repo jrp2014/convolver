@@ -101,10 +101,18 @@ constexpr std::array<std::string_view, 3> stopped_note{
     "The Convolver log says why it stopped.",
 };
 constexpr std::array<std::string_view, 3> cannot_note{
-    "Convolver's window cannot be shown in this host. Audio is not affected.",
-    "It needs Qt 6 or GTK 4 on this computer. Until then, use the host's own controls.",
-    "The Convolver log says why.",
+    "Convolver's window cannot be shown. Audio is not affected.",
+    "It needs Qt 6 or GTK 4. The Convolver log says what failed.",
+    "Until then, use the host's own controls.",
 };
+// A line is drawn whole or cut off at the window's edge, never wrapped: in
+// the wider of the two fonts (9 pixels a character) and the narrowest
+// window a host is asked for (560 pixels), 60 characters fit beside the
+// margin.
+constexpr bool fits(const std::array<std::string_view, 3>& note) {
+    return std::ranges::all_of(note, [](std::string_view line) { return line.size() <= 60; });
+}
+static_assert(fits(stopped_note) && fits(cannot_note), "a line of a note is cut off");
 } // namespace
 
 std::string xcb_problem(const char* library) {

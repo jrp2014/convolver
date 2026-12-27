@@ -387,6 +387,9 @@ Editor::Ending Editor::halt() {
     if (!opening_)
         return {};
     const Ending ending = end_program();
+    // Ending an open edit calls the host, which may remove the view again.
+    if (!opening_)
+        return ending;
     Opening& o = *opening_;
     if (o.loop && o.timed)
         o.loop->unregisterTimer(this);
@@ -860,7 +863,12 @@ void Editor::handle(const window::Message& message) {
         ++o.request; // Dealt with: a later answer to the same summary is old.
         // The summary then says what happened: the new filter, or the
         // refusal and what still plays.
-        o.loaded = controller_.load_file(asked->what);
+        // Loading tells the host of each setting a chosen preset changes,
+        // and the host may remove the view while it is told.
+        const auto loaded = controller_.load_file(asked->what);
+        if (!opening_)
+            return;
+        o.loaded = loaded;
         return send_summary();
     }
     case Kind::set_bypass: {

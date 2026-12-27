@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the VST3 view on Linux (plugins/vst3/
+// PLUG-112, VST3-13: the VST3 view on Linux (plugins/vst3/
 // editor_linux.cpp) with this test as the host: a frame that offers the
 // run loop VST3 hosts give plug-ins on Linux, and in place of a real
 // window program the scripted one (tests/window/scripted_program.cpp),
@@ -38,6 +38,7 @@
 #include "linux_host.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
+#include "presets.hpp"
 #include "program.hpp"
 #include "recent_files.hpp"
 #include "scripted.hpp"
@@ -2638,6 +2639,53 @@ void edit_end_removes_view(int how) {
     script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
 }
 
+// The same host as a chosen preset loads: the view tells it of each
+// setting the preset changes, and is removed as it is told of Gain's.
+// (What the view then keeps of the load goes into storage of its own,
+// which no sanitizer watches: this case shows that nothing is sent,
+// left in the run loop or left running afterwards.)
+void load_removes_view() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    Files files;
+    const auto turn = [&] { host.turn(); };
+    const fs::path preset = files.folder / "quieter.vstpreset";
+    {
+        convolver::HostState state;
+        state.configuration = convolver::Configuration{48000, 1, 1, 0, {}, {}, {}};
+        state.configuration->paths.push_back({{.5f}, {{0, 1}}, {{0, 1}}});
+        state.settings = convolver::HostSettings{};
+        state.settings->gain_db = -6.0;
+        const auto bytes = convolver::presets::vst3_preset(state);
+        std::ofstream out(preset, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    Scripted script("hello\nshown\nexpect summary\ngate go\nload " + preset.string() + "\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    bool removed = false;
+    plug.handler.on_end = [&] {
+        if (!removed) {
+            removed = true;
+            require(view->removed() == kResultOk, "removed, as a loaded preset's edit ended");
+        }
+    };
+    script.open("go");
+    script.wait([&] { return removed; }, "the end of the edit a chosen preset makes", turn);
+    for (int more = 0; more < 20; ++more)
+        turn();
+    plug.handler.on_end = nullptr;
+    require(edits_of(plug, gain_id) == "bpe" && plain(plug, gain_id) == -6.0,
+            "the preset's Gain reached the host as one edit");
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "the view was not released");
+    script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
+}
+
 // A project restored while a slider is held: the edit ends, and what the
 // program then sends under the old request number (the rest of the drag,
 // a menu's choice) changes nothing of the restored project.
@@ -2850,6 +2898,7 @@ const std::map<std::string, void (*)()> cases{
     {"edit-ends-when-hidden", [] { edit_ends(2); }},
     {"edit-end-removes-view-crash", [] { edit_end_removes_view(0); }},
     {"edit-end-removes-view-restore", [] { edit_end_removes_view(1); }},
+    {"edit-end-removes-view-load", load_removes_view},
     {"edit-before-restore", edit_before_restore},
     {"gain-held-by-mode", gain_held_by_mode},
     {"gain-mode-from-host", gain_mode_from_host},
