@@ -30,131 +30,84 @@ pre-commit runs it whenever the file changes.
 
 ## Previous preview
 
-1.4.71
+1.4.99
 
 ## What changed
 
-- **New on Windows: Convolver Doctor.** `convolver-doctor.exe`, in `bin`
-  beside the command-line tools in both Windows packages, and on this page
-  as its own download, which runs on every Windows computer even when
-  Convolver will not install, describes Convolver on the computer for a
-  problem report: Windows and its Visual C++ runtimes, the installers'
-  entries, every copy of the plug-in in the folders hosts scan and which
-  copy each kind of host finds, and the Convolver log's recent sessions.
-  It lists first what needs attention, such as two copies the same kind of
-  host can find, and changes nothing. **Copy Report** copies the report
-  with your account's folders shown as `%USERPROFILE%` and
-  `%LOCALAPPDATA%` ([Convolver
-  Doctor]({docs}/report-a-problem.md#convolver-doctor)).
-- **A Windows upgrade no longer removes the version you have while a
-  host holds its files.** Before it changes anything, setup now checks that Windows
-  will let it remove each file of the earlier version, and that each drive
-  has room for the new files. If a plug-in host or another program still
-  has one of them open, setup stops with a message naming the file, and
-  the earlier version stays installed and works: close your hosts, or
-  restart Windows, and run setup again. Before, an upgrade could start
-  removing the earlier version and stop half-way, leaving no Convolver
-  installed. These checks cannot foresee everything, such as a file opened
-  just after them: run setup again once the cause is gone ([upgrading on
+- **Line up speakers while you listen, on macOS and Windows.** **Show:
+  Speakers** in Convolver's window now has **Mute** and **Solo** for each
+  output, a level bar, and one box to set the selected output's trim (−24 to
+  0 dB), delay (up to 50 ms), polarity and name. You hear a change at once,
+  without editing the `.cfg` or loading it again. The settings never make a
+  speaker louder than the filter does, stay when you load another filter,
+  and are saved with the project. **Convolver 1.4.99 and earlier cannot open
+  a project saved with any of them**: they play silence, and saving the
+  project there loses its filter, so update every computer that opens it
+  ([line up speakers while listening]({docs}/line-up-speakers.md)).
+- **More crossovers keep their tweeters safe under Bypass and Mix.** Bypass,
+  or a Mix below 100%, could send full-range sound to a tweeter when a
+  crossover has as many inputs as outputs, such as a stereo two-way laid out
+  as 4 in, 4 out. With these, Bypass is now silent and Mix adds nothing
+  unfiltered, in every plug-in format. A filter that swaps channels, copies
+  one input to several outputs or leaves an output unfed is treated the same
+  way, as Convolver cannot tell it from a crossover. Some crossovers still
+  cannot be recognised: for those, and for any driver connected directly,
+  tick the new **Never play unfiltered sound** in **Show: Speakers**
+  ([crossovers, Bypass and Mix]({docs}/crossovers-and-bypass.md)).
+- **Changing filters no longer leaves a hole in the sound.** The old filter
+  plays on until the new one has heard as much music as it needs, for as long
+  as the new filter lasts and at most 3 seconds, and then they crossfade.
+  Before, a linear-phase filter of 65,536 taps was silent for about 740 ms
+  after a change. This holds for Choose Filter, Reload, Auto-Reload and
+  presets, in every format ([replacing a
+  filter]({docs}/plugin-filters.md#replacing-a-filter)).
+- **A simpler window to start with.** With no filter loaded, it says
+  "Choose a filter to start." and offers **Choose File…** and **Try an
+  Example** side by side. Response gives the plot much more room, and says in
+  one sentence how long a reverb takes to fade, such as "Fades by 60 dB in
+  1.9 s." Latency is one small line at the foot of the window. Text that
+  scrolls fades out at the edge with more beyond it. When Convolver keeps
+  running late, so that the sound may click, a notice says so and suggests a
+  larger Latency ([Convolver's
+  window]({docs}/plugin-window.md#what-the-window-shows)).
+- **Choosing Manual keeps the level you hear.** In Convolver's window, Gain
+  now takes over the gain that Auto (Estimated) or Clip-safe (Static) worked
+  out, and a note gives your earlier Manual gain. Before, the level jumped to
+  the Gain set earlier. The host's own controls still change only what you
+  set ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
+- **A filter that is far too loud starts turned down.** A file you choose in
+  the window that would play more than 12 dB too loud, with Gain at 0 dB and
+  Gain mode Manual, now starts in Auto (Estimated), and the window says so.
+  Projects, presets that hold settings and Reload keep the level they had
+  ([Gain mode]({docs}/plugin-settings.md#gain-mode)).
+- **Closing a host is safer.** A line written to the Convolver log, or a VST3
+  plug-in released, only while the host was quitting could read memory
+  already freed, which could crash the host as it closed. Tests found both;
+  no host was seen to meet either.
+- **Copy Diagnostics**, **Plot options** and the copy button beside a problem
+  keep their names after a copy. "Copied" now appears beside the button, and
+  VoiceOver and Narrator say it.
+- On Windows, the window opens at the right size on a monitor scaled
+  differently from the main one; Recent Filters and Response's choices are
+  saved even when another program holds their file for a moment; and **Copy
+  Diagnostics** and **Copy Data** wait a moment for another program that holds
+  the clipboard, instead of failing at once.
+- The Windows installer stops before it changes anything when Windows will
+  not list the folder that holds the installed version. It could install over
+  that version and leave some of its files behind ([upgrading on
   Windows]({docs}/install.md#upgrading-on-windows)).
-- **The window opens on the screen.** In GarageBand, where the window
-  cannot be resized, it now always opens at 560 × 640 points, instead of
-  at a size you gave it in another host, which could run off a laptop's
-  screen. In every host, a window that remembers a large size leaves room
-  for the host's own frame, so the host's title bar and the plug-in's
-  header stay on the screen; on Windows it measures the monitor the
-  host's window is on rather than the main one ([opening the
-  window]({docs}/plugin-window.md#opening-the-window)).
-- **Response's finding agrees with its plot.** The finding about the
-  selected speaker now reads its levels at the smoothing the plot shows,
-  and names it, so its figures are the ones on the curve: before, it
-  always used 1/6-octave smoothing, and with Smoothing at None could say
-  −9.2 dB where the plot's Largest cut said −12.9 dB. At another smoothing,
-  More about this filter adds the 1/6-octave reading, which `convolver
-  --inspect --response` keeps. Each curve's label at the end of the plot is
-  now in the text colour, after a short sample of the curve's colour and
-  line, and easy to read; before, faded labels could be as faint as 2.3:1
-  against the plot on Windows ([Convolver's
-  window]({docs}/plugin-window.md#what-the-window-shows)).
-- **Escape cancels a value you are typing, on macOS too.** In the Gain or
-  Mix box, Escape now puts the current setting back and sets nothing, in
-  the VST3 plug-in and the Audio Unit, as on Windows. Before, the number
-  stayed in the box, and closing the window or leaving the box could still
-  set it and change the sound. With nothing typed, the VST3 plug-in leaves
-  Escape to the host, so in REAPER a second Escape closes the FX window
-  ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
-- The status word at the top of the window keeps one place and width, so a
-  change between Waiting for host, Active and Bypassed no longer moves the
-  filter's name or the status, on macOS and Windows.
-- On macOS, a problem's explanation, such as a refused file's, no longer
-  runs onto the bottom border of its box. On Windows, Technical details
-  end with their last line, without an empty line or two after it.
-- The Convolver log, and the Software line of **Copy Diagnostics**, say
-  whether the 32-bit or 64-bit plug-in is running and which installed file
-  the host loaded, so a log shows which copy a host chose ([the Convolver
-  log]({docs}/plugin-status.md#the-convolver-log)).
-- On Windows, setup leaves alone a `Convolver.vst3` in your account's VST3
-  folder that has no plug-in for the kind of host it installs for (32-bit
-  or 64-bit), such
-  as the other package's copied there by hand, and now says at the end
-  that those hosts may not find the version it installed, since they look
-  in that folder first ([upgrading on
-  Windows]({docs}/install.md#upgrading-on-windows)). The 32-bit and 64-bit
-  packages can be installed side by side, and neither changes the other's
-  files.
-- **The keyboard works in Response's legend.** Choosing a speaker there from
-  the keyboard keeps the focus on it. On Windows, Tab now also reaches every
-  speaker, every workspace beside **Show**, and both **Start** and
-  **Whole**, and Space chooses the one it reached: before, it skipped all
-  but the chosen one, and did nothing after a choice in the legend until a
-  click. Choosing **Start** or **Whole** there no longer clears the mark on
-  the chosen speaker ([Convolver's window]({docs}/plugin-window.md#what-the-window-shows)).
-- **Gain takes `-6dB`, typed without a space, on macOS.** Before,
-  the unit needed a space before it, as in `-6 dB`: without one the box beeped
-  and put the old value back. Windows already took both.
-- **Response is right in more cases.** Impulse draws no First arrival mark
-  for an output that stays silent, where it showed 0.000 ms to the left of
-  the plot. On macOS, the cursor follows a drag that leaves the plot to the
-  plot's end. The first time a choice in Response cannot be saved, the
-  Convolver log says so, and two hosts saving at the same moment can no
-  longer put every choice back to its default. In the VST3 plug-in on macOS,
-  closing the window stops an analysis that is still running ([Convolver's
-  window]({docs}/plugin-window.md#what-the-window-shows)).
-- **Four fixes in the Windows window.** Turning high contrast on or
-  off while the window is open now changes its colours in every host: before,
-  a refused filter's explanation could be close to unreadable until you
-  reopened the window. Clicking text in Response applies a value you are
-  typing in the Gain or Mix box, as clicking other words did. Routing's
-  columns fit again after the window moves to a monitor with another scale,
-  and from 150% scaling a mark's words in the plot no longer cover its ring.
-- A folder chosen, dropped or named as a filter is now called a folder, in
-  all three plug-in formats and the command-line tools: the message used to
-  blame a failed read or, on Windows, permissions. And after a mono filter was
-  refused for the track's channels, Status says when those have changed
-  since, instead of giving counts that no longer conflict.
-- `convolver-equalizer-apo` gives the column of a mistake in a `.cfg` file,
-  as well as its line, and `convolver --validate FILTER --profile portable-paths`
-  warns about a colon in a file's name, which Windows cannot store
-  ([publishing filters]({docs}/publish-filters.md)).
-- A configuration list is refused if one of its files is replaced by another
-  kind while it loads. Before, putting a B-format file in place of a
-  four-channel impulse response at that moment could make the plug-in play
-  it as true stereo ([configuration
-  lists]({docs}/plugin-filters.md#configuration-lists)).
-- The LV2 plug-in no longer stays on Loading, or shows the wrong file, when
-  the host has no room for its reply once a filter has loaded.
-- Running out of memory while Response analyses a filter is reported in the
-  window, and no longer can close the host.
-- A silent Windows installation (`/S`) on a computer without the Visual C++
-  runtime ends with exit code 1, instead of waiting for an answer nobody
-  can give ([Windows]({docs}/install.md#windows)).
-- A Windows upgrade, silent or not, also stops before it changes anything
-  when Windows does not let it examine one of the installed files
-  ([upgrading on Windows]({docs}/install.md#upgrading-on-windows)).
-- Coming from the 1.4.82 preview, the changes from the keyboard in
-  Response's legend onwards are new, and Convolver Doctor no longer
-  mistakes a copy of the plug-in in a folder below the shared VST3 folder
-  for the installed one.
+- Mistakes on the command line are explained the same way in every mode of
+  `convolver`: the problem, its cause where that helps, and a fix, instead of
+  the whole list of options. `convolver --fft-wisdom` says what is wrong with
+  a file it cannot use, and a sound file that cannot be opened is explained in
+  the plug-ins' words ([exit
+  status]({docs}/command-line.md#exit-status)).
+- Status and the diagnostics are right in more cases: every entry of a
+  configuration list that does not suit the host is described, not only the
+  first; the Audio Unit's Status follows Mix to and from 0% at once; an LV2
+  host is told when a project's saved filter path cannot be used; and after a
+  refused file Status no longer says "no filter plays" where the plug-in is
+  silent.
 
 ## Known limitations
 
@@ -184,19 +137,17 @@ pre-commit runs it whenever the file changes.
   mitigates a host crash rather than ruling it out: a file request the host
   works after closing, or a request delayed over 100 ms by another plug-in's
   work, can still reach the closed plug-in and crash the host.
+- On Linux and in LV2 nothing in the plug-in changes a speaker's mute, trim,
+  delay, polarity or **Never play unfiltered sound**. Settings saved in a
+  project or preset on macOS or Windows play as saved ([line up speakers while
+  listening]({docs}/line-up-speakers.md)).
 - <!-- previews --> This is a preview. Its own files were checked only
   automatically, on macOS, Windows and Linux test machines: nobody has used
-  them in a host yet. Version 1.4.80, whose plug-ins differ from these only
-  in how the Mac window handles Escape, was tried in REAPER and GarageBand
-  on one Mac, where the checks read meters and recordings and nobody
-  listened, and in x64 REAPER in a Windows 11 on Arm virtual machine, for
-  the upgrade from 1.4.71, the window and Convolver Doctor ([what was
-  checked on 1.4.80]({base}/blob/{tag}/docs/archive/reviews/2026-12-24-release-evidence-1.4.80.md)).
-  The Escape fix was tried in both Mac hosts on a test build. What nobody
-  has checked by hand on either version includes the whole window with
-  VoiceOver, any of it with Narrator or the keyboard alone on Windows, the
-  32-bit Windows package, Audacity, and the Linux packages in a desktop
-  host.
+  them in a host yet ([what was checked on 1.4.99, the last full
+  release]({base}/blob/{tag}/docs/archive/reviews/2026-12-26-release-evidence-1.4.99.md)).
+  What nobody has checked by hand on either version includes the whole
+  window with VoiceOver, any of it with Narrator, the 32-bit Windows package,
+  Audacity, and the Linux packages in a desktop host.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
   project; listening in any host;
@@ -204,6 +155,7 @@ pre-commit runs it whenever the file changes.
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
   every place the keyboard reaches in the window, in a host, on macOS and on Windows;
+  the speakers' Mute, Solo and other settings in a host on Windows;
   the window resized by dragging, in REAPER; the window near the bottom of the screen, on macOS;
   Routing's columns after a move to a monitor with another scale;
   closing the window while Response is still working out a filter; the 32-bit Windows plug-in in a host, by hand; the gain reduction meter in Studio One; foobar2000, Pedalboard and
@@ -225,42 +177,19 @@ pre-commit runs it whenever the file changes.
 
 ## Checks and earlier versions
 
-- Checks of the changes since 1.4.71 include automated tests, on GitHub's
-  test machines for macOS, Windows and Linux: each Windows installer
-  stopping, with every file left as it was, while the earlier version's
-  uninstaller, plug-in or a tool is held open (on Windows Server 2022), and
-  installing again over itself with its uninstaller or plug-in held open,
-  on Windows Server 2022 and 2025 and Windows 11 on Arm; both Windows
-  packages installed on one machine in both orders, each upgraded from the
-  previous release and opened in the VSTHost of its own architecture; the
-  64-bit VSTHost 1.58 starting the x64 plug-in in stereo; the window's
-  opening size, with a large remembered size, in the Audio Unit opened out
-  of process as GarageBand opens it; at sizes from 560 × 640 to
-  3440 × 1440, through no filter, a filter, Bypass, a refusal and each
-  workspace, Choose Filter, the whole status word, Bypass, the workspace
-  bar and playback inside the window and each problem shown whole or
-  scrolling, and on Windows a long refusal, Bypass and each workspace again
-  at 125% to 250% scaling; the top line's controls staying put as the
-  status changes; in both Mac windows, Escape cancelling a typed Gain or Mix
-  value, with nothing set on closing the window afterwards, and in the VST3
-  plug-in the next Escape left to the host; Convolver Doctor's report against made-up installations,
-  and each installed copy run with both Windows packages installed,
-  changing nothing; Response's finding read at the plot's smoothing and at
-  1/6 octave; the log's session line naming the word size and file; the
-  keyboard focus in Response's legend, in the Windows window and the Audio
-  Unit's; a list's file changed between two readings; and an LV2 host that
-  refuses the reply of a load.
-- <!-- full releases --> The x64 Windows installer and its VST3 plug-in were
-  also tried by hand, in 64-bit REAPER at 200% scaling on Windows 11 on Arm:
-  setup stopping while REAPER held an earlier version, then upgrading it
-  once REAPER was no longer running; a mark's words in the Response plot
-  clear of its ring; the keyboard in Response's legend; a typed Gain applied
-  by a click on Response's text; high contrast turned on and off with a
-  refusal showing; and both copies of Convolver Doctor. These add to the
-  automatic checks; they are not the full host test that the Mac installers
-  had, so the known limitations still list Windows as without one.
-- <!-- full releases --> On macOS, Response's cursor was also dragged past
-  both ends of the plot in REAPER, in the VST3 plug-in and the Audio Unit.
+- Checks of the changes since 1.4.99 include automated tests, on GitHub's
+  test machines for macOS, Windows and Linux: each speaker's mute, solo,
+  trim, delay, polarity and name set from the window on macOS and Windows,
+  and saved settings restored in all three plug-in formats, and a project with
+  none of them keeping its earlier saved form; Bypass, Mix and **Never play
+  unfiltered sound** with crossovers that have as many inputs as outputs;
+  filters replaced during playback, sample by sample against playback that
+  was never interrupted, with a mute or lower trim holding until the old
+  crossover has gone; Manual taking over a calculated gain, with host
+  replies in each order; the empty window, the plot's height and the late
+  notice at 560 × 640; the plug-in unloaded, and its log written, as a
+  process ends; the installer stopping at a folder it cannot list; and each
+  Windows package upgraded from the previous release and run beside the other.
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
@@ -268,7 +197,11 @@ pre-commit runs it whenever the file changes.
   Windows 11 machine for x86-64), and on macOS 15 on Apple silicon and
   Intel. The Linux ZIP was unpacked and run on Ubuntu 22.04 and 24.04,
   Debian 12 and Fedora.
-- Opening a project in an earlier version: a project
+- Opening a project in an earlier version: a project or preset saved with a
+  speaker's mute, trim, delay, polarity or name, or with **Never play
+  unfiltered sound**, cannot be opened by 1.4.99 or earlier ([an older
+  Convolver]({docs}/line-up-speakers.md#when-the-filter-changes)); one with
+  none of these opens there as before. A project
   or preset that holds a configuration list of two or more entries, saved
   with this version, is refused by 1.0.0 and earlier as saved by a newer
   version; one holding a single filter opens there as before
@@ -284,7 +217,8 @@ pre-commit runs it whenever the file changes.
   versions]({docs}/plugins.md#projects-from-earlier-versions)).
 - Coming from an earlier version: what was checked
   on which version, and what changes for projects saved with earlier
-  versions, is in [1.4.82's notes]({base}/releases/tag/v1.4.82),
+  versions, is in [1.4.99's notes]({base}/releases/tag/v1.4.99),
+  [1.4.82's notes]({base}/releases/tag/v1.4.82),
   [1.4.71's notes]({base}/releases/tag/v1.4.71),
   [1.4.53's notes]({base}/releases/tag/v1.4.53),
   [1.4.31's notes]({base}/releases/tag/v1.4.31),

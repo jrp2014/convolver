@@ -39,9 +39,9 @@
 # with mismatch and refusal pictures in the window pass;
 # (G) GarageBand; (H) the Intel installer and REAPER under Rosetta;
 # (J) restoration and the Convolver log. The former I questions keep their
-# IDs inside F. Four optional guide captures go into FOLDER/screenshots.
+# IDs inside F. Five optional guide captures go into FOLDER/screenshots.
 # CONVOLVER_SMOKE=core omits the window walkthrough. The default (window)
-# includes it in F and G. Extended adds two plain D runs, F3–F6, G4, I1–I3 and Q7 restart.
+# includes it in E, F and G. Extended adds two plain D runs, F3–F6, G4, I1–I3 and Q7 restart.
 #
 # Every installer installs for you only, in ~/Library, which needs no
 # password (HOST-19). Hosts would also load a copy installed for all users
@@ -130,6 +130,22 @@ gain_checks() {
     printf 'Leave GarageBand project Undo alone. It can remove the whole insert.\n'
   fi
 }
+# EDGE-20: adjust the stereo track's two outputs, then leave them as found.
+outputs_checks() {
+  local host=$1
+  observe "Play Echo and choose Show > Speakers (Outputs if no speaker has a name). Tick Solo on the second row, then press Clear Solo. Click the first row. Under Adjust, set Trim to -12 and Delay to 20 ms, each with Return. Resize the window if the host allows it." \
+    "$host.Q9" "Rows, level bars, Mute, Solo and Adjust all whole, lined up and easy to read? Did a click or Return always do what you expected?" \
+    "$host.Q9.sound" "With Solo, sound on the second channel only? After the trim, the first channel 12 dB lower at once, without a click or gap?"
+  # GarageBand can bypass the Audio Unit without telling it.
+  if [ "$host" = REAPER ]; then
+    observe "Tick Never play unfiltered sound, then tick Bypass at the top of the window. Listen, then untick Bypass." \
+      "$host.Q9.protect" "Silence while bypassed, and the echo back afterwards?"
+    observe "Save the project as $WORK/outputs.rpp, close it, open it again and play." \
+      "$host.Q9.reopen" "First row still at -12.0 dB and 20 ms, Never play unfiltered sound still ticked, and the first channel still lower?"
+    printf 'Untick Never play unfiltered sound (it asks first). '
+  fi
+  printf 'Press Reset All Alignment and confirm.\n'
+}
 # Use the stereo track and the refusal already on screen in REAPER.
 # GarageBand needs a wrong-rate file as well as the separate Downloads test.
 window_checks() {
@@ -150,8 +166,9 @@ window_checks() {
     "$host.Q6/Q7" "Text readable, controls reachable, plot used the room? Reopened at your size?"
   observe "Play Echo. Response > View > Frequency. Tab to Plot options, open with Space, use arrows and Return to toggle Show Cursor. Reopen with Return and dismiss with Escape. Stop." \
     "$host.Q8" "Did the menu get the keys, with playback and layout undisturbed?"
+  outputs_checks "$host"
   observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. Choose $wrong again, then Copy Diagnostics in Details." \
-    "$host.M1" "Every control named, with View, legend, plot, finding and Speaker? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
+    "$host.M1" "Every control named, with View, legend, plot and finding, and each speaker's Mute and Solo? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
   printf 'Restore VoiceOver, Keyboard navigation and Show scroll bars.\n'
 }
 window_reopen() {
@@ -465,7 +482,7 @@ say "Candidate $VERSION, commit $COMMIT; previous release $PREVIOUS"
 record fact format 1
 record fact mode "$MODE"
 case "$MODE" in
-  core) record fact omitted "F3-F6 G4 I1-I3 Q1-Q8 M1-M2" ;;
+  core) record fact omitted "E3 F3-F6 G4 I1-I3 Q1-Q9 M1-M2" ;;
   window) record fact omitted "F3-F6 G4 I1-I3 Q7-restart" ;;
 esac
 record fact version "$VERSION"
@@ -648,6 +665,15 @@ observe "Open REAPER, open $SAVED, open Convolver's window, play the first 7 s a
   E1.window "Gain still -3 dB?"
 observe "While it plays, choose Auto (Estimated) from the menu at the start of the Gain row, then toggle bypass in the window." \
   E2 "Did the Gain box show Estimated's figure at once, and the level on the meter follow it? Did bypass remove the echo and bring it back?"
+if [ "$MODE" != core ]; then
+  # PLUG-119: Manual takes over Auto's gain. A host that undid only the mode
+  # would leave that gain under Manual, so follow Undo back to -3 dB.
+  observe "Still playing, note the figure in the Gain box, then choose Manual from the same menu." \
+    E3 "Did the level stay the same, with that figure still in the Gain box and a note saying your earlier Manual gain was -3.0 dB?"
+  observe "In REAPER's Undo history (View menu) undo the newest entries one at a time, only while each is an Edit FX parameter for this Convolver. Watch the Gain row after each, and stop at Manual and -3 dB." \
+    E3.undo "Did Undo go back to Auto (Estimated) at the same figure, then to Manual at -3 dB, never louder than either? Note how many entries that took."
+  shot window-reaper-response "Choose Try an Example > Concert hall from Choose Filter, then Show > Response, and play. Wait for the plot and the sentence under it."
+fi
 say ""
 say "== F. A list that follows the host's format in REAPER"
 LIST_PROJECT="$WORK/list-follows-format.rpp"
@@ -718,7 +744,7 @@ say ""
 say "== G. Audio Unit on Apple silicon: GarageBand"
 observe "Open GarageBand; dismiss anything it or macOS asks first (microphone, audio device, What's New, sound library). New empty project (44.1 kHz), drag $WORK/transients-44100-stereo.wav onto an audio track, and add Convolver (Audio Units > Convolver) to that track. Choose Show > Details." \
   G1.version "Details says Convolver $VERSION?" \
-  G1.window "Window says No filter loaded?" \
+  G1.window "Window says No filter loaded and Choose a filter to start., with Choose File... and Try an Example side by side?" \
   G1.size "Window at its first size (560 by 640 points, the size it had when first opened in REAPER), not the large size from REAPER, and whole on the screen?"
 # The installed copy, as the user guide says: in jrp's 1.2.7 run GarageBand
 # refused filter.cfg itself, chosen in this script's folder in Downloads
