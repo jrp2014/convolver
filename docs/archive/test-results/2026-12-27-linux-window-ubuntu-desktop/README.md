@@ -144,5 +144,9 @@ What came of it:
 
 - REAPER in this run (it was tried [later the same day](../2026-12-27-linux-window-keys/README.md)), and a release package: this was the source build.
 - A hand on a real pointer and keyboard, and loudspeakers or headphones.
-- The two fixes above on this machine: they were made afterwards and
-  tested on a cloud machine.
+- The two fixes above on this machine, in this run: they were made
+  afterwards and tested on a cloud machine. Later the same day Gain's
+  box read 0 after a reset there in REAPER, with the Qt 6 program
+  ([the keyboard record](../2026-12-27-linux-window-keys/README.md#a-menu-opened-with-the-pointer));
+  Ardour, the host that gave the value back off 0, was not tried again,
+  and the GTK 4 box's width was not looked at by hand again.

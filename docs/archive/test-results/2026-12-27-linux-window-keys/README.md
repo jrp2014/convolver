@@ -70,13 +70,55 @@ covers Ardour's undo history, sound, scaling and Orca.
 
 ## A menu opened with the pointer
 
-Found afterwards by the review, with the test host on a cloud machine and
-not tried on this desktop: after a click that opened **Latency** or
-**Gain mode** in the Qt 6 program, the keyboard stayed with a host that
-takes it back after a click, at the click's time (as Carla does) or
-later (as REAPER does), while the list was open and after it had gone,
-and Space then went to the host. The GTK 4 program had the keyboard
-back. The look 60 ms after a click left the keyboard alone while a list
-was open; it no longer does, and the journey opens Latency with the
-pointer in both kinds of host, which failed for the Qt 6 program before
-the change.
+Found afterwards by the review, with the test host on a cloud machine:
+after a click that opened **Latency** or **Gain mode** in the Qt 6
+program, the keyboard stayed with a host that takes it back after a
+click, at the click's time (as Carla does) or later (as REAPER does),
+while the list was open and after it had gone, and Space then went to
+the host. The GTK 4 program had the keyboard back. The look 60 ms after
+a click left the keyboard alone while a list was open; it no longer
+does (`d540a26`). The journey opens Latency with the pointer in both
+kinds of host, checks that the list is still open when the keyboard is
+back, and opens it again with Space once it has closed; it failed for
+the Qt 6 program before the change.
+
+Tried on this desktop at `d540a26` (the Convolver log gave
+`1.4.125+gd540a26f52a6`), in REAPER 7.86 with **Send all keyboard input
+to plug-in** off and the Qt 6 program, starting from REAPER's main
+window: a click on Latency, a click on 256 in its list, then Down
+twice. REAPER's own reading of the setting went to 256, 512 and 1,024
+frames, and the X server named the Qt window as the keyboard's with the
+list open and after it. Then, as before: Space changed Bypass twice
+with the transport stopped, Escape took a pending −3 back to −6,
+Ctrl-click put 0 in Gain's box and REAPER's Undo brought −6 back, and
+the second instance stayed at −9. The GTK 4 program was not gone
+through by hand in that run. The journeys for GTK 4 at 100%, 150% and
+200% and for Qt 6 at 100% passed there.
+
+## Other things seen on that machine
+
+- **The journey's step that measures Gain's box** failed once there,
+  at 200% with the GTK 4 program, before `d540a26`: "start [132, 51,
+  35]", the numbers CI gave for the same step, and it passed run alone.
+  The step read the picture of the value before
+  ([the review](https://github.com/jrp2014/convolver/pull/892#issuecomment-8124287955));
+  `d540a26` changed it.
+- **A Debug build with the sanitizers and FFTW** (Clang 23) did not
+  finish two tests in their time: `native.engine` stopped at 300 s, and
+  `native.fft_planning` at 60 s in `convolver --tune-fft … --fft-plan
+  measure`, which had not finished after 420 s either. Run by itself
+  the engine test passed after 47 minutes (worst error 4.98e-7 of the
+  peak). Shown by jrp on that machine: Ubuntu builds its
+  single-precision FFTW for 64-bit Arm with `--with-slow-timer`
+  (`debian/rules` of fftw3 3.3.10-2 and 3.3.11-1), which
+  [FFTW's manual](https://fftw.org/fftw3_doc/Cycle-Counters.html) says
+  makes planning very slow. With only FFTW's timer built for the Arm
+  counter (`--enable-armv8-cntvct-el0`) and nothing else changed,
+  FFTW's own planning of 128 points took 0.08 s where it had taken
+  9.56 s, `convolver --tune-fft` finished in 3.92 s, and
+  `native.fft_planning` passed in 41.86 s, in the sanitizer build too
+  (40.61 s). So it is Ubuntu's FFTW for 64-bit Arm, not Convolver or
+  the tests' limits; jrp is giving his development tests on that
+  machine such a build of FFTW, beside Ubuntu's and not in its place.
+  The Release build there uses PFFFT, which plans nothing. Nothing in
+  this pull request changes either test.

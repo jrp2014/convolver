@@ -33,6 +33,20 @@ class Run(unittest.TestCase):
         environment = ardour_tests.ardour_environment(pathlib.Path('test'))
         self.assertEqual(environment['ARDOUR_NO_PATCHFILES'], '1')
 
+    def test_no_ardour_process_reads_the_last_ones_ports(self):
+        """TEST-13: with that file, Ardour 9.11 can crash while it saves the session."""
+        with tempfile.TemporaryDirectory() as folder:
+            environment = ardour_tests.ardour_environment(pathlib.Path(folder))
+            ports = pathlib.Path(environment['XDG_CONFIG_HOME']) / 'ardour9' / 'session_port.rc'
+            ports.parent.mkdir(parents=True)
+            ports.write_text('<SessionPorts/>', encoding='utf-8')
+            (ports.parent / 'config').write_text('kept', encoding='utf-8')
+            # The process fails if the file is still there as it starts.
+            program = 'import pathlib, sys; sys.exit(pathlib.Path(sys.argv[1]).exists())'
+            with contextlib.redirect_stdout(io.StringIO()):
+                ardour_tests.run([sys.executable, '-c', program, ports], environment)
+            self.assertEqual([path.name for path in ports.parent.iterdir()], ['config'])
+
     def test_an_abort_fails(self):
         for message in ('FATAL: exception not rethrown', 'pure virtual method called'):
             with self.subTest(message=message), self.assertRaisesRegex(SystemExit, f'exit code {-signal.SIGABRT}'):

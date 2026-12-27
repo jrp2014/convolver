@@ -1596,6 +1596,10 @@ def check(args, env, scratch, notes, host_libraries):
                     f'the X server says window {keyboard_x()}'
                 ),
             )
+            require(
+                set(root_children(env)) - windows,
+                f"the Latency menu's list went as the keyboard came back to the window ({mode})",
+            )
             xdo('key', 'Escape')
             wait_for(lambda: not set(root_children(env)) - windows, "the Latency menu's list to go at Escape")
             time.sleep(0.2)
@@ -1603,6 +1607,17 @@ def check(args, env, scratch, notes, host_libraries):
                 keyboard_x() == str(own_window[0]),
                 f'the keyboard left the window after its menu closed ({mode}): window {keyboard_x()}',
             )
+            # The next key is the menu's: Space opens its list again.
+            xdo('key', 'space')
+            wait_for(
+                lambda: set(root_children(env)) - windows,
+                lambda: (
+                    f"Space to open the Latency menu's list again after it closed ({mode}): the keyboard is on "
+                    f'{with_focus()}, and the host got {host.count("host-key")} keys'
+                ),
+            )
+            xdo('key', 'Escape')
+            wait_for(lambda: not set(root_children(env)) - windows, "the Latency menu's list to go again")
             one.done('keys off', 'keys off')
 
         if args.window_manager == 'openbox':
@@ -1650,7 +1665,14 @@ def check(args, env, scratch, notes, host_libraries):
                 left, top, width, height = pixels(gain_box)
                 return drawn_from((left + edge, top + edge, width - 2 * edge, height - 2 * edge))
 
-            before = start()
+            # Where the value before starts, once two reads agree: its own picture may still be coming.
+            before, end = start(), time.monotonic() + 3
+            while time.monotonic() < end:
+                time.sleep(0.15)
+                again = start()
+                if again == before:
+                    break
+                before = again
             one.done(f'set gain {value}', 'host-set ')
             wait_for(
                 lambda: screen.typed(gain_box) == value,
@@ -1658,7 +1680,7 @@ def check(args, env, scratch, notes, host_libraries):
             )
             # The picture follows the text a screen reader is given, and not at once: on CI
             # (27 December 2026) three journeys took the value before's picture for this one's
-            # with their first read. Each value here starts at least a digit from the one before
+            # in one of their reads. Each value here starts at least a digit from the one before
             # unless the box cuts it, so the reads begin once the text has moved. A box that cuts
             # it never moves it, and the reads then say so.
             end = time.monotonic() + 3

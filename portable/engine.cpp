@@ -1066,15 +1066,6 @@ std::size_t Engine::latency_frames() const noexcept {
 std::size_t Engine::tail_frames() const noexcept {
     return impl_ ? impl_->tail : 0;
 }
-std::size_t detail::EngineAccess::reset_bytes(const Engine& e) noexcept {
-    if (!e.impl_)
-        return 0;
-    const auto& s = *e.impl_;
-    auto samples = s.output_rings.size();
-    for (const auto& mix : s.mixes)
-        samples += mix.recent.size() + mix.head_history.size();
-    return samples * sizeof(float);
-}
 void Engine::reset() noexcept {
     if (impl_)
         impl_->reset();
@@ -1106,13 +1097,6 @@ void Engine::process(std::span<const float> input, std::span<float> output, std:
             throw std::invalid_argument("input contains nonfinite samples");
     }
     s.run(Impl::Interleaved{input, output, s.inputs, s.outputs}, frames);
-}
-void detail::EngineAccess::process_interleaved_checked(Engine& e, std::span<const float> in,
-                                                       std::span<float> out,
-                                                       std::size_t frames) noexcept {
-    const detail::ScopedFlushDenormals flush;
-    auto& s = *e.impl_;
-    s.run(Engine::Impl::Interleaved{in, out, s.inputs, s.outputs}, frames);
 }
 // PERF-7: the caller (HostProcessor) has checked what Engine::process checks,
 // so this only runs the chunks, and the input stays in the caller's buffers.

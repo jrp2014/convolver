@@ -200,7 +200,9 @@ and preserves its
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). A filter replaced
-  during playback already waits until it can play without a gap.
+  during playback already waits until it can play without a gap, and the
+  engine can hold two filters, matched in level and time, for the plug-ins
+  to use.
   **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
   window, host switching, saving a bank (the CNVS 7 codec is built, and no
   plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
@@ -303,9 +305,13 @@ plus active CI checks and passive flake watches.
   Seen once on v1.4.71 (23 December 2026); check now dumps visible VSTHost
   windows and dialogs. Close if not seen again by the end of March 2027.
 - [ ] **TEST-13 — Watch: headless Ardour 9.11 startup segfaults.**
-  Seen six times 22–26 December 2026 (including `ardour9-new_session` with no
-  plug-in); CI now keeps core dumps and prints gdb backtraces (#861). Report
-  to Ardour when a backtrace lands, or close at the end of March 2027.
+  Seven times 22–27 December 2026. Five were in `ardour9-new_session`: a race
+  in Ardour, repeated outside CI and now avoided
+  ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)). Two were
+  in `ardour9-lua` as it reopened a session, cause unknown; CI prints a
+  backtrace if one comes back. jrp reported the race to Ardour
+  ([issue 10610](https://tracker.ardour.org/view.php?id=10610)). Close if no
+  Ardour tool has ended with signal 11 by the end of March 2027.
 - [ ] **TEST-28 — Watch: Linux `vst3.editor` stopped at its time limit.**
   Seen once in three runs on jrp's Ubuntu 26.04 Arm machine (27 December
   2026), after its main cases, with nothing reported

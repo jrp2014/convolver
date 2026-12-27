@@ -468,10 +468,10 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_doctor)
     endif()
     if(CONVOLVER_BUILD_BENCHMARKS)
-        # EDGE-4: a single filter and a continuous comparison pair.
+        # EDGE-4: one filter and two running side by side, and what comparing them needs.
         add_executable(convolver_comparison_benchmark tests/native/benchmarks/comparison.cpp)
         target_include_directories(convolver_comparison_benchmark PRIVATE portable)
-        target_link_libraries(convolver_comparison_benchmark PRIVATE convolver_analysis)
+        target_link_libraries(convolver_comparison_benchmark PRIVATE Convolver::host)
         list(APPEND native_targets convolver_comparison_benchmark)
         add_executable(convolver_benchmark tests/native/benchmark.cpp)
         target_include_directories(convolver_benchmark PRIVATE portable)
@@ -567,10 +567,11 @@ if(CONVOLVER_BUILD_NATIVE)
             set_tests_properties(${name} PROPERTIES LABELS "${arg_LABELS}" TIMEOUT 120)
             set(test_targets ${test_targets} ${target} PARENT_SCOPE)
         endfunction()
+        # TEST-11: all three use the analysis library's double-precision Ooura
+        # transform regardless of the engine backend.
         convolver_native_test(native.comparison convolver_comparison_tests
-            SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
-        # TEST-11: both use the analysis library's double-precision Ooura
-        # transform regardless of the engine backend. Comparison uses Engine.
+            SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis
+            LABELS native real-libraries response-analysis)
         convolver_native_test(native.response convolver_response_tests
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis
             LABELS native real-libraries response-analysis)
@@ -675,6 +676,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # EDGE-4: a filter replaced during playback, without a hole in the sound.
         convolver_native_test(native.replacement convolver_replacement_tests
             SOURCES tests/native/replacement_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # EDGE-4: two filters running side by side, and switching between them.
+        convolver_native_test(native.pair convolver_pair_tests
+            SOURCES tests/native/pair_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
         convolver_native_test(native.output_stage convolver_output_stage_tests
             SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host Threads::Threads)
@@ -907,8 +911,12 @@ if(CONVOLVER_BUILD_TESTS)
         if(GIT_FOUND)
             add_test(NAME versioning COMMAND "${CMAKE_COMMAND}" -E env
                 "CONVOLVER_TEST_CMAKE=${CMAKE_COMMAND}" "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/versioning_tests.py")
-            set_tests_properties(versioning PROPERTIES LABELS "build;versioning;repository" TIMEOUT 120)
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/versioning_tests.py" --verbose)
+            # TEST-29: it starts Git over 400 times and takes 34 to 55 seconds
+            # on Windows CI, where a runner once slowed down for 100 seconds.
+            # --verbose gives each finished test its own line, as CTest drops
+            # an unfinished line of dots when it stops a test.
+            set_tests_properties(versioning PROPERTIES LABELS "build;versioning;repository" TIMEOUT 300)
         endif()
         add_test(NAME identities COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/identities_tests.py")
@@ -1099,7 +1107,7 @@ if(CONVOLVER_BUILD_TESTS)
     # in this build is skipped, so rename tests here too.
     # TEST-11: start the long analyses early even in a fresh build. In
     # PR #811's first Linux run, decay_times started late and finished last
-    # in every Debug build. The comparison and stress tests use Engine.
+    # in every Debug build. The stress test uses Engine.
     set(test_costs native.decay_times 230 native.comparison 110 native.response 100
         native.engine_stress 220 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36

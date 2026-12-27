@@ -129,16 +129,31 @@ These still apply to new work:
 - A check that joins several conditions in one message cannot say which
   failed when it fails once on a busy runner: check each apart, and name
   the record that broke it (TEST-12, `native.load_timing_harness`).
+- A Python script that must end on a signal cannot rely on it to wake a wait
+  without a limit: Python acts on a signal only when its main thread runs
+  again, and the signal can go to another thread or come just before the
+  wait begins. Wait with a time limit, in a loop, as `wait_for()` in
+  [`stream_player.py`](../../scripts/stream_player.py) does (TEST-12,
+  TEST-30).
 - The Intel Mac candidate's runner dies now and then with "The hosted
   runner lost communication with the server", leaving no log, in whichever
   step runs then: a stall of GitHub's `macos-26-intel` image that other
   projects report too
   ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)),
   not a step of Convolver's. Run the job again.
-- An Ardour job whose `ardour9-new_session` or `ardour9-lua` ends with
-  exit code -11 straight after "Falling back to Reasonable Synth for Midi
-  Audition" has met Ardour 9.11's crash as it starts, which TEST-13 tracks:
-  run the job again once.
+- An Ardour job that ends with exit code -11 straight after "Falling back to
+  Reasonable Synth for Midi Audition" is TEST-13. In `ardour9-new_session`
+  it was a race of Ardour 9.11's that the test has avoided since 27 December
+  2026 ([Ardour, headless](plugin-testing.md#ardour-headless)); in
+  `ardour9-lua` its cause is not known. Add the backtrace in the log to
+  TEST-13 before running the job again.
+- A Windows runner can slow down for a while: on 27 December 2026, for about
+  100 seconds, many tests, most of them ones that write files or start
+  programs, took 3 to 34 times as long as in a passing run, while most
+  others kept their times, and `versioning` met its time limit (TEST-29).
+  What slowed the machine is not known. When a test times out, compare the
+  other tests' times in the same job with a passing run before suspecting a
+  hang.
 
 To check that two renders hold the same audio, compare the sample data
 exactly as stored and check the format, sample rate, channel count and frame count one
@@ -753,10 +768,9 @@ another job runs only its own format's tests. The CTest labels select them.
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
 
-`native.response` and `native.decay_times` use the analysis library's
-double-precision Ooura transform whichever FFT the engine uses. Run them
-once per compiler and build type in the native backend matrix. Keep
-`native.comparison` on every backend because it renders through the engine.
+`native.response`, `native.decay_times` and `native.comparison` use the
+analysis library's double-precision Ooura transform whichever FFT the engine
+uses. Run them once per compiler and build type in the native backend matrix.
 CTest starts the longer analyses early on a fresh build
 ([measurements](../archive/reviews/2026-12-25-test-audit.md)).
 
