@@ -107,7 +107,7 @@ All its other steps passed with both programs.
 Space did not open it again, with either program (0 of 5), and REAPER
 did nothing with it either. On the Ubuntu desktop above the same step
 passed 5 of 5. The X server's keyboard focus, read each millisecond
-from the dialog's closing (Qt program; `0x800006` is the plug-in's
+from the dialog's closing, in a build with the change (Qt program; `0x800006` is the plug-in's
 window, `0x400016` REAPER's main window and `0x400017` its 1 by 1
 child, `0x400081` REAPER's window for the plug-in and `0x400082` its
 1 by 1 child):
@@ -119,8 +119,8 @@ child, `0x400081` REAPER's window for the plug-in and `0x400082` its
   185.9 0x400017
   303.9 0x800006   the plug-in's window takes it, as after every dialog
   305.2 0x400081
-  313.9 0x400082   and there it stayed before the change
-  362.5 0x800006   with the change: the look 60 ms after the take
+  313.9 0x400082   where Space found it before the change
+  362.5 0x800006   the change: the look 60 ms after the take
 ```
 
 Shown: the keyboard was with REAPER's main window when the plug-in's
@@ -130,6 +130,13 @@ belongs to its main window (`_NET_WM_STATE_SKIP_TASKBAR`,
 `WM_TRANSIENT_FOR`), read with `xprop`. Not shown: that this is why
 Openbox gave the keyboard to the main window; the journey's test host,
 whose window is made so, is passed over by Openbox in the same way.
+In two later closings of the same run REAPER's window for the plug-in
+had the keyboard in its 1 by 1 child when the plug-in's window took
+it, and REAPER moved nothing: it answers the keyboard coming in from
+outside that window. Seen and not looked into: in the 180 ms before
+the dialog went in those two, the keyboard went to REAPER's window for
+the plug-in and back to the dialog about ten times, a millisecond or
+so each.
 With the look added after that take (this pull request's change put
 on `e1c2cf1` and built there), Space opened the dialog again 5 of 5
 with each program and REAPER's transport stayed stopped, and all 19 of

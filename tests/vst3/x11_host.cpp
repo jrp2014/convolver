@@ -42,9 +42,10 @@
 //              late: move it first to the top level and then to the host's
 //              keyboard window at newer times, as seen in REAPER; and
 //              answer so too when the keyboard comes into the window from
-//              another with no offer (the plug-in's window took it while
-//              another window of the host's had it), as seen in REAPER
-//              under Openbox after the plug-in's file dialog closed
+//              a window outside it (the plug-in's window took it while
+//              another window of the host's had it): REAPER under Openbox
+//              made the same two moves then, after the plug-in's file
+//              dialog closed
 //   tool on|off
 //              ask the window manager to leave the host's window out of
 //              the taskbar, as a host's window for a plug-in may be: a

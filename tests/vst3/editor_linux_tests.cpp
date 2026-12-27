@@ -1454,6 +1454,11 @@ void keyboard_waits() {
         require(after_dialog.recent(1060) && !after_dialog.recent(1251),
                 "the look after the dialog's take is allowed for as long as a click's");
         require(!after_dialog.lost(1010), "a take with no click was taken for a click");
+        // After a click, the take leaves the click's own time as it was.
+        after_dialog.clicked(2000, 90);
+        after_dialog.taken(2100);
+        require(after_dialog.recent(2340) && after_dialog.lost(2200) == 90UL,
+                "a take after a click changed the time the click is answered at");
     }
 }
 #endif

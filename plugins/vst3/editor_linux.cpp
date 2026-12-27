@@ -1047,8 +1047,9 @@ IPlugView* create_editor(Controller& controller) {
         return new Editor(controller);
     // A window program is here and no display is named: the log says so
     // the first time a host asks for the view, as it does of a window
-    // that could not be shown.
-    if (!programs().empty() && !unavailable && !window::display_named())
+    // that could not be shown. (Not once a window has been shown in this
+    // run, which outranks any later evidence: cannot_here().)
+    if (!programs().empty() && !unavailable && !shown_once && !window::display_named())
         give_up(controller, window::no_display);
     return nullptr;
 }

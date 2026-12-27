@@ -126,8 +126,7 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 - On Linux, to render a project on a machine with no screen
   (`reaper -renderproject`), leave `DISPLAY` unset. REAPER 7.86 ends with
   a segmentation fault there when `DISPLAY` names a display that is not
-  running and the project was saved with a plug-in's window open,
-  Convolver's included.
+  running and the project was saved with Convolver's window open.
 - With Convolver 1.4.53 and earlier, in
   [REAPER 7.86 on Windows](../project/host-compatibility.md#windows-hosts),
   Return can leave a typed Gain value pending, and Escape can close the
