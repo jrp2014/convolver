@@ -478,7 +478,7 @@ next view, and a size the host gives without asking first taken but not
 remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
-first, the next window opening at it within the screen's work area, Plot options at the end of the first row and next in Tab order at 560 and 760 units, its commands (a smoothing named in the finding, Show Cursor moving nothing, Copy Data's answer beside the cursor's line, a greyed item's command doing nothing in Impulse) and Speakers
+first, the next window opening at it within the screen's work area, Plot options at the end of the first row at 560 and 760 units, its commands (a smoothing named in the finding, Show Cursor moving nothing, Copy Data's answer beside the cursor's line, a greyed item's command doing nothing in Impulse) and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -507,15 +507,19 @@ tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
 menu's keys; and hears Copy Data's answer. It keeps a
 picture of the open menu, `vst3-editor-plot-options.bmp`.
 
-PLUG-119: `first_view()`, in both windows' tests, opens a window at 560 ×
-640 with nothing loaded: the two buttons to start with, by pointer and by
-keyboard, and nothing to choose in Response. It then loads a hall reverb
-and checks that the plot has the height the plan promised, that words come
-under it only while Mix or Bypass makes what is heard differ, that a
-disclosure's first lines scroll into view, that the cues at the workspace's
-edges show exactly while it has more there, Latency's line at the foot and
-its place in the Tab order, and the notice once blocks have run late. The
-Windows test reads the fade's pixels, but not under Wine, which misplaces
+PLUG-119: with nothing loaded, both windows' tests check the box's words,
+its two buttons side by side, the examples Try an Example lists and that
+Response has nothing to choose (on Windows in the main window test, which
+opens the menu with Return). `first_view()` then opens a window at 560 ×
+640, has a first file refused (both buttons stay) and chooses Concert hall
+from Try an Example. It checks the finding's sentence, that the plot gives
+the words for Filter only their room and takes it back, that More's first
+line scrolls into view, that the cues at the workspace's edges show exactly
+while it has more there, Latency's line at the foot (on Windows, its place
+in the Tab order too), and the notice once blocks have run late, which
+Clear Peaks ends. For that it plays blocks of one frame at 96 kHz, which no
+computer keeps up with every time. The main window tests do the same for
+the words that Mix and Bypass bring. The Windows test reads the fade's pixels, but not under Wine, which misplaces
 see-through child windows: the window draws a line there, as in high
 contrast.
 

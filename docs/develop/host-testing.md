@@ -1356,7 +1356,7 @@ In each Mac host. Step 2 is in REAPER only.
    again, and press **Copy Diagnostics** in Details. Turn VoiceOver off.
    **M1.** Was anything read with no name of its own, such as just "text"?
    On Response, what did it say for the View menu, the legend, the plot,
-   Plot options, the finding under the plot and Speaker, and did it reach
+   Plot options and the finding under the plot, and did it reach
    the plot at all (EDGE-2)? Did it announce the refusal once, as it
    appeared, without moving the focus, and did it say "Diagnostics copied"?
    Was Plot options read as a menu button, each of its items with its tick

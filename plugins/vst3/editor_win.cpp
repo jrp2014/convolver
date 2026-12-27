@@ -681,7 +681,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int workspace_width() const;
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
-    std::optional<HostMeters> meters_read_;              // For the selected speaker's level bar.
+    std::optional<HostMeters> meters_read_;              // For late blocks and Speakers.
     std::vector<std::pair<RECT, LegendEntry>> swatches_; // The legend's, painted.
     ResponseChoices response_choices() const;
     void show_response();
@@ -1535,10 +1535,13 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
             case WM_ENABLE:
             case WM_KEYDOWN:
             case WM_KEYUP:
+            case WM_CHAR:
+            case WM_COMMAND: // From its own list.
             case WM_LBUTTONDOWN:
             case WM_LBUTTONUP:
             case WM_MOUSEMOVE:
             case WM_MOUSELEAVE:
+            case WM_MOUSEWHEEL:
             case CB_SETCURSEL:
             case CB_SHOWDROPDOWN: {
                 const LRESULT done = DefSubclassProc(control, message, w, l);
@@ -2332,7 +2335,8 @@ int Editor::quiet_menu_wide(const Setting& s) const {
     int widest = 0;
     for (const auto& item : s.choices)
         widest = std::max(widest, extent(small_, item).cx);
-    return widest + px(2 * quiet_inset + quiet_arrow + 6);
+    // In high contrast it has the system's border and arrow button.
+    return widest + px(contrast_ ? 40 : 2 * quiet_inset + quiet_arrow + 6);
 }
 
 int Editor::check_wide(const std::wstring& text) const {
@@ -3229,7 +3233,7 @@ void Editor::show_cues() {
         HWND& cue = cues_[above ? 0 : 1];
         const bool more =
             above ? workspace_scroll_ > 0 : workspace_scroll_ + room.bottom < workspace_content_;
-        if (!more || wide <= 0) {
+        if (!more || wide <= 0 || room.bottom < 3) {
             if (cue)
                 ShowWindow(cue, SW_HIDE);
             continue;

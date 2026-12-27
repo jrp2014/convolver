@@ -1035,7 +1035,7 @@ void window(const std::filesystem::path& picture) {
     // gives it (onSize): a width of 560 points or more and a height no
     // shorter than the least the controls need (PLUG-110: never the
     // content's); the plot takes the extra height and width; Plot options
-    // stays at the end of Plot shows' line at every width (PLUG-111); the
+    // stays at the end of the first row at every width (PLUG-111); the
     // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
@@ -1382,8 +1382,9 @@ void first_view(const std::filesystem::path& picture) {
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "first view: buses");
     p.activateBus(kAudio, kInput, 0, true);
     p.activateBus(kAudio, kOutput, 0, true);
-    // One frame a block, so that some blocks run late on any computer.
-    ProcessSetup setup{kRealtime, kSample32, 1, 48000};
+    // One frame a block at 96 kHz, so that blocks run late on a fast computer
+    // too: each has 10 us, and the hall has twice the taps of its 48 kHz one.
+    ProcessSetup setup{kRealtime, kSample32, 1, 96000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "first view: activate");
     IPlugView* view = c.createView(ViewType::kEditor);
@@ -1439,11 +1440,36 @@ void first_view(const std::filesystem::path& picture) {
                     [examples.itemArray[1].title isEqualToString:@"Echo — three fading repeats"],
                 "Try an Example's button lists " + std::to_string(examples.numberOfItems - 1));
         kept("-empty");
-    }
 
-    require([shown loadFile:[@(CONVOLVER_TRY_EXAMPLES_DIR)
-                                stringByAppendingPathComponent:@"concert-hall.txt"]],
-            "first view: the hall was refused");
+        // A first file refused: the reason, and both ways to start stay.
+        const BOOL loaded =
+            [shown loadFile:[NSTemporaryDirectory()
+                                stringByAppendingPathComponent:@"convolver-no-such-filter.wav"]];
+        [shown refresh];
+        require(!loaded && [shown.statusField.stringValue isEqualToString:@"Load failed"] &&
+                    [shown.problemHeadlineField.stringValue
+                        containsString:@"convolver-no-such-filter.wav"] &&
+                    !shown.problemFixButton.hiddenOrHasHiddenAncestor &&
+                    !shown.exampleButton.hiddenOrHasHiddenAncestor,
+                "first view: a first file refused: " + text(shown.statusField.stringValue) + " | " +
+                    text(shown.problemHeadlineField.stringValue));
+        // Without the examples, Try an Example names the folder it checked.
+        shown.examplesFolder = @"/no/such/folder";
+        [examples.delegate menuNeedsUpdate:examples];
+        require(examples.numberOfItems == 2 && !examples.itemArray[1].enabled &&
+                    [examples.itemArray[1].title
+                        isEqualToString:@"No examples found in /no/such/folder"],
+                "without examples, Try an Example says " + text(examples.itemArray[1].title));
+        shown.examplesFolder = @(CONVOLVER_TRY_EXAMPLES_DIR);
+        // An example chosen from the button's menu.
+        [examples.delegate menuNeedsUpdate:examples];
+        [examples performActionForItemAtIndex:4];
+        [shown refresh];
+        require([shown.filterNameField.stringValue isEqualToString:@"concert-hall.txt"] &&
+                    shown.problemsArea.hidden,
+                "first view: Concert hall chosen: " + text(shown.filterNameField.stringValue) +
+                    " | " + text(shown.problemHeadlineField.stringValue));
+    }
     for (int i = 0; i < 400 && !response.content.message.empty(); ++i) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
         [shown refresh];
@@ -1550,7 +1576,7 @@ void first_view(const std::filesystem::path& picture) {
     data.numInputs = data.numOutputs = 1;
     data.inputs = &input;
     data.outputs = &output;
-    for (int i = 0; i < 200 && shown.problemsArea.hidden; ++i) {
+    for (int i = 0; i < 400 && shown.problemsArea.hidden; ++i) {
         for (int k = 0; k < 1024; ++k)
             require(p.process(data) == kResultOk, "first view: process");
         [shown refresh];

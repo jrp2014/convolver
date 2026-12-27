@@ -2520,7 +2520,7 @@ void response_workspace() {
     // itself out for whatever size it is given, never setting its own frame
     // (pluginval's host follows the view's frame: a view that answered a
     // frame with another fed each change back). A size gives the view its
-    // width, Plot options stays at the end of Plot shows' line (PLUG-111),
+    // width, Plot options stays at the end of the first row (PLUG-111),
     // and the plot takes the height. Only a size the user drags to is
     // remembered.
     {

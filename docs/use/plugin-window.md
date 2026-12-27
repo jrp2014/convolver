@@ -367,7 +367,7 @@ otherwise it has the current layout. From the top, the window has:
   first filter is refused, the red box has both buttons too.
 
   <a id="when-convolver-runs-late"></a>**When Convolver runs late.** If three or more blocks have taken longer
-  than the audio they carry, and there is nothing else to say, a blue notice
+  than the host's largest block lasts, and there is nothing else to say, a blue notice
   says that the sound may have clicked and suggests a larger **Latency**, or
   closing other programs when Latency is already at its largest. It goes
   when you press **Clear Peaks** in Speakers, load another filter or the host starts the plug-in

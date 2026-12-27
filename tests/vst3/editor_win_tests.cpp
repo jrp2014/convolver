@@ -559,17 +559,49 @@ std::wstring spoken_items(HWND menu) {
     return spoken;
 }
 
-// PLUG-111: does what opens a menu, which runs the menu's own loop until it
-// closes, and calls `seen` with the menu's window once it is open; then
-// `keys` go to it, as a person presses them. A timer does both, since its
-// messages reach the loop. A menu not seen, or still open, after five
-// seconds is closed, and fails the test.
+// PLUG-45: the Try an Example filters where a window looks for them,
+// Resources/Examples beside the folder that holds its module: the plug-in's
+// DLL in a bundle, this program here. None until fill(), and gone with this.
+struct ExamplesFolder {
+    ExamplesFolder() {
+        std::wstring program(32768, L'\0');
+        program.resize(
+            GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
+        path = fs::path(program).parent_path().parent_path() / L"Resources" / L"Examples";
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+        // Removed afterwards only if this made it.
+        made_parent_ = fs::create_directories(path.parent_path());
+    }
+    ~ExamplesFolder() {
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+        if (made_parent_)
+            fs::remove(path.parent_path(), ignored);
+    }
+    ExamplesFolder(const ExamplesFolder&) = delete;
+    ExamplesFolder& operator=(const ExamplesFolder&) = delete;
+    void fill() const {
+        fs::copy(fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)), path,
+                 fs::copy_options::recursive);
+    }
+    fs::path path;
+
+  private:
+    bool made_parent_ = false;
+};
+
 // Response's finding: its headline, and what More about this filter holds.
 std::wstring finding(HWND shown) {
     return text(item(shown, win::response_headline)) + L"\n" +
            text(item(shown, win::response_more));
 }
 
+// PLUG-111: does what opens a menu, which runs the menu's own loop until it
+// closes, and calls `seen` with the menu's window once it is open; then
+// `keys` go to it, as a person presses them. A timer does both, since its
+// messages reach the loop. A menu not seen, or still open, after five
+// seconds is closed, and fails the test.
 class OpenMenu {
   public:
     OpenMenu(std::function<void(HWND)> seen, std::vector<WPARAM> keys)
@@ -1036,19 +1068,9 @@ void window(const fs::path& picture) {
         std::error_code ignored;
         std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
     }
-    // PLUG-45: the Try an Example filters where a window looks for them,
-    // Resources/Examples beside the folder that holds its module: the
-    // plug-in's DLL in a bundle, this program here.
-    std::wstring program(32768, L'\0');
-    program.resize(GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
-    const auto examples =
-        fs::path(program).parent_path().parent_path() / L"Resources" / L"Examples";
-    std::error_code stale;
-    fs::remove_all(examples, stale);
-    // Removed afterwards only if this test made it.
-    const bool made_resources = fs::create_directories(examples.parent_path());
-    fs::copy(fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)), examples,
-             fs::copy_options::recursive);
+    ExamplesFolder examples_there;
+    examples_there.fill();
+    const fs::path& examples = examples_there.path;
     require(c.createView("other") == nullptr, "a view for another name");
     IPlugView* view = c.createView(ViewType::kEditor);
     require(view != nullptr, "no editor view");
@@ -2480,9 +2502,6 @@ void window(const fs::path& picture) {
     view->release();
     std::error_code ignored;
     fs::remove_all(folder, ignored);
-    fs::remove_all(examples, ignored);
-    if (made_resources)
-        fs::remove(examples.parent_path(), ignored);
     convolver::forget_recent_files();
     p.setActive(false);
     p.disconnect(&c);
@@ -2695,8 +2714,9 @@ void first_view(const fs::path& picture) {
     require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "first view: buses");
     p.activateBus(kAudio, kInput, 0, true);
     p.activateBus(kAudio, kOutput, 0, true);
-    // One frame a block, so that some blocks run late on any computer.
-    ProcessSetup setup{kRealtime, kSample32, 1, 48000};
+    // One frame a block at 96 kHz, so that blocks run late on a fast computer
+    // too: each has 10 us, and the hall has twice the taps of its 48 kHz one.
+    ProcessSetup setup{kRealtime, kSample32, 1, 96000};
     require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
             "first view: activate");
     IPlugView* view = c.createView(ViewType::kEditor);
@@ -2707,8 +2727,45 @@ void first_view(const fs::path& picture) {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "first view: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "first view: no window");
-    drop(shown, fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)) /
-                    "concert-hall.txt");
+    // A first file refused: the reason, and both ways to start stay.
+    HWND start_file = item(shown, win::problem_fix), start = item(shown, win::problem_example);
+    drop(shown, fs::temp_directory_path() / "convolver-no-such-filter.wav");
+    require(text(item(shown, win::status)) == L"Load failed" &&
+                text(item(shown, win::problem_headline)).find(L"convolver-no-such-filter.wav") !=
+                    std::wstring::npos &&
+                IsWindowVisible(start_file) && IsWindowVisible(start),
+            "first view: a first file refused: " + utf8(text(item(shown, win::status))) + " | " +
+                utf8(text(item(shown, win::problem_headline))));
+    // Without the examples, Try an Example names the folder it checked.
+    ExamplesFolder examples;
+    {
+        OpenMenu menu(
+            [&](HWND window) {
+                const auto items = reinterpret_cast<HMENU>(SendMessageW(window, MN_GETHMENU, 0, 0));
+                std::array<wchar_t, 1024> said{};
+                GetMenuStringW(items, 0, said.data(), static_cast<int>(said.size()), MF_BYPOSITION);
+                require(GetMenuItemCount(items) == 1 &&
+                            (GetMenuState(items, 0, MF_BYPOSITION) & MF_GRAYED) &&
+                            said.data() == L"No examples found in " + examples.path.wstring(),
+                        "without examples, Try an Example says " + utf8(said.data()));
+            },
+            {VK_ESCAPE});
+        click(start);
+        menu.check("a click on Try an Example without examples");
+        pump();
+    }
+    // An example chosen with a click on the box's button and the menu's keys.
+    examples.fill();
+    {
+        OpenMenu menu([](HWND) {}, {VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+        click(start);
+        menu.check("a click on Try an Example");
+        pump();
+    }
+    require(text(item(shown, win::filter_name)) == L"concert-hall.txt" &&
+                !IsWindowVisible(start_file) && !IsWindowVisible(start),
+            "first view: Concert hall chosen: " + utf8(text(item(shown, win::filter_name))) +
+                " | " + utf8(text(item(shown, win::problem_headline))));
     show_and_wait_for_response(shown);
     const auto kept = [&](const char* part) {
         if (picture.empty())
@@ -2844,7 +2901,7 @@ void first_view(const fs::path& picture) {
     // Late blocks: a notice once there are three, which moves no setting and
     // goes with Clear Peaks.
     require(!IsWindowVisible(item(shown, win::problem_headline)), "first view: a problem");
-    for (int i = 0; i < 100 && !IsWindowVisible(item(shown, win::problem_headline)); ++i) {
+    for (int i = 0; i < 400 && !IsWindowVisible(item(shown, win::problem_headline)); ++i) {
         play(p, 0.1F, 1024, 2, 1);
         tick(shown, win::refresh_timer);
     }
@@ -3738,7 +3795,7 @@ void window_resizing() {
         SetWindowTextW(note, before.c_str());
     }
     // PLUG-111, PLUG-119: Plot options at the end of View's line, at every
-    // width, after it in Tab order.
+    // width (radio_keys() has the Tab order).
     const auto options_at_end = [&](const char* at) {
         HWND options = item(shown, win::response_options);
         const RECT o = own_rect(options), views = own_rect(item(shown, win::response_view));
