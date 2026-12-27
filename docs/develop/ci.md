@@ -753,10 +753,9 @@ another job runs only its own format's tests. The CTest labels select them.
 | Historical extraction tests (`regression.*`, which test only `historical/`) | Native Clang Debug with sanitizers on Linux | Native g++, macOS (CI-86) and Windows; the backend and core-only builds; the plug-in jobs; the candidates |
 | Format and release tests (`vst3.*`, `au.*`, `lv2.*`, `release.*`) | Their format's jobs and the candidates | — |
 
-`native.response` and `native.decay_times` use the analysis library's
-double-precision Ooura transform whichever FFT the engine uses. Run them
-once per compiler and build type in the native backend matrix. Keep
-`native.comparison` on every backend because it renders through the engine.
+`native.response`, `native.decay_times` and `native.comparison` use the
+analysis library's double-precision Ooura transform whichever FFT the engine
+uses. Run them once per compiler and build type in the native backend matrix.
 CTest starts the longer analyses early on a fresh build
 ([measurements](../archive/reviews/2026-12-25-test-audit.md)).
 

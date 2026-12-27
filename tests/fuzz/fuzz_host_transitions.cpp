@@ -7,7 +7,8 @@
 // restores of the filter that plays, callbacks of every size up to the block
 // with any input (nonfinite and out-of-range samples included), resets,
 // bypass, Gain, Mix and Gain mode, mutes and collections, as adapters make
-// them. Checks: process() accepts every callback the processor was built
+// them, and a second filter beside the first (EDGE-4): filled, chosen,
+// matched and removed. Checks: process() accepts every callback the processor was built
 // for, every output sample is finite, and from a reset (or the start) until
 // input other than zero arrives the output is exactly silent, whatever was
 // published meanwhile. A load may be refused; nothing may throw from the
@@ -138,6 +139,39 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         }
     };
 
+    // EDGE-4: the slot asked for, whatever has a filter. A load is for slot 0.
+    const auto beside = [&](unsigned what) {
+        const std::size_t slot = what >> 3 & 1;
+        try {
+            if (what % 8 < 3) {
+                auto p = filter_playback(filter(b, inputs, outputs));
+                p.level_db = (b.next() - 128) / 4.0;
+                p.offset_db = -(b.next() / 8.0);
+                p.delay_frames = b.next() * std::size_t{3};
+                p.at_once = b.next() % 4 == 0;
+                if (what % 8 == 0) {
+                    auto none = unfiltered_playback(host, false, true);
+                    none.plain = true;
+                    none.level_db = 0;
+                    check(processor->publish(processor->prepare(p, slot),
+                                             processor->prepare(none, 1 - slot), what >> 4 & 1));
+                } else {
+                    processor->replace(p, slot);
+                }
+                return;
+            }
+        } catch (const std::exception&) {
+            return; // Refused, as a load is.
+        }
+        if (what % 8 < 6)
+            processor->select(slot);
+        else if (what % 8 == 6)
+            processor->remove(slot);
+        else
+            processor->set_match_levels(slot);
+        check(processor->playing_slot() < 2u && processor->waiting_frames() < 4u * 48000);
+    };
+
     std::vector<float> in_data(inputs * block), out_data(outputs * block);
     std::vector<const float*> in(inputs);
     std::vector<float*> out(outputs);
@@ -203,6 +237,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 const auto after = processor->publications() + (choice >> 1 & 1);
                 processor->set_outputs(plays, after);
                 processor->set_never_unfiltered(choice & 1, after);
+            } else {
+                // EDGE-4: a second filter beside the first.
+                beside(choice >> 1);
             }
             break;
         case 7: // The host restores the state that plays (PLUG-38).

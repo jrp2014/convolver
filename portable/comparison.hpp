@@ -1,47 +1,28 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+// EDGE-4: what a comparison of two filters needs to know of them, worked out
+// off the audio thread from the filters alone.
 #pragma once
 #include "convolver/engine.hpp"
+#include <cmath>
+#include <cstddef>
 #include <optional>
 
 namespace convolver {
-// K-weighted pink noise, relative to the same signal on one channel.
-// A silent path through the whole matrix has no level to match.
+// The loudness of uncorrelated pink noise on every input, K-weighted from
+// 20 Hz to 20 kHz and summed over the outputs, relative to the same noise on
+// one channel. Nothing for a filter more than 100 dB below it, which has no
+// level to match.
 std::optional<double> pink_level_db(const Configuration&);
 
-struct ComparisonFilter {
-    const Configuration& filter; // Needed only through construction of the bank.
-    double gain_db = 0;          // Gain already chosen by the host, before matching.
-};
+// What a filter with one input and one output adds to that when it plays on
+// each of `channels`, and the whole figure of No filter.
+inline double channels_level_db(std::size_t channels) {
+    return 10 * std::log10(static_cast<double>(channels));
+}
 
-// Private wet-only processor. Prepare once off-thread. Selection and processing
-// run on the same audio thread. The caller splits a block at a selection.
-class PreparedComparison {
-  public:
-    // Slot zero plays first. Its partner also runs from the first sample.
-    explicit PreparedComparison(std::span<const ComparisonFilter> filters, bool match = false,
-                                std::size_t partner = 1);
-    std::optional<double> offset_db(std::size_t slot) const;
-    // Choose the other side without playing it. Refuse an invalid slot,
-    // the playing slot or a change during a fade.
-    bool compare_with(std::size_t slot) noexcept;
-    // A ready partner fades at the next sample. A new partner needs
-    // its full tail first. The newest selection replaces a pending
-    // switch during warm-up and waits during a fade.
-    bool select(std::size_t slot) noexcept;
-    // Interleaved as for Engine. Short buffers, overlap or nonfinite input
-    // return false without writing output or advancing either engine.
-    bool process(std::span<const float> in, std::span<float> out, std::size_t frames) noexcept;
-
-  private:
-    struct Slot {
-        Engine engine;
-        std::optional<double> offset;
-        double gain;
-    };
-    std::vector<Slot> slots_;
-    std::vector<float> scratch_;
-    std::size_t active_ = 0, partner_, requested_ = 0, position_ = 0;
-    bool play_requested_ = false, fading_ = false;
-    std::size_t fade_frames_ = 0, warm_remaining_ = 0;
-};
+// How many frames later `other` arrives than `first`, both laid out as they
+// play: the lag at which their K-weighted cross-correlation, summed over the
+// routes they share, is largest in size, whatever its sign. Nothing when they
+// share none.
+std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Configuration& other);
 } // namespace convolver
