@@ -479,6 +479,28 @@ void waits_and_says_so() {
         require(std::abs(played.back() - (opened ? .5f * std::pow(10.f, -.3f) : .25f)) < 1e-4f,
                 "wait: what plays after 1,280 frames is " + std::to_string(played.back()));
     }
+    // The same for a project or preset without a filter, or with a saved
+    // failure, that a file follows at once: the project's file plays at once,
+    // and what played before a preset takes nothing of the preset's Gain.
+    for (const bool opened : {false, true})
+        for (const bool failed : {false, true}) {
+            LoudCase c;
+            const HostInstance::Locked lock(c.core);
+            c.core.install(HostState{LoudCase::tap(.25f)}, {}, mono_host);
+            require(c.core.start(mono_host, 256, c.now, false), "wait: the start failed");
+            c.play(4);
+            HostState none;
+            none.failed = failed;
+            none.settings = HostSettings{12, 1, 0};
+            c.load(std::move(none), false,
+                   opened ? HostRequestKind::session : HostRequestKind::restore);
+            c.load(HostState{second});
+            c.now.gain_db = 12;
+            const auto played = c.play(20).back();
+            require(std::abs(played - (opened ? .5f * std::pow(10.f, .6f) : .25f)) < 1e-4f,
+                    "wait: 1,280 frames after a file that followed an empty state, what plays is " +
+                        std::to_string(played));
+        }
     // A preset whose Gain the host brings itself (LV2): never louder before.
     LoudCase c;
     const HostInstance::Locked lock(c.core);

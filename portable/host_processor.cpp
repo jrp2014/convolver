@@ -776,10 +776,9 @@ struct HostProcessor::Impl {
         published_wait.store(prepared->wait, std::memory_order_relaxed);
         // Settings that came with a filter this one replaces before
         // the audio thread has taken it are in place all the same, so what
-        // plays still keeps its own. One taken meanwhile brings them twice,
-        // which changes nothing.
+        // plays still keeps its own.
         if (!prepared->settings && !prepared->unknown_settings &&
-            adopted.load(std::memory_order_acquire) < latest->number) {
+            pending.load(std::memory_order_acquire) == latest) {
             prepared->settings = latest->settings;
             prepared->unknown_settings = latest->unknown_settings;
         }
