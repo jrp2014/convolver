@@ -25,6 +25,8 @@ void set_test_monitor(TestMonitor monitor) noexcept;
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
 // EDGE-2 step 7: the Response workspace's plot (editor_win_plot.hpp).
 inline constexpr wchar_t plot_class[] = L"ConvolverVST3ResponsePlot";
+// EDGE-20: Speakers' list of outputs (editor_win_outputs.hpp).
+inline constexpr wchar_t outputs_class[] = L"ConvolverVST3Outputs";
 // PLUG-110: the panes in it, which scroll: the body under the top line
 // (only while the host keeps the window shorter than its least height) and,
 // in the body, the workspace shown (whenever it is taller than its room).
@@ -49,12 +51,18 @@ enum Control : int {
     watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
     show_label = 130,  // "Show:" before the bar.
     workspace_first,   // The bar's buttons, workspace_first + i in workspaces' order.
-    // Speakers (PLUG-10): the summary, Clear Peaks, a row for each output,
-    // and the slot that says what the levels measure or what to do.
+    // Speakers (PLUG-10, EDGE-20): the summary and Clear Peaks; the box for
+    // unfiltered sound, Clear Solo and Reset All Alignment…; the list of
+    // outputs (its buttons are outputs_first + output_stride * i + an
+    // OutputPart); the Adjust box; and the line under it that says what
+    // the levels measure or what to do.
     output_summary = 140,
     clear_peaks,
-    output_rows,
-    output_advice,
+    never_unfiltered,
+    clear_solo,
+    reset_all,
+    outputs_list,
+    output_line,
     // Details: which instance this is; then Host and signal (audio_heading,
     // audio_rows) and Technical details (reference_toggle on).
     title = 150,
@@ -114,7 +122,24 @@ enum Control : int {
     log,
     reference,
     response_legend_first = 500,
+    // The Adjust box, for the output selected.
+    adjust_heading = 800,
+    reset_one,
+    adjust_name_label,
+    adjust_name,
+    adjust_polarity_label,
+    adjust_polarity,
+    adjust_trim_label,
+    adjust_trim,
+    adjust_trim_unit,
+    adjust_delay_label,
+    adjust_delay,
+    adjust_delay_unit,
+    adjust_delay_other,
+    outputs_first = 2000,
 };
+enum OutputPart : int { output_select = 0, output_mute, output_solo };
+inline constexpr int output_stride = 3;
 enum SettingPart : int { label = 0, control, value, unit, low, high };
 inline constexpr int setting_stride = 10;
 

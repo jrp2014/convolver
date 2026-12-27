@@ -7,15 +7,6 @@
 
 using namespace convolver::view;
 
-namespace {
-bool plain_escape(NSEvent* event) {
-    return event.type == NSEventTypeKeyDown &&
-           !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
-                                    NSEventModifierFlagOption | NSEventModifierFlagShift)) &&
-           [event.charactersIgnoringModifiers isEqualToString:@"\033"];
-}
-} // namespace
-
 @implementation CONVOLVER_SETTING
 - (NSString*)name {
     switch (_kind) {

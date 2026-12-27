@@ -212,6 +212,22 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
       return AudioUnitSetProperty(unit, convolver::au::reset_meters_property,
                                   kAudioUnitScope_Global, 0, &any, sizeof any) == noErr;
     };
+    // EDGE-20: what the user does to the outputs goes to the unit as bytes, so
+    // this works with the unit in another process too. The reason for a
+    // refusal is found here first, since the property's answer has no words.
+    view.outputEdit = ^convolver::Advice(const convolver::OutputEdit& edit) {
+        auto refused = convolver::output_edit_error(edit);
+        if (!refused.empty())
+            return refused;
+        const std::string bytes = convolver::encode_output_edit(edit);
+        NSData* data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+        CFDataRef value = (__bridge CFDataRef)data;
+        if (AudioUnitSetProperty(unit, convolver::au::edit_outputs_property, kAudioUnitScope_Global,
+                                 0, &value, sizeof value) == noErr)
+            return {};
+        return {.problem = "The plug-in could not make this change",
+                .fix = "Reload the filter and try again."};
+    };
     // EDGE-2 step 7: Response reads the analysis's state each refresh
     // (response_state_property), and the response itself only when it is
     // ready for a filter it has not read (response_property), as values, so

@@ -5282,6 +5282,45 @@ void chosen_before_host_plays() {
     p.setActive(false);
     disconnect_and_terminate(p, c);
 }
+// EDGE-20: an edit the window makes to the outputs plays, is in the next
+// report and marks the project changed, also for a host without setDirty; a
+// solo does all but the last, and a refused edit nothing.
+void window_output_edits(bool offers_dirty) {
+    using Kind = convolver::OutputEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    handler.offers_dirty = offers_dirty;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "output edits");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    activate_processing(p, setup, "output edits activate");
+    const auto told = [&] { // Since the last call.
+        const bool gesture = handler.edits.size() == 3 && handler.edits[1].id == latency_id;
+        const bool heard = offers_dirty ? handler.dirty == 1 && handler.edits.empty() : gesture;
+        require(heard || (handler.dirty == 0 && handler.edits.empty()), "an unexpected edit");
+        handler.dirty = 0;
+        handler.edits.clear();
+        return heard;
+    };
+    static_cast<void>(c.report());
+    told();
+    require(c.edit_outputs({Kind::mute, 0, true}).empty() && told(), "a mute");
+    const auto muted = [&] {
+        const auto now = shown(c.report()).speaker_settings.settings;
+        return now && now->front().muted;
+    };
+    require(muted(), "a mute is not in the report");
+    require(saved_state(p, "save a mute").outputs->front().muted, "a mute is not saved");
+    require(c.edit_outputs({Kind::solo, 1, true}).empty() && !told() &&
+                shown(c.report()).speaker_settings.soloed == std::vector<std::size_t>{1},
+            "a solo");
+    require(!c.edit_outputs({Kind::trim, 1, false, 3}).empty() && !told(), "a trim that raises");
+    require(c.edit_outputs({Kind::mute, 0, true}).empty() && !told(), "muted already");
+    p.setActive(false);
+    disconnect_and_terminate(p, c);
+    require(!c.edit_outputs({Kind::mute, 0, false}).empty(), "an edit with no plug-in to reach");
+}
 // VST3-17: a host without IComponentHandler2 (Audacity 4.0.2) stores the
 // state only after the plug-in reports an edit, so an accepted file is
 // reported as one edit of Latency that keeps its value: begin, perform with
@@ -7690,6 +7729,8 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"list_window_entry", list_window_entry},
         {"reservoir_reopen", reservoir_reopen},
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
+        {"window_output_edits", [] { window_output_edits(true); }},
+        {"window_output_edits_without_set_dirty", [] { window_output_edits(false); }},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
         {"bypass_handoff", bypass_handoff},

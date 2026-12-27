@@ -295,6 +295,30 @@ Advice HostInstance::set_never_unfiltered(bool on) {
                           [&] { return filter.set_never_unfiltered(on, host()); });
 }
 
+OutputEdited HostInstance::edit_outputs(const OutputEdit& edit) {
+    if (auto why = output_edit_error(edit); !why.empty())
+        return {std::move(why), false};
+    if (edit.kind == OutputEdit::Kind::note_read) {
+        filter.outputs_note_read();
+        return {};
+    }
+    const auto& now = filter.outputs();
+    auto next = edited(now, edit);
+    if (next.soloed != now.soloed) {
+        set_soloed(std::move(next.soloed)); // Never saved.
+        return {};
+    }
+    Advice refused;
+    if (next.never_unfiltered != now.never_unfiltered)
+        refused = set_never_unfiltered(next.never_unfiltered.value_or(false));
+    else if (next.settings != now.settings)
+        refused = set_outputs(std::move(*next.settings));
+    else
+        return {};
+    const bool changed = refused.empty();
+    return {std::move(refused), changed};
+}
+
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
     turned_down_db_.reset();
     if (auto* p = host())

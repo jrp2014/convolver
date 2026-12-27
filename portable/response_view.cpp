@@ -3,6 +3,7 @@
 #include "response_view.hpp"
 #include "decimal_text.hpp"
 #include "host_log.hpp"
+#include "outputs_view.hpp"
 #include "recent_files.hpp"
 #include "replace_file.hpp"
 #include "window_model.hpp"
@@ -54,19 +55,26 @@ std::string level_text_plain(double db) {
 
 // --- Effective response ------------------------------------------------------
 
-// The response as it plays: each output's gain applied (a scale, so a
-// change redraws without analysing again). The envelope and the decay
-// curves are relative to their own peaks and stay as they are.
-FilterResponse with_gain(const FilterResponse& r, double gain_db) {
+// The frames by which an instance delays output `c`.
+std::size_t added_delay(const HostOutputs& speakers, std::size_t c, int rate) {
+    return speakers.play(c, rate).delay;
+}
+// The response as it plays: the gain and each output's trim, polarity and
+// delay applied (a scale and a shift, so a change redraws without analysing
+// again). The envelope and the decay curves are relative to their own peaks
+// and stay as they are: what draws them starts them after added_delay().
+FilterResponse as_played(const FilterResponse& r, double gain_db, const HostOutputs& speakers) {
     FilterResponse e = r;
-    if (gain_db == 0)
-        return e;
-    const double g = std::pow(10.0, gain_db / 20);
-    const auto shift = [&](std::vector<float>& db) {
-        for (auto& v : db)
-            v = static_cast<float>(v + gain_db);
-    };
     for (auto& p : e.pairs) {
+        const auto setting = speakers.settings && p.output < speakers.settings->size()
+                                 ? (*speakers.settings)[p.output]
+                                 : HostOutputSettings{};
+        const double db = gain_db + setting.trim_db;
+        const double g = std::pow(10.0, db / 20) * (setting.inverted ? -1 : 1);
+        const auto shift = [&](std::vector<float>& levels) {
+            for (auto& v : levels)
+                v = static_cast<float>(v + db);
+        };
         shift(p.magnitude_db);
         for (auto& v : p.start)
             v = static_cast<float>(v * g);
@@ -75,6 +83,21 @@ FilterResponse with_gain(const FilterResponse& r, double gain_db) {
         for (auto& path : p.paths) {
             shift(path.magnitude_db);
             path.gain *= g;
+        }
+        if (setting.inverted)
+            for (auto& v : p.phase_deg)
+                v += v > 0 ? -180 : 180;
+        if (const auto delay = added_delay(speakers, p.output, r.sample_rate)) {
+            for (auto* frame : {&p.delay_frames, &p.frames, &p.start_frame, &p.first_arrival_frame,
+                                &p.peak_frame, &p.end_60_db_frame})
+                *frame += delay;
+            for (auto& v : p.group_delay_ms)
+                v += 1000. * static_cast<double>(delay) / r.sample_rate;
+            for (auto& band : p.decay) {
+                band.limit_frames += delay;
+                if (band.floor_frames)
+                    *band.floor_frames += delay;
+            }
         }
     }
     return e;
@@ -230,12 +253,6 @@ const PairResponse* find_pair(const FilterResponse& r, std::size_t in, std::size
         if (p.input == in && p.output == out)
             return &p;
     return nullptr;
-}
-
-std::string output_label(const std::vector<HostOutput>& outputs, std::size_t o) {
-    if (o < outputs.size() && !outputs[o].speaker.empty())
-        return outputs[o].speaker;
-    return "Out " + std::to_string(o + 1);
 }
 
 // The summary's sentence after "In 1 to Out 2: ", headed by the speaker.
@@ -518,6 +535,7 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         return s;
     s.filter_name = report->filter_name;
     s.outputs = report->outputs;
+    s.speakers = report->speaker_settings;
     switch (gain_display(gain_mode, report->reported_gain_mode)) {
     case GainDisplay::manual:
         s.gain_db = std::isfinite(gain_db) ? gain_db : 0;
@@ -619,7 +637,19 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     // The mode shown and what the caption says of it.
     const bool effective = !prefs.filter_only && source.gain_known;
     const FilterResponse shown =
-        effective ? with_gain(*source.response, source.gain_db) : *source.response;
+        effective ? as_played(*source.response, source.gain_db, source.speakers) : *source.response;
+    // Why a speaker that would play is not heard; empty when it is.
+    const auto silenced = [&](std::size_t o) -> std::string {
+        const auto& own = source.speakers;
+        if (!effective)
+            return {};
+        if (own.settings && o < own.settings->size() && (*own.settings)[o].muted)
+            return "muted";
+        return own.soloed.empty() || std::ranges::binary_search(own.soloed, o) ? "" : "not soloed";
+    };
+    const auto name_of = [&](std::size_t o) {
+        return speaker_name(source.outputs, source.speakers, o);
+    };
     if (prefs.filter_only)
         c.caption = "The filter as designed, with its routing gains and delays and nothing "
                     "after it.";
@@ -627,7 +657,9 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         c.caption = "The filter as designed: waiting for the gain this Gain mode plays at.";
     else
         c.caption =
-            "As each speaker receives it, at the gain it plays at (" + level(source.gain_db) + ").";
+            std::string("As each speaker receives it, ") +
+            (detail::outputs_words(source.speakers, 0).empty() ? "" : "with its alignment, ") +
+            "at the gain it plays at (" + level(source.gain_db) + ").";
     // What is heard, where it is not what the plot shows. A Gain mode's
     // figure is pending for a moment only and the Gain row says so, so it
     // brings no words into the first view.
@@ -695,14 +727,16 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         const auto& p = *pairs[k];
         LegendEntry e;
         e.output = p.output;
-        e.label = output_label(source.outputs, p.output);
+        e.label = name_of(p.output);
         e.colour = static_cast<CurveColour>(k % curve_colours);
         e.dash = static_cast<LineDash>(k % curve_colours);
         e.selected = p.output == c.output;
         if (p.silent)
             e.note = "silent";
-        else
+        else {
             drawn.push_back(&p);
+            e.note = silenced(p.output);
+        }
         c.legend.push_back(std::move(e));
     }
     // More than eight: the first seven and the selected one.
@@ -713,7 +747,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         else
             kept.push_back(drawn[most_curves - 1]);
         for (auto& e : c.legend)
-            if (e.note.empty() &&
+            if (e.note != "silent" &&
                 !std::ranges::any_of(kept, [&](auto* d) { return d->output == e.output; }))
                 e.note = "not drawn: select it to draw it";
         drawn = std::move(kept);
@@ -721,7 +755,11 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     const auto entry = [&](std::size_t output) -> const LegendEntry& {
         return *std::ranges::find(c.legend, output, &LegendEntry::output);
     };
-    const auto label = [&](std::size_t output) { return entry(output).label; };
+    // "Left treble", or "Left treble (muted)" while it is not heard.
+    const auto label = [&](std::size_t output) {
+        const auto why = silenced(output);
+        return entry(output).label + (why.empty() ? "" : " (" + why + ")");
+    };
     std::string names;
     for (std::size_t k = 0; k < drawn.size(); ++k)
         names += (k == 0 ? "" : k + 1 == drawn.size() ? " and " : ", ") + label(drawn[k]->output);
@@ -741,12 +779,12 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     const auto curve = [&](const PairResponse& p) {
         PlotCurve k;
         const auto& e = entry(p.output);
-        k.label = e.label;
+        k.label = label(p.output);
         k.colour = e.colour;
         k.dash = e.dash;
         k.output = p.output;
         k.width = e.selected ? 2.5 : 1.5;
-        k.faint = !e.selected && drawn.size() > 1;
+        k.faint = (!e.selected && drawn.size() > 1) || !silenced(p.output).empty();
         return k;
     };
     // The selected speaker last, so it is drawn on top.
@@ -802,6 +840,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         if (cells.cells.size() >= 2)
             for (std::size_t a = 0; a < drawn.size(); ++a)
                 for (std::size_t b = a + 1; b < drawn.size(); ++b) {
+                    if (!silenced(drawn[a]->output).empty() || !silenced(drawn[b]->output).empty())
+                        continue; // Only one of the two is heard.
                     const auto& va = levels[drawn[a]->output];
                     const auto& vb = levels[drawn[b]->output];
                     if (va.empty() || vb.empty())
@@ -925,8 +965,12 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             double to = 0, low = 0;
             for (const auto* p : drawn) {
                 auto k = curve(*p);
+                const double from = effective ? static_cast<double>(added_delay(
+                                                    source.speakers, p->output, shown.sample_rate))
+                                              : 0;
                 for (std::size_t n = 0; n < p->envelope_db.size(); ++n) {
-                    k.x.push_back(static_cast<double>(n) * p->envelope_frames_per_column / rate);
+                    k.x.push_back((from + static_cast<double>(n) * p->envelope_frames_per_column) /
+                                  rate);
                     const double v = p->envelope_db[n];
                     k.y.push_back(std::isfinite(v) ? v : nan);
                     if (std::isfinite(v))
@@ -948,12 +992,18 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         double to = 0, low = 0, high = 0;
         const auto add = [&](const PairResponse& p, std::size_t band, PlotCurve k) {
             const auto& curve_db = p.decay_db[band];
-            const auto limit = p.decay[band].limit_frames;
+            const auto from =
+                effective ? added_delay(source.speakers, p.output, shown.sample_rate) : 0;
+            const auto limit = p.decay[band].limit_frames - from;
             if (curve_db.empty() || !p.decay[band].analysed)
                 return;
+            if (from) { // Everything is still to come.
+                k.x.push_back(0);
+                k.y.push_back(curve_db.front());
+            }
             for (std::size_t n = 0; n < curve_db.size(); ++n) {
                 const auto frame =
-                    static_cast<double>(decay_curve_frame(n, limit, curve_db.size()));
+                    static_cast<double>(from + decay_curve_frame(n, limit, curve_db.size()));
                 k.x.push_back(frame / rate);
                 const double v = curve_db[n];
                 k.y.push_back(std::isfinite(v) ? v : nan);
@@ -1024,7 +1074,7 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         for (const auto i : inputs)
             c.routing.rows.push_back("In " + std::to_string(i + 1));
         for (const auto o : outs)
-            c.routing.columns.push_back(output_label(source.outputs, o));
+            c.routing.columns.push_back(name_of(o));
         c.routing.cells.assign(inputs.size(), std::vector<std::string>(outs.size()));
         for (std::size_t n = 0; n < designed.pairs.size(); ++n) {
             const auto& p = designed.pairs[n];
@@ -1061,12 +1111,14 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         } else {
             c.finding.headline =
                 headed(view_summary(summary_of(selected), c.view), selected, label(c.output));
-            interpret(c.finding, c.view, selected, levels[c.output], cells, rate);
+            // How long the filter rings, and how its decay reads, are its own.
+            const auto& own = *find_pair(*source.response, c.input, c.output);
+            interpret(c.finding, c.view, own, levels[c.output], cells, rate);
             if (c.view == ResponseView::decay) {
                 // PLUG-119: the figures move behind More, whole. Headed by
                 // the speaker only where there is another to tell it from.
                 c.finding.more.push_back(std::move(c.finding.headline));
-                auto [words, fitted] = decay_finding(selected, shown.sample_rate);
+                auto [words, fitted] = decay_finding(own, shown.sample_rate);
                 if (!fitted.empty())
                     c.finding.more.push_back(std::move(fitted));
                 if (c.legend.size() > 1) {

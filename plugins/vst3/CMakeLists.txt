@@ -86,8 +86,8 @@ if(APPLE)
     set(mac_editor "${PROJECT_SOURCE_DIR}/plugins/editor/mac")
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor.mm"
         "${mac_editor}/diagnostic_view.mm" "${mac_editor}/setting_rows.mm"
-        "${mac_editor}/response_workspace.mm")
-    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverVST3FlippedView_${vst3_class_version};CONVOLVER_EDGE_CUE=ConvolverVST3EdgeCue_${vst3_class_version}")
+        "${mac_editor}/response_workspace.mm" "${mac_editor}/outputs_workspace.mm")
+    set(vst3_view_classes "CONVOLVER_DIAGNOSTIC_VIEW=ConvolverVST3View_${vst3_class_version};CONVOLVER_SETTING_ROWS=ConvolverVST3SettingRows_${vst3_class_version};CONVOLVER_SETTING=ConvolverVST3Setting_${vst3_class_version};CONVOLVER_RESPONSE_PLOT=ConvolverVST3ResponsePlot_${vst3_class_version};CONVOLVER_RESPONSE_WORKSPACE=ConvolverVST3ResponseWorkspace_${vst3_class_version};CONVOLVER_OUTPUT_ROW=ConvolverVST3OutputRow_${vst3_class_version};CONVOLVER_OUTPUTS_WORKSPACE=ConvolverVST3OutputsWorkspace_${vst3_class_version};CONVOLVER_FLIPPED_VIEW=ConvolverVST3FlippedView_${vst3_class_version};CONVOLVER_EDGE_CUE=ConvolverVST3EdgeCue_${vst3_class_version}")
     set_source_files_properties(${vst3_editor_sources} PROPERTIES
         COMPILE_OPTIONS "-fobjc-arc"
         COMPILE_DEFINITIONS "${vst3_view_classes}"
@@ -95,6 +95,7 @@ if(APPLE)
 elseif(WIN32)
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_win.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/editor_win_access.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/editor_win_outputs.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/editor_win_plot.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/editor_win_shell.cpp")
     if(MSVC)
@@ -308,7 +309,10 @@ if(CONVOLVER_BUILD_TESTS)
         add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
             "${CMAKE_CURRENT_BINARY_DIR}/${editor_picture}")
-        set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
+        # The Intel macOS candidate needed 132 s for most of it, beside the
+        # lifecycle tests (27 December 2026). On macOS the test says after
+        # 240 s what it is waiting for.
+        set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 300)
     elseif(CONVOLVER_BUILD_LINUX_WINDOW)
         # PLUG-112, VST3-13: the view with this test as the host and
         # the scripted window program, which is beside the test, where the

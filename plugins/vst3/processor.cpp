@@ -679,6 +679,15 @@ LoadAnswer Processor::load_chosen(const ChosenLoad& chosen) {
     core_.write_log();
     return answer;
 }
+OutputEdited Processor::edit_outputs(const OutputEdit& edit) {
+    OutputEdited done;
+    {
+        const Locked lock(*this);
+        done = core_.edit_outputs(edit);
+    }
+    core_.write_log();
+    return done;
+}
 std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
     {
         const Locked lock(*this);

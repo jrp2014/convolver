@@ -211,6 +211,7 @@ void what_a_load_changes() {
         i.load(HostState{}, kind);
         require(kept(), "a state with no filter");
         i.load(state(straight()), kind);
+        i.core.filter.outputs_note_read();
     }
     // Only what a state records is changed: here the box alone, then the
     // settings alone.
@@ -219,8 +220,14 @@ void what_a_load_changes() {
                 i.core.filter.outputs().never_unfiltered == false,
             "a state that records the box");
     require_text(i.core.filter.outputs_note(), "turned Never play unfiltered sound off");
-    require(i.core.set_never_unfiltered(true).empty() && i.core.filter.outputs_note().empty(),
-            "a later change clears the note");
+    // Until it is read: another change, a cleared solo above all, can be what
+    // makes it heard.
+    require(i.core.set_never_unfiltered(true).empty(), "the box ticked again");
+    i.core.set_soloed({0});
+    i.core.set_soloed({0, 2});
+    require_text(i.core.filter.outputs_note(), "turned Never play unfiltered sound off");
+    i.core.filter.outputs_note_read();
+    require(i.core.filter.outputs_note().empty(), "a note read");
     i.log();
     i.load(state(straight(), Outputs{trimmed(-1)}));
     require(i.core.filter.outputs().settings == Outputs{trimmed(-1)} &&
@@ -230,8 +237,25 @@ void what_a_load_changes() {
             "a lifted mute is named: " + i.core.filter.outputs_note());
     require_text(i.log(), "The project or preset unmuted Out 1, Left treble. Speaker settings: "
                           "Out 1: \u22121.0 dB. Soloed: Out 1; Out 3.");
+    // Unread, it outlives a load with nothing to say, and joins the next's.
+    // A mute that is back is no longer news.
+    i.core.filter.outputs_note_read();
+    require(i.core.set_never_unfiltered(true).empty() &&
+                i.core.set_outputs({muted(), muted()}).empty(),
+            "two mutes");
+    i.load(state(straight(), Outputs{{}, muted()}));
+    i.load(state(straight()));
+    require(i.core.filter.outputs_note() == "The project or preset unmuted Out 1." &&
+                i.core.filter.outputs_load_note().empty(),
+            "an unread note after another load: " + i.core.filter.outputs_note());
+    i.load(state(straight(), Outputs{muted(), {}}, false));
+    require(i.core.filter.outputs_note().starts_with(
+                "The project or preset unmuted Out 2. The project or preset turned Never"),
+            "notes joined: " + i.core.filter.outputs_note());
     // A project the host opens starts afresh, but for what it records.
+    i.core.set_soloed({0, 2});
     i.load(state(straight()), HostRequestKind::session);
+    require(i.core.filter.outputs_note().empty(), "a note after a session");
     require(i.core.filter.outputs() == HostOutputs{} && settled(i.playing()) == Levels(4, 1),
             "a session that says nothing");
     i.load(state(straight(), mine, true), HostRequestKind::session);
@@ -545,6 +569,7 @@ void another_routing() {
                 "The speaker settings stay as they were (Out 1: muted; Out 6: \u22123.0 dB). This "
                 "filter feeds its outputs differently, so check them.",
             i.core.filter.outputs_note());
+    i.core.filter.outputs_note_read();
     // A route of no gain feeds nothing.
     auto same = crossover();
     same.paths[0].inputs.push_back({3, 0});
@@ -711,11 +736,12 @@ void refusals() {
                 "a value out of range was taken");
         return why.problem + " " + why.cause + " " + why.fix;
     };
-    require(refused(trimmed(2)) ==
-                "the trim of Out 2 must be from \u221224.0 dB to 0.0 dB Trim only lowers a "
-                "speaker. To raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain "
-                "by 2.0 dB.",
-            "a positive trim: " + refused(trimmed(2)));
+    require(
+        refused(trimmed(2)) ==
+            "the trim of Out 2 must be from \u221224.0 dB to 0.0 dB Trim only lowers a "
+            "speaker. To raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain, in "
+            "Manual, by 2.0 dB.",
+        "a positive trim: " + refused(trimmed(2)));
     require_text(refused(trimmed(-24.1)), "the trim of Out 2");
     require_text(refused(trimmed(std::nan(""))), "the trim of Out 2");
     for (const double ms : {-.1, 50.1, std::nan("")})
@@ -779,6 +805,109 @@ void in_words() {
                                      [](const auto& r) { return has(r.first, "Speaker sett"); }),
             "words for settings nobody made");
 }
+
+// What a window's edits do, each to the settings held when it arrives.
+void window_edits() {
+    using Kind = OutputEdit::Kind;
+    Instance i;
+    i.load(state(straight()));
+    const auto edit = [&](OutputEdit e) { return i.core.edit_outputs(e); };
+    const auto changed = [](const OutputEdited& e) { return e.refused.empty() && e.project; };
+    const auto unchanged = [](const OutputEdited& e) { return e.refused.empty() && !e.project; };
+    // What is neutral already does not count as adjusting an output.
+    for (const auto kind :
+         {Kind::mute, Kind::polarity, Kind::trim, Kind::delay, Kind::name, Kind::reset,
+          Kind::reset_all, Kind::solo, Kind::clear_solo, Kind::protect, Kind::note_read})
+        require(unchanged(edit({kind, 2})), "an edit that changes nothing");
+    require(i.core.filter.outputs() == HostOutputs{}, "nothing was adjusted");
+
+    require(changed(edit({Kind::mute, 1, true})) && changed(edit({Kind::trim, 0, false, -6})) &&
+                changed(edit({Kind::polarity, 3, true})) &&
+                changed(edit({Kind::name, 3, false, 0, "Right treble"})),
+            "edits");
+    require_text(i.log(), "Out 4, Right treble: inverted.");
+    const auto half = level(std::pow(10.F, -.3F));
+    require(settled(i.playing()) == Levels({half, 0, 1, -1}), "the edits play");
+    // Named, not written inside the checks: GCC 15 warns falsely of a dangling
+    // pointer to a list built there.
+    HostOutputSettings delayed, inverted;
+    delayed.delay_ms = 1;
+    inverted.name = "Right treble";
+    inverted.inverted = true;
+    const Outputs each{trimmed(-6), muted(), delayed, inverted};
+    require(changed(edit({Kind::delay, 2, false, 1})) && i.core.filter.outputs().settings == each,
+            "each keeps the others");
+
+    // Solo is not the project's.
+    require(unchanged(edit({Kind::solo, 3, true})) && unchanged(edit({Kind::solo, 1, true})) &&
+                i.core.filter.outputs().soloed == std::vector<std::size_t>{1, 3},
+            "two soloed");
+    require(settled(i.playing()) == Levels({0, 0, 0, -1}), "a muted output stays silent soloed");
+    require(unchanged(edit({Kind::solo, 3, false})) &&
+                i.core.filter.outputs().soloed == std::vector<std::size_t>{1},
+            "one solo ended");
+    require(unchanged(edit({Kind::clear_solo})) && i.core.filter.outputs().soloed.empty(),
+            "every solo ended");
+
+    // Refused, changing nothing.
+    const auto before = i.core.filter.outputs();
+    for (const auto& e : std::vector<OutputEdit>{{Kind::trim, 0, false, 1},
+                                                 {Kind::trim, 0, false, std::nan("")},
+                                                 {Kind::delay, 0, false, 51},
+                                                 {Kind::name, 0, false, 0, "a\nb"},
+                                                 {Kind::mute, max_host_outputs, true}}) {
+        const auto done = edit(e);
+        require(!done.refused.empty() && !done.refused.fix.empty() && !done.project,
+                "an edit out of range");
+    }
+    require(i.core.filter.outputs() == before, "a refused edit changed something");
+
+    // Reset keeps the names, and that the project was adjusted.
+    require(changed(edit({Kind::reset, 1})) && !(*i.core.filter.outputs().settings)[1].muted &&
+                (*i.core.filter.outputs().settings)[0] == trimmed(-6),
+            "one output reset");
+    require(changed(edit({Kind::reset_all})), "all reset");
+    HostOutputSettings name;
+    name.name = "Right treble";
+    const Outputs named{{}, {}, {}, name}, neutral{{}};
+    require(i.core.filter.outputs().settings == named && settled(i.playing()) == Levels(4, 1),
+            "a name outlives a reset");
+    require(changed(edit({Kind::name, 3})) && i.core.filter.outputs().settings == neutral &&
+                version(saved(i.core.filter)) == 7,
+            "neutral again, and saved so");
+
+    // The box, and a load's note.
+    require(changed(edit({Kind::protect, 0, true})) && unchanged(edit({Kind::protect, 0, true})) &&
+                changed(edit({Kind::protect})) && i.core.filter.outputs().never_unfiltered == false,
+            "the box");
+    require(changed(edit({Kind::mute, 0, true})), "a mute");
+    i.load(state(straight(), Outputs{{}}));
+    const auto revision = i.core.filter.revision();
+    require(!i.core.filter.outputs_note().empty() && unchanged(edit({Kind::note_read})) &&
+                i.core.filter.outputs_note().empty() && i.core.filter.revision() != revision,
+            "a note read");
+}
+
+// An edit as the Audio Unit's window sends it.
+void encoded_edits() {
+    const OutputEdit edit{OutputEdit::Kind::delay, 255, true, 12.5, "Left"};
+    const auto bytes = encode_output_edit(edit);
+    require(decode_output_edit(bytes) == edit &&
+                decode_output_edit(encode_output_edit({})) == OutputEdit{},
+            "an edit does not read back");
+    for (std::size_t n = 0; n + 4 < bytes.size(); ++n)
+        require(!decode_output_edit(std::string_view(bytes).substr(0, n)), "an edit cut short");
+    const auto with = [&](std::size_t at, char value) {
+        auto other = bytes;
+        other[at] = value;
+        return decode_output_edit(other).has_value();
+    };
+    require(!with(0, 2) && !with(1, 11) && !with(1, '\xff') && !with(2, 2) && !with(4, 1) &&
+                !with(10, 1),
+            "a damaged edit was read");
+    require(!decode_output_edit(bytes + std::string(max_output_name_bytes, 'x')),
+            "a name too long was read");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -802,6 +931,8 @@ int main(int argc, char** argv) {
             {"sizes", sizes},
             {"refusals", refusals},
             {"in_words", in_words},
+            {"window_edits", window_edits},
+            {"encoded_edits", encoded_edits},
         },
         argc, argv);
     if (failed)

@@ -216,38 +216,20 @@ void select_response_view(HWND shown, HWND views, WPARAM index) {
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::response_view, CBN_SELCHANGE),
                  reinterpret_cast<LPARAM>(views));
 }
-// Plays `blocks` blocks of 512 frames at `level` through the mono
-// processor, as a host's audio thread does, so the meters move. With the
-// Latency of 1024 the window sets, a level reaches the outputs two blocks
-// later: three blocks show it. `channels`: those of a wider processor, each
-// at `level`.
-// `frames`: fewer than 512, for a processor that takes no more.
-void play(Processor& p, float level, int blocks = 1, int channels = 1, int frames = 512) {
-    const auto n = static_cast<std::size_t>(channels);
-    std::vector<float> in(512, level), out(512 * n, 0.f);
-    std::vector<float*> ins(n, in.data()), outs(n);
-    for (std::size_t i = 0; i < n; ++i)
-        outs[i] = out.data() + 512 * i;
-    AudioBusBuffers input{}, output{};
-    input.numChannels = output.numChannels = channels;
-    input.channelBuffers32 = ins.data();
-    output.channelBuffers32 = outs.data();
-    ProcessData data{};
-    data.processMode = kRealtime;
-    data.symbolicSampleSize = kSample32;
-    data.numSamples = frames;
-    data.numInputs = data.numOutputs = 1;
-    data.inputs = &input;
-    data.outputs = &output;
-    for (int i = 0; i < blocks; ++i)
-        require(p.process(data) == kResultOk, "process");
+// EDGE-20: a part of Speakers' row `i`, and what is painted under its name,
+// as its tooltip and screen readers have it: the level, then the details.
+HWND output_part(HWND view, int i, int part) {
+    return item(view, win::outputs_first + win::output_stride * i + part);
+}
+std::wstring row_words(HWND view, int i) {
+    return tip_text(view, output_part(view, i, win::output_select));
 }
 // The bar's name for Speakers: Outputs while no output has a speaker's
-// name, as the rows show (a speaker's column makes two tabs on a line).
+// name, as the rows show ("Front left · Out 1").
 std::wstring speakers_word(HWND view) {
-    const auto rows = text(item(view, win::output_rows));
-    const auto first = rows.substr(0, rows.find(L'\r'));
-    return std::ranges::count(first, L'\t') >= 2 ? L"Speakers" : L"Outputs";
+    return text(output_part(view, 0, win::output_select)).find(L'\u00B7') != std::wstring::npos
+               ? L"Speakers"
+               : L"Outputs";
 }
 RECT own_rect(HWND control) {
     RECT r{};
@@ -384,8 +366,12 @@ void drop(HWND view, const fs::path& file) {
 
 std::wstring clipboard() {
     std::wstring out;
-    if (!OpenClipboard(nullptr))
-        return out;
+    // Another program may hold it for a moment.
+    for (int i = 0; !OpenClipboard(nullptr); ++i) {
+        if (i == 40)
+            return out;
+        Sleep(25);
+    }
     if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
         if (const auto* chars = static_cast<const wchar_t*>(GlobalLock(data))) {
             out = chars;
@@ -989,6 +975,12 @@ void keep_picture(HWND host, const fs::path& file, HWND menu = nullptr) {
     std::cout << "the window's picture: " << file.string() << '\n';
 }
 
+// A picture's file beside `picture`, named after it and `part`.
+fs::path beside(const fs::path& picture, const std::string& part) {
+    auto file = picture;
+    return file.replace_filename(picture.stem().string() + part + picture.extension().string());
+}
+
 // A plain top-level window, as a host's plug-in window.
 HWND host_window(int w, int h) {
     static const ATOM host_class = [] {
@@ -1190,10 +1182,10 @@ void window(const fs::path& picture) {
                     IsWindowVisible(item(shown, win::clear_peaks)) &&
                     IsWindowEnabled(item(shown, win::clear_peaks)) &&
                     summary.find(L"no samples over full scale") != std::wstring::npos &&
-                    text(item(shown, win::output_rows)).find(L"Out 1\t") == 0 &&
-                    IsWindowVisible(item(shown, win::output_advice)) &&
-                    !text(item(shown, win::output_advice)).empty(),
-                "Speakers: " + utf8(summary) + " | " + utf8(text(item(shown, win::output_rows))));
+                    text(output_part(shown, 0, win::output_select)).ends_with(L"Out 1") &&
+                    IsWindowVisible(item(shown, win::output_line)) &&
+                    !text(item(shown, win::output_line)).empty(),
+                "Speakers: " + utf8(summary) + " | " + utf8(row_words(shown, 0)));
         click(item(shown, win::clear_peaks));
         pump();
         require(text(item(shown, win::output_summary)).find(L" in 0.0 s;") != std::wstring::npos,
@@ -1648,39 +1640,30 @@ void window(const fs::path& picture) {
             "after bypass: " + utf8(text(item(shown, win::status))));
 
     // PLUG-102 (jrp's review of #675): a meter refresh changes only
-    // Speakers' words. The window keeps its size and place, a selection
-    // in the rows holds their words back until it goes, and samples over
+    // Speakers' words. The window keeps its size and place, and samples over
     // full scale show in Speakers and on its button in the bar, moving
     // nothing; Clear Peaks puts it back.
     {
-        HWND rows = item(shown, win::output_rows);
+        HWND row = output_part(shown, 0, win::output_select);
         HWND speakers = item(shown, win::workspace_first + 1);
         play(p, 0.25f, 3);
         tick(shown, win::refresh_timer);
         const RECT steady = own_rect(shown);
-        require(text(rows).find(L"dBFS now") != std::wstring::npos &&
-                    text(rows).find(L'\t') != std::wstring::npos,
-                "Speakers while playing: " + utf8(text(rows)));
-        SetFocus(rows);
-        SendMessageW(rows, EM_SETSEL, 0, 3);
-        const auto held = text(rows);
+        const auto quiet = row_words(shown, 0);
+        const RECT at = own_rect(row);
+        require(quiet.find(L"dBFS now") != std::wstring::npos,
+                "Speakers while playing: " + utf8(quiet));
+        SetFocus(row);
         play(p, 0.5f, 3);
         tick(shown, win::refresh_timer);
-        tick(shown, win::refresh_timer);
-        require(text(rows) == held && selection(rows) == std::pair<DWORD, DWORD>{0, 3} &&
+        require(row_words(shown, 0) != quiet && GetFocus() == row && same_rect(own_rect(row), at) &&
                     same_rect(own_rect(shown), steady),
-                "a meter refresh replaced selected rows or moved the window: " + utf8(text(rows)));
-        // The focus goes back to the host: the box keeps its selection,
-        // hidden, and the rows are no longer held back for it.
+                "a meter refresh moved the row or its focus: " + utf8(row_words(shown, 0)));
         SetFocus(shown);
-        tick(shown, win::refresh_timer); // The readings have not changed since.
-        require(text(rows) != held,
-                "rows held back while selected stayed stale after it: " + utf8(text(rows)));
         play(p, 4.f, 3);
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0 ") == 0 &&
-                    text(item(shown, win::output_advice)).find(L"Clip-safe") !=
-                        std::wstring::npos &&
+                    text(item(shown, win::output_line)).find(L"Clip-safe") != std::wstring::npos &&
                     text(speakers).find(L"\u26A0 ") == 0 && !tip_text(shown, speakers).empty() &&
                     same_rect(own_rect(shown), steady),
                 "clipping: " + utf8(text(item(shown, win::output_summary))));
@@ -1694,7 +1677,7 @@ void window(const fs::path& picture) {
         tick(shown, win::refresh_timer);
         require(text(item(shown, win::output_summary)).find(L"\u26A0") == std::wstring::npos &&
                     text(speakers) == speakers_word(shown) &&
-                    text(item(shown, win::output_advice)).find(L"Clip-safe") == std::wstring::npos,
+                    text(item(shown, win::output_line)).find(L"Clip-safe") == std::wstring::npos,
                 "after Clear Peaks: " + utf8(text(item(shown, win::output_summary))));
         SetFocus(shown);
     }
@@ -1775,7 +1758,7 @@ void window(const fs::path& picture) {
     show_workspace(shown, convolver::view::Workspace::details);
     HWND diagnostics = item(shown, win::diagnostics);
     HWND diagnostics_copied = item(shown, win::diagnostics_copied);
-    require(IsWindowVisible(diagnostics) && !IsWindowVisible(item(shown, win::output_rows)),
+    require(IsWindowVisible(diagnostics) && !IsWindowVisible(item(shown, win::outputs_list)),
             "Details does not show Copy Diagnostics, or shows Speakers");
     const RECT diagnostics_then = own_rect(diagnostics);
     {
@@ -1866,15 +1849,31 @@ void window(const fs::path& picture) {
             require(copied_bg == box_bg && copied_bg != GetSysColor(COLOR_WINDOW),
                     "problem_fix_copied did not paint with the problem box tint");
         }
-        // Pressing Details' Copy Diagnostics clears problem_fix_copied and vice versa.
+        // Pressing Details' Copy Diagnostics clears problem_fix_copied and vice
+        // versa. The clipboard is held for a moment first, as another program
+        // can hold it: the copy waits.
+        std::atomic<int> taken = 0;
+        std::thread holder([&] {
+            taken = OpenClipboard(nullptr) ? 1 : -1;
+            Sleep(100);
+            if (taken == 1)
+                CloseClipboard();
+        });
+        while (!taken)
+            Sleep(1);
         click(diagnostics);
+        holder.join();
         require(IsWindowVisible(diagnostics_copied) && text(diagnostics_copied) == L"Copied" &&
                     !IsWindowVisible(fix_copied) && text(fix_copied).empty(),
-                "Details Copy Diagnostics did not clear problem_fix_copied");
+                "Details Copy Diagnostics did not clear problem_fix_copied: it says '" +
+                    utf8(text(diagnostics_copied)) + "', the other '" + utf8(text(fix_copied)) +
+                    "'");
         click(fix);
         require(IsWindowVisible(fix_copied) && text(fix_copied) == L"Copied" &&
                     !IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty(),
-                "problem_fix Copy Diagnostics did not clear diagnostics_copied");
+                "problem_fix Copy Diagnostics did not clear diagnostics_copied: it says '" +
+                    utf8(text(fix_copied)) + "', the other '" + utf8(text(diagnostics_copied)) +
+                    "'");
         tick(shown, win::copied_timer);
         require(!IsWindowVisible(fix_copied) && text(fix_copied).empty() &&
                     !IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty(),
@@ -1891,7 +1890,7 @@ void window(const fs::path& picture) {
           std::pair{latency, L"Latency"}, std::pair{item(shown, win::choose), L"Choose Filter"},
           std::pair{item(shown, win::bypass), L"Bypass"},
           std::pair{item(shown, win::workspace_first + 1), bar_word.c_str()},
-          std::pair{item(shown, win::output_rows), L"Output levels"}}) {
+          std::pair{item(shown, win::outputs_list), L"Speakers"}}) {
         if (under_wine())
             break;
         const auto spoken = spoken_name(control);
@@ -3003,12 +3002,15 @@ void mix_note() {
                 said.find(L"The outputs are silent") != std::wstring::npos,
             "crossover bypass message: " + utf8(said));
     // PLUG-102: the six crossover bands have routes but no speaker names,
-    // even on a 5.1 bus. Windows indents each route with a tab.
+    // even on a 5.1 bus.
     show_workspace(shown, convolver::view::Workspace::speakers);
-    const auto rows = utf8(text(item(shown, win::output_rows)));
     const auto button = text(item(shown, win::workspace_first + 1));
-    require(button == L"Outputs" && rows == SurroundCrossover::expected_rows("\r\n", "\t"),
-            "Outputs for a 2 to 6 crossover: " + rows + " | " + utf8(button));
+    require(button == L"Outputs", "Outputs for a 2 to 6 crossover: " + utf8(button));
+    for (int i = 0; i < 6; ++i)
+        require(
+            text(output_part(shown, i, win::output_select)) == L"Out " + std::to_wstring(i + 1) &&
+                row_words(shown, i) == (i % 2 == 0 ? L"no audio yet\nIn 1" : L"no audio yet\nIn 2"),
+            "a crossover's row: " + utf8(row_words(shown, i)));
     c.setParamNormalized(bypass_id, 0.0);
     tick(shown, win::refresh_timer);
     require(view->removed() == kResultOk, "mix note remove");
@@ -3776,6 +3778,366 @@ void radio_keys() {
 // from what they show); the plot takes the extra height and width, and
 // gives up height first, down to its least; the user's size is remembered for the next window, a
 // host's is not.
+// Presses `button` in the next dialog this thread shows, once it is up, as
+// the user does; `shown` says that there was one.
+struct Answer {
+    explicit Answer(int button) {
+        pressed = button;
+        shown = false;
+        timer = SetTimer(nullptr, 0, 20, press);
+    }
+    ~Answer() {
+        KillTimer(nullptr, timer);
+    }
+    Answer(const Answer&) = delete;
+    Answer& operator=(const Answer&) = delete;
+    static void CALLBACK press(HWND, UINT, UINT_PTR, DWORD) {
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            [](HWND window, LPARAM) -> BOOL {
+                wchar_t kind[16] = {};
+                GetClassNameW(window, kind, 16);
+                if (std::wstring(kind) != L"#32770" || !IsWindowVisible(window))
+                    return TRUE;
+                shown = true;
+                PostMessageW(window, TDM_CLICK_BUTTON, static_cast<WPARAM>(pressed), 0);
+                if (const auto change = std::exchange(meanwhile, nullptr))
+                    change();
+                return FALSE;
+            },
+            0);
+    }
+    UINT_PTR timer = 0;
+    static inline int pressed = 0;
+    static inline bool shown = false;
+    static inline std::function<void()> meanwhile; // Once, before the first answer arrives.
+};
+
+// Closes the view `open` from inside a modal loop, as a host may.
+struct Closing {
+    static void CALLBACK close(HWND, UINT, UINT_PTR id, DWORD) {
+        KillTimer(nullptr, id);
+        if (IPlugView* going = std::exchange(open, nullptr)) {
+            going->removed();
+            going->release();
+        }
+    }
+    static inline IPlugView* open = nullptr;
+};
+
+// EDGE-20: the Outputs panel. Each control sends the plug-in one change, which
+// the row, the Adjust box, the bar and the other views then show, and nothing
+// moves under the pointer.
+void outputs_panel(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    SurroundCrossover session;
+    Resizing frame(session.frame);
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "outputs: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    frame.host = host;
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "outputs: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "outputs: no window");
+    show_workspace(shown, convolver::view::Workspace::speakers);
+    play(session.p, .25f, 3, 6);
+    tick(shown, win::refresh_timer);
+    const auto part = [&](int i, int which) { return output_part(shown, i, which); };
+    const auto held = [&] {
+        const auto report = session.c.report();
+        require(report.has_value(), "outputs: no report");
+        return report->speaker_settings;
+    };
+    const auto line = [&] { return text(item(shown, win::output_line)); };
+    HWND heading = item(shown, win::adjust_heading), trim = item(shown, win::adjust_trim);
+    HWND delay = item(shown, win::adjust_delay), name = item(shown, win::adjust_name);
+    HWND list = item(shown, win::outputs_list), reset_one = item(shown, win::reset_one);
+    HWND reset_all = item(shown, win::reset_all), clear_solo = item(shown, win::clear_solo);
+    require(checked(part(0, win::output_select)) && text(heading) == L"Adjust Out 1" &&
+                text(trim) == L"0.0" && !IsWindowEnabled(reset_one) &&
+                !IsWindowEnabled(reset_all) && !IsWindowEnabled(clear_solo),
+            "outputs: at first: " + utf8(text(heading)));
+    require(row_words(shown, 0).find(L"dBFS now") != std::wstring::npos &&
+                row_words(shown, 0).ends_with(L"\nIn 1"),
+            "outputs: a row: " + utf8(row_words(shown, 0)));
+
+    // Selecting: the button, or anywhere on the row.
+    click(part(4, win::output_select));
+    require(checked(part(4, win::output_select)) && !checked(part(0, win::output_select)) &&
+                text(heading) == L"Adjust Out 5",
+            "outputs: selecting: " + utf8(text(heading)));
+    RECT second = own_rect(part(1, win::output_select));
+    MapWindowPoints(nullptr, list, reinterpret_cast<POINT*>(&second), 2);
+    SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(150, second.bottom + 10));
+    pump();
+    require(checked(part(1, win::output_select)) && GetFocus() == part(1, win::output_select),
+            "outputs: a click on a row's words");
+
+    // Tab goes through a row, to the next one, scrolling the list to it, and
+    // from the last to the Adjust box; it selects nothing.
+    SetFocus(part(1, win::output_select));
+    for (HWND next :
+         {part(1, win::output_mute), part(1, win::output_solo), part(2, win::output_select)}) {
+        SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+        pump();
+        require(GetFocus() == next, "outputs: Tab through the rows");
+    }
+    require(!in_view(part(5, win::output_solo), list), "outputs: six rows without scrolling");
+    SetFocus(part(5, win::output_solo));
+    pump();
+    require(in_view(part(5, win::output_solo), list) && !in_view(part(0, win::output_solo), list),
+            "outputs: the list did not scroll to the focus");
+    SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
+    pump();
+    require(GetFocus() == name && checked(part(1, win::output_select)),
+            "outputs: Tab from the last row");
+
+    // Mute and Solo.
+    const RECT mute_at = own_rect(part(4, win::output_mute));
+    click(part(4, win::output_mute));
+    require(checked(part(4, win::output_mute)) && held().settings && (*held().settings)[4].muted &&
+                row_words(shown, 4).find(L"muted") != std::wstring::npos &&
+                text(item(shown, win::workspace_first + 1)) == L"\u2022 Outputs" &&
+                tip_text(shown, item(shown, win::workspace_first + 1)) == L"Out 5 is muted.",
+            "outputs: Mute: " + utf8(row_words(shown, 4)));
+    click(part(5, win::output_solo));
+    require(held().soloed == std::vector<std::size_t>{5} && IsWindowEnabled(clear_solo) &&
+                line().find(L"Out 6 is soloed") != std::wstring::npos &&
+                !IsWindowVisible(item(shown, win::problem_headline)) &&
+                same_rect(own_rect(part(4, win::output_mute)), mute_at) &&
+                row_words(shown, 0).find(L"another is soloed") != std::wstring::npos,
+            "outputs: Solo: " + utf8(line()));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-outputs"));
+    // Every other view says so in the problems area, with its button.
+    show_workspace(shown, convolver::view::Workspace::details);
+    require(IsWindowVisible(item(shown, win::problem_headline)) &&
+                text(item(shown, win::problem_headline)).find(L"Out 6 is soloed") == 0 &&
+                text(item(shown, win::problem_fix)) == L"Clear Solo",
+            "outputs: a solo from Details: " + utf8(text(item(shown, win::problem_headline))));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-solo"));
+    click(item(shown, win::problem_fix));
+    require(held().soloed.empty() && !IsWindowVisible(item(shown, win::problem_headline)),
+            "outputs: Clear Solo in the problems area");
+    show_workspace(shown, convolver::view::Workspace::speakers);
+    click(part(5, win::output_solo));
+    SetFocus(clear_solo);
+    click(clear_solo);
+    require(held().soloed.empty() && !IsWindowEnabled(clear_solo) && GetFocus() != clear_solo &&
+                GetFocus() != nullptr,
+            "outputs: Clear Solo kept the focus it can no longer use");
+
+    // The speaker chosen in Response's legend is the row selected here, and in
+    // view.
+    SendMessageW(list, WM_VSCROLL, SB_PAGEUP, 0);
+    SendMessageW(list, WM_VSCROLL, SB_PAGEUP, 0);
+    require(!in_view(part(4, win::output_solo), list), "outputs: the list did not scroll up");
+    show_and_wait_for_response(shown);
+    click(item(shown, win::response_legend_first + 2)); // In 1 reaches Out 1, 3 and 5.
+    show_workspace(shown, convolver::view::Workspace::speakers);
+    require(text(heading) == L"Adjust Out 5" && checked(part(4, win::output_select)) &&
+                in_view(part(4, win::output_solo), list),
+            "outputs: the legend's speaker: " + utf8(text(heading)));
+
+    // The Adjust box: Return sets, Escape puts back, a refusal says why.
+    type(trim, L"-3");
+    require((*held().settings)[4].trim_db == -3 && text(trim) == L"\u22123.0" &&
+                row_words(shown, 4).find(L"\u22123.0 dB") != std::wstring::npos,
+            "outputs: Trim: " + utf8(text(trim)));
+    type(trim, L"2");
+    require((*held().settings)[4].trim_db == -3 && text(trim) == L"\u22123.0" &&
+                line().find(L"Trim only lowers a speaker") != std::wstring::npos,
+            "outputs: a trim above 0: " + utf8(line()));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-trim"));
+    SetWindowTextW(trim, L"-9");
+    SendMessageW(trim, WM_KEYDOWN, VK_ESCAPE, 0);
+    pump();
+    require((*held().settings)[4].trim_db == -3 && text(trim) == L"\u22123.0" &&
+                line().find(L"Trim only") == std::wstring::npos,
+            "outputs: Escape: " + utf8(text(trim)));
+    // Leaving the box sets it for the speaker it was typed for.
+    SetFocus(delay);
+    SetWindowTextW(delay, L"0.5");
+    click(part(0, win::output_select));
+    require((*held().settings)[4].delay_ms == .5 && (*held().settings)[0].delay_ms == 0 &&
+                text(delay) == L"0",
+            "outputs: a delay left for another row: " + utf8(text(delay)));
+    // Refused as the box is left, it is said until the next thing done.
+    SetFocus(trim);
+    SetWindowTextW(trim, L"4");
+    click(part(3, win::output_select));
+    require(text(heading) == L"Adjust Out 4" &&
+                line().find(L"Trim only lowers a speaker") != std::wstring::npos,
+            "outputs: a refusal lost with the click that caused it: " + utf8(line()));
+    click(part(4, win::output_select));
+    require(line().find(L"Trim only") == std::wstring::npos, "outputs: a refusal stayed");
+    require(text(delay) == L"0.5" && text(item(shown, win::adjust_delay_other)) == L"24 samples",
+            "outputs: Delay: " + utf8(text(delay)));
+    const auto choose = [&](int id, int choice) {
+        HWND menu = item(shown, id);
+        SendMessageW(menu, CB_SETCURSEL, static_cast<WPARAM>(choice), 0);
+        SendMessageW(GetParent(menu), WM_COMMAND, MAKEWPARAM(id, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(menu));
+        pump();
+    };
+    choose(win::adjust_delay_unit, 1);
+    require(text(delay) == L"24" && text(item(shown, win::adjust_delay_other)) == L"0.5 ms",
+            "outputs: in samples: " + utf8(text(item(shown, win::adjust_delay_other))));
+    type(delay, L"48");
+    require((*held().settings)[4].delay_ms == 1, "outputs: 48 samples");
+    choose(win::adjust_delay_unit, 0);
+    choose(win::adjust_polarity, 1);
+    require((*held().settings)[4].inverted &&
+                row_words(shown, 4).find(L"inverted") != std::wstring::npos,
+            "outputs: Polarity: " + utf8(row_words(shown, 4)));
+    // A list left open while another output comes to be adjusted.
+    {
+        HWND menu = item(shown, win::adjust_polarity);
+        const auto notify = [&](int code) {
+            SendMessageW(GetParent(menu), WM_COMMAND, MAKEWPARAM(win::adjust_polarity, code),
+                         reinterpret_cast<LPARAM>(menu));
+        };
+        notify(CBN_DROPDOWN);
+        click(part(0, win::output_select));
+        SendMessageW(menu, CB_SETCURSEL, 1, 0);
+        notify(CBN_SELENDOK);
+        notify(CBN_CLOSEUP);
+        require(!(*held().settings)[0].inverted && SendMessageW(menu, CB_GETCURSEL, 0, 0) == 0,
+                "outputs: Polarity chosen for another output");
+        click(part(4, win::output_select));
+    }
+    type(name, L"Left treble");
+    require(text(heading) == L"Adjust Left treble" &&
+                text(part(4, win::output_select)) == L"Left treble \u00B7 Out 5" &&
+                text(item(shown, win::workspace_first + 1)) == L"\u2022 Speakers",
+            "outputs: Name: " + utf8(text(heading)));
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-adjusted"));
+
+    // Reset asks first; Cancel leaves everything.
+    {
+        const Answer cancel(IDCANCEL);
+        click(reset_one);
+        require(Answer::shown && (*held().settings)[4].inverted, "outputs: Cancel reset it");
+    }
+    // What the question named changed before the answer: asked again.
+    {
+        const Answer yes(IDYES);
+        Answer::meanwhile = [&] {
+            Answer::pressed = IDCANCEL;
+            convolver::OutputEdit edit;
+            edit.kind = convolver::OutputEdit::Kind::mute;
+            edit.output = 3;
+            edit.on = true;
+            require(session.c.edit_outputs(edit).empty(), "outputs: a mute under a question");
+        };
+        click(reset_all);
+        require(!Answer::meanwhile && (*held().settings)[3].muted && (*held().settings)[4].inverted,
+                "outputs: a reset lifted a mute it had not named");
+    }
+    {
+        const Answer yes(IDYES);
+        click(reset_one);
+        require(Answer::shown && !(*held().settings)[4].inverted && !(*held().settings)[4].muted &&
+                    (*held().settings)[4].name == "Left treble" && !IsWindowEnabled(reset_one),
+                "outputs: Reset Alignment");
+    }
+    // The box: ticking it is one click, unticking it asks.
+    HWND never = item(shown, win::never_unfiltered);
+    click(never);
+    require(checked(never) && held().never_unfiltered == true, "outputs: the box");
+    {
+        const Answer cancel(IDCANCEL);
+        click(never);
+        require(Answer::shown && checked(never) && held().never_unfiltered == true,
+                "outputs: Cancel unticked the box");
+    }
+    {
+        const Answer yes(IDYES);
+        click(never);
+        require(Answer::shown && !checked(never) && held().never_unfiltered == false,
+                "outputs: the box unticked");
+    }
+    // Refused (here the processor is out of reach), it must not stay ticked.
+    session.p.disconnect(&session.c);
+    session.c.disconnect(&session.p);
+    click(never);
+    require(!checked(never) && !line().empty(), "outputs: a refused box stayed ticked");
+    require(session.p.connect(&session.c) == kResultOk &&
+                session.c.connect(&session.p) == kResultOk,
+            "outputs: connecting again");
+    tick(shown, win::refresh_timer);
+    // While Bypass is on, the description's line says the alignment stays.
+    click(part(2, win::output_mute));
+    session.c.setParamNormalized(bypass_id, 1.0);
+    tick(shown, win::refresh_timer);
+    require(text(item(shown, win::watch_note)).find(L"still applies while bypassed") !=
+                std::wstring::npos,
+            "outputs: under Bypass: " + utf8(text(item(shown, win::watch_note))));
+    session.c.setParamNormalized(bypass_id, 0.0);
+    tick(shown, win::refresh_timer);
+
+    // Closing the window while a question shows answers it with Cancel.
+    {
+        Closing::open = view;
+        SetTimer(nullptr, 0, 50, Closing::close);
+        SendMessageW(reset_all, BM_CLICK, 0, 0);
+        pump();
+        require(!Closing::open && (*held().settings)[2].muted,
+                "outputs: the window closed under a question");
+    }
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
+// A host told that the project changed may close the window at once: the view
+// lives until the edit that told it is done.
+void outputs_closed_by_the_host() {
+    SurroundCrossover session;
+    for (const bool typed : {false, true}) {
+        IPlugView* view = session.c.createView(ViewType::kEditor);
+        ViewRect size;
+        require(view && view->getSize(&size) == kResultTrue, "outputs closed: view");
+        HWND host = host_window(size.getWidth(), size.getHeight());
+        require(view->attached(host, kPlatformTypeHWND) == kResultOk, "outputs closed: attach");
+        HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+        SendMessageW(item(shown, win::workspace_first + 1), BM_CLICK, 0, 0);
+        tick(shown, win::refresh_timer);
+        HWND trim = item(shown, win::adjust_trim);
+        HWND mute = output_part(shown, 1, win::output_mute);
+        require(trim && mute, "outputs closed: no Trim or Mute");
+        if (typed) {
+            SetFocus(trim);
+            SetWindowTextW(trim, L"-3");
+        }
+        uint32 left = 0;
+        session.handler.on_dirty = [&] {
+            require(view->removed() == kResultOk, "outputs closed: remove");
+            left = view->release();
+        };
+        if (typed)
+            SetFocus(host); // Leaving the box sets it.
+        else
+            SendMessageW(mute, BM_CLICK, 0, 0);
+        require(!session.handler.on_dirty && left > 0 && !IsWindow(shown),
+                std::string("outputs closed: the view went under its own ") +
+                    (typed ? "Trim" : "Mute"));
+        const auto report = session.c.report();
+        require(report && report->speaker_settings.settings &&
+                    (typed ? (*report->speaker_settings.settings)[0].trim_db == -3
+                           : (*report->speaker_settings.settings)[1].muted),
+                "outputs closed: the edit was lost");
+        DestroyWindow(host);
+    }
+    session.close();
+}
+
 void window_resizing() {
     std::error_code ignored;
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
@@ -4171,6 +4533,8 @@ int main(int argc, char** argv) {
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });
         step("radio_keys", radio_keys);
+        step("outputs_panel", [&] { outputs_panel(picture); });
+        step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);

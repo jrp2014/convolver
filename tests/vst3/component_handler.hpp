@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace convolver::vst3::test {
@@ -37,6 +38,8 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     }
     tresult PLUGIN_API setDirty(TBool state) override {
         dirty += state ? 1 : 0;
+        if (on_dirty) // Once.
+            std::exchange(on_dirty, nullptr)();
         return dirty_result;
     }
     tresult PLUGIN_API requestOpenEditor(FIDString) override {
@@ -67,7 +70,7 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     // Set before setComponentHandler, which asks for it once.
     bool offers_dirty = true;
     tresult edit_result = kResultOk;
-    std::function<void()> on_edit;
+    std::function<void()> on_edit, on_dirty;
     std::function<void()> on_end;     // What a host does when told an edit has ended.
     tresult dirty_result = kResultOk; // What setDirty answers.
     struct Edit {

@@ -507,6 +507,13 @@ tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
 menu's keys; and hears Copy Data's answer. It keeps a
 picture of the open menu, `vst3-editor-plot-options.bmp`.
 
+EDGE-20: `outputs_panel()`, in both windows' tests, works Speakers as a user
+does, with the 2→6 crossover on its six-channel bus: a mute, a solo and its
+notice with **Clear Solo**, a trim, a delay in each unit, polarity and a name,
+each read back from the plug-in; what is typed out of range, and Escape; each
+question answered both ways; and the box. It keeps pictures of the panel
+(`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
+
 PLUG-119: with nothing loaded, both windows' tests check the box's words,
 its two buttons side by side, the examples Try an Example lists and that
 Response has nothing to choose (on Windows in the main window test, which
@@ -1294,8 +1301,16 @@ can end with signal 11 as `ardour9-new_session` saves its new session: 19
 of 240 session creations with a `usleep(0)` preloaded into both threads'
 work on the record, none of 240 without the file (27 December 2026). A
 process with no such file to read keeps no record to rewrite. jrp reported
-it to Ardour ([issue 10610](https://tracker.ardour.org/view.php?id=10610)).
-It does not explain the two crashes CI saw in `ardour9-lua` on 25 December:
+it to Ardour ([issue 10610](https://tracker.ardour.org/view.php?id=10610)),
+which put a lock round both the same day, in commit `0b1eb08a26`
+(9.11-82), after 9.11. Built from source, the commit before it crashed in 22
+of 480 creations with that library and the fix in none of 480. A second
+writer of the record, `Auditioner::output_changed`, is still outside the
+lock: it crashed the fixed build only with delays that hold its short
+opening open. Keep `forget_ports()` in
+[`ardour_tests.py`](../../tests/plugins/ardour_tests.py) until CI builds a
+release that has the lock round both, and then remove it with its test.
+The race does not explain the two crashes CI saw in `ardour9-lua` on 25 December:
 they came while it reopened a session, which saves none, and their cause is
 not known.
 

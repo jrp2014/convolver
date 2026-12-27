@@ -852,7 +852,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     std::size_t entry = 0;            // The entry `accepted` is.
     std::uint64_t listed = 0;         // list_identity() of `list`.
     HostOutputs speakers;             // EDGE-20: outputs(), once accepted.
-    std::string speakers_note;
+    HostOutputsNote speakers_note;
     try {
         if ((state.failed && (next || list)) || (next && list))
             refuse(HostFailureKind::state_unreadable,
@@ -1074,8 +1074,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                        "the project or preset again."};
             saved_failure = std::move(f);
         }
-        speakers_note = detail::outputs_load_note(outputs_, speakers, current_.filter.get(),
-                                                  accepted.filter.get(),
+        speakers_note = detail::outputs_load_note(outputs_note_, outputs_, speakers,
+                                                  current_.filter.get(), accepted.filter.get(),
                                                   request.kind != HostRequestKind::session);
         if (host && install) {
             // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
@@ -1174,6 +1174,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                   std::is_nothrow_move_assignable_v<std::optional<OfferedName>> &&
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
                   std::is_nothrow_move_assignable_v<Advice> &&
+                  std::is_nothrow_move_assignable_v<HostOutputsNote> &&
                   std::is_nothrow_move_assignable_v<std::vector<ListFilters>>);
     // PLUG-72: what is kept and how it plays (kept_failure, below, is built
     // only from a filter). load() refuses state that records a failed load

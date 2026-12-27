@@ -390,6 +390,18 @@ void frame_tests() {
     require(!f.forced && f.explanation == 0 && f.workspace == 390 && f.plot == 270 &&
                 f.content == 390 && !f.workspace_scrolls() && f.body == 600,
             "the plot takes the room the workspace leaves");
+    // Speakers' list instead: as tall as its rows, less where it scrolls them.
+    n.list = true;
+    f = frame_layout(n);
+    require(f.plot == 180 && f.content == 300 && f.workspace == 390, "a list and the room left");
+    n.height = 540;
+    f = frame_layout(n);
+    require(f.plot == 170 && f.content == 290 && !f.workspace_scrolls(), "a list that scrolls");
+    n.plot = 58; // One row.
+    n.workspace = 178;
+    f = frame_layout(n);
+    require(f.plot == 58 && f.content == 178, "a short list under the least plot");
+    n = {.height = 640, .top_line = 40, .top = 60, .workspace = 300, .plot = 180, .playback = 150};
     // A problem: its explanation gives up height first, down to what it
     // keeps, so the workspace shows whole with the plot at its own height;
     // the window and playback stay.
@@ -682,6 +694,14 @@ void frame_tests() {
         require(!read(161, 2), "two after it");
         late.read(std::nullopt, 161.5);
         require(!late.noticed() && !read(162, 1), "no meters begin afresh");
+        // Begun again between two readings, with as many late since: the two
+        // are new, so one more makes three.
+        m.processing.overruns = 2;
+        m.processing.calls = 1000;
+        late = {};
+        require(!read(200, 0), "two from before");
+        m.processing.calls = 20;
+        require(!read(200.5, 0) && read(201, 1), "a start that reached the same count");
     }
     require(changed([](FrameKey& k) {
                 k.width = 700;
@@ -1414,15 +1434,17 @@ void meter_tests() {
                 clip_advice().find("Clip-safe") != std::string::npos &&
                 clip_advice().find("lower the level coming into the plug-in") != std::string::npos,
             "summary: " + playing.summary);
+    // The level bars are checked with Speakers' rows (outputs_view_tests.cpp).
+    const auto row = [&](std::size_t i, const char* name, const char* level, bool active) {
+        const auto& r = playing.rows[i];
+        return r.name == name && r.level == level && r.active == active;
+    };
     require(
-        playing.rows.size() == 4 &&
-            playing.rows[0] == OutputMeterRow{"Out 1", "−12.0 dBFS now, peak −6.0 dBFS", true} &&
-            playing.rows[1] ==
-                OutputMeterRow{
-                    "Out 2", "−20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale", true} &&
+        playing.rows.size() == 4 && row(0, "Out 1", "−12.0 dBFS now, peak −6.0 dBFS", true) &&
+            row(1, "Out 2", "−20.0 dBFS now, peak +3.5 dBFS, 14 samples over full scale", true) &&
             // −100 dBFS is below meter_active_db.
-            playing.rows[2] == OutputMeterRow{"Out 3", "no audio now, peak −40.0 dBFS", false} &&
-            playing.rows[3] == OutputMeterRow{"Out 4", "no audio yet", false},
+            row(2, "Out 3", "no audio now, peak −40.0 dBFS", false) &&
+            row(3, "Out 4", "no audio yet", false),
         "rows: " + playing.rows[0].level + " | " + playing.rows[1].level + " | " +
             playing.rows[2].level + " | " + playing.rows[3].level);
     // The same frames at a read soon after (between two of the host's
@@ -1434,7 +1456,8 @@ void meter_tests() {
             "a refresh between two blocks shown as stopped");
     // The same frames for meter_stop_ms: the host stopped calling.
     const auto stopped = reader.read(m, now + std::chrono::milliseconds(meter_stop_ms));
-    require(stopped.rows[0] == OutputMeterRow{"Out 1", "no audio now, peak −6.0 dBFS", false},
+    require(!stopped.rows[0].active && stopped.rows[0].bar == 0 && stopped.rows[0].bar_peak > 0 &&
+                stopped.rows[0].level == "no audio now, peak −6.0 dBFS",
             "a stopped host: " + stopped.rows[0].level);
     m.frames += 4800;
     now += std::chrono::seconds(5);
@@ -1446,18 +1469,8 @@ void meter_tests() {
     require(!reset.over && reset.summary == "No audio in 0.0 s; no samples over full scale" &&
                 reset.rows[1] == OutputMeterRow{"Out 2", "no audio yet", false},
             "after a reset: " + reset.summary);
-    // Many outputs: the rest on one line.
-    m.outputs.assign(meter_rows + 4, HostOutputMeter{.peak = .5f, .level = .5f, .overs = 0});
-    m.outputs.back().overs = 2;
-    m.frames = 100;
-    const auto many = reader.read(m);
-    require(many.rows.size() == meter_rows + 1 && many.rows.back().active &&
-                many.rows.back() == OutputMeterRow{"Out 17 to Out 20",
-                                                   "4 more outputs, listed by Copy Diagnostics",
-                                                   true},
-            "many outputs: " + many.rows.back().name + ": " + many.rows.back().level);
     // The help never claims to be the theoretical figure.
-    require(many.help.find("theoretical peak") != std::string::npos, "help: " + many.help);
+    require(reset.help.find("theoretical peak") != std::string::npos, "help: " + reset.help);
 }
 
 // EDGE-23: the Processing time line changes at once when timing starts or
@@ -1583,59 +1596,12 @@ void top_tests() {
                 none->headline == "Could not read the plug-in's current status.",
             "no report is a failure");
 
-    // Speakers: the outputs before anything plays, then their levels.
-    auto routed = sample_report();
-    routed.outputs = {{"Out 1", "Front left", "In 1"},
-                      {"Out 2", "Front right", "In 2 delayed 1 frame"}};
-    const auto c = window_content(&routed, true, Examples::listed);
-    const auto before = speakers_content(c, OutputMeterReader().read(std::nullopt));
-    const std::vector<SpeakerRow> listed{
-        {"Out 1", "Front left", "In 1", "", false},
-        {"Out 2", "Front right", "In 2 delayed 1 frame", "", false}};
-    require(before.summary == no_levels_yet && !before.over && before.rows == listed,
-            "the outputs before playback");
-    OutputMeterReader reader;
-    HostMeters m;
-    m.sample_rate = 48000;
-    m.frames = 48000;
-    m.outputs = {{.peak = 2, .level = .5f, .overs = 3}, {}};
-    const auto first = speakers_content(c, reader.read(m));
-    m.frames = 96000;
-    m.outputs[0].level = .25f;
-    const auto second = speakers_content(c, reader.read(m));
-    require(first.over && first.rows.size() == 2 &&
-                first.rows[0].level == "−6.0 dBFS now, peak +6.0 dBFS, 3 samples over full scale" &&
-                first.rows[1].level == "no audio yet" && first.summary != second.summary &&
-                second.rows.size() == first.rows.size() &&
-                std::ranges::equal(first.rows, second.rows,
-                                   [](const SpeakerRow& a, const SpeakerRow& b) {
-                                       return a.name == b.name && a.speaker == b.speaker &&
-                                              a.feed == b.feed;
-                                   }) &&
-                second.rows[0].level != first.rows[0].level,
-            "a meter refresh changes only levels and the summary: " + first.rows[0].level);
-    // Without a filter, the meters' rows alone.
-    const auto unfiltered =
-        speakers_content(window_content(&empty, true, Examples::listed), reader.read(m));
-    require(unfiltered.rows.size() == 2 && unfiltered.rows[0].name == "Out 1" &&
-                unfiltered.rows[0].feed.empty() && !unfiltered.rows[0].level.empty(),
-            "no filter: the meters' rows");
-    // Past meter_rows: the rest in one row, before the meters too.
-    auto wide = sample_report();
-    for (std::size_t i = 1; i <= meter_rows + 4; ++i)
-        wide.outputs.push_back({"Out " + std::to_string(i), "", "In 1"});
-    const auto many = speakers_content(window_content(&wide, true, Examples::listed),
-                                       OutputMeterReader().read(std::nullopt));
-    require(many.rows.size() == meter_rows + 1 && many.rows.back().name == "Out 17 to Out 20" &&
-                many.rows.back().level == "4 more outputs, listed by Copy Diagnostics",
-            "many outputs: " + many.rows.back().name);
     require(workspaces.front() == Workspace::response && workspaces[1] == Workspace::speakers &&
                 std::string(workspace_name(Workspace::response, true)) == "Response" &&
                 std::string(workspace_name(Workspace::details, true)) == "Details",
             "the bar: Response, Speakers, then Details (decision 24)");
     // Outputs while no output names a speaker (jrp's review of #675).
-    require(!speakers_named(many.rows) &&
-                std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
+    require(std::string(workspace_name(Workspace::speakers, false)) == "Outputs" &&
                 std::string(workspace_name(Workspace::speakers, true)) == "Speakers",
             "Speakers or Outputs");
     // The line under the rows is short; the whole advice is its tooltip.
@@ -1646,62 +1612,8 @@ void top_tests() {
             "the notes under Speakers: " + meter_note() + " | " + clip_note());
 }
 
-// PLUG-105: what both windows decide as a report or the meters change.
+// PLUG-105: what both windows decide as a report changes.
 void refresh_tests() {
-    const SpeakersContent quiet{
-        no_levels_yet,
-        false,
-        {{"Out 1", "Front left", "In 1", "", false}, {"Out 2", "Front right", "In 2", "", false}}};
-    auto playing = quiet;
-    playing.summary = "Peak −6.0 dBFS on Out 1";
-    playing.rows[0].level = "−10.0 dBFS now";
-    playing.rows[0].active = true;
-    auto over = playing;
-    over.over = true;
-    over.summary = "Peak +6.0 dBFS on Out 1; 3 samples over full scale";
-
-    require(!speakers_update(quiet, quiet, false), "unchanged Speakers change nothing");
-    const auto opened = speakers_update(std::nullopt, over, true);
-    require(opened && opened->lay_out && opened->rows && opened->over_changed &&
-                !opened->announce && opened->shown == over,
-            "a window opening on Speakers lays them out, and does not announce what it opens with");
-    const auto levels = speakers_update(quiet, playing, false);
-    require(levels && !levels->lay_out && levels->rows && !levels->over_changed &&
-                !levels->announce && levels->shown == playing,
-            "a meter refresh sets the levels without laying the rows out again");
-    // While the reader has rows selected, levels alone wait, and are
-    // remembered as not shown.
-    const auto held = speakers_update(quiet, playing, true);
-    require(held && !held->rows && !held->lay_out && held->shown.summary == playing.summary &&
-                held->shown.rows == quiet.rows,
-            "levels are held back while the rows are selected");
-    const auto after = speakers_update(held->shown, playing, false);
-    require(after && after->rows && after->shown == playing,
-            "held-back levels are shown at the first refresh after the selection");
-    auto other = playing;
-    other.rows.pop_back();
-    const auto outputs = speakers_update(playing, other, true);
-    require(outputs && outputs->lay_out && outputs->rows && outputs->shown == other,
-            "new outputs are laid out even while the rows are selected");
-    const auto clipped = speakers_update(playing, over, false);
-    require(clipped && clipped->over_changed && clipped->announce && !clipped->lay_out,
-            "samples newly over full scale are announced once");
-    auto more = over;
-    more.summary = "Peak +6.0 dBFS on Out 1; 4 samples over full scale";
-    const auto still = speakers_update(over, more, false);
-    require(still && !still->over_changed && !still->announce, "still over: not said again");
-    const auto cleared = speakers_update(over, playing, false);
-    require(cleared && cleared->over_changed && !cleared->announce, "Clear Peaks: not said");
-    require(speakers_tab_help(playing).empty() &&
-                speakers_tab_help(over) ==
-                    "Samples went over full scale: Speakers says what to do.",
-            "the bar's tooltip: " + speakers_tab_help(over));
-    auto unnamed = over;
-    for (auto& r : unnamed.rows)
-        r.speaker.clear();
-    require(speakers_tab_help(unnamed) == "Samples went over full scale: Outputs says what to do.",
-            "the bar's tooltip names Outputs: " + speakers_tab_help(unnamed));
-
     TopMessage refused;
     refused.kind = TopKind::failure;
     refused.headline = "Could not load “a.wav”.";
