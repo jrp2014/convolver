@@ -102,12 +102,28 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
         run('--tune-fft', wisdom, '--block-size', 16, ok=False)
         run(*base, '--output', wisdom, '--block-size', 16, '--fft-wisdom', wisdom, ok=False)
         assert wisdom.read_bytes() == before
-        for payload in (b'garbage', b'(fftw-3.3.11 fftwf_wisdom)\0junk', b'x' * (1024 * 1024 + 1)):
+        # DIAG-55: each refused wisdom file is named, with its cause and a fix.
+        for payload, problem, cause in (
+            (b'garbage', 'cannot use the FFTW wisdom file', 'FFTW does not accept it'),
+            (b'(fftw-3.3.11 fftwf_wisdom)\0junk', 'cannot use the FFTW wisdom file', 'FFTW does not accept it'),
+            (b'', 'cannot use the FFTW wisdom file', 'It is empty.'),
+            (b'x' * (1024 * 1024 + 1), 'is too large', 'It is over 1 MiB'),
+        ):
             bad = root / 'bad.txt'
             bad.write_bytes(payload)
             dest = root / 'not-created.raw'
-            run(*base, '--output', dest, '--fft-wisdom', bad, ok=False)
+            p = run(*base, '--output', dest, '--fft-wisdom', bad, ok=False)
+            message = p.stderr.decode()
+            assert p.returncode == 1, (payload[:16], p.returncode, message)
+            assert problem in message, message
+            assert 'bad.txt' in message, message
+            assert '  Cause: ' + cause in message, message
+            assert '  Fix: ' in message and '--tune-fft' in message, message
             assert not dest.exists()
+        p = run(*base, '--output', root / 'unread.raw', '--fft-wisdom', root, ok=False)
+        assert 'the FFTW wisdom file' in p.stderr.decode(), p.stderr.decode()
+        assert '  Cause: ' in p.stderr.decode(), p.stderr.decode()
+        assert '  Fix: ' in p.stderr.decode(), p.stderr.decode()
         run(*base, '--output', root / 'missing.raw', '--fft-wisdom', root / 'missing.txt', ok=False)
     else:
         for args in (

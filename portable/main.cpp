@@ -665,11 +665,30 @@ std::string read_wisdom(const std::filesystem::path& path) {
     constexpr std::size_t limit = 1024 * 1024;
     auto text = convolver::detail::bounded_read(file.get(), read_error, limit);
     if (read_error)
-        throw std::runtime_error("cannot read FFTW wisdom file " + utf8_string(path) +
-                                 convolver::detail::system_detail(read_error));
+        refuse("cannot read the FFTW wisdom file " + utf8_string(path),
+               "The system could not read it" + convolver::detail::system_detail(read_error) + ".",
+               "Check the file and its disk, or save wisdom again with --tune-fft.");
     if (text.size() > limit)
-        throw std::runtime_error("FFTW wisdom file exceeds 1 MiB");
+        refuse("the FFTW wisdom file " + utf8_string(path) + " is too large",
+               "It is over 1 MiB, far more than the wisdom --tune-fft saves, so it is not a "
+               "wisdom file.",
+               "Give the file that --tune-fft saved.");
     return text;
+}
+// DIAG-55: FFTW says only that it refused the text, so name what a refused
+// wisdom file can be.
+void use_wisdom(const std::filesystem::path& path) {
+    const auto text = read_wisdom(path);
+    try {
+        convolver::import_fft_wisdom(text);
+    } catch (const std::invalid_argument&) {
+        refuse("cannot use the FFTW wisdom file " + utf8_string(path),
+               text.empty() ? "It is empty."
+                            : "FFTW does not accept it: it is not wisdom that --tune-fft saved, "
+                              "or another version or build of FFTW saved it.",
+               "Save wisdom again with this program (convolver --tune-fft NEW_FILE) and give "
+               "that file.");
+    }
 }
 } // namespace
 int run(int argc, char** argv) {
@@ -1001,7 +1020,7 @@ int run(int argc, char** argv) {
             if (same_file(wisdom, output))
                 refuse("the output is the same file as the FFTW wisdom file", {},
                        "Choose another output name.");
-            convolver::import_fft_wisdom(read_wisdom(wisdom));
+            use_wisdom(wisdom);
             fft_options.wisdom_only = true;
         }
         const auto opened = open_input(input, raw, raw_encoding);
