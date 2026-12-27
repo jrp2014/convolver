@@ -88,7 +88,7 @@ Fitted alongside the phases above without resuming cosmetic deduplication
 | --- | --- | --- |
 | **PLUG-104** | Split `host_report.cpp` (assembly, codec, text) | A genuine boundary fix from the 19 December review |
 | **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
-| **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics; TEST-13 also waits for jrp's report to Ardour |
+| **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -312,9 +312,9 @@ plus active CI checks and passive flake watches.
   in Ardour, repeated outside CI and now avoided
   ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)). Two were
   in `ardour9-lua` as it reopened a session, cause unknown; CI prints a
-  backtrace if one comes back. Remains: jrp reports the race to Ardour. Close
-  once reported if no Ardour tool has ended with signal 11 by the end of March
-  2027.
+  backtrace if one comes back. jrp reported the race to Ardour
+  ([issue 10610](https://tracker.ardour.org/view.php?id=10610)). Close if no
+  Ardour tool has ended with signal 11 by the end of March 2027.
 
 ## Documented limitations
 
