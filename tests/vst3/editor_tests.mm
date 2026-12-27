@@ -610,6 +610,7 @@ void window(const std::filesystem::path& picture) {
                 "Reload changed Gain mode: " + text(shown.settingValues[1].stringValue));
         require([shown loadFile:@(file.c_str())], "room.wav was refused");
         [shown refresh];
+        std::filesystem::remove(loud); // From Recent Filters too.
         handler.dirty = dirty;
     }
     // PLUG-76: ordinary stereo bypass keeps the message collapsed and height

@@ -10,6 +10,7 @@
 #include "cases.hpp"
 #include "gain_rules.hpp"
 #include "host_instance.hpp"
+#include "host_report.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
 #include <algorithm>
@@ -427,16 +428,18 @@ struct LoudCase {
         core.log_accepted(installed, mono_host, kind, now, false);
         return installed;
     }
-    // `blocks` blocks of a constant 1; every sample played.
-    std::vector<float> play(int blocks) {
+    // `blocks` blocks of a constant 1; every sample played. `read_before`:
+    // what the first block's callback had read of the settings.
+    std::vector<float> play(int blocks, std::optional<HostSettings> read_before = {}) {
         std::vector<float> all;
         const std::vector<float> in(64, 1.f);
         std::vector<float> out(64);
         const float* ins[] = {in.data()};
         float* outs[] = {out.data()};
         for (int i = 0; i < blocks; ++i) {
-            core.host()->set_gain_mode(now.gain_mode);
-            core.host()->set_gain_db(now.gain_db);
+            const auto& read = i == 0 && read_before ? *read_before : now;
+            core.host()->set_gain_mode(read.gain_mode);
+            core.host()->set_gain_db(read.gain_db);
             require(core.host()->process(std::span<const float* const>(ins),
                                          std::span<float* const>(outs), 64),
                     "loud: a block was refused");
@@ -485,9 +488,33 @@ void loud_file_turned_down() {
             require(*std::ranges::max_element(played) <= std::max(quiet, played.back()) * 1.0001f,
                     "the loud file's crossfade went above both filters" + when);
         }
-        c.now.gain_mode = GainMode::set;
-        c.load(HostState{LoudCase::tap(quiet)}, true);
-        c.play(40);
+        const auto settle_quiet = [&] {
+            c.now.gain_mode = GainMode::set;
+            c.load(HostState{LoudCase::tap(quiet)}, true);
+            c.play(40);
+        };
+        // A callback that read Manual just before the file was handed over
+        // takes the file in the same block, and still not at 0 dB.
+        settle_quiet();
+        const auto before = c.now;
+        c.load(HostState{LoudCase::tap(loud)});
+        const auto raced = c.play(40, before);
+        require(*std::ranges::max_element(raced) <= std::max(quiet, raced.back()) * 1.0001f,
+                "a block that had read Manual played the loud file at " +
+                    std::to_string(db_of(*std::ranges::max_element(raced))) + " dB");
+        // Another file chosen before the host has taken the loud one: the
+        // filter that plays still keeps its gain.
+        settle_quiet();
+        c.load(HostState{LoudCase::tap(loud)});
+        c.load(HostState{LoudCase::tap(1)});
+        const auto replaced = c.play(40);
+        for (std::size_t t = 0; t < latency; ++t)
+            require(std::abs(replaced[t] - quiet) < quiet * 1e-4f,
+                    "the filter that played went to " + std::to_string(db_of(replaced[t])) +
+                        " dB when a second file replaced the loud one");
+        require(*std::ranges::max_element(replaced) <= std::max(quiet, replaced.back()) * 1.0001f,
+                "the second file's crossfade went above both filters");
+        settle_quiet();
         const auto installed = c.load(HostState{LoudCase::tap(loud)});
         require(installed.too_loud_db && std::abs(*installed.too_loud_db - 36) < .01 &&
                     c.now.gain_mode == GainMode::estimate && c.now.gain_db == 0 &&
@@ -563,6 +590,19 @@ void loud_file_rule() {
             "loud: a project or the host's preset");
     require(!turned_down(-30, at(0), true, false, HostRequestKind::chosen_file, true),
             "loud: a preset with its own settings");
+    // The window's note about Manual ends with the filter it was about
+    // (ManualGainNote), so every accepted filter needs a number of its own,
+    // a project's or preset's included.
+    {
+        LoudCase restored;
+        const HostInstance::Locked lock(restored.core);
+        const auto number = [&](float gain) {
+            restored.core.install(HostState{LoudCase::tap(gain)}, {}, mono_host);
+            return host_report(restored.core.filter, HostReportFacts{}).filter_request;
+        };
+        const auto first = number(.5f);
+        require(first && number(.25f) != first, "two projects' filters share a request number");
+    }
     // Another file's own acceptance ends the note.
     LoudCase c;
     const HostInstance::Locked lock(c.core);

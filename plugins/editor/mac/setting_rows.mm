@@ -334,6 +334,9 @@ bool plain_escape(NSEvent* event) {
 - (void)choiceMade:(NSPopUpButton*)menu {
     const auto i = static_cast<NSUInteger>(menu.tag);
     const auto choice = static_cast<double>(menu.indexOfSelectedItem);
+    // The Gain mode it already had changes nothing, its note included.
+    if (i == joined_ && settings_[i].readValue() == choice)
+        return;
     if (!(i == joined_ && choice == 0 && [self chooseManual]))
         [self set:choice at:i];
     if (chosen_)

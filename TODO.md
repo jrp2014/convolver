@@ -141,6 +141,8 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   - Response's first level (plot, essential controls and principal finding)
     with secondary metrics behind the existing disclosure (problems never go
     behind it) and a clear scroll cue at the workspace edge;
+  - a check in REAPER and Logic that host undo after Manual is chosen in the
+    window restores Gain and Gain mode, together or one after the other;
   - Latency visually de-emphasised relative to Gain and Mix, with optional
     CPU context from PERF-2 considered there (jrp, 26 December 2026).
   **Done when** both windows match the pictures with tests, and the

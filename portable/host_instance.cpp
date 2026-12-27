@@ -150,14 +150,14 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                             request.kind == HostRequestKind::chosen_file && !request.reloaded &&
                             !next.settings;
     const auto turn_down = [&](const std::optional<double>& estimate_db,
-                               HostProcessor::Replacement* prepared = nullptr) noexcept {
+                               HostProcessor* publishing = nullptr) noexcept {
         if (!chosen_now || installed.too_loud_db)
             return;
         installed.too_loud_db = too_loud_db(loud->settings(), estimate_db);
         if (!installed.too_loud_db)
             return;
-        if (prepared)
-            host()->keep_gain_until(*prepared);
+        if (publishing)
+            publishing->bring_gain_mode(GainMode::estimate);
         loud->to_estimated();
     };
     installed.check = settling.check(request.kind);
@@ -202,7 +202,7 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                 return;
             }
             auto prepared = p->prepare(c);
-            turn_down(c.gains.estimate_db, &prepared);
+            turn_down(c.gains.estimate_db, p);
             p->publish(std::move(prepared));
         },
         request, host(), installed.check);

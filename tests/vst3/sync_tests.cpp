@@ -222,7 +222,7 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
   public:
     tresult PLUGIN_API beginEdit(ParamID id) override {
         note_thread();
-        gestures += "b" + std::to_string(id) + " ";
+        gesture('b', id);
         return kResultOk;
     }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
@@ -235,7 +235,7 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     }
     tresult PLUGIN_API endEdit(ParamID id) override {
         note_thread();
-        gestures += "e" + std::to_string(id) + " ";
+        gesture('e', id);
         return kResultOk;
     }
     tresult PLUGIN_API restartComponent(int32 flags) override {
@@ -316,6 +316,12 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     Processor* processor = nullptr;
     Controller* controller = nullptr;
     std::map<ParamID, ParamValue> values, pending;
+    // Appended in parts: GCC 12.3 warns falsely of "b" + a temporary.
+    void gesture(char kind, ParamID id) {
+        gestures += kind;
+        gestures += std::to_string(id);
+        gestures += ' ';
+    }
     std::string gestures; // "b1 e1 ": begin and end of parameter 1; "( " and ") ": a group.
     std::optional<uint32> latency_read;
     std::thread::id ui_thread = std::this_thread::get_id();
@@ -1107,6 +1113,25 @@ void manual_from_window() {
                 require(after.empty(),
                         what + "automation: " + (after.empty() ? "" : after.front()));
             }
+    // Chosen while the halves are apart, both wait for the next pairing.
+    {
+        Pair pair(Connection::direct);
+        Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};
+        pair.start(m);
+        pair.settle();
+        pair.p.disconnect(&pair.c);
+        pair.c.disconnect(&pair.p);
+        require(pair.c.manual_from_window(-32) == kResultOk &&
+                    gain_mode(pair.c.getParamNormalized(gain_mode_id)) == GainMode::set,
+                "Manual from the window while unpaired: refused");
+        require(pair.p.connect(&pair.c) == kResultOk && pair.c.connect(&pair.p) == kResultOk,
+                "Manual from the window: connected again");
+        m.settings = settings_of(-32, 1, 0, GainMode::set);
+        pair.settle();
+        const auto failed = judge(pair, m);
+        require(failed.empty(),
+                "Manual from the window while unpaired: " + (failed.empty() ? "" : failed.front()));
+    }
     // The host's own menu leaves Gain alone.
     Pair pair(Connection::direct);
     Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};

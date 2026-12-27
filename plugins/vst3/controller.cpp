@@ -951,13 +951,16 @@ tresult Controller::manual_from_window(double gain) try {
     if (!std::isfinite(gain))
         return kInvalidArgument;
     refresh_if_changed();
-    if (!with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); }))
-        return kResultFalse; // No processor played the gain taken over.
-    startGroupEdit();        // kNotImplemented where the host has no groups.
+    const bool paired = with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); });
+    startGroupEdit(); // kNotImplemented where the host has no groups.
     const auto tell = [&](ParamID id, ParamValue value) {
-        EditController::setParamNormalized(id, value);
         beginEdit(id);
-        performEdit(id, EditController::getParamNormalized(id));
+        if (paired) {
+            EditController::setParamNormalized(id, value);
+            performEdit(id, EditController::getParamNormalized(id));
+        } else {
+            edit_from_window(id, value); // Kept for the next pairing.
+        }
         endEdit(id);
     };
     tell(gain_id, normalized_gain(gain));

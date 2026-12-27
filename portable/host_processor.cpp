@@ -256,8 +256,7 @@ struct HostProcessor::Impl {
         // filter plays.
         std::array<std::atomic<float>, gain_mode_count> figure{1.f, 1.f, 1.f};
         Prepared* next_retired = nullptr;
-        bool keeps_outgoing_gain = false; // keep_gain_until().
-        std::uint64_t number = 0;         // Publications are numbered from 1, in order.
+        std::uint64_t number = 0; // Publications are numbered from 1, in order.
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
@@ -300,10 +299,11 @@ struct HostProcessor::Impl {
     // is published, so this one is alive for update_gains().
     Prepared* latest = nullptr;
     std::atomic<Prepared*> pending{nullptr}, retired{nullptr};
-    // PLUG-119: the publication a new Gain mode waits for (settle_mode()).
-    // One that replaces it while it waits has a higher number, so the mode
-    // plays with that one.
+    // PLUG-119: the publication that brings a new Gain mode, and that mode
+    // (bring_gain_mode()). One that replaces it while it waits has a higher
+    // number, and brings the mode instead.
     std::atomic<std::uint64_t> mode_waits_for{0};
+    std::atomic<GainMode> brought_mode{GainMode::set};
     // PERF-50: publications publish() replaced while still pending (the
     // control side writes), and filters retired (whoever retires them).
     // Every other publication is adopted, which retires the filter it
@@ -453,15 +453,14 @@ struct HostProcessor::Impl {
     std::size_t gain_ramp = 0, mix_ramp = 0, previous_gain_ramp = 0;
     float set_gain = 1, gain = 1, gain_target = 1, gain_step = 0;
     float previous_gain = 1, previous_gain_target = 1, previous_gain_step = 0;
+    bool previous_keeps_gain = false; // PLUG-119: whatever its target in the current mode.
     // PLUG-10: the gain mode that plays, and the adapter's latest (audio
     // thread); they differ only while settle_mode() holds one back.
     GainMode mode = GainMode::set, latest_mode = GainMode::set;
-    // PLUG-119: the latest mode plays from now on, unless a publication
-    // after `p` brings it (keep_gain_until()), which may still wait for a
-    // crossfade to end.
-    void settle_mode(const Prepared& p) noexcept {
-        if (p.number >= mode_waits_for.load(std::memory_order_acquire))
-            mode = latest_mode;
+    // PLUG-119: whether a publication after `p` brings a new mode
+    // (bring_gain_mode()); it may still wait for a crossfade to end.
+    bool mode_waits(const Prepared& p) const noexcept {
+        return p.number < mode_waits_for.load(std::memory_order_acquire);
     }
     // The gain `p` plays at in the current mode: the Gain setting, or the
     // filter's own figure (0, silence, when there is none).
@@ -564,9 +563,9 @@ struct HostProcessor::Impl {
         mix_setting = static_cast<float>(clamp_mix(settings.mix));
         mix = mix_target = mix_setting;
     }
-    // Control thread, before publish(prepared): HostProcessor::keep_gain_until().
-    void keep_gain_until(Prepared& prepared) noexcept {
-        prepared.keeps_outgoing_gain = true;
+    // Control thread, just before publish(): HostProcessor::bring_gain_mode().
+    void bring_gain_mode(GainMode brought) noexcept {
+        brought_mode.store(brought, std::memory_order_relaxed);
         mode_waits_for.store(published.load(std::memory_order_relaxed) + 1,
                              std::memory_order_release);
     }
@@ -577,7 +576,7 @@ struct HostProcessor::Impl {
             gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
-        if (previous && !current->keeps_outgoing_gain) {
+        if (previous && !previous_keeps_gain) {
             if (const auto t = target_gain(*previous); t != previous_gain_target) {
                 previous_gain_target = t;
                 previous_gain_step =
@@ -669,7 +668,8 @@ struct HostProcessor::Impl {
         fade = 0;
         dry_frames = bypass ? setting_ramp : 0;
         // The stream starts again: the settings apply at once, without ramps.
-        settle_mode(*current);
+        if (!mode_waits(*current))
+            mode = latest_mode;
         gain = gain_target = target_gain(*current);
         mix = mix_target = mix_setting;
         gain_ramp = mix_ramp = 0;
@@ -721,10 +721,22 @@ struct HostProcessor::Impl {
         // publication that follows, so that one sees audio playing.
         if (!started)
             playing.store(true, std::memory_order_relaxed);
-        settle_mode(*current);
+        // What plays keeps its gain until the filter that brings a new mode
+        // takes over, although the adapter has given the mode already.
+        if (!mode_waits(*current))
+            mode = latest_mode;
         if (!previous) {
             if (auto next = pending.exchange(nullptr, std::memory_order_acq_rel)) {
-                settle_mode(*next);
+                // PLUG-119: the first filter from the one that brings a mode
+                // on plays in it at once: the adapter may have read its
+                // setting just before the change. The next call plays what
+                // the adapter gives then. The filter that played keeps its
+                // gain while it fades: its own in that mode may be louder.
+                const auto waits_for = mode_waits_for.load(std::memory_order_acquire);
+                const bool brings_mode = current->number < waits_for && next->number >= waits_for;
+                previous_keeps_gain = brings_mode;
+                if (brings_mode)
+                    mode = brought_mode.load(std::memory_order_relaxed);
                 if (started) {
                     previous = current;
                     previous_level_frames = level_frames;
@@ -1084,9 +1096,8 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     data->prepared = std::move(prepared);
     return Replacement(std::move(data));
 }
-void HostProcessor::keep_gain_until(Replacement& r) noexcept {
-    if (r.data_ && r.data_->owner == impl_.get() && r.data_->prepared)
-        impl_->keep_gain_until(*r.data_->prepared);
+void HostProcessor::bring_gain_mode(GainMode mode) noexcept {
+    impl_->bring_gain_mode(mode);
 }
 void HostProcessor::publish(Replacement&& r) noexcept {
     // A Replacement from another processor, or one already published, is ignored.

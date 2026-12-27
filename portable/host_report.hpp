@@ -133,7 +133,9 @@ struct HostWindowFacts {
     // to reload when one changes.
     std::string filter_path;
     std::vector<std::string> filter_files;
-    std::uint64_t filter_request = 0; // A reload can have exactly the same paths.
+    // The accepted request's number, whatever it came from: a reload can have
+    // exactly the same paths, and two projects' filters none at all.
+    std::uint64_t filter_request = 0;
     std::vector<HostFileStamp> filter_stamps;
     // The Audio section, in the order the window lists it: host sample
     // rate, host channels, routing, ring-out, loudest peak, host block size

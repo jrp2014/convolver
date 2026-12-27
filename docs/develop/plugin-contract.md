@@ -1050,11 +1050,12 @@ and words its notes alike.
   Manual and Gain is 0 dB (`too_loud_db()`; within 0.005 dB, as a host may
   hand 0 back a little off). The adapter passes `HostInstance::install()` a
   `LoudFile`: how to read its settings, and how to store the new mode. The
-  mode changes after the filter is prepared and before it is offered, so its
-  first block already plays the estimate. What plays until then keeps its
-  gain, also after the audio thread has read the new mode, while an earlier
-  crossfade ends and through its own fade-out
-  (`HostProcessor::keep_gain_until()`): its own estimate could be louder. A load refused later in the transaction changes
+  mode changes after the filter is prepared and before it is offered, and the
+  processor takes the two as one (`HostProcessor::bring_gain_mode()`): the
+  file plays at the estimate from its first frame, also in a block whose
+  callback had already read Manual, and what plays until then keeps its gain,
+  while an earlier crossfade ends and through its own fade-out, since its own
+  estimate could be louder. A load refused later in the transaction changes
   nothing.
   - It applies to a file the window chose, a bundled example and a preset
     without settings. `HostRequest::reloaded` marks Reload and Auto-Reload,
@@ -1070,13 +1071,14 @@ and words its notes alike.
   note, since the range's end would be louder. The window keeps the note
   (`ManualGainNote`): it goes when Gain, the mode or the filter changes, or
   with the window, and is never saved.
-- **No block may play Manual at the old Gain.** Gain reaches a VST3
+- **No block may play Manual chosen in the window at the old Gain.** Gain reaches a VST3
   processor through the host's parameter queue, a block or more after the
   mode, which the controller hands over directly. So the controller calls
   `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
   while the audio thread reads the mode and then Gain. The host sees one
   group of edits, Gain and then the mode, and the queue brings the same Gain
-  later. The Audio Unit sets its Gain parameter, then its mode parameter, and
+  later. A host's redo of that group is the host's own change: its mode can
+  arrive a block before its Gain. The Audio Unit sets its Gain parameter, then its mode parameter, and
   `Render` reads them the other way round.
 - **Tests.** `native.window_model` (`manual_gain_tests`: ranges, rounding,
   notes and when they go), `native.host_instance` (`loud_file_rule`, and

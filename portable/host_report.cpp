@@ -1037,10 +1037,10 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
             r.filter_speakers[0] =
                 static_cast<char>(std::toupper(static_cast<unsigned char>(r.filter_speakers[0])));
     }
+    r.filter_request = accepted.number;
     if (c && accepted.source == HostFilterSource::file) {
         r.filter_path = accepted.path;
         r.filter_files = accepted.files;
-        r.filter_request = accepted.number;
         r.filter_stamps = accepted.stamps;
     }
     // A refused request (not a failure found when the host started the
