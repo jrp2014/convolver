@@ -98,9 +98,11 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSTableView* routingTable;
 @property(readonly, nonatomic) NSTextField* cursorField;
 @property(readonly, nonatomic) NSPopUpButton* plotShowsMenu;
-// PLUG-111: Plot options, a pull-down menu, and its items; Smoothing's
+// PLUG-111, PLUG-118: Plot options, a pull-down menu (its title stays Plot
+// options), with Copy Data's answer beside it, and its items; Smoothing's
 // submenu holds the smoothings in smoothings order.
 @property(readonly, nonatomic) NSPopUpButton* optionsMenu;
+@property(readonly, nonatomic) NSTextField* dataCopiedField;
 @property(readonly, nonatomic) NSMenuItem* smoothingItem;
 @property(readonly, nonatomic) NSMenuItem* cursorItem;
 @property(readonly, nonatomic) NSMenuItem* pathsItem;

@@ -746,7 +746,7 @@ NSString* legend_title(const LegendEntry& e) {
     _optionsMenu.font = small_font();
     _optionsMenu.autoenablesItems = NO;
     _optionsMenu.accessibilityLabel = @(words::plot_options);
-    // Its cell is what VoiceOver reads, whose title Copy Data's answer changes.
+    // Its cell is what VoiceOver reads.
     _optionsMenu.cell.accessibilityLabel = @(words::plot_options);
     [_optionsMenu addItemWithTitle:@(words::plot_options)];
     smoothings_ = [[NSMenu alloc] initWithTitle:@(words::smoothing)];
@@ -775,17 +775,17 @@ NSString* legend_title(const LegendEntry& e) {
         [self optionItem:words::copy_data
                   action:@selector(copyData:)
                     help:@"Copies the curves shown as tab-separated values with units."];
-    // Copy Data's answer stands in the button's title for copied_ms: as wide
-    // as the widest, so the title changes nothing around it.
-    CGFloat title_wide = 0;
-    for (const char* title : {words::copied, words::copy_failed, words::plot_options}) {
-        [_optionsMenu itemAtIndex:0].title = @(title);
-        title_wide = std::max(title_wide, ceil(_optionsMenu.fittingSize.width));
-    }
-    [_optionsMenu.widthAnchor constraintGreaterThanOrEqualToConstant:title_wide].active = YES;
+    // PLUG-118: Plot options keeps its title; Copy Data's answer shows in a
+    // label immediately beside it for copied_ms without shifting the button.
+    _dataCopiedField = label(small_font(), secondary_text());
+    _dataCopiedField.alignment = NSTextAlignmentRight;
+    _dataCopiedField.selectable = NO;
+    _dataCopiedField.accessibilityElement = NO;
+    _dataCopiedField.stringValue = @"";
     NSStackView* shows = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
     [shows addView:[self smallCaption:words::plot_shows] inGravity:NSStackViewGravityLeading];
     [shows addView:_plotShowsMenu inGravity:NSStackViewGravityLeading];
+    [shows addView:_dataCopiedField inGravity:NSStackViewGravityTrailing];
     [shows addView:_optionsMenu inGravity:NSStackViewGravityTrailing];
     widths_.view(shows, wide);
     [self add:shows after:4];
@@ -1037,7 +1037,11 @@ NSString* legend_title(const LegendEntry& e) {
 
     [_plotShowsMenu selectItemAtIndex:preferences_.filter_only ? 1 : 0];
     // PLUG-111: Plot options' items, as the shared model gives them.
-    _optionsMenu.hidden = !plot_options_shown(c2);
+    const bool show_options = plot_options_shown(c2);
+    _optionsMenu.hidden = !show_options;
+    _dataCopiedField.hidden = !show_options;
+    if (!show_options)
+        _dataCopiedField.stringValue = @"";
     for (const auto& option : plot_menu(c2, preferences_)) {
         NSMenuItem* item = option.option == PlotOption::smoothing ? _smoothingItem
                            : option.option == PlotOption::cursor  ? _cursorItem
@@ -1385,9 +1389,10 @@ NSString* legend_title(const LegendEntry& e) {
     }
     if (!copied)
         NSBeep();
-    // PLUG-111: the answer stands in Plot options' title, where Copy Data was
-    // chosen, as it does in Copy Diagnostics' button.
-    [_optionsMenu itemAtIndex:0].title = @(copied ? words::copied : words::copy_failed);
+    // PLUG-118: Plot options keeps its title and accessible name; Copy Data's
+    // answer shows beside it for copied_ms, and VoiceOver announces it.
+    _dataCopiedField.textColor = copied ? secondary_text() : failure_colour();
+    _dataCopiedField.stringValue = @(copied ? words::copied : words::copy_failed);
     say(_optionsMenu, @(copied ? words::data_copied : words::data_not_copied),
         NSAccessibilityPriorityHigh);
     const NSUInteger press = ++copies_;
@@ -1397,7 +1402,7 @@ NSString* legend_title(const LegendEntry& e) {
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_RESPONSE_WORKSPACE* view = weakSelf;
                      if (view && view->copies_ == press)
-                         [view->_optionsMenu itemAtIndex:0].title = @(words::plot_options);
+                         view->_dataCopiedField.stringValue = @"";
                    });
 }
 @end

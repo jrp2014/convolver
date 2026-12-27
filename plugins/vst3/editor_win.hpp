@@ -9,6 +9,17 @@ namespace convolver::vst3::win {
 inline constexpr unsigned test_dpi = 0x8000 + 28; // WM_APP + 28, in the test adapter only.
 // As if the window had been drawn with high contrast on (1) or off, there too.
 inline constexpr unsigned test_contrast = test_dpi + 1;
+// PLUG-118: shows (1) or clears (0) a problem whose fix is Copy Diagnostics, there too.
+inline constexpr unsigned test_copy_fix = test_contrast + 1;
+// PLUG-124: test seam for the host monitor's work area and effective DPI
+// before the view attaches (when open_at_size() runs). Zero leaves Windows'
+// own monitor in use.
+struct TestMonitor {
+    long work_width = 0;
+    long work_height = 0;
+    unsigned dpi = 0;
+};
+void set_test_monitor(TestMonitor monitor) noexcept;
 #endif
 // The window the view puts in the host's (a child of the host's HWND).
 inline constexpr wchar_t window_class[] = L"ConvolverVST3Window";
@@ -32,6 +43,7 @@ enum Control : int {
     problem_headline = 110,
     message,
     problem_fix,
+    problem_fix_copied,
     description = 120, // The filter in one line.
     watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
     show_label = 130,  // "Show:" before the bar.
@@ -65,6 +77,7 @@ enum Control : int {
     response_shows_label,
     response_shows,
     response_options,
+    response_copied,
     response_caption,
     response_headline,
     response_try,
@@ -96,6 +109,7 @@ enum Control : int {
     audio_rows = 310, // Each fact: its label, value and note, from audio_rows + 3 * i.
     reference_toggle = 400,
     diagnostics,
+    diagnostics_copied,
     log,
     reference,
     response_legend_first = 500,

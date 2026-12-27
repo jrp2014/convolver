@@ -442,7 +442,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // made into text or shown again.
     std::optional<convolver::HostReport> read_;
     NSString* logPath_;
-    NSUInteger copies_; // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
+    NSStackView* problemFixColumn_; // PLUG-118: fix button + confirmation label.
+    NSUInteger copies_;             // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
     ChooseRequests choose_;            // The pending Choose File… request.
     NSOpenPanel* panel_;               // Its dialog, while one is open.
@@ -658,6 +659,17 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_problemFixButton
         setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+    // PLUG-118: confirmation under the fix's copy button so its name stays
+    // fixed and its height never shifts while showing "Copied".
+    _problemFixCopiedField = label(small_font(), secondary_text());
+    _problemFixCopiedField.alignment = NSTextAlignmentRight;
+    _problemFixCopiedField.selectable = NO;
+    _problemFixCopiedField.accessibilityElement = NO;
+    _problemFixCopiedField.stringValue = @(words::copied);
+    const CGFloat copied_height = ceil(_problemFixCopiedField.fittingSize.height);
+    [_problemFixCopiedField.heightAnchor constraintEqualToConstant:copied_height].active = YES;
+    _problemFixCopiedField.stringValue = @"";
+    _problemFixCopiedField.hidden = YES;
     // The words take the width the symbol and the widest fix leave, inside
     // the box's border.
     _problemFixButton.title = @(words::copy_diagnostics);
@@ -705,10 +717,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* words_column =
         stack(@[ _problemHeadlineField, scroll_ ], NSUserInterfaceLayoutOrientationVertical, 4);
     widths_.prose(words_column, words_width);
+    problemFixColumn_ = stack(@[ _problemFixButton, _problemFixCopiedField ],
+                              NSUserInterfaceLayoutOrientationVertical, 2);
+    problemFixColumn_.alignment = NSLayoutAttributeTrailing;
+    problemFixColumn_.hidden = YES;
     NSStackView* problem_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
     [problem_row addView:problemSymbol_ inGravity:NSStackViewGravityLeading];
     [problem_row addView:words_column inGravity:NSStackViewGravityLeading];
-    [problem_row addView:_problemFixButton inGravity:NSStackViewGravityTrailing];
+    [problem_row addView:problemFixColumn_ inGravity:NSStackViewGravityTrailing];
     problem_row.alignment = NSLayoutAttributeTop;
     problem_row.edgeInsets = NSEdgeInsetsMake(padding, padding, padding, padding);
     _problemsArea = [[NSBox alloc] init];
@@ -919,19 +935,33 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [caption setAccessibilityElement:NO]; // The disclosure already has this name.
     // Copy Diagnostics and Show Log on the same row as the section they
     // belong with, Show Log rightmost, rather than in a bar along the bottom.
+    // PLUG-99: one size smaller for both buttons so Choose Filter stands out,
+    // leaving the disclosure and its label as they are.
     _diagnosticsButton = [NSButton buttonWithTitle:@(words::copy_diagnostics)
                                             target:self
                                             action:@selector(putDiagnosticsOnPasteboard:)];
+    _diagnosticsButton.controlSize = NSControlSizeSmall;
+    _diagnosticsButton.font = small_font();
     _diagnosticsButton.toolTip = @(diagnostics_help);
     _logButton = [NSButton buttonWithTitle:@"Show Log in Finder"
                                     target:self
                                     action:@selector(showLog:)];
+    _logButton.controlSize = NSControlSizeSmall;
+    _logButton.font = small_font();
     _logButton.toolTip = ns(log_help("the Finder"));
+    // PLUG-118: Copy Diagnostics keeps its title; confirmation shows beside it.
+    _diagnosticsCopiedField = label(small_font(), secondary_text());
+    _diagnosticsCopiedField.alignment = NSTextAlignmentRight;
+    _diagnosticsCopiedField.selectable = NO;
+    _diagnosticsCopiedField.accessibilityElement = NO;
+    _diagnosticsCopiedField.stringValue = @"";
     NSStackView* reference = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 4);
     [reference addView:_referenceButton inGravity:NSStackViewGravityLeading];
     [reference addView:caption inGravity:NSStackViewGravityLeading];
+    [reference addView:_diagnosticsCopiedField inGravity:NSStackViewGravityTrailing];
     [reference addView:_diagnosticsButton inGravity:NSStackViewGravityTrailing];
     [reference addView:_logButton inGravity:NSStackViewGravityTrailing];
+    [reference setCustomSpacing:8 afterView:_diagnosticsCopiedField];
     [reference setCustomSpacing:12 afterView:_diagnosticsButton];
     widths_.prose(reference, inner); // Its buttons stay by the text.
     [details addArrangedSubview:reference];
@@ -1080,11 +1110,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const NSSize size = self.frame.size;
     [topLine_ layoutSubtreeIfNeeded];
     const CGFloat top_line = 12 + ceil(topLine_.fittingSize.height) + 10;
-    // The rest of the top, with the explanation at none.
+    // The rest of the top, with the explanation at none. PLUG-118: when an
+    // explanation is shown, its height (>= 3 lines) always governs the box
+    // over problemFixColumn_, so hide _problemFixCopiedField during this
+    // zero-explanation pass to avoid inflating `top`.
     const BOOL explained = !_problemsArea.hidden && !scroll_.hidden;
+    const BOOL copied_was_shown = !_problemFixCopiedField.hidden;
+    if (explained && copied_was_shown)
+        _problemFixCopiedField.hidden = YES;
     scrollHeight_.constant = 0;
     [stack_ layoutSubtreeIfNeeded]; // The texts at the width they now have.
     const CGFloat top = ceil(stack_.fittingSize.height) + layout::above_workspace;
+    if (explained && copied_was_shown)
+        _problemFixCopiedField.hidden = NO;
     _explanationView.textContainer.containerSize = NSMakeSize([self explanationWidth], CGFLOAT_MAX);
     const auto e = explained ? explanation_heights([self explanationHeight], [self explanationKept],
                                                    [self lines:3 of:body_font()])
@@ -2011,7 +2049,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 // PLUG-102: the problems area, from the report alone (top_message()),
 // set only when the message changes, so a selection in its text and the
-// fix button's "Copied" stay while the window refreshes.
+// fix's "Copied" confirmation stay while the window refreshes.
 - (void)showMessage:(const std::optional<TopMessage>&)m announce:(BOOL)announce {
     if (messageShown_ == m)
         return;
@@ -2019,8 +2057,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     messageShown_ = m;
     ++messageCount_; // PLUG-110, PLUG-117: the height is shared out again.
     _problemsArea.hidden = problemLine_.hidden = !m;
-    if (!m)
+    if (!m) {
+        _problemFixCopiedField.stringValue = @"";
+        _problemFixCopiedField.hidden = YES;
         return;
+    }
     _problemHeadlineField.stringValue = ns(m->headline);
     // VoiceOver says which kind it is, as the symbol's shape and colour do.
     _problemHeadlineField.accessibilityLabel = @(kind_word(m->kind));
@@ -2030,6 +2071,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         fix_ = m->action;
         _problemFixButton.title = @(fix_title(m->action));
         _problemFixButton.hidden = m->action == WindowAction::none;
+        problemFixColumn_.hidden = m->action == WindowAction::none;
+        _problemFixCopiedField.stringValue = @"";
+        _problemFixCopiedField.hidden = m->action != WindowAction::copy_diagnostics;
     }
     NSColor* tint = kind_colour(m->kind);
     problemSymbol_.image = [NSImage imageWithSystemSymbolName:kind_symbol(m->kind)
@@ -2307,31 +2351,29 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     if (!copied)
         NSBeep();
-    // The button pressed says so: Copy Diagnostics, or the problems area's
-    // fix of that name.
+    // PLUG-118: both Copy Diagnostics buttons keep their titles and accessible
+    // names; the confirmation shows in the label beside whichever was pressed.
     NSButton* pressed = sender == _problemFixButton ? _problemFixButton : _diagnosticsButton;
-    pressed.title = @(copied ? words::copied : words::copy_failed);
-    // DIAG-30: VoiceOver says so too, as the title change alone is silent.
-    say(pressed, copied ? @"Diagnostics copied" : @"Could not copy diagnostics. Try again.",
+    NSTextField* status =
+        pressed == _problemFixButton ? _problemFixCopiedField : _diagnosticsCopiedField;
+    NSTextField* other =
+        pressed == _problemFixButton ? _diagnosticsCopiedField : _problemFixCopiedField;
+    other.stringValue = @"";
+    status.textColor = copied ? secondary_text() : failure_colour();
+    status.stringValue = @(copied ? words::copied : words::copy_failed);
+    // DIAG-30: VoiceOver says so too, as the adjacent label alone is silent.
+    say(pressed, @(copied ? words::diagnostics_copied : words::diagnostics_not_copied),
         NSAccessibilityPriorityHigh);
-    // The other button, if it still says so from an earlier press, says
-    // Copy Diagnostics again at once: that press's restore is superseded.
-    NSButton* other = pressed == _problemFixButton ? _diagnosticsButton : _problemFixButton;
-    if ([other.title isEqualToString:@(words::copied)] ||
-        [other.title isEqualToString:@(words::copy_failed)])
-        other.title = @(words::copy_diagnostics);
     const NSUInteger press = ++copies_;
-    __weak NSButton* weakPressed = pressed;
+    __weak NSTextField* weakStatus = status;
     __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(copied_ms) *
                                                         static_cast<int64_t>(NSEC_PER_MSEC)),
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
-                     NSButton* button = weakPressed;
-                     if (view && view->copies_ == press &&
-                         ([button.title isEqualToString:@(words::copied)] ||
-                          [button.title isEqualToString:@(words::copy_failed)]))
-                         button.title = @(words::copy_diagnostics);
+                     NSTextField* field = weakStatus;
+                     if (view && view->copies_ == press)
+                         field.stringValue = @"";
                    });
 }
 

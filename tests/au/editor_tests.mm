@@ -621,8 +621,12 @@ void window() {
     // accessibility client it need not report one, so only names are checked.
     require([view.statusField.accessibilityLabel isEqualToString:@"Status"], "status label");
     require([view.diagnosticsButton.title isEqualToString:@"Copy Diagnostics"] &&
-                [view.logButton.title isEqualToString:@"Show Log in Finder"],
-            "button titles: " + text(view.diagnosticsButton.title) + ", " +
+                [view.logButton.title isEqualToString:@"Show Log in Finder"] &&
+                // PLUG-99: one size smaller so Choose Filter stands out.
+                view.diagnosticsButton.controlSize == NSControlSizeSmall &&
+                view.logButton.controlSize == NSControlSizeSmall &&
+                view.chooseButton.controlSize == NSControlSizeRegular,
+            "button titles/sizes: " + text(view.diagnosticsButton.title) + ", " +
                 text(view.logButton.title));
     require(view.explanationView.accessibilityLabel.length > 0 && !view.explanationView.editable &&
                 view.explanationView.selectable &&
@@ -963,17 +967,27 @@ void window() {
     require([view.statusField.stringValue isEqualToString:@"Mismatch"],
             "window status back on mono " + text(view.statusField.stringValue));
 
-    // Copy diagnostics, to a pasteboard of the test's own.
+    // Copy diagnostics, to a pasteboard of the test's own (PLUG-118: the button
+    // keeps its name and place; confirmation shows beside it).
     NSPasteboard* board = [NSPasteboard pasteboardWithUniqueName];
+    const NSRect diagnostics_before = in_view(view.diagnosticsButton);
     view.pasteboard = nil;
     [view.diagnosticsButton performClick:nil];
-    require([view.diagnosticsButton.title isEqualToString:@"Copy failed"],
-            "false clipboard success");
+    [view layoutSubtreeIfNeeded];
+    require([view.diagnosticsButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [view.diagnosticsCopiedField.stringValue isEqualToString:@"Copy failed"] &&
+                NSEqualRects(in_view(view.diagnosticsButton), diagnostics_before),
+            "false clipboard success: button " + text(view.diagnosticsButton.title) + ", status " +
+                text(view.diagnosticsCopiedField.stringValue));
     view.pasteboard = board;
     require(view.diagnosticsButton.enabled, "Copy diagnostics disabled");
     [view.diagnosticsButton performClick:nil];
-    require([view.diagnosticsButton.title isEqualToString:@"Copied"],
-            "copy retry was not acknowledged");
+    [view layoutSubtreeIfNeeded];
+    require([view.diagnosticsButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [view.diagnosticsCopiedField.stringValue isEqualToString:@"Copied"] &&
+                NSEqualRects(in_view(view.diagnosticsButton), diagnostics_before),
+            "copy retry was not acknowledged: button " + text(view.diagnosticsButton.title) +
+                ", status " + text(view.diagnosticsCopiedField.stringValue));
     NSString* pasted = [board stringForType:NSPasteboardTypeString];
     require(contains(pasted, "Convolver diagnostics") &&
                 contains(pasted, "Put Convolver on a stereo track") &&
@@ -1348,11 +1362,14 @@ void meters_never_move_the_window() {
         "the refusal whole, and the outputs: " + text(view.explanationView.string) + " | " +
             text(view.outputRowsField.stringValue));
 
-    // A selection in the problem's text, and "Copied" on its fix.
+    // A selection in the problem's text, and "Copied" beside its fix (PLUG-118).
     [view.explanationView setSelectedRange:NSMakeRange(0, 6)];
     view.pasteboard = [NSPasteboard pasteboardWithUniqueName];
     [view.problemFixButton performClick:nil];
-    require([view.problemFixButton.title isEqualToString:@"Copied"], "the fix did not copy");
+    require([view.problemFixButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [view.problemFixCopiedField.stringValue isEqualToString:@"Copied"],
+            "the fix did not copy or renamed the button: " + text(view.problemFixButton.title) +
+                " / " + text(view.problemFixCopiedField.stringValue));
     const NSRect frame = view.frame;
     const NSUInteger fits = view.fitCount;
     NSString* summary = view.outputSummaryField.stringValue;
@@ -1367,13 +1384,14 @@ void meters_never_move_the_window() {
         tick(.2f + .1f * static_cast<float>(i), 0);
     require(view.fitCount == fits && NSEqualRects(view.frame, frame) &&
                 view.explanationView.selectedRange.length == 6 &&
-                [view.problemFixButton.title isEqualToString:@"Copied"] &&
+                [view.problemFixButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [view.problemFixCopiedField.stringValue isEqualToString:@"Copied"] &&
                 ![view.outputSummaryField.stringValue isEqualToString:summary],
             "a meter refresh fitted the window (" + std::to_string(view.fitCount - fits) +
                 " times), moved it to " + text(NSStringFromRect(view.frame)) + " from " +
                 text(NSStringFromRect(frame)) + ", dropped the selection (" +
                 std::to_string(view.explanationView.selectedRange.length) + ") or Copied (" +
-                text(view.problemFixButton.title) + ")");
+                text(view.problemFixCopiedField.stringValue) + ")");
     // The summary, whose words change at every refresh, offers no selection
     // to lose.
     require(!view.outputSummaryField.selectable, "the Speakers summary can be selected");
@@ -1453,13 +1471,15 @@ void meters_never_move_the_window() {
                     std::to_string(details_needs) + ", visible " +
                     text(NSStringFromRect(details.visibleRect)));
     }
-    // "Copied" on the fix gives way when Copy Diagnostics in Details is
-    // pressed, rather than staying on it.
+    // "Copied" beside the fix gives way when Copy Diagnostics in Details is
+    // pressed, rather than staying beside it (PLUG-118).
     [view.diagnosticsButton performClick:nil];
-    require([view.diagnosticsButton.title isEqualToString:@"Copied"] &&
-                ![view.problemFixButton.title isEqualToString:@"Copied"],
-            "Copied stayed on the fix: " + text(view.problemFixButton.title) + " / " +
-                text(view.diagnosticsButton.title));
+    require([view.diagnosticsButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [view.problemFixButton.title isEqualToString:@"Copy Diagnostics"] &&
+                [view.diagnosticsCopiedField.stringValue isEqualToString:@"Copied"] &&
+                view.problemFixCopiedField.stringValue.length == 0,
+            "Copied stayed on the fix: " + text(view.problemFixCopiedField.stringValue) + " / " +
+                text(view.diagnosticsCopiedField.stringValue));
     [host makeFirstResponder:nil];
     [view showReference:NO];
     [view showWorkspace:1];
@@ -2469,12 +2489,15 @@ void response_workspace() {
     require([copied hasPrefix:@(response.content.caption.c_str())] &&
                 contains(copied, "Frequency (Hz)\t"),
             "Copy Data: " + text(copied.length > 80 ? [copied substringToIndex:80] : copied));
-    // Its answer stands in the button, which keeps its name and its place.
+    // PLUG-118: Plot options keeps its visible title, accessible name and place;
+    // Copy Data's answer shows beside it.
     [response layoutSubtreeIfNeeded];
-    require([[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Copied"] &&
+    require([[response.optionsMenu itemAtIndex:0].title isEqualToString:@"Plot options"] &&
+                [response.dataCopiedField.stringValue isEqualToString:@"Copied"] &&
                 spoken() == "Plot options, menu button",
             "Copy Data's answer: the button shows " +
-                text([response.optionsMenu itemAtIndex:0].title) + ", VoiceOver hears " + spoken());
+                text([response.optionsMenu itemAtIndex:0].title) + ", status shows " +
+                text(response.dataCopiedField.stringValue) + ", VoiceOver hears " + spoken());
     require(NSEqualRects(in_scroll(response.optionsMenu), options_before),
             "Copy Data's answer moved Plot options: " +
                 text(NSStringFromRect(in_scroll(response.optionsMenu))) + " from " +

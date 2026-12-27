@@ -402,8 +402,9 @@ top, the window has:
     **Show Paths** (Frequency, when the filter has several paths to a
     speaker) and **Copy Data**, which copies the curves shown as
     tab-separated values with their units, for a spreadsheet. An item that
-    does not apply to the view is greyed. After Copy Data, the button reads
-    **Copied** for two seconds.
+    does not apply to the view is greyed. After Copy Data, **Plot options**
+    keeps its name while **Copied** (or **Copy failed**) appears beside it for
+    two seconds, and VoiceOver or Narrator announces the result.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
     −1.8 dB · Out 2 −28.4 dB`. The line's room is always there, so
@@ -546,8 +547,9 @@ top, the window has:
       output's peak, samples over full scale and level when copied, the
       processing time, and this
       instance's recent lines from the Convolver log, on the clipboard as plain
-      text, ready to paste into a report. Wait for **Copied**. If the button
-      says **Copy failed**, try again. If Convolver cannot read the log, the
+      text, ready to paste into a report. Wait for **Copied** beside the
+      button (VoiceOver and Narrator announce it too). If **Copy failed**
+      appears, try again. If Convolver cannot read the log, the
       report says so and still includes the current settings.
     - **Show Log in Finder** selects the log file in the Finder (in a sandboxed host, the
       copy inside the host's container).
