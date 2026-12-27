@@ -164,11 +164,15 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts) {
                              {.kind = Kind::rename, .letter = letter, .name = plays.title});
             name.does = ComparisonItem::Does::ask_name;
             name.separated = std::exchange(first, false);
-            add("Mark " + slot_letter(letter) + " as Uncorrected Reference",
-                "For a filter that keeps the crossover and the speaker alignment and has no room "
-                "correction, which only you can know.",
-                {.kind = Kind::reference, .letter = letter, .on = !plays.reference})
-                .checked = plays.reference;
+            auto& mark =
+                add("Mark " + slot_letter(letter) + " as Uncorrected Reference",
+                    c.reference_refused.empty()
+                        ? "For a filter that keeps the crossover and the speaker alignment and "
+                          "has no room correction, which only you can know."
+                        : c.reference_refused,
+                    {.kind = Kind::reference, .letter = letter, .on = !plays.reference});
+            mark.checked = plays.reference;
+            mark.enabled = c.reference_refused.empty();
         }
         for (const auto& side : c.sides)
             add("Remove " + called(side),

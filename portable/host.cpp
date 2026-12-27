@@ -1359,6 +1359,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 origin.number = request.number;
         } else {
             origin = request;
+            // The slot says which file it came from; a host names the project's.
+            if (state.bank && !in_place && request.source == HostFilterSource::state &&
+                !accepted.slot.source.empty())
+                origin.name = accepted.slot.source;
         }
         // PLUG-53: the preset's own name comes with its state, so a state
         // without one (a filter file chosen directly) clears the last name.
@@ -1412,8 +1416,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 return;
             const auto kind = fit_partner(*partner, accepted, *host,
                                           request.beside ? "the filter" : "the other filter");
-            const bool new_here = request.beside || (edited && empty && !held_.none() &&
-                                                     !(partner_ && partner_->none()));
+            // As one that is to play (`check`), but nothing here plays silence.
+            const bool new_here =
+                (request.beside && check != HostLoadCheck::keep_until_suited) ||
+                (edited && empty && !held_.none() && !(partner_ && partner_->none()));
             if (new_here && !partner->unsuited.empty())
                 refuse(kind, std::move(partner->unsuited), request, partner->chosen.filter.get(),
                        host, partner->list != nullptr);
@@ -1434,7 +1440,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             entry = picked ? picked->entry : found.suggested;
             if (auto& m = found.unsuited) {
                 // A file beside No filter that leaves it no dry signal is refused.
-                if (!keep_mismatch && (!unchanged || (none && request.beside))) {
+                if ((none && request.beside) || (!keep_mismatch && !unchanged)) {
                     // PLUG-42 (jrp, 21 November 2026): a refusal must be one
                     // the user can trust, so the refused filter is not held
                     // to replace the playing one at a later start.

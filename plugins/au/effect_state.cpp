@@ -378,7 +378,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
 // brings them, and one without them (from convolver-preset) leaves them. The file is read before
 // the control lock is taken; preparing the filter runs under it, on the host's thread that set the
 // property, as a state restore does.
-OSStatus Effect::load_file(const std::string& path, bool reloaded) {
+OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) {
     // PLUG-27: a file that does not suit the unit's formats is refused only
     // while the host renders audio through it; otherwise a single filter is
     // read as it is and kept until an initialization checks it, and a list
@@ -391,6 +391,7 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
         const Locked lock(*this);
         check = chosen_file_check(core_.filter, core_.settling.check(HostRequestKind::chosen_file),
                                   known_layout());
+        beside = beside && core_.filter.filter(); // As HostFilter::load() has it.
     }
     // macOS's reader, not libsndfile, so the component needs nothing beyond
     // macOS (jrp's decision, 30 October 2026); CONVOLVER_AU_FILE_READER=LIBSNDFILE
@@ -405,6 +406,7 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
     auto chosen = read_chosen_request(path, check, reader);
     auto& request = chosen.request;
     request.reloaded = reloaded;
+    request.beside = beside;
     auto& next = chosen.state;
     const auto& why = chosen.failure;
     std::string preset_name;
@@ -435,7 +437,10 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded) {
     // names the filter after reopening (RestoreState). PLUG-53: a chosen
     // .vstpreset is named by its own name instead, as a preset from the
     // host's menu is; SaveState keeps the filter file's name beside it.
-    if (accepted) {
+    // EDGE-4: one that came beside it leaves the name as it is.
+    if (accepted && beside) {
+        notices |= notice_present_preset;
+    } else if (accepted) {
         const auto name = preset_name.empty()
                               ? detail::utf8_string(detail::utf8_path(path).filename())
                               : preset_name;

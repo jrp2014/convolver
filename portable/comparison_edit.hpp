@@ -47,6 +47,9 @@ struct ComparisonEdited {
 ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
                         const HostSettings& now, std::size_t inputs);
 
+// Why the filter that plays cannot be the uncorrected reference, or empty.
+Advice reference_refusal(const HostFilter& filter);
+
 // "A" to "H".
 std::string slot_letter(std::uint32_t letter);
 // What a window calls a slot: the name the user gave it, its file's, or

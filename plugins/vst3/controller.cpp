@@ -989,14 +989,15 @@ tresult Controller::manual_from_window(double gain) try {
 } catch (...) {
     return kInternalError;
 }
-bool Controller::load_file(const std::string& path, bool reloaded) {
+bool Controller::load_file(const std::string& path, bool reloaded, bool beside) {
     if (path.empty())
         return false;
     // First what the processor changed before: VST3-17's edit keeps the
     // Latency the controller shows, which a host without setDirty hands
     // back to setParamNormalized; a stale one would be taken as a choice.
     refresh_if_changed();
-    const ChosenLoad chosen{path, reloaded, gain_db(EditController::getParamNormalized(gain_id))};
+    const ChosenLoad chosen{path, reloaded, gain_db(EditController::getParamNormalized(gain_id)),
+                            beside};
     LoadAnswer answer;
     with_processor([&](ProcessorLink& p) { answer = p.load_chosen(chosen); });
     if (answer.accepted)
@@ -1075,6 +1076,19 @@ Advice Controller::edit_outputs(const OutputEdit& edit) {
     if (on_ui_thread())
         refresh(false);
     return std::move(done.refused);
+}
+Advice Controller::edit_comparison(const ComparisonEdit& edit) {
+    refresh_if_changed(); // As load_file().
+    ComparisonAnswer answer;
+    const auto gain = gain_db(EditController::getParamNormalized(gain_id));
+    if (!with_processor([&](ProcessorLink& p) { answer = p.edit_comparison(edit, gain); }))
+        return {.problem = "Convolver's window has lost its connection to the plug-in",
+                .fix = "Close the window and open it again."};
+    if (answer.load.accepted)
+        accepted_file(answer.load);
+    if (on_ui_thread())
+        refresh(false);
+    return std::move(answer.refused);
 }
 double PLUGIN_API Controller::getGainReductionValueInDb() try {
     double db = 0;

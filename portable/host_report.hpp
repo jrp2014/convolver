@@ -116,7 +116,8 @@ struct HostComparison {
     // with No filter.
     bool can_compare = false;
     std::string no_filter_refused;
-    std::string put_back; // What Put Back restores; empty for nothing.
+    std::string reference_refused; // Of the one that plays.
+    std::string put_back;          // What Put Back restores; empty for nothing.
     // Of one filter alone with an offset of its own, and whether it cannot go
     // into Gain, so that clearing it makes the filter that much louder.
     std::optional<double> own_offset_db;

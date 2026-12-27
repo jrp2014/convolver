@@ -1005,6 +1005,8 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     to.active = true;
     if (!no_filter(plays) && !no_filter(*other))
         to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
+    if (!plays.reference)
+        to.reference_refused = detail::as_sentence(reference_refusal(filter).problem);
     to.match_levels = filter.comparison().match_levels;
     to.match_timing = filter.comparison().match_timing;
     const auto lag = filter.partner_lag_ms();
@@ -1586,8 +1588,8 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
                                           io.text(s.unavailable);
                                }) &&
            io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.can_compare) &&
-           io.text(c.no_filter_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
-           io.flag(c.clearing_is_louder);
+           io.text(c.no_filter_refused) && io.text(c.reference_refused) && io.text(c.put_back) &&
+           io.decibels(c.own_offset_db) && io.flag(c.clearing_is_louder);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.

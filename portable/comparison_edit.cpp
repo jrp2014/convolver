@@ -14,10 +14,7 @@ constexpr char edit_encoding = 1; // The first byte; bump on any change.
 constexpr std::size_t edit_head = 4;
 
 ComparisonEdited refused(std::string problem, std::string fix) {
-    ComparisonEdited r;
-    r.refused.problem = std::move(problem);
-    r.refused.fix = std::move(fix);
-    return r;
+    return {.refused = {.problem = std::move(problem), .fix = std::move(fix)}};
 }
 ComparisonEdited gone() {
     return refused("the filters Convolver compares have changed", "Look at the window again.");
@@ -96,9 +93,7 @@ ComparisonEdited without(const HostFilter& filter, std::uint32_t letter, const H
 
 ComparisonEdited beside_no_filter(const HostFilter& filter) {
     if (auto why = filter.no_filter_refusal(); !why.empty()) {
-        ComparisonEdited r;
-        r.refused = std::move(why);
-        return r;
+        return {.refused = std::move(why)};
     }
     auto bank = *filter.bank();
     HostSlot none;
@@ -122,22 +117,29 @@ ComparisonEdited beside_no_filter(const HostFilter& filter) {
     return holding(std::move(bank), std::move(preset));
 }
 
+// Whether two filters are for the same speakers, as far as they say.
+Advice reference_refusal(const HostBank& bank, const HostSlot& slot) {
+    if (slot.kind == HostSlotHead::Kind::no_filter)
+        return {.problem = "No filter cannot be the uncorrected reference",
+                .fix = "Mark a filter that keeps the crossover and has no room correction."};
+    const auto* c = configuration(slot);
+    for (const auto& other : bank.slots)
+        if (const auto* o = configuration(other);
+            o && (o->output_channels != c->output_channels ||
+                  (o->channel_mask && c->channel_mask && o->channel_mask != c->channel_mask)))
+            return {.problem = "The two filters are for different speakers, so one cannot be the "
+                               "other without correction",
+                    .fix = "Mark a filter with the same outputs."};
+    return {};
+}
+
 ComparisonEdited reference(HostBank bank, std::size_t at, bool on, std::string preset) {
     auto& slot = bank.slots[at];
     if (slot.reference == on)
         return {};
     if (on) {
-        if (slot.kind == HostSlotHead::Kind::no_filter)
-            return refused("No filter cannot be the uncorrected reference",
-                           "Mark a filter that keeps the crossover and has no room correction.");
-        const auto* c = configuration(slot);
-        for (const auto& other : bank.slots)
-            if (const auto* o = configuration(other);
-                o && (o->output_channels != c->output_channels ||
-                      (o->channel_mask && c->channel_mask && o->channel_mask != c->channel_mask)))
-                return refused("the two filters are for different speakers, so one cannot be the "
-                               "other without correction",
-                               "Mark a filter with the same outputs.");
+        if (auto why = reference_refusal(bank, slot); !why.empty())
+            return {.refused = std::move(why)};
         for (auto& other : bank.slots)
             other.reference = false;
     }
@@ -233,15 +235,11 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         if (edit.letter == bank.playing)
             return {};
         if (auto why = filter.partner_unsuited(); !why.empty()) {
-            ComparisonEdited r;
-            r.refused = std::move(why);
-            return r;
+            return {.refused = std::move(why)};
         }
         if (found->kind == HostSlotHead::Kind::no_filter &&
             filter.outputs().never_unfiltered.value_or(false)) {
-            ComparisonEdited r;
-            r.refused = filter.no_filter_refusal();
-            return r;
+            return {.refused = filter.no_filter_refusal()};
         }
         bank.partner = std::exchange(bank.playing, edit.letter);
         return holding(std::move(bank), preset);
@@ -265,14 +263,20 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
     case Kind::remove:
         if (edit.letter == bank.playing)
             if (auto why = filter.partner_unsuited(); !why.empty()) {
-                ComparisonEdited r;
-                r.refused = std::move(why);
-                return r;
+                return {.refused = std::move(why)};
             }
         return without(filter, edit.letter, now, inputs);
     default:
         return {};
     }
+}
+
+Advice reference_refusal(const HostFilter& filter) {
+    if (!filter.partner())
+        return {};
+    const auto bank = filter.bank();
+    return reference_refusal(*bank,
+                             *std::ranges::find(bank->slots, bank->playing, &HostSlot::letter));
 }
 
 std::string slot_letter(std::uint32_t letter) {

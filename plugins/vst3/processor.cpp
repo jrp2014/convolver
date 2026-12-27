@@ -167,7 +167,8 @@ double gain_reduction_db(const HostFilter& filter, bool running,
     if (settings.mix <= 0 && dry_signal_rule(filter, host) == HostDrySignal::present)
         return 0;
     // Absent: the mode has no figure for this filter, which plays silence.
-    const auto played = applied_gain_db(settings, filter.gains());
+    // EDGE-4: with what a comparison takes off.
+    const auto played = filter.levels(settings, host ? host->inputs : 1)[0].total_db();
     return played && *played < 0 ? *played : 0;
 }
 namespace {
@@ -688,6 +689,27 @@ OutputEdited Processor::edit_outputs(const OutputEdit& edit) {
     core_.write_log();
     return done;
 }
+ComparisonAnswer Processor::edit_comparison(const ComparisonEdit& edit, double gain_db) {
+    ComparisonAnswer answer;
+    {
+        const Locked lock(*this);
+        observe_faults();
+        const auto mode_before = gain_mode_.load();
+        auto now = settings();
+        now.gain_db = gain_db;
+        auto done = core_.edit_comparison(edit, now, bypass_.load(), layout());
+        answer.refused = std::move(done.refused);
+        if (const auto& installed = done.installed) {
+            settle(*installed, mode_before);
+            answer.load.accepted = true;
+            answer.load.settings = installed->change.settings;
+        } else {
+            publish_timing(); // As refused().
+        }
+    }
+    core_.write_log();
+    return answer;
+}
 std::optional<PairView> Processor::poll_window(std::uint64_t report_shown) {
     {
         const Locked lock(*this);
@@ -900,6 +922,11 @@ HostInstance::Installed Processor::install(HostState next, const HostRequest& re
         loud);
     // Nothing from here on can throw: the request is accepted, and load()
     // has held the fault signal to match.
+    settle(installed, mode_before);
+    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
+    return installed;
+}
+void Processor::settle(const HostInstance::Installed& installed, GainMode mode_before) noexcept {
     publish_timing();
     const auto& change = installed.change;
     // VST3-26: the controller takes these settings and bypass.
@@ -918,8 +945,6 @@ HostInstance::Installed Processor::install(HostState next, const HostRequest& re
         if (!installed.restarted) // Restarted: plays already, and logged.
             choose_latency(saved->latency);
     }
-    core_.log_accepted(installed, now, request.kind, settings(), bypass_.load());
-    return installed;
 }
 void Processor::take(const HostInstance::Installed& installed) noexcept {
     const auto& change = installed.change;
@@ -980,6 +1005,7 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
         return false;
     }
     chosen.request.reloaded = load.reloaded;
+    chosen.request.beside = load.beside;
     // PLUG-119: the Gain the window shows, with the mode that plays.
     const HostInstance::LoudFile loud{[this, &load] {
                                           auto now = settings();

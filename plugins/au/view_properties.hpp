@@ -69,4 +69,11 @@ inline constexpr AudioUnitPropertyID reload_property = 64009;
 // output_edit_error() says before it is sent, or because the project could no
 // longer be saved. Waits while a load prepares a filter, so a mute is never lost.
 inline constexpr AudioUnitPropertyID edit_outputs_property = 64010;
+// EDGE-4: write-only, global. A CFDataRef holding encode_comparison_edit()
+// (portable/comparison_edit.hpp): what the user did to the filters compared.
+// The result shows in the report, which says beforehand what would be refused.
+inline constexpr AudioUnitPropertyID edit_comparison_property = 64011;
+// EDGE-4: write-only, global. load_property for a file to compare with the
+// filter that plays, which plays on (HostRequest::beside).
+inline constexpr AudioUnitPropertyID compare_property = 64012;
 } // namespace convolver::au
