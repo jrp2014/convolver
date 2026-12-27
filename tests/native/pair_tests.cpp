@@ -904,7 +904,7 @@ void with_the_rest() {
 }
 
 // Random orders of every change, against a small model of the rules.
-unsigned rounds = 60;
+constexpr unsigned rounds = 60;
 void any_order() {
     std::mt19937 random(4);
     const auto below = [&](std::size_t n) {
@@ -1023,36 +1023,37 @@ void any_order() {
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc > 1)
-        rounds = static_cast<unsigned>(std::stoul(argv[1]));
-    const auto failed = test::run_cases({{"switches_at_once", switches_at_once},
-                                         {"beside_what_plays", beside_what_plays},
-                                         {"waits_for_the_rest", waits_for_the_rest},
-                                         {"cancelled", cancelled},
-                                         {"during_a_crossfade", during_a_crossfade},
-                                         {"replaced_beside_another", replaced_beside_another},
-                                         {"pair_restored", pair_restored},
-                                         {"waits_at_most", waits_at_most},
-                                         {"before_it_is_taken", before_it_is_taken},
-                                         {"removed_before_it_is_taken", removed_before_it_is_taken},
-
+    // A list of its own: MSVC 14.44 stops with an internal error on this one
+    // written inside the call.
+    const std::vector<test::Case> cases = {
+        {"switches_at_once", switches_at_once},
+        {"beside_what_plays", beside_what_plays},
+        {"waits_for_the_rest", waits_for_the_rest},
+        {"cancelled", cancelled},
+        {"during_a_crossfade", during_a_crossfade},
+        {"replaced_beside_another", replaced_beside_another},
+        {"pair_restored", pair_restored},
+        {"waits_at_most", waits_at_most},
+        {"before_it_is_taken", before_it_is_taken},
+        {"removed_before_it_is_taken", removed_before_it_is_taken},
 #ifdef __linux__
-                                         {"freeing_thread_ends", freeing_thread_ends},
+        {"freeing_thread_ends", freeing_thread_ends},
 #endif
-                                         {"newest_request_wins_live", newest_request_wins_live},
-                                         {"after_silence", after_silence},
-                                         {"cancelled_in_a_change", cancelled_in_a_change},
-                                         {"matched_during_a_wait", matched_during_a_wait},
-                                         {"nothing_plays", nothing_plays},
-                                         {"matched_levels", matched_levels},
-                                         {"matched_by_loudness", matched_by_loudness},
-                                         {"after_the_music", after_the_music},
-                                         {"no_filter", no_filter},
-                                         {"with_the_rest", with_the_rest},
-                                         {"any_order", any_order}},
-                                        [] { audio_thread = false; });
+        {"newest_request_wins_live", newest_request_wins_live},
+        {"after_silence", after_silence},
+        {"cancelled_in_a_change", cancelled_in_a_change},
+        {"matched_during_a_wait", matched_during_a_wait},
+        {"nothing_plays", nothing_plays},
+        {"matched_levels", matched_levels},
+        {"matched_by_loudness", matched_by_loudness},
+        {"after_the_music", after_the_music},
+        {"no_filter", no_filter},
+        {"with_the_rest", with_the_rest},
+        {"any_order", any_order},
+    };
+    const auto failed = test::run_selected(cases, argc, argv, [] { audio_thread = false; });
     std::cout << "worst error against uninterrupted processors, full scale 1: " << worst << '\n';
-    if (!failed)
-        std::cout << "pairs passed\n";
-    return failed ? 1 : 0;
+    if (failed)
+        return 1;
+    std::cout << "pairs passed\n";
 }
