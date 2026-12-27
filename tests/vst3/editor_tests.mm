@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -36,6 +37,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 using namespace Steinberg;
@@ -44,6 +46,13 @@ using namespace convolver::vst3;
 
 namespace {
 using namespace convolver::vst3::test;
+// Says which part begins, and when, for a run that stops part-way.
+void step(const char* part) {
+    static const auto begun = std::chrono::steady_clock::now();
+    const std::chrono::duration<double> at = std::chrono::steady_clock::now() - begun;
+    std::cout << "At " << std::lround(at.count()) << " s: " << part << '\n';
+}
+
 std::string text(NSString* s) {
     return s ? std::string(s.UTF8String) : std::string();
 }
@@ -2219,6 +2228,7 @@ void outputs_panel(const std::filesystem::path& picture) {
     keep("-adjusted");
 
     // Reset asks first, in a sheet; Cancel leaves everything.
+    step("outputs_panel: Reset's question");
     const auto asked = [&] {
         require(s.question != nil, "outputs: no question");
         // One asked from the answer to another shows once that has gone.
@@ -2258,6 +2268,7 @@ void outputs_panel(const std::filesystem::path& picture) {
                 (*held().settings)[4].name == "Left treble" && !s.resetButton.enabled,
             "outputs: Reset Alignment");
     // The box: ticking it is one click, unticking it asks.
+    step("outputs_panel: the box's question");
     [s.neverButton performClick:nil];
     require(on(s.neverButton) && held().never_unfiltered == true, "outputs: the box");
     [s.neverButton performClick:nil];
@@ -2287,6 +2298,7 @@ void outputs_panel(const std::filesystem::path& picture) {
     [shown refresh];
 
     // Closing the window under a question answers it with Cancel.
+    step("outputs_panel: closed under a question");
     [s.resetAllButton performClick:nil];
     require(s.question != nil, "outputs: Reset All Alignment did not ask");
     require(view->removed() == kResultOk, "outputs: remove");
@@ -2296,6 +2308,7 @@ void outputs_panel(const std::filesystem::path& picture) {
     require(!s.question && !host.attachedSheet && (*held().settings)[2].muted,
             "outputs: the window closed under a question");
 
+    step("outputs_panel: closed by the host");
     // A host told that the project changed may close the window at once: the
     // panel lives until the edit that told it is done.
     view = c.createView(ViewType::kEditor);
@@ -2329,19 +2342,37 @@ void outputs_panel(const std::filesystem::path& picture) {
 
 // `argv[1]`, when given, is where to keep the window's picture.
 int main(int argc, char** argv) {
+    std::cout << std::unitbuf; // What a run that is stopped had reached.
+    // CTest stops the test at 180 s: shortly before, where every thread is.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_SEC),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                     const auto command =
+                         "/usr/bin/sample " + std::to_string(getpid()) + " 2 -file /dev/stdout";
+                     std::cout << "Still running after 150 s:\n";
+                     if (std::system(command.c_str()) != 0)
+                         std::cout << "sample failed\n";
+                   });
     @autoreleasepool {
         try {
             convolver::test::isolate_editor_preferences("vst3.editor");
             [NSApplication sharedApplication];
+            step("audio_rows_follow_report_changes");
             audio_rows_follow_report_changes();
+            step("output_section_follows_meters");
             output_section_follows_meters();
             const auto picture =
                 argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path();
+            step("window");
             window(picture);
+            step("first_view");
             first_view(picture);
+            step("mix_note");
             mix_note();
+            step("outputs_panel");
             outputs_panel(picture);
+            step("host_keys");
             host_keys();
+            step("window_freed_with_the_view_in_it");
             convolver::test::window_freed_with_the_view_in_it();
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
