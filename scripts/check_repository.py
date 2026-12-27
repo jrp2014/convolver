@@ -671,7 +671,7 @@ def check_script_indexes(root, files, errors):
 CMAKE_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|#[^\n]*')
 CMAKE_CACHE_CALL = re.compile(r'\bset\(\s*(CONVOLVER_[A-Z0-9_]+)\s+((?:"(?:\\.|[^"\\])*"|[^)])*)\)')
 CPP_STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?\*/|//[^\n]*')
-FENCE_OPEN = re.compile(r'^\s*(`{3,}|~{3,})')
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 
 
 def cmake_options(root, files):
@@ -752,7 +752,7 @@ def command_lines(text):
         if fence is None:
             opened = FENCE_OPEN.match(line)
             if opened:
-                marker = opened.group(1)
+                marker = opened.group(1) or opened.group(2)
                 fence = (marker[0], len(marker))
             else:
                 for span in CODE_SPAN.findall(line):

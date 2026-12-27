@@ -30,7 +30,7 @@ INSTALLER = 'packaging/macos/Distribution.xml'
 BEGIN = '<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->'
 END = '<!-- End of the VST trademark notice -->'
 BLOCK = re.compile(re.escape(BEGIN) + r'.*?' + re.escape(END), re.DOTALL)
-FENCE_OPEN = re.compile(r'^\s*(`{3,}|~{3,})')
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 CODE = re.compile(r'`[^`\n]*`')
 COMMENT = re.compile(r'<!--.*?-->', re.DOTALL)
 TARGET = re.compile(r'\]\([^)\s]*\)')
@@ -48,7 +48,7 @@ def _strip_fences(text):
         if fence is None:
             opened = FENCE_OPEN.match(line)
             if opened:
-                marker = opened.group(1)
+                marker = opened.group(1) or opened.group(2)
                 fence = (marker[0], len(marker))
             else:
                 kept.append(line)

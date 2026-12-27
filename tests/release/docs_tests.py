@@ -38,6 +38,8 @@ class PackagedDocsTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.rewrite('[a](../../../outside.md)')
+        fenced = '```powershell\n[IO.File]::WriteAllBytes("unit.pcm", [byte[]](0,0,0x80,0x3f))\n```'
+        self.assertEqual(self.rewrite(fenced), fenced)
 
     def test_images_must_ship(self):
         # The VST Compatible logo (PLUG-5): kept relative when its folder ships.

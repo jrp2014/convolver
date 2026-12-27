@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 LINK = re.compile(r'\]\(([^)\s]+)\)')
 IMAGE = re.compile(r'!\[[^\]]*\]\(([^)\s]+)\)|<img\s[^>]*?src=(?:"([^"]+)"|\'([^\']+)\')')
-FENCE_OPEN = re.compile(r'^\s*(`{3,}|~{3,})')
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 DEFAULT_REPOSITORY = 'https://github.com/jrp2014/convolver'
 
 
@@ -28,7 +28,7 @@ def _markdown_lines(text):
         if fence is None:
             opened = FENCE_OPEN.match(line)
             if opened:
-                marker = opened.group(1)
+                marker = opened.group(1) or opened.group(2)
                 fence = (marker[0], len(marker))
                 yield line, True
             else:

@@ -485,8 +485,8 @@ class Effect final : public ausdk::AUBase {
     bool render_reached_ = false;
     // Audio thread: counts a refused render as above, and shows Fault.
     void refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
-                       UInt32 outputs, OSStatus status = noErr, UInt32 bus = 0,
-                       bool count = true) noexcept AUSDK_RTSAFE;
+                       UInt32 outputs, OSStatus status = noErr,
+                       UInt32 bus = 0) noexcept AUSDK_RTSAFE;
     // Audio thread: writes Fault to Status for new faults, unless a load
     // failure holds the signal (HostProcessor::fault_to_signal()).
     void signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE;

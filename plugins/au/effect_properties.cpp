@@ -248,7 +248,7 @@ void Effect::update_status() noexcept {
             core_.filter, known_layout(), host_log_written(),
             host() ? static_cast<std::size_t>(GetMaxFramesPerSlice()) : 0, host() != nullptr});
         // DIAG-40: Silent follows the Gain mode and Mix too (SetParameter
-        // wakes this for a Mix that crosses 100%).
+        // wakes this for a Mix that crosses 0% or 100%).
         const auto status = host_status_value(next->filter, next->host, settings(), bypass_.load());
         {
             std::lock_guard published(diagnostics_lock_);
@@ -549,7 +549,7 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
         return kAudioUnitErr_InvalidParameter;
     // DIAG-40: Mix at 0% (dry only), between and 100% (wet only) each affect
     // the Status value and text, so crossing either boundary wakes the queue.
-    const auto mix_band = [](AudioUnitParameterValue mix) noexcept {
+    const auto mix_band = [](AudioUnitParameterValue mix) noexcept AUSDK_RTSAFE {
         return mix <= 0 ? 0 : mix >= 100 ? 2 : 1;
     };
     const int before_mix =

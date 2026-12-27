@@ -262,6 +262,9 @@ LRESULT CALLBACK element_proc(HWND window, UINT message, WPARAM w, LPARAM l, UIN
         element->AddRef();
         struct Hold {
             Element* e;
+            explicit Hold(Element* p) : e(p) {}
+            Hold(const Hold&) = delete;
+            Hold& operator=(const Hold&) = delete;
             ~Hold() {
                 e->Release();
             }

@@ -563,10 +563,9 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
     quiet = host->silent_outputs();
     AUSDK_RT_UNSAFE_END
-    if (!processed)
-        return refuse_render(host, refused_buffers, frames, inputs, outputs, noErr, 0, false),
-               kAudio_ParamError;
     signal_fault(*host);
+    if (!processed)
+        return kAudio_ParamError;
     // Only a render with frames is the host playing audio (as in the VST3's
     // process()): after a zero-frame render a chosen file still waits, and
     // restored state is still kept until it suits (jrp's review, 21 November
@@ -613,8 +612,7 @@ void Effect::signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE {
 }
 
 void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
-                           UInt32 outputs, OSStatus status, UInt32 bus,
-                           bool count) noexcept AUSDK_RTSAFE {
+                           UInt32 outputs, OSStatus status, UInt32 bus) noexcept AUSDK_RTSAFE {
     if (!host) { // Not initialized: nothing to count it as a fault.
         if (frames)
             skipped_.count(0);
@@ -632,11 +630,9 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
     refused_bus_.store(bus, relaxed);
     render_refusal_.store(why, relaxed);
     refusal_sequence_.store(sequence + 2, std::memory_order_release);
-    if (count) {
-        AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
-        host->refuse_call();
-        AUSDK_RT_UNSAFE_END
-    }
+    AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
+    host->refuse_call();
+    AUSDK_RT_UNSAFE_END
     signal_fault(*host);
 }
 

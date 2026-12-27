@@ -311,12 +311,12 @@ NSString* legend_title(const LegendEntry& e) {
     double shares = 0;
     for (const auto& p : content_.panels)
         shares += p.share;
-    if (shares <= 0)
-        return rects;
     const CGFloat gaps = gap * static_cast<CGFloat>(content_.panels.size() - 1);
     CGFloat y = NSMinY(inside);
     for (const auto& p : content_.panels) {
-        const CGFloat h = (NSHeight(inside) - gaps) * static_cast<CGFloat>(p.share / shares);
+        const double weight =
+            shares > 0 ? p.share / shares : 1.0 / static_cast<double>(content_.panels.size());
+        const CGFloat h = (NSHeight(inside) - gaps) * static_cast<CGFloat>(weight);
         // Each panel's title on the line above its curves.
         rects.push_back(NSMakeRect(NSMinX(inside), y + line, NSWidth(inside), h - line));
         y += h + gap;

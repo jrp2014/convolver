@@ -91,6 +91,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace convolver::lv2 {
@@ -483,8 +484,17 @@ struct Instance {
 };
 
 // URIs live as long as the library: lv2_descriptor hands out pointers to them.
+// Fixed inline buffers keep descriptors() free of heap allocations so
+// LeakSanitizer never flags them when a host unloads the library (dlclose).
+constexpr std::size_t max_uri_bytes = [] {
+    std::size_t longest = 0;
+    for (const auto& layout : identity::fixed_layouts)
+        longest = std::max(longest, std::string_view(identity::lv2_base_uri).size() +
+                                        std::string_view(layout.id).size() + 1);
+    return longest;
+}();
 struct Descriptors {
-    std::array<std::string, layout_count> uris;
+    std::array<std::array<char, max_uri_bytes>, layout_count> uris{};
     std::array<LV2_Descriptor, layout_count> list{};
 };
 const Descriptors& descriptors();
@@ -1736,11 +1746,15 @@ const Descriptors& descriptors() {
     struct Cached {
         Descriptors d;
         Cached() {
+            const std::string_view base = identity::lv2_base_uri;
             for (std::size_t i = 0; i < layout_count; ++i) {
-                d.uris[i] = std::string(identity::lv2_base_uri) +
-                            std::string(identity::fixed_layouts[i].id);
-                d.list[i] = {d.uris[i].c_str(), instantiate, connect_port,  activate, run,
-                             deactivate,        cleanup,     extension_data};
+                const std::string_view id = identity::fixed_layouts[i].id;
+                auto& buf = d.uris[i];
+                std::memcpy(buf.data(), base.data(), base.size());
+                std::memcpy(buf.data() + base.size(), id.data(), id.size());
+                buf[base.size() + id.size()] = '\0';
+                d.list[i] = {buf.data(), instantiate, connect_port, activate,
+                             run,        deactivate,  cleanup,      extension_data};
             }
         }
     };
