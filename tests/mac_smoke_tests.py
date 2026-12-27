@@ -36,6 +36,12 @@ import evidence  # noqa: E402
 # the plug-in sources spell it (the window's ellipsis written as three dots).
 PLUGIN_TEXTS = (
     'No filter loaded',
+    'Choose a filter to start.',
+    'earlier Manual gain',
+    'Solo',
+    'Clear Solo',
+    'Never play unfiltered sound',
+    'Reset All Alignment',
     'Active',
     'Loaded',
     'Mismatch',
@@ -115,8 +121,16 @@ class ScriptText(unittest.TestCase):
         names = re.findall(r'^\s*shot ([a-z0-9-]+) ', TEXT, re.MULTILINE)
         self.assertEqual(
             sorted(names),
-            ['mac-installer-destination', 'window-rate-mismatch', 'window-reaper-stereo', 'window-refused-rate'],
+            [
+                'mac-installer-destination',
+                'window-rate-mismatch',
+                'window-reaper-response',
+                'window-reaper-stereo',
+                'window-refused-rate',
+            ],
         )
+        # A new picture (PLUG-119): the guides gain it from this smoke test.
+        names.remove('window-reaper-response')
         for name in names:
             self.assertTrue((ROOT / 'docs/use/images' / f'{name}.jpg').is_file(), name)
 
@@ -536,8 +550,8 @@ CORE_QUESTIONS = [
 WINDOW_QUESTIONS = [
     f'{host}.{step}'
     for host in ('REAPER', 'GarageBand')
-    for step in ('Q1/Q2', 'Q3', 'Q4.return', 'Q4.escape', 'Q4.close', 'Q5', 'Q6/Q7', 'Q8', 'M1')
-] + ['REAPER.Q4.second', 'REAPER.Q4.undo', 'REAPER.M2']
+    for step in ('Q1/Q2', 'Q3', 'Q4.return', 'Q4.escape', 'Q4.close', 'Q5', 'Q6/Q7', 'Q8', 'Q9', 'Q9.sound', 'M1')
+] + ['E3', 'E3.undo', 'REAPER.Q9.protect', 'REAPER.Q9.reopen', 'REAPER.Q4.second', 'REAPER.Q4.undo', 'REAPER.M2']
 EXTENDED_QUESTIONS = ['F3', 'I1', 'I2', 'I3', 'F4', 'F5', 'F6', 'G4', 'REAPER.Q7.restart', 'GarageBand.Q7.restart']
 
 
@@ -686,7 +700,7 @@ class WholeSession(StandIns):
                     self.assertIsNone(evidence.smoke_gap(found, test))
                     for key in test.get('extra_rate', [()])[0]:
                         self.assertTrue(evidence.confirmed(found, key), key)
-                shots = 2 if mode == 'core' else 4
+                shots = 2 if mode == 'core' else 5
                 self.assertEqual(result.stdout.count('SCREENSHOT'), shots)
                 self.assertEqual(result.stdout.count('SCREENSHOT skipped'), shots - 1)
                 self.assertEqual(list((self.home / 'Downloads').iterdir()), [])

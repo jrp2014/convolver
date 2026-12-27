@@ -633,9 +633,146 @@ Contents: [direction](#direction) · [releases](#releases) ·
   installers, the smoke test, the Windows window and the macOS window each
   have one open pull request at a time. See
   [editor stabilisation](../../TODO.md#editor-stabilisation-of-23-december-2026).
+- **26 December 2026.** Backlog and priority reset (DOC-107): freeze cosmetic
+  deduplication after the current wave (#857 to #866), move parked, dormant
+  and conditional items to [deferred items](deferred.md),
+  consolidate remaining host checks into HOST-1 and
+  [Status](status.md#checks-left-before-publication), and run
+  the independent newcomer walkthrough (REL-3) right after PLUG-119.
+- **26 December 2026.** Sample-rate resampling (IO-2), Windows code signing
+  (REL-42, noted as complex during beta) and scoped post-merge CI on `main`
+  ([PR #818](https://github.com/jrp2014/convolver/pull/818)) stay left for
+  now; `tests/upgrade/` fixtures are to be deduplicated. See
+  [deferred items](deferred.md).
+- **26 December 2026.** Merge the prototype of the Linux plug-in window
+  ([PR #777](https://github.com/jrp2014/convolver/pull/777)) after jrp's trial
+  of it on an Ubuntu desktop. Hold the rest of that window (VST3-13) and the
+  CLAP adapter ([PR #766](https://github.com/jrp2014/convolver/pull/766),
+  HOST-2) until after PLUG-119, EDGE-4 and EDGE-20 settle the window and
+  shared model; for Linux, prefer a lean window over mirroring every plot
+  across a third toolkit if that trades better. See [TODO](../../TODO.md).
+- **26 December 2026.** Alongside PLUG-119's simpler first use and Response
+  disclosure, switching from Auto (Estimated) or Clip-safe (Static) to Manual
+  should adopt (or trim from) the computed gain instead of snapping back to
+  0 dB, and Latency should be visually de-emphasised relative to Gain and
+  Mix. See [TODO](../../TODO.md#editor-stabilisation-of-23-december-2026).
+- **26 December 2026.** Filter banks arrive in this order: two filters
+  compared completely, then blind comparison, then up to eight slots with
+  host switching. Both filters run all the time, so a switch leaves no hole
+  in the sound. **No filter** may be one side wherever unfiltered playback
+  is safe, never for a crossover, which replaces the 12 December 2026 rule
+  that Bypass is never offered. **Match timing** is offered when two filters
+  differ by 1 ms or more and is always on in a blind comparison. **Match
+  levels** starts on when a second filter is added, which replaces "off by
+  default", attenuates to the quieter filter and shows both adjustments. See
+  the [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+- **22 December 2026.** The Linux plug-in window is prototyped as a
+  separate window program that the plug-in starts, with Qt 6, GTK 4 and
+  web-page faces: step 1 of the
+  [Linux window plan](plans/2026-12-22-linux-plugin-window.md#steps),
+  PLUG-112. It ships nothing and runs ahead of the choice of 10 November
+  2026 that the Linux window waits until Linux VST3 users ask. jrp picks
+  the face, or the VSTGUI fallback, from its record; until then the choice
+  of 25 October 2026 (VSTGUI as a stop-gap on Linux) stood unreplaced (his
+  choice of 24 December is below).
+- **22 December 2026.** After his reviews of the first prototype, jrp set
+  its order: the lifecycle and the messages between the plug-in and the
+  window program are designed first, with one owner for each piece of
+  state
+  ([who owns what](plans/2026-12-22-linux-plugin-window.md#who-owns-what)),
+  and the code follows the design. The Qt 6 face lands first; the GTK 4
+  face and the web page follow it and are not dropped. An ordinary window
+  that the desktop manages, shown by the same program, is the first
+  fallback if the window cannot be made to behave inside a host's own, and
+  VSTGUI the second.
+- **22 December 2026.** The plug-in owns the holder, the window of
+  Convolver's that stays in the host's whatever the window program does
+  ([the holder](plans/2026-12-22-linux-plugin-window.md#the-holder)):
+  jrp chose it over a second program that would own it, on five
+  conditions. XCB on a connection private to the opening, not Xlib; every
+  X11 operation on the editor thread through the host's run loop; no
+  watcher program, kept connection or `XKillClient`; scanning and rendering
+  without an X server or installed desktop libraries; and tests of repeated
+  opening, the window program crashing, the host destroying its window,
+  several instances and the X server's places for clients coming back,
+  against a deliberately limited X server. The second program stays in
+  reserve if a connection inside the host proves unreliable. This replaces
+  "no desktop libraries in the plug-in" with "no toolkit, and libxcb loaded
+  only when a window opens".
+- **22 December 2026.** The [Linux window plan](plans/2026-12-22-linux-plugin-window.md)
+  is the one plan for VST3-13 and LV2-6. The filter chooser proposal of 21
+  December 2026 (pull request 770) is closed once its useful material is in
+  that plan: filter selection, refusal messages and what still plays; the
+  file dialog and sandboxes, including files that configurations refer to;
+  keyboard access and use without a display; VST3's missing chooser as
+  distinct from LV2's host-provided one; and VSTGUI as a fallback with the
+  compact window as an option. VST3-13 and LV2-6 stay open for
+  implementation.
+- **24 December 2026.** The Linux plug-in window stays a separate window
+  program drawn with Qt 6, and is not moved to a VSTGUI view inside the
+  host. jrp asked for the two to be compared first and chose with
+  [both tried side by side](../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md)
+  in a plain X11 host and two Ardours: opening the VSTGUI view with the X
+  server's places for clients all taken ended the host, its file dialog
+  held the host's window thread until it closed, a screen reader was given
+  nothing, and the plug-in no longer loaded with one desktop library
+  absent; the window program passed each of those. His answer was to that
+  one question, the route. It is the later choice where it differs from
+  that of 25 October 2026 (VSTGUI as a stop-gap on Linux). He was not
+  asked about, and did not change, the order of fallbacks he set on 22
+  December (above) or which face the program has (Qt 6, GTK 4 or the web
+  page), which is still to pick.
+- **24 December 2026.** The window program always starts without the
+  host's `LD_LIBRARY_PATH` and `LD_PRELOAD`, in every host
+  ([what the window program is given](plans/2026-12-22-linux-plugin-window.md#what-the-window-program-is-given)).
+  jrp turned down an exception that would give it back the environment
+  Ardour's packages save before changing it: that is a detail of Ardour's
+  launcher and no public contract, one rule behaves the same in every
+  host and is what Carla does for the programs it starts, and the only
+  user it would help runs Ardour's package with a Qt found through
+  `LD_LIBRARY_PATH` alone. The log says what happened if anyone does, and
+  the rule can be looked at again then.
+- **24 December 2026.** The GTK 4 face is added to the prototype before
+  the Qt 6 window program is merged. Asked what should happen next to its
+  pull request, with three reviews answered and its checks passed, jrp
+  chose that over readying it for merge as it was and over keeping it a
+  draft until someone tries it on a real desktop. It stays a draft; the
+  face is still to pick, now with
+  [both side by side](plans/2026-12-22-linux-plugin-window.md#the-two-faces-side-by-side).
+- **26 December 2026.** The Linux window is to be made ready for
+  release. jrp: "get the linux versions ready for release, so that we
+  don't have to keep saying that the absence of a linux gui is a
+  limitation". The first window is a small one: file choice, the main
+  controls and the status. VST3-13 is no longer held behind PLUG-119,
+  EDGE-4 and EDGE-20, as it was earlier that day (DOC-107). See the
+  [Linux window plan](plans/2026-12-22-linux-plugin-window.md#steps).
+- **26 December 2026.** The released Linux window has both window
+  programs. jrp: "Both. Prefer Qt 6, falling back to GTK 4 when Qt
+  cannot run." They use the desktop's own toolkits: "Use the system's
+  libraries. Keep the plug-in usable without either toolkit." The web
+  version of the window, part of his choice of 22 December 2026, is
+  dropped: "Drop it. Reverse the December decision." And: "Keep both
+  native programs on the same shared model and behavioural tests to
+  minimise duplication." See the
+  [plan's decisions](plans/2026-12-22-linux-plugin-window.md#decisions).
+- **26 December 2026.** The first Linux window release is VST3 first and
+  LV2 afterwards, with hosts in a sandbox deferred. jrp: "Retain the
+  Ubuntu desktop trial as a release check, including REAPER if
+  available." See the
+  [Linux window plan](plans/2026-12-22-linux-plugin-window.md#steps).
 
 ## Releases
 
+- **27 December 2026.** The Linux package of the release after 1.4.99 is
+  checked in two places, as the package is for x86-64 and jrp's Ubuntu
+  desktop is Arm. jrp: "Cloud x86-64: Test the actual release package in both
+  hosts, including Qt and GTK, keyboard handling and headless scanning", the
+  hosts being REAPER and Ardour, and "Ubuntu ARM64 VM: Test the matching
+  release source on a real GNOME desktop, particularly Orca, scaling, focus
+  and Undo." The release evidence records the architecture and the build's
+  origin separately for each, and VST3-13 stays open until the required
+  checks pass. See
+  [host testing](../develop/host-testing.md#every-report).
 - **25 December 2026.** The upgrade check's identical-samples mode is removed:
   every retained file is held to the 1e-5 bound, whichever version, compiler
   and machine reproduces it (jrp, answering "No" to keeping the mode in the
@@ -1900,6 +2037,89 @@ Contents: [direction](#direction) · [releases](#releases) ·
   window's size, every window leaves room for the host's frame on the
   monitor the host's window is on, so that no host opens it off the screen,
   named or not (jrp, agreeing the review of 24 December 2026).
+- **26 December 2026.** When a comparison ends, the filter kept stays at the
+  level just heard: any reduction that matching gave it moves into Gain, the
+  window says so and it can be undone, and nothing gets louder suddenly.
+  Comparing leaves Auto-Reload running, with Before fixed and Now following
+  each save; only a blind comparison pauses it. Blind rounds repeat, each
+  drawn independently, with **I Prefer This One**, **No Preference** and
+  **Again**, and are counted until Reveal, for the session only. A filter
+  that replaces one during playback warms up first while the old one plays
+  on, for its tail or 3 seconds, whichever is shorter; the window shows that
+  it is pending, and the newest of several requests wins. See the
+  [filter banks plan](plans/2026-12-12-filter-banks-outputs-and-display.md#jrps-decisions).
+- **26 December 2026.** In the Outputs panel, Trim only cuts, from −24 to
+  0 dB, and no calculated gain counts it, so a trim never makes a speaker
+  louder and never moves another. Output settings stay with their output
+  number when a filter's routing changes, with a prominent notice, because
+  withholding them on a reload could lift a protective mute or attenuation.
+  These replace the trim range, the layout rule and the trim's part in
+  Clip-safe of 12 December 2026. See
+  [speaker safety](plans/2026-12-26-outputs-panel.md#speaker-safety)
+  and
+  [when the filter changes](plans/2026-12-26-outputs-panel.md#when-the-filter-changes).
+- **26 December 2026.** The rest of the Outputs panel's design. A preset or
+  undo that holds no output settings leaves the present ones alone, with a
+  prominent notice: a protective mute comes before an exact undo. Solo lasts
+  until it is cleared or the project reopens, exports included, with a warning
+  in every view. **Save Aligned Copy…** is the panel's last step; it never
+  overwrites the original or applies an alignment twice. When the copy takes
+  over, Gain mode becomes Manual and every loaded filter keeps the gain it was
+  playing at, or the change is refused. Output delays are whole samples, and
+  EDGE-9 is deferred. See
+  [the plan](plans/2026-12-26-outputs-panel.md#jrps-choices).
+- **26 December 2026.** Response's first view at 560 × 640 (PLUG-119) keeps
+  the plot, its main controls and one finding: **Plot shows** moves into
+  **Plot options**, the caption shows only when it adds something, and the
+  **Speaker** row goes, which reverses the decision of 13 December 2026 to
+  keep a speaker row there. See
+  [Response's first view](plans/2026-12-26-simpler-first-use.md#responses-first-view).
+- **26 December 2026.** Choosing Manual in Convolver's window always takes
+  over the calculated gain, and the note under Gain names the earlier Manual
+  gain (PLUG-119). A calculated gain above +24 dB stops there. For one below
+  −100 dB, which Manual could only play louder, Gain mode stays as it is
+  and the window says why. See
+  [choosing Manual](plans/2026-12-26-simpler-first-use.md#choosing-manual).
+- **26 December 2026.** Latency becomes a small grey line at the foot of the
+  window, still visible, keyboard-accessible and easy to click (PLUG-119).
+  See [Latency](plans/2026-12-26-simpler-first-use.md#latency).
+- **26 December 2026.** The Windows window stays light and keeps its native
+  controls; a Dark appearance is to be looked at separately. See
+  [jrp's decisions](plans/2026-12-26-simpler-first-use.md#jrps-decisions).
+- **26 December 2026.** Response's first finding for a reverb is one plain
+  sentence, "Fades by 60 dB in …", with the technical figures one click
+  away; it says "Estimated decay time" when extended from a shorter fade,
+  and explains when no reliable estimate can be made (PLUG-119). See
+  [a reverb's first finding](plans/2026-12-26-simpler-first-use.md#a-reverbs-first-finding).
+- **26 December 2026.** Crossover Bypass and Mix: "Silent Bypass and no dry
+  contribution from Mix. Ship this protection separately and first." A filter
+  has a dry signal only with as many inputs as outputs and every output fed
+  from the input of the same number, so channel swaps and some upmixes are
+  bypassed to silence too. This extends the decisions of 22 October and
+  6 November 2026, which looked at the counts alone. The routes cannot show
+  whether a filter whose outputs all use their own inputs protects a driver,
+  so jrp chose, over guessing from the frequency response, a tick box the user
+  sets, "Never play unfiltered sound", saved with the project and shipped with
+  the Outputs panel (EDGE-20); until then the guide and the window warn. See
+  [bypass](../use/plugin-settings.md#bypass).
+- **26 December 2026.** An input at least 40 dB weaker than all an output plays
+  does not count as feeding it, so 24-bit noise in an unused crossover channel
+  does not bring back full-range Bypass (a long 16-bit file's still can): "Protecting tweeters takes priority over
+  preserving Bypass for rare configurations. Apply the same rule consistently
+  to Bypass, Mix's dry contribution and No Filter comparisons." The tick box
+  "Never play unfiltered sound" stays, for crossovers that this cannot
+  identify. See [bypass](../use/plugin-settings.md#bypass).
+- **27 December 2026.** The simpler window's notice of late blocks is for
+  trouble that needs action now: "Three isolated late blocks over an
+  afternoon shouldn't leave a permanent warning." It takes three within ten
+  seconds and clears after ten trouble-free seconds; cumulative figures stay
+  in Details. An estimated decay time is given without the range it was
+  fitted to, which is in More. jrp agreed with the window's other choices as
+  merged in #903: how a fade is measured, naming the speaker only when there
+  is more than one, naming the folder where the Windows examples are missing,
+  the small Latency menu with its full click target, and leaving a pending
+  gain to the Gain row. See
+  [when Convolver runs late](../use/plugin-window.md#when-convolver-runs-late).
 
 ## Identities and file formats
 
@@ -2097,6 +2317,17 @@ Contents: [direction](#direction) · [releases](#releases) ·
   CNVS state with settings and bypass, then CVCS v1 with the filter's name
   and identity. See
   [parameters and state](plans/2026-12-21-clap-adapter.md#parameters-and-state).
+- **26 December 2026.** Version 7 of the saved state (CNVS 7) holds filter
+  banks, output settings, **Never play unfiltered sound** and 16-bit and
+  24-bit samples together. It is written only by a state that needs it, and
+  1.4.99 and earlier refuse such a state and play silence. What **Match
+  levels** adds is worked out from the saved loudness and the settings in
+  force, before the first block. A state that does not record output settings
+  or the protection box leaves the instance's own as they are. The 64 MiB
+  limit stays and counts everything the instance would save. LV2's
+  `filter_slot` port starts at **As saved**, then A to H. Its compatibility
+  tests pass before anything that writes it ships. See
+  [version 7, byte by byte](plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
 
 ## Configuration and sound
 
@@ -2278,6 +2509,11 @@ were recorded in the repository; this log is their first written record.
   does any unknown name (jrp, answering "No" to keeping the messages in the
   code audit; IO-26). See [integer
   formats](../use/command-line-formats.md#integer-formats-dither-and-noise-shaping).
+- **26 December 2026.** Manual at 0 dB stays the default Gain mode, with one
+  safety rule (PLUG-119): if Gain is still at 0 dB and a file chosen in the
+  window needs more than 12 dB of reduction, Convolver switches to Auto
+  (Estimated) and says so. See
+  [a filter too loud for the defaults](plans/2026-12-26-simpler-first-use.md#a-filter-too-loud-for-the-defaults).
 
 ## Diagnostics
 
@@ -2774,3 +3010,18 @@ were recorded in the repository; this log is their first written record.
   reverb is retired. Commits, merged pull requests, published release
   notes, the changelog and the archive stay as they are (decision card:
   "Neutralise current pages"). See [rules](../../AGENTS.md#rules).
+- **26 December 2026.** Keep the number of files in the repository down:
+  delete or archive old material and store one copy of each artefact
+  (DOC-108, jrp: "Reduce the number of files in the repository"). See
+  [Workflow](../develop/workflow.md#clearing-processed-records).
+- **27 December 2026.** After the audit of v1.4.116, jrp chose two
+  follow-ups, one after the other: command-line mistakes reported one way
+  (DIAG-56), with an option given twice still keeping its last value, then
+  the long pages trimmed (DOC-110): the dated measurement records and the
+  changelog before 1.0.0 move to the archive, and the rule for source
+  comments is reworded to match the code. The audit's other proposals
+  (clang-tidy on the VST3 sources, writing only the newest state version,
+  dropping Ooura as an engine backend, measuring the FFTW planning
+  options) are not decided. See
+  [measurements](../develop/fft-measurements.md),
+  [documentation guide](../develop/documentation.md#current-claims-and-dated-evidence).
