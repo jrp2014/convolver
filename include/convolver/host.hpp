@@ -61,7 +61,6 @@ struct HostSettings {
 // EDGE-20: what one output plays after the filter, Gain, Mix and bypass: a
 // delay in whole frames and one factor from -1 to 1, which is trim, polarity,
 // mute and solo together, so nothing here makes an output louder.
-inline constexpr double max_output_delay_ms = 50; // jrp, 12 December 2026.
 struct HostOutputPlay {
     double gain = 1;
     std::size_t delay = 0;
@@ -145,6 +144,74 @@ inline constexpr std::size_t host_list_channels = 16;
 // refuse a list.
 std::string list_label(std::string_view name);
 
+// EDGE-4, EDGE-20, EDGE-12 (jrp, 26 December 2026): what version 7 of the
+// state adds: up to eight filters (slots A to H), the output settings, and
+// "Never play unfiltered sound". No plug-in writes or reads it yet: its codec
+// is here first, so that both features build on the same bytes
+// (docs/develop/plugin-state-format.md#version-7).
+inline constexpr std::size_t max_bank_slots = 8;
+inline constexpr std::size_t max_slot_source_bytes = 255;
+inline constexpr double min_slot_offset_db = -200, max_slot_delay_ms = 2000;
+inline constexpr double min_loudness_db = -100, max_loudness_db = 200;
+inline constexpr std::size_t max_host_outputs = 256, max_output_name_bytes = 64;
+inline constexpr double min_output_trim_db = -24,
+                        max_output_delay_ms = 50; // jrp, 12 December 2026.
+// A filter's loudness for level matching, as the filter is stored. The writer
+// records one below the range as silent and one above it (or not a number) as
+// not measured, so a figure never makes a filter impossible to save.
+struct HostLoudness {
+    enum class State : std::uint8_t { not_measured, measured, silent };
+    State state = State::not_measured;
+    double db = 0; // Only when measured.
+    bool operator==(const HostLoudness&) const = default;
+};
+// What a state says about a slot before any filter's samples.
+struct HostSlotHead {
+    enum class Kind : std::uint8_t { filter = 1, list = 2, no_filter = 3 };
+    std::uint32_t letter = 0; // 0 to 7 for A to H.
+    Kind kind = Kind::filter;
+    bool reference = false;   // The uncorrected reference: at most one slot.
+    bool preset_name = false; // `name` is its preset's, not the user's.
+    // For a list, which of its entries `delay_ms` was worked out for, counted
+    // from 0 (not HostListEntry::position); otherwise 0.
+    std::uint32_t entry = 0;
+    double offset_db = 0; // Its own offset, kept from a comparison: 0 or less.
+    double delay_ms = 0;  // What Match timing delays it by.
+    std::string name{};   // Empty, or a storable_preset_name().
+    std::string source{}; // Its file's name (slot_source_name()), or empty.
+    bool operator==(const HostSlotHead&) const = default;
+};
+struct HostSlot : HostSlotHead {
+    // The one its kind says is there; neither for no_filter.
+    std::shared_ptr<const Configuration> filter = nullptr;
+    std::shared_ptr<const HostList> list = nullptr;
+    // One for the filter, or one for each entry of the list; empty when none
+    // was measured.
+    std::vector<HostLoudness> loudness{};
+};
+struct HostBankHead {
+    std::uint32_t playing = 0; // The letter that plays.
+    // The letter it is compared with; absent exactly when there is one slot.
+    std::optional<std::uint32_t> partner = std::nullopt;
+    bool match_levels = false, match_timing = false; // Never with one slot.
+    bool delays_known = false; // False: each delay is 0, for the load to work out.
+    bool operator==(const HostBankHead&) const = default;
+};
+struct HostBank : HostBankHead {
+    std::vector<HostSlot> slots{}; // 1 to max_bank_slots, in letter order.
+};
+// One output's settings, applied after the filter (EDGE-20).
+struct HostOutputSettings {
+    std::string name{}; // At most max_output_name_bytes, or empty.
+    double trim_db = 0; // min_output_trim_db to 0.
+    double delay_ms = 0;
+    bool inverted = false, muted = false;
+    bool operator==(const HostOutputSettings&) const = default;
+};
+// `name` as a slot's source: each control character a space, cut at a UTF-8
+// character boundary to max_slot_source_bytes; empty when it is not UTF-8.
+std::string slot_source_name(std::string_view name);
+
 // Versioned self-contained host state. All codec calls are control-thread only.
 struct HostState {
     // Absent means an empty instance: identity at the host's rate and layout for
@@ -184,6 +251,17 @@ struct HostState {
     // immutable). Weak, so that a list put in its place, even at the freed
     // list's address, is validated in full. Never saved.
     std::weak_ptr<const HostList> validated_list{};
+    // What only version 7 holds, each written only when there. A bank is never
+    // with a configuration, a list or failed. One slot that says nothing an
+    // earlier version could not is read as `configuration` or `list`.
+    std::shared_ptr<const HostBank> bank = nullptr;
+    // Absent, which leaves an instance's settings alone, is not the same as
+    // all neutral. 1 to max_host_outputs of them.
+    std::optional<std::vector<HostOutputSettings>> outputs = std::nullopt;
+    // "Never play unfiltered sound", absent when the state does not say.
+    std::optional<bool> never_unfiltered = std::nullopt;
+    // As validated_list, for the bank decode_host_state() read.
+    std::weak_ptr<const HostBank> validated_bank{};
 };
 // PERF-26 (jrp's review of 7bd024f): a state to save that borrows its
 // filter and name. A plug-in captures what it saves under its lock as a
@@ -206,6 +284,9 @@ struct HostStateView {
     // (HostState::validated_list, HostSnapshot::validated), so
     // encode_host_state() checks only the rest.
     bool validated;
+    const HostBank* bank = nullptr;                           // HostState::bank
+    const std::vector<HostOutputSettings>* outputs = nullptr; // HostState::outputs
+    std::optional<bool> never_unfiltered = std::nullopt;      // HostState::never_unfiltered
 };
 HostStateView view_of(const HostState&) noexcept;
 // What a plug-in saves, taken in one step (HostFilter::snapshot()): the
@@ -239,6 +320,10 @@ inline constexpr std::size_t max_preset_name_bytes = 200;
 // max_preset_name_bytes, valid UTF-8 and without control characters.
 bool storable_preset_name(std::string_view name) noexcept;
 inline constexpr std::size_t max_host_state_bytes = 64U * 1024 * 1024;
+// The newest version of the state the plug-ins and convolver-preset read, and
+// the newest there is a codec for. A state they cannot yet play as saved is
+// refused as newer, so the first rises to 7 only with what plays a bank.
+inline constexpr std::uint32_t plugin_state_version = 6, newest_state_version = 7;
 // PLUG-13: the room a filter's state keeps free for the settings, more than
 // version 3's 20 bytes so that settings added later (such as PLUG-10's gain
 // mode) fit without changing which filters are accepted. PLUG-70 (jrp, 27
@@ -249,6 +334,9 @@ inline constexpr std::size_t max_host_state_bytes = 64U * 1024 * 1024;
 inline constexpr std::size_t host_settings_room_bytes = 4096;
 // Throws std::length_error when the encoding would exceed max_host_state_bytes
 // (encoded_host_state_size()), before allocating it.
+// A filter past that limit whose samples fit packed is written as version 7, so
+// a caller that reads only plugin_state_version asks host_state_size_error()
+// first, as every plug-in and convolver-preset does.
 std::vector<std::byte> encode_host_state(const HostState&);
 std::vector<std::byte> encode_host_state(const HostStateView&);
 // PERF-53: the same bytes, written in order through `write` in pieces, so a
@@ -276,7 +364,17 @@ std::size_t encoded_host_state_size(const HostStateView&) noexcept;
 // host_settings_room_bytes to spare, counted in place of any settings the
 // state holds, so changing a VST3 setting never makes an accepted filter
 // unsaveable.
-Advice host_state_size_error(const HostState&);
+// EDGE-12: a filter that fits only with its samples packed is accepted by a
+// caller that reads version 7 (`newest`), which that needs.
+Advice host_state_size_error(const HostState&, std::uint32_t newest = plugin_state_version);
+// EDGE-4, EDGE-20: the most bytes this state can grow to in version 7 without
+// another filter: host_settings_room_bytes for the preset name and settings,
+// each slot's name and source at its longest, and settings for every output
+// of its widest filter and every one stored. host_state_size_error()
+// refuses a version 7 state by it, so a rename or a trim never makes an
+// accepted state impossible to save. An instance that holds a version before
+// asks for each version it could save.
+std::size_t largest_host_state_size(const HostStateView&) noexcept;
 // ROBUST-18: whether `list` is one a saved state can hold, as
 // encode_host_state() checks it: 2 to max_list_entries entries with
 // increasing positions, a filter each, valid labels and configurations.
@@ -288,13 +386,16 @@ Advice host_state_size_error(const HostState&);
 bool storable_host_list(const HostList&, bool validated = false);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
-HostState decode_host_state(std::span<const std::byte>);
+// `newest` is the newest version it reads; a later one is NewerHostState.
+HostState decode_host_state(std::span<const std::byte>,
+                            std::uint32_t newest = plugin_state_version);
 // PERF-53: a state of `size` bytes read through `read`, which fills each
 // span it is given with the next bytes or throws (a truncated stream), so
 // a stream is decoded without first holding all of it. Refuses what the
 // other overload refuses; it may stop reading at the first fault.
 using HostStateRead = std::function<void(std::span<std::byte>)>;
-HostState decode_host_state(std::size_t size, const HostStateRead& read);
+HostState decode_host_state(std::size_t size, const HostStateRead& read,
+                            std::uint32_t newest = plugin_state_version);
 // PLUG-58 (jrp's review of 7bd024f, §2.2): what a saved state says before
 // its filter, for a reader that needs only that (a VST3 controller restored
 // off the UI thread keeps only the settings and bypass). `filter` says
@@ -306,15 +407,23 @@ struct HostStateHeader {
     bool list = false; // EDGE-1: a list follows (version 6), neither read nor checked.
     std::optional<HostSettings> settings = std::nullopt;
     std::string preset_name{};
+    // Version 7: the bank and its slots, whose filters follow, and whether
+    // output settings do, which are neither read nor checked.
+    std::optional<HostBankHead> bank = std::nullopt;
+    std::vector<HostSlotHead> slots{};
+    bool outputs = false;
+    std::optional<bool> never_unfiltered = std::nullopt;
 };
-// The bytes before the filter in any state: the magic, version and flags,
-// then at most the room kept for a preset name and the settings.
-inline constexpr std::size_t host_state_header_bytes = 12 + host_settings_room_bytes;
+// The bytes before the filter, or before version 7's output settings, in any
+// state: at most version 7's magic, version, flags, preset name and settings,
+// with eight slots whose names are at their longest.
+inline constexpr std::size_t host_state_header_bytes = 4224;
 // The header of a state of `size` bytes, from `start`, at least its first
 // host_state_header_bytes (or the whole state, when shorter). Throws as
 // decode_host_state() does for the same parts, and for bytes after the
 // header of a state without a filter.
-HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size);
+HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size,
+                                         std::uint32_t newest = plugin_state_version);
 // Host state with a version this build does not read; what() explains.
 class NewerHostState : public std::invalid_argument {
   public:
