@@ -28,7 +28,11 @@ struct OutputRow {
     std::string feed;       // "In 1 delayed 1 frame"; empty without a filter.
     std::string level;      // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
     std::string adjusted;   // "−3.0 dB, 0.46 ms (22 samples), inverted"; Mute has its box.
-    bool active = false;    // Receiving audio now.
+    // The row's lines: its name with its number ("Left treble · Out 5"), then
+    // under its level what feeds it and its adjustments.
+    std::string title, details;
+    bool active = false;          // Receiving audio now.
+    double bar = 0, bar_peak = 0; // Its level bar (OutputMeterRow).
     bool muted = false;
     bool soloed = false;
     bool silenced = false; // Another output is soloed and this one is not.
@@ -51,6 +55,25 @@ struct OutputsContent {
 // A row for every output of the filter, or without one for every output the
 // meters list. `meters` lists as many as its reader was made for.
 OutputsContent outputs_content(const HostWindowFacts&, const OutputMeterContent& meters);
+// The row that is selected, for the output the user last chose here or in
+// Response's legend: that one, or the first when the filter lacks it.
+std::size_t selected_row(const OutputsContent&, std::size_t output);
+// What a window changes to show `now` where it shows `shown` (nothing yet
+// when it has just opened). Only a change of the outputs themselves lays the
+// rows out again: a level, a setting or the summary changes in place.
+struct OutputsUpdate {
+    bool lay_out = false;
+    bool announce = false; // Newly over full scale while the window is open.
+};
+OutputsUpdate outputs_update(const std::optional<OutputsContent>& shown, const OutputsContent& now);
+// The view bar's Speakers button: its name ("Outputs" while no output has a
+// speaker's), after a warning sign while samples are over full scale or a dot
+// while an output is muted, and the tooltip that says which.
+struct SpeakersTab {
+    std::string title, help;
+    bool operator==(const SpeakersTab&) const = default;
+};
+SpeakersTab speakers_tab(const HostWindowFacts&, const OutputsContent&);
 
 // The Adjust box.
 enum class DelayUnit { ms, samples };
@@ -61,7 +84,10 @@ struct AdjustContent {
     std::string delay_other; // In the other: "22 samples" or "0.458 ms"; empty with no rate.
     bool inverted = false;
     bool adjusted = false; // Reset Alignment… has something to reset.
-    std::string trim_label, delay_label, polarity_label, reset_label; // For screen readers.
+    std::string name;      // The user's; empty for none, which shows `name_hint`, greyed.
+    std::string name_hint; // What it is called without: "Front left", "Out 5".
+    // For screen readers.
+    std::string trim_label, delay_label, polarity_label, name_label, reset_label;
     bool operator==(const AdjustContent&) const = default;
 };
 AdjustContent adjust_content(const HostWindowFacts&, std::size_t output, DelayUnit);
@@ -78,7 +104,7 @@ struct TypedOutput {
 TypedOutput typed_trim(std::size_t output, std::string_view text);
 // `sample_rate`: the report's; 0 before the host starts, when samples say nothing.
 TypedOutput typed_delay(std::size_t output, std::string_view text, DelayUnit, int sample_rate);
-// Rename Speaker…: spaces at either end are dropped, and an empty name
+// Name: spaces at either end are dropped, and an empty name
 // returns to the filter's.
 TypedOutput typed_name(std::size_t output, std::string_view text);
 
@@ -108,19 +134,35 @@ struct OutputsNotice {
     bool operator==(const OutputsNotice&) const = default;
 };
 std::optional<OutputsNotice> outputs_notice(const HostWindowFacts&);
-// The mark on the view bar's Speakers button, and its tooltip: "Left treble is
-// muted."; empty with nothing muted.
+// The problems area's message with that notice: `message` (top_message()'s),
+// with the notice's words after its own, or without one the notice alone.
+std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
+                                          const HostWindowFacts&);
+// "Left treble is muted."; empty with nothing muted.
 std::string muted_words(const HostWindowFacts&);
 // Beside the rows while a filter just loaded is not heard yet: what the user
 // makes louder is heard with it (HostMeters::waiting). Empty otherwise.
 std::string waiting_note(const std::optional<HostMeters>&);
-// Under the heading while Bypass is on; empty with nothing adjusted.
+// At the end of the filter's description while Bypass is on, in place of the
+// watch note; empty with nothing adjusted.
 std::string bypass_note(const HostWindowFacts&, bool bypassed);
+// The line under the Adjust box, the first that applies: why what was typed
+// was refused, that a filter just loaded is not heard yet, what to do about
+// samples over full scale, the settings this filter does not use, or what
+// the levels measure. Its room is that of the longest (outputs_line_texts()),
+// so nothing moves.
+struct OutputsLine {
+    std::string text, help;
+    bool warning = false; // After a warning sign, in the warning colour.
+    bool operator==(const OutputsLine&) const = default;
+};
+OutputsLine outputs_line(const OutputsContent&, const std::optional<HostMeters>&,
+                         const Advice& refused);
+std::vector<std::string> outputs_line_texts();
 
 namespace words {
 inline constexpr const char* mute = "Mute";
 inline constexpr const char* solo = "Solo";
-inline constexpr const char* clear_solo = "Clear Solo";
 inline constexpr const char* trim = "Trim";
 inline constexpr const char* delay = "Delay";
 inline constexpr const char* milliseconds = "ms";
@@ -128,7 +170,7 @@ inline constexpr const char* samples = "samples";
 inline constexpr const char* polarity = "Polarity";
 inline constexpr const char* normal = "Normal";
 inline constexpr const char* inverted = "Inverted";
-inline constexpr const char* rename_speaker = "Rename Speaker…";
+inline constexpr const char* name = "Name";
 inline constexpr const char* reset_alignment = "Reset Alignment…";
 inline constexpr const char* reset_all_alignment = "Reset All Alignment…";
 inline constexpr const char* never_unfiltered = "Never play unfiltered sound";
@@ -140,5 +182,9 @@ extern const char* const solo_help;
 extern const char* const trim_help;
 extern const char* const delay_help;
 extern const char* const polarity_help;
+extern const char* const name_help;
+extern const char* const reset_alignment_help;
+extern const char* const reset_all_help;
+extern const char* const clear_solo_help;
 extern const char* const never_unfiltered_help;
 } // namespace convolver::view

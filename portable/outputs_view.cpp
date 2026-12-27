@@ -2,6 +2,7 @@
 #include "outputs_view.hpp"
 #include "decimal_text.hpp"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <span>
@@ -79,12 +80,15 @@ OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterCo
             row.number = number;
             content.named = true;
         }
+        row.title = row.name + (row.number.empty() ? "" : " \u00b7 " + row.number);
         if (c < facts.outputs.size())
             row.feed = facts.outputs[c].feed;
         if (const auto at = std::ranges::find(meters.rows, number, &OutputMeterRow::name);
             at != meters.rows.end()) {
             row.level = at->level;
             row.active = at->active;
+            row.bar = at->bar;
+            row.bar_peak = at->bar_peak;
         }
         // The box says that it is muted.
         auto shown = own;
@@ -92,6 +96,8 @@ OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterCo
         if (row.muted)
             (*shown.settings)[c].muted = false;
         row.adjusted = detail::output_words(c, shown, facts.sample_rate);
+        row.details =
+            row.feed + (row.feed.empty() || row.adjusted.empty() ? "" : " \u00b7 ") + row.adjusted;
         row.soloed = std::ranges::binary_search(own.soloed, c);
         row.silenced = content.soloed && !row.soloed;
         row.mute_label = std::string(words::mute) + ", " + row.name;
@@ -103,6 +109,32 @@ OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterCo
             !rest.empty())
             content.unused = "Not used by this filter: " + rest + ".";
     return content;
+}
+
+std::size_t selected_row(const OutputsContent& content, std::size_t output) {
+    return output < content.rows.size() ? output : 0;
+}
+
+OutputsUpdate outputs_update(const std::optional<OutputsContent>& shown,
+                             const OutputsContent& now) {
+    if (!shown)
+        return {.lay_out = true, .announce = false};
+    // A row's name is as wide as its words.
+    return {.lay_out = !std::ranges::equal(shown->rows, now.rows, {}, &OutputRow::title,
+                                           &OutputRow::title),
+            .announce = now.over && !shown->over};
+}
+
+SpeakersTab speakers_tab(const HostWindowFacts& facts, const OutputsContent& content) {
+    const std::string name = workspace_name(Workspace::speakers, content.named);
+    const auto muted = muted_words(facts);
+    SpeakersTab tab;
+    tab.title = (content.over ? "\u26a0 " : muted.empty() ? "" : "\u2022 ") + name;
+    if (content.over)
+        tab.help = "Samples went over full scale: " + name + " says what to do.";
+    if (!muted.empty())
+        tab.help += (tab.help.empty() ? "" : " ") + muted;
+    return tab;
 }
 
 AdjustContent adjust_content(const HostWindowFacts& facts, std::size_t output, DelayUnit unit) {
@@ -124,10 +156,13 @@ AdjustContent adjust_content(const HostWindowFacts& facts, std::size_t output, D
     }
     content.inverted = setting.inverted;
     content.adjusted = aligns(setting);
+    content.name = setting.name;
+    content.name_hint = view::speaker_name(facts.outputs, {}, output);
     const auto labelled = [&](const char* what) { return std::string(what) + ", " + name; };
     content.trim_label = labelled(words::trim);
     content.delay_label = labelled(words::delay);
     content.polarity_label = labelled(words::polarity);
+    content.name_label = labelled(words::name);
     content.reset_label = labelled("Reset Alignment");
     return content;
 }
@@ -241,6 +276,24 @@ std::optional<OutputsNotice> outputs_notice(const HostWindowFacts& facts) {
     return notice;
 }
 
+std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
+                                          const HostWindowFacts& facts) {
+    const auto notice = outputs_notice(facts);
+    if (!notice)
+        return message;
+    if (message) {
+        message->note += (message->note.empty() ? "" : "\n") + notice->text;
+        return message;
+    }
+    TopMessage m;
+    m.headline = notice->text;
+    m.button = notice->button;
+    // What a load did to a mute can be heard, so it is said as a warning is.
+    m.kind = notice->shows_outputs ? TopKind::warning : TopKind::notice;
+    m.action = notice->shows_outputs ? WindowAction::show_speakers : WindowAction::clear_solo;
+    return m;
+}
+
 std::string muted_words(const HostWindowFacts& facts) {
     const auto& own = facts.speaker_settings.settings;
     // An output the filter lacks is silent whatever its settings say.
@@ -268,6 +321,38 @@ std::string bypass_note(const HostWindowFacts& facts, bool bypassed) {
                : std::string();
 }
 
+OutputsLine outputs_line(const OutputsContent& content, const std::optional<HostMeters>& meters,
+                         const Advice& refused) {
+    if (!refused.empty()) {
+        // "the trim of Out 5 must be…": as sentences of its own.
+        auto text = refused.problem;
+        text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+        text += '.';
+        for (const auto& more : {refused.cause, refused.fix})
+            if (!more.empty())
+                text += ' ' + more;
+        return {text, text, true};
+    }
+    if (auto waits = waiting_note(meters); !waits.empty())
+        return {waits, waits, false};
+    if (content.over)
+        return {clip_note(), clip_advice(), true};
+    if (!content.unused.empty())
+        return {content.unused, content.unused, false};
+    return {meter_note(), meter_help(), false};
+}
+
+std::vector<std::string> outputs_line_texts() {
+    HostMeters meters;
+    meters.waiting = 1;
+    std::vector<std::string> texts{meter_note(), clip_note(), waiting_note(meters)};
+    for (const auto& typed :
+         {typed_trim(max_host_outputs - 1, "24"), typed_delay(max_host_outputs - 1, "-1", {}, 0),
+          typed_delay(0, "1", DelayUnit::samples, 0), typed_name(max_host_outputs - 1, "\x01")})
+        texts.push_back(outputs_line({}, std::nullopt, typed.refused).text);
+    return texts;
+}
+
 const char* const mute_help =
     "Silences this speaker, under Bypass too, and is saved with the project. The host's own "
     "bypass goes round Convolver, so it plays a muted speaker. While a new filter is on its way, "
@@ -282,6 +367,13 @@ const char* const delay_help =
     "Delays this speaker by up to 50 ms, in whole samples. To play one earlier, delay the others.";
 const char* const polarity_help =
     "Inverted turns this speaker's signal upside down, at the same level.";
+const char* const name_help =
+    "What this speaker is called, in this project. Without one it keeps the filter's name for it.";
+const char* const reset_alignment_help =
+    "Removes this speaker's mute, trim, delay and polarity, after asking. Its name stays.";
+const char* const reset_all_help =
+    "Removes every speaker's mute, trim, delay and polarity, after asking. The names stay.";
+const char* const clear_solo_help = "Plays every speaker that is not muted again.";
 const char* const never_unfiltered_help =
     "Bypass plays silence, and Mix below 100% adds nothing unfiltered. Tick it when a speaker "
     "driver, such as a tweeter, is connected directly. The host's own bypass goes round "

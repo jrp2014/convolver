@@ -967,6 +967,10 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
 }
 
 namespace {
+// Where a level lies on a level bar.
+double bar_fraction(double level) {
+    return level > 0 ? std::clamp(1 - 20 * std::log10(level) / meter_bar_db, 0.0, 1.0) : 0;
+}
 // The outputs past meter_rows, counted in one row.
 std::string more_outputs(std::size_t rest) {
     return std::to_string(rest) + " more outputs, listed by " + words::copy_diagnostics;
@@ -1040,6 +1044,8 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                         ", peak " + dbfs_text(o.peak);
             if (o.overs)
                 row.level += ", " + overs_words(o.overs);
+            row.bar = row.active ? bar_fraction(o.level) : 0;
+            row.bar_peak = bar_fraction(o.peak);
         }
         content.rows.push_back(std::move(row));
     }
@@ -1172,6 +1178,10 @@ const char* fix_title(WindowAction action) {
         return words::choose_file;
     case WindowAction::copy_diagnostics:
         return words::copy_diagnostics;
+    case WindowAction::clear_solo:
+        return words::clear_solo;
+    case WindowAction::show_speakers:
+        return words::show_speakers;
     case WindowAction::none:
         break;
     }

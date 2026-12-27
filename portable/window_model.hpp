@@ -88,7 +88,9 @@ enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty 
 
 // The button that carries out the fix, highlighted; never the default button,
 // so Return still goes to the host.
-enum class WindowAction { none, choose_filter, copy_diagnostics };
+// EDGE-20: the last two are what the user did in Speakers, and what a load did
+// to that (outputs_message(), outputs_view.hpp).
+enum class WindowAction { none, choose_filter, copy_diagnostics, clear_solo, show_speakers };
 
 // PLUG-45: what a window's Try an Example has: no such menu (the Linux
 // window, which takes no dropped file either), a menu whose examples are
@@ -706,9 +708,13 @@ inline constexpr const char* clear_peaks = "Clear Peaks";
 inline constexpr const char* details = "Details";   // PLUG-102: the bar's other workspace.
 inline constexpr const char* response = "Response"; // EDGE-2: the bar's first.
 inline constexpr const char* show = "Show:";        // Before the bar.
+inline constexpr const char* clear_solo = "Clear Solo";
+inline constexpr const char* show_speakers = "Show Speakers";
 } // namespace words
 // An output whose level now is at least this is receiving audio.
 inline constexpr double meter_active_db = -80;
+// The level at a level bar's empty end; full scale is its other end.
+inline constexpr double meter_bar_db = -60;
 // Meters that have measured no more audio for this long mean the host has
 // stopped calling the plug-in: longer than the window's refresh_ms and than
 // any host's block, so a refresh between two blocks, or one made at once
@@ -724,6 +730,8 @@ struct OutputMeterRow {
     // more outputs, listed by Copy Diagnostics".
     std::string name, level;
     bool active = false; // Receiving audio now (meter_active_db).
+    // EDGE-20: the level now and the peak on a level bar, 0 (empty) to 1.
+    double bar = 0, bar_peak = 0;
     bool operator==(const OutputMeterRow&) const = default;
 };
 struct OutputMeterContent {
@@ -828,7 +836,8 @@ struct TopMessage {
     std::string reason;
     std::string cause, fix, note;
     WindowAction action = WindowAction::none;
-    bool start = false; // PLUG-119: Try an Example stands beside Choose File….
+    bool start = false;   // PLUG-119: Try an Example stands beside Choose File….
+    std::string button{}; // The action's button, when not fix_title(action).
     bool operator==(const TopMessage&) const = default;
 };
 // Nothing when the window has nothing to say there.
