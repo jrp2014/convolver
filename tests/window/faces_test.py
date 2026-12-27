@@ -378,14 +378,19 @@ class Screen:
 
     def focused(self, application):
         """The control that has the keyboard, in any of the application's windows."""
+        # Qt 6.2 goes on saying it of the entry a closed menu was left at,
+        # so an entry is the answer only where nothing else is.
+        entry = None
         for node, _ in self.shown(application) if self.says_showing(application) else self.walk(application):
             try:
                 node.clear_cache()
                 if node.get_state_set().contains(self.atspi.StateType.FOCUSED):
-                    return node
+                    if self.role(node) != 'list item':
+                        return node
+                    entry = entry or node
             except Exception:  # noqa: BLE001, S112, PERF203
                 continue
-        return None
+        return entry
 
     def focused_entry(self, application):
         """The text box that has the keyboard, in any of the application's windows."""
