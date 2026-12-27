@@ -777,7 +777,9 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         // Worked out again for the new filter.
         head.delays_known = false;
         s.delay_ms = 0;
-        if (storable_preset_name(state.preset_name)) {
+        // A name the user gave the slot outlasts the file read again.
+        const bool named = request.reloaded && !s.name.empty() && !s.preset_name;
+        if (!named && storable_preset_name(state.preset_name)) {
             s.name = std::move(state.preset_name);
             s.preset_name = true;
         }

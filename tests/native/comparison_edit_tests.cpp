@@ -182,7 +182,7 @@ void a_preset_of_one() {
     w.does(Do::play, B);
     w.does(Do::rename, B, false, "Mine");
     for (const bool again : {true, false}) {
-        w.choose(state(alone), "/music/kept.vstpreset", again);
+        w.choose(state(alone, again ? "Kept" : ""), "/music/kept.vstpreset", again);
         const auto now = in(w.bank(), B);
         require(w.bank().slots.size() == 2 && w.filter().slot().letter == B &&
                     now.name == (again ? "Mine" : "Fourth") && now.offset_db == (again ? 0 : -9) &&
