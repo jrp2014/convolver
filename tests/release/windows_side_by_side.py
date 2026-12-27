@@ -78,15 +78,19 @@ def seed_shared():
     (USER_DATA / 'Convolver.log').write_text('a log line from an earlier session\n', encoding='utf-8')
 
 
-def shared():
-    """{path: SHA-256} of every file in the folders both installations share."""
+def file_digests(*folders):
+    """{path: SHA-256} of every file in the given folders, skipping absent folders."""
     return {
         str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-        for folder in (USER_COPY, USER_DATA)
+        for folder in folders
         if folder.exists()
         for p in sorted(folder.rglob('*'))
         if p.is_file()
     }
+
+
+def shared():
+    return file_digests(USER_COPY, USER_DATA)
 
 
 class Package:
@@ -131,14 +135,7 @@ class Package:
         return found
 
     def files(self):
-        """{path: SHA-256} of everything in its folder and bundle."""
-        return {
-            str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-            for folder in (self.folder, self.bundle)
-            if folder.exists()
-            for p in sorted(folder.rglob('*'))
-            if p.is_file()
-        }
+        return file_digests(self.folder, self.bundle)
 
     def snapshot(self):
         return self.files(), self.registry()

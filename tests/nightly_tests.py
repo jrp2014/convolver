@@ -566,22 +566,19 @@ class OutsideTheProject(unittest.TestCase):
                 self.assertEqual(nightly.failed_outside(self.github, REPOSITORY, failure, outside), expected)
 
     def test_a_project_failure_is_a_verdict(self):
-        self.assertEqual(self.night(('failure', [job('Test')])), 1)
-        self.assertEqual(self.reran(), [])
-        self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
-        # So is a job stopped at its time limit, and a run cancelled with one
-        # job failed in a project step.
-        for first in (('failure', [job('Test', 'cancelled', 3)]), ('cancelled', [job('Test'), job(None)])):
-            with self.subTest(first=first[0]):
+        for first in (
+            ('failure', [job('Test')]),
+            ('failure', [job('Test', 'cancelled', 3)]),
+            ('cancelled', [job('Test'), job(None)]),
+            ('failure', [job('Run actions/checkout@v7'), job('Test')]),
+        ):
+            with self.subTest(first=first):
                 self.github = GitHub()
                 self.github.job_notes = {3: [TIMED_OUT]}
+                self.stdout.reset_mock()
                 self.assertEqual(self.night(first), 1)
                 self.assertEqual(self.reran(), [])
                 self.assertIn(f'::notice title={nightly.TESTED_NOTICE}::{HEAD}', self.printed())
-        # One project failure among failures outside it is a verdict too.
-        self.github = GitHub()
-        self.assertEqual(self.night(('failure', [job('Run actions/checkout@v7'), job('Test')])), 1)
-        self.assertEqual(self.reran(), [])
 
     def test_started_again_until_it_passes(self):
         self.assertEqual(self.night(('failure', [job('Run actions/checkout@v7')]), [('success', [])]), 0)

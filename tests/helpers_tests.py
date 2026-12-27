@@ -110,14 +110,10 @@ class GitHubTests(unittest.TestCase):
     def request(self, answer, *args, **kwargs):
         sent = []
 
-        class Response(io.BytesIO):
-            def __exit__(self, *exception):
-                return False
-
         def urlopen(request, timeout):
             sent.append(request)
             self.assertEqual(timeout, 30)
-            return Response(answer)
+            return io.BytesIO(answer)
 
         environment = {'GITHUB_API_URL': 'https://api.example.invalid', 'GITHUB_TOKEN': 'token', 'GH_TOKEN': ''}
         with mock.patch.dict(os.environ, environment), mock.patch('urllib.request.urlopen', urlopen):

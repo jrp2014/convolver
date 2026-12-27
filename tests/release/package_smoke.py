@@ -163,6 +163,24 @@ def check_licences(root, *, current=False):
         assert not problems, f'licence materials: {problems}'
 
 
+def render_and_compare(cli, source, output_dir):
+    """Render a first-use example and compare it to the expected audio beside its filter."""
+    folder = source.parent
+    render = output_dir / 'render ü.wav'
+    subprocess.run(
+        [str(cli), '--filter', str(source), '--input', str(folder / 'input.wav'), '--output', str(render)],
+        check=True,
+        capture_output=True,
+    )
+    compared = subprocess.run(
+        [str(cli), '--compare', str(render), str(folder / 'expected.wav')],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert compared.returncode == 0 and 'Match' in compared.stdout, compared.stdout + compared.stderr
+
+
 def check_smoke_list(cli, examples):
     """Exercise the guided Mac test's audible list on each relocated package."""
     listing = examples / 'echo-48k-repeat-96k.txt'
@@ -296,27 +314,7 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
         ):
             folder = relocated / 'examples/first-use' / name
             assert not (folder / 'README.md').exists() and not (folder.parent / 'README.md').exists()
-            render = folder / 'render ü.wav'
-            subprocess.run(
-                [
-                    str(cli),
-                    '--filter',
-                    str(folder / source),
-                    '--input',
-                    str(folder / 'input.wav'),
-                    '--output',
-                    str(render),
-                ],
-                check=True,
-                capture_output=True,
-            )
-            compared = subprocess.run(
-                [str(cli), '--compare', str(render), str(folder / 'expected.wav')],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert compared.returncode == 0 and 'Match' in compared.stdout, compared.stdout + compared.stderr
+            render_and_compare(cli, folder / source, folder)
             converted = folder / 'converted ü.vstpreset'
             subprocess.run([str(tool), '--name', f'first-use-{name}', str(folder / source), str(converted)], check=True)
             shipped = folder / f'first-use-{name}.vstpreset'

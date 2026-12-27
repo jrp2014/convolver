@@ -1562,7 +1562,9 @@ How each adapter meets the contract where its format differs:
   observation of each file before its first read. The accepted request
   passes these observations to the window in the private report, so the
   first scan can detect a change. Even a new load of the same path
-  supersedes an unfinished scan. Enabling Auto-Reload without a new load
+  supersedes an unfinished scan: an idle worker takes over the new files,
+  and one still in a filesystem call, which may be stalled, is left to end
+  while a new worker starts. Enabling Auto-Reload without a new load
   starts a fresh baseline in the background. Disabling the watch, clearing
   the filter or detaching the view stops the worker after its current
   call without waiting in the window. The worker owns only copied paths

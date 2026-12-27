@@ -182,10 +182,7 @@ void run(const fs::path& dir) {
     require(entries == 1, "files beside the list: " + std::to_string(entries));
 
     // A list edited by hand on Windows still reads.
-    {
-        std::ofstream out(recent_files_path(), std::ios::binary | std::ios::trunc);
-        out << "C:\\Filters\\room.cfg\r\n\r\nC:\\Filters\\room.cfg\r\n";
-    }
+    write_text(recent_files_path(), "C:\\Filters\\room.cfg\r\n\r\nC:\\Filters\\room.cfg\r\n");
     require(recent_files() == std::vector<std::string>{"C:\\Filters\\room.cfg"},
             "CRLF list: " + joined(recent_files()));
 

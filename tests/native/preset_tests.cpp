@@ -198,7 +198,6 @@ int main() {
         require(presets::read_vst3_filter_name(file).name.empty() &&
                     presets::read_vst3_filter_name(hosted).name.empty(),
                 "a name read from a preset without one");
-        require(presets::vst3_preset(stereo, {}) == file, "a preset without a name changed");
         // No name rather than one the plug-in would not read.
         for (const auto& bad :
              {std::string(), std::string(max_filter_name_bytes + 1, 'a'), std::string("\xFF.wav")})

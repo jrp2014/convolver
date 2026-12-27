@@ -644,6 +644,8 @@ class FileWatch {
     // the host may have replaced it (a preset, an undo) while the window was
     // not reading the report, and only the file that still plays reloads.
     std::optional<std::string> reload_due(const std::function<void()>& reread) noexcept;
+    // PLUG-106: the worker threads started in this process, for the tests.
+    static std::uint64_t workers_started() noexcept;
 
   private:
     using Stamps = std::vector<HostFileStamp>;
