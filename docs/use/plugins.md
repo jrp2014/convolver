@@ -18,7 +18,7 @@ Installing is in [install](install.md); making presets is in
   may differ, for example 2 in and 6 out for a crossover. LV2 has fixed layouts.
 - You choose the filter file itself (an IR file, a `.cfg` or a
   configuration list) with **Choose Filter** in Convolver's window (the Audio
-  Unit, and the VST3 plug-in on macOS and Windows), which also opens a
+  Unit and the VST3 plug-in), which also opens a
   Convolver `.vstpreset`, or with the host's file chooser
   (LV2, in hosts that show it); a preset from the host's preset menu is
   the other way ([loading a filter](plugin-filters.md#loading-a-filter)). The host saves
@@ -28,8 +28,9 @@ Installing is in [install](install.md); making presets is in
   The Audio Unit and the VST3 plug-in on macOS and Windows also have a
   [window](plugin-window.md) that shows the status, why it is silent and
   what to change, the filter and settings, what plays in plain words, with
-  Copy Diagnostics and Show Log in Finder (in Explorer on Windows); the VST3 plug-in on Linux and the LV2
-  plug-in have no window yet.
+  Copy Diagnostics and Show Log in Finder (in Explorer on Windows). The VST3 plug-in on Linux has a
+  [smaller window](plugin-window.md#on-linux), with the filter, any
+  problem and the settings; the LV2 plug-in has no window.
 - Convolver adds no processing delay by default: the filtered sound comes
   out as the filter shapes it, with no wait for blocks of audio. (A filter
   can still delay the sound itself, with a delay in its impulse response or
@@ -50,7 +51,7 @@ Installing is in [install](install.md); making presets is in
 | [Loading a filter](plugin-filters.md) | What each way of loading reads, configuration lists, what plays when a filter does not fit, and replacing a filter during playback |
 | [Settings, latency and bypass](plugin-settings.md) | Gain, Gain mode, Mix and Latency, which Gain mode suits a filter, the tail, and what bypass plays |
 | [Status and the Convolver log](plugin-status.md) | What each Status means, what the log records and where to find it |
-| [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows |
+| [Convolver's window](plugin-window.md) | Each part of the window of the Audio Unit and of the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Host controls, channels and workarounds, with [tested versions](../project/host-compatibility.md) |
 | [The LV2 plug-in](plugin-lv2.md) | Its channel layouts, ports and Filter parameter |
 
@@ -67,7 +68,7 @@ Contents: [formats](#formats) · [channels](#channels) · [audio](#audio) ·
 | Channel counts | Any pairing of 1 to 16 in and out | Any pairing of 1 to 16 in and out | [Fixed layouts](plugin-lv2.md#lv2-channel-layouts) |
 | Preset file | `.vstpreset` | `.aupreset` | A `NAME.preset.lv2` folder |
 | Libraries it needs on macOS | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | None beyond macOS: Accelerate for the FFT, AudioToolbox to read the files chosen in its window | Not on macOS |
-| Choose a `.cfg` or IR file directly | [On macOS and Windows](plugin-window.md), in its window | [Yes](plugin-window.md), in its window | [Yes](plugin-lv2.md#lv2-filter-files) |
+| Choose a `.cfg` or IR file directly | [Yes](plugin-window.md), in its window (on Linux it needs [Qt 6 or GTK 4](plugin-window.md#on-linux)) | [Yes](plugin-window.md), in its window | [Yes](plugin-lv2.md#lv2-filter-files) |
 | Where a failure is explained | The Status parameter and the [Convolver log](plugin-status.md#the-convolver-log) | The Status parameter and the [Convolver log](plugin-status.md#the-convolver-log), also in the macOS system log | The `status` output and the host's log |
 | Tail reported to the host | Yes | Yes, in seconds | No |
 | [Settings](plugin-settings.md#settings): gain, gain mode, mix, latency | Yes | Yes | Yes, as control ports ([LV2 ports](plugin-lv2.md#lv2-ports)) |

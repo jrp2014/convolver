@@ -127,10 +127,11 @@ script ([inspecting and validating](command-line-checks.md#inspecting-and-valida
 
 ## Add presets for hosts without a window
 
-Most users choose the list itself, and need no preset. On Linux the
-plug-ins have no window, and some LV2 hosts have no file chooser, so a
-user there loads a preset instead ([plug-in presets](presets.md)). A preset holds one entry,
-so make one for each rate:
+Most users choose the list itself, and need no preset. A user whose
+plug-in shows no window loads a preset instead
+([plug-in presets](presets.md)): the LV2 plug-in has none, some LV2 hosts
+have no file chooser either, and on Linux the window needs Qt 6 or GTK 4
+on the computer. A preset holds one entry, so make one for each rate:
 
 ```sh
 mkdir presets

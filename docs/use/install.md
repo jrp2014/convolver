@@ -239,6 +239,19 @@ Convolver appears once per channel layout
 ([LV2 layouts](plugin-lv2.md#lv2-channel-layouts)). To filter one program or
 the whole desktop, [set up a PipeWire output](pipewire.md).
 
+The VST3 plug-in's [window](plugin-window.md#on-linux) needs Qt 6 (6.2 or
+later) or GTK 4 (4.6 or later) on the computer; the package holds neither.
+Most GNOME desktops have GTK 4 already, and KDE Plasma 6 has Qt 6. On
+Debian or Ubuntu, either of these installs one:
+
+```sh
+sudo apt install libqt6widgets6
+sudo apt install libgtk-4-1
+```
+
+Without either, the plug-in still loads, plays and saves, and you set it
+with the host's own controls ([on Linux](first-sound-in-a-host.md#on-linux)).
+
 <a id="where-each-plug-in-goes"></a>
 
 ## Copy a plug-in by hand
@@ -349,6 +362,7 @@ is compatible with version 3 of the GPL but not version 2:
 | The command-line tools in `bin/` (`convolver`, `convolver-preset` and `convolver-equalizer-apo`), on every system | GPL-3.0-or-later | Built with libsndfile, which reads and writes their sound files. libsndfile is under the GNU Lesser General Public License 2.1 or later, and includes Apple's ALAC (Apple Lossless) code under Apache-2.0 |
 | The VST3 plug-in on Windows and Linux | GPL-3.0-or-later | Built with libsndfile, as the tools are |
 | The LV2 plug-in (Linux) | GPL-3.0-or-later | Built with libsndfile, as the tools are |
+| The Linux window's programs inside the VST3 bundle, `convolver-window-qt6` and `convolver-window-gtk4` | GPL-2.0-or-later | Read no sound files, and contain neither. Each uses the Qt 6 or GTK 4 already on the computer, which the package does not hold |
 | The Audio Unit (macOS) | GPL-3.0-or-later | Built with Apple's AudioUnitSDK, which is under Apache-2.0 |
 | The VST3 plug-in on macOS | GPL-2.0-or-later | Reads sound files with macOS's own AudioToolbox, so it contains neither |
 | Convolver Doctor, `bin\convolver-doctor.exe` (Windows) | GPL-2.0-or-later | Reads no sound files, and contains neither |

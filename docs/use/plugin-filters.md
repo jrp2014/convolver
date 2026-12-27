@@ -11,8 +11,8 @@ playing.
 **In short:**
 
 - Choose the filter file itself (an IR file, a `.cfg` or a configuration
-  list) in Convolver's window (the Audio Unit, and the VST® 3 plug-in on
-  macOS and Windows) or, for LV2, in the host's file chooser; or
+  list) in Convolver's window (the Audio Unit and the VST® 3 plug-in) or,
+  for LV2, in the host's file chooser; or
   load a Convolver preset from the host's preset menu. The project keeps a
   copy of the whole filter, so moving or deleting the file afterwards
   changes nothing.
@@ -54,7 +54,7 @@ the one list of what each way reads:
 
 | Way in | Plug-ins | Reads |
 | --- | --- | --- |
-| **Choose Filter**, or dropping the file, in [Convolver's window](plugin-window.md) | The Audio Unit, and the VST3 plug-in on macOS and Windows | An IR file, a `.cfg` or a configuration list, or a Convolver `.vstpreset` ([a preset in the window](#a-preset-in-the-window)), with at least its inputs ([channels](plugins.md#channels)); not an `.aupreset` or LV2 preset |
+| **Choose Filter**, or dropping the file, in [Convolver's window](plugin-window.md) | The Audio Unit and the VST3 plug-in (in the [window on Linux](plugin-window.md#on-linux), **Choose Filter…** only) | An IR file, a `.cfg` or a configuration list, or a Convolver `.vstpreset` ([a preset in the window](#a-preset-in-the-window)), with at least its inputs ([channels](plugins.md#channels)); not an `.aupreset` or LV2 preset |
 | The host's file chooser for the **Filter** parameter | LV2, in hosts that show it ([LV2 filter files](plugin-lv2.md#lv2-filter-files)) | An IR file, a `.cfg` or a configuration list, with at least its inputs ([channels](plugins.md#channels)) |
 | The host's preset menu ("Load Preset…" or its preset browser) | Every format | Convolver's preset in that format: `.vstpreset` (VST3), `.aupreset` (Audio Unit) or a `NAME.preset.lv2` folder (LV2), with at least its inputs ([channels](plugins.md#channels)) |
 | A saved project | Every format | The filter and settings saved in it |
@@ -83,8 +83,9 @@ preset's, as choosing it again would.
 [Plug-in presets](presets.md) shows how to make a preset with
 `convolver-preset`, which reads an IR file, a `.cfg`, a configuration list
 or a Convolver `.vstpreset`, and lists the folders where hosts look for
-presets. A preset is needed where the plug-in has no window (the VST3
-plug-in on Linux), and in an LV2 host with no file chooser. In
+presets. A preset is needed where the plug-in shows no window (the VST3
+plug-in on a Linux computer with neither Qt 6 nor GTK 4), and in an LV2
+host with no file chooser. In
 Audacity 4.0.2 (VST3, on macOS) both routes are checked: its preset menu,
 and the window, where a filter chosen with Choose File… was kept for exports and
 saved projects and one chosen from the recent files for an export

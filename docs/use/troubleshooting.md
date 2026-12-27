@@ -99,7 +99,7 @@ drivers. Don't use the host's bypass while checking the [routing](plugin-setting
 | Status says "Filter loaded" but the output is silent | The [Convolver log](plugin-status.md#the-convolver-log) (the host's log for LV2) says whether the host sent audio while Convolver was not running, and in VST3 whether it gave Convolver no input or nowhere to write its output, and how often, once the host saves the project or stops the plug-in, or while Convolver's VST3 or Audio Unit window is open. Check the track's routing and Convolver's pins; report audio sent while Convolver was not running to the host's developers |
 
 To see why, read the message in [Convolver's window](plugin-window.md)
-(macOS, and the VST3 plug-in on Windows) or the plug-in's **Status**
+(the Audio Unit and the VST3 plug-in) or the plug-in's **Status**
 parameter in the host's generic plug-in window or parameter list (VST3 and
 Audio Unit), then the
 [Convolver log](plugin-status.md#the-convolver-log), which says what
@@ -130,6 +130,7 @@ The warning clears when you load a filter or the host restarts the plug-in.
 | A filter is refused as too large to save with the project | A project holds at most 64 MiB of filter, about 2.9 minutes of a stereo filter at 48 kHz. Shorten the impulse responses, or render with the [command-line tool](command-line.md) ([size limit](plugin-filters.md#when-a-filter-does-not-fit)) |
 | A project grows by about 63 MiB | Each instance playing the **Reservoir** example saves all four rates of its 30-second filter in the project. Use another example, or your own reverb, where the project's size matters |
 | The window's Peak line under Speakers is orange: samples went over full scale | Choose Gain mode Clip-safe (Static), or set a lower Gain in Manual, then press **Clear Peaks**. If Bypass or a Mix below 100% plays the input over full scale, lower the level coming into the plug-in ([Convolver's window](plugin-window.md#what-the-window-shows)) |
+| On Linux, the host shows its own sliders and not Convolver's window | The window needs Qt 6 or GTK 4 on the computer ([Linux](install.md#linux)), and the [Convolver log](plugin-status.md#the-convolver-log) says why it did not open. After installing one, restart the host. The LV2 plug-in has no window |
 | **Reload** is dimmed after reopening a project | A reopened project holds the filter, not the file, so there is nothing to read again until you choose the file once more ([Convolver's window](plugin-window.md#what-the-window-shows)) |
 
 ## Filters and configurations

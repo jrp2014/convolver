@@ -73,9 +73,10 @@ endif()
 # Convolver builds or formats in one host keep their own windows. VST3-12:
 # on Windows a Win32 view (editor_win.cpp) with its Common Controls 6
 # manifest, which MSVC merges into the DLL's own (resource 2) and MinGW
-# builds take from a resource script. No window on Linux yet (VST3-13),
-# but for the prototype of one that CONVOLVER_BUILD_LINUX_WINDOW builds
-# (PLUG-112, editor_linux.cpp).
+# builds take from a resource script. VST3-13: on Linux a view that starts
+# a window program (editor_linux.cpp, plugins/window/) where
+# CONVOLVER_BUILD_LINUX_WINDOW is on, as in the Linux package, and no
+# window otherwise.
 # The bundle and convolver_vst3_test_adapter (below) compile these sources.
 # The .mm files compile as CXX, as the SDK's own .mm files do: enabling
 # OBJCXX here would turn the SDK's .mm files, in a directory added before,
@@ -103,7 +104,7 @@ elseif(WIN32)
     endif()
     set(vst3_editor_libraries comctl32 oleacc oleaut32 shell32 ole32 uuid uiautomationcore shcore)
 elseif(CONVOLVER_BUILD_LINUX_WINDOW)
-    # PLUG-112, a prototype: the view starts a window program (plugins/window).
+    # VST3-13: the view starts a window program (plugins/window).
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_linux.cpp")
     set(vst3_editor_libraries convolver_window_program)
 else()
@@ -729,6 +730,18 @@ libsndfile.txt, Apache-2.0.txt and Convolver-libsndfile.txt). The
 corresponding source is at the address above, including the exact VST 3 SDK
 and libsndfile releases this plug-in was built with
 (packaging/release-policy.json).]=])
+    if(CONVOLVER_BUILD_LINUX_WINDOW)
+        # VST3-13: the window programs are in the bundle and contain none
+        # of the above; the toolkits they use are the computer's own.
+        string(APPEND CONVOLVER_VST_LICENCE [=[
+
+
+The window programs beside this plug-in's library (convolver-window-qt6 and
+convolver-window-gtk4) are Convolver's own code, under GPL-2.0-or-later, and
+contain none of the libraries above. Each uses the Qt 6 or GTK 4 installed on
+the computer, under that library's own licence; neither is part of this
+package.]=])
+    endif()
 endif()
 configure_file(NOTICE.txt.in "${CMAKE_CURRENT_BINARY_DIR}/NOTICE.txt" @ONLY)
 # PLUG-45: the Try an Example filters, where the window has the menu that

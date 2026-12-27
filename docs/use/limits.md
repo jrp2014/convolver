@@ -8,8 +8,9 @@ to use or do instead.
 
 **In short:** Convolver applies filters you already have, at the sample rate
 and channel counts they were made for. It does not design filters, resample
-or play audio to a device by itself, and its VST® 3 plug-in has a window on
-macOS and Windows only, as has the Audio Unit on macOS. Windows packages are unsigned. The release notes
+or play audio to a device by itself. Its LV2 plug-in has no window, and
+its VST® 3 plug-in's window on Linux is a smaller one than on macOS and
+Windows. Windows packages are unsigned. The release notes
 identify signed and notarized Mac downloads. For any other Mac download, follow the
 [unsigned installation instructions](install.md#unsigned-downloads).
 Measured on three shared machines, Convolver's processing, run as its
@@ -25,7 +26,8 @@ Windows but not on the virtual Mac
 | Resample a filter, or adapt its channel count | Make the filter at your audio's sample rate, or keep one per rate in a [configuration list](configuration.md#paths-and-configuration-lists) ([a filter for another sample rate](configuration.md#a-filter-for-another-sample-rate)); a mono IR file plays on every channel and a four-channel one as true stereo on two ([mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files)); a `.cfg` routes channels any other way |
 | Play to or record from an audio device | Use a plug-in host, a pipe between programs ([RAW streams](command-line.md#raw-streams)), on Windows [Equalizer APO](equalizer-apo.md) or, for playback on Linux, [PipeWire](pipewire.md) |
 | Filter everything a computer plays, by itself | On Windows, export to [Equalizer APO](equalizer-apo.md); on Linux, run the LV2 plug-in in [PipeWire](pipewire.md). Convolver has no such route on macOS: run the Audio Unit or VST® 3 plug-in in the program that plays the audio |
-| Show a window in the VST3 plug-in on Linux, or in LV2 (the VST3 plug-in has [one on macOS and Windows](plugin-window.md), as has the Audio Unit) | Use the host's controls for the settings and Status. Load a [preset](presets.md) to choose a filter, or in LV2 use the host's file chooser where it shows one ([LV2 filter files](plugin-lv2.md#lv2-filter-files)) |
+| Show a window in LV2, or Response, Speakers and Details in the VST3 plug-in's window on Linux (it has [a smaller window](plugin-window.md#on-linux) there; the whole one is [on macOS and Windows](plugin-window.md), in VST3 and the Audio Unit) | In LV2, use the host's controls for the settings and Status, and load a [preset](presets.md) to choose a filter, or use the host's file chooser where it shows one ([LV2 filter files](plugin-lv2.md#lv2-filter-files)). On Linux, read the [Convolver log](plugin-status.md#the-convolver-log) and [inspect the filter](command-line-checks.md#what-a-filter-does) with the command line |
+| Show the VST3 plug-in's window on a Linux computer with neither Qt 6 nor GTK 4 | Install one ([Linux](install.md#linux)), or use the host's controls and load a [preset](presets.md) to choose a filter |
 | Handle more than 16 channels in a plug-in, or more than one input bus or output bus (such as a side-chain input) | Use the [command-line tool](command-line.md), which takes up to 256 channels |
 | Load a filter of more than about 16.8 million samples, counted over all its impulse responses, in a plug-in, which must save it in the project or preset (64 MiB: about 2.9 minutes of a stereo filter at 48 kHz) | Shorten the impulse responses, whose ends are usually near silence, or use the [command-line tool](command-line.md), which reads filters of up to 67,108,864 samples ([size limit](plugin-filters.md#when-a-filter-does-not-fit)) |
 | Play at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz | Set the project or audio device to a whole-number rate: the VST3 plug-in plays silence at such a rate, and the Audio Unit and LV2 plug-ins refuse it ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |

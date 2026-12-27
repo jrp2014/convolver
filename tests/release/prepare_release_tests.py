@@ -472,7 +472,7 @@ class PrepareReleaseTests(Fixture):
         # Each system's own checksum command, and what Windows and Linux lack.
         for words in ('shasum -a 256', 'Get-FileHash', 'sha256sum', 'SmartScreen', 'Visual C++'):
             self.assertIn(words, text)
-        self.assertIn('On Linux the VST3 plug-in has no window yet', text)
+        self.assertIn("On Linux the VST3 plug-in's window is a smaller one", text)
         self.assertIn(
             f'https://github.com/owner/convolver/blob/{self.tag}/docs/use/first-sound-in-a-host.md#optional-load-a-preset',
             text,
@@ -549,7 +549,7 @@ class PrepareReleaseTests(Fixture):
         self.assertIn(f'Checks of the changes since {previous} include', folded)
         self.assertNotIn(f'Checks of the changes since {previous} include', visible)
         self.assertIn('nobody has used them in a host yet', visible)
-        self.assertIn('On Linux the VST3 plug-in has no window yet', visible)
+        self.assertIn("On Linux the VST3 plug-in's window is a smaller one", visible)
 
     def test_notes_text_is_read_as_its_page_says(self):
         # REL-13: the words come from packaging/release-notes.md; each entry's

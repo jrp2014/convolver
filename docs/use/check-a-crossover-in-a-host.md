@@ -78,12 +78,12 @@ show routing; they are not a crossover ready for real speakers.
    **Route** button, then *Track channels: 6*). Insert
    `examples/first-use/crossover/input.wav` at the very start of the project,
    with no fade in or out (REAPER: *Item properties*, both fades 0).
-3. Add Convolver to the track as an effect. On macOS and Windows its window
-   opens and shows the status; on Linux the host shows its generic controls,
-   with a read-only **Status**.
+3. Add Convolver to the track as an effect. Its window opens and shows
+   the status; where it has none (on Linux without Qt 6 or GTK 4) the
+   host shows its generic controls, with a read-only **Status**.
 4. Load the filter: in Convolver's window, choose **Choose Filter** >
-   **Choose File…** and pick
-   `examples/first-use/crossover/filter.cfg`. Without the window (Linux),
+   **Choose File…** (on Linux, **Choose Filter…**) and pick
+   `examples/first-use/crossover/filter.cfg`. Without the window,
    load `examples/first-use/crossover/first-use-crossover.vstpreset` from
    the host's preset menu instead (REAPER: the **+** button beside the
    preset menu, then the item that imports a VST preset file). Status reads

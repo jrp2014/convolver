@@ -4,7 +4,7 @@
 [Using Convolver](README.md) · [How the plug-ins behave](plugins.md)
 
 Read **Status** in your host (VST® 3 or Audio Unit) or in
-[Convolver's window](plugin-window.md) on macOS and Windows.
+[Convolver's window](plugin-window.md).
 
 | Status | What to check |
 | --- | --- |
@@ -29,7 +29,7 @@ example (some hosts show only the status name in the first column):
 | --- | --- |
 | Active | `Filter loaded: 48000 Hz, 2 in, 2 out.` |
 | Silent (a filter that suits the host but plays no sound) | `Filter loaded: 48000 Hz, 2 in, 6 out. The filter plays as silence; see the Convolver log.` (or `… Silent: the Gain mode has no gain for this filter.` when the Gain mode cannot work out a gain for it) |
-| No filter | `No filter: audio passes unchanged. Choose a filter or load a Convolver preset.` (without a window, on Linux: `… Load a Convolver preset.`) |
+| No filter | `No filter: audio passes unchanged. Choose a filter or load a Convolver preset.` (where no window can be shown, on Linux: `… Load a Convolver preset.`) |
 | Load failed (silence) | `Silent: the plug-in could not start the filter. Details in the Convolver log.` (or, for a damaged first preset or file, what is wrong with it) |
 | Load failed (previous filter kept) | `Load failed, previous filter kept: the filter has 2 in, 6 out, the host 2 in, 2 out. Details in the Convolver log.` |
 | Waiting for host | `Filter loaded: 44100 Hz, 2 in, 2 out; waiting for audio settings from the host.` (for a file chosen in the window: `Filter selected. Waiting for the host's audio settings.`, see [when a chosen file is checked](plugin-filters.md#loading-a-filter); for a configuration list: `Configuration list loaded (3 entries); waiting for audio settings from the host to choose one.`) |
@@ -38,7 +38,7 @@ example (some hosts show only the status name in the first column):
 | Bypassed | `Bypassed: the input plays unfiltered.` (`Bypassed: silent, as the filter's inputs and outputs differ.` for a filter with different input and output counts, such as a crossover) |
 
 If a host's own parameter list ever shows an older Status than
-Convolver's window (macOS and Windows) or its log, trust the window and
+Convolver's window or its log, trust the window and
 the log.
 
 **Active** means a filter is loaded and the host has started the plug-in at

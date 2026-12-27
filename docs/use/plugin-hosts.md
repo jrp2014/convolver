@@ -166,12 +166,12 @@ names the channels Ardour gave it
   `Started at` line names the channels that play.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
-  there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
+  there. Convolver's window has all four, [on Linux](plugin-window.md#on-linux) too. Where no window opens, Ardour's
   controls cannot change those two: they keep what the saved project
   or preset gives them, or their defaults. Ardour shows all four of
   the LV2 plug-in's settings by name.
-- **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
-  reach every setting. Convolver's macOS and Windows packages have no LV2
+- **Which to use.** On Linux, use the LV2 plug-in for a crossover, or to
+  reach every setting where the VST3 plug-in's window does not open. Convolver's macOS and Windows packages have no LV2
   plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
 
 ## Carla
@@ -197,7 +197,8 @@ edit, leave the slot on and use **Bypass** in **Parameters** if available.
 - **Latency.** Carla tells JACK no latency for the plug-in, so programs
   connected after it are not delayed to match: keep Latency at 0 when
   Carla's outputs meet other JACK programs.
-- **VST3 controls.** On Linux, Convolver has no VST3 window. Look for
+- **VST3 controls.** Where Convolver's window does not open
+  ([on Linux](plugin-window.md#on-linux)), look for
   **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10 shows
   **Bypass** when it hosts VST3 through JUCE. Its native VST3 host leaves
   **Bypass** out of that list. We have not tested
@@ -238,12 +239,13 @@ with the mouse. It can also host LV2 and VST3 plug-ins, each as a box of its
 own in the same graph. The project has not tried it; these notes are from
 ZestBay 1.5.2 (December 2026).
 
-- **It cannot give Convolver a filter.** Its plug-in controls show the LV2
+- **Its own controls cannot give Convolver a filter.** Its plug-in controls show the LV2
   plug-in's Gain, Mix, Latency and Gain mode, but not file parameters such
   as **Filter** ([LV2 filter files](plugin-lv2.md#lv2-filter-files)). Its
   preset menu holds only presets saved in ZestBay, not the LV2 presets
-  `convolver-preset` makes. On Linux the VST3 plug-in has no window. So
-  Convolver in ZestBay has no filter: audio passes unfiltered, or is silent
+  `convolver-preset` makes. Whether it opens the VST3 plug-in's
+  [window](plugin-window.md#on-linux), where a filter can be chosen, has
+  not been tried. Without a filter, audio passes unfiltered, or is silent
   for a layout with more outputs than inputs.
 - **Use it as a patchbay instead.** Set up the Room correction device
   ([system-wide filtering with PipeWire](pipewire.md)), which plays your

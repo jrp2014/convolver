@@ -71,7 +71,7 @@ of those folders is named `KIND-RATE-LAYOUT` (such as `echo-48000-stereo`)
 and holds the filter as `filter.cfg` and `impulse.wav`, and the same filter
 as a preset. Choose one with **Choose Filter** > **Choose File…**, or use
 them with the [command-line tool](command-line.md) or where the plug-in
-has no window ([on Linux](#on-linux)).
+shows no window ([on Linux](#on-linux)).
 
 ### Where the examples are
 
@@ -192,8 +192,9 @@ report a problem, see [report a problem](report-a-problem.md).
 ## Optional: load a preset
 
 A preset is the filter saved in the host's preset format, loaded from the
-host's preset menu instead of the window. You need one where the plug-in has
-no window (the VST3 plug-in on Linux), to keep filters in the
+host's preset menu instead of the window. You need one where the plug-in
+shows no window (the VST3 plug-in on a Linux computer with neither Qt 6
+nor GTK 4), to keep filters in the
 host's preset library, or to pass one self-contained file to someone else.
 
 Each example folder holds a VST3 preset named after it
@@ -228,9 +229,13 @@ the steps.
 
 ## On Linux
 
-The VST3 plug-in has no window on Linux yet: load the example's
-[preset](#optional-load-a-preset) instead, and set Gain, Mix and Latency
-in the host's own controls. The LV2 plug-in works in hosts such as Ardour:
+The VST3 plug-in's window on Linux is a
+[smaller one](plugin-window.md#on-linux): **Choose Filter…** opens the
+file dialog at once, and Gain, Gain mode, Mix and Latency are under it. It
+needs Qt 6 or GTK 4 on the computer ([install](install.md#linux)). Where
+it does not open, load the example's [preset](#optional-load-a-preset)
+instead, and set Gain, Mix and Latency in the host's own controls. The
+LV2 plug-in has no window. It works in hosts such as Ardour:
 add the Convolver layout that matches the track (2→2 for stereo,
 [LV2 layouts](plugin-lv2.md#lv2-channel-layouts)) and pick the same
 `filter.cfg` with the file chooser of its **Filter** parameter

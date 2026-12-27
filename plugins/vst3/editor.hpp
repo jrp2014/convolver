@@ -3,8 +3,10 @@
 // Controller::createView(ViewType::kEditor). On macOS it is the Audio Unit's
 // AppKit window (plugins/editor/mac/) behind an IPlugView of type
 // kPlatformTypeNSView, built on the SDK's EditorView (editor.mm); on Windows
-// it is a Win32 one (editor_win.cpp, VST3-12). Linux has no window yet
-// (VST3-13): there it is null, and hosts show their generic controls.
+// it is a Win32 one (editor_win.cpp, VST3-12). On Linux it starts a window
+// program in the host's X11 window (editor_linux.cpp, VST3-13) where the
+// build includes it, as the Linux package does; otherwise it is null, and
+// hosts show their generic controls.
 #pragma once
 #include "pluginterfaces/gui/iplugview.h"
 
