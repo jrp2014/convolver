@@ -122,7 +122,7 @@ void replace_all(std::string& text, std::string_view from, std::string_view to) 
 }
 } // namespace
 
-WindowContent window_content(const HostReport* report, bool can_load, bool examples) {
+WindowContent window_content(const HostReport* report, bool can_load, Examples examples) {
     WindowContent c;
     if (!report) {
         c.title = "Convolver";
@@ -181,17 +181,22 @@ WindowContent window_content(const HostReport* report, bool can_load, bool examp
             c.action = WindowAction::copy_diagnostics;
         if (silent && r.filter_rate.empty())
             c.filter_name = "No filter loaded";
+        // PLUG-119: with nothing loaded, whether or not a load has failed,
+        // the box has both ways to start.
+        c.start = c.action == WindowAction::choose_filter && r.filter_rate.empty() &&
+                  examples != Examples::none;
         if (status == HostStatus::no_filter && can_load) {
             c.filter_name = "No filter loaded"; // DIAG-28: not the button's words again.
             c.fix.clear();
         }
-        // REL-32, PLUG-94: with nothing loaded, where filters to try are,
-        // which the button does not say; only where the menu lists them.
-        const bool unloaded = status == HostStatus::no_filter ||
-                              (status == HostStatus::fault && !refused && r.filter_rate.empty());
-        if (unloaded && can_load && examples)
-            c.note = c.note.empty() ? std::string(host_examples_hint)
-                                    : c.note + " " + host_examples_hint;
+        if (c.start && c.problem.empty()) {
+            c.fix = words::choose_to_start; // Its headline (top_message()).
+            if (c.plays.starts_with("Audio passes"))
+                c.plays = "Until then a" + c.plays.substr(1);
+            if (examples == Examples::listed)
+                detail::append(c.plays, words::start_with_example);
+            detail::append(c.plays, words::start_with_drop);
+        }
         c.facts_shown = !c.filter_rate.empty();
     }
     // PLUG-44: no drop hint under the name. Choose Filter's tooltip names
@@ -444,9 +449,10 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
         return FrameChange::resize;
     if (laid->workspace != now.workspace)
         return FrameChange::workspace;
-    if (laid->top != now.top || laid->message != now.message || laid->drawn != now.drawn)
+    if (laid->top != now.top || laid->message != now.message || laid->filter != now.filter ||
+        laid->drawn != now.drawn)
         return FrameChange::content;
-    if (laid->view != now.view || laid->input != now.input)
+    if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption)
         return FrameChange::choice;
     return FrameChange::display;
 }
@@ -644,6 +650,11 @@ std::vector<RecentEntry> try_entries(const std::filesystem::path& folder) {
             {std::string(example.name) + " — " + example.description, detail::utf8_string(path)});
     }
     return entries;
+}
+
+std::string no_examples(const std::filesystem::path& folder) {
+    return folder.empty() ? "Folder unavailable"
+                          : "No examples found in " + detail::utf8_string(folder);
 }
 
 bool is_try_example(const std::string& path, const std::filesystem::path& folder) {
@@ -1092,6 +1103,7 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
     m.fix = c.fix;
     m.note = c.note;
     m.action = c.action;
+    m.start = c.start;
     if (!c.filter_refused.empty()) {
         // DIAG-44: what was refused, what still plays, then why.
         m.headline = c.filter_refused;
@@ -1122,6 +1134,17 @@ std::optional<TopMessage> top_message(const WindowContent& c) {
         m.headline = c.plays;
         m.plays.clear();
     }
+    return m;
+}
+
+std::optional<TopMessage> late_message(const std::optional<HostMeters>& meters, bool larger) {
+    if (!meters || meters->processing.overruns < late_blocks_noticed)
+        return std::nullopt;
+    TopMessage m;
+    m.headline = "Convolver has run late, so the sound may have clicked.";
+    m.fix = larger ? "Choose a larger Latency, below: it uses less processor time."
+                   : "Close other plug-ins or programs, or choose a shorter filter.";
+    m.note = "Details has the figures. Clear Peaks starts them again.";
     return m;
 }
 

@@ -195,6 +195,19 @@ class Widths {
         texts_.push_back({field, now_ - field.preferredMaxLayoutWidth, true});
         field.preferredMaxLayoutWidth = width(texts_.back());
     }
+    // `view`, already here, to be `wide` points at the width made instead.
+    void change(NSView* view, CGFloat wide) {
+        for (auto& entry : constraints_)
+            if (entry.item.firstItem == view) {
+                entry.less = made_ - wide;
+                entry.item.constant = width(entry);
+            }
+        for (auto& entry : texts_)
+            if (entry.item == view) {
+                entry.less = made_ - wide;
+                entry.item.preferredMaxLayoutWidth = width(entry);
+            }
+    }
     void set(CGFloat now) {
         now_ = now;
         for (const auto& entry : constraints_)

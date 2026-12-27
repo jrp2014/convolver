@@ -3,8 +3,8 @@
 // (portable/response_view.hpp), from analyses of small synthetic filters:
 // the messages before a plot, each view's panels, axes and curves, the
 // legend and the selected speaker, the effective response and its caption,
-// the finding, the decay times, routing, the cursor, Copy Data and the
-// remembered preferences.
+// the finding, a decay's plain sentence, the decay times, routing, the
+// cursor, Copy Data, Plot options and the remembered preferences.
 #include "cases.hpp"
 #include "require.hpp"
 #include "response_fixtures.hpp"
@@ -68,7 +68,7 @@ void messages() {
     ResponseSource s;
     ResponseChoices ch;
     require(response_content(s, ch).message ==
-                "The filter's response appears here once a filter plays.",
+                "The filter's response appears here once one is loaded.",
             "no filter");
     s.state = State::analysing;
     s.filter_name = "room.cfg";
@@ -166,20 +166,28 @@ void effective_and_caption() {
             c.caption);
     require(c.finding.headline.find("\u22126.0 dB") != std::string::npos,
             "the words follow the mode: " + c.finding.headline);
+    // PLUG-119: the first view says nothing of a plot that is what plays.
+    require(c.heard.empty() && c.heard_room.empty(), "no caption: " + c.heard);
     ch.preferences.filter_only = true;
     c = response_content(s, ch);
     require(std::abs(c.panels[0].curves[0].y[10]) < 1e-4, "Filter only leaves the gain out");
-    require(c.caption.starts_with("The filter as designed"), c.caption);
+    require(c.caption.starts_with("The filter as designed") && c.heard == c.caption,
+            c.caption + " / " + c.heard);
+    ch.view = ResponseView::routing;
+    require(response_content(s, ch).heard.empty(), "Routing is as designed either way");
+    ch.view = ResponseView::frequency;
     ch.preferences.filter_only = false;
     s.gain_known = false;
     require(response_content(s, ch).caption.find("waiting for the gain") != std::string::npos,
             "a pending Gain mode shows the filter as designed");
+    require(response_content(s, ch).heard.empty(), "a moment's wait moves nothing");
     s.gain_known = true;
     s.mix = 0.7;
     c = response_content(s, ch);
     require(c.caption.ends_with(" At Mix 70%, you hear this at \u22123.1 dB plus the dry signal at "
                                 "\u221210.5 dB."),
             c.caption);
+    require(c.heard.starts_with("At Mix 70%, you hear this at "), c.heard);
     s.mix_applies = false;
     require(response_content(s, ch).caption.find("Mix") == std::string::npos,
             "no dry signal, no Mix words");
@@ -187,22 +195,126 @@ void effective_and_caption() {
     require(response_content(s, ch).caption.ends_with(
                 " Bypass is on: this is what plays when Bypass is off."),
             "bypass");
-    // The room the caption keeps is the same whatever Mix and Bypass say,
-    // and longer than anything they add (PLUG-76: they move nothing).
-    const auto room = response_content(s, ch).caption_room;
-    for (const double mix : {1.0, 0.5, 0.01, 0.0})
-        for (const bool bypass : {false, true}) {
-            s.mix = mix;
-            s.bypass = bypass;
-            s.mix_applies = true;
-            const auto v = response_content(s, ch);
-            require(v.caption_room == room && caption_text(v).size() <= room.size(),
-                    "the caption's room at Mix " + std::to_string(mix) + ": " + caption_text(v));
-        }
+    require(response_content(s, ch).heard == "Bypass is on: this is what plays when Bypass is off.",
+            "bypass in the first view");
+    // While it shows, its room is the same whatever Mix and Bypass say and
+    // longer than either (PLUG-76: moving Mix moves nothing).
+    s.mix_applies = true;
+    for (const bool only : {false, true}) {
+        ch.preferences.filter_only = only;
+        const auto room = response_content(s, ch).heard_room;
+        for (const double mix : {1.0, 0.5, 0.01, 0.0})
+            for (const bool bypass : {false, true}) {
+                if (mix == 1.0 && !bypass)
+                    continue;
+                s.mix = mix;
+                s.bypass = bypass;
+                const auto v = response_content(s, ch);
+                require(v.heard_room == room && !v.heard.empty() && v.heard.size() <= room.size(),
+                        "its room at Mix " + std::to_string(mix) + ": " + v.heard);
+            }
+    }
+    // What the view leaves out: in the description and behind More.
     ch.view = ResponseView::impulse;
     const auto impulse = response_content(s, ch);
-    require(!impulse.note.empty() && impulse.caption_room.ends_with("\n" + impulse.note),
-            "the room includes the view's note: " + impulse.caption_room);
+    require(!impulse.note.empty() && caption_text(impulse).ends_with("\n" + impulse.note) &&
+                impulse.finding.more.back() == impulse.note &&
+                impulse.heard.find(impulse.note) == std::string::npos,
+            "the view's note: " + impulse.heard);
+}
+
+// Pairs beyond the analysis's limit are said beside the plot, always.
+void pairs_left_out() {
+    auto r = analyse_response(mono(rate, {1}));
+    r.pairs_left_out = 3;
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    const auto c = response_content(ready(r), ch);
+    require(c.heard.starts_with("3 more input and output pairs are not analysed") &&
+                c.heard == c.heard_room,
+            c.heard);
+}
+
+// PLUG-119: a decay's plain sentence, each row of the plan's table.
+void decay_sentence() {
+    constexpr int slow = 16000;
+    const auto sentence = [](const std::vector<float>& taps) {
+        const auto r = analyse_response(mono(slow, taps));
+        return decay_finding(r.pairs.at(0), slow);
+    };
+    const auto says = [](const std::string& found, const std::string& wanted) {
+        require(found == wanted, "\"" + found + "\", not \"" + wanted + "\"");
+    };
+    // It falls by 60 dB before it ends: where the plotted curve does.
+    const auto long_one = decaying_noise(slow, 3.0, 1.2, -400);
+    const auto r = analyse_response(mono(slow, long_one));
+    ResponseChoices ch;
+    ch.view = ResponseView::decay;
+    const auto c = response_content(ready(r), ch);
+    const auto& curve = c.panels.at(0).curves.back();
+    std::size_t n = 0;
+    while (curve.y.at(n) > -60)
+        ++n;
+    const double part = (curve.y[n - 1] + 60) / (curve.y[n - 1] - curve.y[n]);
+    const double crossing = curve.x[n - 1] + part * (curve.x[n] - curve.x[n - 1]);
+    require(std::abs(crossing - 1.2) < 0.05, "crosses near 1.2 s: " + std::to_string(crossing));
+    says(c.finding.headline, "Fades by 60 dB in 1.2 s.");
+    // Sound that starts late fades no more slowly.
+    std::vector<float> late(slow);
+    late.insert(late.end(), long_one.begin(), long_one.end());
+    says(sentence(late), "Fades by 60 dB in 1.2 s.");
+    // The figures are whole behind More, in the summary and in Copy Data.
+    const auto figures = std::string("Woofer: the energy decays ");
+    require(c.finding.more.at(0).starts_with(figures) &&
+                c.finding.more[0].find("T30 ") != std::string::npos,
+            "the figures behind More: " + c.finding.more[0]);
+    require(c.summary == c.finding.more[0], "the plot's description keeps them: " + c.summary);
+    require(copy_data(c).find("\nDecay\n" + c.finding.more[0] + "\n") != std::string::npos,
+            "Copy Data keeps them");
+    // It ends, or meets its noise, before 60 dB: the time is an estimate.
+    says(sentence(decaying_noise(slow, 1.12, 1.2, -400)),
+         "Estimated decay time 1.2 s, from the first 35 dB of the fade.");
+    says(sentence(decaying_noise(slow, 0.92, 1.2, -400)),
+         "Estimated decay time 1.2 s, from the first 25 dB of the fade.");
+    says(sentence(decaying_noise(slow, 3.0, 1.2, -52)),
+         "Estimated decay time 1.2 s, from the first 35 dB of the fade.");
+    // No reliable time, and why.
+    says(sentence({1, 0.5F}),
+         "No reliable decay time: the filter ends before it has faded far enough.");
+    says(sentence(decaying_noise(slow, 3.0, 1.2, -25)),
+         "No reliable decay time: the fade meets the filter's noise before it has faded far "
+         "enough.");
+    std::vector<float> echoes(3 * slow);
+    for (std::size_t k = 0; k < 8; ++k)
+        echoes[k * 6000] = static_cast<float>(std::pow(0.4, static_cast<double>(k)));
+    says(sentence(echoes),
+         "No reliable decay time: the level falls in steps, as separate echoes do.");
+    // A fast fade, then a slow one 15 dB down.
+    auto two = decaying_noise(slow, 4.0, 0.3, -400);
+    const auto slow_part = decaying_noise(slow, 4.0, 3.0, -400);
+    for (std::size_t i = 0; i < two.size(); ++i)
+        two[i] += 0.05F * slow_part[i];
+    says(sentence(two), "No reliable decay time: the fade is not steady.");
+    // Each reason by itself, where a filter for it would be contrived.
+    auto pair = r.pairs[0];
+    pair.decay[0].times = {};
+    for (auto& t : pair.decay[0].times)
+        t.issue = DecayIssue::end;
+    says(decay_finding(pair, slow),
+         "No reliable decay time: noise or a cut-off near the end may shape the fade.");
+    for (auto& t : pair.decay[0].times)
+        t.issue = DecayIssue::incomplete;
+    says(decay_finding(pair, slow),
+         "No reliable decay time: the filter ends before it has faded far enough.");
+    // With another speaker beside it, the sentence names its own.
+    Configuration both;
+    both.sample_rate = slow;
+    both.input_channels = 1;
+    both.output_channels = 2;
+    both.paths.push_back({long_one, {{0, 1}}, {{0, 1}, {1, 0.5F}}});
+    const auto two_outputs = analyse_response(both);
+    says(response_content(ready(two_outputs), ch).finding.headline,
+         "Woofer: fades by 60 dB in 1.2 s.");
 }
 
 void source_from_report() {
@@ -453,8 +565,8 @@ void finding_follows_smoothing() {
             "the summary at the plot's smoothing: " + raw.summary);
 }
 
-// What both windows lay out alike: the end labels, a click on a curve, the
-// keyboard cursor and the selected speaker's level.
+// What both windows lay out alike: the end labels, a click on a curve and
+// the keyboard cursor.
 void window_layout() {
     // Apart and in order, as near their curves as the room allows.
     auto at = spread_labels({50, 52, 10, 200}, 14, 0, 100);
@@ -489,20 +601,6 @@ void window_layout() {
                 cursor_key(c, x, CursorKey::end, false) == panel.curves.back().x.back(),
             "the ends");
     require(cursor_key(c, x, CursorKey::right, true) == cursor_step(c, x, 10), "ten steps");
-    // The level bar and its words.
-    require(level_fraction(1) == 1 && level_fraction(0) == 0 && level_fraction(1e-6F) == 0 &&
-                std::abs(level_fraction(static_cast<float>(std::pow(10, -30.0 / 20))) - 0.5) < 1e-6,
-            "the bar from -60 to 0 dBFS");
-    // PLUG-113: empty beside "no audio yet", though the level is from before.
-    HostOutputMeter meter;
-    meter.level = 0.5F;
-    require(level_fraction(meter) == 0, "a full bar beside no audio yet");
-    meter.peak = 0.5F;
-    require(level_fraction(meter) == level_fraction(0.5F), "the level once audio has come");
-    OutputMeterContent meters;
-    meters.rows = {{"Out 1", "-10.0 dBFS now", true}, {"Out 2", "no audio yet", false}};
-    require(speaker_level(meters, 1) == "no audio yet" && speaker_level(meters, 2).empty(),
-            "the selected speaker's level");
 }
 
 void bass_advisory() {
@@ -551,27 +649,32 @@ void plot_options_menu() {
         return e;
     };
     auto f = items(ResponseView::frequency);
-    require(f.size() == 4 && f[0].option == PlotOption::smoothing &&
-                f[1].option == PlotOption::cursor && f[2].option == PlotOption::paths &&
-                f[3].option == PlotOption::copy,
-            "the four items, in order");
-    require(f[0].title == "Smoothing: 1/6 octave" && f[1].title == "Show Cursor" &&
-                f[2].title == "Show Paths" && f[3].title == "Copy Data",
-            "their titles: " + f[0].title);
-    require(enabled(f) == "1101", "Frequency, one path a pair: " + enabled(f));
-    require(!f[1].ticked && !f[2].ticked, "nothing ticked by default");
+    require(f.size() == 5 && f[0].option == PlotOption::shows &&
+                f[1].option == PlotOption::smoothing && f[2].option == PlotOption::cursor &&
+                f[3].option == PlotOption::paths && f[4].option == PlotOption::copy,
+            "the five items, in order");
+    require(f[0].title == "Plot shows: Effective response" &&
+                f[1].title == "Smoothing: 1/6 octave" && f[2].title == "Show Cursor" &&
+                f[3].title == "Show Paths" && f[4].title == "Copy Data",
+            "their titles: " + f[0].title + ", " + f[1].title);
+    require(enabled(f) == "11101", "Frequency, one path a pair: " + enabled(f));
+    require(!f[2].ticked && !f[3].ticked, "nothing ticked by default");
     require(response_content(s, ch).note == "Smoothing: 1/6 octave.",
             "the plot says its smoothing: " + response_content(s, ch).note);
     ch.preferences.smoothing = Smoothing::none;
     ch.preferences.cursor = true;
+    ch.preferences.filter_only = true;
     f = items(ResponseView::frequency);
-    require(f[0].title == "Smoothing: None" && f[1].ticked, "the choice in the title, and ticks");
+    require(f[0].title == "Plot shows: Filter only" && f[1].title == "Smoothing: None" &&
+                f[2].ticked,
+            "the choices in the titles, and ticks");
+    ch.preferences.filter_only = false;
     require(response_content(s, ch).note == "Smoothing: None.", response_content(s, ch).note);
     for (const auto& [view, wanted] :
-         {std::pair{ResponseView::impulse, "0101"}, std::pair{ResponseView::phase, "0101"},
-          std::pair{ResponseView::decay, "0101"}, std::pair{ResponseView::routing, "0001"}}) {
+         {std::pair{ResponseView::impulse, "10101"}, std::pair{ResponseView::phase, "10101"},
+          std::pair{ResponseView::decay, "10101"}, std::pair{ResponseView::routing, "00001"}}) {
         const auto m = items(view);
-        require(m.size() == 4 && enabled(m) == wanted,
+        require(m.size() == 5 && enabled(m) == wanted,
                 std::string(response_view_name(view)) + ": " + enabled(m));
         require(response_content(s, ch).note.find("Smoothing") == std::string::npos,
                 "only Frequency names its smoothing");
@@ -583,11 +686,11 @@ void plot_options_menu() {
     const auto r2 = analyse_response(two);
     ch.view = ResponseView::frequency;
     const auto c2 = response_content(ready(r2), ch);
-    require(c2.paths_available && enabled(plot_menu(c2, ch.preferences)) == "1111",
+    require(c2.paths_available && enabled(plot_menu(c2, ch.preferences)) == "11111",
             "Show Paths with several paths to a speaker");
     // A message instead of a plot: no menu.
     const auto none = response_content(ResponseSource{}, ch);
-    require(!plot_options_shown(none) && enabled(plot_menu(none, ch.preferences)) == "0000",
+    require(!plot_options_shown(none) && enabled(plot_menu(none, ch.preferences)) == "00000",
             "no menu without a plot");
 }
 
@@ -647,6 +750,8 @@ int main(int argc, char** argv) {
             {"messages", messages},
             {"frequency_view", frequency_view},
             {"effective_and_caption", effective_and_caption},
+            {"pairs_left_out", pairs_left_out},
+            {"decay_sentence", decay_sentence},
             {"source_from_report", source_from_report},
             {"impulse_view", impulse_view},
             {"phase_view", phase_view},

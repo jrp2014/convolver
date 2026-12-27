@@ -5,7 +5,7 @@
 namespace convolver::window {
 Summary summary_of(const HostReport* report) {
     // This window can load a file; the prototype lists no examples.
-    const view::WindowContent content = view::window_content(report, true, false);
+    const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     Summary s;
     s.filter = content.filter_name;
     s.description = view::filter_description(content);

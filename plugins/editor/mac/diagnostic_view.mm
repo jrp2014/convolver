@@ -354,6 +354,41 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 @end
 
+#ifndef CONVOLVER_EDGE_CUE
+#error "CONVOLVER_EDGE_CUE names the scroll cue's class; each format's CMakeLists.txt defines it."
+#endif
+// PLUG-119: the cue over the workspace's top or bottom edge while it has
+// more beyond it: a fade to the window's colour, or with Increase contrast a
+// line. The mouse reaches what is under it.
+@interface CONVOLVER_EDGE_CUE : NSView
+@property(nonatomic) BOOL above;
+@end
+
+@implementation CONVOLVER_EDGE_CUE
+- (NSView*)hitTest:(NSPoint)point {
+    static_cast<void>(point);
+    return nil;
+}
+
+- (void)drawRect:(NSRect)dirty {
+    static_cast<void>(dirty);
+    const NSRect all = self.bounds;
+    if (NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast) {
+        [[NSColor labelColor] setFill];
+        NSRectFill(NSMakeRect(0, _above ? NSMaxY(all) - 1 : 0, NSWidth(all), 1));
+        return;
+    }
+    NSColor* back =
+        [[NSColor windowBackgroundColor] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    if (!back)
+        return;
+    [[[NSGradient alloc] initWithStartingColor:[back colorWithAlphaComponent:0.95]
+                                   endingColor:[back colorWithAlphaComponent:0]]
+        drawInRect:all
+             angle:_above ? 270 : 90]; // From the edge inwards.
+}
+@end
+
 // The Choose Filter menu asks the view to fill in its recent files as it opens.
 @interface CONVOLVER_DIAGNOSTIC_VIEW () <NSMenuDelegate>
 // PLUG-45: examplesFolder as a path, empty without one.
@@ -395,7 +430,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
-    std::optional<convolver::HostMeters> metersRead_; // As read, for Response's level bar.
+    std::optional<convolver::HostMeters> metersRead_; // As read, for the notice of late blocks.
     NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
@@ -443,7 +478,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     std::optional<convolver::HostReport> read_;
     NSString* logPath_;
     NSStackView* problemFixColumn_; // PLUG-118: fix button + confirmation label.
-    NSUInteger copies_;             // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
+    NSStackView* startRow_;         // PLUG-119: with nothing loaded, both buttons, under the words.
+    NSStackView* wordsColumn_;
+    CGFloat wordsWidth_; // The words' width beside a fix, at the width made.
+    CONVOLVER_EDGE_CUE* cueAbove_;
+    CONVOLVER_EDGE_CUE* cueBelow_;
+    NSUInteger copies_; // ROBUST-14: which press of Copy Diagnostics "Copied" is for.
     CONVOLVER_SETTING_ROWS* settings_; // Gain, Mix and Latency, and what the user does to them.
     ChooseRequests choose_;            // The pending Choose File… request.
     NSOpenPanel* panel_;               // Its dialog, while one is open.
@@ -673,7 +713,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // The words take the width the symbol and the widest fix leave, inside
     // the box's border.
     _problemFixButton.title = @(words::copy_diagnostics);
-    const CGFloat words_width =
+    const CGFloat words_width = wordsWidth_ =
         text_width - 2 - symbol_size - 8 - ceil(_problemFixButton.fittingSize.width) - 8;
     _problemFixButton.title = @"";
     _problemHeadlineField = wrapping([NSFont systemFontOfSize:[NSFont systemFontSize]
@@ -717,6 +757,18 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* words_column =
         stack(@[ _problemHeadlineField, scroll_ ], NSUserInterfaceLayoutOrientationVertical, 4);
     widths_.prose(words_column, words_width);
+    wordsColumn_ = words_column;
+    _exampleButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+    [_exampleButton addItemWithTitle:@(words::try_an_example)];
+    _exampleButton.menu.delegate = self;
+    _exampleButton.menu.autoenablesItems = NO;
+    static_cast<NSPopUpButtonCell*>(_exampleButton.cell).altersStateOfSelectedItem = NO;
+    _exampleButton.accessibilityLabel = @(words::try_an_example);
+    _exampleButton.toolTip = @(example_help);
+    startRow_ = stack(@[ _exampleButton ], NSUserInterfaceLayoutOrientationHorizontal, 10);
+    startRow_.hidden = YES;
+    [words_column setCustomSpacing:10 afterView:scroll_];
+    [words_column addArrangedSubview:startRow_];
     problemFixColumn_ = stack(@[ _problemFixButton, _problemFixCopiedField ],
                               NSUserInterfaceLayoutOrientationVertical, 2);
     problemFixColumn_.alignment = NSLayoutAttributeTrailing;
@@ -857,6 +909,28 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         [workspaceScroll_.leadingAnchor constraintEqualToAnchor:bodyDocument_.leadingAnchor
                                                        constant:margin],
     ]];
+
+    // PLUG-119: the cues over its edges, beside its scroll bar.
+    cueAbove_ = [[CONVOLVER_EDGE_CUE alloc] initWithFrame:NSZeroRect];
+    cueBelow_ = [[CONVOLVER_EDGE_CUE alloc] initWithFrame:NSZeroRect];
+    cueAbove_.above = YES;
+    for (CONVOLVER_EDGE_CUE* cue in @[ cueAbove_, cueBelow_ ]) {
+        cue.hidden = YES;
+        cue.accessibilityElement = NO; // The scroll bar says it.
+        [bodyDocument_ addSubview:cue];
+        widths_.view(cue, inner);
+        [NSLayoutConstraint activateConstraints:@[
+            [cue.heightAnchor constraintEqualToConstant:more_fade],
+            [cue.leadingAnchor constraintEqualToAnchor:workspaceScroll_.leadingAnchor],
+            cue.above ? [cue.topAnchor constraintEqualToAnchor:workspaceScroll_.topAnchor]
+                      : [cue.bottomAnchor constraintEqualToAnchor:workspaceScroll_.bottomAnchor]
+        ]];
+    }
+    workspaceScroll_.contentView.postsBoundsChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(workspaceScrolled:)
+                                               name:NSViewBoundsDidChangeNotification
+                                             object:workspaceScroll_.contentView];
 
     // EDGE-2 step 7: Response, the filter's plot and what it shows
     // (response_workspace.h), the workspace the window opens on.
@@ -1008,6 +1082,12 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
             continue; // PLUG-50: Gain mode, already in the Gain row.
         NSStackView* row = [self formRow:settings[i].name content:settings_.rows[i]];
         [playback_ addArrangedSubview:row];
+        if (settings[i].kind == ConvolverSettingKind::latency) {
+            // PLUG-119: its name as small and quiet as the rest of its line.
+            NSTextField* title = static_cast<NSTextField*>(row.arrangedSubviews.firstObject);
+            title.font = small_font();
+            title.textColor = secondary_text();
+        }
         if (settings[i].kind == ConvolverSettingKind::mix) {
             // PLUG-23: with no dry signal, a note under Mix says why it has
             // no effect. PLUG-110: its slot is always there, 4 points under
@@ -1143,9 +1223,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                        .top = top,
                        .message = messageCount_,
                        .workspace = static_cast<std::size_t>(_workspaceBar.selectedSegment),
+                       .filter = plot && !response.nothing,
                        .drawn = drawn == YES,
                        .view = static_cast<int>(response.view),
-                       .input = response.input};
+                       .input = response.input,
+                       .caption = plot ? _responseWorkspace.captionHeight : 0};
     const FrameChange change = frame_change(laidKey_, key);
     const BOOL held = laid_ && keeps_layout(change);
     const BOOL refill = held && change == FrameChange::choice;
@@ -1215,6 +1297,28 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [workspaceDocument_
         setFrameSize:NSMakeSize(widths_.now(), ceil(workspaces_.fittingSize.height))];
     [self keepPlace:workspaceScroll_];
+    [self showCues];
+}
+
+- (void)workspaceScrolled:(NSNotification*)notification {
+    static_cast<void>(notification);
+    [self showCues];
+}
+
+// PLUG-119: whether the workspace has more beyond each edge, by more than
+// rounding leaves.
+- (void)showCues {
+    const NSRect seen = workspaceScroll_.contentView.bounds;
+    cueAbove_.hidden = NSMinY(seen) < 1;
+    cueBelow_.hidden = NSMaxY(seen) > NSHeight(workspaceDocument_.frame) - 1;
+}
+
+- (BOOL)moreAbove {
+    return !cueAbove_.hidden;
+}
+
+- (BOOL)moreBelow {
+    return !cueBelow_.hidden;
 }
 
 // Keeps `scroll` at the same distance from its document's top, within what
@@ -1506,6 +1610,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)dealloc {
     if (keyMonitor_)
         [NSEvent removeMonitor:keyMonitor_];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
     [timer_ invalidate];
     [panel_ cancel:nil];
     // Release the rows before NSView releases their controls, so nothing a
@@ -1818,9 +1923,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         report_ ? report_() : std::optional<convolver::HostReport>();
     std::optional<WindowContent> changed;
     if (!shown_ || report != read_) {
-        // PLUG-94: the note names Try an Example only when the menu lists it.
+        // PLUG-94: the examples are named only when the menu lists them.
         changed = window_content(report ? &*report : nullptr, loader_ != nil,
-                                 !try_entries([self examplesFolderPath]).empty());
+                                 try_entries([self examplesFolderPath]).empty() ? Examples::missing
+                                                                                : Examples::listed);
     }
     // The settings first, so the Mix note is in place when the window fits.
     [self readSettings:changed ? *changed : *shown_];
@@ -1831,12 +1937,30 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     }
     // PLUG-10: the meters change while audio plays, so they are read every time.
     [self showMeters];
+    if ([self messageNow] != messageShown_) {
+        [self showMessage:[self messageNow] announce:YES];
+        [self fit];
+    }
     [self showResponse];
 }
 
+// The problems area's message: the report's, or with none that blocks have
+// run late (PLUG-119).
+- (std::optional<TopMessage>)messageNow {
+    if (!shown_)
+        return std::nullopt;
+    if (auto message = top_message(*shown_))
+        return message;
+    BOOL larger = NO;
+    for (CONVOLVER_SETTING* s in settingList_)
+        if (s.kind == ConvolverSettingKind::latency)
+            larger = std::lround(s.readValue()) + 1 < static_cast<long>(s.choices.count);
+    return late_message(metersRead_, larger == YES);
+}
+
 // EDGE-2 step 7: Response, while it is shown: the analysis's answer with the
-// report and the settings, and the selected speaker's level. The window
-// fits only when what Response shows has changed.
+// report and the settings. The window fits only when what Response shows
+// has changed.
 - (void)showResponse {
     if (_responseWorkspace.hidden)
         return;
@@ -1852,8 +1976,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                    gain:value(ConvolverSettingKind::gain)
                                                    mode:value(ConvolverSettingKind::gainMode)
                                                     mix:value(ConvolverSettingKind::mix)];
-    [_responseWorkspace showLevels:metersRead_
-                           content:metersShown_ ? *metersShown_ : OutputMeterContent{}];
     if (changed)
         [self fit];
 }
@@ -2041,15 +2163,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showWatchNote];
     if (newDetails)
         [self showDetails];
-    [self showMessage:top_message(c) announce:!opened];
+    [self showMessage:[self messageNow] announce:!opened];
     [self showSpeakers]; // The outputs, from the report.
     fitHeld_ = NO;
     [self fit];
 }
 
-// PLUG-102: the problems area, from the report alone (top_message()),
-// set only when the message changes, so a selection in its text and the
-// fix's "Copied" confirmation stay while the window refreshes.
+// PLUG-102: the problems area, set only when the message changes, so a selection in its text and
+// the fix's "Copied" confirmation stay while the window refreshes.
 - (void)showMessage:(const std::optional<TopMessage>&)m announce:(BOOL)announce {
     if (messageShown_ == m)
         return;
@@ -2067,11 +2188,26 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     _problemHeadlineField.accessibilityLabel = @(kind_word(m->kind));
     [_explanationView.textStorage setAttributedString:message_text(*m)];
     scroll_.hidden = _explanationView.string.length == 0;
-    if (!before || before->action != m->action) {
+    if (!before || before->start != m->start) {
+        // PLUG-119: with nothing loaded the words take the whole width and
+        // the two buttons stand under them.
+        NSStackView* home = m->start ? startRow_ : problemFixColumn_;
+        if (![home.arrangedSubviews containsObject:_problemFixButton]) {
+            [m->start ? problemFixColumn_ : startRow_ removeView:_problemFixButton];
+            [home insertArrangedSubview:_problemFixButton atIndex:0];
+        }
+        if (m->start)
+            [self menuNeedsUpdate:_exampleButton.menu]; // Read again as it opens.
+        startRow_.hidden = !m->start;
+        const CGFloat wide = m->start ? inner - 2 - 2 * padding - symbol_size - 8 : wordsWidth_;
+        for (NSView* view in @[ _problemHeadlineField, scroll_, wordsColumn_ ])
+            widths_.change(view, wide);
+    }
+    if (!before || before->action != m->action || before->start != m->start) {
         fix_ = m->action;
         _problemFixButton.title = @(fix_title(m->action));
         _problemFixButton.hidden = m->action == WindowAction::none;
-        problemFixColumn_.hidden = m->action == WindowAction::none;
+        problemFixColumn_.hidden = m->action == WindowAction::none || m->start;
         _problemFixCopiedField.stringValue = @"";
         _problemFixCopiedField.hidden = m->action != WindowAction::copy_diagnostics;
     }
@@ -2156,8 +2292,30 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (void)menuNeedsUpdate:(NSMenu*)menu {
-    if (menu == _chooseButton.menu)
+    if (menu == _chooseButton.menu) {
         [self updateFilterMenu];
+    } else if (menu == _exampleButton.menu) {
+        while (menu.numberOfItems > 1) // The first is the button's title.
+            [menu removeItemAtIndex:1];
+        [self addExamples:menu];
+    }
+}
+
+// The examples in examplesFolder, or a disabled item that says why there are
+// none; returns whether there are any.
+- (BOOL)addExamples:(NSMenu*)menu {
+    const auto folder = [self examplesFolderPath];
+    const auto entries = try_entries(folder);
+    for (const auto& entry : entries) {
+        NSMenuItem* item = [menu addItemWithTitle:ns(entry.title)
+                                           action:@selector(fileChosen:)
+                                    keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = ns(entry.path);
+    }
+    if (entries.empty())
+        [menu addItemWithTitle:ns(no_examples(folder)) action:nil keyEquivalent:@""].enabled = NO;
+    return !entries.empty();
 }
 
 // Under the file actions, the recent files: "room.cfg — Filters", the
@@ -2166,27 +2324,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)updateFilterMenu {
     // REL-46: the shared folder can be missing or unreadable by this host.
     // Name it in the menu itself and check again whenever the menu opens.
-    const auto entries = try_entries([self examplesFolderPath]);
     NSString* title = @(words::try_an_example);
-    _tryItem.enabled = !entries.empty();
-    if (entries.empty()) {
-        _tryItem.submenu = nil;
-        _tryItem.title = self.examplesFolder.length > 0
-                             ? [NSString stringWithFormat:@"%@ — No examples found in %@", title,
-                                                          self.examplesFolder]
-                             : [title stringByAppendingString:@" — Folder unavailable"];
-    } else {
-        _tryItem.title = title;
-        NSMenu* examples = [[NSMenu alloc] initWithTitle:title];
-        for (const auto& entry : entries) {
-            NSMenuItem* item = [examples addItemWithTitle:ns(entry.title)
-                                                   action:@selector(fileChosen:)
-                                            keyEquivalent:@""];
-            item.target = self;
-            item.representedObject = ns(entry.path);
-        }
-        _tryItem.submenu = examples;
-    }
+    NSMenu* examples = [[NSMenu alloc] initWithTitle:title];
+    const BOOL listed = [self addExamples:examples];
+    _tryItem.enabled = listed;
+    _tryItem.submenu = listed ? examples : nil;
+    _tryItem.title = listed ? title
+                            : [NSString stringWithFormat:@"%@ — %@", title,
+                                                         examples.itemArray.firstObject.title];
     NSMenu* menu = _chooseButton.menu;
     const NSInteger fixed = [menu indexOfItem:_watchItem] + 1; // The title and the file actions.
     while (menu.numberOfItems > fixed)

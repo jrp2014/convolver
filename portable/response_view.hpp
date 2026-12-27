@@ -165,8 +165,10 @@ inline bool same_speakers(const std::vector<LegendEntry>& a, const std::vector<L
     });
 }
 // One finding about the selected speaker (decision 13's three parts): the
-// Measured line as a headline, the Try line, and behind ▸ More about this
-// filter the Might mean line and the other speakers' lines.
+// Measured line as a headline (for Decay, one plain sentence, PLUG-119:
+// decay_finding()), the Try line, and behind ▸ More about this filter the
+// Might mean line, the Decay figures and reasons behind that sentence, the
+// other speakers' lines and what the view leaves out.
 struct Finding {
     std::string headline, try_line, might_mean;
     std::vector<std::string> more;
@@ -212,6 +214,7 @@ struct ResponseContent {
     // room.cfg…", why the analysis failed, what will appear once a filter
     // plays. Empty when the plot is drawn.
     std::string message;
+    bool nothing = false; // PLUG-119: no filter is loaded, so there is nothing to choose.
     ResponseView view = ResponseView::frequency;
     std::vector<std::string> inputs;        // The input menu, shown with more than one.
     std::vector<std::size_t> input_numbers; // Each entry's input, 0-based.
@@ -224,9 +227,12 @@ struct ResponseContent {
     std::string summary;           // Every drawn pair's Measured line, one a line.
     std::string note;              // What the view leaves out ("Start window only…").
     std::string caption;           // What the plot shows, with Mix and Bypass.
-    // The words the caption keeps room for (caption_text() with the longest
-    // Mix or Bypass sentence), so a change of Mix or Bypass moves nothing.
-    std::string caption_room;
+    // PLUG-119: the caption's part that the first view shows, only while
+    // what is heard differs from the plot (Mix or Bypass) or the plot shows
+    // the filter only; the whole caption stays in Copy Data and the plot's
+    // description. Its room is the longest words it can have while it
+    // shows, so that moving Mix moves nothing.
+    std::string heard, heard_room;
     bool paths_available = false; // Show Paths applies.
     bool bands_available = false; // Show Bands applies.
     Finding finding;
@@ -234,11 +240,19 @@ struct ResponseContent {
     std::string left_out;                 // Pairs beyond the analysis's limit.
     bool operator==(const ResponseContent&) const = default;
 };
-// The words "Plot shows:" offers, and what each caption says.
+// What "Plot shows" offers.
 inline constexpr const char* effective_response = "Effective response";
 inline constexpr const char* filter_only = "Filter only";
 ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
-// Under the plot: the caption, then what the view leaves out (note, left_out).
+// PLUG-119: a pair's decay in one plain sentence ("Fades by 60 dB in 1.9
+// s."): the time from its first arrival to where its Decay curve crosses
+// -60 dB, when a decay time is given and the filter falls that far above
+// its own end or noise floor; else the decay time as an estimate; else why
+// there is no reliable one. The figures and the checks behind it are
+// response.hpp's, unchanged.
+std::string decay_finding(const PairResponse&, int sample_rate);
+// The plot's description: the caption, then what the view leaves out (note,
+// left_out).
 std::string caption_text(const ResponseContent&);
 
 // The cursor readout at `x` in `panel` units: "Cursor at 63.0 Hz: Out 1
@@ -251,15 +265,16 @@ double cursor_step(const ResponseContent&, double x, int steps);
 // line naming the mode; for Decay the decay times by band after them.
 std::string copy_data(const ResponseContent&);
 
-// PLUG-111: Plot options, a pull-down menu at the end of Plot shows' line
-// in both windows, at every width and in every view: its items, in their
-// order, for the content shown. An item that does not apply to the view is
-// greyed, not left out, so the menu is the same everywhere. Smoothing is a
-// submenu of the smoothings, named with the one chosen (smoothing_title()).
-enum class PlotOption { smoothing, cursor, paths, copy };
+// PLUG-111, PLUG-119: Plot options, a pull-down menu at the end of the
+// first row in both windows, at every width and in every view: its items, in
+// their order, for the content shown. An item that does not apply to the
+// view is greyed, not left out, so the menu is the same everywhere. Plot
+// shows and Smoothing are submenus, named with what is chosen
+// (plot_shows_title(), smoothing_title()).
+enum class PlotOption { shows, smoothing, cursor, paths, copy };
 struct PlotMenuItem {
     PlotOption option = PlotOption::smoothing;
-    std::string title;    // "Smoothing: 1/6 octave", "Show Cursor", …
+    std::string title;    // "Plot shows: Filter only", "Show Cursor", …
     bool ticked = false;  // Show Cursor and Show Paths, when on.
     bool enabled = false; // It applies to the view shown.
     bool operator==(const PlotMenuItem&) const = default;
@@ -268,6 +283,8 @@ std::vector<PlotMenuItem> plot_menu(const ResponseContent&, const ResponsePrefer
 // "Smoothing: 1/6 octave": the submenu's title, and the Frequency view's
 // note, so the plot says how it is smoothed.
 std::string smoothing_title(Smoothing);
+// "Plot shows: Filter only": the submenu's title.
+std::string plot_shows_title(bool only);
 // Whether Plot options shows: with a plot or the Routing table.
 bool plot_options_shown(const ResponseContent&);
 
@@ -291,20 +308,16 @@ std::vector<std::optional<double>> axis_label_places(const std::vector<double>& 
 // speaker's curve lies within `tolerance` (a fraction of the height).
 std::optional<std::size_t> curve_at(const PlotPanel&, double x, double y_fraction,
                                     double tolerance);
-// The selected speaker's live level under the plot: the bar's fill, 0 at
-// level_floor_db or below and 1 at full scale; and the meters' words for
-// it ("−10.1 dBFS now, peak −3.2 dBFS"), empty while there are none.
-inline constexpr double level_floor_db = -60;
-double level_fraction(float magnitude);
-// PLUG-113: an output's bar, empty while its words say no audio has come
-// (its peak is 0): just after Clear Peaks its level can still hold what
-// played before.
-double level_fraction(const HostOutputMeter&);
-std::string speaker_level(const OutputMeterContent&, std::size_t output);
 // What the plot's keyboard keys do (the plan's Accessibility): Left and
 // Right one cell or point, Shift for ten, Home and End to the ends.
 enum class CursorKey { left, right, home, end };
 double cursor_key(const ResponseContent&, double x, CursorKey, bool shift);
+// Plot options' tooltip.
+inline constexpr const char* plot_options_help =
+    "Plot shows: Effective response, what each speaker receives with the gain the filter plays "
+    "at, or Filter only, as designed. Smoothing (Frequency), Show Cursor, Show Paths (several "
+    "paths to a speaker), and Copy Data, which copies the curves shown as tab-separated values "
+    "with units.";
 // The help the plot gives a screen reader and as its tooltip.
 inline constexpr const char* plot_help =
     "Click a curve to select its speaker. With the plot focused, Left and Right move the "
@@ -331,7 +344,6 @@ inline constexpr const char* try_label = "Try:";
 inline constexpr const char* scale = "Scale:";
 inline constexpr const char* start = "Start";
 inline constexpr const char* whole = "Whole";
-inline constexpr const char* speaker = "Speaker:";
 } // namespace words
 // The plot's height at the window's smallest size, in points (pixels at
 // 100% on Windows): its curves keep more than the plan's least of 110
