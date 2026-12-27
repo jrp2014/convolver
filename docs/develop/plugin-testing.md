@@ -1286,12 +1286,12 @@ ports were connected (TEST-13). When Ardour 9.11 has read that file, its
 audio backend's thread rewrites the record in
 `Session::update_misc_port_state` while the main thread writes it out in
 `Session::save_misc_port_state`, with no lock between them, and the process
-can end with signal 11: 19 of 240 session creations with both threads
-slowed by a preloaded library, none of 240 without the file (27 December
-2026). A process with no such file to read keeps no record to rewrite.
-`ardour9-lua` crashed in CI at the same point before CI kept backtraces;
-this race is suspected there, not shown: 240 reopenings slowed the same way
-passed with the file.
+can end with signal 11 as `ardour9-new_session` saves its new session: 19
+of 240 session creations with a `usleep(0)` preloaded into both threads'
+work on the record, none of 240 without the file (27 December 2026). A
+process with no such file to read keeps no record to rewrite. This does not
+explain the two crashes CI saw in `ardour9-lua` on 25 December: they came
+while it reopened a session, which saves none, and their cause is not known.
 
 In CI, a process that crashes (signal 11 or 6, for example) leaves a core
 dump, and the test prints every thread's stack from it with gdb (TEST-13).

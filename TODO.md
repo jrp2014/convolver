@@ -88,7 +88,7 @@ Fitted alongside the phases above without resuming cosmetic deduplication
 | --- | --- | --- |
 | **PLUG-104** | Split `host_report.cpp` (assembly, codec, text) | A genuine boundary fix from the 19 December review |
 | **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
-| **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics; TEST-13 also waits for jrp's report to Ardour |
 
 ### Parked
 
@@ -308,12 +308,13 @@ plus active CI checks and passive flake watches.
   Seen once on v1.4.71 (23 December 2026); check now dumps visible VSTHost
   windows and dialogs. Close if not seen again by the end of March 2027.
 - [ ] **TEST-13 — Watch: headless Ardour 9.11 startup segfaults.**
-  Seven times 22–27 December 2026. The seventh left a backtrace: a race on
-  `session_port.rc`'s record in `ardour9-new_session`, repeated outside CI and
-  now avoided; suspected, not shown, for `ardour9-lua`
-  ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)).
-  Remains: jrp reports it to Ardour. Close once reported if no Ardour tool
-  has ended with signal 11 by the end of March 2027.
+  Seven times 22–27 December 2026. Five were in `ardour9-new_session`: a race
+  in Ardour, repeated outside CI and now avoided
+  ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)). Two were
+  in `ardour9-lua` as it reopened a session, cause unknown; CI prints a
+  backtrace if one comes back. Remains: jrp reports the race to Ardour. Close
+  once reported if no Ardour tool has ended with signal 11 by the end of March
+  2027.
 
 ## Documented limitations
 

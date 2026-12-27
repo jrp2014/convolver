@@ -900,8 +900,8 @@ if(CONVOLVER_BUILD_TESTS)
             add_test(NAME versioning COMMAND "${CMAKE_COMMAND}" -E env
                 "CONVOLVER_TEST_CMAKE=${CMAKE_COMMAND}" "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/versioning_tests.py" --verbose)
-            # TEST-29: it starts Git over 400 times and takes 40 to 55 seconds
-            # on Windows CI, where file writes once stalled for 100 seconds.
+            # TEST-29: it starts Git over 400 times and takes 34 to 55 seconds
+            # on Windows CI, where a runner once slowed down for 100 seconds.
             # --verbose gives each finished test its own line, as CTest drops
             # an unfinished line of dots when it stops a test.
             set_tests_properties(versioning PROPERTIES LABELS "build;versioning;repository" TIMEOUT 300)
