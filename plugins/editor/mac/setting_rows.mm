@@ -57,7 +57,8 @@ bool plain_escape(NSEvent* event) {
     BOOL latencyNextStart_; // It is selected for the next start (AU-19).
     NSString* gainNote_;    // PLUG-50: what the Gain row's box cannot say (the gain note).
     NSString* gainPlayed_;  // PLUG-50: the gain Estimated or Clip-safe plays, for the box.
-    NSUInteger joined_;     // PLUG-50: the Gain mode menu, in the row before it (or NSNotFound).
+    convolver::ManualGainNote manualNote_; // PLUG-119.
+    NSUInteger joined_; // PLUG-50: the Gain mode menu, in the row before it (or NSNotFound).
 }
 
 - (instancetype)initWithSettings:(NSArray<CONVOLVER_SETTING*>*)settings
@@ -310,10 +311,34 @@ bool plain_escape(NSEvent* event) {
     [self show:initial at:i];
 }
 
+// PLUG-119: Manual chosen in the menu takes over the gain that played, or is
+// refused where Manual cannot go as low. NO when there is no gain to take,
+// and Manual is a choice like any other.
+- (BOOL)chooseManual {
+    if (chosen_)
+        chosen_(); // Reads the report; the menu shows the old mode until the edit.
+    const auto chosen = manualNote_.choose();
+    if (chosen.gain_db) {
+        [self endGesture];
+        if (ConvolverSettingSetter take = settings_[joined_].takeManualGain) {
+            take(*chosen.gain_db);
+        } else {
+            [self set:*chosen.gain_db at:joined_ - 1];
+            [self set:0 at:joined_];
+        }
+    }
+    return chosen.refused || chosen.gain_db;
+}
+
 // The user chose from a menu: the format passes the item's index to the host.
 - (void)choiceMade:(NSPopUpButton*)menu {
     const auto i = static_cast<NSUInteger>(menu.tag);
-    [self set:static_cast<double>(menu.indexOfSelectedItem) at:i];
+    const auto choice = static_cast<double>(menu.indexOfSelectedItem);
+    // The Gain mode it already had changes nothing, its note included.
+    if (i == joined_ && settings_[i].readValue() == choice)
+        return;
+    if (!(i == joined_ && choice == 0 && [self chooseManual]))
+        [self set:choice at:i];
     if (chosen_)
         chosen_();
 }
@@ -440,7 +465,12 @@ bool plain_escape(NSEvent* event) {
     const double choice = joined_ != NSNotFound ? settings_[joined_].readValue() : NAN;
     const auto display = gain_display(choice, report.reported_gain_mode);
     _gainPending = display == GainDisplay::pending;
-    gainNote_ = display == GainDisplay::automatic ? @(report.gain_note.c_str()) : @"";
+    if (joined_ != NSNotFound)
+        manualNote_.read(report.filter_request, report.reported_gain_mode, report.gain_played_db,
+                         choice, settings_[joined_ - 1].readValue());
+    gainNote_ = !manualNote_.text().empty()         ? @(manualNote_.text().c_str())
+                : display == GainDisplay::automatic ? @(report.gain_note.c_str())
+                                                    : @"";
     gainPlayed_ = _gainPending ? @"…" : @(report.gain_played.c_str());
     if (dragging_ >= 0 && [NSEvent pressedMouseButtons] == 0) {
         dragging_ = -1; // The drag ended without a final action.

@@ -521,6 +521,8 @@ FUZZED = (
     'portable/figure_cache.cpp',
     'portable/figure_cache.hpp',
     'portable/file.hpp',
+    'portable/gain_rules.cpp',
+    'portable/gain_rules.hpp',
     'portable/host.cpp',
     'portable/host_common.hpp',
     'portable/host_log.cpp',

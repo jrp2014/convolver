@@ -8,12 +8,17 @@
 // each step leaves playing.
 #include "allocation_countdown.hpp"
 #include "cases.hpp"
+#include "gain_rules.hpp"
 #include "host_instance.hpp"
+#include "host_report.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <new>
@@ -385,6 +390,269 @@ void restored_latency_unbuildable() {
             "the Latency that could not be applied was not explained");
     core.stop(true);
 }
+
+// PLUG-119: a filter of one tap, for a plug-in that keeps its settings as an
+// adapter does and gives them to the processor before each block.
+struct LoudCase {
+    HostInstance core{8, "Test #9"};
+    HostSettings now;
+    std::function<void()> audio; // What the host plays just as the mode changes.
+    const HostInstance::LoudFile loud{[this] { return now; },
+                                      [this] {
+                                          now.gain_mode = GainMode::estimate;
+                                          if (audio)
+                                              audio();
+                                      }};
+    static Configuration tap(float gain) {
+        return {48000, 1, 1, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}}};
+    }
+    // The gain Estimated gives tap(gain).
+    static double estimate_db(float gain) {
+        return filter_gains(tap(gain)).estimate_db.value();
+    }
+    // The tap whose Estimated gain is `db`.
+    static float tap_for(double db) {
+        return static_cast<float>(std::pow(10, (estimate_db(1) - db) / 20));
+    }
+    HostInstance::Installed load(HostState state, bool reloaded = false,
+                                 HostRequestKind kind = HostRequestKind::chosen_file) {
+        HostRequest request;
+        request.kind = kind;
+        request.reloaded = reloaded;
+        const auto installed = core.install(
+            std::move(state), request, mono_host, {.max_frames = 256, .bypassed = false},
+            [this](std::unique_ptr<HostProcessor> built, const HostInstance::Installed&) noexcept {
+                core.playing.offer(std::move(built));
+            },
+            loud);
+        core.log_accepted(installed, mono_host, kind, now, false);
+        return installed;
+    }
+    // `blocks` blocks of a constant 1; every sample played. `read_before`:
+    // what the first block's callback had read of the settings.
+    std::vector<float> play(int blocks, std::optional<HostSettings> read_before = {}) {
+        std::vector<float> all;
+        const std::vector<float> in(64, 1.f);
+        std::vector<float> out(64);
+        const float* ins[] = {in.data()};
+        float* outs[] = {out.data()};
+        for (int i = 0; i < blocks; ++i) {
+            const auto& read = i == 0 && read_before ? *read_before : now;
+            core.host()->set_gain_mode(read.gain_mode);
+            core.host()->set_gain_db(read.gain_db);
+            require(core.host()->process(std::span<const float* const>(ins),
+                                         std::span<float* const>(outs), 64),
+                    "loud: a block was refused");
+            all.insert(all.end(), out.begin(), out.end());
+        }
+        core.settling.played();
+        return all;
+    }
+};
+double db_of(float level) {
+    return 20 * std::log10(static_cast<double>(std::abs(level)));
+}
+
+// A file far too loud for 0 dB is heard only at Estimated's gain, and the
+// filter it replaces keeps its own level while it fades out, although
+// Estimated would play that one louder.
+void loud_file_turned_down() {
+    for (const std::size_t latency : {std::size_t{0}, std::size_t{512}}) {
+        LoudCase c;
+        const HostInstance::Locked lock(c.core);
+        const float quiet = LoudCase::tap_for(20), loud = LoudCase::tap_for(-36);
+        c.now.latency = latency;
+        c.core.install(HostState{LoudCase::tap(quiet)}, {}, mono_host);
+        require(c.core.start(mono_host, 256, c.now, false), "loud: the start failed");
+        c.play(20);
+        // The host plays on with the new mode before it can take the file,
+        // also while an earlier choice still fades in: no filter that plays
+        // moves to Estimated's gain for it.
+        for (const bool fading : {false, true}) {
+            if (fading) {
+                c.now.gain_mode = GainMode::set;
+                c.load(HostState{LoudCase::tap(quiet * .5f)}, true);
+                c.play(40);
+                c.load(HostState{LoudCase::tap(quiet)}, true);
+            }
+            const std::string when = fading ? " while a filter faded in" : "";
+            c.audio = [&] {
+                for (const float v : c.play(2))
+                    require(v <= quiet * 1.0001f,
+                            "the filter playing went to " + std::to_string(db_of(v)) +
+                                " dB before the loud file was handed over" + when);
+            };
+            c.load(HostState{LoudCase::tap(loud)});
+            c.audio = {};
+            const auto played = c.play(40);
+            require(*std::ranges::max_element(played) <= std::max(quiet, played.back()) * 1.0001f,
+                    "the loud file's crossfade went above both filters" + when);
+        }
+        const auto settle_quiet = [&] {
+            c.now.gain_mode = GainMode::set;
+            c.now.gain_db = 0;
+            c.load(HostState{LoudCase::tap(quiet)}, true);
+            c.play(40);
+        };
+        // A callback that read Manual just before the file was handed over
+        // takes the file in the same block, and still not at 0 dB.
+        settle_quiet();
+        const auto before = c.now;
+        c.load(HostState{LoudCase::tap(loud)});
+        const auto raced = c.play(40, before);
+        require(*std::ranges::max_element(raced) <= std::max(quiet, raced.back()) * 1.0001f,
+                "a block that had read Manual played the loud file at " +
+                    std::to_string(db_of(*std::ranges::max_element(raced))) + " dB");
+        // Another file chosen before the host has taken the loud one: the
+        // filter that plays still keeps its gain.
+        settle_quiet();
+        c.load(HostState{LoudCase::tap(loud)});
+        c.load(HostState{LoudCase::tap(1)});
+        const auto replaced = c.play(40);
+        for (std::size_t t = 0; t < latency; ++t)
+            require(std::abs(replaced[t] - quiet) < quiet * 1e-4f,
+                    "the filter that played went to " + std::to_string(db_of(replaced[t])) +
+                        " dB when a second file replaced the loud one");
+        require(*std::ranges::max_element(replaced) <= std::max(quiet, replaced.back()) * 1.0001f,
+                "the second file's crossfade went above both filters");
+        // Gain or a preset set after the loud file, before the host plays
+        // again (stopped, or reset), is what its first block plays.
+        for (const bool reset : {false, true})
+            for (const int then : {0, 1, 2}) {
+                settle_quiet();
+                c.load(HostState{LoudCase::tap(loud)});
+                HostState preset{LoudCase::tap(then == 1 ? .25f : loud)};
+                if (then) {
+                    // Another filter's preset, or the loud one's own.
+                    preset.settings = HostSettings{-60, 1, latency};
+                    const auto change = c.load(std::move(preset)).change;
+                    require(change.settings.has_value(), "loud: the preset's settings");
+                    c.now = *change.settings;
+                } else {
+                    c.now = HostSettings{-60, 1, latency};
+                    c.core.change_gain_mode(c.now);
+                }
+                if (reset)
+                    c.core.host()->reset();
+                const auto first = c.play(40);
+                require(*std::ranges::max_element(first) <= std::max(quiet, first.back()) * 1.0001f,
+                        "Manual at -60 dB after the loud file, case " + std::to_string(then) +
+                            (reset ? ", reset" : "") + ", played " +
+                            std::to_string(db_of(*std::ranges::max_element(first))) + " dB");
+            }
+        settle_quiet();
+        const auto installed = c.load(HostState{LoudCase::tap(loud)});
+        require(installed.too_loud_db && std::abs(*installed.too_loud_db - 36) < .01 &&
+                    c.now.gain_mode == GainMode::estimate && c.now.gain_db == 0 &&
+                    c.core.turned_down_db() == installed.too_loud_db,
+                "a file 36 dB too loud was not turned down");
+        const auto played = c.play(40);
+        const float settled = played.back();
+        require(std::abs(db_of(settled) - (db_of(loud) - 36)) < .01,
+                "the loud file does not play at Estimated's gain");
+        // The crossfade's two shares add up to one, so nothing between the
+        // two levels is ever passed.
+        const float highest = *std::ranges::max_element(played);
+        require(highest <= std::max(quiet, settled) * 1.0001f,
+                "a block played " + std::to_string(db_of(highest)) +
+                    " dB while the loud file took over, above both filters' levels");
+        // The old filter alone, through the new one's warm-up.
+        for (std::size_t t = 0; t < latency; ++t)
+            require(std::abs(played[t] - quiet) < quiet * 1e-4f,
+                    "the filter replaced changed level before the loud one was heard");
+        const auto lines = c.core.lines.take();
+        require(has(lines, "Gain mode changed from Manual to Estimated: this filter would play "
+                           "about 36 dB too loud"),
+                "the log does not say why Gain mode changed");
+        // The same file chosen again at Manual and 0 dB keeps its processor
+        // (PLUG-38) and is turned down again.
+        c.now.gain_mode = GainMode::set;
+        c.core.change_gain_mode(c.now);
+        require(!c.core.turned_down_db(), "the note outlived the user's choice of mode");
+        require(c.load(HostState{LoudCase::tap(loud)}).too_loud_db &&
+                    c.now.gain_mode == GainMode::estimate,
+                "the loud file chosen again was not turned down");
+        c.core.stop(true);
+    }
+}
+
+// Which files are turned down.
+void loud_file_rule() {
+    const auto turned_down =
+        [](double estimate, HostSettings before, bool started = true, bool reloaded = false,
+           HostRequestKind kind = HostRequestKind::chosen_file, bool own_settings = false) {
+            LoudCase c;
+            const HostInstance::Locked lock(c.core);
+            c.now = before;
+            if (started)
+                require(c.core.start(mono_host, 256, c.now, false), "loud: the start failed");
+            HostState state{LoudCase::tap(LoudCase::tap_for(estimate))};
+            if (own_settings)
+                state.settings = HostSettings{};
+            const auto installed = c.load(std::move(state), reloaded, kind);
+            const bool changed = c.now.gain_mode != before.gain_mode;
+            require(changed == installed.too_loud_db.has_value() &&
+                        changed == c.core.turned_down_db().has_value() &&
+                        c.now.gain_db == before.gain_db,
+                    "loud: the mode, the result and the note disagree");
+            c.core.stop(true);
+            return changed;
+        };
+    const auto at = [](double gain, GainMode mode = GainMode::set) {
+        HostSettings s;
+        s.gain_db = gain;
+        s.gain_mode = mode;
+        return s;
+    };
+    require(turned_down(-12.05, at(0)) && !turned_down(-11.95, at(0)),
+            "loud: the limit is not 12 dB");
+    require(turned_down(-30, at(0), false), "loud: a file chosen before the host starts");
+    require(turned_down(-30, at(1e-6)), "loud: 0 dB as a host's float gives it back");
+    require(!turned_down(-30, at(.1)) && !turned_down(-30, at(-6)), "loud: Gain already set");
+    require(!turned_down(-30, at(0, GainMode::no_clipping)), "loud: Clip-safe");
+    require(!turned_down(-30, at(0), true, true), "loud: Reload");
+    require(!turned_down(-30, at(0), true, false, HostRequestKind::restore) &&
+                !turned_down(-30, at(0), true, false, HostRequestKind::session),
+            "loud: a project or the host's preset");
+    require(!turned_down(-30, at(0), true, false, HostRequestKind::chosen_file, true),
+            "loud: a preset with its own settings");
+    // The window's note about Manual ends with the filter it was about
+    // (ManualGainNote), so every accepted filter needs a number of its own,
+    // a project's or preset's included.
+    {
+        LoudCase restored;
+        const HostInstance::Locked lock(restored.core);
+        const auto number = [&](float gain) {
+            restored.core.install(HostState{LoudCase::tap(gain)}, {}, mono_host);
+            return host_report(restored.core.filter, HostReportFacts{}).filter_request;
+        };
+        const auto first = number(.5f);
+        require(first && number(.25f) != first, "two projects' filters share a request number");
+    }
+    // Another file's own acceptance ends the note.
+    LoudCase c;
+    const HostInstance::Locked lock(c.core);
+    require(c.core.start(mono_host, 256, c.now, false), "loud: the start failed");
+    require(c.load(HostState{LoudCase::tap(LoudCase::tap_for(-30))}).too_loud_db.has_value(),
+            "loud: the first file");
+    c.load(HostState{LoudCase::tap(1)});
+    require(!c.core.turned_down_db() && c.now.gain_mode == GainMode::estimate,
+            "loud: the note outlived its file, or the mode went back");
+    // A file refused changes nothing.
+    c.now.gain_mode = GainMode::set;
+    c.play(1);
+    auto other = LoudCase::tap(LoudCase::tap_for(-30));
+    other.sample_rate = 44100;
+    bool refused = false;
+    try {
+        c.load(HostState{other});
+    } catch (const std::exception&) {
+        refused = true;
+    }
+    require(refused && c.now.gain_mode == GainMode::set && !c.core.turned_down_db(),
+            "loud: a refused file changed the mode");
+    c.core.stop(true);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -399,6 +667,8 @@ int main(int argc, char** argv) {
         {"restored_latency_prepared_once", restored_latency_prepared_once},
         {"restored_latency_unchanged", restored_latency_unchanged},
         {"restored_latency_unbuildable", restored_latency_unbuildable},
+        {"loud_file_turned_down", loud_file_turned_down},
+        {"loud_file_rule", loud_file_rule},
     };
     try {
         // A failed case may leave allocations failing: the next one starts afresh.

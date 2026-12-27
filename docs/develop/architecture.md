@@ -73,7 +73,9 @@ Speakers' rows, `speakers_content()`, and the bar's `workspaces`), the Latency n
 Choose File… requests, the recent files in the Choose Filter menu, and
 following the playing filter's files for Auto-Reload While Window Is Open
 (AU-11), with the single-line note at the end of the description's line
-(`watch_note()`).
+(`watch_note()`). What choosing a file or Manual in the window does to Gain
+(PLUG-119) is in [`gain_rules.hpp`](../../portable/gain_rules.hpp)
+([contract](plugin-contract.md#gain-from-the-window)).
 PLUG-73: also what both windows would otherwise write twice: the layout sizes
 (`layout`) and timer periods, the buttons' and menu items' tooltips
 (`choose_help()`, `log_help()` and the rest), Reload's title (`reload_title()`),
@@ -158,7 +160,7 @@ flowchart TD
 | Target | Sources | Links | Used by |
 | --- | --- | --- | --- |
 | `convolver_core` (`Convolver::core`, installed) | `engine.cpp`, `partitions.cpp`, the kernels, `attenuation.cpp`, the build's one FFT backend | The FFT library, threads | Everything below |
-| `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `output_settings.cpp`, `figure_cache.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
+| `convolver_host` (`Convolver::host`) | `host.cpp`, `host_processor.cpp`, `host_log.cpp`, `host_report.cpp`, `gain_rules.cpp`, `output_settings.cpp`, `figure_cache.cpp`, `state.cpp`, `recent_files.cpp`, `window_model.cpp` | core | Every plug-in, `convolver-preset`, the native host tests |
 | `convolver_presets` | `presets.cpp` | host | `convolver-preset`, `convolver_chosen_file`, LV2, and tests |
 | `convolver_configuration_objects` and `convolver_configuration` | `config.cpp`, `config_parse.cpp`, `sound_files.cpp`, compiled once as objects (IO-20) | core | `Convolver::io` carries the objects inside itself; `convolver_configuration` is the same objects as a library for this build's own targets |
 | `convolver_io` (`Convolver::io`, installed when `CONVOLVER_BUILD_IO`) | `io.cpp`, `inspection.cpp` and the configuration objects | core; libsndfile, privately | The CLI, the Equalizer APO tool, LV2, the VST3 plug-in on Linux and Windows |

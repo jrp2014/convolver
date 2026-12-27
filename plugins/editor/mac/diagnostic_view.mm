@@ -2093,7 +2093,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const auto path = watch_.reload_due([&] { [self refresh]; });
     if (!path)
         return NO;
-    [self loadFile:ns(*path)];
+    [self loadFile:ns(*path) reloaded:YES];
     return YES;
 }
 
@@ -2107,7 +2107,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)reloadFilter:(id)sender {
     static_cast<void>(sender);
     NSString* path = ns(watch_.path());
-    if (path.length == 0 || ![self loadFile:path])
+    if (path.length == 0 || ![self loadFile:path reloaded:YES])
         NSBeep();
 }
 
@@ -2223,7 +2223,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 }
 
 - (BOOL)loadFile:(NSString*)path {
-    const BOOL accepted = loader_ && path.length > 0 && loader_(path);
+    return [self loadFile:path reloaded:NO];
+}
+
+- (BOOL)loadFile:(NSString*)path reloaded:(BOOL)reloaded {
+    const BOOL accepted = loader_ && path.length > 0 && loader_(path, reloaded);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))
         convolver::remember_recent_file(path.UTF8String);

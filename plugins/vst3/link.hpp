@@ -69,11 +69,32 @@ struct PairView {
     // the controller made while unpaired is sent only if it is newer.
     std::uint64_t restored_at = 0;
 };
+// PLUG-119: Manual chosen in the window, with the gain it takes over, and
+// what the processor had before the host was told: its Gain and its last
+// restore (PairView::restored_at).
+struct TakenGain {
+    double gain_db = 0, earlier_db = 0;
+    std::uint64_t restored_at = 0;
+};
+// A file the window loads.
+struct ChosenLoad {
+    std::string path;
+    // PLUG-119: read again by Reload or Auto-Reload rather than chosen, which
+    // never changes Gain mode.
+    bool reloaded = false;
+    // PLUG-119: the Gain the window shows, which decides whether the default
+    // still stands: an edit reaches the processor only at its next block,
+    // which may not come while the host is stopped.
+    double gain_db = 0;
+};
 // The outcome of a file the window chose, or of a waiting configuration list
 // read again.
 struct LoadAnswer {
     bool accepted = false;
     std::optional<HostSettings> settings; // A chosen preset's (PLUG-26).
+    // PLUG-119: the file is far too loud for the default Gain, so Gain mode
+    // is Estimated now (HostInstance::LoudFile).
+    bool turned_down = false;
 };
 
 // DIAG-43: sampled only for Copy Diagnostics. A parameter flush may set
@@ -97,7 +118,12 @@ class ProcessorLink {
     virtual PairView view(std::uint64_t report_shown = 0) = 0;
     virtual void chosen_latency(std::size_t frames) = 0;
     virtual void chosen_gain_mode(GainMode) = 0;
-    virtual LoadAnswer load_chosen(const std::string& path) = 0;
+    // PLUG-119: Gain otherwise reaches the processor in process() alone,
+    // after the mode, which would play the old Gain until then. A Gain the
+    // host has set since stays; after a restore nothing changes, and the
+    // answer is false.
+    virtual bool chosen_manual_gain(const TakenGain&) = 0;
+    virtual LoadAnswer load_chosen(const ChosenLoad&) = 0;
     // PairView::restored_at alone, for a window whose requests arrive
     // later than they were made (PLUG-112): one made before the last
     // restore is not carried out.

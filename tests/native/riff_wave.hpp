@@ -49,8 +49,8 @@ inline std::string pcm24_layout(std::size_t frames, std::uint32_t riff_size,
     return out + after_data;
 }
 // A 16-bit WAV with an impulse of one half on every channel.
-inline void write_impulse_wav(const std::filesystem::path& path, int rate, int channels,
-                              int frames) {
+inline void write_impulse_wav(const std::filesystem::path& path, int rate, int channels, int frames,
+                              int held = 1) {
     std::ofstream out(path, std::ios::binary);
     const auto put = [&](std::uint32_t value, int bytes) {
         for (int i = 0; i < bytes; ++i)
@@ -71,7 +71,7 @@ inline void write_impulse_wav(const std::filesystem::path& path, int rate, int c
     put(data, 4);
     for (int f = 0; f < frames; ++f)
         for (int c = 0; c < channels; ++c)
-            put(f == 0 ? 16384 : 0, 2);
+            put(f < held ? 16384 : 0, 2);
     if (!out)
         throw std::runtime_error("could not write " + path.string());
 }

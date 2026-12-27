@@ -170,10 +170,11 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
         [settings addObject:latency];
     // A chosen or dropped file goes to the unit by path, as a property: the
     // unit reads it, so this also works when the host runs it in another process.
-    ConvolverFileLoader loader = ^BOOL(NSString* path) {
+    ConvolverFileLoader loader = ^BOOL(NSString* path, BOOL reloaded) {
       CFStringRef value = (__bridge CFStringRef)path;
-      return AudioUnitSetProperty(unit, convolver::au::load_property, kAudioUnitScope_Global, 0,
-                                  &value, sizeof value) == noErr;
+      return AudioUnitSetProperty(
+                 unit, reloaded ? convolver::au::reload_property : convolver::au::load_property,
+                 kAudioUnitScope_Global, 0, &value, sizeof value) == noErr;
     };
     // No Bypass checkbox: Audio Unit hosts show their own bypass button
     // (kAudioUnitProperty_BypassEffect).
