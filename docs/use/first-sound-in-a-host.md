@@ -27,8 +27,9 @@ File…** in Convolver's window.
 
    <img src="images/garageband-plug-ins-area.jpg" alt="GarageBand's Smart Controls with the Track tab selected: the Plug-ins area at the bottom lists Compressor, Channel EQ and Convolver, and the Convolver button opens its window" width="325">
 
-2. Choose **Choose Filter** > **Try an Example** under the filter's name,
-   then one of:
+2. Click **Try an Example** in the blue box. (Once a filter is loaded, the
+   box has gone: use **Choose Filter** > **Try an Example** instead.) Then
+   choose one of:
 
    | Example | What you hear |
    | --- | --- |

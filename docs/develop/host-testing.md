@@ -1262,7 +1262,7 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 ### Steps in every host
 
 1. Put the audio on a stereo track, turn on repeat, add Convolver and
-   choose **Choose Filter › Try an Example › Echo**. Play: each click comes
+   choose **Try an Example › Echo** in the window's blue box. Play: each click comes
    back three times, 0.3 s apart and fading. From the top the window shows
    the filter's name with its status and, in VST3, **Bypass** (GarageBand
    switches the Audio Unit off itself), the filter's description, the

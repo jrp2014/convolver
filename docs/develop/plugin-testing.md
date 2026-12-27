@@ -460,7 +460,7 @@ scrolling with its scrollbar in sight), and `removed()`. EDGE-2: it resizes the 
 brought to 560 points and the least height, and 5,000 points taken; at 560
 points every note under Gain and Mix and beside Latency whole in its slot;
 at 760 points the plot 200 points wider and taller, Plot options still at
-the end of Plot shows' line, and neither Show Cursor (chosen in Plot
+the end of the first row, and neither Show Cursor (chosen in Plot
 options) nor the focus on the plot moving anything; at the least height the
 plot at its least, and Tab bringing each control it reaches into view, twice round
 (buttons and menus too where macOS's Keyboard navigation is on; the
@@ -478,7 +478,7 @@ next view, and a size the host gives without asking first taken but not
 remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
-first, the next window opening at it within the screen's work area, Plot options at the end of Plot shows' line and next in Tab order at 560 and 760 units, its commands (a smoothing named in the plot's note, Show Cursor moving nothing, Copy Data's answer in the button, a greyed item's command doing nothing in Impulse) and Speakers
+first, the next window opening at it within the screen's work area, Plot options at the end of the first row and next in Tab order at 560 and 760 units, its commands (a smoothing named in the finding, Show Cursor moving nothing, Copy Data's answer beside the cursor's line, a greyed item's command doing nothing in Impulse) and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -504,9 +504,22 @@ REAPER offers them, with Return sent to the button, with a click and as a
 screen reader does. It reads through UI Automation that the button is a
 menu button, open or closed, and through MSAA each item with its submenu,
 tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
-menu's keys; hears Copy Data's answer; and counts the level bar's coloured
-pixels as the level falls and after Clear Peaks (PLUG-113). It keeps a
-picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary text
+menu's keys; and hears Copy Data's answer. It keeps a
+picture of the open menu, `vst3-editor-plot-options.bmp`.
+
+PLUG-119: `first_view()`, in both windows' tests, opens a window at 560 ×
+640 with nothing loaded: the two buttons to start with, by pointer and by
+keyboard, and nothing to choose in Response. It then loads a hall reverb
+and checks that the plot has the height the plan promised, that words come
+under it only while Mix or Bypass makes what is heard differ, that a
+disclosure's first lines scroll into view, that the cues at the workspace's
+edges show exactly while it has more there, Latency's line at the foot and
+its place in the Tab order, and the notice once blocks have run late. The
+Windows test reads the fade's pixels, but not under Wine, which misplaces
+see-through child windows: the window draws a line there, as in high
+contrast.
+
+PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
@@ -900,7 +913,7 @@ Five CTest tests run when the adapter is built (label `au`):
   host window's light and dark appearance, EDGE-2's view resizing with its
   host's window (PLUG-110: every frame the host sets taken and laid out
   for, the plot taking the extra width and height, Plot options at the end
-  of Plot shows' line at 760 points and at the least width, its items
+  of the first row at 760 points and at the least width, its items
   greyed where they do not apply and a greyed one doing nothing, nothing
   remembered for a size that is not the user's, and a size set during a
   live resize remembered as the user's and the next window opening at it), the Gain mode menu leading the

@@ -50,6 +50,9 @@ it grow or shrink. The top line, with **Bypass**, stays at the top, and
 Gain, Gain mode, Mix and Latency stay at the bottom. Between them,
 Response, Speakers or Details scrolls when it holds more than fits, with a
 scrollbar in view, and each keeps its place when you switch to another.
+Its text fades out at the bottom while there is more below, and at the top
+while there is more above. With high contrast on, and in some older Windows
+hosts, a line marks the edge instead.
 
 Where the host lets you resize a plug-in's window, drag its edge to make it
 as wide and as tall as you like. The plot, the Routing table and file names
@@ -75,8 +78,8 @@ remembered for the next one.
 <img src="images/window-reaper-stereo.jpg" alt="Convolver 1.4.53's window in REAPER on macOS playing the configuration list echo-48k-repeat-96k.txt at 48000 Hz: on the top line Choose Filter, the list's name, Active with a green tick, and Bypass; under it 2 in to 2 out, 48000 Hz, 900.0 ms long; Show: Speakers selected, with Peak −24.1 dBFS on Out 1 in 11 s; no samples over full scale, and Clear Peaks; Out 1, Front left, fed by In 1, and Out 2, Front right, fed by In 2, each at −24.8 dBFS now, peak −24.1 dBFS; then Gain Manual at 0 dB, Mix at 100% wet, and Latency 0 frames with no added delay" width="560">
 
 The picture shows 1.4.53's window, before **Response** joined the bar
-under the filter's name; otherwise it has the current layout. From the
-top, the window has:
+under the filter's name and before Latency became a small grey line;
+otherwise it has the current layout. From the top, the window has:
 
 - **The top line**: **Choose Filter** (below), the filter's name, the
   status, and in VST3 the **Bypass** checkbox at the end. The name: for a named preset, such as one
@@ -100,7 +103,8 @@ top, the window has:
   preset made by an earlier `convolver-preset`), shows the filter file's
   name saved with it, or "Saved filter (no name)" without one, unless it holds
   the same filter that already plays, which keeps its name. An empty instance
-  reads "No filter loaded" and invites you to choose a filter.
+  reads "No filter loaded", and the box below it offers
+  [two ways to start](#with-no-filter-loaded).
 - **The status**, on the top line after the name, describes this instance.
   It keeps the same place and width for each of its usual words
   (Waiting for host, Active, Bypassed, Loaded and the rest), so a change
@@ -187,7 +191,7 @@ top, the window has:
     Recent Filters, and the file dialog keeps the folder it last showed.
     The examples never change, so Reload and Auto-Reload are dimmed while
     one plays. See [where the files are](first-sound-in-a-host.md#where-the-examples-are).
-    On macOS, if no lists are available, **Try an Example** is dimmed
+    If no lists are available, **Try an Example** is dimmed
     and names the folder it checked, or says **Folder unavailable** if
     it cannot locate the folder. After [installing the examples](install.md#copy-a-plug-in-by-hand),
     reopen **Choose Filter** to check again.
@@ -303,7 +307,7 @@ top, the window has:
   | Cause | Why, in the host's terms, naming files by name (the full path is under Technical details) |
   | Note | In smaller text: the host or design limit behind it, and when the status clears |
 
-  When a button carries out the fix, it is at the right of the box and
+  When a button carries out the fix, it is in the box and
   highlighted: **Choose File…** when a different filter puts it right,
   **Copy Diagnostics** for a fault in Convolver itself. A screen reader
   announces a new problem once, as it appears.
@@ -354,21 +358,27 @@ top, the window has:
 
   While a filter simply plays,
   there is no message: the name, the description and Speakers say what plays.
-  With no filter loaded, the box offers Choose File… and says
-  what plays at the current settings, and where the filters to try are:
-  “For filters to try, click Choose Filter and choose Try an Example.” (on
-  Windows, “click the arrow on Choose Filter”, since the button itself opens
-  the file dialog). Without examples, the window leaves out this
-  sentence. Windows also hides the submenu.
+
+  <a id="with-no-filter-loaded"></a>**With no filter loaded**, the box is
+  blue and says “Choose a filter to start.”, with **Choose File…** and
+  **Try an Example** side by side. **Try an Example** opens the same nine
+  examples as the submenu of **Choose Filter**. The text says what plays
+  until then, and that you can drop a filter's file on the window. If a
+  first filter is refused, the red box has both buttons too.
+
+  <a id="when-convolver-runs-late"></a>**When Convolver runs late.** If three or more blocks have taken longer
+  than the audio they carry, and there is nothing else to say, a blue notice
+  says that the sound may have clicked and suggests a larger **Latency**, or
+  closing other programs when Latency is already at its largest. It goes
+  when you press **Clear Peaks** in Speakers, load another filter or the host starts the plug-in
+  again. **Processing time**, in Details, has the figures.
 - **Response**: a plot of what the playing filter does, from the chosen
   input to each output it reaches, and one finding about the selected
   speaker under it. Convolver analyses the filter in the background while
   Response is shown, at low priority and never on the audio thread, so
   the plot reads "Analysing …" for a moment after a filter loads; the
-  sound is not affected, and leaving Response stops the analysis. With
-  **Plot shows: Filter only** (below), the plot draws the same numbers as
-  [`--inspect --response`](command-line-checks.md#what-a-filter-does);
-  the default, Effective response, adds the gain the filter plays at.
+  sound is not affected, and leaving Response stops the analysis. With no
+  filter loaded there is nothing to choose, so the menus are left out.
   - **View:** chooses what the plot shows. **Impulse** is the response to
     a single click: when each speaker first sounds, its polarity and what
     follows; **Start** shows its first milliseconds and **Whole** all of
@@ -390,40 +400,54 @@ top, the window has:
     colour after a short sample of the curve's line, so the plot reads
     without colour. The selected speaker's curve is drawn on top and the
     others fainter.
-  - **Plot shows:** **Effective response** (the default) is the filter as
-    each speaker receives it, at the gain it plays at with the current
-    Gain and Gain mode; **Filter only** is the filter as designed, with its
-    routing but nothing after it. The caption under the plot says which,
-    and what Mix and Bypass change about what you hear.
-  - **Plot options**, at the end of the Plot shows line, opens a menu
-    (with the keyboard, press Space or Return on it) with
-    **Smoothing** (Frequency only; 1/6 octave unless you choose otherwise,
-    and the Frequency view says which under the plot), **Show Cursor**,
-    **Show Paths** (Frequency, when the filter has several paths to a
-    speaker) and **Copy Data**, which copies the curves shown as
-    tab-separated values with their units, for a spreadsheet. An item that
-    does not apply to the view is greyed. After Copy Data, **Plot options**
-    keeps its name while **Copied** (or **Copy failed**) appears beside it for
-    two seconds, and VoiceOver or Narrator announces the result.
+  - **Plot options**, at the end of the first row, opens a menu
+    (with the keyboard, press Space or Return on it). An item that
+    does not apply to the view is greyed.
+    - **Plot shows**: **Effective response** (the default) is the filter as
+      each speaker receives it, at the gain it plays at with the current
+      Gain and Gain mode; **Filter only** is the filter as designed, with its
+      routing but nothing after it, the same numbers as
+      [`--inspect --response`](command-line-checks.md#what-a-filter-does).
+    - **Smoothing** (Frequency only) is 1/6 octave unless you choose
+      otherwise; the finding under the plot names it.
+    - **Show Cursor** is described below, and **Show Paths** (Frequency)
+      draws each path when the filter has several to a speaker.
+    - **Copy Data** copies the curves shown as tab-separated values with
+      their units, for a spreadsheet, with the caption that says what they
+      are. **Copied** (or **Copy failed**) then appears for two seconds, at
+      the end of the cursor's line or, in Routing, beside **Plot options**,
+      and VoiceOver or Narrator announces the result.
+  - Words appear directly under the plot only while what you hear differs
+    from it: when the plot shows **Filter only**, while Bypass is on, and while Mix lets
+    the dry signal through, with the level of each. They also say when some
+    speakers have no curve.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
     −1.8 dB · Out 2 −28.4 dB`. The line's room is always there, so
     showing it moves nothing. Click or drag on the plot to move it; with
     the plot focused, Left and Right move it one step (Shift for ten),
     Home and End go to the ends.
-  - Under the caption, the finding about the selected speaker, in bold,
-    read at the smoothing the plot shows (it names it), so its levels are
-    those of the curve and its Largest boost and cut marks; at another
-    smoothing than 1/6 octave, **More about this filter** gives the
-    1/6-octave reading too, the smoothing `--inspect --response` uses. A
-    suggestion follows after **Try:** where there is one, and a warning
+  - Under those, the finding about the selected speaker, in bold.
+    - **Frequency** reads the curve at the smoothing the plot shows, so its
+      levels are those of the curve and its Largest boost and cut marks; at another
+      smoothing than 1/6 octave, **More about this filter** gives the
+      1/6-octave reading too, the smoothing `--inspect --response` uses.
+    - **Decay** says how long the sound takes to fade. “Fades by 60 dB in
+      1.9 s.” is read from the curve: the time from the first arrival until
+      it has fallen by 60 dB. A filter whose fade is cut off, or meets
+      noise, before that gets an estimate from the part that can be measured:
+      “Estimated decay time 1.9 s, from the first 35 dB of the fade.”
+      When neither can be relied on, as for separate echoes, it says so and
+      why. The figures behind the sentence (T30, T20, EDT and the noise
+      floor) are in **More about this filter**.
+
+    A suggestion follows after **Try:** where there is one, and a warning
     where the filter boosts the bass by more than 6 dB above its level
     between 200 Hz and 2 kHz, judged on the filter alone at 1/6 octave.
-    **More about this filter** opens the rest of what the analysis found,
-    and **Decay times by band** the decay times (EDT, T20, T30) for each
-    octave band, or why one is not given.
-  - **Speaker:** at the bottom chooses the selected speaker too, with its
-    level now as a bar and in words.
+  - **More about this filter** opens the rest of what the analysis found,
+    and **Decay times by band**, beside it, the decay times (EDT, T20, T30) for each
+    octave band, or why one is not given. Opening either scrolls its first
+    lines into view.
 
   The view, Plot shows, the smoothing and the other plot options, and
   whether Decay times by band is open, are remembered
@@ -431,7 +455,7 @@ top, the window has:
   filter opens closed in each new window. For
   a screen reader the plot is a chart (an audio graph on macOS) named
   with its view and speakers, whose value is the summary of every curve
-  and the cursor line.
+  and the cursor line, and whose description says what the curves are.
 - **Speakers** (named **Outputs** while no output has a speaker's name,
   from the filter or the host): a line for each of the filter's outputs with the speaker it
   is labelled for (from the filter's own channel layout, or the host's when
@@ -601,7 +625,8 @@ top, the window has:
     other change (a typed value, a menu choice, Option-click) is one change
     of its own: the Audio Unit sends the parameter's begin and end gestures,
     as the VST3 window sends its edits.
-  - **Latency**: a menu of delays in frames, from `0 frames` up, with the delay
+  - **Latency**, a small grey line under Mix, since most people never need
+    it: a menu of delays in frames, from `0 frames` up, with the delay
     a choice adds at the host's rate beside it ("Adds 21.3 ms", or "No added
     delay" at zero). A new choice plays at once; if it cannot (the computer is out of memory, say), the old
     one keeps playing, the row says "pending: the previous latency still
