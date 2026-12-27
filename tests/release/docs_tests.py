@@ -45,7 +45,13 @@ class PackagedDocsTests(unittest.TestCase):
         # The VST Compatible logo (PLUG-5): kept relative when its folder ships.
         logo = '<img src="images/logo.png" alt="logo" width="120">'
         self.assertEqual(self.rewrite(logo), logo)
-        for text in ('![a](logo.png)', '<img src="../images/x.png">', '![a](https://example.org/x.png)'):
+        for text in (
+            '![a](logo.png)',
+            '<img src="../images/x.png">',
+            '![a](https://example.org/x.png)',
+            '<img\n  src="../images/x.png">',
+            '![two\nlines](logo.png)',
+        ):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'image'):
                 self.rewrite(text)
         with tempfile.TemporaryDirectory() as temporary:

@@ -281,9 +281,9 @@ format.
   keeps a small record and a dispatch source until the process ends. A file
   is chosen by setting custom property 64002, which the window does on the
   main thread but an out-of-process host may pass on from another thread.
-  Its notices (`ClassInfo`, `PresentPreset` and 64002, raised from
-  `Effect::SetProperty`) are told at once on the main thread and handed over
-  otherwise. The Audio Unit SDK's
+  Its notices, `ClassInfo`, `PresentPreset` and AUBase's own notice that
+  64002 was set (which `Effect::PropertyChanged` intercepts), are told at
+  once on the main thread and handed over otherwise. The Audio Unit SDK's
   notices for a host's calls to its standard properties, such as a stream
   format, are still sent on the calling thread.
   `kAudioUnitProperty_CocoaUI` names the window's factory class in this

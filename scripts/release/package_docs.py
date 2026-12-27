@@ -43,14 +43,13 @@ def _markdown_lines(text):
 def images(text, page):
     """Repository-relative paths of the images a page shows."""
     found = []
-    for line, in_fence in _markdown_lines(text):
-        if in_fence:
-            continue
-        for match in IMAGE.finditer(line):
-            target = match.group(1) or match.group(2) or match.group(3)
-            if '://' in target:
-                raise ValueError(f'{page}: image from the network, which an offline package cannot show: {target}')
-            found.append(posixpath.normpath(posixpath.join(posixpath.dirname(page), target.partition('#')[0])))
+    # Matched over the whole text: a tag or its alt text may span lines.
+    shown = '\n'.join('' if in_fence else line for line, in_fence in _markdown_lines(text))
+    for match in IMAGE.finditer(shown):
+        target = match.group(1) or match.group(2) or match.group(3)
+        if '://' in target:
+            raise ValueError(f'{page}: image from the network, which an offline package cannot show: {target}')
+        found.append(posixpath.normpath(posixpath.join(posixpath.dirname(page), target.partition('#')[0])))
     return found
 
 

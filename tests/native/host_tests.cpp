@@ -3731,7 +3731,28 @@ void processor_serials_are_new() {
 // CTest entry, native.host.exit, which needs exit status 0. The processor
 // stays reachable, so leak checkers do not report it.
 HostProcessor* left_at_exit = nullptr;
+// ROBUST-64: a host's object, built before the log's own static objects and
+// destroyed after them, still writes to the log: the sanitizer build sees a
+// line made from anything already destroyed.
+struct LateLog {
+    bool writes = false;
+    LateLog() = default;
+    LateLog(const LateLog&) = delete;
+    LateLog& operator=(const LateLog&) = delete;
+    ~LateLog() {
+        if (!writes)
+            return;
+        host_log("Test #1", "written after static destruction", false);
+        if (!host_log_written()) {
+            std::cerr << "a line logged after static destruction was not written\n";
+            std::_Exit(1);
+        }
+    }
+};
+LateLog late_log;
 int exit_with_a_filter_to_free() {
+    late_log.writes = true;
+    host_log("Test #1", "written before exit", false);
     auto c = mono();
     c.paths[0].impulse = {1};
     left_at_exit = new HostProcessor(filter_playback(c), 64, 8);

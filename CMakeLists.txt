@@ -649,7 +649,8 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/denormal_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.host convolver_host_tests
             SOURCES tests/native/host_tests.cpp LIBRARIES Convolver::host Threads::Threads)
-        # PERF-50: quitting with a processor alive and a filter still to free.
+        # PERF-50: quitting with a processor alive and a filter still to free;
+        # ROBUST-64: a line logged after static destruction.
         add_test(NAME native.host.exit COMMAND convolver_host_tests --exit-with-a-filter-to-free)
         set_tests_properties(native.host.exit PROPERTIES LABELS "native;real-libraries" TIMEOUT 120)
         # ROBUST-1: filter changes repeated while an audio thread plays,
