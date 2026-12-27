@@ -915,6 +915,12 @@ struct HostProcessor::Impl {
     bool as_loud(const HostPlayback& p, std::size_t slot, bool match_levels) const noexcept {
         return latest[slot]->has_level(match_levels ? p.level_db : std::nullopt, p.offset_db);
     }
+    // The same for both sides of `p`, the first in `slot`; one alone changes
+    // nothing for the one that goes.
+    bool pair_as_loud(const HostPlayback& p, std::size_t slot) const noexcept {
+        return !p.partner ||
+               (as_loud(p, slot, p.match_levels) && as_loud(*p.partner, slot ^ 1, p.match_levels));
+    }
     // Control side: whether `p` brings settings other than those the adapter
     // gave last, or may.
     bool new_settings(const HostPlayback& p) const noexcept {
@@ -929,8 +935,7 @@ struct HostProcessor::Impl {
     // would act on the one that plays, during the crossfade and for as long as
     // the other still waits.
     bool only_switches(const HostPlayback& p, std::size_t to) const noexcept {
-        return !new_settings(p) && (!p.partner || (as_loud(p, to, p.match_levels) &&
-                                                   as_loud(*p.partner, to ^ 1, p.match_levels)));
+        return !new_settings(p) && pair_as_loud(p, to);
     }
     // Control side: the figures of the filter `slot` holds.
     void update(const HostPlayback& p, std::size_t slot, bool match_levels = true) noexcept {
@@ -1775,7 +1780,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p, std::si
 }
 HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     // What keep() refused: a filter held where it is wanted plays on beside the
-    // new one, unless it still waits and settings come that must not reach the
+    // new one, unless it still waits: what comes with it now must not reach the
     // one before it. A held one on the other side is prepared again with it, as
     // for a comparison restored whole, and so is one whose level changes, which
     // may change what plays now.
@@ -1784,8 +1789,7 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     const auto beside = p.partner ? std::optional(side(*p.partner, p.match_levels)) : std::nullopt;
     const bool keeps_other =
         beside && impl_->held(*beside) == other && impl_->as_loud(*beside, other, p.match_levels);
-    const bool keeps_one = beside && !keeps_other && impl_->held(one) == plays &&
-                           !(waiting_frames() && (p.settings || p.unknown_settings));
+    const bool keeps_one = beside && !keeps_other && impl_->held(one) == plays && !waiting_frames();
     auto r = keeps_one ? prepare(*beside, other) : prepare(one, plays);
     auto& data = *r.data_;
     if (keeps_one || keeps_other) {
@@ -1923,15 +1927,24 @@ bool HostProcessor::keep(const HostPlayback& playback, std::size_t slot) noexcep
 }
 bool HostProcessor::keep(const HostPlayback& p) noexcept {
     const auto slot = impl_->held(p);
-    if (!slot || (p.partner && impl_->held(*p.partner) != (*slot ^ 1)) ||
-        (waiting_frames() && (p.settings || p.unknown_settings)) ||
-        (*slot != impl_->to_play() && !impl_->only_switches(p, *slot)))
+    if (!slot || (p.partner && impl_->held(*p.partner) != (*slot ^ 1)))
         return false;
+    const bool switches = *slot != impl_->to_play();
+    if (waiting_frames()) {
+        // What plays keeps its settings and level until the filter that waits
+        // is heard, and those of that filter would be lost if the other took
+        // its turn, so only what changes nothing is kept.
+        if (switches || p.settings || p.unknown_settings || !impl_->pair_as_loud(p, *slot) ||
+            (p.partner && p.match_levels != impl_->matching.load(std::memory_order_relaxed)))
+            return false;
+    } else if (switches && !impl_->only_switches(p, *slot)) {
+        return false;
+    }
     impl_->update(p, *slot, p.match_levels);
     if (p.partner) {
         impl_->update(*p.partner, *slot ^ 1, p.match_levels);
         set_match_levels(p.match_levels);
-        if (*slot != impl_->to_play())
+        if (switches)
             select(*slot);
     } else {
         impl_->remove(*slot ^ 1); // The filter left takes over if it did not play.

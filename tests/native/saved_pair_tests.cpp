@@ -443,6 +443,49 @@ void settings_wait_for_their_filter() {
     s = state(both(.1f, .06f, A));
     s.settings = louder;
     expect(i, s, louder, .5, .1 * more, "another pair before the first was heard");
+    // Presets chosen one after the other, without settings of their own: the
+    // first is not heard, and what it brought does not reach what plays.
+    const auto choose_both = [&](Instance& at, HostBank first, const HostSettings* with, bool heard,
+                                 double was, double then, const std::string& what) {
+        auto b = first;
+        std::swap(b.playing, *b.partner);
+        auto one = state(std::move(first));
+        if (with)
+            one.settings = *with;
+        at.load(std::move(one));
+        if (with)
+            at.give(*with);
+        if (heard)
+            at.heard();
+        at.choose(state(std::move(b)), "/music/other.vstpreset");
+        at.heard();
+        require(near_db(at.last.back(), was, .01), what + " changed what plays");
+        play(at, 60);
+        require(near_db(at.last.back(), then, .01), what + " in the end");
+    };
+    const auto unmatched = both(.03f, .04f, A);
+    auto matched = both(.5f, .02f, A);
+    matched.match_levels = true;
+    Instance again;
+    again.load(state(matched));
+    play(again, 5);
+    for (int n = 0; n < 2; ++n) { // The same one twice.
+        again.choose(state(unmatched), "/music/same.vstpreset");
+        again.heard();
+        require(near_db(again.last.back(), .02, .01), "a preset chosen twice");
+    }
+    for (const bool heard : {true, false}) {
+        Instance m;
+        m.load(state(matched));
+        play(m, 5);
+        choose_both(m, unmatched, nullptr, heard, .02, .04, "two presets without matching");
+        Instance n(with_gain(-24));
+        n.load(state(lasting(.5f)));
+        play(n, 60);
+        const auto zero = with_gain(0);
+        choose_both(n, unmatched, &zero, heard, .5 * std::pow(10., -24 / 20.), .04,
+                    "a preset after a project's settings");
+    }
     // The one that plays until another is ready is compared with a third, at
     // another level.
     Instance k;
@@ -454,6 +497,12 @@ void settings_wait_for_their_filter() {
     s.settings = k.settings;
     k.load(s);
     require(k.playing().waiting_frames().value_or(0) > 0, "the other was ready");
+    // Chosen again with another level for the one that plays.
+    auto quieter = both(.5f, .1f, B);
+    quieter.slots[0].offset_db = -20;
+    k.choose(state(quieter), "/music/quieter.vstpreset");
+    k.heard();
+    require(near_db(k.last.back(), .5, .01), "another level for the one that plays");
     auto third = both(.5f, .2f, B);
     third.slots[0].offset_db = -40;
     s = state(third);

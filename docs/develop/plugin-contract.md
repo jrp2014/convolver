@@ -1363,7 +1363,8 @@ all three formats:
   switches (`select()`). It switches only when nothing else changes: a
   restore that chooses the other filter and brings other settings, output
   settings or levels, or settings nobody can compare (LV2), prepares both
-  again, because the engine that plays would take them at once. That filter
+  again, because the engine that plays would take them at once; so does any
+  that changes something while a filter waits already. That filter
   then plays on unchanged for [the usual wait](#settings-during-a-wait).
 - **A filter that does not suit the track** is kept and saved. It is silence
   if it is the one that plays, and the other still plays at the level it

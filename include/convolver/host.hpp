@@ -1838,7 +1838,8 @@ class HostProcessor {
     // heard is selected, as by select(), and a slot it does not name emptied.
     // It refuses to change which one plays when `playback` changes a level or
     // brings settings other than those in use: they would act on the one that
-    // plays now, until the other is heard.
+    // plays now, until the other is heard. Nor does it change anything while
+    // a filter waits.
     bool keep(const HostPlayback& playback) noexcept;
     bool keep(const HostPlayback& playback, std::size_t slot) noexcept;
     // PLUG-39: what an install callback does with what HostFilter::load()
