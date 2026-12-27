@@ -482,12 +482,14 @@ WAYLAND_SESSIONS = {
 }
 
 
-def write_wav(path):
-    """A stereo 16-bit WAV at 48 kHz with an impulse on each channel."""
+def write_wav(path, *, loud=False):
+    """A stereo 16-bit WAV at 48 kHz with an impulse on each channel, or with every sample at full scale."""
     frames, channels, rate = 64, 2, 48000
     data = bytearray(frames * channels * 2)
     data[0:2] = (16384).to_bytes(2, 'little')
     data[2:4] = (16384).to_bytes(2, 'little')
+    if loud:
+        data = bytearray((32767).to_bytes(2, 'little') * (frames * channels))
     header = b'RIFF' + (36 + len(data)).to_bytes(4, 'little') + b'WAVEfmt ' + (16).to_bytes(4, 'little')
     header += (1).to_bytes(2, 'little') + channels.to_bytes(2, 'little') + rate.to_bytes(4, 'little')
     header += (rate * channels * 2).to_bytes(4, 'little') + (channels * 2).to_bytes(2, 'little')
@@ -1627,6 +1629,45 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(lambda: one.state('filter') == 'room.wav', 'the chosen filter to load')
         wait_for(lambda: screen.find(face, LABELS, 'room.wav'), "the filter's name in the window")
         require(screen.find(face, LABELS, starts='2 in → 2 out') is not None, "no line of the filter's facts")
+
+        # A file that would play far too loud at 0 dB is played in Auto
+        # (Estimated), and Manual chosen in the menu then takes over the
+        # gain that plays, so that the level stays: the note beside Gain
+        # mode says which, and goes when Gain changes.
+        loud = scratch / 'loud.wav'
+        write_wav(loud, loud=True)
+        choose(loud)
+        wait_for(
+            lambda: one.state('filter') == 'loud.wav' and one.state('mode') == '1',
+            lambda: f'a file far too loud to play in Auto: {one.last("state ")}',
+        )
+        wait_for(
+            lambda: screen.find(face, LABELS, starts='Set to Auto: this filter would play about'),
+            lambda: f'the note that Gain mode was set to Auto\n{screen.listing(face)}',
+        )
+        choose_in(gain_mode, gain_box, 'Up', 'Gain mode')
+        wait_for(
+            lambda: one.state('mode') == '0' and float(one.state('gain')) < -12,
+            lambda: f'Manual chosen in the menu to take over the gain that played: {one.last("state ")}',
+        )
+        wait_for(
+            lambda: screen.find(face, LABELS, starts='Taken from Auto'),
+            lambda: f'the note that Gain was taken from Auto\n{screen.listing(face)}',
+        )
+        wait_for(
+            lambda: says(gain_box, float(one.state('gain'))),
+            lambda: f"Gain's box to show the gain taken over, not {screen.typed(gain_box)!r}",
+        )
+        one.done('set gain 0', 'host-set ')
+        wait_for(
+            lambda: says(gain_box, 0) and not screen.find(face, LABELS, starts='Taken from Auto'),
+            lambda: f'the note to go when Gain changed\n{screen.listing(face)}',
+        )
+        choose(good)
+        wait_for(
+            lambda: one.state('filter') == 'room.wav' and one.state('mode') == '0' and one.state('gain') == '0.0',
+            lambda: f'the first filter again, in Manual at 0 dB: {one.last("state ")}',
+        )
 
         # Names far longer than the window is wide, loaded and refused: the
         # window stays the size of the host's, with Bypass in it and in

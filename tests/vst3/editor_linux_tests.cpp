@@ -2753,6 +2753,95 @@ void gain_held_by_mode() {
     shut(view, host);
 }
 
+// PLUG-119 in this window. A chosen file far too loud for 0 dB plays in
+// the automatic mode, and the note beside Gain mode says so. Manual chosen
+// in the menu is refused where Manual cannot go as low as the gain that
+// plays, and otherwise takes that gain over as Gain, with a note either
+// way; chosen by the host, Manual is a choice like any other.
+void manual_from_window() {
+    PlugIn plug;
+    Host host;
+    Files files;
+    const auto turn = [&] { host.turn(); };
+    const auto preset = [&](const char* name, float tap) {
+        convolver::HostState state;
+        state.configuration = convolver::Configuration{48000, 1, 1, 0, {}, {}, {}};
+        state.configuration->paths.push_back({{tap}, {{0, 1}}, {{0, 1}}});
+        const auto bytes = convolver::presets::vst3_preset(state);
+        const fs::path path = files.folder / name;
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+        return path.string();
+    };
+    // 120 dB too loud at 0 dB, and 12 dB too quiet.
+    const std::string loud = preset("loud.vstpreset", 1.0e6F);
+    const std::string quiet = preset("quiet.vstpreset", 0.25F);
+    Scripted script("hello\nshown\nexpect summary\nload " + loud +
+                    "\nuntil too loud\nnote turned down\ngate manual\n"
+                    "edit gain_mode choose 0\nuntil Manual cannot go as low\nnote refused\n"
+                    "gate twice\nedit gain_mode choose 0\nuntil refused=2\n"
+                    "note refused twice\ngate quiet\nload " +
+                    quiet +
+                    "\nuntil gain=12\nnote quiet\ngate again\n"
+                    "edit gain_mode choose 0\nuntil Taken from\nnote taken\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto settings = [&] { return script.last("settings "); };
+
+    script.wait_for("noted turned down", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 && edits_of(plug, gain_mode_id) == "bpe" &&
+                settings().find(" mode=Manual ") == std::string::npos,
+            "a file far too loud did not change Gain mode: " + settings());
+    require(settings().find("notes=Set to Auto: this filter would play about 120 dB too loud") !=
+                std::string::npos,
+            "the note beside Gain mode: " + settings());
+
+    script.open("manual");
+    script.wait_for("noted refused", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 && edits_of(plug, gain_mode_id) == "bpe" &&
+                edits_of(plug, gain_id).empty() && plain(plug, gain_id) == 0.0,
+            "Manual, which cannot go as low, was not refused: " + settings());
+    require(settings().find(" mode=Manual ") == std::string::npos &&
+                settings().find("notes=Still ") != std::string::npos &&
+                settings().find(" refused=1 ") != std::string::npos,
+            "the refusal's note: " + settings());
+    // Refused again: the window is told again, since its menu shows the
+    // user's choice until then.
+    script.open("twice");
+    script.wait_for("noted refused twice", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 && edits_of(plug, gain_id).empty() &&
+                settings().find("notes=Still ") != std::string::npos,
+            "Manual refused a second time: " + settings());
+
+    script.open("quiet");
+    script.wait_for("noted quiet", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 &&
+                settings().find("Manual cannot go as low") == std::string::npos,
+            "the refusal's note stayed with another filter: " + settings());
+
+    script.open("again");
+    script.wait_for("noted taken", 1, turn);
+    script.wait([&] { return settings().find(" mode=Manual ") != std::string::npos; },
+                "Manual in the window's menu", turn);
+    const double taken = plain(plug, gain_id);
+    require(plain(plug, gain_mode_id) == 0.0 && taken > 12.0 && taken < 12.1 &&
+                edits_of(plug, gain_id) == "bpe" && edits_of(plug, gain_mode_id) == "bpebpe",
+            "Manual did not take over the gain that played: Gain " + std::to_string(taken) +
+                ", edits " + edits_of(plug, gain_id) + " and " + edits_of(plug, gain_mode_id));
+    require(settings().find("settings gain=12") != std::string::npos &&
+                settings().find("!") == std::string::npos,
+            "the window after Manual took the gain over: " + settings());
+
+    // The note goes when Gain changes.
+    Parameter* gain = plug.c.getParameterObject(gain_id);
+    require(gain && plug.c.setParamNormalized(gain_id, gain->toNormalized(3.0)) == kResultOk,
+            "the host's change of Gain");
+    script.wait([&] { return settings().find("Taken from") == std::string::npos; },
+                "the note to go when Gain changed", turn);
+    shut(view, host);
+}
+
 // The host itself chooses a Gain mode (its own control, automation) while
 // the window's Gain slider is held: the edit ends, since Gain no longer
 // takes changes, and the window is told so.
@@ -2901,6 +2990,7 @@ const std::map<std::string, void (*)()> cases{
     {"edit-end-removes-view-load", load_removes_view},
     {"edit-before-restore", edit_before_restore},
     {"gain-held-by-mode", gain_held_by_mode},
+    {"manual-from-window", manual_from_window},
     {"gain-mode-from-host", gain_mode_from_host},
     {"bad-edit",
      [] {

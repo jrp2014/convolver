@@ -746,7 +746,12 @@ says what a filter does. The LV2 plug-in has no window.
   (0 dB, 100% wet). In a box, Return or leaving the box enters the
   number, and Escape drops what you typed; text that is not a number is
   refused with the desktop's bell. Gain takes no changes while a Gain
-  mode other than Manual sets it.
+  mode other than Manual sets it. Choosing **Manual** takes over the
+  gain that was playing, and a file that would play far too loud is
+  played in Auto (Estimated), as in the other windows
+  ([Gain mode](plugin-settings.md#choosing-manual-in-the-window)); the
+  note beside Gain mode says which, and a Manual that is refused rings
+  the bell too.
 - **Keyboard and screen readers.** Tab and Shift+Tab reach every control,
   unless the host takes those keys for itself first. Each control has a
   name for a screen reader. When a load you asked for in the window

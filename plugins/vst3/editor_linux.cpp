@@ -24,6 +24,7 @@
 // they are readable, and a timer that sends the summary when it has
 // changed. Nothing waits for the program.
 #include "editor.hpp"
+#include "gain_rules.hpp"
 #include "holder.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
@@ -37,6 +38,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -222,6 +224,9 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         // load asked for in the window that the next summary is to say.
         window::Said reader;
         std::optional<bool> loaded;
+        // PLUG-119: the note beside Gain mode after Manual was chosen in
+        // this window, until Gain, Gain mode or the filter changes.
+        ManualGainNote manual_note;
     };
 
     // Ends the opening: stops the program, leaves the host's run loop.
@@ -281,6 +286,11 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     view::SettingEdits::Host host_edits();
     // What the user did to a setting in the window.
     void change(std::uint64_t number, const window::Edit& edit);
+    // PLUG-119: Manual chosen in the window's Gain mode menu
+    // (gain_rules.hpp). False when there is no gain to take over, and
+    // Manual is a choice like any other.
+    bool choose_manual();
+    void read_manual(const HostReport* report, const window::SettingsNow& now);
 
     // The X11 connection's place in the host's run loop. A handler of its
     // own: leaving the loop names only the handler, and the program's
@@ -725,8 +735,14 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     case Action::choose:
         // The menus' entries never change: an entry past the last is not a
         // late choice, and is not passed on.
-        if (edit.entry < setting.entries.size())
-            edits_.set(i, edit.entry);
+        if (edit.entry >= setting.entries.size())
+            return;
+        // Manual, from a mode that sets the gain itself: the gain that
+        // plays is taken over with it, or the choice is refused.
+        if (edit.setting == window::Setting::gain_mode && edit.entry == 0 &&
+            std::lround(setting.value) != 0 && choose_manual())
+            return;
+        edits_.set(i, edit.entry);
         return;
     case Action::typed: {
         edits_.typing(i);
@@ -737,6 +753,39 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
         return;
     }
     }
+}
+
+void Editor::read_manual(const HostReport* report, const window::SettingsNow& now) {
+    opening_->manual_note.read(
+        report ? report->filter_request : 0, report ? report->reported_gain_mode : GainMode::set,
+        report ? report->gain_played_db : std::nullopt, now.gain_mode.value, now.gain.value);
+}
+
+bool Editor::choose_manual() {
+    // The gain that plays now, not the one the last summary was made from.
+    const auto report = controller_.report();
+    // The report's own callbacks may have closed the window: nothing to
+    // choose in.
+    if (!opening_)
+        return true;
+    read_manual(report ? &*report : nullptr, settings_now());
+    const ManualGain chosen = opening_->manual_note.choose();
+    if (chosen.gain_db) {
+        edits_.close(); // Ends an open edit, which tells the host.
+        if (!opening_)
+            return true;
+        // It may change nothing (the host refused the Gain, or restored a
+        // project meanwhile): the summary that follows reads the settings
+        // again, and the note goes if they are not what it is about.
+        controller_.manual_from_window(*chosen.gain_db);
+    }
+    // Refused: the menu shows Manual until it is told again, and a second
+    // refusal's summary would be the first one's, which is not sent twice.
+    // The count makes it another, and the window rings the bell as for a
+    // refused number.
+    if (chosen.refused && opening_)
+        ++opening_->refused;
+    return chosen.refused || chosen.gain_db.has_value();
 }
 
 void Editor::send_summary() {
@@ -750,7 +799,13 @@ void Editor::send_summary() {
     if (!opening_ || !opening_->program)
         return;
     Opening& o = *opening_;
-    window::Summary summary = window::summary_of(report ? &*report : nullptr, settings_now());
+    const window::SettingsNow now = settings_now();
+    window::Summary summary = window::summary_of(report ? &*report : nullptr, now);
+    // PLUG-119: the note of a Manual chosen here, in the mode's note's
+    // place, as the other windows show it.
+    read_manual(report ? &*report : nullptr, now);
+    if (!o.manual_note.text().empty())
+        summary.gain_mode.note = o.manual_note.text();
     summary.request = o.request;
     summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
     summary.refused = o.refused;

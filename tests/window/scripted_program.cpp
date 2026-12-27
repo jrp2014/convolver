@@ -24,6 +24,8 @@
 //   missed TEXT       say why the window could not be shown this time
 //   raw HEX           send these bytes as one packet
 //   expect KIND       read until a message of this kind has arrived
+//   until TEXT        read until the newest summary's "settings" line holds
+//                     this text (at once, if it does already)
 //   sleep MS
 //   exit STATUS       exit at once
 //   die               end by a signal (SIGTERM), as a crash would
@@ -96,6 +98,8 @@ const char* name(Kind kind) {
 
 // The request number of the last summary read.
 std::uint64_t latest = 0;
+// The "settings" line of the last summary read.
+std::string settings_line;
 
 // "summary Active|room.wav|Problem: ...|Still playing ...|FIX bypass=0 request=2".
 void describe(const Message& message) {
@@ -134,7 +138,8 @@ void describe(const Message& message) {
                  << " refused=" << s->refused << " said=" << s->said_count
                  << " notes=" << s->gain_mode.note << '|' << s->mix.note << '|' << s->latency.note
                  << " says=" << s->said;
-        note(settings.str());
+        settings_line = settings.str();
+        note(settings_line);
     }
 }
 
@@ -294,6 +299,10 @@ int main(int argc, char** argv) {
                 if (!read_one(message))
                     return 0;
             } while (rest != name(message.kind));
+        } else if (command == "until") {
+            while (settings_line.find(rest) == std::string::npos)
+                if (!read_one(message))
+                    return 0;
         } else if (command == "sleep") {
             std::this_thread::sleep_for(std::chrono::milliseconds(std::stol(rest)));
         } else if (command == "exit") {
