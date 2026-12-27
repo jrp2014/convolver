@@ -272,9 +272,8 @@ change at all:
 not, so no switch in a comparison is ever a replacement.
 
 **In the processor.** `HostProcessor` gains a second place beside the
-filter that plays, the **partner**, and takes over what
-`PreparedComparison` does, whose tests then drive `HostProcessor`; the
-private class goes, so there is one implementation.
+filter that plays, the **partner**. It took over what the private
+`PreparedComparison` did, with its tests, so there is one implementation.
 
 - Adding, replacing or removing the partner never touches the engine that
   plays, so its tail rings on. A partner is prepared off the audio thread
@@ -372,7 +371,7 @@ inside the load** that restores or builds it:
   resets in constant time by counting how many more samples to read as
   zero. Reset still clears output rings, recent input and direct tap
   history. Only banks of three or more can replace a partner. For those
-  banks the private processor limits clears to 1 MiB per slot, separately
+  banks the private prototype limited clears to 1 MiB per slot, separately
   from the bank's memory budget. Step 4 measures the reset
   and both engines running together against the shortest callback
   before fixing the limit for host switching.
@@ -398,12 +397,12 @@ inside the load** that restores or builds it:
   the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB). Two 30 s true-stereo reverbs at 48 kHz fit the
-  memory budget. The private processor matches them in full, but their
+  memory budget. The private prototype matched them in full, but their
   [preparation time](../../develop/fft-measurements.md#preparing-matched-reverbs)
-  exceeds 250 ms on the M5 Max: 484 ms for stereo and 872 ms for true
-  stereo, nearly all of it the loudness figure. Step 2 computes that figure
+  exceeded 250 ms on the M5 Max: 484 ms for stereo and 872 ms for true
+  stereo, nearly all of it the loudness figure. That figure is now found
   with the Response view's transform, which took 98 and 179 ms in the same
-  measurement, and saves it with the filter, so a project that reopens
+  measurement, and step 2 saves it with the filter, so a project that reopens
   measures nothing. Host switching still needs load qualification.
 - **A bank that does not qualify** says so in the comparison and the Status,
   with the sizes ("Host switching is off: this bank's prepared filters
@@ -1089,9 +1088,16 @@ which spoils a comparison and gives a blind one away. The corrections in
   small change of level between two drivers can move it from one driver to
   the other, and the match would then add the skip it is there to remove.
   Each filter is measured against the bank's first one, once, off the audio
-  thread, when it is added; No filter is an impulse on each channel. Before
-  the windows are built, step 2 checks it on corrections, crossovers whose
-  drivers differ in level, and reverbs.
+  thread, when it is added; No filter is an impulse on each channel. It is
+  searched for within a second either way of the distance between the two
+  filters' largest samples, so its cost does not grow with a long delay.
+  *Checked in step 2:* `historical/Media/Filter.wav` is 25.3 ms and
+  `32bitFilterDRC.wav` 24.9 ms behind No filter, and 0.3 ms apart; a
+  crossover against itself with its drivers up to 26 dB apart in level gives
+  none, and against a shorter one the exact difference between the two;
+  reverbs with a direct sound meet at it. A reverb with **no** direct sound
+  has no one arrival: against No filter the figure is one strong reflection
+  in its early part (48 ms for noise that starts at 20 ms).
 - **At most 2 seconds**, which covers a linear-phase filter of 131,072 taps
   at 44.1 kHz (1.49 s). Past that the check box is dimmed and says why, and
   a blind round asks for filters that are closer together.

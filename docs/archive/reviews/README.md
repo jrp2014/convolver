@@ -65,6 +65,7 @@ how the project reached its present state.
 | [Cancelled macOS minutes under the full CI rules, 13 December 2026](2026-12-13-ci-59-cancelled-macos-minutes.md) | CI-59: the macOS runner-minutes of pull request runs cancelled part-way, 21 November to 12 December 2026, before CI-54, under CI-54 and under the full CI rules (DOC-32, CI-90) | [Full CI runs](../../develop/workflow.md#full-ci-runs) |
 | [Test audit, 25 December 2026](2026-12-25-test-audit.md) | TEST-11, CI timing and regression coverage | [Testing](../../develop/testing.md) |
 | [CI's intermittent failures, 25 December 2026](2026-12-25-flake-hunt.md) | TEST-12: every CI job that failed and passed on one commit from 1 November to 25 December 2026, and the survey's likely flakes, each with its cause and fix, or why it lies outside Convolver | [CI: intermittent failures](../../develop/ci.md#intermittent-failures) |
+| [Two filters side by side, 27 December 2026](2026-12-27-two-filters-side-by-side.md) | EDGE-4: processing time of one filter against two in `HostProcessor`, and the time taken to find each filter's loudness and the delay between them | [FFT and engine measurements](../../develop/fft-measurements.md) |
 
 The first two reports describe different intermediate patches, not the final
 merged implementation. The [reconciliation](../../review-2026-10/reconciliation.md)

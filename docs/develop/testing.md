@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
@@ -100,24 +100,16 @@ build/convolver_host_tests long_callbacks_chunked
 python3 tests/native/cli_tests.py build/convolver dither option_error
 ```
 
-- `native.comparison` checks the private wet-only comparison processor
-  with matching on and off, a direct pink-noise power integral for a comb
-  filter, signed routes, silent slots and allocation-guarded switches at
-  several callback sizes. A comb at the end of a 30 s response at 48 kHz
-  checks the matching offset. A 96 kHz comb places opposite taps one FFT
-  buffer apart and checks the weighted power against the exact repeating
-  sequence of bin powers. Both sides of the pair retain their history
-  through a switch and back. A ten-second impulse checks that a late
-  reflection and a second output's delay survive a switch during silence.
-  Choosing a candidate starts its history without playing it. A delayed
-  impulse outside the pair checks the exact warm-up and
-  that selections during a crossfade wait. Selections during warm-up are
-  checked too: a return to the playing slot must leave its output
-  bit-identical to an uninterrupted engine, and another slot must start
-  its own warm-up at once. Identical linear-phase corrections are compared
-  with an uninterrupted engine. The tests also check the reset budget and
-  refusal of invalid buffers before any audio is written. They do not
-  exercise a plug-in or its window.
+- `native.comparison`: what comparing two filters needs to know of them
+  (EDGE-4). The loudness against a direct pink-noise power integral for a
+  comb filter, with signed routes, silent filters, one filter on each of
+  several channels, a comb at the end of a 30 s response, and 96 kHz combs
+  whose taps are a whole or a quarter FFT buffer apart, against the exact
+  repeating sequence of bin powers. The difference in time between filters
+  whose arrival is known by construction: later, inverted and quieter copies
+  at three rates, up to 2.5 s apart, channel delays, crossovers whose
+  drivers change in level, the far end of a long reverb, and a click in a
+  slow swell that only K weighting ignores.
 - `native.fft`: independent direct DFT, canonical spectrum layout, DC/Nyquist,
   forward/inverse normalization and each distinct transform length and
   planning option in the test matrix. At lengths 16 and 32
@@ -561,6 +553,16 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   filter. A live replacement, once its wait is over, and a reset, at B = 257,
   255 and 64 with callbacks of 1, 64, 100 and 1000 frames, are compared with
   the oracle of the input, all of it or from the reset on (PERF-5).
+- `native.pair`: two filters side by side in one processor (EDGE-4), against
+  uninterrupted processors as `native.replacement` is; it prints the worst
+  error. Switches at once and back at callbacks of 1 to 4096 frames, during
+  the music and in its tail; the whole tail waited for, past 3 seconds too;
+  requests that cancel or replace a waiting switch, or arrive during a
+  crossfade; filling, replacing and removing the slot that does not play
+  leaving the other bit-identical; a restored pair; Match levels in every
+  Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
+  6 channels; and random orders of changes against a small model. A number
+  after its name sets how many random rounds it plays.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the
   crossfade where the design puts it; it prints the worst error. The wait's

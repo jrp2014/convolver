@@ -1327,6 +1327,36 @@ activation and includes routed delays; it can grow conservatively during a
 session, and once the host stops the plug-in it is the accepted filter's
 again (PLUG-39 step 6).
 
+### Two filters in one processor
+
+A comparison (EDGE-4) keeps two filters in one `HostProcessor`, in slots 0
+and 1, and no adapter does so yet. Both engines hear every sample all the
+time and one is heard, so `select()` crossfades between them in 5.33 ms from
+the frame it is taken, with each filter's own gain, dry signal and history.
+One filter alone runs one engine, and its output is unchanged.
+
+- **Filling, replacing or removing the slot that does not play** never touches
+  the one that does. A filter that is heard for the first time beside another
+  waits for its whole tail, however long, so that the comparison is fair;
+  only what replaces the filter that plays, or a restored pair
+  (`publish()` with two), stops waiting after 3 seconds.
+- **The newest request wins.** Asking for the filter that plays cancels a
+  switch still waiting. A request during a crossfade starts at the frame after
+  it, whatever the callback size.
+  An empty slot cannot be asked for. Removing the slot asked for asks for the
+  other one, and what a filter brought waits no longer once it is removed.
+- **Match levels** (`set_match_levels()`) compares the loudness each filter
+  brings (`HostPlayback::level_db`) at the gain it plays with, and turns the
+  louder one down. The audio thread works it out, so it follows Gain and Gain
+  mode at the same frame. `offset_db` is part of a filter's own gain.
+- **No filter** (`HostPlayback::plain`) passes the input untouched by Gain,
+  Gain mode and Mix, and is silent while unfiltered sound may not play.
+- **Match timing** (`HostPlayback::delay_frames`) is a delay of the filter's
+  outputs, so changing it replaces that filter.
+- **Slot 1's schedule of large blocks** is half a period from slot 0's, so
+  the pair's largest work is not in one callback (PERF-55). Its output
+  differs from the same filter's in slot 0 by float rounding only.
+
 ### Settings during a wait
 
 A project or preset often brings Gain, Gain mode and Mix with its filter, and

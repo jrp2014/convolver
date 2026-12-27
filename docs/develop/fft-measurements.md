@@ -107,6 +107,10 @@
   On the Linux and Windows runners GCC's `-O2` was 1.2 to 1.6 times slower
   than `-O3`, and LTO and MSVC's other options were within the runners' noise
   ([Linux and Windows runners](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#compiler-flags-on-the-linux-and-windows-runners)).
+- Two filters running side by side (EDGE-4, 27 December 2026, a Linux cloud
+  machine) cost about twice one: 13 µs instead of 6.5 for each 64-frame
+  callback with 65,536-tap stereo corrections, of 1,333 µs available
+  ([two filters](../archive/reviews/2026-12-27-two-filters-side-by-side.md)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 

@@ -559,6 +559,18 @@ struct HostPlayback {
     // (an empty instance), so HostProcessor::set_never_unfiltered() silences
     // all of it, not only its dry signal.
     bool unfiltered = false;
+    // EDGE-4: that as a side of a comparison (No filter), which Gain, Gain
+    // mode and Mix leave alone.
+    bool plain = false;
+    // EDGE-4, for a filter compared with another (HostProcessor::replace()).
+    // Its loudness, pink_level_db() on the channels it plays on, for
+    // set_match_levels(); absent for a silent filter, which is not matched.
+    std::optional<double> level_db{};
+    // Its own offset, kept from an earlier comparison: part of its gain in
+    // every Gain mode, whether levels are matched or not.
+    double offset_db = 0;
+    // Whole samples added to every output (Match timing).
+    std::size_t delay_frames = 0;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -1617,7 +1629,32 @@ class HostProcessor {
     // that plays louder. reset() ends a transition in progress (the
     // newer filter plays at once), so a filter published before audio resumes
     // is installed directly.
-    void replace(const HostPlayback&);
+    //
+    // EDGE-4: a processor can hold a second filter, in slot 1 beside slot 0's,
+    // to compare the two. Both then hear everything all the time, at twice the
+    // work, and one plays. replace() fills or replaces a slot; the slot that
+    // plays is replaced as above, and the other without a change to what
+    // plays. It is heard once it has heard its whole declared tail, however
+    // long, so that the comparison is fair.
+    void replace(const HostPlayback&, std::size_t slot = 0);
+    // EDGE-4, any thread: the filter in `slot` plays from the audio thread's
+    // next call, crossfading over 5.33 ms, or once it has heard its tail
+    // (waiting_frames()). The newest request wins: one during that wait takes
+    // its place, or cancels it by asking for the filter that plays, and one
+    // during a crossfade starts at the frame after it. False, and nothing
+    // changes, for an empty slot.
+    bool select(std::size_t slot) noexcept;
+    // EDGE-4, control thread, serialized with replace() and publish(): empties
+    // a slot; the other plays on, or takes over as if selected. False, and no
+    // change, for an empty slot or the only filter.
+    bool remove(std::size_t slot) noexcept;
+    // EDGE-4, any thread: the slot heard now.
+    std::size_t playing_slot() const noexcept;
+    // EDGE-4, any thread: Match levels. While on, with two filters that have a
+    // loudness, the one that would be louder at its gain is turned down to
+    // the other: each keeps its own through a crossfade, and the match follows
+    // Gain and Gain mode at the same frame. Ramps over 1.33 ms.
+    void set_match_levels(bool) noexcept;
     // replace() in two steps, so an adapter can check between them that the
     // request is still the newest (LV2-2). prepare() builds and plans the
     // filter off the audio thread and may throw; publish() hands it to the
@@ -1637,10 +1674,14 @@ class HostProcessor {
         explicit Replacement(std::unique_ptr<Data>) noexcept;
         std::unique_ptr<Data> data_;
     };
-    Replacement prepare(const HostPlayback&) const;
+    Replacement prepare(const HostPlayback&, std::size_t slot = 0) const;
     void publish(Replacement&&) noexcept;
-    // EDGE-4, any thread: how many frames the filter published last still
-    // waits before it is heard, or empty once it is, or while no audio plays.
+    // EDGE-4: a pair at once, one for each slot, with the slot that plays: a
+    // restored comparison. False, and nothing published, for anything else.
+    bool publish(Replacement&&, Replacement&&, std::size_t plays) noexcept;
+    // EDGE-4, any thread: how many frames the filter published for the slot
+    // that plays, or the slot selected, still waits before it is heard, or
+    // empty once it is, or while no audio plays.
     std::optional<std::size_t> waiting_frames() const noexcept;
     // PLUG-119: the next publish() brings `mode` with it, which the adapter
     // stores between the two calls as the setting it gives set_gain_mode().
@@ -1678,7 +1719,10 @@ class HostProcessor {
     // figures for the filter published last (or built with). Its engine keeps playing with its
     // history, so nothing is interrupted; the gain ramps like a Gain change. Does not allocate or
     // block.
-    void update_gains(const FilterGains&) noexcept;
+    void update_gains(const FilterGains&, std::size_t slot = 0) noexcept;
+    // EDGE-4: the same for HostPlayback's level_db and offset_db.
+    void update_level(const std::optional<double>& level_db, double offset_db,
+                      std::size_t slot = 0) noexcept;
     // EDGE-20, control thread, serialized with the calls above: what each
     // output plays, whatever filter plays and under bypass too. One set for
     // all of them, which the audio thread takes at the start of its next
@@ -1721,7 +1765,7 @@ class HostProcessor {
     // call it where a restored state or preset may hold the filter already
     // playing (docs/develop/plugin-contract.md#scope-of-each-change). Does
     // not allocate or block.
-    bool keep(const HostPlayback& playback) noexcept;
+    bool keep(const HostPlayback& playback, std::size_t slot = 0) noexcept;
     // PLUG-39: what an install callback does with what HostFilter::load()
     // gives it: keep() when it can, otherwise replace(), which may throw.
     void play(const HostPlayback& playback);
