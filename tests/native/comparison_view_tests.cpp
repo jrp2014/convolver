@@ -49,6 +49,9 @@ const ComparisonItem& item(const std::vector<ComparisonItem>& items, const std::
 }
 
 void sides() {
+    auto silent = two();
+    silent.comparison.sides[0].unavailable = "Never play unfiltered sound is on.";
+    same(comparison_content(silent, {}, 48000).sides[0].title, "A · one.wav (silent)");
     require(!comparison_content({}, {}, 48000).shown, "shown for one filter");
     auto f = two();
     auto c = comparison_content(f, {}, 48000);
@@ -166,6 +169,25 @@ void menu() {
                     ComparisonEdit{Kind::remove, 1, false, {}},
             "Remove");
     require(item(items, "Put Back three.wav").edit.kind == Kind::put_back, "Put Back");
+    // About the filters shown, whatever is loaded while the menu is open.
+    f.comparison.filters = 7;
+    require(std::ranges::all_of(comparison_items(f),
+                                [](const ComparisonItem& i) { return i.edit.filters == 7; }) &&
+                comparison_content(f, {}, 48000).filters == 7,
+            "about other filters");
+    // Not one that would leave a filter that cannot play.
+    f.comparison.sides[1].unavailable = "For 44100 Hz.";
+    items = comparison_items(f);
+    require(!item(items, "Remove A · one.wav").enabled &&
+                item(items, "Remove A · one.wav").help == "For 44100 Hz." &&
+                item(items, "Remove B · two.wav").enabled,
+            "what is left alone");
+    f.comparison.sides[1].unavailable.clear();
+    f.comparison.sides[1].none = true;
+    require(item(comparison_items(f), "Remove A · one.wav").help.find("Mix at 100%") !=
+                std::string::npos,
+            "what happens to Mix");
+    f.comparison.sides[1].none = false;
     // No filter plays: it has no name to change, and is there already.
     f.comparison.sides[0].none = true;
     items = comparison_items(f);
@@ -211,6 +233,7 @@ void names_and_notes() {
     read(3, GainMode::set, 0);
     gain.ending();
     read(4, GainMode::set, 0);
+    same(gain.text(), "");
     read(4, GainMode::set, -3);
     same(gain.text(), "");
 }

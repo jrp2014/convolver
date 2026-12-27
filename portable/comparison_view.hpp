@@ -28,7 +28,8 @@ struct ComparisonSide {
     bool operator==(const ComparisonSide&) const = default;
 };
 struct ComparisonContent {
-    bool shown = false; // Two filters are held; nothing below applies otherwise.
+    bool shown = false;        // Two filters are held; nothing below applies otherwise.
+    std::uint64_t filters = 0; // For what the user does here, ComparisonEdit::filters.
     std::string question;
     std::array<ComparisonSide, 2> sides;
     bool match_levels = false;

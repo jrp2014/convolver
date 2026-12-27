@@ -38,6 +38,7 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
     if (!c.active)
         return to;
     to.shown = true;
+    to.filters = c.filters;
     to.question = c.sides[0].reference || c.sides[1].reference ? "Which correction do you prefer?"
                                                                : "Which do you prefer?";
     to.match_levels = c.match_levels;
@@ -50,9 +51,10 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
         s.enabled = !side.plays && side.unavailable.empty();
         const auto name = called(side);
         const auto when = side.plays ? plays_in_words(waiting, sample_rate) : std::string();
-        s.title = !side.plays    ? "Play " + name
-                  : when.empty() ? "✓ Playing " + name
-                                 : name + " " + when;
+        s.title = !side.plays                 ? "Play " + name
+                  : !side.unavailable.empty() ? name + " (silent)"
+                  : when.empty()              ? "✓ Playing " + name
+                                              : name + " " + when;
         std::vector<std::string> words;
         s.help = side.title;
         if (side.reference) {
@@ -78,7 +80,7 @@ ComparisonContent comparison_content(const HostWindowFacts& facts,
         }
         s.detail = detail::joined(words, " · ");
         s.spoken =
-            (side.plays ? when.empty() ? "Playing " + name : name + " " + when : "Play " + name) +
+            (side.plays && side.unavailable.empty() && when.empty() ? "Playing " + name : s.title) +
             (words.empty() ? std::string() : ", " + detail::joined(words, ", "));
         if (apart(side)) {
             to.timing_shown = true;
@@ -142,6 +144,7 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts) {
         item.title = std::move(title);
         item.help = std::move(help);
         item.edit = std::move(edit);
+        item.edit.filters = c.filters;
         items.push_back(std::move(item));
         return items.back();
     };
@@ -181,11 +184,19 @@ std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts) {
             mark.checked = plays.reference;
             mark.enabled = c.reference_refused.empty();
         }
-        for (const auto& side : c.sides)
-            add("Remove " + called(side),
-                "Ends the comparison. The other filter plays on, as loud as it is now.",
-                {.kind = Kind::remove, .letter = static_cast<std::uint32_t>(side.letter)})
-                .separated = std::exchange(first, false);
+        for (const auto& side : c.sides) {
+            const auto& kept = c.sides[&side == c.sides.data() ? 1 : 0];
+            auto& remove =
+                add("Remove " + called(side),
+                    !kept.unavailable.empty() ? kept.unavailable
+                    : kept.none ? "Ends the comparison. Your sound plays on without a filter, as "
+                                  "loud as it is now, with Mix at 100%."
+                                : "Ends the comparison. The other filter plays on, as loud as it "
+                                  "is now.",
+                    {.kind = Kind::remove, .letter = static_cast<std::uint32_t>(side.letter)});
+            remove.separated = std::exchange(first, false);
+            remove.enabled = kept.unavailable.empty();
+        }
     }
     if (c.own_offset_db) {
         auto& clear = add("Clear Matching",

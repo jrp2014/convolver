@@ -193,14 +193,18 @@ void set_words(NSTextField* field, const std::string& words) {
 - (void)playClicked:(NSButton*)button {
     if (_content && _edited)
         _edited({.kind = Kind::play,
-                 .letter = _content->sides[static_cast<std::size_t>(button.tag)].letter});
+                 .letter = _content->sides[static_cast<std::size_t>(button.tag)].letter,
+                 .filters = _content->filters});
 }
 
 - (void)matchClicked:(NSButton*)button {
     const bool on = button.state == NSControlStateValueOn;
+    if (!_content)
+        return;
     if (_edited)
-        _edited(
-            {.kind = button == _levelsButton ? Kind::match_levels : Kind::match_timing, .on = on});
+        _edited({.kind = button == _levelsButton ? Kind::match_levels : Kind::match_timing,
+                 .on = on,
+                 .filters = _content->filters});
     // Where it changed nothing, the box says so again.
     if (_content)
         button.state = (button == _levelsButton ? _content->match_levels : _content->match_timing)

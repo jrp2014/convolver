@@ -4789,13 +4789,14 @@ bool Editor::comparison_command(int id) {
     if (id == win::match_levels || id == win::match_timing) {
         const HWND box = id == win::match_levels ? c_.levels : c_.timing;
         send_comparison({.kind = id == win::match_levels ? Kind::match_levels : Kind::match_timing,
-                         .on = SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED});
+                         .on = SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED,
+                         .filters = comparison_.filters});
         return true;
     }
     if (id < win::compare_play_first || id > win::compare_play_first + 1)
         return false;
     const auto& side = comparison_.sides[static_cast<std::size_t>(id - win::compare_play_first)];
-    send_comparison({.kind = Kind::play, .letter = side.letter});
+    send_comparison({.kind = Kind::play, .letter = side.letter, .filters = comparison_.filters});
     return true;
 }
 

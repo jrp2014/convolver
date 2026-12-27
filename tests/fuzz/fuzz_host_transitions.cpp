@@ -194,7 +194,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto edit = [&] {
         const auto what = b.next();
         ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 9), 0, (what & 64) != 0,
-                         what & 128 ? "Night" : ""};
+                         what & 128 ? "Night" : "", accepted.filters_number()};
         e.letter = what & 32 ? 7 : accepted.slot().letter;
         if (const auto* other = accepted.partner(); other && what & 16)
             e.letter = other->letter;
@@ -202,12 +202,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         check(done.refused.empty() || !done.state);
         if (!done.state)
             return;
-        if (done.state->settings) {
-            settings = *done.state->settings;
-            check(settings.gain_db >= min_gain_db && settings.gain_db <= max_gain_db &&
-                  settings.mix >= 0 && settings.mix <= 1);
-        }
+        const auto next = done.state->settings.value_or(settings);
+        check(next.gain_db >= min_gain_db && next.gain_db <= max_gain_db && next.mix >= 0 &&
+              next.mix <= 1);
+        // The end of a comparison changes no level, but for No filter kept
+        // below Gain's lowest.
+        const auto ends = e.kind == ComparisonEdit::Kind::remove;
+        const auto at = accepted.slot().letter == e.letter ? 1U : 0U;
+        const auto level = accepted.levels(settings, inputs)[at].total_db();
+        const auto number = accepted.filters_number();
         load(std::move(*done.state), HostRequestKind::edited);
+        check(accepted.filters_number() == number);
+        settings = next;
+        if (ends && level && !accepted.partner() && accepted.filter())
+            check(std::abs(accepted.levels(settings, inputs)[0].total_db().value_or(-999) -
+                           *level) < 1e-6);
         processor->set_gain_db(settings.gain_db);
         processor->set_gain_mode(settings.gain_mode);
         processor->set_mix(settings.mix);

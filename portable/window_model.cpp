@@ -399,6 +399,7 @@ std::vector<std::string> mix_note_texts() {
          {HostDrySignal::filter_counts, HostDrySignal::filter_routes, HostDrySignal::failed_load,
           HostDrySignal::host_counts, HostDrySignal::mismatch, HostDrySignal::chosen})
         texts.push_back(mix_note(dry));
+    texts.push_back(no_filter_note());
     return texts;
 }
 

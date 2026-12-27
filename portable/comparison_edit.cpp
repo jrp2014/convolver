@@ -10,8 +10,8 @@
 namespace convolver {
 namespace {
 using Kind = ComparisonEdit::Kind;
-constexpr char edit_encoding = 1; // The first byte; bump on any change.
-constexpr std::size_t edit_head = 4;
+constexpr char edit_encoding = 2; // The first byte; bump on any change.
+constexpr std::size_t edit_number = 4, edit_head = edit_number + 8;
 
 ComparisonEdited refused(std::string problem, std::string fix) {
     return {.refused = {.problem = std::move(problem), .fix = std::move(fix)}};
@@ -76,6 +76,10 @@ ComparisonEdited without(const HostFilter& filter, std::uint32_t letter, const H
     auto& kept = bank.slots.front();
     const auto& level = levels[kept.letter == filter.slot().letter ? 0 : 1];
     if (kept.kind == HostSlotHead::Kind::no_filter) {
+        // Beside a crossover it is silent, and alone it would not be.
+        if (auto why = filter.no_filter_refusal(); !why.empty()) {
+            return {.refused = std::move(why)};
+        }
         // An empty instance, which plays its input as loud as it was.
         ComparisonEdited r;
         r.state.emplace();
@@ -149,9 +153,12 @@ ComparisonEdited reference(HostBank bank, std::size_t at, bool on, std::string p
 } // namespace
 
 std::string encode_comparison_edit(const ComparisonEdit& edit) {
-    return std::string{edit_encoding, static_cast<char>(edit.kind),
-                       static_cast<char>(std::min(edit.letter, 0xffU)), edit.on ? '\1' : '\0'} +
-           edit.name;
+    std::string bytes{edit_encoding, static_cast<char>(edit.kind),
+                      static_cast<char>(std::min(edit.letter, 0xffU)), edit.on ? '\1' : '\0'};
+    for (std::size_t i = edit_number; i < edit_head; ++i)
+        bytes += static_cast<char>(edit.filters >> 8 * (i - edit_number) & 0xff);
+    bytes += edit.name;
+    return bytes;
 }
 
 std::optional<ComparisonEdit> decode_comparison_edit(std::string_view bytes) {
@@ -162,16 +169,22 @@ std::optional<ComparisonEdit> decode_comparison_edit(std::string_view bytes) {
                letter = static_cast<unsigned char>(bytes[2]);
     if (kind > static_cast<unsigned char>(Kind::put_back) || letter >= max_bank_slots)
         return std::nullopt;
+    std::uint64_t filters = 0;
+    for (std::size_t i = edit_number; i < edit_head; ++i)
+        filters |= std::uint64_t{static_cast<unsigned char>(bytes[i])} << 8 * (i - edit_number);
     return ComparisonEdit{static_cast<Kind>(kind), letter, bytes[3] != 0,
-                          std::string(bytes.substr(edit_head))};
+                          std::string(bytes.substr(edit_head)), filters};
 }
 
 ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
                         const HostSettings& now, std::size_t inputs) {
+    if (edit.filters != filter.filters_number())
+        return gone();
     if (edit.kind == Kind::put_back) {
         const auto* last = filter.put_back();
         if (!last)
-            return refused("there is no filter to put back", "Choose it with Choose File.");
+            return refused("there is no filter to put back",
+                           "Choose its file from the Choose Filter menu.");
         ComparisonEdited r;
         r.state.emplace();
         r.state->bank = last->bank;

@@ -33,6 +33,9 @@ HostTail published_tail(const HostProcessor* playing, const HostFilter& filter) 
             !playing && accepted ? accepted->sample_rate : 0};
 }
 namespace {
+bool no_filter(const HostSlotHead& s) noexcept {
+    return s.kind == HostSlotHead::Kind::no_filter;
+}
 // A time for reading: "5.3 ms", "1.37 s"; empty without a rate.
 std::string duration(std::size_t frames, int rate) {
     if (rate <= 0)
@@ -829,10 +832,13 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
         // clipping is 1 / peak whatever the Mix, and at m = 0 nothing can.
         const double peak = filter.filter_peak();
         const bool mixes = dry_signal_rule(filter, host) == HostDrySignal::present;
-        const double mix = mixes ? detail::clamp_mix(facts.settings.mix) : 1.0;
+        // EDGE-4: No filter leaves the settings alone.
+        const bool none = no_filter(filter.slot());
+        const double mix = mixes && !none ? detail::clamp_mix(facts.settings.mix) : 1.0;
         // PLUG-10: the gain that plays in the Gain mode (silence without a
         // figure, which cannot clip either).
-        const auto played = applied_gain_db(facts.settings, filter.gains());
+        const auto played =
+            none ? std::optional(0.) : applied_gain_db(facts.settings, filter.gains());
         const double no_clip_db = -20 * std::log10(peak);
         const bool within_full_scale = mix == 0 || !played || *played <= no_clip_db;
         const bool set = facts.settings.gain_mode == GainMode::set;
@@ -852,7 +858,8 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
             // DIAG-28: the bound holds for input up to full scale.
             // DIAG-31: Clip-safe on such a filter is far quieter than music
             // needs (a user's 7 s cathedral reverb: -37.9 dB, 35 dB below Estimated).
-            note = set ? "won't clip input up to full scale at this Gain and Mix"
+            note = none  ? "won't clip input up to full scale"
+                   : set ? "won't clip input up to full scale at this Gain and Mix"
                    : facts.settings.gain_mode == GainMode::no_clipping
                        ? rarely + "won't clip input up to full scale in this Gain mode and Mix"
                        : "won't clip input up to full scale in this Gain mode and Mix";
@@ -966,10 +973,11 @@ std::string mix_note(HostDrySignal dry) {
     return note;
 }
 
-namespace {
-bool no_filter(const HostSlotHead& s) noexcept {
-    return s.kind == HostSlotHead::Kind::no_filter;
+std::string no_filter_note() {
+    return "No filter plays your sound as it is, so Gain and Mix have no effect now.";
 }
+
+namespace {
 // EDGE-4: why No filter cannot play, short enough for the button that would.
 std::string no_filter_reason(const HostFilter& filter, const Advice& refused) {
     if (refused.empty())
@@ -980,6 +988,7 @@ std::string no_filter_reason(const HostFilter& filter, const Advice& refused) {
 }
 // EDGE-4: HostWindowFacts::comparison.
 void fill_comparison(HostComparison& to, const HostFilter& filter, const HostReportFacts& facts) {
+    to.filters = filter.filters_number();
     if (const auto* last = filter.put_back()) {
         const auto& slots = last->bank->slots;
         const auto gone = std::ranges::find(slots, last->removed, &HostSlot::letter);
@@ -1029,13 +1038,11 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
             side.later_ms = std::abs(*lag);
         if (to.match_timing && slot.delay_ms > 0)
             side.delay_ms = slot.delay_ms;
-        if (i) {
-            const auto& unsuited = filter.partner_unsuited();
-            side.unavailable =
-                side.none ? no_filter_reason(filter, unsuited.empty() ? filter.no_filter_refusal()
-                                                                      : unsuited)
-                          : detail::as_sentence(unsuited.problem);
-        }
+        const auto unsuited = i ? filter.partner_unsuited() : Advice{};
+        side.unavailable =
+            side.none
+                ? no_filter_reason(filter, unsuited.empty() ? filter.no_filter_refusal() : unsuited)
+                : detail::as_sentence(unsuited.problem);
     }
 }
 } // namespace
@@ -1220,13 +1227,16 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         gains && filter.partner()
             ? manual_takeover_db(filter, facts.settings, host ? host->inputs : c->input_channels)
             : r.gain_played_db;
-    r.mix_note = mix_note(dry); // PLUG-23 (dry_signal_rule()).
+    r.mix_note = c && no_filter(filter.slot()) ? no_filter_note()
+                                               : mix_note(dry); // PLUG-23 (dry_signal_rule()).
     r.sample_rate = host ? host->sample_rate : 0;
     r.latency_waits = latency_waits(facts);
     r.latency_next_start = !facts.running && !r.latency_waits;
 
     if (c)
-        r.reference.emplace_back("Filter source", filter_reference(accepted));
+        r.reference.emplace_back("Filter source", no_filter(filter.slot())
+                                                      ? "none: No filter plays"
+                                                      : filter_reference(accepted));
     if (auto words = comparison_words(filter); !words.empty()) // EDGE-4.
         r.reference.emplace_back("Comparison", std::move(words));
     // EDGE-1: which of a list's entries this start chose, and how many the
@@ -1577,7 +1587,7 @@ class ReportReader {
 };
 
 template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) {
-    return io.flag(c.active) &&
+    return io.number(c.filters) && io.flag(c.active) &&
            std::ranges::all_of(c.sides,
                                [&](auto& s) {
                                    return io.number(s.letter) && s.letter < max_bank_slots &&

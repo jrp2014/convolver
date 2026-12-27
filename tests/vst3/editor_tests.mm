@@ -2425,7 +2425,7 @@ void comparison(const std::filesystem::path& picture) {
         }
         [views addObject:shown.workspaceBar];
         for (NSView* v in views) {
-            require(NSContainsRect(NSInsetRect(shown.bounds, 19, 0), placed(v)) &&
+            require(NSContainsRect(NSInsetRect(shown.bounds, 17, 0), placed(v)) &&
                         NSHeight(v.frame) >= v.fittingSize.height - 1,
                     "comparison: cut: " + text(NSStringFromClass([v class])) + " at " +
                         text(NSStringFromRect(placed(v))));

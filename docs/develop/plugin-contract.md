@@ -1394,8 +1394,10 @@ state from a project, preset or `convolver-preset` brings both, and
   reference mark. A preset of one filter gives that slot its name, and the
   preset name the instance shows stays the comparison's. A preset of two
   replaces both, as any state restored by the host replaces everything.
-- **One filter left alone** keeps its letter, offset and delay, so it plays as
-  it did in the comparison.
+- **A state of one filter that was compared** keeps its letter, offset and
+  delay, and plays with them. Removing the other in the window leaves less:
+  no delay, and an offset only where Gain cannot take it over
+  ([below](#comparing-from-the-window)).
 - **The whole state is measured** (`host_state_size_error()`) before any part
   of it is accepted: a file that fits alone may be refused beside a large
   partner.
@@ -1417,6 +1419,12 @@ draws it.
   through `Controller::edit_comparison()` in VST3 and
   `edit_comparison_property` in the Audio Unit. An edit that changes nothing
   loads nothing; a refusal changes nothing and comes back in words.
+- **An edit is about the filters shown.** A menu, the box for a name or a
+  question can stay open while the host restores a project or a file finishes
+  loading. So each edit carries the number of the report it was made from
+  (`HostComparison::filters`), and is refused once other filters have come
+  (`HostFilter::filters_number()`). The user's own edits and a file read again
+  do not count.
 - **A file to compare with is a load of its own** (`HostRequest::beside`,
   `Controller::load_file()`'s third argument, `compare_property` in the Audio
   Unit). It takes the place of the filter that does not play. Without a
@@ -1428,9 +1436,19 @@ draws it.
   and the host's undo as any other does. A switch alone publishes no filter.
 - **The end of a comparison changes no level.** The filter left alone plays as
   loud as it did: Gain takes over its offset and becomes Manual
-  (`into_gain()`), in the same request, so no block plays with one and not the
-  other. Where Gain cannot go so low, the slot keeps the offset and **Clear
+  (`into_gain()`), in the same request. The adapter gives the processor the new
+  settings a moment later, so the filter plays at them from its first frame
+  (`HostPlayback::alone_at`) and the one that goes keeps its own, until the
+  first is heard alone and the settings have come. If the adapter gives others
+  instead, those apply after a second. The delay of Match timing ends at once,
+  with a small skip. Where Gain cannot go so low, the slot keeps the offset and **Clear
   Matching** ends it. The window says what Gain was (`ManualGainNote`).
+- **No filter** has no gain: Gain, its mode and Mix leave it alone, so
+  Response, Details and the note under Mix do not count them while it plays.
+  Kept alone it is an empty instance, which has both, so Gain takes the level
+  over and Mix goes to 100%. It is never left alone where it could not play,
+  after a crossover or with Never play unfiltered sound on: such a removal is
+  refused.
 - **Choosing Manual while two filters play** takes over the Gain at which both
   play as they do now (`manual_takeover_db()`), as
   [for one filter](#gain-from-the-window).

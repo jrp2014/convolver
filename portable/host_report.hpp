@@ -109,7 +109,8 @@ struct HostCompared {
 };
 // EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
 struct HostComparison {
-    bool active = false; // Two filters are held, in letter order:
+    std::uint64_t filters = 0; // HostFilter::filters_number(), for ComparisonEdit.
+    bool active = false;       // Two filters are held, in letter order:
     std::array<HostCompared, 2> sides{};
     bool match_levels = false, match_timing = false;
     // Whether a filter is held that another can be compared with, and why not
@@ -250,6 +251,8 @@ struct HostReport : HostWindowFacts {
 
 // PLUG-23: the Mix row's note for `dry` (HostReport::mix_note).
 std::string mix_note(HostDrySignal dry);
+// EDGE-4: that note while No filter is the one of the two that plays.
+std::string no_filter_note();
 HostReport host_report(const HostFilter&, const HostReportFacts&);
 // PERF-64: how many reports host_report() has built in this process, so
 // tests can tell that an unchanged report was not built again.

@@ -560,6 +560,10 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
         if (compared.active && side.plays) {
             s.matched_db = side.reduction_db.value_or(0);
             s.matched_ms = side.delay_ms.value_or(0);
+            if (side.none) { // Gain, its mode and Mix leave it alone.
+                s.gain_known = true;
+                s.gain_db = 0;
+            }
         }
     s.mix = std::isfinite(mix_percent) ? std::clamp(mix_percent / 100, 0.0, 1.0) : 1;
     s.mix_applies = report->mix_note.empty();

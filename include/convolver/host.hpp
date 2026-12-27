@@ -576,11 +576,10 @@ struct HostPlayback {
     // the moment it is chosen; it has no partner of its own. Null for one
     // filter alone.
     std::shared_ptr<const HostPlayback> partner{};
-    // EDGE-4: a filter left alone by the one it was compared with, with new
-    // `settings` in place of its offset and matching. Until the adapter gives
-    // them, it plays at the old settings and these decibels, so its level never
-    // jumps. Only for one of the filters held (HostProcessor::keep()).
-    std::optional<double> until_settings_db{};
+    // EDGE-4: what a filter left alone by the one it was compared with plays at
+    // from its first frame, before the adapter gives these settings, so its
+    // level never jumps; the one that goes keeps its own.
+    std::optional<HostSettings> alone_at{};
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -1103,12 +1102,18 @@ class HostFilter {
     // works it out; the second is empty without a partner.
     std::array<HostSideLevel, 2> levels(const HostSettings& settings,
                                         std::size_t inputs) const noexcept;
-    // Why No filter cannot be compared with filter(), or empty.
+    // Why No filter cannot be compared with filter(), or where it is one of the
+    // two, cannot play; empty when it can.
     Advice no_filter_refusal() const;
     // What Put Back restores; null when there is nothing. An accepted load
     // of anything else forgets it.
     const HostPutBack* put_back() const noexcept {
         return put_back_ ? &*put_back_ : nullptr;
+    }
+    // Another once filters have come that a window may not have shown yet: any
+    // accepted load but the user's own edits and a file read again.
+    std::uint64_t filters_number() const noexcept {
+        return filters_number_;
     }
     // What this instance holds as a bank, whether or not saving needs one.
     // Only with a filter. May throw std::bad_alloc.
@@ -1501,6 +1506,7 @@ class HostFilter {
     HostBankHead comparison_;
     HostLag lag_; // Empty for one filter alone.
     std::optional<HostPutBack> put_back_;
+    std::uint64_t filters_number_ = 0;
     HostRequest accepted_; // The request that supplied held_.chosen.filter (or the saved failure).
     // offer_name(): the name offered last, and the identity of its filter.
     struct OfferedName {

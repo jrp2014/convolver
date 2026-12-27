@@ -2328,14 +2328,15 @@ void window_comparison() {
         CFRelease(data);
         return status == noErr;
     };
-    const auto edit = [&](const ComparisonEdit& e) {
+    const auto compared = [&] { return report(unit).comparison; };
+    const auto edit = [&](ComparisonEdit e) {
+        e.filters = compared().filters; // What the window shows.
         drain_main();
         seen.clear();
         const bool taken = send(encode_comparison_edit(e));
         drain_main();
         return taken;
     };
-    const auto compared = [&] { return report(unit).comparison; };
     const auto level = [&] { return steady_output(unit, 40); };
     require(choose(unit, one, au::compare_property) && !compared().active,
             "a file to compare with nothing is chosen as any");
@@ -2376,6 +2377,10 @@ void window_comparison() {
                 compared() == before,
             "a missing file changed the comparison");
     require(!send("not an edit") && compared() == before, "a damaged edit");
+    require(!send(encode_comparison_edit(
+                {.kind = Kind::remove, .letter = 0, .filters = before.filters - 1})) &&
+                compared() == before,
+            "an edit about other filters");
     unit.uninitialize();
     std::filesystem::remove_all(folder);
 }

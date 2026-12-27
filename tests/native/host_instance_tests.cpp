@@ -415,9 +415,11 @@ struct LoudCase {
         return static_cast<float>(std::pow(10, (estimate_db(1) - db) / 20));
     }
     HostInstance::Installed load(HostState state, bool reloaded = false,
-                                 HostRequestKind kind = HostRequestKind::chosen_file) {
+                                 HostRequestKind kind = HostRequestKind::chosen_file,
+                                 bool beside = false) {
         HostRequest request;
         request.kind = kind;
+        request.beside = beside;
         request.reloaded = reloaded;
         const auto installed = core.install(
             std::move(state), request, mono_host, {.max_frames = 256, .bypassed = false},
@@ -698,6 +700,17 @@ void loud_file_rule() {
     c.load(HostState{LoudCase::tap(1)});
     require(!c.core.turned_down_db() && c.now.gain_mode == GainMode::estimate,
             "loud: the note outlived its file, or the mode went back");
+    // EDGE-4: one to compare with leaves the mode of the filter that plays,
+    // also when that is a loud one the user set to Manual again.
+    c.load(HostState{LoudCase::tap(LoudCase::tap_for(-30))});
+    c.now.gain_mode = GainMode::set;
+    c.play(1);
+    require(!c.load(HostState{LoudCase::tap(LoudCase::tap_for(-30))}, false,
+                    HostRequestKind::chosen_file, true)
+                    .too_loud_db &&
+                c.now.gain_mode == GainMode::set && c.core.filter.partner(),
+            "loud: a file to compare with changed the mode");
+    c.load(HostState{LoudCase::tap(1)});
     // A file refused changes nothing.
     c.now.gain_mode = GainMode::set;
     c.play(1);

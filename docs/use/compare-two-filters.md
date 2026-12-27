@@ -87,8 +87,10 @@ in the comparison: **Gain** takes over what Match levels took off, and says so
 if you want the filter's own level. **Auto** and **Clip-safe** change to
 **Manual** for this.
 
+If Match timing held that filter back, its sound skips once as the delay ends.
+
 If you keep **No filter**, Convolver is left with no filter loaded and passes
-your sound on at the level of the comparison.
+your sound on at the level of the comparison, with **Mix** at 100%.
 
 Removed the wrong one? **Put Back** in the same menu restores it, with Gain and
 Gain mode, until you next load or change a filter.
@@ -116,7 +118,8 @@ Gain mode, until you next load or change a filter.
   does not.
 - **Reload** and **Auto-Reload While Window Is Open** follow the file of the
   filter that plays.
-- **Gain**, **Mix** and the speakers' settings apply to both filters. In
+- **Gain**, **Mix** and the speakers' settings apply to both filters, but
+  Gain and Mix do nothing while **No filter** plays. In
   **Auto** and **Clip-safe**, each filter has its own gain, and Match levels
   takes that into account. If you choose **Manual** during a comparison, Gain
   starts at the level both play at.
@@ -134,6 +137,8 @@ Gain mode, until you next load or change a filter.
 | **Compare With No Filter** is dimmed | Hold the pointer over it on macOS, or read the item on Windows, for the reason. Compare with an uncorrected filter instead |
 | A side is dimmed, with a reason under it | That filter does not suit the track's sample rate or channels. Choose one that does, or change the track |
 | After a switch there is a short wait before the new filter is heard | It has not yet heard enough of the music to play without a gap, which happens just after it was added. The window says when it plays |
+| `The filters Convolver compares have changed` | Other filters were loaded, by the host for example, while the menu or a box was open. Look at the window and choose again |
+| **Remove** is dimmed for a filter | The other could not play alone: the item says why. Remove that one instead, or choose another |
 | The filter plays quieter than its Gain after you removed the other | The difference takes Gain below its lowest value. **Clear Matching** in the menu ends it, and asks first if the filter would then play louder |
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->

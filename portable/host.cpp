@@ -922,7 +922,8 @@ Advice HostFilter::no_filter_refusal() const {
         return {.problem = "No filter would play unfiltered sound",
                 .cause = "Never play unfiltered sound is on.",
                 .fix = "Turn it off in Speakers to compare with No Filter."};
-    const auto refused = no_filter_mismatch(held_.chosen.dry, nullptr);
+    const auto& filter = held_.none() && partner_ ? *partner_ : held_;
+    const auto refused = no_filter_mismatch(filter.chosen.dry, nullptr);
     return refused ? refused->why : Advice{};
 }
 
@@ -1573,6 +1574,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 playback.settings = state.settings;
                 playback.unknown_settings =
                     request.kind == HostRequestKind::restore && !state.settings;
+                if (edited && !partner && request.before)
+                    playback.alone_at = state.settings.value_or(*request.before);
             };
             try {
                 if (filter && (!kept_failure || partner)) {
@@ -1591,13 +1594,6 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // EDGE-20: outputs that change would do so for what plays.
                     playback.compared = playback.compared && speakers == outputs_;
                     arrives(playback);
-                    if (edited && !partner && request.before && state.settings)
-                        playback.until_settings_db = [&] {
-                            const auto at = levels(
-                                *request.before,
-                                host->inputs)[accepted.slot.letter == held_.slot.letter ? 0 : 1];
-                            return at.offset_db + at.match_db;
-                        }();
                     install(playback);
                     // Kept: nothing is published for it, so nothing to wait
                     // for but a filter that came before.
@@ -1660,6 +1656,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     comparison_ = comparison;
     lag_ = std::move(lag);
     put_back_ = std::move(put_back);
+    if (!edited && !request.reloaded)
+        ++filters_number_;
     accepted_ = std::move(origin);
     if (offered)
         offered_name_ = std::move(offered);

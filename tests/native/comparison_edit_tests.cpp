@@ -9,6 +9,7 @@
 #include "host_report.hpp"
 #include "pair_instance.hpp"
 #include "require.hpp"
+#include "response_view.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -39,7 +40,8 @@ struct Window : Instance {
     }
     HostInstance::Compared edit(Do kind, std::uint32_t letter = 0, bool on = false,
                                 std::string name = {}) {
-        return core.edit_comparison({kind, letter, on, std::move(name)}, settings, false, host);
+        return core.edit_comparison({kind, letter, on, std::move(name), filter().filters_number()},
+                                    settings, false, host);
     }
     // An edit that must change something, without its settings given yet.
     std::optional<HostSettings> does(Do kind, std::uint32_t letter = 0, bool on = false,
@@ -80,6 +82,9 @@ std::unique_ptr<Window> two(HostSettings s = {}, float a = .5f, float b = .25f) 
 void is(double value, double expected, const std::string& what, double within = .01) {
     require(near_db(value, expected, within),
             what + ": " + std::to_string(value) + ", not " + std::to_string(expected));
+}
+double gain_from(double db) {
+    return std::pow(10, db / 20);
 }
 // Calls of 64 frames, none of which plays anything but `level`.
 void steady(Window& w, double level, const std::string& what, int calls = 40) {
@@ -224,6 +229,117 @@ void one_is_kept() {
                 }
 }
 
+// Calls of 64 frames in which nothing plays beside `one` and `other`.
+void between(Window& w, double one, double other, const std::string& what, int calls) {
+    for (int i = 0; i < calls; ++i) {
+        w.heard(64);
+        for (const float v : w.last)
+            require(v < std::max(one, other) * 1.001 && v > std::min(one, other) * .999,
+                    what + ", call " + std::to_string(i) + ": " + std::to_string(v));
+    }
+}
+
+// As in a plug-in: the settings are there by the next call, also when what is
+// left must first catch up with what was played.
+void its_settings_are_there() {
+    struct Way {
+        bool matched, heard_before, louder_goes;
+        std::size_t late;
+    };
+    std::vector<Way> ways;
+    for (const bool matched : {true, false})
+        for (const bool heard_before : {true, false})
+            for (const bool louder_goes : {true, false})
+                for (const std::size_t late : {std::size_t{0}, std::size_t{60000}})
+                    ways.push_back({matched, heard_before, louder_goes, late});
+    for (const auto& way : ways) {
+        const auto& [matched, heard_before, louder_goes, late] = way;
+        const std::string what = std::string(matched ? "matched" : "not matched") + ", " +
+                                 std::to_string(late) + " late" +
+                                 (heard_before ? "" : ", never heard") +
+                                 (louder_goes ? "" : ", the quieter goes");
+        Window w(with_gain(-3));
+        const float first = louder_goes ? .5f : .25f, second = .75f - first;
+        w.choose(state(level(first)), "/music/one.wav");
+        w.settled();
+        w.beside(state(level(second, 48000, late)), "/music/two.wav");
+        if (!matched)
+            w.does(Do::match_levels, 0, false);
+        if (heard_before)
+            for (int i = 0; i < 300; ++i)
+                w.heard();
+        w.heard();
+        const double played = w.heard(), left = std::pow(10, -3. / 20) * (matched ? .25f : second);
+        const auto with = w.does(Do::remove, A);
+        w.give(with.value_or(w.settings));
+        between(w, played, left, what, 2200);
+        steady(w, left, what + ", in the end");
+    }
+}
+
+// Two actions before the filter that waits is heard, and No filter kept.
+void what_waits_is_removed() {
+    for (const bool now : {true, false})
+        for (const auto gone : {A, B}) {
+            const std::string what =
+                slot_letter(gone) + " goes" + (now ? "" : ", its settings later");
+            Window w(with_gain(12));
+            w.choose(state(level(.5f)), "/music/one.wav");
+            w.settled();
+            w.beside(state(level(.0625f, 48000, 30000)), "/music/two.wav");
+            for (int i = 0; i < 20; ++i)
+                w.heard();
+            const double heard = w.heard();
+            w.does(Do::play, B);
+            const auto with = w.does(Do::remove, gone);
+            if (now)
+                w.give(with.value_or(w.settings));
+            between(w, heard, heard, what, 20);
+            w.give(with.value_or(w.settings));
+            between(w, heard, heard, what + ", after them", 1500);
+        }
+    // While one fades into the other.
+    for (const bool now : {true, false})
+        for (const bool louder_first : {true, false})
+            for (const auto gone : {A, B}) {
+                const std::string what = slot_letter(gone) + " goes in the crossfade from " +
+                                         (louder_first ? "the louder" : "the quieter") +
+                                         (now ? "" : ", its settings later");
+                const auto w = std::make_unique<Window>(with_gain(-3));
+                auto one = slot(A, level(louder_first ? .5f : .125f), "one.wav");
+                one.offset_db = -2;
+                auto two = slot(B, level(louder_first ? .125f : .5f), "two.wav");
+                two.offset_db = -1;
+                w->load(state(pair(one, two)), Kind::session);
+                const double heard = w->settled();
+                w->does(Do::play, B);
+                w->heard(64);
+                const auto with = w->does(Do::remove, gone);
+                if (now)
+                    w->give(with.value_or(w->settings));
+                between(*w, heard, heard, what, 20);
+                w->give(with.value_or(w->settings));
+                between(*w, heard, heard, what + ", after them", 20);
+            }
+    for (const bool now : {true, false}) {
+        auto half = with_gain(0);
+        half.mix = .5;
+        Window w(half);
+        w.choose(state(level(.25f)), "/music/one.wav");
+        w.settled();
+        w.does(Do::no_filter);
+        w.does(Do::play, B);
+        is(w.settled(), .25, "No filter, matched");
+        const auto with = w.does(Do::remove, A);
+        require(with && with->mix == 1, "No filter kept: its settings");
+        if (now)
+            w.give(*with);
+        steady(w, .25, "No filter kept", 20);
+        w.give(*with);
+        steady(w, .25, "No filter kept, after its settings");
+    }
+}
+
 // The settings that go with it never come, or others do.
 void its_settings_are_late() {
     const auto w = two();
@@ -234,6 +350,12 @@ void its_settings_are_late() {
     for (int i = 0; i < 48000 / 64 + 40; ++i)
         w->heard(64);
     is(w->heard(), .05, "given up after a second");
+    // A project opened before they came brings its own.
+    const auto u = two();
+    u->does(Do::remove, B);
+    u->load(state(alone(slot(A, level(.5f), "one.wav"))));
+    u->give(with_gain(-20));
+    is(u->settled(), .05, "another project's settings");
     // Another change of the comparison before they came decides instead.
     const auto v = two();
     v->does(Do::remove, B);
@@ -362,6 +484,172 @@ void no_filter_is_refused() {
     require(!w.edit(Do::play, B).refused.empty(), "played while unfiltered sound may not");
 }
 
+// Nor may it be left alone where it could not play.
+void no_filter_left() {
+    const auto none = [](std::uint32_t letter) {
+        HostSlot s;
+        s.letter = letter;
+        s.kind = HostSlotHead::Kind::no_filter;
+        return s;
+    };
+    for (const bool plays : {true, false}) {
+        Window w;
+        auto filter = slot(A, crossover(), "crossover.cfg");
+        w.load(plays ? state(pair(filter, none(B))) : state(pair(none(B), filter)), Kind::session);
+        for (int i = 0; i < 20; ++i)
+            w.heard();
+        const auto c = w.compared();
+        require(c.active && c.sides[plays ? 0 : 1].plays, "the comparison");
+        require_text(c.sides[1].unavailable, "tweeter");
+        if (!plays)
+            require(w.heard() == 0, "unfiltered sound beside a crossover");
+        require_text(detail::advice_line(w.edit(Do::remove, A).refused), "tweeter");
+        require(w.filter().partner(), "refused, and gone");
+        w.does(Do::remove, B);
+        require(w.settled() > .4, "the crossover alone");
+    }
+    // Never play unfiltered sound, set while No filter plays.
+    Window w(with_gain(-20));
+    w.choose(state(level(.5f)), "/music/one.wav");
+    w.settled();
+    w.does(Do::no_filter);
+    w.does(Do::play, B);
+    w.settled();
+    w.core.set_never_unfiltered(true);
+    require(w.settled() == 0, "unfiltered sound that may not play");
+    require_text(w.compared().sides[1].unavailable, "Never play unfiltered sound");
+    require(!w.edit(Do::remove, A).refused.empty(), "left alone where it is silent");
+    w.does(Do::play, A);
+    is(w.settled(), .05, "the filter again");
+}
+
+// While it plays, nothing the window says counts Gain or Mix.
+void no_filter_has_no_gain() {
+    auto chosen = with_gain(24);
+    chosen.mix = .5;
+    Window w(chosen);
+    w.choose(state(level(2)), "/music/one.wav");
+    w.settled();
+    w.does(Do::no_filter);
+    const auto details = [&] {
+        std::string all;
+        for (const auto& line : w.report().audio)
+            all += line.label + ": " + line.value + " " + line.note + "\n";
+        return all;
+    };
+    require_text(details(), "set Manual gain to");
+    w.does(Do::play, B);
+    const auto heard = w.settled();
+    const auto r = w.report();
+    require(details().find("set Manual gain to") == std::string::npos, details());
+    require_text(r.mix_note, "No filter plays your sound as it is");
+    const auto s = view::response_source({}, &r, 24, static_cast<double>(GainMode::set), 50);
+    require(s.gain_known && s.gain_db == 0 && !s.mix_applies, "Response counts Gain or Mix");
+    is(gain_from(s.gain_db + s.matched_db), heard, "Response's level");
+    // Kept: Mix at 100%, and Put Back brings Mix back.
+    const auto with = w.does(Do::remove, A);
+    require(with && with->mix == 1, "Mix of an empty instance");
+    is(w.settled(), heard, "kept, before its settings");
+    w.give(*with);
+    is(w.settled(), heard, "kept");
+    const auto back = w.does(Do::put_back);
+    require(back && back->mix == .5, "Mix put back");
+    // Quieter than Gain goes: Gain at its lowest.
+    Window v(with_gain(-50));
+    v.choose(state(level(.001f)), "/music/one.wav");
+    v.settled();
+    v.does(Do::no_filter);
+    v.does(Do::play, B);
+    v.settled();
+    require(v.does(Do::remove, A)->gain_db == min_gain_db, "below Gain's lowest");
+}
+
+// What an edit is not for, and what other filters make of one.
+void refused_edits() {
+    const auto w = two();
+    require(!w->edit(Do::clear_matching).refused.empty(), "Clear Matching with two");
+    require(!w->edit(Do::put_back).refused.empty(), "nothing to put back");
+    w->does(Do::no_filter);
+    require(!w->edit(Do::no_filter).installed && w->edit(Do::no_filter).refused.empty(),
+            "No filter twice");
+    require(!w->edit(Do::rename, B, false, "Night").refused.empty(), "a name for No filter");
+    // The user's own edits and a file read again leave a menu as it is; what
+    // else is loaded does not.
+    const auto number = [&] { return w->filter().filters_number(); };
+    const auto seen = number();
+    w->does(Do::play, B);
+    w->does(Do::play, A);
+    w->choose(state(level(.4f)), "/music/one.wav", true);
+    require(number() == seen, "the same filters");
+    const auto stale = [&](Do kind, const std::string& what) {
+        const auto before = w->saved();
+        const auto done = w->core.edit_comparison({kind, A, false, {}, seen}, {}, false, w->host);
+        require(!done.installed && w->saved() == before, what + " acted on other filters");
+        require_text(detail::advice_line(done.refused), "have changed");
+    };
+    w->beside(state(level(.2f)), "/music/three.wav");
+    for (const auto kind : {Do::play, Do::match_levels, Do::rename, Do::reference, Do::remove,
+                            Do::no_filter, Do::put_back})
+        stale(kind, "edit " + std::to_string(static_cast<int>(kind)));
+    w->load(state(alone([] {
+                auto s = slot(A, level(.5f));
+                s.offset_db = -6;
+                return s;
+            }())),
+            Kind::session);
+    stale(Do::clear_matching, "Clear Matching");
+}
+
+// What a file chosen beside, and a switch, keep.
+void what_stays() {
+    Window w(with_gain(0, GainMode::set));
+    w.choose(state(level(.5f), "Warm"), "/music/warm.vstpreset");
+    require(w.filter().awaiting(), "not waiting for the host's rate");
+    w.beside(state(level(.25f)), "/music/two.wav");
+    require(w.filter().awaiting(), "no longer waiting for the host's rate");
+    w.does(Do::match_levels, 0, false);
+    require(w.filter().awaiting(), "no longer waiting, after an edit");
+    require(in(w.bank(), A).name == "Warm" && in(w.bank(), A).preset_name, "the preset's name");
+    const auto before = w.filter().accepted().number;
+    w.does(Do::play, B);
+    require(w.filter().accepted().number != before, "a switch is the same request");
+    Window v;
+    v.choose(state(level(.5f), "Warm"), "/music/warm.vstpreset");
+    v.settled();
+    v.does(Do::no_filter);
+    require(in(v.bank(), A).name == "Warm" && in(v.bank(), A).preset_name, "beside No filter");
+}
+
+// An offset of a filter's own counts in what is matched, saved and taken over;
+// and a gain that Gain cannot be set to stays with its mode.
+void its_own_offset() {
+    for (const auto mode : {GainMode::set, GainMode::estimate}) {
+        const std::string what = "mode " + std::to_string(static_cast<int>(mode));
+        auto lower = slot(A, level(.5f), "one.wav");
+        lower.offset_db = -9;
+        Window w(with_gain(0, mode));
+        w.load(state(pair(lower, slot(B, level(.5f), "two.wav"))), Kind::session);
+        const double heard = w.settled();
+        is(w.other(), heard, what + ": matched to one with an offset");
+        w.other();
+        const auto levels = w.filter().levels(w.settings, 2);
+        is(levels[0].offset_db + levels[0].match_db, -9, what + ": its own", 1e-6);
+        const auto db = w.report().manual_gain_db;
+        require(db.has_value(), what + ": no gain to take over");
+        w.give(with_gain(*db));
+        is(w.settled(), heard, what + ", Manual");
+        is(w.other(), heard, what + ", Manual, the other");
+    }
+    Window w(with_gain(0, GainMode::estimate));
+    auto lower = slot(A, level(.001f), "quiet.wav"); // Estimated: +60 dB.
+    lower.offset_db = -9;
+    w.load(state(pair(lower, slot(B, level(.5f), "two.wav"))), Kind::session);
+    const double heard = w.settled();
+    require(!w.does(Do::remove, B) && w.filter().slot().offset_db == -9,
+            "Gain set above its highest");
+    is(w.settled(), heard, "above Gain's highest");
+}
+
 void timing() {
     Window w;
     w.choose(state(level(.5f, 48000, 100)), "/music/one.wav");
@@ -451,8 +739,8 @@ void manual_takes_over() {
 }
 
 void bytes() {
-    for (const auto& e :
-         {ComparisonEdit{Do::rename, 7, true, "Näme"}, ComparisonEdit{Do::put_back}})
+    for (const auto& e : {ComparisonEdit{Do::rename, 7, true, "Näme", 0xf1e2d3c4b5a69788},
+                          ComparisonEdit{Do::put_back}})
         require(decode_comparison_edit(encode_comparison_edit(e)) == e, "an edit as bytes");
     const auto good = encode_comparison_edit({Do::play, 1});
     require(!decode_comparison_edit(good.substr(1)) && !decode_comparison_edit(""), "short");
@@ -471,6 +759,13 @@ int main(int argc, char** argv) {
             {"a_file_beside", a_file_beside},
             {"switching", switching},
             {"one_is_kept", one_is_kept},
+            {"its_settings_are_there", its_settings_are_there},
+            {"what_waits_is_removed", what_waits_is_removed},
+            {"no_filter_left", no_filter_left},
+            {"no_filter_has_no_gain", no_filter_has_no_gain},
+            {"refused_edits", refused_edits},
+            {"what_stays", what_stays},
+            {"its_own_offset", its_own_offset},
             {"its_settings_are_late", its_settings_are_late},
             {"out_of_gains_range", out_of_gains_range},
             {"no_filter", no_filter},

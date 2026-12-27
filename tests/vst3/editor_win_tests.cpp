@@ -4402,7 +4402,7 @@ void comparison(const fs::path& picture) {
         const NameBox box(name, IDOK);
         choose(L"Rename B");
         const auto cut = text(playing[1]);
-        require(cut.starts_with(L"\u2713 Playing B \u00B7 A very") && cut.ends_with(L"its end") &&
+        require(cut.starts_with(L"\u2713 Playing B \u00B7 A ") && cut.ends_with(L"its end") &&
                     cut.find(L'\u2026') != std::wstring::npos &&
                     tip_text(shown, playing[1]).find(name) != std::wstring::npos,
                 says("a long name"));

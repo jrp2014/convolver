@@ -5414,7 +5414,11 @@ void window_comparison_edits(bool offers_dirty) {
     std::array<float, 512> in{}, left{}, right{};
     FloatBlock<2> block({in.data(), in.data()}, {left.data(), right.data()}, 512);
     require(p.process(block.data) == kResultOk, "comparison edits render");
-    require(!c.edit_comparison({.kind = Kind::remove}).empty(), "an edit without a filter");
+    const auto send = [&](convolver::ComparisonEdit edit) {
+        edit.filters = now().filters; // What the window shows.
+        return c.edit_comparison(edit);
+    };
+    require(!send({.kind = Kind::remove}).empty(), "an edit without a filter");
     require(c.load_file(one.string()) && told(), "the first filter");
     require(!now().active && now().can_compare, "one filter");
     require(!c.load_file(other.string(), false, true) && !now().active,
@@ -5423,16 +5427,19 @@ void window_comparison_edits(bool offers_dirty) {
     require(c.load_file(two.string(), false, true) && told() && now().active &&
                 now().sides[0].plays && now().sides[1].title == "two.wav",
             "the second filter");
-    require(c.edit_comparison({.kind = Kind::play, .letter = 1}).empty() && told() &&
-                now().sides[1].plays,
+    require(send({.kind = Kind::play, .letter = 1}).empty() && told() && now().sides[1].plays,
             "a switch");
-    require(c.edit_comparison({.kind = Kind::play, .letter = 1}).empty() && !told(),
+    require(send({.kind = Kind::play, .letter = 1}).empty() && !told(),
             "a switch to the one that plays");
-    require(c.edit_comparison({.kind = Kind::rename, .letter = 1, .name = "Night"}).empty() &&
-                told() && now().sides[1].title == "Night",
+    // Chosen in a menu that was open while other filters came.
+    require(!c.edit_comparison({.kind = Kind::remove, .filters = now().filters - 1}).empty() &&
+                !told() && now().active,
+            "an edit about other filters");
+    require(send({.kind = Kind::rename, .letter = 1, .name = "Night"}).empty() && told() &&
+                now().sides[1].title == "Night",
             "a name");
-    require(!c.edit_comparison({.kind = Kind::rename, .letter = 1, .name = "a\nb"}).empty() &&
-                !told() && now().sides[1].title == "Night",
+    require(!send({.kind = Kind::rename, .letter = 1, .name = "a\nb"}).empty() && !told() &&
+                now().sides[1].title == "Night",
             "a name on two lines");
     const auto saved = saved_state(p, "save a comparison");
     require(saved.bank && saved.bank->slots.size() == 2 && saved.bank->playing == 1 &&
@@ -5442,7 +5449,7 @@ void window_comparison_edits(bool offers_dirty) {
     const auto lower = now().sides[1].reduction_db;
     require(lower && *lower < -1, "the louder filter was not matched");
     handler.edits.clear();
-    require(c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty() && !now().active &&
+    require(send({.kind = Kind::remove, .letter = 0}).empty() && !now().active &&
                 now().put_back == "one.wav",
             "a removal");
     const auto gain = [&] { return gain_db(c.getParamNormalized(gain_id)); };
@@ -5450,8 +5457,7 @@ void window_comparison_edits(bool offers_dirty) {
                 std::ranges::any_of(handler.edits,
                                     [](const Handler::Edit& e) { return e.id == gain_id; }),
             "Gain did not take the level over: " + std::to_string(gain()));
-    require(c.edit_comparison({.kind = Kind::put_back}).empty() && now().active &&
-                std::abs(gain()) < 1e-3,
+    require(send({.kind = Kind::put_back}).empty() && now().active && std::abs(gain()) < 1e-3,
             "Put Back: Gain " + std::to_string(gain()));
     p.setActive(false);
     disconnect_and_terminate(p, c);

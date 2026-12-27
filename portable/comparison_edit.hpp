@@ -29,6 +29,10 @@ struct ComparisonEdit {
     std::uint32_t letter = 0;
     bool on = false;
     std::string name{};
+    // HostComparison::filters of the report the user acted on. A menu, a name
+    // or a question can stay open while other filters are loaded, and what the
+    // user chose there was not about those: it is refused.
+    std::uint64_t filters = 0;
     bool operator==(const ComparisonEdit&) const = default;
 };
 // An edit as bytes, for the Audio Unit's property; decoding gives nothing for
