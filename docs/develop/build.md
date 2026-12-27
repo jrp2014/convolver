@@ -78,6 +78,10 @@ then falls back to searching for the libraries and headers (and pkg-config for
 libsndfile). FFTW builds need FFTW's **single-precision** library even if the
 double-precision one is installed.
 
+On 64-bit Arm, Ubuntu's FFTW package plans transforms very slowly. For faster
+planning, build single-precision FFTW with `--enable-armv8-cntvct-el0` in
+place of `--with-slow-timer` when running FFTW's `./configure`.
+
 ## Which libraries each build uses
 
 Convolver needs two kinds of library: an FFT library for the convolution, and a
