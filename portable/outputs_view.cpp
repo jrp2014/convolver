@@ -96,10 +96,14 @@ OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterCo
         if (row.muted)
             (*shown.settings)[c].muted = false;
         row.adjusted = detail::output_words(c, shown, facts.sample_rate);
-        row.details =
-            row.feed + (row.feed.empty() || row.adjusted.empty() ? "" : " \u00b7 ") + row.adjusted;
         row.soloed = std::ranges::binary_search(own.soloed, c);
         row.silenced = content.soloed && !row.soloed;
+        for (const auto& part : {row.feed, row.adjusted,
+                                 std::string(row.muted      ? "muted"
+                                             : row.silenced ? "silent: another is soloed"
+                                                            : "")})
+            if (!part.empty())
+                row.details += (row.details.empty() ? "" : " \u00b7 ") + part;
         row.mute_label = std::string(words::mute) + ", " + row.name;
         row.solo_label = std::string(words::solo) + ", " + row.name;
         content.rows.push_back(std::move(row));
@@ -135,6 +139,11 @@ SpeakersTab speakers_tab(const HostWindowFacts& facts, const OutputsContent& con
     if (!muted.empty())
         tab.help += (tab.help.empty() ? "" : " ") + muted;
     return tab;
+}
+
+DelayUnit& chosen_delay_unit() {
+    static DelayUnit unit = DelayUnit::ms;
+    return unit;
 }
 
 AdjustContent adjust_content(const HostWindowFacts& facts, std::size_t output, DelayUnit unit) {
@@ -277,9 +286,9 @@ std::optional<OutputsNotice> outputs_notice(const HostWindowFacts& facts) {
 }
 
 std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
-                                          const HostWindowFacts& facts) {
+                                          const HostWindowFacts& facts, bool outputs_shown) {
     const auto notice = outputs_notice(facts);
-    if (!notice)
+    if (!notice || (outputs_shown && !notice->shows_outputs))
         return message;
     if (message) {
         message->note += (message->note.empty() ? "" : "\n") + notice->text;
@@ -287,7 +296,7 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
     }
     TopMessage m;
     m.headline = notice->text;
-    m.button = notice->button;
+    m.button = outputs_shown ? words::ok : notice->button;
     // What a load did to a mute can be heard, so it is said as a warning is.
     m.kind = notice->shows_outputs ? TopKind::warning : TopKind::notice;
     m.action = notice->shows_outputs ? WindowAction::show_speakers : WindowAction::clear_solo;
@@ -321,8 +330,8 @@ std::string bypass_note(const HostWindowFacts& facts, bool bypassed) {
                : std::string();
 }
 
-OutputsLine outputs_line(const OutputsContent& content, const std::optional<HostMeters>& meters,
-                         const Advice& refused) {
+OutputsLine outputs_line(const HostWindowFacts& facts, const OutputsContent& content,
+                         const std::optional<HostMeters>& meters, const Advice& refused) {
     if (!refused.empty()) {
         // "the trim of Out 5 must be…": as sentences of its own.
         auto text = refused.problem;
@@ -333,6 +342,8 @@ OutputsLine outputs_line(const OutputsContent& content, const std::optional<Host
                 text += ' ' + more;
         return {text, text, true};
     }
+    if (const auto notice = outputs_notice(facts); notice && !notice->shows_outputs)
+        return {notice->text, notice->text, true};
     if (auto waits = waiting_note(meters); !waits.empty())
         return {waits, waits, false};
     if (content.over)
@@ -349,7 +360,7 @@ std::vector<std::string> outputs_line_texts() {
     for (const auto& typed :
          {typed_trim(max_host_outputs - 1, "24"), typed_delay(max_host_outputs - 1, "-1", {}, 0),
           typed_delay(0, "1", DelayUnit::samples, 0), typed_name(max_host_outputs - 1, "\x01")})
-        texts.push_back(outputs_line({}, std::nullopt, typed.refused).text);
+        texts.push_back(outputs_line({}, {}, std::nullopt, typed.refused).text);
     return texts;
 }
 

@@ -29,7 +29,7 @@ struct OutputRow {
     std::string level;      // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
     std::string adjusted;   // "−3.0 dB, 0.46 ms (22 samples), inverted"; Mute has its box.
     // The row's lines: its name with its number ("Left treble · Out 5"), then
-    // under its level what feeds it and its adjustments.
+    // under its level what feeds it, its adjustments and why it is silent.
     std::string title, details;
     bool active = false;          // Receiving audio now.
     double bar = 0, bar_peak = 0; // Its level bar (OutputMeterRow).
@@ -77,6 +77,9 @@ SpeakersTab speakers_tab(const HostWindowFacts&, const OutputsContent&);
 
 // The Adjust box.
 enum class DelayUnit { ms, samples };
+// The unit the user last chose, for the next window too, until the host's
+// program ends (as chosen_workspace()).
+DelayUnit& chosen_delay_unit();
 struct AdjustContent {
     std::string heading;     // "Adjust Left treble"
     std::string trim;        // "−3.0"
@@ -136,8 +139,11 @@ struct OutputsNotice {
 std::optional<OutputsNotice> outputs_notice(const HostWindowFacts&);
 // The problems area's message with that notice: `message` (top_message()'s),
 // with the notice's words after its own, or without one the notice alone.
-std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
-                                          const HostWindowFacts&);
+// `outputs_shown`: Speakers is open. A solo is then said under its rows
+// (outputs_line()), beside Clear Solo, so that soloing one output after
+// another moves no box from under the pointer.
+std::optional<TopMessage> outputs_message(std::optional<TopMessage> message, const HostWindowFacts&,
+                                          bool outputs_shown);
 // "Left treble is muted."; empty with nothing muted.
 std::string muted_words(const HostWindowFacts&);
 // Beside the rows while a filter just loaded is not heard yet: what the user
@@ -147,17 +153,18 @@ std::string waiting_note(const std::optional<HostMeters>&);
 // watch note; empty with nothing adjusted.
 std::string bypass_note(const HostWindowFacts&, bool bypassed);
 // The line under the Adjust box, the first that applies: why what was typed
-// was refused, that a filter just loaded is not heard yet, what to do about
-// samples over full scale, the settings this filter does not use, or what
-// the levels measure. Its room is that of the longest (outputs_line_texts()),
-// so nothing moves.
+// was refused, a solo, that a filter just loaded is not heard yet, what to do
+// about samples over full scale, the settings this filter does not use, or
+// what the levels measure. Its room is that of the longest
+// (outputs_line_texts()), so nothing moves; a longer text (many names) is
+// whole in its tooltip.
 struct OutputsLine {
     std::string text, help;
     bool warning = false; // After a warning sign, in the warning colour.
     bool operator==(const OutputsLine&) const = default;
 };
-OutputsLine outputs_line(const OutputsContent&, const std::optional<HostMeters>&,
-                         const Advice& refused);
+OutputsLine outputs_line(const HostWindowFacts&, const OutputsContent&,
+                         const std::optional<HostMeters>&, const Advice& refused);
 std::vector<std::string> outputs_line_texts();
 
 namespace words {
@@ -174,6 +181,7 @@ inline constexpr const char* name = "Name";
 inline constexpr const char* reset_alignment = "Reset Alignment…";
 inline constexpr const char* reset_all_alignment = "Reset All Alignment…";
 inline constexpr const char* never_unfiltered = "Never play unfiltered sound";
+inline constexpr const char* ok = "OK"; // A notice, read in Speakers itself.
 } // namespace words
 
 // Tooltips, the same in every window.

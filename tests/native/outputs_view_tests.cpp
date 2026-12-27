@@ -59,7 +59,8 @@ void rows() {
     same(c.rows[3].title, "Out 4", "and without a name");
     same(c.rows[2].details, "In 1 \u00b7 \u22123.0 dB, 0.46 ms (22 samples), inverted",
          "its last line");
-    same(c.rows[3].details, "In 2", "and with nothing adjusted");
+    same(c.rows[3].details, "In 2 \u00b7 muted", "and of a muted one");
+    same(c.rows[0].details, "In 1", "and with nothing adjusted");
     same(c.rows[1].feed + ", " + c.rows[1].level, "In 2, level 2", "what feeds it, and its level");
     require(c.rows[0].active && !c.rows[1].active, "which receive audio");
     require(c.unused.empty(), "every setting is used");
@@ -70,6 +71,8 @@ void rows() {
     require(c.soloed && c.never_unfiltered && c.rows[0].silenced && !c.rows[2].silenced &&
                 c.rows[2].soloed && c.rows[3].soloed && c.rows[3].muted,
             "a solo");
+    same(c.rows[0].details, "In 1 \u00b7 silent: another is soloed", "why a row is silent");
+    same(c.rows[3].details, "In 2 \u00b7 muted", "a mute, though soloed");
 
     // The filter now playing has fewer outputs: the settings wait.
     facts.outputs.resize(2);
@@ -193,22 +196,26 @@ void lines() {
     meters.waiting = 0;
     content.over = true;
     // Each is said until what comes before it has gone.
-    auto line = outputs_line(content, meters, typed_trim(5, "2").refused);
+    auto line = outputs_line(facts, content, meters, typed_trim(5, "2").refused);
     same(line.text,
          "The trim of Out 6 must be from \u221224.0 dB to 0.0 dB. Trim only lowers a speaker. To "
          "raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain by 2.0 dB.",
          "why it was refused");
     require(line.warning, "a refusal warns");
-    line = outputs_line(content, meters, {});
+    facts.speaker_settings.soloed = {2};
+    line = outputs_line(facts, content, meters, {});
+    require(line.text.starts_with("Left treble is soloed") && line.warning, "a solo");
+    facts.speaker_settings.soloed.clear();
+    line = outputs_line(facts, content, meters, {});
     same(line.text, waiting_note(meters), "a filter on its way");
     require(!line.warning, "which is no fault");
-    line = outputs_line(content, HostMeters{}, {});
+    line = outputs_line(facts, content, HostMeters{}, {});
     require(line.text == clip_note() && line.help == clip_advice() && line.warning, "over");
     content.over = false;
-    same(outputs_line(content, std::nullopt, {}).text, "Not used by this filter: Out 4: muted.",
-         "settings of outputs the filter lacks");
+    same(outputs_line(facts, content, std::nullopt, {}).text,
+         "Not used by this filter: Out 4: muted.", "settings of outputs the filter lacks");
     content.unused.clear();
-    line = outputs_line(content, std::nullopt, {});
+    line = outputs_line(facts, content, std::nullopt, {});
     require(line.text == meter_note() && line.help == meter_help(), "what the levels measure");
     require(outputs_line_texts().size() == 7, "each has a text to make room for");
 }
@@ -306,27 +313,31 @@ void notices() {
     same(outputs_notice(bare)->button, "Show Outputs", "no speaker has a name");
 
     // In the problems area: alone, or after a problem's own words.
-    require(!outputs_message(std::nullopt, {}), "no message");
-    auto m = outputs_message(std::nullopt, bare);
+    require(!outputs_message(std::nullopt, {}, false), "no message");
+    auto m = outputs_message(std::nullopt, bare, false);
     require(m && m->headline == "A note." && m->button == "Show Outputs" &&
                 m->action == WindowAction::show_speakers && m->kind == TopKind::warning &&
                 m->note.empty(),
             "what a load did, alone");
-    m = outputs_message(std::nullopt, facts);
+    m = outputs_message(std::nullopt, facts, false);
     require(m && m->action == WindowAction::clear_solo && m->button == "Clear Solo" &&
                 m->kind == TopKind::notice,
             "a solo, alone");
+    require(!outputs_message(std::nullopt, facts, true), "a solo while Speakers is open");
+    m = outputs_message(std::nullopt, bare, true);
+    require(m && m->button == "OK" && m->action == WindowAction::show_speakers,
+            "a load's note while Speakers is open");
     TopMessage problem;
     problem.headline = "The filter is missing.";
     problem.action = WindowAction::choose_filter;
-    m = outputs_message(problem, bare);
+    m = outputs_message(problem, bare, false);
     require(m && m->headline == problem.headline && m->note == "A note." &&
                 m->action == WindowAction::choose_filter && m->button.empty(),
             "after a problem");
     problem.note = "Music plays unfiltered.";
-    same(outputs_message(problem, bare)->note, "Music plays unfiltered.\nA note.",
+    same(outputs_message(problem, bare, false)->note, "Music plays unfiltered.\nA note.",
          "after its note");
-    require(outputs_message(problem, {}) == problem, "a problem alone");
+    require(outputs_message(problem, {}, false) == problem, "a problem alone");
 
     facts = crossover();
     same(muted_words(facts), "Out 4 is muted.", "the mark");

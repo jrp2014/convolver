@@ -208,7 +208,11 @@ struct FrameNeeds {
     double least_keep = 0;
     double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
     double plot = 0;      // The plot's own height in it (0: no plot).
-    double playback = 0;  // Playback's fixed height, its gaps and the bottom margin included.
+    // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
+    // no taller than its rows, as it scrolls them itself. False for a plot,
+    // which takes all the room there is.
+    bool list = false;
+    double playback = 0; // Playback's fixed height, its gaps and the bottom margin included.
     // The layout the window has, while only the workspace's own content
     // has changed since (a disclosure, Speakers' rows, an analysis
     // arriving): the explanation and the plot keep their heights and the
@@ -311,7 +315,8 @@ enum class FrameChange { display, choice, content, workspace, resize };
 // What a window lays out for: its size, its scale, the rest of the top's
 // height, which problem it shows (a number the window changes with each
 // new message), the workspace shown, whether Response has a filter to show
-// and has drawn its answer, and the View and Input chosen.
+// and has drawn its answer, the View and Input chosen, and how many outputs
+// Speakers lists.
 struct FrameKey {
     double width = 0;
     double height = 0;
@@ -324,6 +329,7 @@ struct FrameKey {
     int view = 0;
     std::size_t input = 0;
     double caption = 0; // PLUG-119: the height of the words under the plot.
+    std::size_t outputs = 0;
     bool operator==(const FrameKey&) const = default;
 };
 // The kind of change from the layout made for `laid` (none yet: a resize)

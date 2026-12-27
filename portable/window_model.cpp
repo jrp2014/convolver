@@ -329,9 +329,10 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     const double wanted = std::max(message_height(n.explanation, layout::most_text), keep);
     // The plot's height for a visible workspace `shown` high, and the
     // workspace's whole height with it.
+    const auto within = [&](double plot) { return n.list ? std::min(plot, n.plot) : plot; };
     const auto fill = [&](double shown) {
         if (n.plot > 0)
-            f.plot = std::max(least_plot, n.plot + shown - n.workspace);
+            f.plot = within(std::max(least_plot, n.plot + shown - n.workspace));
         f.content = n.workspace - n.plot + f.plot;
     };
     if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
@@ -343,7 +344,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
             fill(f.workspace);
         } else {
             if (n.plot > 0)
-                f.plot = std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot);
+                f.plot = within(std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot));
             f.content = n.workspace - n.plot + f.plot;
         }
         f.body = n.height - n.top_line;
@@ -452,7 +453,8 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
     if (laid->top != now.top || laid->message != now.message || laid->filter != now.filter ||
         laid->drawn != now.drawn)
         return FrameChange::content;
-    if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption)
+    if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption ||
+        laid->outputs != now.outputs)
         return FrameChange::choice;
     return FrameChange::display;
 }

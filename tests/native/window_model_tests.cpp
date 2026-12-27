@@ -390,6 +390,18 @@ void frame_tests() {
     require(!f.forced && f.explanation == 0 && f.workspace == 390 && f.plot == 270 &&
                 f.content == 390 && !f.workspace_scrolls() && f.body == 600,
             "the plot takes the room the workspace leaves");
+    // Speakers' list instead: as tall as its rows, less where it scrolls them.
+    n.list = true;
+    f = frame_layout(n);
+    require(f.plot == 180 && f.content == 300 && f.workspace == 390, "a list and the room left");
+    n.height = 540;
+    f = frame_layout(n);
+    require(f.plot == 170 && f.content == 290 && !f.workspace_scrolls(), "a list that scrolls");
+    n.plot = 58; // One row.
+    n.workspace = 178;
+    f = frame_layout(n);
+    require(f.plot == 58 && f.content == 178, "a short list under the least plot");
+    n = {.height = 640, .top_line = 40, .top = 60, .workspace = 300, .plot = 180, .playback = 150};
     // A problem: its explanation gives up height first, down to what it
     // keeps, so the workspace shows whole with the plot at its own height;
     // the window and playback stay.
