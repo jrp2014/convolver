@@ -749,6 +749,8 @@ AudioReader::AudioReader(const std::filesystem::path& path, std::optional<RawSpe
 }
 AudioReader::~AudioReader() = default;
 AudioReader::AudioReader(AudioReader&&) noexcept = default;
+// Closing the file this reader had can fail, and the caller must hear of it.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 AudioReader& AudioReader::operator=(AudioReader&& other) {
     if (this != &other) {
         close();
@@ -937,6 +939,8 @@ AudioWriter::AudioWriter(const std::filesystem::path& path, AudioInfo info, Outp
 }
 AudioWriter::~AudioWriter() = default;
 AudioWriter::AudioWriter(AudioWriter&&) noexcept = default;
+// Closing the file this writer had can fail, and the caller must hear of it.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 AudioWriter& AudioWriter::operator=(AudioWriter&& other) {
     if (this != &other) {
         close();
