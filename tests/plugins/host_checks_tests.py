@@ -120,7 +120,9 @@ class CarlaVst3State(unittest.TestCase):
 
     def test_every_format_has_cases(self):
         self.assertEqual(set(carla_tests.CASES), {'LV2', 'VST3'})
-        self.assertTrue(all(latency == 0 for _, latency in carla_tests.CASES['VST3']))
+        examples = [('mono', 0), ('stereo', 0), ('crossover', 0)]
+        self.assertCountEqual(carla_tests.CASES['VST3'], examples)
+        self.assertCountEqual(carla_tests.CASES['LV2'], [*examples, ('stereo', 256)])
 
 
 if __name__ == '__main__':
