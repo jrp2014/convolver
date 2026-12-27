@@ -306,8 +306,8 @@ std::vector<std::string> status_slot_words();
 enum class FrameChange { display, choice, content, workspace, resize };
 // What a window lays out for: its size, its scale, the rest of the top's
 // height, which problem it shows (a number the window changes with each
-// new message), the workspace shown, whether Response has drawn an answer,
-// and the View and Input chosen.
+// new message), the workspace shown, whether Response has a filter to show
+// and has drawn its answer, and the View and Input chosen.
 struct FrameKey {
     double width = 0;
     double height = 0;
@@ -315,6 +315,7 @@ struct FrameKey {
     double top = 0;
     std::uint64_t message = 0;
     std::size_t workspace = 0;
+    bool filter = false; // PLUG-119: with none, Response has no View or Plot options.
     bool drawn = false;
     int view = 0;
     std::size_t input = 0;

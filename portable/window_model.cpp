@@ -449,7 +449,8 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
         return FrameChange::resize;
     if (laid->workspace != now.workspace)
         return FrameChange::workspace;
-    if (laid->top != now.top || laid->message != now.message || laid->drawn != now.drawn)
+    if (laid->top != now.top || laid->message != now.message || laid->filter != now.filter ||
+        laid->drawn != now.drawn)
         return FrameChange::content;
     if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption)
         return FrameChange::choice;

@@ -2414,6 +2414,7 @@ int Editor::arrange(bool place_controls, bool defer) {
                        .top = static_cast<double>(p.top_end - m.keep_needs),
                        .message = message_count_,
                        .workspace = static_cast<std::size_t>(workspace_),
+                       .filter = m.on_response && !response_.nothing,
                        .drawn = m.on_response && response_.message.empty(),
                        .view = static_cast<int>(response_.view),
                        .input = response_.input,

@@ -592,6 +592,7 @@ void frame_tests() {
                        .top = 120,
                        .message = 1,
                        .workspace = 0,
+                       .filter = true,
                        .drawn = true,
                        .view = 0,
                        .input = 0};
@@ -613,6 +614,10 @@ void frame_tests() {
             "the rest of the top grew");
     require(changed([](FrameKey& k) { k.drawn = false; }) == FrameChange::content,
             "an analysis's first answer, or its going");
+    // PLUG-119: Response's first row comes with the first filter, before
+    // its answer: a plot kept from without one would make it scroll.
+    require(changed([](FrameKey& k) { k.filter = false; }) == FrameChange::content,
+            "the first filter, or its going");
     require(changed([](FrameKey& k) { k.view = 1; }) == FrameChange::choice, "another View");
     require(changed([](FrameKey& k) { k.input = 1; }) == FrameChange::choice, "another Input");
     require(changed([](FrameKey& k) { k.caption = 34; }) == FrameChange::choice,

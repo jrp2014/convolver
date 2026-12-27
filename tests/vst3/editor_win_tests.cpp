@@ -2772,6 +2772,9 @@ void first_view(const fs::path& picture) {
                !IsWindowVisible(start_file) && !IsWindowVisible(start),
            "first view: Concert hall chosen: " + utf8(text(item(shown, win::filter_name))) + " | " +
                utf8(text(item(shown, win::problem_headline))));
+    // Its first row is there at once, whether or not the answer is.
+    expect(!scrolls(item(shown, win::workspace_pane)),
+           "first view: Response scrolls as a first filter loads");
     show_and_wait_for_response(shown);
     const auto kept = [&](const char* part) {
         if (picture.empty())

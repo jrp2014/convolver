@@ -1309,11 +1309,10 @@ NSString* legend_title(const LegendEntry& e) {
         _cursorField.toolTip = nil;
     }
     _cursorField.accessibilityHidden = !shown;
-    if (_cursorField.hidden == room) {
-        _cursorField.hidden = cursorRow_.hidden = !room;
-        if (_heightChanged)
-            _heightChanged();
-    }
+    // The row comes and goes only as apply shows other content, and whoever
+    // applies lays the window out afterwards: laid out here, in the middle
+    // of it, the plot would keep the room of the words not shown yet.
+    _cursorField.hidden = cursorRow_.hidden = !room;
 }
 
 // The user's choices, remembered across sessions and hosts.
