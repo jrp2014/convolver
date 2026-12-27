@@ -6,6 +6,7 @@
 #include "effect.hpp"
 #include "convolver_sdk.hpp"
 #include "host_log.hpp"
+#include "immortal.hpp"
 #include <AudioUnitSDK/AUPlugInDispatch.h>
 #include <array>
 #include <chrono>
@@ -28,20 +29,23 @@ std::string next_tag() {
 // Every pairing of 1 to 16 input and output channels (equal counts first), or
 // equal counts only if the registry forbids unequal ones.
 const std::vector<AUChannelInfo>& channel_infos() {
-    static const auto infos = [] {
-        std::vector<AUChannelInfo> v;
-        const auto lo = static_cast<SInt16>(identity::min_channels);
-        const auto hi = static_cast<SInt16>(identity::max_channels);
-        for (SInt16 n = lo; n <= hi; ++n)
-            v.push_back({n, n});
-        if (identity::unequal_counts)
-            for (SInt16 i = lo; i <= hi; ++i)
-                for (SInt16 o = lo; o <= hi; ++o)
-                    if (i != o)
-                        v.push_back({i, o});
-        return v;
-    }();
-    return infos;
+    struct Cached {
+        std::vector<AUChannelInfo> values = [] {
+            std::vector<AUChannelInfo> v;
+            const auto lo = static_cast<SInt16>(identity::min_channels);
+            const auto hi = static_cast<SInt16>(identity::max_channels);
+            for (SInt16 n = lo; n <= hi; ++n)
+                v.push_back({n, n});
+            if (identity::unequal_counts)
+                for (SInt16 i = lo; i <= hi; ++i)
+                    for (SInt16 o = lo; o <= hi; ++o)
+                        if (i != o)
+                            v.push_back({i, o});
+            return v;
+        }();
+    };
+    static detail::Immortal<Cached> infos;
+    return infos.get().values;
 }
 } // namespace
 
@@ -478,10 +482,6 @@ void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
                 tell_listeners(notice);
                 return;
             }
-    if (id == load_property && !pthread_main_np()) {
-        tell_listeners(notice_load);
-        return;
-    }
     AUBase::PropertyChanged(id, scope, element);
 }
 
@@ -563,9 +563,10 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
     quiet = host->silent_outputs();
     AUSDK_RT_UNSAFE_END
-    signal_fault(*host);
     if (!processed)
-        return kAudio_ParamError;
+        return refuse_render(host, refused_buffers, frames, inputs, outputs, noErr, 0, false),
+               kAudio_ParamError;
+    signal_fault(*host);
     // Only a render with frames is the host playing audio (as in the VST3's
     // process()): after a zero-frame render a chosen file still waits, and
     // restored state is still kept until it suits (jrp's review, 21 November
@@ -612,7 +613,8 @@ void Effect::signal_fault(HostProcessor& host) noexcept AUSDK_RTSAFE {
 }
 
 void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames, UInt32 inputs,
-                           UInt32 outputs, OSStatus status, UInt32 bus) noexcept AUSDK_RTSAFE {
+                           UInt32 outputs, OSStatus status, UInt32 bus,
+                           bool count) noexcept AUSDK_RTSAFE {
     if (!host) { // Not initialized: nothing to count it as a fault.
         if (frames)
             skipped_.count(0);
@@ -630,9 +632,11 @@ void Effect::refuse_render(HostProcessor* host, RenderRefusal why, UInt32 frames
     refused_bus_.store(bus, relaxed);
     render_refusal_.store(why, relaxed);
     refusal_sequence_.store(sequence + 2, std::memory_order_release);
-    AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
-    host->refuse_call();
-    AUSDK_RT_UNSAFE_END
+    if (count) {
+        AUSDK_RT_UNSAFE_BEGIN("HostProcessor's audio functions are real-time safe, unannotated")
+        host->refuse_call();
+        AUSDK_RT_UNSAFE_END
+    }
     signal_fault(*host);
 }
 

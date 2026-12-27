@@ -311,6 +311,8 @@ NSString* legend_title(const LegendEntry& e) {
     double shares = 0;
     for (const auto& p : content_.panels)
         shares += p.share;
+    if (shares <= 0)
+        return rects;
     const CGFloat gaps = gap * static_cast<CGFloat>(content_.panels.size() - 1);
     CGFloat y = NSMinY(inside);
     for (const auto& p : content_.panels) {
@@ -500,6 +502,8 @@ NSString* legend_title(const LegendEntry& e) {
 - (std::optional<std::pair<std::size_t, NSPoint>>)panelAt:(NSPoint)point {
     const auto rects = [self panelRects];
     for (std::size_t n = 0; n < rects.size(); ++n) {
+        if (NSWidth(rects[n]) <= 0 || NSHeight(rects[n]) <= 0)
+            continue;
         const NSRect r = NSInsetRect(rects[n], -4, -4);
         if (!NSPointInRect(point, r))
             continue;

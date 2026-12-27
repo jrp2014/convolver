@@ -547,10 +547,13 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
     if (id != gain_parameter && id != mix_parameter && id != latency_parameter &&
         id != gain_mode_parameter)
         return kAudioUnitErr_InvalidParameter;
-    // DIAG-40: whether Mix lets a dry signal through decides between Active
-    // and Silent for a filter whose outputs are silent, so a Mix that
-    // crosses 100% wakes the queue to update the Status value.
-    const bool was_wet = id == mix_parameter && Globals()->GetParameterRT(mix_parameter) >= 100;
+    // DIAG-40: Mix at 0% (dry only), between and 100% (wet only) each affect
+    // the Status value and text, so crossing either boundary wakes the queue.
+    const auto mix_band = [](AudioUnitParameterValue mix) noexcept {
+        return mix <= 0 ? 0 : mix >= 100 ? 2 : 1;
+    };
+    const int before_mix =
+        id == mix_parameter ? mix_band(Globals()->GetParameterRT(mix_parameter)) : 0;
     AUSDK_RT_UNSAFE_BEGIN("Clamping, then a store into the existing parameter map")
     store(id, value);
     AUSDK_RT_UNSAFE_END
@@ -560,7 +563,8 @@ OSStatus Effect::SetParameter(AudioUnitParameterID id, AudioUnitScope scope,
         request_latency();
     else if (id == gain_mode_parameter)
         request_gain_mode();
-    else if (id == mix_parameter && was_wet != (Globals()->GetParameterRT(mix_parameter) >= 100))
+    else if (id == mix_parameter &&
+             before_mix != mix_band(Globals()->GetParameterRT(mix_parameter)))
         request_status();
     return noErr;
 }

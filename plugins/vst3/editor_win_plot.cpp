@@ -240,6 +240,8 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
     double shares = 0;
     for (const auto& p : content_.panels)
         shares += p.share;
+    if (shares <= 0)
+        return rects;
     const int gaps = gap * static_cast<int>(content_.panels.size() - 1);
     double y = inside.top;
     for (const auto& p : content_.panels) {

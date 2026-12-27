@@ -750,9 +750,25 @@ Editor::Editor(Controller& owner) : EditorView(&owner) {
         context.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
         context.hModule = module;
         context.lpResourceName = MAKEINTRESOURCEW(2); // ISOLATIONAWARE_MANIFEST_RESOURCE_ID
-        wchar_t path[MAX_PATH] = {};
-        GetModuleFileNameW(module, path, MAX_PATH);
-        context.lpSource = path;
+        std::wstring path(MAX_PATH, L'\0');
+        while (true) {
+            const auto size =
+                GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+            if (!size) {
+                path.clear();
+                break;
+            }
+            if (size < path.size()) {
+                path.resize(size);
+                break;
+            }
+            if (path.size() >= 32768) {
+                path.clear();
+                break;
+            }
+            path.resize(path.size() * 2);
+        }
+        context.lpSource = path.empty() ? nullptr : path.c_str();
         s.context = CreateActCtxW(&context);
         WNDCLASSEXW window_class{};
         window_class.cbSize = sizeof window_class;
@@ -3664,14 +3680,21 @@ bool Editor::response_command(int id, int code, HWND control) {
 // (named with the smoothing chosen), Show Cursor, Show Paths, then Copy
 // Data; an item that does not apply to the view is greyed (plot_menu()).
 void Editor::plot_options_menu() {
-    HMENU menu = CreatePopupMenu();
-    if (!menu)
+    struct MenuGuard {
+        HMENU handle = nullptr;
+        ~MenuGuard() {
+            if (handle)
+                DestroyMenu(handle);
+        }
+    } menu{CreatePopupMenu()};
+    if (!menu.handle)
         return;
     for (const auto& item : plot_menu(response_, preferences_)) {
         const UINT state = (item.enabled ? 0 : MF_GRAYED) | (item.ticked ? MF_CHECKED : 0);
         switch (item.option) {
         case PlotOption::smoothing:
             if (HMENU sub = CreatePopupMenu()) {
+                MenuGuard sub_guard{sub};
                 constexpr UINT first = win::plot_smoothing_first;
                 constexpr UINT last = first + static_cast<UINT>(smoothings.size()) - 1;
                 for (UINT i = 0; i < smoothings.size(); ++i) {
@@ -3680,36 +3703,54 @@ void Editor::plot_options_menu() {
                     if (smoothings[i] == preferences_.smoothing)
                         CheckMenuRadioItem(sub, first, last, first + i, MF_BYCOMMAND);
                 }
-                if (!AppendMenuW(menu, MF_POPUP | state, reinterpret_cast<UINT_PTR>(sub),
-                                 wide(item.title).c_str()))
-                    DestroyMenu(sub);
+                if (AppendMenuW(menu.handle, MF_POPUP | state, reinterpret_cast<UINT_PTR>(sub),
+                                wide(item.title).c_str()))
+                    sub_guard.handle = nullptr;
             }
             break;
         case PlotOption::cursor:
-            AppendMenuW(menu, MF_STRING | state, win::plot_cursor, wide(item.title).c_str());
+            AppendMenuW(menu.handle, MF_STRING | state, win::plot_cursor, wide(item.title).c_str());
             break;
         case PlotOption::paths:
-            AppendMenuW(menu, MF_STRING | state, win::plot_paths, wide(item.title).c_str());
+            AppendMenuW(menu.handle, MF_STRING | state, win::plot_paths, wide(item.title).c_str());
             break;
         case PlotOption::copy:
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(menu, MF_STRING | state, win::plot_copy, wide(item.title).c_str());
+            AppendMenuW(menu.handle, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu.handle, MF_STRING | state, win::plot_copy, wide(item.title).c_str());
             break;
         }
     }
     RECT button;
     GetWindowRect(r_.options, &button);
-    addRef(); // The menu runs a modal loop, as Choose Filter's does.
-    ++modal_;
-    screen_readers_.menu_open(r_.options, true);
-    const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
-                                      button.left, button.bottom, 0, hwnd_, nullptr);
-    screen_readers_.menu_open(r_.options, false);
-    --modal_;
-    DestroyMenu(menu);
+    struct RefGuard {
+        Editor& editor;
+        explicit RefGuard(Editor& e) : editor(e) {
+            editor.addRef();
+        }
+        ~RefGuard() {
+            editor.release();
+        }
+    } keep{*this}; // The menu runs a modal loop, as Choose Filter's does.
+    int chosen = 0;
+    {
+        struct ModalGuard {
+            Editor& editor;
+            explicit ModalGuard(Editor& e) : editor(e) {
+                ++editor.modal_;
+                editor.screen_readers_.menu_open(editor.r_.options, true);
+            }
+            ~ModalGuard() {
+                editor.screen_readers_.menu_open(editor.r_.options, false);
+                --editor.modal_;
+            }
+        } modal{*this};
+        chosen = TrackPopupMenu(menu.handle, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
+                                button.left, button.bottom, 0, hwnd_, nullptr);
+    }
+    DestroyMenu(menu.handle);
+    menu.handle = nullptr;
     if (hwnd_ && chosen)
         plot_command(chosen);
-    release();
 }
 
 // A Plot options command, chosen in the menu or sent as WM_COMMAND; one
@@ -4383,10 +4424,28 @@ void Editor::choose_filter() {
         return;
     stop_choosing();
     const auto request = choose_requests_.start();
-    addRef();
-    ++modal_;
-    const auto chosen = dialog_.show(hwnd_, wide(words::choose_filter), wide(choose_button));
-    --modal_;
+    struct RefGuard {
+        Editor& editor;
+        explicit RefGuard(Editor& e) : editor(e) {
+            editor.addRef();
+        }
+        ~RefGuard() {
+            editor.release();
+        }
+    } keep{*this};
+    win::FileDialog::Chosen chosen;
+    {
+        struct ModalGuard {
+            int& count;
+            explicit ModalGuard(int& c) : count(c) {
+                ++count;
+            }
+            ~ModalGuard() {
+                --count;
+            }
+        } modal{modal_};
+        chosen = dialog_.show(hwnd_, wide(words::choose_filter), wide(choose_button));
+    }
     if (!chosen.opened) {
         log("Cannot open Choose Filter. Windows error " + hresult_text(chosen.result));
         MessageBeep(MB_OK);
@@ -4399,7 +4458,6 @@ void Editor::choose_filter() {
         } else if (!load(utf8(chosen.path)))
             MessageBeep(MB_OK);
     }
-    release();
 }
 
 void Editor::stop_choosing() {
@@ -4412,49 +4470,75 @@ void Editor::stop_choosing() {
 // Auto-Reload While Window Is Open, then the recent files ("room.cfg —
 // Filters") and Clear Recent Filters.
 void Editor::filter_menu() {
-    HMENU menu = CreatePopupMenu();
-    if (!menu)
+    struct MenuGuard {
+        HMENU handle = nullptr;
+        ~MenuGuard() {
+            if (handle)
+                DestroyMenu(handle);
+        }
+    } menu{CreatePopupMenu()};
+    if (!menu.handle)
         return;
     const std::string path = watch_.path();
     const UINT reloadable = path.empty() ? MF_GRAYED : 0;
     const std::wstring reload = wide(reload_title(path));
-    AppendMenuW(menu, MF_STRING, win::menu_choose, wide(words::choose_file).c_str());
+    AppendMenuW(menu.handle, MF_STRING, win::menu_choose, wide(words::choose_file).c_str());
     // PLUG-45: Try an Example, a submenu of the examples in this bundle;
     // none without them.
     const auto examples = try_entries(examples_);
     if (HMENU tries = examples.empty() ? nullptr : CreatePopupMenu()) {
+        MenuGuard tries_guard{tries};
         for (std::size_t i = 0; i < examples.size(); ++i)
             AppendMenuW(tries, MF_STRING, win::menu_example_first + i,
                         wide(examples[i].title).c_str());
-        if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(tries),
-                         wide(words::try_an_example).c_str()))
-            DestroyMenu(tries);
+        if (AppendMenuW(menu.handle, MF_POPUP, reinterpret_cast<UINT_PTR>(tries),
+                        wide(words::try_an_example).c_str()))
+            tries_guard.handle = nullptr;
     }
-    AppendMenuW(menu, MF_STRING | reloadable, win::menu_reload, reload.c_str());
-    AppendMenuW(menu, MF_STRING | reloadable | (watching_ ? MF_CHECKED : 0), win::menu_watch,
+    AppendMenuW(menu.handle, MF_STRING | reloadable, win::menu_reload, reload.c_str());
+    AppendMenuW(menu.handle, MF_STRING | reloadable | (watching_ ? MF_CHECKED : 0), win::menu_watch,
                 wide(words::auto_reload).c_str());
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu.handle, MF_SEPARATOR, 0, nullptr);
     const auto entries = recent_entries(recent_files());
     if (entries.empty()) {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(words::no_recent_filters).c_str());
+        AppendMenuW(menu.handle, MF_STRING | MF_GRAYED, 0, wide(words::no_recent_filters).c_str());
     } else {
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
+        AppendMenuW(menu.handle, MF_STRING | MF_GRAYED, 0,
                     wide(words::recent_filters).c_str()); // A heading.
         for (std::size_t i = 0; i < entries.size(); ++i)
-            AppendMenuW(menu, MF_STRING, win::menu_recent_first + i,
+            AppendMenuW(menu.handle, MF_STRING, win::menu_recent_first + i,
                         wide(entries[i].title).c_str());
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, win::menu_clear_recent,
+        AppendMenuW(menu.handle, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu.handle, MF_STRING, win::menu_clear_recent,
                     wide(words::clear_recent_filters).c_str());
     }
     RECT button;
     GetWindowRect(choose_, &button);
-    addRef(); // The menu runs a modal loop, as the file dialog does.
-    ++modal_;
-    const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
-                                      button.left, button.bottom, 0, hwnd_, nullptr);
-    --modal_;
-    DestroyMenu(menu);
+    struct RefGuard {
+        Editor& editor;
+        explicit RefGuard(Editor& e) : editor(e) {
+            editor.addRef();
+        }
+        ~RefGuard() {
+            editor.release();
+        }
+    } keep{*this}; // The menu runs a modal loop, as the file dialog does.
+    int chosen = 0;
+    {
+        struct ModalGuard {
+            int& count;
+            explicit ModalGuard(int& c) : count(c) {
+                ++count;
+            }
+            ~ModalGuard() {
+                --count;
+            }
+        } modal{modal_};
+        chosen = TrackPopupMenu(menu.handle, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
+                                button.left, button.bottom, 0, hwnd_, nullptr);
+    }
+    DestroyMenu(menu.handle);
+    menu.handle = nullptr;
     if (hwnd_ && chosen >= win::menu_recent_first &&
         static_cast<std::size_t>(chosen - win::menu_recent_first) < entries.size()) {
         // The file shown, even if another window changed the list meanwhile.
@@ -4468,7 +4552,6 @@ void Editor::filter_menu() {
     } else if (hwnd_ && chosen) {
         menu_command(chosen);
     }
-    release();
 }
 
 // A Choose Filter menu command, sent as WM_COMMAND or chosen in the menu (a
