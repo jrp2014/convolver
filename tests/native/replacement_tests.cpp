@@ -142,9 +142,9 @@ void waits_for_its_tail() {
     // One frame each side of the longest wait, and well past it. The filter
     // is a first tap and a last, so what it has not heard is exact.
     for (const std::size_t tail : {longest - 1, longest, longest + 1, longest + 4000}) {
-        std::vector<float> h(tail + 1);
-        h.front() = .5f;
-        h.back() = .25f;
+        std::vector<float> h{.5f};
+        h.resize(tail);
+        h.push_back(.25f);
         const auto b = mono(h);
         const auto input = noise(2 * longest + 6000);
         const std::size_t at = 100, heard = at + std::min(tail, longest);
