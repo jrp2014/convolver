@@ -39,9 +39,9 @@ rules that apply everywhere:
   with the ID** at once: that is the claim. Keep its **handoff note**
   current, push at every stopping point, and mark it ready once.
 - [Reuse local Git objects](docs/develop/workflow.md#isolated-checkouts)
-  for scratch work. [Follow CI in the background](docs/develop/workflow.md#following-ci-in-the-background)
-  with one owner for the result. Keep checking through completion when
-  asked to wait or when follow-up cannot survive the session.
+  for scratch work, and [follow CI in the background](docs/develop/workflow.md#following-ci-in-the-background)
+  with one owner, who stays until the result is verified unless reliable
+  follow-up outlives the session.
 - Ask jrp before deciding anything permanent or user-facing (identities,
   state/preset formats, `.cfg` syntax, licences, sound-changing defaults,
   shipped dependencies, publishing).
