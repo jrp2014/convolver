@@ -188,7 +188,7 @@ void every_processor_has_them() {
     require(done.restarted && first_frame(i.playing()) == expected, "a preset with a Latency");
     // Another filter.
     i.load(state(straight(.5f)), HostRequestKind::chosen_file);
-    require(settled(i.playing()) == Levels({0, .05f, .5f, .5f}), "another filter");
+    require(settled(i.playing()) == Levels({0, level(.05f), .5f, .5f}), "another filter");
 }
 
 // jrp, 26 December 2026: what a load does to settings the instance holds.
