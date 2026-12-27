@@ -1038,7 +1038,13 @@ void Controller::accepted_file(const LoadAnswer& answer) {
     // The component state now holds the file's filter: the host saves it
     // only if it knows the project changed. Edits reported for a preset's
     // settings tell a host without setDirty already.
-    if (setDirty(true) != kResultOk && !edited) {
+    if (edited)
+        setDirty(true);
+    else
+        project_changed();
+}
+void Controller::project_changed() {
+    if (setDirty(true) != kResultOk) {
         // VST3-17, a narrow fix: setDirty did not succeed, so the host may
         // not know the state changed. Audacity 4.0.2 offers no
         // IComponentHandler2 and, while the window stays open and playback
@@ -1055,6 +1061,18 @@ void Controller::accepted_file(const LoadAnswer& answer) {
         performEdit(latency_id, latency);
         endEdit(latency_id);
     }
+}
+Advice Controller::edit_outputs(const OutputEdit& edit) {
+    refresh_if_changed(); // As load_file().
+    OutputEdited done;
+    if (!with_processor([&](ProcessorLink& p) { done = p.edit_outputs(edit); }))
+        return {.problem = "Convolver's window has lost its connection to the plug-in",
+                .fix = "Close the window and open it again."};
+    if (done.project)
+        project_changed();
+    if (on_ui_thread())
+        refresh(false);
+    return std::move(done.refused);
 }
 double PLUGIN_API Controller::getGainReductionValueInDb() try {
     double db = 0;

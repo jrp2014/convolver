@@ -774,6 +774,106 @@ void in_words() {
                                      [](const auto& r) { return has(r.first, "Speaker sett"); }),
             "words for settings nobody made");
 }
+
+// What a window's edits do, each to the settings held when it arrives.
+void window_edits() {
+    using Kind = OutputEdit::Kind;
+    Instance i;
+    i.load(state(straight()));
+    const auto edit = [&](OutputEdit e) { return i.core.edit_outputs(e); };
+    const auto changed = [](const OutputEdited& e) { return e.refused.empty() && e.project; };
+    const auto unchanged = [](const OutputEdited& e) { return e.refused.empty() && !e.project; };
+    // What is neutral already does not count as adjusting an output.
+    for (const auto kind :
+         {Kind::mute, Kind::polarity, Kind::trim, Kind::delay, Kind::name, Kind::reset,
+          Kind::reset_all, Kind::solo, Kind::clear_solo, Kind::protect, Kind::note_read})
+        require(unchanged(edit({kind, 2})), "an edit that changes nothing");
+    require(i.core.filter.outputs() == HostOutputs{}, "nothing was adjusted");
+
+    require(changed(edit({Kind::mute, 1, true})) && changed(edit({Kind::trim, 0, false, -6})) &&
+                changed(edit({Kind::polarity, 3, true})) &&
+                changed(edit({Kind::name, 3, false, 0, "Right treble"})),
+            "edits");
+    require_text(i.log(), "Out 4, Right treble: inverted.");
+    const auto half = level(std::pow(10.F, -.3F));
+    require(settled(i.playing()) == Levels({half, 0, 1, -1}), "the edits play");
+    require(changed(edit({Kind::delay, 2, false, 1})) &&
+                i.core.filter.outputs().settings == Outputs{trimmed(-6),
+                                                            muted(),
+                                                            {"", 0, 1, false, false},
+                                                            {"Right treble", 0, 0, true, false}},
+            "each keeps the others");
+
+    // Solo is not the project's.
+    require(unchanged(edit({Kind::solo, 3, true})) && unchanged(edit({Kind::solo, 1, true})) &&
+                i.core.filter.outputs().soloed == std::vector<std::size_t>{1, 3},
+            "two soloed");
+    require(settled(i.playing()) == Levels({0, 0, 0, -1}), "a muted output stays silent soloed");
+    require(unchanged(edit({Kind::solo, 3, false})) &&
+                i.core.filter.outputs().soloed == std::vector<std::size_t>{1},
+            "one solo ended");
+    require(unchanged(edit({Kind::clear_solo})) && i.core.filter.outputs().soloed.empty(),
+            "every solo ended");
+
+    // Refused, changing nothing.
+    const auto before = i.core.filter.outputs();
+    for (const auto& e : std::vector<OutputEdit>{{Kind::trim, 0, false, 1},
+                                                 {Kind::trim, 0, false, std::nan("")},
+                                                 {Kind::delay, 0, false, 51},
+                                                 {Kind::name, 0, false, 0, "a\nb"},
+                                                 {Kind::mute, max_host_outputs, true}}) {
+        const auto done = edit(e);
+        require(!done.refused.empty() && !done.refused.fix.empty() && !done.project,
+                "an edit out of range");
+    }
+    require(i.core.filter.outputs() == before, "a refused edit changed something");
+
+    // Reset keeps the names, and that the project was adjusted.
+    require(changed(edit({Kind::reset, 1})) && !(*i.core.filter.outputs().settings)[1].muted &&
+                (*i.core.filter.outputs().settings)[0] == trimmed(-6),
+            "one output reset");
+    require(changed(edit({Kind::reset_all})), "all reset");
+    HostOutputSettings name;
+    name.name = "Right treble";
+    require(i.core.filter.outputs().settings == Outputs{{}, {}, {}, name} &&
+                settled(i.playing()) == Levels(4, 1),
+            "a name outlives a reset");
+    require(changed(edit({Kind::name, 3})) && i.core.filter.outputs().settings == Outputs{{}} &&
+                version(saved(i.core.filter)) == 7,
+            "neutral again, and saved so");
+
+    // The box, and a load's note.
+    require(changed(edit({Kind::protect, 0, true})) && unchanged(edit({Kind::protect, 0, true})) &&
+                changed(edit({Kind::protect})) && i.core.filter.outputs().never_unfiltered == false,
+            "the box");
+    require(changed(edit({Kind::mute, 0, true})), "a mute");
+    i.load(state(straight(), Outputs{{}}));
+    const auto revision = i.core.filter.revision();
+    require(!i.core.filter.outputs_note().empty() && unchanged(edit({Kind::note_read})) &&
+                i.core.filter.outputs_note().empty() && i.core.filter.revision() != revision,
+            "a note read");
+}
+
+// An edit as the Audio Unit's window sends it.
+void encoded_edits() {
+    const OutputEdit edit{OutputEdit::Kind::delay, 255, true, 12.5, "Left"};
+    const auto bytes = encode_output_edit(edit);
+    require(decode_output_edit(bytes) == edit &&
+                decode_output_edit(encode_output_edit({})) == OutputEdit{},
+            "an edit does not read back");
+    for (std::size_t n = 0; n + 4 < bytes.size(); ++n)
+        require(!decode_output_edit(std::string_view(bytes).substr(0, n)), "an edit cut short");
+    const auto with = [&](std::size_t at, char value) {
+        auto other = bytes;
+        other[at] = value;
+        return decode_output_edit(other).has_value();
+    };
+    require(!with(0, 2) && !with(1, 11) && !with(1, '\xff') && !with(2, 2) && !with(4, 1) &&
+                !with(10, 1),
+            "a damaged edit was read");
+    require(!decode_output_edit(bytes + std::string(max_output_name_bytes, 'x')),
+            "a name too long was read");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -797,6 +897,8 @@ int main(int argc, char** argv) {
             {"sizes", sizes},
             {"refusals", refusals},
             {"in_words", in_words},
+            {"window_edits", window_edits},
+            {"encoded_edits", encoded_edits},
         },
         argc, argv);
     if (failed)

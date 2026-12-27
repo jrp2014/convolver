@@ -2191,6 +2191,9 @@ void encoding() {
     r.gain_played = "-7.3";
     r.gain_played_db = -7.25;
     r.log_written = false;
+    r.speaker_settings = {
+        {{{"Left treble", -3.5, .25, true, false}, {}, {"", 0, 0, false, true}}}, {1, 2}, true};
+    r.outputs_note = "The project or preset unmuted Out 1.";
     const auto bytes = encode_report(r);
     const auto back = decode_report(bytes);
     require(back && *back == r, "the report does not read back as written");
@@ -2226,6 +2229,17 @@ void encoding() {
         require(at != std::string::npos && decode_report(text), "the gain played not found");
         text.replace(at, 8, new_bytes);
         require(!decode_report(text), "a gain played that is not finite was read");
+    }
+    // EDGE-20: speaker settings no instance could hold are refused, since a
+    // window acts on them.
+    for (const auto& wrong : std::vector<HostOutputs>{
+             {{{{"", 1, 0, false, false}}}, {}, std::nullopt},
+             {{{{"", 0, std::numeric_limits<double>::quiet_NaN(), false, false}}}, {}, {}},
+             {std::vector<HostOutputSettings>{}, {}, std::nullopt},
+             {std::nullopt, {2, 1}, std::nullopt}}) {
+        HostReport speakers;
+        speakers.speaker_settings = wrong;
+        require(!decode_report(encode_report(speakers)), "impossible speaker settings were read");
     }
     // A list count no bytes could hold is refused before anything is
     // allocated for it.

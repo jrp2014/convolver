@@ -1015,7 +1015,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
-    for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
+    for (std::size_t c = 0; c < m.outputs.size() && c < rows_; ++c) {
         const auto& o = m.outputs[c];
         OutputMeterRow row;
         // Just after Clear Peaks the level can still be high from before
@@ -1032,15 +1032,15 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
         }
         content.rows.push_back(std::move(row));
     }
-    if (m.outputs.size() > meter_rows) {
+    if (m.outputs.size() > rows_) {
         OutputMeterRow more;
-        const auto rest = m.outputs.size() - meter_rows;
-        for (std::size_t c = meter_rows; c < m.outputs.size(); ++c) {
+        const auto rest = m.outputs.size() - rows_;
+        for (std::size_t c = rows_; c < m.outputs.size(); ++c) {
             more.active =
                 more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
         }
         more.name =
-            "Out " + std::to_string(meter_rows + 1) + " to Out " + std::to_string(m.outputs.size());
+            "Out " + std::to_string(rows_ + 1) + " to Out " + std::to_string(m.outputs.size());
         more.level = more_outputs(rest);
         content.rows.push_back(std::move(more));
     }

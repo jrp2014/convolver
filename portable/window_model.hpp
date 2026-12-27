@@ -735,12 +735,15 @@ std::vector<HostReference> technical_details(const std::vector<HostReference>& r
 class OutputMeterReader {
   public:
     using Clock = std::chrono::steady_clock;
+    // `rows`: the outputs with a row of their own (meter_rows).
+    explicit OutputMeterReader(std::size_t rows = meter_rows) : rows_(rows) {}
     // `meters`: the playing processor's, or nullopt when none plays. `now`
     // is for tests.
     OutputMeterContent read(const std::optional<HostMeters>& meters,
                             Clock::time_point now = Clock::now());
 
   private:
+    std::size_t rows_;
     std::optional<std::uint64_t> frames_;
     Clock::time_point changed_;
     // EDGE-23: the Processing time lines given, the calls they counted and

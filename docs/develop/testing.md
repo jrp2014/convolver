@@ -67,7 +67,7 @@ failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
 `native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
-`native.host_report`,
+`native.host_report`, `native.outputs_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
 `native.journeys`, `native.try_examples`,
 `vst3.adapter`, `au.adapter` and `lv2.adapter` use it. To run a long case as a CTest test
@@ -597,8 +597,13 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   them from its first frame, that a load lifts nothing until the filter
   before has gone, from its delay too (every frame, at several latencies,
   delays and callback sizes),
-  what a project saves, the refusals, and what
-  Status, the log and the report say.
+  what a project saves, the refusals, what
+  Status, the log and the report say, and a window's edits.
+- `native.outputs_view`: what every system's window shows of them and what an
+  action there sends (EDGE-20): each row's name, adjustments and label for a
+  screen reader, more outputs than the levels list, values as people type
+  them and why one is refused, the questions asked first, and the notices for
+  a solo and for what a load did.
 - `native.playing_processor`: the playing processor's ownership
   (`PlayingProcessor`, PLUG-39 step 3) with a probe that records its own
   destruction: a reader adopts the newest offer; the control side returns

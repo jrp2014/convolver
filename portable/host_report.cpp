@@ -1175,6 +1175,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     }
     // EDGE-20: what each output does after the filter, whatever filter plays.
     const auto& own = filter.outputs();
+    r.speaker_settings = own;
+    r.outputs_note = filter.outputs_note();
     const auto rate = host ? host->sample_rate : 0;
     const auto count = c ? c->input_channels == 1 && c->output_channels == 1 && host
                                ? host->outputs
@@ -1241,7 +1243,7 @@ std::string fact_text(const HostFact& f) {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 9; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 10; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -1308,6 +1310,23 @@ class ReportWriter {
             text(o.feed);
         }
         return true;
+    }
+    bool speakers(const HostOutputs& o) {
+        flag(o.settings.has_value());
+        number(o.settings ? o.settings->size() : 0);
+        for (std::size_t c = 0; o.settings && c < o.settings->size(); ++c) {
+            const auto& s = (*o.settings)[c];
+            text(s.name);
+            number(std::bit_cast<std::uint64_t>(s.trim_db));
+            number(std::bit_cast<std::uint64_t>(s.delay_ms));
+            flag(s.inverted);
+            flag(s.muted);
+        }
+        number(o.soloed.size());
+        for (const auto c : o.soloed)
+            number(c);
+        flag(o.never_unfiltered.has_value());
+        return flag(o.never_unfiltered.value_or(false));
     }
     bool pairs(const std::vector<std::pair<std::string, std::string>>& list) {
         number(list.size());
@@ -1415,6 +1434,40 @@ class ReportReader {
         return std::ranges::all_of(
             list, [&](HostOutput& o) { return text(o.name) && text(o.speaker) && text(o.feed); });
     }
+    // Nothing HostFilter could not hold: a window acts on these.
+    bool speakers(HostOutputs& o) {
+        bool present = false, on = false;
+        std::uint64_t n = 0;
+        if (!flag(present) || !count(n, 5 * 8)) // A length, two values and two flags.
+            return false;
+        std::vector<HostOutputSettings> settings(static_cast<std::size_t>(n));
+        for (auto& s : settings) {
+            std::uint64_t trim = 0, delay = 0;
+            if (!text(s.name) || !number(trim) || !number(delay) || !flag(s.inverted) ||
+                !flag(s.muted))
+                return false;
+            s.trim_db = std::bit_cast<double>(trim);
+            s.delay_ms = std::bit_cast<double>(delay);
+        }
+        if (present ? !output_settings_error(settings).empty() : n != 0)
+            return false;
+        if (present)
+            o.settings = std::move(settings);
+        if (!count(n, 8))
+            return false;
+        for (; n; --n) {
+            std::uint64_t c = 0;
+            if (!number(c) || (!o.soloed.empty() && c <= o.soloed.back()) ||
+                !std::in_range<std::size_t>(c))
+                return false;
+            o.soloed.push_back(static_cast<std::size_t>(c));
+        }
+        if (!flag(present) || !flag(on) || (on && !present))
+            return false;
+        if (present)
+            o.never_unfiltered = on;
+        return true;
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -1452,8 +1505,9 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
            io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
            io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
-           io.outputs(r.outputs) && io.text(r.log_path) && io.flag(r.log_written) &&
-           io.status(r.playback_status) && io.text(r.refusal_advice);
+           io.outputs(r.outputs) && io.speakers(r.speaker_settings) && io.text(r.outputs_note) &&
+           io.text(r.log_path) && io.flag(r.log_written) && io.status(r.playback_status) &&
+           io.text(r.refusal_advice);
 }
 } // namespace
 

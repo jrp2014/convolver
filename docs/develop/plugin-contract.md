@@ -1123,8 +1123,8 @@ and words its notes alike.
 EDGE-20 ([design](../project/plans/2026-12-26-outputs-panel.md)). Each instance
 holds its outputs' settings (name, trim, delay, polarity, mute), the outputs
 soloed and **Never play unfiltered sound** in `HostFilter` (`HostOutputs`,
-`outputs()`), because LV2 has no `HostInstance`. No window sets them yet: they
-arrive with a project or a preset.
+`outputs()`), because LV2 has no `HostInstance`. They arrive with a project or a preset;
+the VST3 plug-in and the Audio Unit also take a window's edits, which no window sends yet.
 
 - **They belong to the output number,** not to the filter, as they describe
   the speaker wired to each. A filter with fewer outputs keeps the rest for
@@ -1164,13 +1164,24 @@ arrive with a project or a preset.
   or a filter so large that the project would pass 64 MiB with them. A
   restored state is refused in the same way when the settings the instance
   keeps would not fit beside it.
+- **A window sends what the user did,** not every setting (`OutputEdit`), and
+  `HostInstance::edit_outputs()` applies it to the settings held when it
+  arrives. So an edit made from an older report, or two made close together,
+  never undo each other. It goes through `Controller::edit_outputs()` in
+  VST3 and `edit_outputs_property` in the Audio Unit, and waits while a load
+  prepares a filter, so that a mute is never lost. The host then hears that
+  the project changed, as after a file is chosen, but not for a solo or for
+  an edit that changed nothing. The report carries the settings back
+  (`HostWindowFacts::speaker_settings`).
 - **LV2 saves no file path beside them**, because an earlier LV2 plug-in
   would play that file without its mutes
   ([version 7](plugin-state-format.md#version-7)).
 
 `native.output_settings` checks these rules on the shared code, and the
 `output_settings_state` case of `vst3.adapter`, `lv2.adapter` and `au.adapter`
-checks that each format saves, restores and plays them.
+checks that each format saves, restores and plays them. `window_output_edits`
+in `vst3.adapter` and `au.adapter` checks a window's edits, and
+`native.outputs_view` what a window shows of them and sends.
 
 ## Channel layouts
 

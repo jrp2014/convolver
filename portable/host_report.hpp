@@ -167,6 +167,10 @@ struct HostWindowFacts {
     std::vector<HostReference> reference;
     // PLUG-102: each output, in order, as the reference lines list them.
     std::vector<HostOutput> outputs;
+    // EDGE-20: what the instance does with its outputs, and what the last
+    // load did to that which the user should know (HostFilter::outputs_note()).
+    HostOutputs speaker_settings;
+    std::string outputs_note;
     std::string log_path; // UTF-8; empty when there is none.
     // The two as one note, as the text report gives it ("Filter note").
     std::string filter_note() const {

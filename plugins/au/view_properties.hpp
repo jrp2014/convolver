@@ -63,4 +63,10 @@ inline constexpr AudioUnitPropertyID stop_response_property = 64008;
 // file chosen anew can when it is far too loud (HostInstance::LoudFile).
 // Listeners are told of load_property.
 inline constexpr AudioUnitPropertyID reload_property = 64009;
+// EDGE-20: write-only, global. A CFDataRef holding encode_output_edit()
+// (portable/output_settings.hpp): what the user did to the outputs in the
+// window. The result shows in the report. An error when it was refused, as
+// output_edit_error() says before it is sent, or because the project could no
+// longer be saved. Waits while a load prepares a filter, so a mute is never lost.
+inline constexpr AudioUnitPropertyID edit_outputs_property = 64010;
 } // namespace convolver::au
