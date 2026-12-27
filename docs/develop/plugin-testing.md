@@ -1284,10 +1284,23 @@ runs on 9.0; on 9.11, 24 and 27 of 30 session creations and 4 and 12 of
 the test also fails if glibc prints that message on standard error even
 when the process exits with status zero.
 
+Before each Ardour process, the test removes `session_port.rc`, in which
+the process before it left where Ardour's audition, click and timecode
+ports were connected (TEST-13). When Ardour 9.11 has read that file, its
+audio backend's thread rewrites the record in
+`Session::update_misc_port_state` while the main thread writes it out in
+`Session::save_misc_port_state`, with no lock between them, and the process
+can end with signal 11 as `ardour9-new_session` saves its new session: 19
+of 240 session creations with a `usleep(0)` preloaded into both threads'
+work on the record, none of 240 without the file (27 December 2026). A
+process with no such file to read keeps no record to rewrite. jrp reported
+it to Ardour ([issue 10610](https://tracker.ardour.org/view.php?id=10610)).
+It does not explain the two crashes CI saw in `ardour9-lua` on 25 December:
+they came while it reopened a session, which saves none, and their cause is
+not known.
+
 In CI, a process that crashes (signal 11 or 6, for example) leaves a core
-dump, and the test prints every thread's stack from it with gdb (TEST-13:
-Ardour 9.11's tools now and then end with signal 11 as they start, too
-rarely to repeat outside CI).
+dump, and the test prints every thread's stack from it with gdb (TEST-13).
 The [Ardour action](../../.github/actions/ardour/action.yml) sends core
 dumps to a folder it names in `CONVOLVER_ARDOUR_CORES` and installs gdb;
 before the first case, the test crashes a `sleep` on purpose and warns if
