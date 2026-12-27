@@ -1073,6 +1073,10 @@ if(CONVOLVER_BUILD_TESTS)
         # at once, so each check counted as two had waited for the end of
         # the run and then run alone.
         set_tests_properties(${consumer_builds} PROPERTIES PROCESSORS 2)
+        # This one compiles the whole library: 113 to 119 s on Windows CI, and
+        # more than 180 s on a runner where other tests took up to twice as
+        # long as usual (27 December 2026).
+        set_tests_properties(packaging.consumer.source-core PROPERTIES TIMEOUT 400)
         # The source-tree build is the longest consumer (18 s in a Linux
         # sanitizer build): as a two-CPU test it started only at the end of
         # the run, which then waited for it alone. Counted as one CPU, with a
