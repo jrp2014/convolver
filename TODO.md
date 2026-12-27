@@ -18,9 +18,11 @@ cosmetic deduplication after the current wave (#857 to #866), finish editor
 stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
 and a quieter Latency row), get a real independent newcomer walkthrough
 (REL-3), merge the Linux window prototype (#777) after his trial of it on an
-Ubuntu desktop, hold the rest of the Linux window (VST3-13) and CLAP (#766)
+Ubuntu desktop, hold CLAP (#766)
 until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
-`main` CI (#818) parked for now.
+`main` CI (#818) parked for now. The prototype merged on 27 December 2026,
+and the Linux window is being made ready for release (VST3-13), so that
+its absence stops being a limitation.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -77,7 +79,8 @@ platforms and formats until the window and feature set settle.
 | 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
-| 8 | **PLUG-112**, **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window beyond its prototype (PLUG-112, #777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
+| 8 | **HOST-2**, **LV2-12** | Held platform work: CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model |
+| Alongside | **VST3-13** | The Linux window in released packages: a small window (file choice, the main controls, status) from the Qt 6 or GTK 4 window program, VST3 first | Ends "no window on Linux" as a limitation (jrp, 26 December 2026); the window programs only show the shared model, so the steps above do not wait for it |
 
 ### Engineering hygiene and passive watches
 
@@ -88,7 +91,7 @@ Fitted alongside the phases above without resuming cosmetic deduplication
 | --- | --- | --- |
 | **PLUG-104**, **PLUG-106**, **VST3-41** | Split `host_report.cpp` (assembly, codec, text), reuse idle `FileWatch` worker, make `Bridges::table()` teardown-safe | Genuine lifetime and boundary fixes from the 19 December review |
 | **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
-| **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28** | Passive flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults, Linux `vst3.editor` stopped at its time limit) | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -152,6 +155,14 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 
 <a id="user-experience-and-distribution"></a>
 
+- [ ] **VST3-13 — Editor window on Linux.** Step 3 of the
+  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
+  the small window in the released Linux package, VST3 first, from the
+  Qt 6 window program or the GTK 4 one where Qt cannot run. **Done when**
+  the package built where releases are built carries both programs, a
+  clean Ubuntu desktop opens the window in REAPER and Ardour, scanning and
+  rendering work with no display, the guides describe it, and jrp's
+  Ubuntu desktop trial passes against the release candidate.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Runs on the
   first release with PLUG-119 so the newcomer meets the simpler first use
   (includes PLUG-102's newcomer walkthrough). Someone who wrote neither the
@@ -259,22 +270,6 @@ and the loading-responsiveness history remain
 [archived](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding)
 and in [load timing](docs/develop/load-timing.md).
 
-- [ ] **PLUG-112 — Prototype the Linux window as a separate window
-  program.** Step 1 of the
-  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps),
-  in #777: an opt-in build, which no release ships, of a window program
-  that the VST3 plug-in starts and the host shows inside its plug-in
-  window, with a Qt 6 and a GTK 4 face. CI opens, uses, closes and reopens
-  each; both were tried in Ardour 9 on jrp's Ubuntu desktop on 26 December
-  2026. **Remains:** REAPER, a Plasma session and the web face
-  ([the checks](docs/project/plans/2026-12-22-linux-plugin-window.md#what-step-1-checks-in-real-hosts)),
-  then jrp's choice of face, or the fallback, for VST3-13.
-- [ ] **VST3-13 — Editor window on Linux.** The prototype (PLUG-112, #777),
-  which no release builds, merges after jrp's trial on an Ubuntu desktop. The rest
-  waits until PLUG-119, EDGE-4 and EDGE-20 settle; weigh a lean file-chooser,
-  status and controls window against mirroring the full plotting UI in a
-  third toolkit
-  ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
 - [ ] **HOST-2 — CLAP plug-in adapter.** Held in draft (#766) until EDGE-4
   and EDGE-20 land, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
@@ -321,6 +316,11 @@ plus active CI checks and passive flake watches.
   Seen six times 22–26 December 2026 (including `ardour9-new_session` with no
   plug-in); CI now keeps core dumps and prints gdb backtraces (#861). Report
   to Ardour when a backtrace lands, or close at the end of March 2027.
+- [ ] **TEST-28 — Watch: Linux `vst3.editor` stopped at its time limit.**
+  Seen once in three runs on jrp's Ubuntu 26.04 Arm machine (27 December
+  2026), after its main cases, with nothing reported
+  ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known)).
+  Close if not seen again by the end of March 2027.
 
 ## Documented limitations
 

@@ -7,7 +7,11 @@ cloud container and from the toolkits' own sources; it revisits the Linux
 part of the [plan of 10 November 2026](2026-11-10-windows-linux-plugin-windows.md).
 jrp chose on 22 December 2026 to prototype the window as a separate window
 program with Qt 6, GTK 4 and web faces
-([decision](../decisions.md#direction)): that is step 1 below, PLUG-112.
+([decision](../decisions.md#direction)): that is step 1 below, PLUG-112,
+which merged on 27 December 2026 (pull request 777). On 26 December 2026
+he chose both native faces for the released window, the Qt 6 one
+preferred, and dropped the web page ([decisions](#decisions)): steps 3
+and 4 are the work now (VST3-13).
 
 **In short:** Build the Linux window from the desktop's own controls, Qt 6 or GTK 4, in a small program of its own, which the plug-in starts and the host shows inside its plug-in window. Prove that in real hosts with a three-control prototype before writing the full window. VSTGUI stays the fallback, not the first choice.
 
@@ -367,9 +371,9 @@ Each step is its own pull request. Step 1 touches no macOS or Windows code and s
 
 | Step | Delivers | Checked by | When |
 | --- | --- | --- | --- |
-| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its requests, to the [ownership rules](#who-owns-what). The Qt 6 face first, through one whole journey in a real host; the GTK 4 face and the web page after it (jrp, 22 December 2026). The GTK 4 face was added on 25 December, before the Qt 6 face is merged (jrp, 24 December). An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Started 22 December 2026 (PLUG-112) |
-| 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. On 24 December 2026 he chose the window program over a VSTGUI view, from [both tried side by side](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md); the face is still to pick, with [the two side by side](#the-two-faces-side-by-side) since 25 December. | The record of step 1 | After step 1 |
-| 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. The program in the Linux package, the install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. A clean desktop, and a container with no display. The [journeys below](#what-counts-as-working-in-a-real-host) in a real host. | After step 2 |
+| 1. Prototype | The window program with the top line only: what plays, **Choose Filter…**, **Bypass** and the refusal text. VST3 glue that starts it, places it in the host's window and answers its requests, to the [ownership rules](#who-owns-what). The Qt 6 face first, through one whole journey in a real host; the GTK 4 face and the web page after it (jrp, 22 December 2026). The GTK 4 face was added on 25 December, before the Qt 6 face is merged (jrp, 24 December). An opt-in build. | CI under a virtual X display: open, click, type, close, reopen, two instances, the host closing first, the program killed. The accessibility list as Orca reads it. Pictures kept. Then REAPER, Ardour, Qtractor and Carla on a Linux desktop, each [check below](#what-step-1-checks-in-real-hosts) recorded with the host's version and the session type. | Merged 27 December 2026 (PLUG-112, pull request 777). REAPER, a Plasma session and a hand on a real pointer and keyboard were not reached: they are step 3's checks now. The web page was dropped |
+| 2. Choose | jrp picks the face from step 1's record, or falls back to VSTGUI if neither sits reliably in REAPER and Ardour. On 24 December 2026 he chose the window program over a VSTGUI view, from [both tried side by side](../../archive/test-results/2026-12-24-linux-window-vstgui-trial/README.md); with [the two faces side by side](#the-two-faces-side-by-side) and his [trial on an Ubuntu desktop](../../archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md), he chose both on 26 December: the Qt 6 program preferred, the GTK 4 one where Qt cannot run, and no web page. | The record of step 1 | Done 26 December 2026 |
+| 3. The small VST3 window | The stable frame without its middle: the top line, and the playback bar with Gain, Gain mode, Mix and Latency. A spoken result for a screen reader when a load finishes. Both programs in the Linux package, built against the system's Qt 6 and GTK 4 and shipping neither: the plug-in starts the Qt 6 program, the GTK 4 one where Qt cannot run, and says plainly when neither can, staying usable through the host's controls. The install and window guides, the Status advice. | The VST3 adapter and audio comparisons with and without the window. Both programs built where releases are built (Ubuntu 22.04). A clean desktop, and a container with no display. The [journeys below](#what-counts-as-working-in-a-real-host) in REAPER and Ardour, which gate the release, with Qtractor and Carla recorded. jrp's Ubuntu desktop trial against the release candidate, REAPER included where it is installed. | Started 27 December 2026 (VST3-13) |
 | 4. LV2 | The same program from an LV2 window, for hosts that embed one. | First [which hosts need it](#what-step-4-checks-first). Then Jalv, Carla, Qtractor and Ardour. The plug-in with no window, PipeWire included, unchanged. | After step 3 |
 | 5. The workspace | Response, Speakers and Details between the two bars, from the shared window model. | The window model's tests, pictures and the accessibility list in CI, the same host journeys as macOS and Windows. | Once the stable frame, filter banks and the Outputs panel have settled on macOS and Windows |
 | 6. CLAP | The same program from the CLAP adapter. | With that adapter's checks. | When CLAP resumes |
@@ -391,7 +395,7 @@ The trial's stand-in host had one window of a fixed size, and the window it was 
 
 The outside review of 22 December 2026 asked for the resizing, scaling and XWayland dialog checks by name.
 
-Recorded so far: Ardour 8.4 and an unreleased Ardour 9 snapshot with the Qt 6 face (22 December 2026), and on 26 December both faces in Ardour 8.4, Carla 2.5.8 and Qtractor 1.7.1, the whole journey in GNOME's and KDE's Wayland sessions, the desktop portal's file dialog, and Orca ([the record](../../archive/test-results/2026-12-26-linux-window-desktops/README.md)). All of that was on a cloud machine with no screen, sound or input devices. The same day both faces were tried in a GNOME session on an Ubuntu 26.04 desktop (a virtual machine, 64-bit Arm) with Ardour 9 playing through the plug-in ([the record](../../archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md)): the filter was recorded playing, Bypass and the keyboard after the dialog worked in both, and with the Qt 6 face GNOME's own scaling at 125% and 200% was tried and a saved session reopened as it was. Two automated tests of the GTK 4 face failed there, which led to pixels that GTK 4.22's Cairo renderer leaves behind with Noto Sans at 10 points, the font the tests drew with; the face now draws its windows whole. Still owed: REAPER, a Plasma session, a hand on a real pointer and keyboard, and in each host two instances and a project reverted with the window open.
+Recorded so far: Ardour 8.4 and an unreleased Ardour 9 snapshot with the Qt 6 face (22 December 2026), and on 26 December both faces in Ardour 8.4, Carla 2.5.8 and Qtractor 1.7.1, the whole journey in GNOME's and KDE's Wayland sessions, the desktop portal's file dialog, and Orca ([the record](../../archive/test-results/2026-12-26-linux-window-desktops/README.md)). All of that was on a cloud machine with no screen, sound or input devices. The same day both faces were tried in a GNOME session on an Ubuntu 26.04 desktop (a virtual machine, 64-bit Arm) with Ardour 9 playing through the plug-in ([the record](../../archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md)): the filter was recorded playing, Bypass and the keyboard after the dialog worked in both, and with the Qt 6 face GNOME's own scaling at 125% and 200% was tried and a saved session reopened as it was. Two automated tests of the GTK 4 face failed there, which led to pixels that GTK 4.22's Cairo renderer leaves behind with Noto Sans at 10 points, the font the tests drew with; the face now draws its windows whole. On 27 December the fixed build's twelve automated tests passed there on a second run; in the first, `vst3.editor` was stopped at its time limit, for a cause not found (TEST-28). Still owed, as checks of step 3: REAPER, a Plasma session, a hand on a real pointer and keyboard, and in each host two instances and a project reverted with the window open.
 
 ### What counts as working in a real host
 
@@ -470,18 +474,30 @@ jrp chose to add the GTK 4 face first. It was rewritten from `237b2dc` to
 the messages and behaviour the Qt 6 face has since, and is in the
 prototype from 25 December, [beside the Qt 6 face](#the-two-faces-side-by-side).
 It compiles with GTK's deprecation warnings silenced for its file. At that point the
-pull request stayed a draft. The web page still follows.
+pull request stayed a draft. The web page was still to follow then.
 
-Still open, for step 2, with step 1's record in hand:
+On 26 December 2026, after his trial of both faces on an Ubuntu desktop,
+jrp asked for the Linux window to be made ready for release, so that its
+absence stops being a limitation, and settled what step 2 had left open:
 
-1. **The face.** Route 1 with Qt 6 or GTK 4, or route 2, the web page in
-   the same program.
-2. **The toolkit as a requirement of the Linux window.** It is the
-   desktop's copy, not shipped. Without it the plug-in still loads and
-   plays, and the host's controls remain. The Linux package gains a second
-   program beside each plug-in.
-3. **Whether to stop at the compact window.** The [proposal above](#a-compact-window-as-the-stopping-point): steps 3 and 4 only, until Linux desktop users ask for more.
-4. **Whether the chooser, name and status are enough for a first release**, if a host hides its own controls once a plug-in has a window. Step 3 as planned includes the four settings for that reason.
+- **Both faces, Qt 6 preferred,** the GTK 4 program where Qt cannot run.
+  Qt 6 is not part of a stock Ubuntu desktop (it is in `universe`),
+  GTK 4 is (in `main`).
+- **The system's libraries.** Neither toolkit is shipped, and the plug-in
+  stays usable without either.
+- **No web page.** Route 2 is dropped, which reverses its place in the
+  choice of 22 December.
+- **One shared model and one set of behavioural tests** for both
+  programs, to keep what is written twice small.
+- **The first release's scope:** the small window of step 3, VST3 first
+  and LV2 afterwards, with hosts in a sandbox deferred. His Ubuntu
+  desktop trial stays as a check before a release, with REAPER where it
+  is installed.
+
+Still open: whether to stop at the compact window. The
+[proposal above](#a-compact-window-as-the-stopping-point) is steps 3 and
+4 only, until Linux desktop users ask for more; the first release's
+scope is that, and step 5 has no date.
 
 Decided on 22 December 2026: this is the one plan for VST3-13 and LV2-6. The filter chooser proposal of 21 December 2026 (pull request 770), which recommended a small VSTGUI view with a desktop-portal dialog, is closed, with its material carried here: [choosing a filter](#choosing-a-filter), the [plug-ins compared](#convolution-plug-ins-with-a-window), the checks for [real hosts](#what-counts-as-working-in-a-real-host) and for [LV2](#what-step-4-checks-first), and VSTGUI kept as the fallback. Both items stay open.
 
@@ -497,9 +513,9 @@ The two agree on what to build first and how to test it: a small window with **C
 
 - **21 December 2026, native controls with the layout policy in shared C++.** Consistent: Qt or GTK is a third native toolkit, and the shared C++ model runs in the plug-in and supplies the text for both faces.
 - **21 December 2026, a custom vector interface is too much accessibility work.** This is the case against VSTGUI on Linux, where it has no accessibility at all.
-- **21 December 2026, a WebView is worth a prototype only if demand justifies it.** Route 2 is that prototype. Step 1 includes it at small cost because the two faces share everything else.
+- **21 December 2026, a WebView is worth a prototype only if demand justifies it.** Route 2 was that prototype, planned for step 1 and never built: jrp dropped it on 26 December 2026.
 - **24 October and 10 November 2026, no GTK or Qt inside a host.** Kept: the toolkit never enters the host's process.
-- **10 November 2026, the Linux window waits until Linux VST3 users ask.** Step 1 runs ahead of that, as it ships nothing and settles the route; steps 3 onwards still wait for jrp's word.
+- **10 November 2026, the Linux window waits until Linux VST3 users ask.** Step 1 ran ahead of that, as it shipped nothing and settled the route; jrp gave the word for steps 3 and 4 on 26 December 2026.
 
 ## Sources
 

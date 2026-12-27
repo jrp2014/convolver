@@ -157,6 +157,70 @@ all passed; and on the copy of Ubuntu 26.04, with `fonts-noto-core`,
 under Openbox and in GNOME's Wayland session, the GTK face in KDE's, and
 the Qt face with GTK's file dialog, ten journeys, all passed.
 
+## The fixed build there, 27 December 2026
+
+jrp ran the script's `prepare` again on the same machine with the source
+at `79c7e9f`, pull request 777's last commit: the build and the twelve
+automated window tests, twice, without the steps by hand. In his words:
+"All 12 tests passed on the full retry", "Both previously failing GTK
+tests passed twice", and "The first run had a separate `vst3.editor`
+timeout after 180 seconds. It passed in 35.84 seconds on retry. The
+cause remains unconfirmed."
+
+The first run's results, from its `ctest.txt` (two tests at a time):
+
+```text
+ 1/12 Test #77: window.face.gtk4.100 .............   Passed   40.91 sec
+ 2/12 Test #81: window.face.gtk4.wayland .........   Passed   48.54 sec
+ 3/12 Test #78: window.face.gtk4.150 .............   Passed   39.83 sec
+ 4/12 Test #79: window.face.gtk4.200 .............   Passed   40.49 sec
+ 5/12 Test #82: window.face.qt6.gtk-dialog .......   Passed   36.84 sec
+ 6/12 Test #80: window.face.qt6.wayland ..........   Passed   38.54 sec
+ 7/12 Test #76: window.face.qt6.200 ..............   Passed   37.85 sec
+ 8/12 Test #75: window.face.qt6.150 ..............   Passed   37.52 sec
+ 9/12 Test #74: window.face.qt6.100 ..............   Passed   38.19 sec
+10/12 Test #69: window.program ...................   Passed    2.91 sec
+11/12 Test #73: window.headless ..................   Passed    0.06 sec
+12/12 Test #72: vst3.editor ......................***Timeout 180.09 sec
+Maximum number of clients reached
+```
+
+The retry's files were not sent: what is known of it is jrp's summary
+above.
+
+### The stopped test: what is known
+
+Observed:
+
+- `vst3.editor` was stopped by CTest at its limit of 180 seconds, having
+  printed one line, `Maximum number of clients reached`, and no failure.
+- The other eleven tests took their usual times, the one that ran beside
+  its first half minute included, and `vst3.editor` took 36 seconds in
+  this machine's two other runs (the trial of 26 December and the retry).
+
+Shown on the cloud machine:
+
+- That line is expected. Every passing run prints it once, from the case
+  `full-server`, which fills the test's own X server (an Xvfb limited to
+  64 clients) and has the plug-in refused a connection.
+- `full-server` is the first of the cases the test runs one at a time,
+  after the 55 it runs together. So the stop came after those 55: in
+  `full-server` after its refusal, in `keyboard-holder`,
+  `keyboard-restore`, `keyboard-wait`, `last-place` or `slots`, in the
+  host killed with two windows open, or as the test stopped its X server.
+- Something waited without a limit: a case that fails says so and the
+  test goes on. The test itself waited without a limit in two places, for
+  a case's process to end and for its X server to end after `SIGTERM`.
+
+Not shown: which of those it was, and whether the cause is in the test,
+in Xvfb 21.1.22 on that machine, or in how the plug-in's view deals with
+an X server that is full.
+
+Not reproduced: six copies of the test at a time on four processors, 54
+runs of the sanitizer build on Ubuntu 24.04 and 72 runs of a Release
+build on the copy of Ubuntu 26.04 (Xvfb 21.1.22), both x86-64, all
+passed, in 38 to 56 seconds each. TEST-28 watches for it.
+
 ## The recordings
 
 Extracts of the virtual machine's stereo output monitor (48 kHz, 16-bit)
@@ -189,5 +253,5 @@ is made to do.
   with KDE's own file dialog.
 - Whether the leftover pixels show in Ardour with the build as it was:
   nobody looked for them there.
-- The fixed build on this machine: it was built and tested on the cloud
-  machine only.
+- The fixed build in Ardour on this machine: its automated tests were
+  run there on 27 December, the steps by hand were not repeated.
