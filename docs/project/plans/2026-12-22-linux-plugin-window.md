@@ -336,7 +336,7 @@ Each summary carries a request number. The plug-in changes the number when the o
 
 The plug-in sends what the window shows, not the report behind it: the filter's name and description, the status word and its explanation, the problem's headline, what still plays, the reason, the fix, the cause and a note, and Bypass. The shared window model works these out inside the plug-in, as it does for the macOS and Windows windows, so the window program needs no Convolver code beyond the messages.
 
-Each text has a limit and is cut with an ellipsis beyond it, and the limits add up to less than one packet (64 KiB). What plays, what was refused, why and how to recover therefore always arrive, however long the filter list. The first prototype sent the whole report, and a valid list of 205 files followed by one refused file left the window with "Status unavailable".
+Each text has a limit and is cut with an ellipsis beyond it, and the limits add up to less than one packet (72 KiB). What plays, what was refused, why and how to recover therefore always arrive, however long the filter list. The first prototype sent the whole report, and a valid list of 205 files followed by one refused file left the window with "Status unavailable".
 
 A summary is the whole of what the window shows, so one that is lost or late is replaced by the next. Neither side acknowledges a message for that reason: the design review of 22 December 2026 proposed an acknowledgement, and with whole summaries and numbered requests there is nothing left for one to settle. If the program is not reading, the plug-in keeps only the newest and sends it when there is room; it never waits and never ends a program for being slow. Larger content for later steps (the file list, the response plot, the diagnostics text) is fetched on request, not pushed in the summary, and step 3 decides how.
 
@@ -351,7 +351,8 @@ in front of it, which is also what a screen reader calls it. The window
 has no workspace, so its height is fixed by these rows: every note has a
 slot as tall as its tallest text at the window's least width, and a change
 of mode, of the dry signal or of Latency moves no control. The window
-opens 560 by 420 at a desktop scale of 100%, which keeps room under the
+opens 560 by 500 at a desktop scale of 100% (560 by 420 before
+the speakers' rows below), which keeps room under the
 top line for three lines of a problem's explanation whether or not there
 is one; a longer explanation scrolls. The status word is drawn as plain
 text, which a tester took for a button in the prototype.
@@ -438,6 +439,28 @@ or changes anywhere but where the keyboard is. It keeps announcements.
 The journey runs with Orca as `window.face.qt6.orca` and
 `window.face.gtk4.orca`, and waits as a listener does for Orca to
 finish before it goes on.
+
+### The speakers in the small window
+
+Under the settings are what the project does with each speaker, in words, the
+box **Never play unfiltered sound** and **Reset All Alignment…**
+([why these three](2026-12-26-outputs-panel.md#linux), EDGE-20). The rows of
+the macOS and Windows panel are step 5's.
+
+- **A question is asked in the window,** not in a dialog. The Mac and Windows
+  windows put up an alert; here a dialog would be a window of another process
+  over the host's, with the keyboard and stacking faults that the file dialog
+  had to be cured of. The question takes the place of the message under the
+  top line, with its two buttons beside it, and moves no control.
+- **The plug-in asks and answers.** The program sends which button was
+  pressed, under the number of the question it showed (`window::Asking`). A
+  press on a question that has gone, or a second press on one, changes
+  nothing. If the speakers changed since the question was put, it is put
+  again with what is true now, as in the other windows.
+- **A load, a restored project or a hidden window withdraws a question,** and
+  a press made before a restore is not applied to the restored project.
+- **The speakers' words are at most two lines** in the narrowest window. The
+  outputs that do not fit are counted, and the tooltip has them all.
 
 ## Trial of 22 December 2026
 

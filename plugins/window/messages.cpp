@@ -29,6 +29,7 @@ bool known(std::uint32_t kind) {
     case Kind::closed:
     case Kind::missed:
     case Kind::edit:
+    case Kind::press:
         return true;
     }
     return false;
@@ -169,6 +170,34 @@ bool get_menu(std::string_view& rest, Menu& m) {
     rest.remove_prefix(4);
     return count == 0 ? m.chosen == 0 : m.chosen < count;
 }
+template <class S, class Each> bool speaker_texts(S& s, Each&& each) {
+    return each(s.name, most_short) && each(s.text, most_name) && each(s.whole, most_name) &&
+           each(s.text_room, most_name) && each(s.reset, most_short) &&
+           each(s.reset_help, most_name) && each(s.box, most_short) &&
+           each(s.box_help, most_name) && each(s.yes, most_short) && each(s.no, most_short);
+}
+void put_speakers(std::string& out, const Speakers& s) {
+    out += flag(s.resets);
+    out += flag(s.ticked);
+    put(out, s.asks);
+    speaker_texts(s, [&](const std::string& text, std::size_t most) {
+        put_text(out, text, most);
+        return true;
+    });
+}
+bool get_speakers(std::string_view& rest, Speakers& s) {
+    if (rest.size() < 6)
+        return false;
+    const auto resets = read_flag(rest.substr(0, 1)), ticked = read_flag(rest.substr(1, 1));
+    if (!resets || !ticked)
+        return false;
+    s.resets = *resets;
+    s.ticked = *ticked;
+    s.asks = get(rest.substr(2));
+    rest.remove_prefix(6);
+    return speaker_texts(
+        s, [&](std::string& text, std::size_t most) { return get_text(rest, text, most); });
+}
 // Whether a send or a read that does not wait had nothing to do. POSIX
 // lets the two numbers be one, as they are on Linux, or two.
 bool would_wait(int error) noexcept {
@@ -192,6 +221,7 @@ std::string summary(const Summary& s) {
     put_slider(out, s.mix);
     put_menu(out, s.gain_mode);
     put_menu(out, s.latency);
+    put_speakers(out, s.speakers);
     put_text(out, s.said, most_name);
     put(out, s.said_count);
     put(out, s.refused);
@@ -212,7 +242,8 @@ std::optional<Summary> read_summary(std::string_view payload) {
     if (!texts(s,
                [&](std::string& text, std::size_t most) { return get_text(rest, text, most); }) ||
         !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_menu(rest, s.gain_mode) ||
-        !get_menu(rest, s.latency) || !get_text(rest, s.said, most_name) || rest.size() != 16)
+        !get_menu(rest, s.latency) || !get_speakers(rest, s.speakers) ||
+        !get_text(rest, s.said, most_name) || rest.size() != 16)
         return std::nullopt;
     s.said_count = get(rest);
     s.refused = get(rest.substr(4));
@@ -280,6 +311,23 @@ std::optional<Edit> read_edit(std::string_view what) {
         return e;
     }
     return std::nullopt;
+}
+
+std::string press(const Press& p) {
+    std::string out;
+    out.push_back(static_cast<char>(p.what));
+    put(out, p.asks);
+    return out;
+}
+
+std::optional<Press> read_press(std::string_view what) {
+    if (what.size() != 5)
+        return std::nullopt;
+    const auto pressed = static_cast<unsigned char>(what[0]);
+    if (pressed < static_cast<unsigned char>(Press::What::reset) ||
+        pressed > static_cast<unsigned char>(Press::What::no))
+        return std::nullopt;
+    return Press{static_cast<Press::What>(pressed), get(what.substr(1))};
 }
 
 std::string packet(Kind kind, std::string_view payload) {

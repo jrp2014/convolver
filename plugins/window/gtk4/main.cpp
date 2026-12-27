@@ -34,15 +34,16 @@ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 namespace {
 using convolver::window::ClickKeyboard;
 using convolver::window::KeyboardWait;
+using convolver::window::Press;
 using convolver::window::Session;
 using convolver::window::Setting;
 using convolver::window::Shown;
 
 // The window's least size before the desktop's scale: the other windows'
-// least width, and a height for the top line, a short message and the
-// playback settings (the plug-in opens the host's window at this size).
+// least width, and a height for the top line, a short message, the
+// playback settings and the speakers (the plug-in opens the host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 420;
+constexpr int least_height = 500;
 constexpr int margin = 12;
 constexpr int spacing = 8; // Between a row's controls.
 // How often running the window is put back where it belongs (x_event()).
@@ -91,6 +92,16 @@ struct Face {
     GtkWidget* mix_low = nullptr;
     GtkWidget* mix_high = nullptr;
     Note mix_note;
+    // EDGE-20: beside the message, the buttons that answer it; and the
+    // speakers' rows.
+    GtkWidget* yes = nullptr;
+    GtkWidget* no = nullptr;
+    GtkWidget* speakers = nullptr;
+    Note adjusted;
+    GtkWidget* never = nullptr;
+    GtkWidget* reset = nullptr;
+    std::uint32_t asked = 0;     // The question shown; 0 for none.
+    GtkWidget* before = nullptr; // Had the keyboard when it came.
     GtkWidget* dialog = nullptr;
     bool closed_for_user = false; // end_choice() closed the dialog, not the user.
     bool showing = false;         // refresh() is setting a control: not the user's change.
@@ -277,6 +288,54 @@ void show_menu(Face& face, Choice& choice, const convolver::window::Menu& shown,
               room - natural_width(menu) - spacing);
 }
 
+// EDGE-20: the speakers' rows, and the buttons beside the message.
+void show_speakers(Face& face, const Shown& all, int room) {
+    const auto& shown = all.speakers;
+    const std::string whole = valid(shown.whole);
+    show_note(face.adjusted, valid(shown.text), valid(shown.text_room), room);
+    tell(face.adjusted.label, whole);
+    face.showing = true;
+    gtk_check_button_set_label(GTK_CHECK_BUTTON(face.never), valid(shown.box).c_str());
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(face.never), shown.ticked);
+    face.showing = false;
+    tell(face.never, valid(shown.box_help));
+    // The keyboard goes to a new question's Cancel, and back to where it
+    // was once the question or notice has gone.
+    const bool asks = !shown.no.empty();
+    GtkWidget* now = gtk_window_get_focus(GTK_WINDOW(face.window));
+    const bool held = now && (now == face.yes || now == face.no);
+    if (asks && !held && shown.asks != face.asked)
+        face.before = now;
+    gtk_button_set_label(GTK_BUTTON(face.reset), valid(shown.reset).c_str());
+    const std::string help = valid(shown.reset_help);
+    tell(face.reset, help);
+    // With what there is to reset, which a screen reader otherwise finds
+    // only by going to look.
+    gtk_accessible_update_property(GTK_ACCESSIBLE(face.reset), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                   (whole + " " + help).c_str(), -1);
+    const std::string question = valid(all.headline + "\n" + all.message);
+    for (const auto& [button, words] :
+         {std::pair{face.yes, &shown.yes}, std::pair{face.no, &shown.no}}) {
+        gtk_button_set_label(GTK_BUTTON(button), valid(*words).c_str());
+        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                       question.c_str(), -1);
+    }
+    gtk_widget_set_sensitive(face.reset, shown.resets);
+    if (asks) {
+        gtk_widget_set_visible(face.no, TRUE);
+        if (shown.asks != face.asked)
+            gtk_widget_grab_focus(face.no);
+    } else if (held) {
+        // Before they go: GTK would choose a place for it itself.
+        gtk_widget_grab_focus(face.before && gtk_widget_is_sensitive(face.before) ? face.before
+                                                                                  : face.never);
+        face.before = nullptr;
+    }
+    gtk_widget_set_visible(face.no, asks);
+    gtk_widget_set_visible(face.yes, !shown.yes.empty());
+    face.asked = asks ? shown.asks : 0;
+}
+
 void refresh(Face& face) {
     const Shown& shown = face.session->shown();
     // The filter's name on one line, as it is. One that does not fit is
@@ -301,18 +360,30 @@ void refresh(Face& face) {
     // longest text is tallest.
     gtk_label_set_text(GTK_LABEL(face.gain_mode.label), valid(shown.gain_mode.name).c_str());
     gtk_label_set_text(GTK_LABEL(face.latency.label), valid(shown.latency.name).c_str());
+    gtk_label_set_text(GTK_LABEL(face.speakers), valid(shown.speakers.name).c_str());
     const int names = std::max({natural_width(face.gain.label), natural_width(face.gain_mode.label),
-                                natural_width(face.mix.label), natural_width(face.latency.label)});
+                                natural_width(face.mix.label), natural_width(face.latency.label),
+                                natural_width(face.speakers)});
     const int room =
         static_cast<int>(std::lround(least_width * text_scale())) - 2 * margin - names - spacing;
     show_menu(face, face.gain_mode, shown.gain_mode, room);
     show_menu(face, face.latency, shown.latency, room);
     show_note(face.mix_note, valid(shown.mix.note), valid(shown.mix.note_room), room);
+    show_speakers(face, shown, room);
 }
 
 // The size the window needs, in the screen's pixels: what its controls
 // need at the desktop's scale and text size, whatever the texts say.
 convolver::window::Size needs(const Face& face) {
+    // The room of the message and of a question's two buttons is kept
+    // while there is none, so that one appearing does not change the
+    // window's size: they are measured as if they were shown.
+    GtkWidget* const parts[] = {face.details_scroll, face.yes, face.no};
+    bool shown[std::size(parts)] = {};
+    for (std::size_t i = 0; i < std::size(parts); ++i) {
+        shown[i] = gtk_widget_get_visible(parts[i]);
+        gtk_widget_set_visible(parts[i], TRUE);
+    }
     int width = 0, height = 0;
     gtk_widget_measure(face.window, GTK_ORIENTATION_HORIZONTAL, -1, &width, nullptr, nullptr,
                        nullptr);
@@ -320,10 +391,8 @@ convolver::window::Size needs(const Face& face) {
     width = std::max(width, static_cast<int>(std::lround(least_width * text)));
     gtk_widget_measure(face.window, GTK_ORIENTATION_VERTICAL, width, &height, nullptr, nullptr,
                        nullptr);
-    // The explanation's room is kept while there is nothing to explain, so
-    // that a problem appearing does not change the window's size.
-    if (!gtk_widget_get_visible(face.details_scroll))
-        height += 3 * text_height(face.details, "X", 0) + 6;
+    for (std::size_t i = 0; i < std::size(parts); ++i)
+        gtk_widget_set_visible(parts[i], shown[i]);
     height = std::max(height, static_cast<int>(std::lround(least_height * text)));
     const int scale = whole_scale(face);
     return {static_cast<std::uint32_t>(width * scale), static_cast<std::uint32_t>(height * scale)};
@@ -447,6 +516,28 @@ void bypass_toggled(GtkCheckButton* button, gpointer data) {
     auto& face = *static_cast<Face*>(data);
     if (!face.showing)
         face.session->set_bypass(gtk_check_button_get_active(button));
+}
+
+void button_pressed(GtkButton* button, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    GtkWidget* const pressed = GTK_WIDGET(button);
+    face.session->pressed(pressed == face.yes  ? Press::What::yes
+                          : pressed == face.no ? Press::What::no
+                                               : Press::What::reset);
+}
+// Escape on one of a question's buttons answers it with no.
+gboolean button_key(GtkEventControllerKey*, guint key, guint, GdkModifierType, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    if (key != GDK_KEY_Escape || !gtk_widget_get_visible(face.no))
+        return FALSE;
+    face.session->pressed(Press::What::no);
+    return TRUE;
+}
+void never_toggled(GtkCheckButton* button, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    if (!face.showing)
+        face.session->pressed(gtk_check_button_get_active(button) ? Press::What::tick
+                                                                  : Press::What::untick);
 }
 
 // What the user does to a slider. A press holds it and the release lets it
@@ -755,6 +846,15 @@ GtkWidget* add_note(Note& note) {
     return note.label;
 }
 
+GtkWidget* add_button(Face& face) {
+    GtkWidget* made = gtk_button_new_with_label("");
+    g_signal_connect(made, "clicked", G_CALLBACK(button_pressed), &face);
+    GtkEventController* keys = gtk_event_controller_key_new();
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(button_key), &face);
+    gtk_widget_add_controller(made, keys);
+    return made;
+}
+
 void build(Face& face) {
     face.window = gtk_window_new();
     gtk_window_set_title(GTK_WINDOW(face.window), "Convolver");
@@ -808,7 +908,17 @@ void build(Face& face) {
                                                3 * text_height(face.details, "X", 0));
     gtk_widget_set_visible(face.details_scroll, FALSE); // Until there is something to say.
     gtk_box_append(GTK_BOX(column), top);
-    gtk_box_append(GTK_BOX(column), face.details_scroll);
+    // Beside the message, the buttons that answer it (EDGE-20).
+    gtk_widget_set_hexpand(face.details_scroll, TRUE);
+    GtkWidget* message = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
+    GtkWidget* answers = gtk_box_new(GTK_ORIENTATION_VERTICAL, spacing);
+    face.yes = add_button(face);
+    face.no = add_button(face);
+    gtk_box_append(GTK_BOX(answers), face.yes);
+    gtk_box_append(GTK_BOX(answers), face.no);
+    gtk_box_append(GTK_BOX(message), face.details_scroll);
+    gtk_box_append(GTK_BOX(message), answers);
+    gtk_box_append(GTK_BOX(column), message);
     // The playback settings, in the other windows' order: Gain, Gain mode,
     // Mix, Latency. The plug-in gives every text. A menu's note is beside
     // it, Mix's under its slider.
@@ -829,6 +939,20 @@ void build(Face& face) {
     gtk_grid_attach(GTK_GRID(rows), ends, 1, 3, 1, 1);
     gtk_grid_attach(GTK_GRID(rows), add_note(face.mix_note), 1, 4, 3, 1);
     add_menu(face, rows, 5, face.latency);
+    // EDGE-20: what the project does with each speaker, in words, and under
+    // it the box and the reset button.
+    face.speakers = line(false);
+    gtk_widget_set_valign(face.speakers, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(rows), face.speakers, 0, 6, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), add_note(face.adjusted), 1, 6, 3, 1);
+    GtkWidget* safety = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
+    face.never = gtk_check_button_new_with_label("");
+    face.reset = add_button(face);
+    gtk_widget_set_hexpand(face.reset, TRUE);
+    gtk_widget_set_halign(face.reset, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(safety), face.never);
+    gtk_box_append(GTK_BOX(safety), face.reset);
+    gtk_grid_attach(GTK_GRID(rows), safety, 0, 7, 4, 1);
     gtk_box_append(GTK_BOX(column), rows);
     gtk_window_set_child(GTK_WINDOW(face.window), column);
     // The text has the window's own background, not a text box's.
@@ -843,6 +967,7 @@ void build(Face& face) {
 
     g_signal_connect(face.choose, "clicked", G_CALLBACK(choose), &face);
     g_signal_connect(face.bypass, "toggled", G_CALLBACK(bypass_toggled), &face);
+    g_signal_connect(face.never, "toggled", G_CALLBACK(never_toggled), &face);
     GtkGesture* click = gtk_gesture_click_new();
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0); // Any button.
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);

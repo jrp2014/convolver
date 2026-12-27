@@ -62,6 +62,13 @@ std::string speaker_name(const std::vector<HostOutput>& outputs, const HostOutpu
     return c < outputs.size() && !outputs[c].speaker.empty() ? outputs[c].speaker : number_name(c);
 }
 
+bool speakers_named(const HostWindowFacts& facts) {
+    const auto& own = facts.speaker_settings.settings;
+    return std::ranges::any_of(facts.outputs,
+                               [](const HostOutput& o) { return !o.speaker.empty(); }) ||
+           (own && std::ranges::any_of(*own, [](const auto& s) { return !s.name.empty(); }));
+}
+
 OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterContent& meters) {
     OutputsContent content;
     const auto& own = facts.speaker_settings;
@@ -297,12 +304,8 @@ std::optional<OutputsNotice> outputs_notice(const HostWindowFacts& facts) {
     notice.text = facts.outputs_note;
     notice.shows_outputs = true;
     notice.edit.kind = OutputEdit::Kind::note_read;
-    const auto& own = facts.speaker_settings.settings;
-    const bool named =
-        std::ranges::any_of(facts.outputs,
-                            [](const HostOutput& o) { return !o.speaker.empty(); }) ||
-        (own && std::ranges::any_of(*own, [](const auto& s) { return !s.name.empty(); }));
-    notice.button = std::string("Show ") + workspace_name(Workspace::speakers, named);
+    notice.button =
+        std::string("Show ") + workspace_name(Workspace::speakers, speakers_named(facts));
     return notice;
 }
 
@@ -326,6 +329,57 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
     m.kind = notice->shows_outputs ? TopKind::warning : TopKind::notice;
     m.action = notice->shows_outputs ? WindowAction::show_speakers : WindowAction::clear_solo;
     return m;
+}
+
+namespace {
+// The most bytes that adjusted_words() gives several outputs: two lines in
+// the narrowest window. One output is always given whole.
+constexpr std::size_t most_adjusted = 120;
+std::string and_more(std::size_t count) {
+    if (count == 0)
+        return {};
+    // Appended piece by piece: GCC 12.3 warns wrongly of a sum (CI-118).
+    std::string more = "; and ";
+    more += std::to_string(count);
+    more += " more";
+    return more;
+}
+} // namespace
+
+AdjustedWords adjusted_words(const HostWindowFacts& facts) {
+    const auto& own = facts.speaker_settings;
+    const auto held = own.settings ? own.settings->size() : 0;
+    std::vector<std::string> outputs;
+    for (std::size_t c = 0; c < held; ++c)
+        if (auto text = detail::outputs_words(own, facts.sample_rate, c, c + 1); !text.empty()) {
+            if (!facts.outputs.empty() && c >= facts.outputs.size())
+                text += " (not used by this filter)";
+            outputs.push_back(std::move(text));
+        }
+    if (outputs.empty())
+        return {"No speaker is adjusted.", "No speaker is adjusted.", false};
+    AdjustedWords words;
+    words.adjusted = true;
+    bool fits = true;
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        const auto next = (i == 0 ? "" : "; ") + outputs[i];
+        words.whole += next;
+        const auto after = and_more(outputs.size() - i - 1);
+        if (fits && i > 0 && words.text.size() + next.size() + after.size() > most_adjusted) {
+            words.text += and_more(outputs.size() - i);
+            fits = false;
+        }
+        if (fits)
+            words.text += next;
+    }
+    return words;
+}
+
+std::string adjusted_words_room() {
+    // One output with every setting and a name of ordinary length.
+    std::string room = "Out 16, Left surround treble: muted, -24.0 dB, 50.00 ms (9600 samples), "
+                       "inverted (not used by this filter)";
+    return room.append(most_adjusted > room.size() ? most_adjusted - room.size() : 0, 'n');
 }
 
 std::string muted_words(const HostWindowFacts& facts) {

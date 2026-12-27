@@ -306,6 +306,44 @@ void questions() {
     require(question_now(u, facts) == u, "the box is still on");
 }
 
+// EDGE-20: every adjusted output in words, for a window without rows.
+void adjusted_in_words() {
+    auto facts = crossover();
+    auto words = adjusted_words(facts);
+    same(words.text,
+         "Out 3, Left treble: \u22123.0 dB, 0.46 ms (22 samples), inverted; Out 4: muted",
+         "two outputs");
+    require(words.adjusted && words.whole == words.text, "both fit");
+    // One that this filter lacks still plays with another filter.
+    facts.outputs.resize(3);
+    require(adjusted_words(facts).text.ends_with("Out 4: muted (not used by this filter)"),
+            "an unused output");
+    facts.outputs.clear();
+    require(adjusted_words(facts).text.ends_with("Out 4: muted"), "no filter: none is unused");
+    // As many as fit, the rest counted; the tooltip has them all.
+    facts.speaker_settings.settings.emplace(16, HostOutputSettings{"", -1.5, 0, false, true});
+    words = adjusted_words(facts);
+    require(words.text.size() <= adjusted_words_room().size() &&
+                words.text.starts_with("Out 1: muted, \u22121.5 dB; Out 2: ") &&
+                words.text.ends_with(" more"),
+            words.text);
+    std::size_t named = 0;
+    for (std::size_t at = 0; (at = words.text.find("Out ", at)) != std::string::npos; ++at)
+        ++named;
+    require(words.text.ends_with("; and " + std::to_string(16 - named) + " more"),
+            "every output is named or counted: " + words.text);
+    require(words.whole.ends_with("; Out 16: muted, \u22121.5 dB"), words.whole);
+    // The first is whole however long its name.
+    (*facts.speaker_settings.settings)[0].name.assign(max_output_name_bytes, 'n');
+    words = adjusted_words(facts);
+    require(words.text.starts_with("Out 1, nnn") && words.text.ends_with("; and 15 more"),
+            words.text);
+    facts.speaker_settings.settings = {{"Only a name", 0, 0, false, false}};
+    words = adjusted_words(facts);
+    require(!words.adjusted && words.text == "No speaker is adjusted.", "a name adjusts nothing");
+    require(speakers_named(facts) && !speakers_named({}), "a name of the user's");
+}
+
 void notices() {
     auto facts = crossover();
     require(!outputs_notice(facts), "nothing to say");
@@ -396,6 +434,7 @@ int main(int argc, char** argv) {
                                                        {"lines", lines},
                                                        {"typing", typing},
                                                        {"questions", questions},
+                                                       {"adjusted_in_words", adjusted_in_words},
                                                        {"notices", notices}},
                                                       argc, argv);
     if (failed)

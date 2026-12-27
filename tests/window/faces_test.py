@@ -9,7 +9,8 @@ uses the face as a person would: through the accessibility interface a
 screen reader reads (AT-SPI), and with the pointer and the keyboard
 (xdotool). One session, with its steps overlapping as a person's do: what
 the window shows, Bypass, the playback settings (typed, dragged, reset,
-chosen, and set by the host), the file dialog and its owner, a refused file, a
+chosen, and set by the host), the speakers' settings with the questions
+before a reset and before unfiltered sound is allowed, the file dialog and its owner, a refused file, a
 cancelled dialog, a project restored while the dialog is open, keyboard
 focus, a host that takes the keyboard back after each click, the host
 resizing its window with and without telling the view, a
@@ -61,7 +62,7 @@ from pathlib import Path
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
 # The window's least size at a desktop scale of 100%, as the programs and the plug-in have it.
-LEAST = (560, 420)
+LEAST = (560, 500)
 # How long after its file dialog closes the window takes the keyboard back
 # (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
@@ -649,6 +650,12 @@ def told(program, env, screen):
         for name, entries in ((b'Gain mode', (b'Manual', b'Auto')), (b'Latency', (b'Zero', b'Low'))):
             payload += text(name) + text(b'Choose.') + text(b'') + text(b'')
             payload += put(len(entries)) + b''.join(text(entry) for entry in entries) + put(0)
+        # The speakers' rows: whether there is something to reset, whether
+        # the box is ticked, the count of questions, and ten texts.
+        payload += bytes([1, 0]) + put(0)
+        payload += text(b'Speakers') + text(said.get('speakers', b'')) + text(b'')
+        for part in (b'Room for two lines', b'Reset', b'', b'Never', b'', b'', b''):
+            payload += text(part)
         payload += text(b'') + put(0) + put(0) + put(0, 8)
         return put(2) + payload
 
@@ -669,7 +676,7 @@ def told(program, env, screen):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(5))  # hello, and the messages' version.
+        ours.send(put(1) + put(6))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
@@ -717,6 +724,7 @@ def told(program, env, screen):
                 bypass_help=b'Plays the input, not ' + odd,
                 headline=b'Problem: Could not load \xe2\x80\x9c' + odd + b'\xe2\x80\x9d.',
                 reason=b'/tmp/' + odd + b': cannot read this file',
+                speakers=b'Out 1, ' + odd + b': muted',
             )
         )
         named = wait_for(
@@ -735,6 +743,7 @@ def told(program, env, screen):
             f'/tmp/{shown}: cannot read this file',
             f'Plays {shown}',
             f'Plays the input, not {shown}',
+            f'Out 1, {shown}: muted',
         ):
             require(
                 any(words in line for line in said),
@@ -1847,6 +1856,126 @@ def check(args, env, scratch, notes, host_libraries):
             lambda: one.state('filter') == 'room.wav' and one.state('mode') == '0' and one.state('gain') == '0.0',
             lambda: f'the first filter again, in Manual at 0 dB: {one.last("state ")}',
         )
+
+        # EDGE-20: what the project does with each speaker, in words, with
+        # the box and the reset button. Each question is asked in the
+        # window, with the keyboard on Cancel, and nothing changes until it
+        # is answered.
+        def button(name):
+            return screen.find(face, BUTTONS, name)
+
+        def with_keyboard_on(name):
+            return (found := screen.focused(face)) and screen.text(found) == name
+
+        def asked_about(title):
+            question = wait_for(
+                lambda: screen.find(face, LABELS, starts=title),
+                lambda: f'the question "{title}" in the window\n{screen.listing(face)}',
+            )
+            wait_for(
+                lambda: with_keyboard_on('Cancel'), lambda: f'the keyboard on Cancel at "{title}", not {with_focus()}'
+            )
+            require(title in button('Cancel').get_description(), 'Cancel does not tell a screen reader the question')
+            return screen.content(question)
+
+        def no_question(why):
+            wait_for(lambda: button('Cancel') is None, f'the question to go {why}')
+
+        room_asked, room_size = one.count('asked '), fills(area)
+        never = screen.find(face, CHECKS, 'Never play unfiltered sound')
+        reset_all = button('Reset All Alignment…')
+        require(never is not None and reset_all is not None, f"the speakers' controls\n{screen.listing(face)}")
+        require(
+            screen.find(face, LABELS, 'No speaker is adjusted.') is not None and not screen.enabled(reset_all),
+            f'a project that adjusts no speaker has something to reset\n{screen.listing(face)}',
+        )
+        click(never)
+        wait_for(lambda: one.last('speakers ').startswith('speakers protect=1'), 'the box to protect the speakers')
+        click(never)
+        asked_about('Allow unfiltered sound?')
+        wait_for(lambda: screen.checked(never), 'the box to stay ticked until the question is answered')
+        xdo('key', 'Escape')
+        no_question('at Escape')
+        wait_for(
+            lambda: with_keyboard_on('Never play unfiltered sound'),
+            lambda: f'the keyboard back on the box after Escape, not {with_focus()}',
+        )
+        require(one.last('speakers ').startswith('speakers protect=1'), 'Escape allowed unfiltered sound')
+        xdo('key', 'space')
+        asked_about('Allow unfiltered sound?')
+        xdo('key', 'shift+Tab')
+        wait_for(lambda: with_keyboard_on('Allow'), lambda: f'the keyboard on Allow, not {with_focus()}')
+        xdo('key', 'Return')
+        no_question('once answered')
+        wait_for(lambda: one.last('speakers ').startswith('speakers protect=0'), 'Allow to lift the protection')
+        wait_for(lambda: not screen.checked(never), 'the box to be cleared')
+        # Speakers set elsewhere (on a Mac, or by a preset) and reset here.
+        one.done('speaker 2 mute 1', 'speaker-set ')
+        one.done('speaker 2 name <b>Left</b> treble', 'speaker-set ')
+        muted = 'Out 2, <b>Left</b> treble: muted'
+        wait_for(
+            lambda: screen.find(face, LABELS, muted),
+            lambda: f'the muted speaker in the window, letter for letter\n{screen.listing(face)}',
+        )
+        wait_for(lambda: screen.enabled(reset_all), 'the reset button to have something to reset')
+        if args.keep and shutil.which('import') and 'WAYLAND_DISPLAY' not in env:
+            time.sleep(0.3)
+            run(['import', '-window', str(top), str(Path(args.keep) / f'{kept_as}-speakers.png')], env)
+        click(reset_all)
+        words = asked_about('Reset the alignment of every speaker?')
+        require(muted in words, f'the question does not say what it removes: {words}')
+        if args.keep and shutil.which('import') and 'WAYLAND_DISPLAY' not in env:
+            time.sleep(0.3)
+            run(['import', '-window', str(top), str(Path(args.keep) / f'{kept_as}-question.png')], env)
+        xdo('key', 'Return')
+        no_question('at Return on Cancel')
+        require(muted in one.last('speakers '), 'Return on Cancel reset the speakers')
+        click(reset_all)
+        asked_about('Reset the alignment of every speaker?')
+        # Changed since it was asked: it asks again, with what is there now.
+        one.done('speaker 1 trim -3', 'speaker-set ')
+        click(button('Reset'))
+        wait_for(
+            lambda: (
+                (found := screen.find(face, LABELS, starts='Reset the alignment'))
+                and 'Out 1: \u22123.0 dB' in screen.content(found)
+            ),
+            lambda: f'the question asked again with the new trim\n{screen.listing(face)}',
+        )
+        require(muted in one.last('speakers '), 'a reset did more than its question said')
+        click(button('Reset'))
+        no_question('once the speakers are reset')
+        wait_for(lambda: one.last('speakers ').strip() == 'speakers protect=0', 'Reset to reset every speaker')
+        wait_for(lambda: not screen.enabled(reset_all), 'the reset button to have nothing to reset')
+        # A filter that feeds the speakers differently leaves their settings
+        # and says so, until the notice is read. With Bypass off, under
+        # which these routes are silent and the window says that first.
+        click(bypass)
+        wait_for(lambda: one.state('bypass') == '0', 'Bypass off for the crossed routes')
+        one.done('speaker 2 mute 1', 'speaker-set ')
+        crossed = scratch / 'crossed.cfg'
+        crossed.write_text('48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0.0\n1.0\nroom.wav\n1\n1.0\n0.0\n', encoding='utf-8')
+        choose(crossed)
+        wait_for(lambda: one.state('filter') == 'crossed.cfg', 'the filter with crossed routes to load')
+        notice = 'Warning: The speaker settings stay as they were'
+        wait_for(
+            lambda: screen.find(face, LABELS, starts=notice) and button('OK'),
+            lambda: f'the notice about the speakers\n{screen.listing(face)}',
+        )
+        require(button('Cancel') is None, 'a notice offers Cancel')
+        click(button('OK'))
+        wait_for(
+            lambda: button('OK') is None and screen.find(face, LABELS, starts=notice) is None,
+            lambda: f'the notice to go once it was read\n{screen.listing(face)}',
+        )
+        one.done('speaker 2 mute 0', 'speaker-set ')
+        one.done('speaker 2 name', 'speaker-set ')
+        choose(good)
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter after the crossed one')
+        click(bypass)
+        wait_for(lambda: one.state('bypass') == '1', 'Bypass on again')
+        require(host.count('host-key') == 0, "the host got the keys of the speakers' controls")
+        require((one.count('asked '), fills(area)) == (room_asked, room_size), "the speakers changed the window's size")
 
         # Names far longer than the window is wide, loaded and refused: the
         # window stays the size of the host's, with Bypass in it and in

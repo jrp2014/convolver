@@ -219,10 +219,12 @@ and preserves its
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
   graphical peak/level bars, and a **Never play unfiltered sound** box, are
-  built in the macOS and Windows windows
+  built in the macOS and Windows windows; the Linux window has the settings in
+  words, **Reset All Alignment…** and the box
   ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Remains:**
-  **Save Aligned Copy…**, an input peak/clip indicator, the settings in words
-  with **Reset Alignment…** and the box in the Linux window, and a saved
+  **Save Aligned Copy…**, an input peak/clip indicator, the full panel in the
+  Linux window (with step 5 of its
+  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)), and a saved
   version 7 project in `tests/upgrade/` from the first release that writes one.
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built. **Remains:** Speakers beside
@@ -334,8 +336,8 @@ detail; change one only for an explicit need, with compatibility tests.
 | A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
 | Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
-| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but only the macOS and Windows windows can tick it | EDGE-20 (Linux and LV2) | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
-| On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change them | EDGE-20 (Linux window) | [Line up speakers while listening](docs/use/line-up-speakers.md) |
+| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
+| On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

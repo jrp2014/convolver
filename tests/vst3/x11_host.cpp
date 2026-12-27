@@ -32,6 +32,11 @@
 //   set NAME PLAIN
 //              set gain, mode, mix or latency to this value, as a host's
 //              own control or its automation does
+//   speaker OUT mute 0|1
+//   speaker OUT trim DB
+//   speaker OUT name TEXT
+//              what the project does with an output, counted from 1, which
+//              the window on macOS and Windows sets
 //   keys on|late|off
 //              from now on, answer the window manager's offer of the
 //              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
@@ -65,6 +70,10 @@
 //                          whenever the plug-in's own state changes: the
 //                          settings' values, and how many changes the
 //                          view began and ended
+//   speakers protect=0 Out 2: muted
+//                          whenever what the project does with its outputs
+//                          changes: "Never play unfiltered sound", and each
+//                          output in words
 //   keys-taken             after "keys on": the host answered an offer of
 //                          the keyboard by taking it; after "keys late"
 //                          also when it answered the keyboard coming in
@@ -72,6 +81,7 @@
 //                          window from another, with no offer
 //   host-key CODE          a key press reached a window of the host's
 #include "linux_host.hpp"
+#include "output_settings.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -295,6 +305,14 @@ std::string state(PlugIn& plug) {
          << " refused=" << (report ? report->filter_refused : "");
     return line.str();
 }
+std::string speakers(PlugIn& plug) {
+    const auto report = plug.c.report();
+    if (!report)
+        return "speakers none";
+    const auto& own = report->speaker_settings;
+    return std::string("speakers protect=") + (own.never_unfiltered.value_or(false) ? "1 " : "0 ") +
+           convolver::detail::outputs_words(own, 0);
+}
 // One instance of the plug-in in a window of the host's.
 struct Instance {
     Instance(Display* x, std::string name) : window(x), prefix(std::move(name)) {
@@ -346,6 +364,10 @@ struct Instance {
             window.resize(host.asked[asked].getWidth(), host.asked[asked].getHeight());
             std::cout << prefix << "asked " << host.asked[asked].getWidth() << ' '
                       << host.asked[asked].getHeight() << std::endl;
+        }
+        if (const std::string now = speakers(plug); now != said) {
+            said = now;
+            std::cout << prefix << now << std::endl;
         }
         if (const std::string now = state(plug); now != shown) {
             shown = now;
@@ -432,6 +454,20 @@ struct Instance {
             data.inputParameterChanges = &changes;
             require(plug.p.process(data) == kResultOk, "passing the host's change on");
             std::cout << prefix << "host-set " << name << std::endl;
+        } else if (command == "speaker") {
+            convolver::OutputEdit edit;
+            std::string what;
+            words >> edit.output >> what;
+            --edit.output;
+            using Kind = convolver::OutputEdit::Kind;
+            edit.kind = what == "mute" ? Kind::mute : what == "trim" ? Kind::trim : Kind::name;
+            if (edit.kind == Kind::name)
+                std::getline(words >> std::ws, edit.name);
+            else
+                words >> edit.value;
+            edit.on = edit.value != 0;
+            require(plug.c.edit_outputs(edit).empty(), "the speaker's setting to be taken");
+            std::cout << prefix << "speaker-set " << what << std::endl;
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;
@@ -448,7 +484,7 @@ struct Instance {
     bool attached = false;
     bool held = false;
     std::size_t asked = 0, passed = 0;
-    std::string shown;
+    std::string shown, said;
     Project project;
 };
 } // namespace
