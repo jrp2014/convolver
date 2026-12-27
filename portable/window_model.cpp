@@ -660,8 +660,9 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
 // It sees copied paths only, never a window or a host. A replacement
 // baseline supersedes any scan in flight, even for the same file.
 //
-// ROBUST-22: each new baseline starts a worker rather than wait for one
-// stalled in a filesystem call (an unresponsive network drive), and a
+// PLUG-106: a new baseline takes over the worker while it is idle.
+// ROBUST-22: it starts another rather than wait for one in a filesystem
+// call, which may be stalled (an unresponsive network drive), and a
 // cancelled worker ends once that call returns. At most
 // max_abandoned_scans cancelled workers are left waiting so, process-wide;
 // past that no new check starts (the filter that plays stays) until one
@@ -669,6 +670,7 @@ bool is_try_example(const std::string& path, const std::filesystem::path& folder
 namespace {
 constexpr int max_abandoned_scans = 8;
 std::atomic<int> abandoned_scans{0};
+std::atomic<std::uint64_t> started_workers{0};
 } // namespace
 
 struct FileWatch::Sampler {
@@ -676,7 +678,8 @@ struct FileWatch::Sampler {
     std::condition_variable wake;
     Paths next;
     std::optional<Stamps> result;
-    bool busy = false;
+    bool busy = false;     // Asked for a scan whose result is not in yet.
+    bool scanning = false; // In the filesystem calls of one, without the lock.
     std::atomic<bool> stopped{false};
 
     void run() {
@@ -693,6 +696,7 @@ struct FileWatch::Sampler {
                 return;
             Paths paths;
             paths.swap(next);
+            scanning = true;
             lock.unlock();
             std::optional<Stamps> scan;
             try {
@@ -707,10 +711,9 @@ struct FileWatch::Sampler {
                 scan.reset(); // No partial observation. Retry on the next timer tick.
             }
             lock.lock();
-            if (next.empty()) {
-                result = std::move(scan);
-                busy = false;
-            }
+            scanning = false;
+            result = std::move(scan);
+            busy = false;
         }
     }
 
@@ -751,16 +754,22 @@ struct FileWatch::Sampler {
         workers.remove_if([](const Worker& w) { return w.owner.expired(); });
         workers.emplace_back(state);
 #endif
+        ++started_workers;
         return state;
     }
 
-    void request(const Paths& files) {
+    // Asks for a scan of `files` in place of any asked for before, unless
+    // the worker is in a filesystem call, which may never return.
+    bool request(const Paths& files) {
         Paths copy = files;
         std::lock_guard lock(mutex);
+        if (scanning)
+            return false;
         next.swap(copy);
         result.reset();
         busy = true;
         wake.notify_one();
+        return true;
     }
 
     std::optional<Stamps> collect(const Paths& files) {
@@ -779,6 +788,10 @@ struct FileWatch::Sampler {
 FileWatch::FileWatch() = default;
 FileWatch::~FileWatch() {
     stop();
+}
+
+std::uint64_t FileWatch::workers_started() noexcept {
+    return started_workers.load();
 }
 
 void FileWatch::stop() noexcept {
@@ -828,12 +841,18 @@ void FileWatch::follow(std::string path, const std::vector<std::string>& files,
 }
 
 void FileWatch::settle() noexcept {
-    // A previous selection may be stalled in a filesystem call. Give
-    // the replacement its own mailbox without waiting for that call.
-    stop();
-    if (!enabled_ || path_.empty() || watched_.empty())
+    changed_.reset();
+    baseline_ = false;
+    if (!enabled_ || path_.empty() || watched_.empty()) {
+        stop();
         return;
+    }
     try {
+        if (sampler_ && sampler_->request(watched_))
+            return;
+        // A previous selection may be stalled in a filesystem call. Give
+        // the replacement its own mailbox without waiting for that call.
+        stop();
         sampler_ = Sampler::start();
         sampler_->request(watched_);
     } catch (...) {

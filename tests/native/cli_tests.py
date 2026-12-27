@@ -1141,14 +1141,14 @@ def repeatability_tests(d):
         '48000 2 6 3f\n0 0\n0 0 0 0 0 0\n' + ''.join(f'rep-ir.wav\n0\n{o % 2}\n{o}.{o + 1}\n' for o in range(6)),
         encoding='utf-8',
     )
-    first = None
-    for run in range(20):
-        call(['--filter', cfg, '--input', src, '--output', out, '--output-format', 'wav-float'])
-        samples = floats(out)[2]
-        if first is None:
-            first = samples
-        differing = sum(a != b for a, b in zip(samples, first))
-        assert samples == first, f'run {run} differs from run 0 in {differing} of {len(first)} samples'
+    first = d / 'rep-first.wav'
+    args = ['--filter', cfg, '--input', src, '--output-format', 'wav-float', '--output']
+    call([*args, first])
+    fmt, samples, _ = wav_audio(first)
+    assert fmt['format'] == 3 and samples and all(map(math.isfinite, samples)), fmt
+    for run in range(1, 20):
+        call([*args, out])
+        same_audio(first, out, f'run {run} against run 0')
 
 
 def offline_latency_tests(d):

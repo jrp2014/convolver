@@ -872,9 +872,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             if (curve_db.empty() || !p.decay[band].analysed)
                 return;
             for (std::size_t n = 0; n < curve_db.size(); ++n) {
-                const auto frame = static_cast<double>(
-                    static_cast<std::uint64_t>(n) * (limit > 0 ? limit - 1 : 0) /
-                    (curve_db.size() > 1 ? curve_db.size() - 1 : 1));
+                const auto frame =
+                    static_cast<double>(decay_curve_frame(n, limit, curve_db.size()));
                 k.x.push_back(frame / rate);
                 const double v = curve_db[n];
                 k.y.push_back(std::isfinite(v) ? v : nan);

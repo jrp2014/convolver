@@ -181,6 +181,15 @@ std::string outcome(const fs::path& path, const detail::SoundFiles& files) {
 void run(const fs::path& dir) {
     const auto& reference = detail::libsndfile_files();
     const auto& reader = detail::audio_toolbox_files();
+    const auto check_refusal = [&](const std::string& name, bool report = false) {
+        const auto expected = refusal(dir / name, reference);
+        const auto got = refusal(dir / name, reader);
+        if (report)
+            std::cout << name << ": refused as " << got << '\n';
+        require(!expected.empty() && expected == got,
+                name + ": libsndfile refuses it as '" + expected + "', the reader under test as '" +
+                    got + "'");
+    };
     struct Case {
         const char* name;
         OutputEncoding encoding;
@@ -272,11 +281,7 @@ void run(const fs::path& dir) {
     for (const auto& layout : layouts) {
         const std::string name = layout.name;
         if (!layout.frames) {
-            const auto expected = refusal(dir / name, reference);
-            const auto got = refusal(dir / name, reader);
-            require(!expected.empty() && expected == got,
-                    name + ": libsndfile refuses it as '" + expected +
-                        "', the reader under test as '" + got + "'");
+            check_refusal(name);
             continue;
         }
         const auto from_reader = load(dir / name, reader);
@@ -407,12 +412,7 @@ void run(const fs::path& dir) {
     }
     for (const auto* name : {"missing.cfg", "truncated.wav", "damaged.wav", "short.cfg", "rate.cfg",
                              "nan.wav", "huge.wav", "direct.pcm"}) {
-        const auto expected = refusal(dir / name, reference);
-        const auto got = refusal(dir / name, reader);
-        std::cout << name << ": refused as " << got << '\n';
-        require(!expected.empty() && expected == got,
-                std::string(name) + ": libsndfile refuses it as '" + expected +
-                    "', the reader under test as '" + got + "'");
+        check_refusal(name, true);
     }
     // IO-12 (jrp's review of ca12f773): extensible Wave64 files give their
     // own samples through both readers, whatever AudioToolbox or libsndfile
@@ -422,11 +422,7 @@ void run(const fs::path& dir) {
         std::cout << name << ": libsndfile " << outcome(dir / name, reference) << ", AudioToolbox "
                   << outcome(dir / name, reader) << '\n';
         if (c.expected.empty()) {
-            const auto expected = refusal(dir / name, reference);
-            const auto got = refusal(dir / name, reader);
-            require(!expected.empty() && expected == got,
-                    name + ": libsndfile refuses it as '" + expected +
-                        "', the reader under test as '" + got + "'");
+            check_refusal(name);
             continue;
         }
         const auto decoded = load(dir / name, reader);

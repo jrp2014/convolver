@@ -611,14 +611,6 @@ void limits_and_cancellation() {
         cancelled = true;
     }
     require(cancelled, "cancellation");
-    c.paths[0].outputs[0].channel = 3;
-    bool refused = false;
-    try {
-        (void)convolver::analyse_response(c);
-    } catch (const std::invalid_argument&) {
-        refused = true;
-    }
-    require(refused, "a route to a missing output is refused");
     // Values the analysis cannot use are refused, not analysed.
     const auto refuses = [](const Configuration& bad) {
         try {
@@ -628,6 +620,8 @@ void limits_and_cancellation() {
         }
         return false;
     };
+    c.paths[0].outputs[0].channel = 3;
+    require(refuses(c), "a route to a missing output is refused");
     auto nan_tap = mono(48000, {1, std::numeric_limits<float>::quiet_NaN()});
     require(refuses(nan_tap), "a sample that is not finite is refused");
     auto infinite_gain = mono(48000, {1});

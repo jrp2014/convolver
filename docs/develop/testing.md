@@ -1029,12 +1029,12 @@ The tests below use the canonical `historical/` source tree. Earlier local
 | Suite | What it establishes | Boundary |
 | --- | --- | --- |
 | Core | 444 checks against independent double time-domain convolution; partition padding, routing/delays, chunks/reset, complex arithmetic | Actual DSP bodies with portable DFT and platform/file stubs; not real FFTW |
-| Host adapters | 44 debug/release cases; narrow PCM, aliases, additive/double output, disconnected inputs/delay history | Actual extracted sample adapters; Boost conversion boundary substituted; not a loaded plug-in |
+| Host adapters | 44 debug/release cases covering narrow PCM, aliases, additive/double output, disconnected inputs, delay history and output delay across wrap | Actual extracted sample adapters; Boost conversion boundary substituted; not a loaded plug-in |
 | Gain | Two unequal route-count cases | Extracted gain routines |
 | Branch regressions | Route signs, list display, dither constants, bundled Ooura full/tail round trips | Serial Ooura arithmetic, not the full alternate-backend engine |
 | Historical diagnostics | Eight stream-state cases | Extracted diagnostic clauses; the portable parser is fuzzed separately |
 | Historical I/O | 32 debug/release cases plus legacy syntax/disabled-library checks | Actual wrapper/table code with mocked libsndfile; no codec or real file-descriptor integration |
-| Pipe | 274 argument, failure and EOF accounting checks | Actual entry point/helpers with stream/engine stubs |
+| Pipe | 460 checks of arguments, partition selection, failures and EOF accounting | Actual entry point/helpers with stream/engine stubs |
 | Pipe DSP | 100 end-of-stream cases against direct convolution | Actual convolution bodies with DFT adapter; not real stdin/codecs |
 | Documentation | 99 archived file sizes/hashes, 18-page inventory, local links/fragments, saved audit consistency | Offline preservation check; does not re-fetch the live website or external URLs |
 

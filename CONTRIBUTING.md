@@ -182,7 +182,10 @@ it by which tool failed:
   warning as an error, so a new failure usually points at real code. Fix the
   code in its own commit and say what the diagnostic found. If a diagnostic is
   a false positive, suppress that one line with `// NOLINT(check-name)` and a
-  reason; do not turn the check off.
+  reason; do not turn the check off. `.clang-tidy` names every check it runs
+  apart from the analyzer's, and says which bugprone checks it leaves out and
+  why (ROBUST-63), so a release's new checks start only when someone adds
+  them there, once the sources pass them.
 - **A compiler** (Clang, GCC, Apple Clang or MSVC) can warn where it did
   not before, and CI treats a warning in Convolver's own sources as an
   error (CI-107). Fix the code in its own commit and say what the warning

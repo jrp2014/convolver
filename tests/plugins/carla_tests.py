@@ -218,6 +218,7 @@ def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_na
         signal = signal * inputs
     filter_tail = tail(paths, fixture['input_delays'] * 2, fixture['output_delays'] * 2)
     frames = LEAD + latency + len(signal[0]) + filter_tail + MARGIN
+    played = [[0.0] * LEAD + channel for channel in signal[:inputs]]
     worst = 0.0
     saved = directory / f'{client}-saved.carxp'
     for attempt, path in (('loaded', first), ('saved and reopened', saved)):
@@ -225,13 +226,13 @@ def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_na
         values = carla.parameters()
         state = values[status]
         known_text = 'Silent, waiting for 2 in, 6 out: the host has 2 in, 2 out.'
-        if format_name == 'VST3' and fixture_name == 'crossover' and state[1].startswith(known_text):
-            # Carla's known limit; if Carla gives the plug-in its 2 in, 6 out,
-            # the case plays below like any other and the summary says so.
-            # Its Status promises silence: play the input and check that.
-            played = [[0.0] * LEAD + channel for channel in signal[:inputs]]
-            recorded, _ = play(server, sources[:inputs], sinks, played, frames)
-            loudest = max(abs(v) for channel in recorded for v in channel)
+        stereo_only = format_name == 'VST3' and fixture_name == 'crossover' and state[1].startswith(known_text)
+        assert stereo_only or state[0] == 0 or state[1].startswith('Filter loaded'), f'{name} {attempt}: Status {state}'
+        if reported:
+            assert values[reported][0] == latency, f'{name} {attempt}: reports latency {values[reported][0]}'
+        recorded, ranges = play(server, sources[:inputs], sinks, played, frames)
+        if stereo_only:
+            loudest = worst_error(recorded, [[0.0] * frames] * outputs)
             assert loudest == 0.0, f'{name} {attempt}: Status says silent, but an output peaks at {loudest:.3g}'
             seen.add('vst3-stereo')
             print(f'Carla {name} {attempt}: silent as Carla gives the VST3 2 in, 2 out (known); Status {state[1]!r}')
@@ -239,11 +240,6 @@ def check(carla, server, format_name, bundle, plugin_tool, directory, fixture_na
                 carla.save(saved)
             carla.clear()
             continue
-        assert state[0] == 0 or state[1].startswith('Filter loaded'), f'{name} {attempt}: Status {state}'
-        if reported:
-            assert values[reported][0] == latency, f'{name} {attempt}: reports latency {values[reported][0]}'
-        played = [[0.0] * LEAD + channel for channel in signal[:inputs]]
-        recorded, ranges = play(server, sources[:inputs], sinks, played, frames)
         expected = render(
             signal[:inputs],
             paths,
@@ -290,11 +286,14 @@ def main():
     format_name = {'.lv2': 'LV2', '.vst3': 'VST3'}.get(args.bundle.suffix)
     if not format_name:
         sys.exit(f'{args.bundle.name}: name an LV2 bundle (.lv2) or a VST3 bundle (.vst3)')
+    cases = CASES[format_name]
+    if not cases:
+        sys.exit(f'Carla {format_name}: no test cases')
     if not (args.carla / 'carla_backend.py').is_file():
         sys.exit(f"Carla's Python module is not in {args.carla} (Ubuntu: apt-get install carla)")
     if not shutil.which('jackd'):
         sys.exit('jackd is missing (Ubuntu: apt-get install jackd2)')
-    seen, worst = set(), 0.0
+    seen = set()
     with tempfile.TemporaryDirectory() as temporary:
         directory = pathlib.Path(temporary)
         server_name = f'convolver-carla-{os.getpid()}'
@@ -309,21 +308,11 @@ def main():
         carla = None
         try:
             carla = Carla(args.carla)
-            for fixture_name, latency in CASES[format_name]:
-                worst = max(
-                    worst,
-                    check(
-                        carla,
-                        server,
-                        format_name,
-                        bundle,
-                        args.preset_tool.resolve(),
-                        directory,
-                        fixture_name,
-                        latency,
-                        seen,
-                    ),
-                )
+            tool = args.preset_tool.resolve()
+            worst = max(
+                check(carla, server, format_name, bundle, tool, directory, fixture_name, latency, seen)
+                for fixture_name, latency in cases
+            )
         finally:
             if carla:
                 carla.close()
@@ -334,7 +323,7 @@ def main():
         for key, text in KNOWN.items()
         if (key == 'vst3-stereo') == (format_name == 'VST3')
     ]
-    print(f'Carla ({format_name}): {len(CASES[format_name])} cases, worst error against the oracle {worst:.3g}')
+    print(f'Carla ({format_name}): {len(cases)} cases, worst error against the oracle {worst:.3g}')
     print('\n'.join(lines))
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:

@@ -138,23 +138,13 @@ void destroyed_mid_analysis() {
     require(took < 20s, "closing waits only for the transform in progress");
 }
 
-// A host's object built before any instance and destroyed after static
-// destruction has closed the library (an exit handler that releases its
-// plug-ins late): its instance, still analysing at exit, is destroyed then.
-struct LateHolder {
-    std::unique_ptr<ResponseAnalysis> instance;
-    LateHolder() = default;
-    LateHolder(const LateHolder&) = delete;
-    LateHolder& operator=(const LateHolder&) = delete;
-    ~LateHolder() {
-        instance.reset(); // After the closer: finds the registry whole.
-    }
-};
-LateHolder late_holder; // NOLINT(cert-err58-cpp): built before main, on purpose.
+// Built before the first instance registers the library's closer, so it
+// releases the instance after the closer runs, as a host may do at exit.
+std::unique_ptr<ResponseAnalysis> late_instance;
 
 void destroyed_after_exit() {
-    late_holder.instance = std::make_unique<ResponseAnalysis>();
-    require(late_holder.instance->request(shared(long_reverb()), 3).state == State::analysing,
+    late_instance = std::make_unique<ResponseAnalysis>();
+    require(late_instance->request(shared(long_reverb()), 3).state == State::analysing,
             "analysing at exit");
 }
 

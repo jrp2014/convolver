@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
         double busy_us = 0;
         const auto start = Clock::now();
         auto due = start + period;
-        while (std::chrono::duration<double>(Clock::now() - start).count() < o.seconds) {
+        do {
             if (o.realtime) {
                 // Sleep, then spin, to the start of this period.
                 while (Clock::now() < due - period - std::chrono::microseconds(100))
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
                 }
                 due += period;
             }
-        }
+        } while (std::chrono::duration<double>(Clock::now() - start).count() < o.seconds);
         std::sort(us.begin(), us.end());
         const auto percentile = [&](double q) {
             return us[static_cast<std::size_t>(q * double(us.size() - 1))];
