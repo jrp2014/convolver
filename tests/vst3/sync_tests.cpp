@@ -227,6 +227,8 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         note_thread();
+        if (id == refused)
+            return kResultFalse;
         values[id] = value;
         queue(id, value);
         if (hand_back && controller)
@@ -330,6 +332,7 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     // Audacity 4.0.2 (VST3-17): no IComponentHandler2, so no setDirty, and
     // every edit handed straight back to setParamNormalized.
     bool hand_back = false;
+    ParamID refused = kNoParamId; // The host refuses edits of it, as with a full queue.
     int restarting = 0, restarts = 0;
     bool reentered = false, runaway = false;
 };
@@ -1113,6 +1116,35 @@ void manual_from_window() {
                 require(after.empty(),
                         what + "automation: " + (after.empty() ? "" : after.front()));
             }
+    // A host that refuses the Gain, as with a full queue, keeps the earlier
+    // one: nothing changes, and handing that Gain back is not heard either.
+    for (const bool hand_back : {false, true}) {
+        const std::string what = "Manual from the window, Gain refused by the host: ";
+        Pair pair(Connection::direct, kRealtime, hand_back);
+        Model m{40, settings_of(-3, 1, 0, GainMode::estimate), false};
+        pair.start(m);
+        pair.settle();
+        for (int i = 0; i < 4; ++i)
+            host_level(pair, true);
+        const float before = host_level(pair, true).back();
+        pair.host.gestures.clear();
+        pair.host.refused = gain_id;
+        require(pair.c.manual_from_window(-32) != kResultOk, what + "accepted");
+        pair.host.refused = kNoParamId;
+        const auto gain = std::to_string(gain_id);
+        const auto edits = "b" + gain + " e" + gain + " ";
+        require(pair.host.gestures == (hand_back ? edits : "( " + edits + ") "),
+                what + "the host saw " + pair.host.gestures);
+        pair.host.automate(gain_id, normalized_gain(-3));
+        for (int i = 0; i < 6; ++i)
+            for (const float v : host_level(pair, i >= 3))
+                require(std::abs(v - before) < before * 1e-5f, what + "a sample played " +
+                                                                   std::to_string(v) + ", not " +
+                                                                   std::to_string(before));
+        pair.settle();
+        const auto failed = judge(pair, m);
+        require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
+    }
     // Chosen while the halves are apart, both wait for the next pairing.
     {
         Pair pair(Connection::direct);

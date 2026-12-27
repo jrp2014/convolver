@@ -945,30 +945,26 @@ ResponseAnalysis::Answer Controller::response() {
 void Controller::stop_response() {
     with_processor([](ProcessorLink& p) { p.stop_response(); });
 }
-// PLUG-119: the processor has the new Gain and mode together; the host is
-// told of both, Gain first, as one step where it groups edits.
+// PLUG-119: the host is told of Gain, then of the mode, as one step where it
+// groups edits. The processor gets both together between the two: until then
+// its mode sets the gain, so the Gain on its way to it is not heard.
 tresult Controller::manual_from_window(double gain) try {
     if (!std::isfinite(gain))
         return kInvalidArgument;
-    refresh_if_changed();
-    const bool paired = with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); });
     startGroupEdit(); // kNotImplemented where the host has no groups.
     const auto tell = [&](ParamID id, ParamValue value) {
-        tresult result = kResultOk;
         beginEdit(id);
-        if (paired) {
-            EditController::setParamNormalized(id, value);
-            performEdit(id, EditController::getParamNormalized(id));
-        } else {
-            result = edit_from_window(id, value); // Kept for the next pairing.
-        }
+        const auto result = edit_from_window(id, value); // Unpaired: kept for the next pairing.
         endEdit(id);
         return result;
     };
-    // Without its Gain, Manual would play the earlier one: the mode stays.
+    // A host that refuses Gain keeps the earlier one, and could hand it back
+    // under Manual, far louder: nothing changes then, the mode included.
     auto result = tell(gain_id, normalized_gain(gain));
-    if (result == kResultOk)
+    if (result == kResultOk) {
+        with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); });
         result = tell(gain_mode_id, normalized_gain_mode(GainMode::set));
+    }
     finishGroupEdit();
     if (on_ui_thread())
         refresh(false);

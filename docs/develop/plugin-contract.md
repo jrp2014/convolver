@@ -1094,10 +1094,12 @@ and words its notes alike.
 - **No block may play Manual chosen in the window at the old Gain.** Gain
   reaches a VST3 processor through the host's parameter queue, a block or more
   after the mode, which the controller hands over directly. So the controller
-  calls `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the
-  mode, while the audio thread reads the mode and then Gain. The host sees one
-  group of edits, Gain and then the mode, and the queue brings the same Gain
-  later. A host's redo of that group is the host's own change: its mode can
+  gives the host the Gain edit, then calls
+  `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
+  while the audio thread reads the mode and then Gain. Then the host gets the
+  mode edit, in one group with Gain's, and the queue brings the same Gain
+  later. A host that refuses the Gain edit still has the earlier Gain, so
+  Gain and Gain mode both stay as they were. A host's redo of that group is the host's own change: its mode can
   arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
   its mode parameter, and `Render` reads them the other way round.
 - **Tests.** `native.window_model` (`manual_gain_tests`: ranges, rounding,
