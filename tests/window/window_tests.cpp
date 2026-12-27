@@ -475,6 +475,13 @@ void summaries() {
     s.cause = "because";
     s.note = "note";
     s.bypass_help = "bypass";
+    s.gain = {"Gain", " dB", "", "", 437'500, false, "-6", "-6 dB", "slide", "type", "why"};
+    s.mix = {"Mix", "% wet", "Dry", "Wet", whole, true, "100", "100% wet", "slide", "type", ""};
+    s.gain_mode = {"Gain mode", "modes", {"Manual", "Estimated", "Clip-safe"}, 2, "a note"};
+    s.latency = {"Latency", "latencies", {"Lowest", "Balanced"}, 1, "Adds 5.3 ms"};
+    s.said = "Loaded room “one”.wav";
+    s.said_count = 7;
+    s.refused = 3;
     require(read_summary(summary(s)) == s, "a summary does not come back as it went");
     require(!read_summary(summary(s).substr(0, 20)) && !read_summary(summary(s) + "x") &&
                 !read_summary(""),
@@ -486,12 +493,52 @@ void summaries() {
     Summary big = s;
     for (std::string* text :
          {&big.filter, &big.description, &big.status, &big.status_help, &big.headline, &big.plays,
-          &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help})
+          &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help, &big.said})
         *text = *text + huge;
+    for (Slider* slider : {&big.gain, &big.mix})
+        for (std::string* text :
+             {&slider->name, &slider->unit, &slider->low, &slider->high, &slider->text,
+              &slider->spoken, &slider->slider_help, &slider->box_help, &slider->note})
+            *text = *text + huge;
+    for (Menu* menu : {&big.gain_mode, &big.latency}) {
+        for (std::string* text : {&menu->name, &menu->help, &menu->note})
+            *text = *text + huge;
+        // More entries than a menu may have, each too long, with the last chosen.
+        menu->entries.assign(most_entries + 5, "entry " + huge);
+        menu->chosen = most_entries + 4;
+    }
+    big.gain.position = whole + 1;
     const std::string bytes = summary(big);
     require(bytes.size() <= most_payload, "a summary can be longer than one message holds");
     const auto back = read_summary(bytes);
     require(back && back->request == s.request && back->bypass, "a clipped summary cannot be read");
+    require(back->gain.position == whole && back->gain.text.starts_with("-6") &&
+                back->gain.text.size() <= most_short && back->gain.note.starts_with("why") &&
+                back->gain.note.size() <= most_name && back->mix.high.starts_with("Wet"),
+            "a slider's clipped texts or its position");
+    require(back->latency.entries.size() == most_entries &&
+                back->latency.chosen == most_entries - 1 &&
+                back->latency.entries[0].starts_with("entry ") &&
+                back->latency.entries[0].size() <= most_short &&
+                back->gain_mode.note.starts_with("a note") && back->said.starts_with("Loaded") &&
+                back->said.size() <= most_name && back->said_count == 7 && back->refused == 3,
+            "a menu's entries, or what is said and counted");
+    // A chosen entry the menu does not have, and a position past the end.
+    {
+        Summary odd = s;
+        odd.latency.chosen = 2;
+        const auto sent = read_summary(summary(odd));
+        require(sent && sent->latency.chosen == 1, "a chosen entry past the menu's last was sent");
+        std::string beyond = summary(s);
+        const std::string sound = summary(s);
+        // The first slider's position follows the eleven texts of the top line.
+        std::size_t at = 9;
+        for (int text = 0; text < 11; ++text)
+            at += 4 + (static_cast<std::size_t>(static_cast<unsigned char>(sound[at])) |
+                       (static_cast<std::size_t>(static_cast<unsigned char>(sound[at + 1])) << 8));
+        beyond[at + 3] = '\x7f';
+        require(!read_summary(beyond), "a slider's position past its end was read");
+    }
     require(back->plays.starts_with("Still playing “b.wav”.") && back->fix.starts_with("Fix it") &&
                 back->headline.starts_with(s.headline) && back->filter.starts_with(s.filter),
             "a clipped text lost its start");
@@ -505,6 +552,35 @@ void summaries() {
     const auto asked = read_request(request(9, "/a/b.wav"));
     require(asked && asked->number == 9 && asked->what == "/a/b.wav" && !read_request("short"),
             "a request's number and what it asks");
+    // What the user did to a setting: each action comes back, and a
+    // slider's action on a menu, a menu's on a slider, a position past the
+    // end, a setting or action there is not, and a text too long do not.
+    using Action = Edit::Action;
+    for (const Edit& e :
+         {Edit{Setting::gain, Action::begin, 0, 0, ""},
+          Edit{Setting::gain, Action::move, whole, 0, ""},
+          Edit{Setting::mix, Action::move, 1, 0, ""}, Edit{Setting::mix, Action::end, 0, 0, ""},
+          Edit{Setting::gain, Action::reset, 0, 0, ""},
+          Edit{Setting::latency, Action::choose, 0, 3, ""},
+          Edit{Setting::gain_mode, Action::choose, 0, 0, ""},
+          Edit{Setting::mix, Action::typed, 0, 0, "-6,5 dB"},
+          Edit{Setting::gain, Action::typed, 0, 0, ""}})
+        require(read_edit(edit(e)) == e, "an edit does not come back as it went");
+    for (const Edit& e : {Edit{Setting::latency, Action::begin, 0, 0, ""},
+                          Edit{Setting::gain_mode, Action::move, 5, 0, ""},
+                          Edit{Setting::latency, Action::typed, 0, 0, "1"},
+                          Edit{Setting::gain, Action::choose, 0, 1, ""},
+                          Edit{Setting::gain, Action::move, whole + 1, 0, ""},
+                          Edit{Setting::mix, Action::typed, 0, 0, std::string(most_short + 1, '1')},
+                          Edit{static_cast<Setting>(4), Action::begin, 0, 0, ""},
+                          Edit{Setting::gain, static_cast<Action>(0), 0, 0, ""},
+                          Edit{Setting::gain, static_cast<Action>(7), 0, 0, ""}})
+        require(!read_edit(edit(e)), "bytes that are not an edit were read as one");
+    require(!read_edit("") && !read_edit("\1") &&
+                !read_edit(edit({Setting::gain, Action::begin, 0, 0, ""}) + "x") &&
+                !read_edit(edit({Setting::gain, Action::move, 1, 0, ""}) + "x") &&
+                !read_edit(edit({Setting::latency, Action::choose, 0, 1, ""}).substr(0, 4)),
+            "an edit of the wrong length was read");
 }
 
 // The program's side: a file choice carries the request number its dialog
@@ -692,6 +768,108 @@ void session_requests() {
 }
 
 // Nothing started above is left, running or waiting to be collected.
+// VST3-13, the program's side of the playback settings: each thing the
+// user does is one message under the newest request number; a slider the
+// user holds keeps the user's position whatever the plug-in says of it,
+// until it is let go or takes no more changes; a menu shows the user's
+// choice until the plug-in answers; and a load's outcome and a refused
+// text are passed to the face once each, not for what happened before
+// the window opened.
+void session_settings() {
+    std::array<int, 2> ends{-1, -1};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
+    Session session(ends[1]);
+    Message got;
+    require(receive(ends[0], got) == Received::message && got.kind == Kind::hello, "hello");
+    require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent,
+            "hello");
+    Summary s;
+    s.request = 5;
+    s.gain.position = 400'000;
+    s.mix.position = whole;
+    s.gain_mode.entries = {"Manual", "Estimated"};
+    s.latency.entries = {"Lowest", "Balanced", "Highest"};
+    s.said = "Loaded a.wav";
+    s.said_count = 2;
+    s.refused = 1;
+    const auto tell = [&] {
+        require(send(ends[0], Kind::summary, summary(s), Wait::never) == Sent::sent, "summary");
+        return session.read();
+    };
+    const auto sent = [&](const Edit& e) {
+        return receive(ends[0], got) == Received::message &&
+               got == Message{Kind::edit, request(s.request, edit(e))};
+    };
+    using Action = Edit::Action;
+    auto update = tell();
+    require(update.content && !update.say && !update.refused &&
+                session.shown().gain.position == 400'000,
+            "the first summary was said, or sounded the bell");
+    // A drag: held, moved, and the plug-in's own figure for it does not
+    // move the slider under the user's hand.
+    session.slider_held(Setting::gain);
+    session.slider_moved(Setting::gain, 600'000);
+    require(sent({Setting::gain, Action::begin, 0, 0, {}}) &&
+                sent({Setting::gain, Action::move, 600'000, 0, {}}),
+            "a held slider's begin and move");
+    s.gain.position = 599'000;
+    s.gain.text = "-1";
+    update = tell();
+    require(session.shown().gain.position == 600'000 && session.shown().gain.text == "-1",
+            "a held slider left the user's position, or its box did not follow the plug-in");
+    // Holding another slider lets go of the first: one edit at a time.
+    session.slider_held(Setting::mix);
+    require(sent({Setting::gain, Action::end, 0, 0, {}}) &&
+                sent({Setting::mix, Action::begin, 0, 0, {}}),
+            "a second hold did not end the first");
+    update = tell();
+    require(session.shown().gain.position == 599'000, "a slider let go kept the user's position");
+    session.slider_released(Setting::mix);
+    session.slider_released(Setting::mix);
+    require(sent({Setting::mix, Action::end, 0, 0, {}}) &&
+                receive(ends[0], got) == Received::nothing,
+            "a release, once");
+    // A menu shows the user's choice until the plug-in answers; an entry
+    // it does not have is not sent.
+    session.chosen(Setting::latency, 2);
+    session.chosen(Setting::latency, 3);
+    session.chosen(Setting::gain, 0);
+    require(sent({Setting::latency, Action::choose, 0, 2, {}}) &&
+                receive(ends[0], got) == Received::nothing && session.shown().latency.chosen == 2,
+            "a menu's choice");
+    update = tell();
+    require(update.content && session.shown().latency.chosen == 0,
+            "the plug-in's answer did not replace the user's choice");
+    session.entered(Setting::mix, "25");
+    session.slider_reset(Setting::gain);
+    require(sent({Setting::mix, Action::typed, 0, 0, "25"}) &&
+                sent({Setting::gain, Action::reset, 0, 0, {}}),
+            "a typed value and a reset");
+    // A setting that takes no changes sends none, and a hold of it ends.
+    session.slider_held(Setting::gain);
+    require(sent({Setting::gain, Action::begin, 0, 0, {}}), "held again");
+    s.gain.takes = false;
+    s.gain.position = 100'000;
+    update = tell();
+    require(session.shown().gain.position == 100'000, "a slider that takes no changes was held");
+    session.slider_moved(Setting::gain, 900'000);
+    session.slider_released(Setting::gain);
+    session.entered(Setting::gain, "3");
+    session.slider_reset(Setting::gain);
+    session.slider_held(Setting::gain);
+    require(receive(ends[0], got) == Received::nothing, "a setting that takes no changes sent one");
+    // What is said and the bell: once, when each count goes up.
+    update = tell();
+    require(!update.say && !update.refused, "an unchanged summary was said again");
+    ++s.said_count;
+    ++s.refused;
+    update = tell();
+    require(update.say && update.refused && session.shown().said == "Loaded a.wav",
+            "a finished load or a refused text was not passed on");
+    ::close(ends[0]);
+    ::close(ends[1]);
+}
+
 void none_left() {
     const auto left = children();
     require(left.empty(),
@@ -716,6 +894,7 @@ int main() {
         reads_past_a_reset();
         holder_without_x11();
         session_requests();
+        session_settings();
         none_left();
     } catch (const std::exception& error) {
         std::cerr << "window tests failed: " << error.what() << '\n';

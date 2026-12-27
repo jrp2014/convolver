@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype, built only with CONVOLVER_BUILD_LINUX_WINDOW; step
-// 1 of docs/project/plans/2026-12-22-linux-plugin-window.md, towards
-// VST3-13): Convolver's window on Linux. The view has no controls itself.
+// PLUG-112 and VST3-13 (built only with CONVOLVER_BUILD_LINUX_WINDOW;
+// docs/project/plans/2026-12-22-linux-plugin-window.md): Convolver's window
+// on Linux. The view has no controls itself.
 // It puts one plain window, the holder, in the host's X11 window
 // (plugins/window/holder.hpp), starts the window program that ships beside
 // the plug-in's library (program.hpp) with the holder to put its controls
@@ -31,8 +31,10 @@
 #include "program.hpp"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "summary.hpp"
+#include "text.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -58,6 +60,10 @@ constexpr auto slow_reader = std::chrono::seconds(10);
 // The most messages from the program that one call from the host's run loop
 // handles.
 constexpr int most_messages = 16;
+// The playback settings' parameters, in window::Setting's order.
+constexpr std::array<ParamID, 4> setting_ids{gain_id, gain_mode_id, mix_id, latency_id};
+constexpr std::array<const char*, 4> setting_names{view::words::gain, view::words::gain_mode,
+                                                   view::words::mix, view::words::latency};
 
 // The host process's facts.
 void anchor() {}
@@ -178,6 +184,10 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         bool gone = false;
         std::optional<Clock::time_point> no_room_since;
         bool slow_logged = false;
+        // Whether the program was last told that Gain and Mix take
+        // changes, and how many texts typed in a box were refused.
+        bool gain_takes = true, mix_takes = true;
+        std::uint32_t refused = 0;
     };
 
     // Ends the opening: stops the program, leaves the host's run loop.
@@ -225,6 +235,12 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // send_summary() and then, if it found the program gone, read().
     void tell();
     void handle(const window::Message& message);
+    // The settings as the controller has them, and the host's side of
+    // their edits (the plan's "The small window's settings").
+    window::SettingsNow settings_now();
+    view::SettingEdits::Host host_edits();
+    // What the user did to a setting in the window.
+    void change(std::uint64_t number, const window::Edit& edit);
 
     // The X11 connection's place in the host's run loop. A handler of its
     // own: leaving the loop names only the handler, and the program's
@@ -255,6 +271,9 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     };
 
     Controller& controller_;
+    // At most one edit is open with the host, and none outlives the
+    // program, the opening or a restore (end_program(), note_restore()).
+    view::SettingEdits edits_{host_edits()};
     Display display_{*this};
     State state_ = State::detached;
     std::optional<Opening> opening_;
@@ -309,6 +328,8 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
 }
 
 Editor::Ending Editor::end_program() {
+    // The host is not left holding an edit for a window that has gone.
+    edits_.close();
     if (!opening_)
         return {};
     Opening& o = *opening_;
@@ -394,8 +415,12 @@ void Editor::look() {
         o.nowhere = true;
     // The view stays attached in a host that only hides its window.
     // The next summary closes any dialog opened before the hide.
-    if (seen.closed)
+    if (seen.closed) {
         ++o.request;
+        edits_.close();
+        if (!opening_)
+            return;
+    }
     if (!seen.shown || state_ != State::stopped || o.nowhere)
         return;
     // Not where no window can be shown in this host's run at all.
@@ -513,6 +538,109 @@ void Editor::note_restore() {
         return;
     opening_->restored_at = at;
     opening_->since_restore = ++opening_->request;
+    // An edit begun on the project that was replaced is over.
+    edits_.close();
+}
+
+window::SettingsNow Editor::settings_now() {
+    window::SettingsNow now;
+    const std::array<window::SettingNow*, 4> each{&now.gain, &now.gain_mode, &now.mix,
+                                                  &now.latency};
+    for (std::size_t i = 0; i < each.size(); ++i) {
+        Parameter* p = controller_.getParameterObject(setting_ids[i]);
+        if (!p)
+            continue;
+        window::SettingNow& one = *each[i];
+        one.value = p->toPlain(controller_.getParamNormalized(setting_ids[i]));
+        one.minimum = p->toPlain(0);
+        one.maximum = p->toPlain(1);
+        const int32 steps = p->getInfo().stepCount;
+        if ((p->getInfo().flags & ParameterInfo::kIsList) == 0 || steps < 1)
+            continue;
+        for (int32 entry = 0; entry <= steps; ++entry) {
+            String128 name{};
+            p->toString(p->toNormalized(entry), name);
+            one.entries.push_back(StringConvert::convert(name));
+        }
+    }
+    return now;
+}
+
+view::SettingEdits::Host Editor::host_edits() {
+    return {[this](std::size_t i) {
+                if (i < setting_ids.size())
+                    controller_.beginEdit(setting_ids[i]);
+            },
+            [this](std::size_t i) {
+                if (i < setting_ids.size())
+                    controller_.endEdit(setting_ids[i]);
+            },
+            [this](std::size_t i, double value) {
+                Parameter* p = i < setting_ids.size()
+                                   ? controller_.getParameterObject(setting_ids[i])
+                                   : nullptr;
+                if (p)
+                    controller_.edit_from_window(setting_ids[i], p->toNormalized(value));
+            }};
+}
+
+void Editor::change(std::uint64_t number, const window::Edit& edit) {
+    using Action = window::Edit::Action;
+    const auto i = static_cast<std::size_t>(edit.setting);
+    if (!opening_ || i >= setting_ids.size())
+        return;
+    note_restore();
+    if (number < opening_->since_restore) {
+        edits_.close();
+        // One line for a drag, not one for each place it passed.
+        if (edit.action != Action::move && edit.action != Action::end)
+            controller_.log(std::string("A change to ") + setting_names[i] +
+                            " made in Convolver's window before the project was restored was "
+                            "not applied.");
+        return;
+    }
+    // The window was told that the setting takes no changes: one made
+    // before it showed that is dropped, and an open edit of it ends.
+    if ((edit.setting == window::Setting::gain && !opening_->gain_takes) ||
+        (edit.setting == window::Setting::mix && !opening_->mix_takes)) {
+        edits_.hold(i);
+        return;
+    }
+    const window::SettingsNow now = settings_now();
+    const window::SettingNow& setting = i == 0   ? now.gain
+                                        : i == 1 ? now.gain_mode
+                                        : i == 2 ? now.mix
+                                                 : now.latency;
+    switch (edit.action) {
+    case Action::begin:
+        return edits_.begin(i);
+    case Action::move:
+        return edits_.set(i, window::value_at(edit.setting, edit.position, setting));
+    case Action::end:
+        if (edits_.open(i))
+            edits_.close();
+        return;
+    case Action::reset: {
+        Parameter* p = controller_.getParameterObject(setting_ids[i]);
+        if (p)
+            edits_.reset(i, p->toPlain(p->getInfo().defaultNormalizedValue));
+        return;
+    }
+    case Action::choose:
+        // The menus' entries never change: an entry past the last is not a
+        // late choice, and is not passed on.
+        if (edit.entry < setting.entries.size())
+            edits_.set(i, edit.entry);
+        return;
+    case Action::typed: {
+        edits_.typing(i);
+        const auto typed = edits_.commit(i, edit.text, setting.minimum, setting.maximum);
+        // Passing the value on calls the host, which may close the window.
+        if (opening_ && typed.outcome == view::SettingEdits::Typed::Outcome::refused)
+            ++opening_->refused;
+        return;
+    }
+    }
 }
 
 void Editor::send_summary() {
@@ -524,9 +652,17 @@ void Editor::send_summary() {
         return;
     note_restore();
     Opening& o = *opening_;
-    window::Summary summary = window::summary_of(report ? &*report : nullptr);
+    window::Summary summary = window::summary_of(report ? &*report : nullptr, settings_now());
     summary.request = o.request;
     summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
+    summary.refused = o.refused;
+    o.gain_takes = summary.gain.takes;
+    o.mix_takes = summary.mix.takes;
+    // Gain, once a Gain mode sets it, takes no more of an edit that was open.
+    if (!o.gain_takes)
+        edits_.hold(static_cast<std::size_t>(window::Setting::gain));
+    if (!opening_ || !opening_->program)
+        return;
     std::string bytes = window::summary(summary);
     if (o.sent == bytes)
         return;
@@ -639,6 +775,25 @@ void Editor::handle(const window::Message& message) {
                 return;
         }
         opening_->sent.reset(); // The program shows what the plug-in then has, even if unchanged.
+        return send_summary();
+    }
+    case Kind::edit: {
+        const auto asked = window::read_request(message.payload);
+        const auto edit = asked ? window::read_edit(asked->what) : std::nullopt;
+        if (!edit)
+            return stop("sent a change to a setting that cannot be read");
+        if (edit->action == window::Edit::Action::choose) {
+            const auto now = settings_now();
+            const auto& menu =
+                edit->setting == window::Setting::latency ? now.latency : now.gain_mode;
+            if (edit->entry >= menu.entries.size())
+                return stop("chose an entry that a setting's menu does not have");
+        }
+        change(asked->number, *edit);
+        // The host may have closed the window in answer.
+        if (!opening_ || !opening_->program)
+            return;
+        opening_->sent.reset(); // The program shows what the plug-in then has.
         return send_summary();
     }
     case Kind::failed:

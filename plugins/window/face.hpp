@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): what every face of the Linux window program
+// PLUG-112 and VST3-13: what every face of the Linux window program
 // shares, with no toolkit and no Convolver code but the messages in it: the
 // program's arguments and its side of the conversation with the plug-in
 // (messages.hpp). The plug-in sends what the window shows, whole; the
@@ -29,7 +29,8 @@ inline constexpr const char* usage =
     "Convolver's plug-in window. The Convolver plug-in starts this program when a host opens "
     "its window; it is not run by hand.";
 
-// The prototype's window: the top line and the problems area under it.
+// The window: the top line, the problems area under it and the playback
+// settings.
 struct Shown {
     std::string filter;      // The heading: the filter's name, or "No filter loaded".
     std::string description; // "2 in → 2 out · 48000 Hz · 1.37 s long"; empty without a filter.
@@ -42,6 +43,13 @@ struct Shown {
     std::string headline, message;
     bool bypass = false;
     std::string bypass_help; // Bypass's tooltip: what bypass plays.
+    // The playback settings as the plug-in gives them (messages.hpp); a
+    // slider the user holds has the user's position, and a menu the user's
+    // choice until the plug-in says what it has.
+    Slider gain, mix;
+    Menu gain_mode, latency;
+    // What a screen reader is to say when Update::say is set.
+    std::string said;
     bool operator==(const Shown&) const = default;
 };
 
@@ -59,6 +67,12 @@ class Session {
         bool choice_over = false;
         // The plug-in has gone, or is another version: the program exits.
         bool ended = false;
+        // A load finished: the face has the desktop's screen reader say
+        // shown().said, once.
+        bool say = false;
+        // Text entered in a setting's box was not a number: the face
+        // sounds the desktop's bell.
+        bool refused = false;
     };
     Update read();
     const Shown& shown() const noexcept {
@@ -78,6 +92,17 @@ class Session {
     // The user changed Bypass in the window: shown() has the new value
     // until the plug-in says what it has.
     void set_bypass(bool on);
+    // What the user does to a playback setting (the plan's "The small
+    // window's settings"): the plug-in works out the value and answers
+    // with what it then has. A slider is held from the press to the
+    // release, which a host records as one change; while it is held,
+    // shown() keeps the position the user gave it.
+    void slider_held(Setting setting);
+    void slider_moved(Setting setting, std::uint32_t position); // 0 to `whole`.
+    void slider_released(Setting setting);
+    void slider_reset(Setting setting);                     // Its default again.
+    void entered(Setting setting, const std::string& text); // In its box.
+    void chosen(Setting setting, std::uint32_t entry);      // In its menu.
     // Why no window can be shown in this session of the host at all (no
     // display is named, or the toolkit gave no connection to it).
     void fail(const std::string& why);
@@ -91,5 +116,13 @@ class Session {
     Shown shown_;
     std::uint64_t request_ = 0;          // The newest summary's.
     std::optional<std::uint64_t> asked_; // The open dialog's.
+    // The slider the user holds, with where the user has it.
+    std::optional<Setting> held_;
+    std::uint32_t held_at_ = 0;
+    // The newest summary's counts; none before the first, which says
+    // and sounds nothing for what happened before the window opened.
+    std::optional<std::uint32_t> said_count_, refused_;
+    void send_edit(const Edit& edit);
+    Slider* slider(Setting setting) noexcept;
 };
 } // namespace convolver::window

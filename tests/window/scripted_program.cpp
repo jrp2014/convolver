@@ -5,13 +5,19 @@
 // in the file CONVOLVER_WINDOW_SCRIPT names, one a line, and appends what
 // it was started with and each message it receives to the file
 // CONVOLVER_WINDOW_RECORD names, a line each, so a test can wait for a
-// line. Commands:
+// line. A summary is two lines: "summary ..." with the top line and
+// "settings ..." with the playback settings. Commands:
 //   hello [version]   say hello (this build's version, or another)
 //   shown [W H]       say the window is shown and the size it needs (560 220)
 //   closed            say the host closed its window
 //   load PATH         ask for a filter file, under the request number of the
 //                     last summary this program has read (0 before any)
 //   bypass 0|1        set Bypass, under that number
+//   edit SETTING ACTION [VALUE]
+//                     what the user did to a playback setting, under that
+//                     number: SETTING is gain, gain_mode, mix or latency,
+//                     ACTION is begin, move POSITION (millionths), end,
+//                     reset, choose ENTRY or typed TEXT
 //   gate NAME         wait until the test opens the gate (Scripted::open())
 //   note TEXT         record "noted TEXT"
 //   failed TEXT       say why no window can be shown
@@ -43,6 +49,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <poll.h>
 #include <sstream>
 #include <string>
@@ -81,6 +88,8 @@ const char* name(Kind kind) {
         return "closed";
     case Kind::missed:
         return "missed";
+    case Kind::edit:
+        return "edit";
     }
     return "unknown";
 }
@@ -105,6 +114,64 @@ void describe(const Message& message) {
         }
     }
     note(line.str());
+    if (message.kind != Kind::summary)
+        return;
+    // "settings gain=-6@437500 mode=Manual mix=100@1000000 latency=Lowest
+    // refused=0 said=0": a slider's box and position, with "!" where it
+    // takes no changes; a menu's chosen entry; the two counts; then the
+    // notes, where there are any.
+    if (const auto s = read_summary(message.payload)) {
+        const auto slider = [](const Slider& one) {
+            return one.text + '@' + std::to_string(one.position) + (one.takes ? "" : "!");
+        };
+        const auto menu = [](const Menu& one) {
+            return one.chosen < one.entries.size() ? one.entries[one.chosen] : std::string("none");
+        };
+        std::ostringstream settings;
+        settings << "settings gain=" << slider(s->gain) << " mode=" << menu(s->gain_mode)
+                 << " mix=" << slider(s->mix) << " latency=" << menu(s->latency)
+                 << " refused=" << s->refused << " said=" << s->said_count
+                 << " notes=" << s->gain_mode.note << '|' << s->mix.note << '|' << s->latency.note;
+        note(settings.str());
+    }
+}
+
+// "gain move 500000" as an edit: nothing for words that are not one.
+std::optional<Edit> edit_of(const std::string& words) {
+    std::istringstream in(words);
+    std::string setting, action, value;
+    in >> setting >> action;
+    std::getline(in >> std::ws, value);
+    Edit e;
+    if (setting == "gain")
+        e.setting = Setting::gain;
+    else if (setting == "gain_mode")
+        e.setting = Setting::gain_mode;
+    else if (setting == "mix")
+        e.setting = Setting::mix;
+    else if (setting == "latency")
+        e.setting = Setting::latency;
+    else
+        return std::nullopt;
+    if (action == "begin") {
+        e.action = Edit::Action::begin;
+    } else if (action == "move") {
+        e.action = Edit::Action::move;
+        e.position = static_cast<std::uint32_t>(std::stoul(value));
+    } else if (action == "end") {
+        e.action = Edit::Action::end;
+    } else if (action == "reset") {
+        e.action = Edit::Action::reset;
+    } else if (action == "choose") {
+        e.action = Edit::Action::choose;
+        e.entry = static_cast<std::uint32_t>(std::stoul(value));
+    } else if (action == "typed") {
+        e.action = Edit::Action::typed;
+        e.text = value;
+    } else {
+        return std::nullopt;
+    }
+    return e;
 }
 
 // Reads one message, waiting for it; false when the plug-in has gone.
@@ -186,6 +253,11 @@ int main(int argc, char** argv) {
             send(fd, Kind::load, request(latest, rest), Wait::for_room);
         } else if (command == "bypass") {
             send(fd, Kind::set_bypass, request(latest, flag(rest == "1")), Wait::for_room);
+        } else if (command == "edit") {
+            if (const auto e = edit_of(rest))
+                send(fd, Kind::edit, request(latest, edit(*e)), Wait::for_room);
+            else
+                note("not an edit: " + rest);
         } else if (command == "gate") {
             // Until the test opens it, or the plug-in has gone.
             const auto gate = std::filesystem::path(record_path).parent_path() / rest;

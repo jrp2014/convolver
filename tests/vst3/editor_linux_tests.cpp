@@ -32,6 +32,7 @@
 #include "embed_x11.hpp"
 #include <xcb/xcb.h>
 #endif
+#include "host_log.hpp"
 #include "host_report.hpp"
 #include "kernel_faults.hpp"
 #include "linux_host.hpp"
@@ -40,7 +41,9 @@
 #include "program.hpp"
 #include "recent_files.hpp"
 #include "scripted.hpp"
+#include "summary.hpp"
 #include "view_host.hpp"
+#include "window_model.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -48,6 +51,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <csignal>
 #include <cstdlib>
@@ -457,7 +461,8 @@ void use() {
         // What the program is told first: no filter, Bypass off.
         script.wait_for("summary ", 1, turn);
         const auto first = script.lines();
-        require(first.size() >= 3 && first[1] == "hello 3" &&
+        require(first.size() >= 3 &&
+                    first[1] == "hello " + std::to_string(convolver::window::protocol_version) &&
                     first[2].starts_with("summary No filter|No filter loaded|") &&
                     first[2].ends_with(" bypass=0 request=1"),
                 "what the program was sent first: " + (first.size() > 2 ? first[2] : ""));
@@ -2288,6 +2293,230 @@ void holds_open() {
         ::pause();
 }
 
+// VST3-13, the plan's "The small window's settings". What the host
+// recorded for one setting, a letter each: b for the edit's beginning, p
+// for a value and e for its end.
+std::string edits_of(PlugIn& plug, ParamID id) {
+    std::string kinds;
+    for (const auto& e : plug.handler.edits)
+        if (e.id == id)
+            kinds += e.kind;
+    return kinds;
+}
+double plain(PlugIn& plug, ParamID id) {
+    Parameter* p = plug.c.getParameterObject(id);
+    require(p != nullptr, "the parameter");
+    return p->toPlain(plug.c.getParamNormalized(id));
+}
+// A slider as the scripted program records it: " gain=-6@437500 ".
+std::string slider_says(const char* name, double value, double low, double high, double position) {
+    return std::string(" ") + name + "=" + convolver::setting_text(value, low, high) + "@" +
+           std::to_string(std::lround(position * convolver::window::whole)) + " ";
+}
+
+// The window is sent each setting as it shows it, and what the user does
+// to one reaches the host as the other windows' changes do: a drag is one
+// begin, its values and one end; a menu's choice, a typed value and a
+// reset are each a whole edit; text that is not a number changes nothing
+// and is counted for the window's bell.
+void settings() {
+    using convolver::view::gain_at_position;
+    using convolver::view::gain_position;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    // Each edit is answered with a summary, which the program reads before
+    // it goes on (it reads only when a command says so).
+    const std::string answer = "expect summary\n";
+    Scripted script("hello\nshown\nexpect summary\n"
+                    "edit gain begin\nedit gain move 250000\nedit gain move 500000\n"
+                    "edit gain end\n" +
+                    answer + answer + answer + answer +
+                    "note dragged\n"
+                    "gate menus\nedit latency choose 1\nedit mix typed 25\n" +
+                    answer + answer +
+                    "note set\n"
+                    "gate words\nedit mix typed loud\n" +
+                    answer +
+                    "note refused\n"
+                    "gate back\nedit gain reset\nedit mix move 1000000\n" +
+                    answer + answer + "note back\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("settings ", 1, turn);
+    const double low = plug.c.getParameterObject(gain_id)->toPlain(0);
+    const double high = plug.c.getParameterObject(gain_id)->toPlain(1);
+    {
+        const std::string first = script.lines()[3];
+        require(first.starts_with("settings ") &&
+                    first.find(slider_says("gain", 0, low, high, gain_position(0))) !=
+                        std::string::npos &&
+                    first.find(" mode=Manual ") != std::string::npos &&
+                    first.find(slider_says("mix", 100, 0, 100, 1)) != std::string::npos &&
+                    first.find(" refused=0 said=0 ") != std::string::npos,
+                "the settings the program was sent first: " + first);
+    }
+    script.wait_for("noted dragged", 1, turn);
+    script.wait([&] { return edits_of(plug, gain_id) == "bppe"; },
+                "a drag as one begin, two values and one end, not " + edits_of(plug, gain_id),
+                turn);
+    const double halfway = gain_at_position(0.5);
+    require(std::abs(plain(plug, gain_id) - halfway) < 1e-6,
+            "Gain is " + std::to_string(plain(plug, gain_id)) + " dB after a drag to the middle");
+    script.wait(
+        [&] { return script.last_has("settings ", slider_says("gain", halfway, low, high, 0.5)); },
+        "the window told Gain's new value", turn);
+
+    script.open("menus");
+    script.wait_for("noted set", 1, turn);
+    script.wait([&] { return script.last_has("settings ", " mix=25@250000 "); },
+                "the typed Mix shown", turn);
+    require(edits_of(plug, latency_id) == "bpe" && plain(plug, latency_id) == 1.0,
+            "a Latency chosen in the menu was not one edit to the second entry");
+    require(edits_of(plug, mix_id) == "bpe" && plain(plug, mix_id) == 25.0,
+            "a typed Mix was not one edit to 25");
+    require(!script.last_has("settings ", " latency=none "), "the Latency menu has no entries");
+
+    script.open("words");
+    script.wait_for("noted refused", 1, turn);
+    script.wait([&] { return script.last_has("settings ", " refused=1 "); },
+                "text that is not a number counted as refused", turn);
+    require(edits_of(plug, mix_id) == "bpe" && plain(plug, mix_id) == 25.0,
+            "text that is not a number changed Mix");
+
+    script.open("back");
+    script.wait_for("noted back", 1, turn);
+    script.wait([&] { return script.last_has("settings ", " mix=100@1000000 "); },
+                "Mix moved without a hold", turn);
+    require(edits_of(plug, gain_id) == "bppebpe" && plain(plug, gain_id) == 0.0,
+            "a reset was not one edit back to 0 dB: " + edits_of(plug, gain_id));
+    require(edits_of(plug, mix_id) == "bpebpe" && plain(plug, mix_id) == 100.0,
+            "a move with no hold was not an edit of its own");
+    shut(view, host);
+}
+
+// An edit the program opened never outlives it: the host gets its end
+// when the program crashes, when the view is removed and when the host
+// hides its window, each with the slider still held.
+void edit_ends(int how) {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "note held\ngate go\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted held", 1, [] {});
+    script.wait([&] { return edits_of(plug, gain_id) == "bp"; }, "the held slider's edit", turn);
+    if (how == 0) {
+        script.open("go"); // The program ends by a signal.
+        script.wait([&] { return edits_of(plug, gain_id) == "bpe"; },
+                    "the edit's end when the program crashed", turn);
+        shut(view, host);
+    } else if (how == 1) {
+        shut(view, host);
+        require(edits_of(plug, gain_id) == "bpe", "the edit's end when the view was removed");
+    } else {
+        window.hide();
+        script.wait([&] { return edits_of(plug, gain_id) == "bpe"; },
+                    "the edit's end when the host hid its window", turn);
+        shut(view, host);
+    }
+    require(children().empty(), "a program was left");
+}
+
+// A project restored while a slider is held: the edit ends, and what the
+// program then sends under the old request number (the rest of the drag,
+// a menu's choice) changes nothing of the restored project.
+void edit_before_restore() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nnote begun\ngate late\n"
+                    "edit gain move 900000\nedit gain end\nedit latency choose 1\nnote late\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted begun", 1, [] {});
+    script.wait([&] { return edits_of(plug, gain_id) == "b"; }, "the held slider's edit", turn);
+    const Project project = project_of(plug);
+    restore(plug, project);
+    script.wait([&] { return edits_of(plug, gain_id) == "be"; },
+                "the edit's end when the project was restored", turn);
+    script.open("late");
+    script.wait_for("noted late", 1, [] {});
+    script.wait(
+        [&] {
+            return logged(plug, "A change to Latency made in Convolver's window before the "
+                                "project was restored was not applied.");
+        },
+        "the late choice refused", turn);
+    require(edits_of(plug, gain_id) == "be" && edits_of(plug, latency_id).empty() &&
+                plain(plug, gain_id) == 0.0 && plain(plug, latency_id) == 0.0 &&
+                saved(plug) == project.processor,
+            "a change made before the restore changed the restored project");
+    require(!logged(plug, "A change to Gain made"), "a drag's later places were each logged");
+    shut(view, host);
+}
+
+// Gain while a Gain mode sets it: an edit of Gain that was open ends when
+// the mode is chosen, the window is told that Gain takes no changes, and
+// what it sends for Gain after that changes nothing.
+void gain_held_by_mode() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "edit gain_mode choose 1\nexpect summary\nexpect summary\nexpect summary\n"
+                    "note chosen\ngate after\nedit gain move 800000\n"
+                    "edit gain end\nedit gain typed 3\nedit gain reset\nnote after\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted chosen", 1, turn);
+    script.wait([&] { return edits_of(plug, gain_mode_id) == "bpe"; }, "the mode chosen", turn);
+    script.wait(
+        [&] {
+            const std::string last = script.last("settings ");
+            return last.find("! mode=") != std::string::npos &&
+                   last.find(" mode=Manual ") == std::string::npos;
+        },
+        "the window told that Gain takes no changes", turn);
+    require(edits_of(plug, gain_id) == "bpe",
+            "Gain's open edit did not end with the mode: " + edits_of(plug, gain_id));
+    const double before = plain(plug, gain_id);
+    script.open("after");
+    script.wait_for("noted after", 1, [] {});
+    for (int i = 0; i < 20; ++i)
+        host.turn();
+    require(edits_of(plug, gain_id) == "bpe" && plain(plug, gain_id) == before,
+            "Gain was changed while a Gain mode sets it");
+    shut(view, host);
+}
+
+// The host itself chooses a Gain mode (its own control, automation) while
+// the window's Gain slider is held: the edit ends, since Gain no longer
+// takes changes, and the window is told so.
+void gain_mode_from_host() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "expect summary\nexpect summary\nnote held\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted held", 1, turn);
+    require(edits_of(plug, gain_id) == "bp", "the held slider's edit: " + edits_of(plug, gain_id));
+    Parameter* mode = plug.c.getParameterObject(gain_mode_id);
+    require(mode && plug.c.setParamNormalized(gain_mode_id, mode->toNormalized(1)) == kResultOk,
+            "the host's change of Gain mode");
+    script.wait([&] { return edits_of(plug, gain_id) == "bpe"; },
+                "the edit's end when the host chose a Gain mode", turn);
+    script.wait([&] { return script.last("settings ").find("! mode=") != std::string::npos; },
+                "the window told that Gain takes no changes", turn);
+    shut(view, host);
+}
+
 // Run one at a time, after the others.
 const std::map<std::string, void (*)()> alone{
     {"slots", slots},
@@ -2335,6 +2564,24 @@ const std::map<std::string, void (*)()> cases{
     {"hidden-choice", [] { hidden_choice(false); }},
     {"reopened-choice", [] { hidden_choice(true); }},
     {"late-bypass", late_bypass},
+    {"settings", settings},
+    {"edit-ends-with-program", [] { edit_ends(0); }},
+    {"edit-ends-with-view", [] { edit_ends(1); }},
+    {"edit-ends-when-hidden", [] { edit_ends(2); }},
+    {"edit-before-restore", edit_before_restore},
+    {"gain-held-by-mode", gain_held_by_mode},
+    {"gain-mode-from-host", gain_mode_from_host},
+    {"bad-edit",
+     [] {
+         // An edit packet whose setting and action are neither's.
+         broken("hello\nshown\nexpect summary\nraw 1600000001000000000000000909\n",
+                "sent a change to a setting that cannot be read", true);
+     }},
+    {"bad-entry",
+     [] {
+         broken("hello\nshown\nexpect summary\nedit latency choose 99\n",
+                "chose an entry that a setting's menu does not have", true);
+     }},
     {"second-answer", second_answer},
     {"together", together},
     {"held", held},
