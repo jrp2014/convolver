@@ -5,10 +5,11 @@
 // in the file CONVOLVER_WINDOW_SCRIPT names, one a line, and appends what
 // it was started with and each message it receives to the file
 // CONVOLVER_WINDOW_RECORD names, a line each, so a test can wait for a
-// line. A summary is two lines: "summary ..." with the top line and
-// "settings ..." with the playback settings. Commands:
+// line. A summary is three lines: "summary ..." with the top line,
+// "settings ..." with the playback settings and "speakers ..." with the
+// speakers' rows. Commands:
 //   hello [version]   say hello (this build's version, or another)
-//   shown [W H]       say the window is shown and the size it needs (560 420)
+//   shown [W H]       say the window is shown and the size it needs (560 500)
 //   closed            say the host closed its window
 //   load PATH         ask for a filter file, under the request number of the
 //                     last summary this program has read (0 before any)
@@ -18,6 +19,10 @@
 //                     number: SETTING is gain, gain_mode, mix or latency,
 //                     ACTION is begin, move POSITION (millionths), end,
 //                     reset, choose ENTRY or typed TEXT
+//   press WHAT [N]    what the user pressed in the speakers' rows or beside
+//                     the message, under that number: reset, tick, untick,
+//                     yes or no, the last two as the answer to the
+//                     question of the last summary, or to number N
 //   gate NAME         wait until the test opens the gate (Scripted::open())
 //   note TEXT         record "noted TEXT"
 //   failed TEXT       say why no window can be shown
@@ -92,12 +97,16 @@ const char* name(Kind kind) {
         return "missed";
     case Kind::edit:
         return "edit";
+    case Kind::press:
+        return "press";
     }
     return "unknown";
 }
 
 // The request number of the last summary read.
 std::uint64_t latest = 0;
+// The Speakers::asks of the last summary read.
+std::uint32_t asks = 0;
 // The "settings" line of the last summary read.
 std::string settings_line;
 
@@ -140,6 +149,15 @@ void describe(const Message& message) {
                  << " says=" << s->said;
         settings_line = settings.str();
         note(settings_line);
+        // "speakers Out 2: muted resets=1 ticked=0 yes=Reset no=Cancel
+        // asks=1": the words, what can be reset, the box, the
+        // buttons beside the message and their count.
+        asks = s->speakers.asks;
+        std::ostringstream speakers;
+        speakers << "speakers " << s->speakers.text << " resets=" << s->speakers.resets
+                 << " ticked=" << s->speakers.ticked << " yes=" << s->speakers.yes
+                 << " no=" << s->speakers.no << " asks=" << asks;
+        note(speakers.str());
     }
 }
 
@@ -179,6 +197,30 @@ std::optional<Edit> edit_of(const std::string& words) {
         return std::nullopt;
     }
     return e;
+}
+
+// "yes 3" as a press: nothing for words that are not one.
+std::optional<Press> press_of(const std::string& words) {
+    std::istringstream in(words);
+    std::string what;
+    Press p;
+    in >> what;
+    if (!(in >> p.asks))
+        p.asks = asks;
+    using What = Press::What;
+    if (what == "reset")
+        p.what = What::reset;
+    else if (what == "tick")
+        p.what = What::tick;
+    else if (what == "untick")
+        p.what = What::untick;
+    else if (what == "yes")
+        p.what = What::yes;
+    else if (what == "no")
+        p.what = What::no;
+    else
+        return std::nullopt;
+    return p;
 }
 
 // Reads one message, waiting for it; false when the plug-in has gone.
@@ -256,7 +298,7 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            Size needs{560, 420};
+            Size needs{560, 500};
             if (!rest.empty())
                 std::istringstream(rest) >> needs.width >> needs.height;
             send(fd, Kind::shown, size(needs), Wait::for_room);
@@ -271,6 +313,11 @@ int main(int argc, char** argv) {
                 send(fd, Kind::edit, request(latest, edit(*e)), Wait::for_room);
             else
                 note("not an edit: " + rest);
+        } else if (command == "press") {
+            if (const auto p = press_of(rest))
+                send(fd, Kind::press, request(latest, press(*p)), Wait::for_room);
+            else
+                note("not a press: " + rest);
         } else if (command == "gate") {
             // Until the test opens it, or the plug-in has gone.
             const auto gate = std::filesystem::path(record_path).parent_path() / rest;

@@ -754,9 +754,10 @@ as the VST3 window above, except:
 ## On Linux
 
 The VST3 plug-in's window on Linux is a smaller one: the top line, the
-filter's description, any problem and the four settings. It has no
-**Show** bar, so Response, Speakers and Details are not in it, nor are
-Recent Filters, Reload, Try an Example and Copy Diagnostics. The
+filter's description, any problem, the four settings and what is set for
+each speaker, in words. It has no **Show** bar, so it lacks Response,
+Details and the controls of Speakers, and also Recent Filters, Reload,
+Try an Example and Copy Diagnostics. The
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
 shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
 says what a filter does. The LV2 plug-in has no window.
@@ -806,13 +807,30 @@ says what a filter does. The LV2 plug-in has no window.
   ([Gain mode](plugin-settings.md#choosing-manual-in-the-window)); the
   note beside Gain mode says which, and a Manual that is refused rings
   the bell too.
+- **Speakers** (named **Outputs** while no output has a name) says what a
+  project or preset does with each one, such as
+  `Out 3, Left treble: −3.0 dB, 0.46 ms (22 samples), inverted; Out 4: muted`,
+  or `No speaker is adjusted.` When they do not all fit it ends with
+  "and 3 more"; its tooltip has the whole list. The settings themselves are
+  [changed on macOS or Windows](line-up-speakers.md). Under it are:
+  - **Never play unfiltered sound**, for a driver connected directly to its
+    amplifier ([when to tick it](crossovers-and-bypass.md#never-play-unfiltered-sound)).
+    Unticking it asks first.
+  - **Reset All Alignment…**, which clears every speaker's mute, trim, delay
+    and polarity. It asks first, and says which speakers it unmutes and what
+    it removes.
+- **A question or a notice** appears under the top line, with its buttons
+  beside it, and not in a window of its own; a long one scrolls. The keyboard
+  goes to a question's **Cancel**; Escape is Cancel too. Choosing a filter in
+  the window or restoring the project withdraws the question. When a preset
+  lifts a mute or unticks the box, a notice says so until you press **OK**.
 - **Keyboard and screen readers.** Tab and Shift+Tab reach every control,
   unless the host takes those keys for itself first. Each control has a
   name for a screen reader. When a load you asked for in the window
   finishes, Orca says the result once ("Loaded room.cfg.", or "Problem:"
   and the headline); that needs Orca 44 or later, and in the GTK 4
   program GTK 4.14 or later.
-- **Size.** The window opens 560 by 420 at a desktop scale of 100%, and
+- **Size.** The window opens 560 by 500 at a desktop scale of 100%, and
   then takes the size the host gives it. Nothing it shows makes it grow
   or shrink.
 - **If the window closes by itself,** close the plug-in's window in the

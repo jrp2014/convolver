@@ -19,6 +19,10 @@ std::string longest(const std::vector<std::string>& texts) {
             most = text;
     return most;
 }
+// The message above the settings, with what a load did to the speakers.
+std::optional<view::TopMessage> message_of(const view::WindowContent& content) {
+    return view::outputs_message(view::top_message(content), content, true);
+}
 std::uint32_t entry_of(const SettingNow& now) {
     if (now.entries.empty() || !(now.value > 0))
         return 0;
@@ -27,16 +31,19 @@ std::uint32_t entry_of(const SettingNow& now) {
 }
 } // namespace
 
-Summary summary_of(const HostReport* report, const SettingsNow& settings) {
+Summary summary_of(const HostReport* report, const SettingsNow& settings, bool bypassed) {
     // This window can load a file; it lists no examples yet.
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     Summary s;
     s.filter = content.filter_name;
     s.description = view::filter_description(content);
+    s.bypass = bypassed;
+    if (const auto aligned = view::bypass_note(content, bypassed); !aligned.empty())
+        s.description += (s.description.empty() ? "" : " · ") + aligned;
     s.status = content.status_name;
     s.status_help = content.status_help;
     s.bypass_help = content.bypass_help;
-    if (const auto top = view::top_message(content)) {
+    if (const auto top = message_of(content)) {
         s.headline = top->kind == view::TopKind::notice
                          ? top->headline
                          : std::string(view::kind_word(top->kind)) + ": " + top->headline;
@@ -112,23 +119,127 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings) {
     s.latency.note = view::latency_choice_note(static_cast<std::ptrdiff_t>(s.latency.chosen),
                                                content.sample_rate, content.latency_waits,
                                                content.latency_next_start);
+
+    // The speakers' name and words. (No solo: it is never saved, and this
+    // window sets none.)
+    const auto adjusted = view::adjusted_words(content);
+    s.speakers.name =
+        view::workspace_name(view::Workspace::speakers, view::speakers_named(content));
+    s.speakers.text = adjusted.text;
+    s.speakers.whole = adjusted.whole;
+    s.speakers.text_room = view::adjusted_words_room();
+    s.speakers.reset = words::reset_all_alignment;
+    s.speakers.reset_help = view::reset_all_help;
+    s.speakers.resets = adjusted.adjusted;
+    s.speakers.box = words::never_unfiltered;
+    s.speakers.box_help = view::never_unfiltered_help;
+    s.speakers.ticked = content.speaker_settings.never_unfiltered.value_or(false);
     return s;
+}
+
+void Asking::ask(std::optional<view::OutputQuestion> question) {
+    if (question_ || question)
+        ++count_;
+    question_ = std::move(question);
+}
+
+void Asking::drop() {
+    ask(std::nullopt);
+}
+
+std::optional<OutputEdit> Asking::pressed(const Press& press, const HostReport* report) {
+    if (!report)
+        return std::nullopt;
+    using What = Press::What;
+    OutputEdit edit;
+    switch (press.what) {
+    case What::reset:
+        ask(view::reset_question(*report, std::nullopt));
+        return std::nullopt;
+    case What::tick:
+        drop();
+        edit.kind = OutputEdit::Kind::protect;
+        edit.on = true;
+        return edit;
+    case What::untick:
+        ask(report->speaker_settings.never_unfiltered.value_or(false)
+                ? std::optional(view::unprotect_question())
+                : std::nullopt);
+        return std::nullopt;
+    case What::no:
+        if (press.asks == count_)
+            drop();
+        return std::nullopt;
+    case What::yes:
+        break;
+    }
+    if (press.asks != count_)
+        return std::nullopt;
+    if (!question_) {
+        if (note_.empty() || note_ != report->outputs_note)
+            return std::nullopt;
+        edit.kind = OutputEdit::Kind::note_read;
+        return edit;
+    }
+    // A load or the host may have changed the speakers since it was asked:
+    // what is done is only what the question said, and another is asked.
+    const auto now = view::question_now(*question_, *report);
+    if (now != question_) {
+        ask(now);
+        return std::nullopt;
+    }
+    edit = question_->edit;
+    drop();
+    return edit;
+}
+
+void Asking::show(const HostReport* report, Summary& s) {
+    if (question_) {
+        s.headline = question_->title;
+        s.plays = question_->text;
+        s.reason = s.fix = s.cause = s.note = {};
+        s.speakers.yes = question_->button;
+        s.speakers.no = view::words::cancel;
+    } else {
+        const std::string note = report ? report->outputs_note : std::string();
+        if (note != note_) {
+            note_ = note;
+            ++count_;
+        }
+        if (!note_.empty())
+            s.speakers.yes = view::words::ok;
+    }
+    s.speakers.asks = count_;
 }
 
 void Said::next(const HostReport* report, std::optional<bool> load) {
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
-    const auto top = view::top_message(content);
+    const auto top = message_of(content);
     const bool opened = opened_;
     const auto before = shown_;
     shown_ = top;
     opened_ = false;
+    // A notice of what loads did to the speakers is not the load's result:
+    // both are said, the notice when it is new.
+    const std::string& note = content.outputs_note;
+    const bool notice = top && !note.empty() && top->headline == note;
+    const bool noted = !opened && !note.empty() && note != noted_;
+    noted_ = note;
     std::string words;
-    if (top && top->kind != view::TopKind::notice) {
-        if (load || view::message_announced(before, *top, opened))
-            words = std::string(view::kind_word(top->kind)) + ": " + top->headline;
-    } else if (load && *load) {
+    if (load && *load && (!top || notice || top->kind == view::TopKind::notice))
         words = std::string(view::words::loaded) + " " + content.filter_name + ".";
-    }
+    const auto add = [&words](view::TopKind kind, const std::string& text) {
+        if (!words.empty())
+            words += ' ';
+        words += view::kind_word(kind);
+        words += ": ";
+        words += text;
+    };
+    if (top && !notice && top->kind != view::TopKind::notice &&
+        (load || view::message_announced(before, *top, opened)))
+        add(top->kind, top->headline);
+    if (noted)
+        add(view::TopKind::warning, note);
     if (words.empty())
         return;
     words_ = std::move(words);

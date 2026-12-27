@@ -21,6 +21,10 @@ namespace convolver::view {
 std::string speaker_name(const std::vector<HostOutput>& outputs, const HostOutputs& own,
                          std::size_t c);
 
+// Whether some output has a speaker's name, the filter's or the user's, so
+// that the workspace is "Speakers" and not "Outputs" (workspace_name()).
+bool speakers_named(const HostWindowFacts&);
+
 struct OutputRow {
     std::size_t output = 0; // From 0, as OutputEdit has it.
     std::string name;       // speaker_name()
@@ -150,6 +154,19 @@ std::optional<OutputsNotice> outputs_notice(const HostWindowFacts&);
 // another moves no box from under the pointer.
 std::optional<TopMessage> outputs_message(std::optional<TopMessage> message, const HostWindowFacts&,
                                           bool outputs_shown);
+// What every output does, in words, for a window without the rows (the one on
+// Linux): "Out 5, Left treble: muted; Out 6: -3.0 dB", or that no speaker is
+// adjusted. An output that the filter lacks is said to be unused. `text` is
+// for adjusted_words_room()'s room: after as many outputs as fit it counts
+// the rest ("; and 4 more"), and it shortens a long name.
+// `whole` has every output and name, for a tooltip.
+struct AdjustedWords {
+    std::string text, whole;
+    bool adjusted = false; // Reset All Alignment… has something to reset.
+    bool operator==(const AdjustedWords&) const = default;
+};
+AdjustedWords adjusted_words(const HostWindowFacts&);
+std::string adjusted_words_room();
 // "Left treble is muted."; empty with nothing muted.
 std::string muted_words(const HostWindowFacts&);
 // Beside the rows while a filter just loaded is not heard yet: what the user
@@ -188,6 +205,7 @@ inline constexpr const char* reset_alignment = "Reset Alignment…";
 inline constexpr const char* reset_all_alignment = "Reset All Alignment…";
 inline constexpr const char* never_unfiltered = "Never play unfiltered sound";
 inline constexpr const char* ok = "OK"; // A notice, read in Speakers itself.
+inline constexpr const char* cancel = "Cancel";
 } // namespace words
 
 // Tooltips, the same in every window.

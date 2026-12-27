@@ -429,7 +429,10 @@ Linux with a muted tweeter and no control that shows it.
   program only draws them and sends edits back.
 
 The line, the button and the box come first, and the full panel is the next
-step of the Linux window.
+step of the Linux window. They are
+[built as this](2026-12-22-linux-plugin-window.md#the-speakers-in-the-small-window),
+the button with the name it has in the other windows, **Reset All
+Alignment…**.
 
 ## Tests
 
@@ -471,8 +474,7 @@ the engine's is.
 
 ## Steps
 
-Built so far: steps 0 and 1, and step 2 in the macOS and Windows windows. The
-Linux window's part of step 2 waits for that window.
+Built so far: steps 0, 1 and 2.
 
 **Where the panel differs from this page** as built:
 

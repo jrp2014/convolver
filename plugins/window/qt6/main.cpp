@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-112 and VST3-13: the Qt 6 face of the Linux window program
 // (convolver-window-qt6): the window's top line, problems area and
-// playback settings in Qt Widgets, shown inside the window the plug-in gives it: the holder that
+// playback settings and the speakers in Qt Widgets, shown inside the window
+// the plug-in gives it: the holder that
 // the plug-in keeps in the host's X11 window and at its size (holder.hpp),
 // "the host's window" below. What it shows and the
 // conversation with the plug-in are face.hpp's; putting the window in the
@@ -47,6 +48,7 @@
 #include <xcb/xcb.h>
 
 namespace {
+using convolver::window::Press;
 using convolver::window::Session;
 using convolver::window::Setting;
 using convolver::window::Shown;
@@ -63,10 +65,11 @@ unsigned long id_mask() {
 }
 
 // The window's least size before the desktop's scale: the other windows'
-// least width, and a height for the top line, a short message and the
-// playback settings (the plug-in opens the host's window at this size).
+// least width, and a height for the top line, a short message, the
+// playback settings and the speakers (the plug-in opens the host's window
+// at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 420;
+constexpr int least_height = 500;
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
@@ -230,6 +233,11 @@ class Note final : public QLabel {
         small.setPointSizeF(small.pointSizeF() * 0.9);
         setFont(small);
     }
+    // It asks for no width: a speaker's name without a space, wider than the
+    // window, would widen the window past the host's.
+    QSize minimumSizeHint() const override {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
     void show_note(const QString& text, const QString& room, int width) {
         setText(text);
         if (room == room_ && width == width_)
@@ -300,7 +308,19 @@ class Window final : public QWidget {
         top->addWidget(bypass_);
         explanation_ = new Explanation;
         column->addLayout(top);
-        column->addWidget(explanation_, 1);
+        // Beside the message, the buttons that answer it (EDGE-20).
+        auto* message = new QHBoxLayout;
+        auto* answers = new QVBoxLayout;
+        yes_ = add_button(Press::What::yes);
+        no_ = add_button(Press::What::no);
+        answers->addWidget(yes_);
+        answers->addWidget(no_);
+        answers->addStretch(1);
+        yes_->hide();
+        no_->hide();
+        message->addWidget(explanation_, 1);
+        message->addLayout(answers);
+        column->addLayout(message, 1);
         column->addStretch(0); // Takes the room when there is nothing to explain.
         // The playback settings, in the other windows' order: Gain, Gain
         // mode, Mix, Latency. The plug-in gives every text. A menu's note
@@ -320,6 +340,19 @@ class Window final : public QWidget {
         mix_note_ = new Note;
         rows->addWidget(mix_note_, 4, 1, 1, 3);
         add_menu(rows, 5, Setting::latency, latency_);
+        // EDGE-20: what the project does with each speaker, in words, and
+        // under it the box and the reset button.
+        speakers_ = new QLabel;
+        adjusted_ = new Note;
+        rows->addWidget(speakers_, 6, 0, Qt::AlignTop);
+        rows->addWidget(adjusted_, 6, 1, 1, 3);
+        never_ = new QCheckBox;
+        reset_ = add_button(Press::What::reset);
+        auto* safety = new QHBoxLayout;
+        safety->addWidget(never_);
+        safety->addStretch(1);
+        safety->addWidget(reset_);
+        rows->addLayout(safety, 7, 0, 1, 4);
         column->addLayout(rows);
         settling_.setSingleShot(true);
         connect(&settling_, &QTimer::timeout, this, [this] {
@@ -331,6 +364,7 @@ class Window final : public QWidget {
                 return;
             if (auto* x = display())
                 convolver::window::recover_click(x, parent_, winId(), id_mask());
+            look_after_click();
         });
         looking_.setSingleShot(true);
         connect(&looking_, &QTimer::timeout, this, [this] { keyboard_back_here(); });
@@ -341,6 +375,10 @@ class Window final : public QWidget {
         connect(bypass_, &QCheckBox::toggled, this, [this](bool on) {
             if (!showing_)
                 session_.set_bypass(on);
+        });
+        connect(never_, &QCheckBox::toggled, this, [this](bool on) {
+            if (!showing_)
+                session_.pressed(on ? Press::What::tick : Press::What::untick);
         });
         refresh();
     }
@@ -366,15 +404,18 @@ class Window final : public QWidget {
         // note's longest text is tallest.
         gain_mode_.label->setText(text(shown.gain_mode.name));
         latency_.label->setText(text(shown.latency.name));
+        speakers_->setText(text(shown.speakers.name));
         const int names =
             std::max({gain_.label->sizeHint().width(), gain_mode_.label->sizeHint().width(),
-                      mix_.label->sizeHint().width(), latency_.label->sizeHint().width()});
+                      mix_.label->sizeHint().width(), latency_.label->sizeHint().width(),
+                      speakers_->sizeHint().width()});
         const int room =
             least_width - 2 * layout()->contentsMargins().left() - names - layout()->spacing();
         show_menu(gain_mode_, shown.gain_mode, room);
         show_menu(latency_, shown.latency, room);
         showing_ = false;
         mix_note_->show_note(text(shown.mix.note), text(shown.mix.note_room), room);
+        show_speakers(shown, room);
     }
     // Text entered in a setting's box was not a number.
     void refused() {
@@ -391,10 +432,14 @@ class Window final : public QWidget {
         const QSize hint = minimumSizeHint();
         // The explanation's room is kept while there is nothing to explain,
         // so that a problem appearing does not change the window's size.
-        const int height =
-            hint.height() + (explanation_->isHidden()
-                                 ? explanation_->minimumSizeHint().height() + layout()->spacing()
-                                 : 0);
+        // Nor does a question's pair of buttons beside it.
+        const int text = explanation_->minimumSizeHint().height();
+        const int pair = yes_->sizeHint().height() + no_->sizeHint().height() + layout()->spacing();
+        const int has = explanation_->isHidden() ? -layout()->spacing()
+                        : no_->isHidden()
+                            ? std::max(text, yes_->isHidden() ? 0 : yes_->sizeHint().height())
+                            : std::max(text, pair);
+        const int height = hint.height() + std::max(text, pair) - has;
         const qreal scale = devicePixelRatioF();
         return {
             static_cast<std::uint32_t>(std::lround(std::max(least_width, hint.width()) * scale)),
@@ -430,7 +475,22 @@ class Window final : public QWidget {
     // In a setting's box, Return enters its text and Escape drops text not
     // yet entered; neither is left for anything else (Qt's box passes
     // Return on, for a dialog's default button).
+    // On a button Return presses it, as Space does (Qt leaves that to a
+    // dialog), and Escape answers a question with no.
     bool eventFilter(QObject* watched, QEvent* event) override {
+        auto* button = qobject_cast<QPushButton*>(watched);
+        if (button && event->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+                if (!key->isAutoRepeat())
+                    button->click();
+                return true;
+            }
+            if (key->key() == Qt::Key_Escape && !no_->isHidden()) {
+                session_.pressed(Press::What::no);
+                return true;
+            }
+        }
         auto* box = qobject_cast<QLineEdit*>(watched);
         if (box && event->type() == QEvent::KeyPress) {
             const int key = static_cast<QKeyEvent*>(event)->key();
@@ -448,6 +508,10 @@ class Window final : public QWidget {
     }
 
   private:
+    void look_after_click() {
+        if (const auto after = click_.next_look())
+            settling_.start(*after);
+    }
     // A slider's row: its name, the slider, the box for its value and the
     // unit.
     struct Row {
@@ -462,6 +526,53 @@ class Window final : public QWidget {
         QComboBox* menu = nullptr;
         Note* note = nullptr;
     };
+    QPushButton* add_button(Press::What what) {
+        auto* made = new QPushButton;
+        made->installEventFilter(this);
+        connect(made, &QPushButton::clicked, this, [this, what] { session_.pressed(what); });
+        return made;
+    }
+    // EDGE-20: the speakers' rows, and the buttons beside the message.
+    void show_speakers(const Shown& all, int room) {
+        const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
+        const auto& shown = all.speakers;
+        adjusted_->show_note(text(shown.text), text(shown.text_room), room);
+        tell(adjusted_, text(shown.whole));
+        showing_ = true;
+        never_->setText(text(shown.box));
+        never_->setChecked(shown.ticked);
+        showing_ = false;
+        tell(never_, text(shown.box_help));
+        // The keyboard goes to a new question's Cancel, and back to where
+        // it was once the button that has it goes. A notice's OK takes it
+        // from nothing, and keeps it for as long as the notice shows.
+        const bool asks = !shown.no.empty(), answers = !shown.yes.empty();
+        const bool held = yes_->hasFocus() || no_->hasFocus();
+        const bool goes = (yes_->hasFocus() && !answers) || (no_->hasFocus() && !asks);
+        if (answers && !held && shown.asks != asked_)
+            before_ = focusWidget();
+        reset_->setText(text(shown.reset));
+        tell(reset_, text(shown.reset_help));
+        // With what there is to reset, which a screen reader otherwise
+        // finds only by going to look.
+        reset_->setAccessibleDescription(text(shown.whole + " " + shown.reset_help));
+        const QString question = text(all.headline + "\n" + all.message);
+        for (auto [button, words] : {std::pair{yes_, &shown.yes}, std::pair{no_, &shown.no}}) {
+            button->setText(text(*words));
+            button->setAccessibleDescription(question);
+        }
+        no_->setVisible(asks);
+        yes_->setVisible(answers);
+        reset_->setEnabled(shown.resets);
+        if (asks && shown.asks != asked_) {
+            no_->setFocus(Qt::OtherFocusReason);
+        } else if (goes) {
+            QWidget* back = before_ && before_->isEnabled() ? before_.data() : never_;
+            back->setFocus(Qt::OtherFocusReason);
+            before_.clear();
+        }
+        asked_ = answers ? shown.asks : 0;
+    }
     void add_slider(QGridLayout* rows, int row, Setting setting, Row& made) {
         made.label = new QLabel;
         made.slider = new Slide([this, setting] { session_.slider_reset(setting); });
@@ -624,9 +735,9 @@ class Window final : public QWidget {
         if (next.then == Then::take) {
             convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
             // A host may answer this as it answers a click
-            // (ClickKeyboard::taken): one look more.
+            // (ClickKeyboard::taken): look again.
             click_.taken(clock_now());
-            settling_.start(convolver::window::ClickKeyboard::settle);
+            look_after_click();
         } else if (next.then == Then::look) {
             looking_.start(next.after);
         }
@@ -639,7 +750,7 @@ class Window final : public QWidget {
         if (auto* x = display()) {
             convolver::window::take_keyboard(x, winId(), time);
             click_.clicked(clock_now(), time);
-            settling_.start(convolver::window::ClickKeyboard::settle);
+            look_after_click();
         }
     }
     void keyboard_lost() {
@@ -674,7 +785,16 @@ class Window final : public QWidget {
     QLabel* mix_low_ = nullptr;
     QLabel* mix_high_ = nullptr;
     Note* mix_note_ = nullptr;
-    bool showing_ = false; // refresh() is setting a control: not the user's change.
+    // EDGE-20.
+    QPushButton* yes_ = nullptr; // Beside the message.
+    QPushButton* no_ = nullptr;
+    QLabel* speakers_ = nullptr;
+    Note* adjusted_ = nullptr;
+    QCheckBox* never_ = nullptr;
+    QPushButton* reset_ = nullptr;
+    std::uint32_t asked_ = 0;  // The question shown; 0 for none.
+    QPointer<QWidget> before_; // Had the keyboard when it came.
+    bool showing_ = false;     // refresh() is setting a control: not the user's change.
     static long long clock_now() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::steady_clock::now().time_since_epoch())

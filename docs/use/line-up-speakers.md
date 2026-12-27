@@ -20,9 +20,10 @@ measurement plays, without editing the `.cfg` and loading it again.
 - If a tweeter is connected directly, tick **Never play unfiltered sound**.
 
 **Status:** the window with these controls is on macOS (VST® 3 and Audio Unit)
-and Windows (VST3). On Linux, and in LV2, Convolver plays the settings that a
-project or preset holds, but has no control to change them
-([limitations and open work](../../TODO.md#documented-limitations)).
+and Windows (VST3). On Linux the VST3 plug-in's window lists the settings that a
+project or preset holds and can clear them all, but cannot change one
+([on Linux](plugin-window.md#on-linux)). LV2 plays them and has no control for
+them ([limitations and open work](../../TODO.md#documented-limitations)).
 
 ## Before you start
 
