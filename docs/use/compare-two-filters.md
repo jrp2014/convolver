@@ -124,6 +124,9 @@ Gain mode, until you next load or change a filter.
   **Auto** and **Clip-safe**, each filter has its own gain, and Match levels
   takes that into account. If you choose **Manual** during a comparison, Gain
   starts at the level both play at.
+- A preset you compare with brings its filter and its name. Gain, Gain mode, Mix
+  and Latency stay as they are; settings it holds for the speakers apply, to both
+  filters.
 - The project saves both filters, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
   filters. The two together must fit in the

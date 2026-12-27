@@ -144,6 +144,28 @@ void a_file_beside() {
         refused = true;
     }
     require(refused && w.saved() == before, "a preset of two filters");
+    // One saved from what a comparison left holds a bank of one: its filter
+    // comes in, with its name and mark, and without what goes with its Gain.
+    auto left = slot(B, level(.25f), "four.wav");
+    left.name = "Fourth";
+    left.reference = true;
+    left.offset_db = -9;
+    HostBank alone;
+    alone.playing = B;
+    alone.slots = {left};
+    for (const bool marked : {false, true}) {
+        if (marked)
+            w.does(Do::reference, A, true);
+        w.beside(state(alone), "/music/kept.vstpreset");
+        const auto now = in(w.bank(), B);
+        require(w.bank().slots.size() == 2 && now.name == "Fourth" && !now.preset_name &&
+                    now.source == "four.wav" && now.offset_db == 0 && now.reference != marked &&
+                    in(w.bank(), A).reference == marked,
+                "a preset of one filter from a comparison");
+        is(w.settled(), .25, "matched to that filter");
+    }
+    w.beside(state(alone, "Kept"), "/music/kept.vstpreset");
+    require(in(w.bank(), B).name == "Kept" && in(w.bank(), B).preset_name, "its preset's name");
     // Settings of a preset chosen beside do not reach what plays.
     auto preset = state(level(.5f), "Warm");
     preset.settings = with_gain(12);

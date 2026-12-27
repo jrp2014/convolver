@@ -415,8 +415,9 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) 
         reject(why.kind, why.message, request, why.filter(), why.host);
     } else {
         preset_name = next->preset_name;
-        // PLUG-26: a preset's Gain, Mix and Latency apply with its filter.
-        const bool has_settings = next->settings.has_value();
+        // PLUG-26: a preset's Gain, Mix and Latency apply with its filter, but
+        // not with one to compare (EDGE-4).
+        const bool has_settings = next->settings.has_value() && !beside;
         accepted = install(std::move(*next), request, nullptr, false);
         if (accepted && has_settings) {
             request_latency(); // Plays at once, as a restored Latency does.

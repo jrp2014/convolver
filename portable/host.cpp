@@ -749,8 +749,14 @@ std::shared_ptr<const HostBank> HostFilter::bank() const {
 
 std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
                                                         const HostRequest& request) const {
-    if (request.kind != HostRequestKind::chosen_file || state.bank ||
-        !(state.configuration || state.list) || !(in_a_bank() || request.beside))
+    // A preset saved from what a comparison left holds a bank of one. It comes
+    // in as its filter, with its name and mark. Its offset stays behind, as
+    // its Gain does.
+    const bool chosen = request.kind == HostRequestKind::chosen_file;
+    const auto left = chosen && request.beside ? std::move(state.bank) : nullptr;
+    const auto* alone = left ? &left->slots.front() : nullptr;
+    if (!chosen || state.bank || !(alone || state.configuration || state.list) ||
+        !(in_a_bank() || request.beside))
         return {};
     // A file loaded again is the same filter, corrected: it keeps what the
     // user or a comparison said of it. Another takes only the slot.
@@ -774,6 +780,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
             s.preset_name = true;
         }
         state.preset_name = partner_ ? accepted_.preset : std::string(); // The comparison's own.
+        if (alone && s.name.empty())
+            s.name = alone->name;
     } else if (!says_something(s)) {
         return {};
     }
@@ -783,6 +791,14 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     if (state.configuration)
         s.filter = std::make_shared<const Configuration>(std::move(*state.configuration));
     state.configuration.reset();
+    if (alone) {
+        s.kind = alone->kind;
+        s.filter = alone->filter;
+        s.list = alone->list;
+        s.loudness = alone->loudness;
+        if (!alone->source.empty())
+            s.source = alone->source;
+    }
     auto bank = std::make_shared<HostBank>();
     if (pair)
         bank->slots = this->bank()->slots;
@@ -801,6 +817,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         held.delay_ms = 0;
         held.entry = 0;
     }
+    s.reference = s.reference || (alone && alone->reference &&
+                                  std::ranges::none_of(bank->slots, &HostSlot::reference));
     bank->slots.push_back(std::move(s));
     std::ranges::sort(bank->slots, {}, &HostSlot::letter);
     static_cast<HostBankHead&>(*bank) = head;
@@ -1227,7 +1245,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         if (state.bank && !plays_bank(*state.bank))
             refuse(HostFailureKind::state_newer, detail::newer_bank(), request, nullptr,
                    std::nullopt);
-        if (state.bank && request.beside)
+        if (state.bank && request.beside && state.bank->slots.size() > 1)
             refuse(HostFailureKind::filter_file,
                    {.problem = "the preset holds two filters, and only one can be compared with "
                                "the one that plays",

@@ -146,11 +146,14 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                                               std::unique_ptr<HostProcessor>* built,
                                               const LoudFile* loud) {
     Installed installed;
+    // EDGE-4: what plays keeps its settings, its Latency among them (load()).
+    const bool beside = request.beside && filter.filter();
+    if (beside)
+        next.settings.reset();
     // PLUG-119. Once, with the gain found for the filter being accepted.
     const bool chosen_now = loud && loud->settings && loud->to_estimated &&
                             request.kind == HostRequestKind::chosen_file && !request.reloaded &&
-                            // EDGE-4: what plays keeps its Gain mode.
-                            !(request.beside && filter.filter()) && !next.settings;
+                            !beside && !next.settings;
     const auto turn_down = [&](const std::optional<double>& estimate_db,
                                HostProcessor* publishing = nullptr) noexcept {
         if (!chosen_now || installed.too_loud_db)

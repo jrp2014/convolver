@@ -1432,7 +1432,10 @@ draws it.
   Unit). It takes the place of the filter that does not play. Without a
   filter it is an ordinary load. Unlike a file that replaces the one that
   plays, one that does not suit the track is refused, once the host has given its
-  layout.
+  layout. A preset brings its filter and name, and what it records of the
+  outputs, but none of its settings, Latency included, and no offset. One saved
+  after a comparison ended holds a bank of one, which is taken as its filter; one
+  of two filters is refused.
 - **An edit is a load too,** of a state with the kind
   `HostRequestKind::edited`, so it reaches the processor, the project, the log
   and the host's undo as any other does. A switch alone publishes no filter.
