@@ -544,6 +544,8 @@ struct HostProcessor::Impl {
     std::atomic<std::size_t> playing_slot{0};
     // Whether the last publication is for the slot that plays or is to play.
     std::atomic<bool> published_plays{true};
+    // Beside `held_gain`; here to keep the padding low.
+    std::atomic<GainMode> held_mode{GainMode::set};
     // The publication that brings settings: until it is adopted, what plays
     // keeps its own (take_settings()).
     std::atomic<std::uint64_t> settings_wait_for{0};
@@ -706,15 +708,14 @@ struct HostProcessor::Impl {
     }
     bool muted = false, previous_muted = false;
     // Here to keep the padding low. EDGE-4: the outgoing filter keeps its
-    // settings, or its mix alone (HostPlayback::unknown_settings); the meters start again when the
-    // waiting filter is first heard.
+    // settings, or its mix alone (HostPlayback::unknown_settings);
+    // the meters start again when the waiting filter is first heard.
     bool previous_holds = false, previous_mix_holds = false, meters_follow = false;
     std::atomic<bool> signal_held{false}; // DIAG-1: beside `faults_signalled`.
     // PLUG-119: the mode a publication brings (`mode_waits_for`). Manual is
     // none: the mode has been chosen since (drop_brought_gain_mode()).
     std::atomic<GainMode> brought_mode{GainMode::set};
     std::atomic<GainMode> given_mode{GainMode::set}; // Beside `given_gain`.
-    std::atomic<GainMode> held_mode{GainMode::set};  // Beside `held_gain`.
     // Publications below this number were made before mute(), and are silent.
     // Only a filter published after it ends the silence.
     std::uint64_t muted_below = 0;

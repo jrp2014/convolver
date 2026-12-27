@@ -190,6 +190,28 @@ struct TwoFilters {
         return now.active ? std::string(1, static_cast<char>('A' + (now.sides[0].plays ? 0 : 1)))
                           : std::string();
     }
+    // The first alone, below what Gain can be set to, as after a comparison.
+    void below_gain() {
+        Configuration filter{48000, 2, 2, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 2; ++i)
+            filter.paths.push_back({{1.f}, {{i, 1}}, {{i, 1}}});
+        HostBank bank;
+        bank.playing = 0;
+        bank.slots.emplace_back();
+        bank.slots.front().filter = std::make_shared<const Configuration>(filter);
+        bank.slots.front().offset_db = -12;
+        HostState below;
+        below.bank = std::make_shared<const HostBank>(std::move(bank));
+        below.settings.emplace();
+        below.settings->gain_db = -98;
+        Steinberg::MemoryStream state;
+        require(write_state(&state, below) &&
+                    state.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk &&
+                    p.setState(&state) == kResultOk &&
+                    state.seek(0, IBStream::kIBSeekSet, nullptr) == kResultOk &&
+                    c.setComponentState(&state) == kResultOk && held().clearing_is_louder,
+                "two filters: one below Gain");
+    }
     void close() {
         p.setActive(false);
         p.disconnect(&c);

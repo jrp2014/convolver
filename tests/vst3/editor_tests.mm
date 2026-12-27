@@ -2590,6 +2590,25 @@ void comparison(const std::filesystem::path& picture) {
     [again performClick:nil];
     require(!session.handler.on_dirty && session.plays() == "A",
             "comparison: closed under its own switch");
+
+    // Clear Matching asks where the filter gets louder. Closing the window
+    // under that question clears nothing.
+    step("comparison: Clear Matching");
+    session.below_gain();
+    view = c.createView(ViewType::kEditor);
+    require(view &&
+                view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "comparison: attach for a question");
+    CONVOLVER_DIAGNOSTIC_VIEW* asks = find_view(host.contentView);
+    [asks refresh];
+    require([asks chooseComparison:@"Clear Matching"] && asks.comparisonQuestion,
+            "comparison: Clear Matching did not ask");
+    require(view->removed() == kResultOk, "comparison: remove under Clear Matching");
+    view->release();
+    for (int i = 0; i < 100 && host.attachedSheet; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    require(!asks.comparisonQuestion && !host.attachedSheet && session.held().own_offset_db == -12.,
+            "comparison: the window closed under Clear Matching");
     [host close];
     session.close();
 }

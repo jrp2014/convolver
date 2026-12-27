@@ -4441,6 +4441,25 @@ void comparison(const fs::path& picture) {
             "comparison: the view went under its own switch");
     play(session.p, .25f, 40, 2);
     require(session.plays() == "A", "comparison: the switch was lost");
+
+    // And under the question before Clear Matching, which then clears nothing.
+    session.below_gain();
+    view = c.createView(ViewType::kEditor);
+    require(view && view->attached(host, kPlatformTypeHWND) == kResultOk,
+            "comparison: attach for a question");
+    shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    tick(shown, win::refresh_timer);
+    {
+        const FilterMenu menu(shown);
+        const auto* clear = menu.find(L"Clear Matching");
+        require(clear && clear->enabled, "comparison: Clear Matching");
+        Closing::open = view;
+        SetTimer(nullptr, 0, 200, Closing::close);
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(clear->id), 0);
+        pump();
+        require(!Closing::open && !IsWindow(shown) && session.held().own_offset_db == -12.,
+                "comparison: the window closed under Clear Matching");
+    }
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);
     session.close();
