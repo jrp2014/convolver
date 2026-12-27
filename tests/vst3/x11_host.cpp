@@ -50,9 +50,9 @@
 //              a window outside it (the plug-in's window took it while
 //              another window of the host's had it): REAPER under Openbox
 //              made the same two moves then, after the plug-in's file
+//              dialog closed
 //              later: as late, with 50 ms between the moves and not 10, as
 //              on a busy machine
-//              dialog closed
 //   tool on|off
 //              ask the window manager to leave the host's window out of
 //              the taskbar, as a host's window for a plug-in may be: a
