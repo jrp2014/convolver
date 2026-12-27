@@ -1451,13 +1451,21 @@ void window(const fs::path& picture) {
                     on ? "Show Cursor, or it moved Plot options or the plot"
                        : "Show Cursor off, or it moved Plot options or the plot");
         }
-        // Copy Data's answer stands in the button, which keeps its place.
+        // PLUG-118: Copy Data's answer shows beside Plot options; the button
+        // keeps its title and its place.
+        HWND response_copied = item(shown, win::response_copied);
         plot_command(win::plot_copy);
-        require((text(options) == L"Copied" || text(options) == L"Copy failed") &&
-                    same_rect(own_rect(options), options_then),
-                "Copy Data: " + utf8(text(options)));
+        require(
+            IsWindowVisible(response_copied) &&
+                (text(response_copied) == L"Copied" || text(response_copied) == L"Copy failed") &&
+                text(options) == L"Plot options \u25BC" &&
+                same_rect(own_rect(options), options_then),
+            "Copy Data: label '" + utf8(text(response_copied)) + "', button '" +
+                utf8(text(options)) + "'");
         tick(shown, win::data_copied_timer);
-        require(text(options).starts_with(L"Plot options"), "Copy Data's answer stayed");
+        require(!IsWindowVisible(response_copied) && text(response_copied).empty() &&
+                    text(options) == L"Plot options \u25BC",
+                "Copy Data's answer stayed");
         // PLUG-76: Mix and Bypass add a sentence to the caption and move
         // nothing, in a view with a note under it (Impulse) and without.
         const auto mix_before = c.getParamNormalized(mix_id);
@@ -1671,17 +1679,117 @@ void window(const fs::path& picture) {
     require(handler.dirty == before_recent + 1, "the recent file did not load");
 
     // Copy Diagnostics, in Details, puts the report and the log lines on
-    // the clipboard.
+    // the clipboard. PLUG-118: the button keeps its title, accessible name and
+    // place; confirmation shows beside it and Narrator hears it.
     show_workspace(shown, convolver::view::Workspace::details);
-    require(IsWindowVisible(item(shown, win::diagnostics)) &&
-                !IsWindowVisible(item(shown, win::output_rows)),
+    HWND diagnostics = item(shown, win::diagnostics);
+    HWND diagnostics_copied = item(shown, win::diagnostics_copied);
+    require(IsWindowVisible(diagnostics) && !IsWindowVisible(item(shown, win::output_rows)),
             "Details does not show Copy Diagnostics, or shows Speakers");
-    click(item(shown, win::diagnostics));
-    require(clipboard().find(L"Recent Convolver log lines for VST3 #") != std::wstring::npos,
-            "diagnostics: " + utf8(clipboard().substr(0, 200)));
-    require(text(item(shown, win::diagnostics)) == L"Copied", "the button does not say Copied");
+    const RECT diagnostics_then = own_rect(diagnostics);
+    {
+        std::optional<Heard> copied_heard;
+        if (!under_wine()) {
+            copied_heard.emplace(host);
+            require(copied_heard->listening(),
+                    "Copy Diagnostics: could not listen for notifications: " +
+                        copied_heard->problem());
+        }
+        click(diagnostics);
+        require(clipboard().find(L"Recent Convolver log lines for VST3 #") != std::wstring::npos,
+                "diagnostics: " + utf8(clipboard().substr(0, 200)));
+        require(text(diagnostics) == L"Copy Diagnostics" &&
+                    same_rect(own_rect(diagnostics), diagnostics_then) &&
+                    IsWindowVisible(diagnostics_copied) && text(diagnostics_copied) == L"Copied",
+                "Copy Diagnostics: button '" + utf8(text(diagnostics)) + "', label '" +
+                    utf8(text(diagnostics_copied)) + "'");
+        if (!under_wine()) {
+            require(spoken_name(diagnostics) == L"Copy Diagnostics",
+                    "Copy Diagnostics spoken name: " + utf8(spoken_name(diagnostics)));
+        }
+        if (copied_heard) {
+            Heard::wait_for_words([&] { return !copied_heard->said().empty(); });
+            const auto said = copied_heard->said();
+            require(said.size() == 1 && said.front() == L"Diagnostics copied",
+                    "Copy Diagnostics announcement: " + std::to_string(said.size()) +
+                        (said.empty() ? "" : ": " + utf8(said.front())));
+        }
+    }
     tick(shown, win::copied_timer);
-    require(text(item(shown, win::diagnostics)) == L"Copy Diagnostics", "Copied stays");
+    require(!IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty() &&
+                text(diagnostics) == L"Copy Diagnostics",
+            "Copied stays");
+
+    // PLUG-118: the problem box's Copy Diagnostics fix button keeps its title,
+    // accessible name and place, shows Copied below it with the problem box
+    // tint, announces it to Narrator, and mutually excludes Details' Copied.
+    {
+        SendMessageW(shown, win::test_copy_fix, 1, 0);
+        HWND fix = item(shown, win::problem_fix);
+        HWND fix_copied = item(shown, win::problem_fix_copied);
+        require(IsWindowVisible(fix) && text(fix) == L"Copy Diagnostics" &&
+                    !IsWindowVisible(fix_copied),
+                "problem_fix copy setup: '" + utf8(text(fix)) + "'");
+        const RECT fix_then = own_rect(fix);
+        {
+            std::optional<Heard> fix_heard;
+            if (!under_wine()) {
+                fix_heard.emplace(host);
+                require(fix_heard->listening(),
+                        "problem_fix Copy Diagnostics: could not listen for notifications: " +
+                            fix_heard->problem());
+            }
+            click(fix);
+            require(text(fix) == L"Copy Diagnostics" && same_rect(own_rect(fix), fix_then) &&
+                        IsWindowVisible(fix_copied) && text(fix_copied) == L"Copied",
+                    "problem_fix Copy Diagnostics: button '" + utf8(text(fix)) + "', label '" +
+                        utf8(text(fix_copied)) + "'");
+            if (!under_wine()) {
+                require(spoken_name(fix) == L"Copy Diagnostics",
+                        "problem_fix Copy Diagnostics spoken name: " + utf8(spoken_name(fix)));
+            }
+            if (fix_heard) {
+                Heard::wait_for_words([&] { return !fix_heard->said().empty(); });
+                const auto said = fix_heard->said();
+                require(
+                    said.size() == 1 && said.front() == L"Diagnostics copied",
+                    "problem_fix Copy Diagnostics announcement: " + std::to_string(said.size()) +
+                        (said.empty() ? "" : ": " + utf8(said.front())));
+            }
+        }
+        HIGHCONTRASTW hc{};
+        hc.cbSize = sizeof hc;
+        const bool hc_on = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof hc, &hc, 0) &&
+                           (hc.dwFlags & HCF_HIGHCONTRASTON);
+        if (!hc_on) {
+            HDC msg_dc = GetDC(item(shown, win::message));
+            SendMessageW(shown, WM_CTLCOLORSTATIC, reinterpret_cast<WPARAM>(msg_dc),
+                         reinterpret_cast<LPARAM>(item(shown, win::message)));
+            const COLORREF box_bg = GetBkColor(msg_dc);
+            ReleaseDC(item(shown, win::message), msg_dc);
+            HDC fix_dc = GetDC(fix_copied);
+            SendMessageW(shown, WM_CTLCOLORSTATIC, reinterpret_cast<WPARAM>(fix_dc),
+                         reinterpret_cast<LPARAM>(fix_copied));
+            const COLORREF copied_bg = GetBkColor(fix_dc);
+            ReleaseDC(fix_copied, fix_dc);
+            require(copied_bg == box_bg && copied_bg != GetSysColor(COLOR_WINDOW),
+                    "problem_fix_copied did not paint with the problem box tint");
+        }
+        // Pressing Details' Copy Diagnostics clears problem_fix_copied and vice versa.
+        click(diagnostics);
+        require(IsWindowVisible(diagnostics_copied) && text(diagnostics_copied) == L"Copied" &&
+                    !IsWindowVisible(fix_copied) && text(fix_copied).empty(),
+                "Details Copy Diagnostics did not clear problem_fix_copied");
+        click(fix);
+        require(IsWindowVisible(fix_copied) && text(fix_copied) == L"Copied" &&
+                    !IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty(),
+                "problem_fix Copy Diagnostics did not clear diagnostics_copied");
+        tick(shown, win::copied_timer);
+        require(!IsWindowVisible(fix_copied) && text(fix_copied).empty() &&
+                    !IsWindowVisible(diagnostics_copied) && text(diagnostics_copied).empty(),
+                "copied_timer did not clear problem_fix_copied");
+        SendMessageW(shown, win::test_copy_fix, 0, 0);
+    }
 
     // What a screen reader reads, through UI Automation. Wine (where a
     // Linux session can run this test) does not give the names a window
@@ -3172,9 +3280,17 @@ void plot_options(const fs::path& picture) {
         click(options);
         menu.check("a click");
     }
-    const bool copied = text(options) == L"Copied";
-    require(copied || text(options) == L"Copy failed",
-            "options: Copy Data, by keys: " + utf8(text(options)));
+    HWND response_copied = item(shown, win::response_copied);
+    const bool copied = text(response_copied) == L"Copied";
+    require(IsWindowVisible(response_copied) &&
+                (copied || text(response_copied) == L"Copy failed") &&
+                text(options) == L"Plot options \u25BC",
+            "options: Copy Data, by keys: label '" + utf8(text(response_copied)) + "', button '" +
+                utf8(text(options)) + "'");
+    if (!under_wine()) {
+        require(spoken_name(options) == L"Plot options",
+                "options: Copy Data changed spoken name to " + utf8(spoken_name(options)));
+    }
     closed("showing Copy Data's answer");
     if (heard) {
         const std::wstring answer =
@@ -3186,6 +3302,9 @@ void plot_options(const fs::path& picture) {
                     " times: " + (said.empty() ? "" : utf8(said.front())));
         heard.reset();
     }
+    tick(shown, win::data_copied_timer);
+    require(!IsWindowVisible(response_copied) && text(response_copied).empty(),
+            "options: Copy Data's answer stayed");
     choose_view(L"Frequency");
 
     // PLUG-113: the speaker's level bar shrinks as the level falls, and is
@@ -3643,6 +3762,54 @@ void window_resizing() {
             "resizing: the next window opens at " + std::to_string(next_size.getWidth()) + " x " +
                 std::to_string(next_size.getHeight()));
     next->release();
+
+    // PLUG-124: opening on a monitor at another scale than the system's (for
+    // example a 100% second monitor beside a 200% primary, or a 150%/200%
+    // monitor beside a 100% primary) must size getSize() in the target
+    // monitor's pixels and fit wholly in its work area.
+    {
+        struct MonitorGuard {
+            ~MonitorGuard() {
+                win::set_test_monitor({});
+            }
+        } guard;
+        const auto check_monitor = [&](long work_w, long work_h, unsigned dpi, double want_w,
+                                       double want_h, const char* label) {
+            win::set_test_monitor({work_w, work_h, dpi});
+            IPlugView* other = c.createView(ViewType::kEditor);
+            const double target_scale = dpi / 96.0;
+            ViewRect other_size;
+            ViewRect min_rect(0, 0, static_cast<int32>(std::lround(want_w * target_scale)), 1);
+            require(other && other->getSize(&other_size) == kResultTrue &&
+                        other->checkSizeConstraint(&min_rect) == kResultTrue,
+                    std::string("PLUG-124: getSize on ") + label);
+            other->release();
+            const auto opened = convolver::view::opening_size(
+                {want_w, want_h}, {work_w / target_scale, work_h / target_scale},
+                min_rect.getHeight() / target_scale);
+            const int expect_w = static_cast<int>(std::lround(opened.width * target_scale));
+            const int expect_h = static_cast<int>(std::lround(opened.height * target_scale));
+            require(std::abs(other_size.getWidth() - expect_w) <= 1 &&
+                        std::abs(other_size.getHeight() - expect_h) <= 1 &&
+                        other_size.getWidth() <= work_w && other_size.getHeight() <= work_h,
+                    std::string("PLUG-124 ") + label + ": got " +
+                        std::to_string(other_size.getWidth()) + " x " +
+                        std::to_string(other_size.getHeight()) + ", expected " +
+                        std::to_string(expect_w) + " x " + std::to_string(expect_h) + " within " +
+                        std::to_string(work_w) + " x " + std::to_string(work_h));
+        };
+        // With remembered 960 x 800 units.
+        check_monitor(3840, 2080, 192, 960, 800, "200% large");
+        check_monitor(2880, 1560, 144, 960, 800, "150% large");
+        check_monitor(1280, 700, 96, 960, 800, "100% small");
+        check_monitor(1600, 1050, 144, 960, 800, "150% small");
+        // With default 560 x 640 units (no remembered size).
+        std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+        check_monitor(3840, 2080, 192, convolver::view::layout::width,
+                      convolver::view::opening_height, "200% default");
+        check_monitor(1920, 1040, 96, convolver::view::layout::width,
+                      convolver::view::opening_height, "100% default");
+    }
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
     session.close();
 }

@@ -533,6 +533,20 @@ struct HostPlayback {
     // `filter` stays the accepted one, shared; a processor lays it out only
     // when it is built or replaced from this, so keep() copies nothing.
     std::size_t each_channel = 0;
+    // EDGE-4: a replacement plays without waiting for the music it has not
+    // heard (HostProcessor::replace()): for a session the host is opening
+    // (HostRequestKind::session), so that nothing of one project is heard in
+    // the next.
+    bool at_once = false;
+    // EDGE-4: the settings that came with the filter, in a project or preset,
+    // if any did. The adapter still gives them to the processor as any
+    // setting; while the filter waits, the one that plays keeps its own.
+    std::optional<HostSettings> settings{};
+    // EDGE-4: a host restored the filter, and any settings beside it reach the
+    // adapter some other way (LV2's ports, or the defaults for a state from
+    // before settings were saved). While the filter waits, what plays then
+    // keeps its Mix and never plays at a higher gain.
+    bool unknown_settings = false;
     // EDGE-20: no filter plays, but the input itself through an identity one
     // (an empty instance), so HostProcessor::set_never_unfiltered() silences
     // all of it, not only its dry signal.
@@ -840,6 +854,9 @@ struct HostMeters {
     // the count stays the same for a while (view::meter_stop_ms).
     std::uint64_t frames = 0;
     int sample_rate = 0; // The processor's rate.
+    // EDGE-4: HostProcessor::waiting_frames(): the filter loaded last is not
+    // heard yet, and the one before plays on.
+    std::optional<std::size_t> waiting;
     // The output with the highest peak (the first of equals; 0 with none),
     // and the samples over full scale on every output.
     std::size_t loudest() const noexcept {
@@ -1573,8 +1590,18 @@ class HostProcessor {
     HostProcessor& operator=(const HostProcessor&) = delete;
     // Prepare off-thread; latest pending state wins. A filter that is published
     // before any frame has been processed since construction or reset is
-    // installed directly; otherwise the new filter warms up for one block and
-    // crossfades over 5.33 ms (256 frames at 48 kHz). reset() ends a transition in progress (the
+    // installed directly. Otherwise (EDGE-4; jrp, 26 December 2026) it hears
+    // the input silently for the Latency and then its declared tail, at most
+    // 3 seconds of it, while the filter before plays on, and crossfades over
+    // 5.33 ms (256 frames at 48 kHz): fading in sooner leaves a hole in the
+    // sound. Silence just before counts as heard, and only the Latency
+    // remains when nothing plays (mute(), or no gain in this mode) or for
+    // HostPlayback::at_once. One published meanwhile takes its place, waits
+    // in turn, and the one it replaced is never heard; one published during
+    // the crossfade follows it. Settings that came with the waiting filter
+    // (HostPlayback::settings) leave the one that plays as it was; a change
+    // made meanwhile applies to both, but a new Gain mode never makes the one
+    // that plays louder. reset() ends a transition in progress (the
     // newer filter plays at once), so a filter published before audio resumes
     // is installed directly.
     void replace(const HostPlayback&);
@@ -1599,6 +1626,9 @@ class HostProcessor {
     };
     Replacement prepare(const HostPlayback&) const;
     void publish(Replacement&&) noexcept;
+    // EDGE-4, any thread: how many frames the filter published last still
+    // waits before it is heard, or empty once it is, or while no audio plays.
+    std::optional<std::size_t> waiting_frames() const noexcept;
     // PLUG-119: the next publish() brings `mode` with it, which the adapter
     // stores between the two calls as the setting it gives set_gain_mode().
     // The filter published plays in that mode from its first frame, also in

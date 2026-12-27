@@ -271,6 +271,12 @@ int unload_leaked(const std::vector<std::string>& args) {
                     processor->setProcessing(true) == kResultOk,
                 "the plug-in did not start");
         playing->blocks(processor, 8);
+        // Silence for longer than the 3 s a replacement can wait for its tail
+        // (EDGE-4), so that the few blocks after the unloading are enough to
+        // adopt the next filter and finish its crossfade.
+        for (auto& c : playing->in)
+            c.assign(max_block, 0.f);
+        playing->blocks(processor, 4 * 48000 / max_block);
         // A replacement while audio plays, not yet adopted: the plug-in's
         // freeing thread keeps looking for the filter it will retire.
         restore(args[2]);
@@ -303,8 +309,12 @@ int unload_leaked(const std::vector<std::string>& args) {
         playing->blocks(leaked, 8);
         const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
         while (library_loaded(bundle)) {
-            require(std::chrono::steady_clock::now() < until,
-                    "the library stayed loaded 30 s after its freeing thread had nothing left");
+            if (std::chrono::steady_clock::now() >= until) {
+                // Not thrown: the watchdog's thread still runs.
+                std::cerr << "error: the library stayed loaded 30 s after its freeing thread had "
+                             "nothing left\n";
+                end_now(1);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         std::cout << "the library unloaded on its freeing thread\n";

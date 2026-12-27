@@ -2081,9 +2081,16 @@ void kept_list() {
                                        "and waits until the host next starts the plug-in with "
                                        "matching settings.") &&
                     fact(gr, "Host sample rate").note ==
-                        "the filter is for 44100, 88200 or 96000 Hz",
+                        "the filter is for 44100, 88200 or 96000 Hz" &&
+                    // DIAG-54: the filter description under the name lists every kept entry's
+                    // rate and channel layout rather than one arbitrary entry alone.
+                    gr.filter_rate == "44100 Hz, 96000 Hz, 88200 Hz" &&
+                    gr.filter_channels == "2 in → 2 out, 6 in → 6 out" &&
+                    contains(gr.filter_length, "up to ") && contains(gr.filter_taps, "up to ") &&
+                    gr.filter_speakers.empty(),
                 "a list's rates: " + line.text + " | " + gr.plays + " | " +
-                    fact(gr, "Host sample rate").note);
+                    fact(gr, "Host sample rate").note + " | " + gr.filter_rate + " | " +
+                    gr.filter_channels);
     }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});
@@ -2786,6 +2793,32 @@ void meters_words() {
     m.outputs[1].overs = 1;
     m.outputs[1].peak = 1.01f;
     require(contains(meters_text(m), "; 1 sample over full scale\n"), "one sample over");
+    // EDGE-4: a filter loaded during playback that is not heard yet, rounded
+    // up, and nothing for a wait nobody could read.
+    for (const auto& [frames, words] :
+         {std::pair<std::size_t, const char*>{65535, "plays in 1.4 s"},
+          {144000, "plays in 3.0 s"},
+          {67200, "plays in 1.4 s"},
+          {67201, "plays in 1.5 s"},
+          {4801, "plays in 0.2 s"},
+          {4800, ""},
+          {0, ""}})
+        require(plays_in_words(frames, 48000) == words,
+                "the wait in words: " + plays_in_words(frames, 48000));
+    require(plays_in_words(std::nullopt, 48000).empty() && plays_in_words(48000, 0).empty(),
+            "a wait in words without one, or without a rate");
+    require(waits_line(4800, 48000).empty() && waits_line(std::nullopt, 48000).empty() &&
+                contains(waits_line(48000, 48000), "The new filter plays in 1.0 s"),
+            "the log's line for a wait");
+    require(!contains(meters_text(m), "plays in"), "meters with no wait");
+    m.waiting = 65535;
+    require(
+        contains(meters_text(m),
+                 "The filter loaded last plays in 1.4 s; what played before goes on until then\n"),
+        "meters during a wait:\n" + meters_text(m));
+    require(decode_meters(encode_meters(m)) == m, "a wait through the encoding");
+    m.waiting = 0;
+    require(decode_meters(encode_meters(m)) == m, "the end of a wait through the encoding");
     // The Audio Unit's transport: whole or not at all.
     const auto bytes = encode_meters(m);
     require(decode_meters(bytes) == m, "meters through their encoding");

@@ -564,7 +564,7 @@ place.
 | Gain, Mix, Gain mode or a calculated gain; bypass | Updates the value and ramps: `set_gain_db()`, `set_mix()`, `set_gain_mode()`, `update_gains()`, `set_bypass()` | The filter, its history, the latency and the tail |
 | An output's trim, polarity, mute, solo or delay; **Never play unfiltered sound** | Gives the processor a new set and ramps, or crossfades a delay: `set_outputs()`, `set_never_unfiltered()` ([output settings](#output-settings)) | The filter, its history, the latency, the settings and every other output |
 | Filter name, diagnostics, the window | Updates what is shown only | Everything the audio thread uses |
-| A different filter | Prepares it off the audio thread and crossfades (`HostProcessor::replace`, [replacement and threads](#replacement-and-threads)) | The settings and the latency |
+| A different filter | Prepares it off the audio thread, lets it hear the music while the old one plays on, and crossfades (`HostProcessor::replace`, [replacement and threads](#replacement-and-threads)) | The settings and the latency |
 | The filter already playing, in restored state or a preset | Keeps the processor (`HostProcessor::keep()`, below); the state's settings take their rows | The filter, its history, the latency and the tail |
 | Latency, or the host's rate or channels | Builds a new `HostProcessor`, only when the value differs (Latency) or at activation (the host's) | The filter and the settings |
 | Saving | Encodes the state | Playback |
@@ -668,9 +668,11 @@ tried in a host.
   the restored configuration. There is no warm-up or crossfade, so output
   matches the filter from the first block (after the reported latency).
 - **Live replacement** uses `HostProcessor::replace`: the new filter starts with
-  fresh history, warms up for the Latency (none at zero) and crossfades for 5.33 ms, as described under
+  fresh history, hears the input silently for the Latency and its own tail
+  (at most 3 seconds of it) while the old one plays on, and crossfades for
+  5.33 ms, as described under
   [replacement and threads](#replacement-and-threads).
-- Pending replacements coalesce to the newest, as `HostProcessor` already does.
+- Pending replacements coalesce to the newest, also while one waits.
 
 ## Bypass
 
@@ -726,9 +728,9 @@ Status (`Silent: ...`), the log's `Settings:` and the window report's
 `mix_note` use the same rule and give its reason. Each filter applies Mix by its own rule (a filter with no dry signal is
 fully wet), so when a replacement changes whether there is a dry signal,
 each filter's output, dry share included, crossfades with that filter (the
-replacement's warm-up, then the crossfade), and neither bypass nor Mix
-jumps. A filter that gains a dry signal is heard only after its warm-up of
-one block, by which time the delay line holds only fresh input.
+replacement's wait, then the crossfade), and neither bypass nor Mix
+jumps. A filter that gains a dry signal is heard only after at least one
+block, by which time the delay line holds only fresh input.
 
 Bypass here is the plug-in's own bypass parameter. A host that removes the
 effect from its signal path (off, offline, or its own pass-through) routes
@@ -805,10 +807,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   filter carries its own (`FilterGains` in `HostPlayback`). In a
   replacement the new filter starts at its own gain in every mode, without
   a ramp, and the crossfade covers the change (ROBUST-24): a ramp still
-  running belongs to the outgoing filter. Through the crossfade each filter has its own gain,
-  which ramps to that filter's target when the mode or Gain changes: a host
-  restoring a project may set the mode just after the filter, and neither
-  filter jumps. `HostFilter::load` finds both figures for every accepted
+  running belongs to the outgoing filter. Until the crossfade ends each filter
+  has its own gain, and the outgoing one keeps the settings it had when the
+  new ones came with its replacement
+  ([settings during a wait](#settings-during-a-wait)). `HostFilter::load` finds both figures for every accepted
   filter, whichever mode is chosen, so choosing a mode plays its figure at
   once and every render is the same however soon it starts. The bound only
   sums taps. PLUG-87 (jrp, 8 December 2026): the noise estimate is found in
@@ -1133,8 +1135,9 @@ the VST3 plug-in and the Audio Unit also take a window's edits, which no window 
   `load()` give them, so no adapter does, but for a processor that it builds
   itself: `HostInstance` calls `give_outputs()` for one built for a new
   Latency, and LV2 for the silent one it plays after a failed start.
-- **What comes with a filter waits for the filter before to go.** Until the
-  crossfade ends, no output gets louder or changes its delay or polarity, and
+- **What comes with a filter waits for the filter before to go.** Through the
+  new one's [wait](#replacement-and-threads) and until the crossfade ends, no
+  output gets louder or changes its delay or polarity, and
   **Never play unfiltered sound** stays on, so a crossover on its way out
   never loses a mute it needs. An output with a delay, before or after, waits
   for that many frames more, as its delay still holds the old filter's sound.
@@ -1274,20 +1277,73 @@ single-producer/single-consumer pointer handoff. A filter that arrives before
 any audio has been processed since activation or reset is installed directly.
 A reset (the host stopping and restarting processing) also ends a crossfade in
 progress, so the newer filter plays at once, and a filter published before
-audio resumes is installed directly. Later, a replacement runs for the Latency
-to fill its latency (at once at zero latency), then crossfades for 5.33 ms. It starts with fresh
-input history: it cannot reconstruct audio that preceded loading. Old engines
+audio resumes is installed directly.
+
+Later, **a replacement waits until it has heard what it depends on** (EDGE-4;
+jrp, 26 December 2026), since it starts with fresh input history and cannot
+reconstruct audio that preceded loading. Both engines get the input, the old
+filter plays on at full level, and the new one is silent for the Latency and
+then its declared tail, or 3 seconds of it, whichever is shorter. Then they
+crossfade for 5.33 ms. From its first frame a filter with a tail of up to 3
+seconds plays as if it had always played, so replacing a filter by itself
+changes nothing; a longer one fills in the rest as it plays on. Before EDGE-4
+it waited for the Latency only, which left a hole: a linear-phase filter of
+65,536 taps was silent for about 740 ms. The wait is counted in samples and
+fixed when the filter is prepared, less the silent input just before, in
+which it has missed nothing. It is the Latency alone:
+
+- while nothing plays that could go on: muted (a failed first load), without
+  a gain in this mode, or no filter while **Never play unfiltered sound** is on;
+- for a project the host says it is opening (`HostPlayback::at_once`, from
+  `HostRequestKind::session`), so that nothing of one project is heard in the
+  next, and for a filter that replaces that project's own before it is heard.
+
+A filter published during the wait takes the place of the one waiting, which
+is never heard, and waits in turn; one published during the crossfade follows
+it. A muted filter or bypass acts on what is heard at once. A waiting filter
+whose output overflows does not disturb what plays, and counts as a fault
+once it is heard. `HostProcessor::waiting_frames()` says how long is left
+(`HostMeters::waiting`, "plays in 1.4 s" in Copy diagnostics and the log),
+and the peaks an accepted load resets start again when its filter is heard.
+Both engines take processor time meanwhile, about twice that of one filter:
+0.8 to 1.7% of one core instead of 0.4 to 0.8% for a stereo filter of 65,536
+or 262,144 taps at 48 kHz (FFTW, cloud machine, 27 December 2026; the largest
+blocks in 1,000 at most 13% instead of 10%).
+
+Old engines
 are retired off the audio thread: for a replacement published while audio
 plays, a thread shared by the library's processors frees the old engine
 within about 25 ms of its crossfade's end, in every format and with the
 window closed, unless the host stops the plug-in first (PERF-50); adapters'
 control calls (`collect()`) free them too. Pending changes coalesce to the newest; at
-most one transition and one pending replacement are retained, with up to two
-old engines awaiting collection after the last publication.
+most one transition and one pending replacement are retained.
 Collection does not hold up pending changes. The tail is available before
 activation and includes routed delays; it can grow conservatively during a
 session, and once the host stops the plug-in it is the accepted filter's
 again (PLUG-39 step 6).
+
+### Settings during a wait
+
+A project or preset often brings Gain, Gain mode and Mix with its filter, and
+the filter that plays must not take them for the seconds it plays on.
+`HostFilter::load()` passes them on as `HostPlayback::settings`, and
+`HostProcessor` leaves the outgoing filter's gain and mix as they were while
+the settings the adapter gives are the old ones or those, so it does not
+matter in which callback they arrive, nor that a host hands them back in
+single precision (within 0.001 dB and 0.00001 of Mix). Those of a filter that
+follows a crossfade are held until it is adopted, and a filter restored
+again while it waits starts its wait again. The Gain mode that a file far too loud
+brings (PLUG-119) is treated alike. Any other value is a change of the
+user's, or the host's automation, and applies to both filters at once, with
+the usual ramp. Once Gain mode has changed, the outgoing filter never plays
+louder than it did: its own figure in that mode, or a Gain worked out for the
+new filter, may be far higher. Settings restored apart from the
+filter (`HostPlayback::unknown_settings`: LV2's host sets the ports itself)
+reach what plays only as a lower gain: it keeps its Mix, and a higher gain
+waits for the new filter. The same holds when a file with no
+settings of its own replaces such a filter before the audio thread has taken
+it. Bypass acts on what is heard, at once, in every format; each output's own
+settings follow [their own rule](#output-settings).
 
 A new Latency while active (the Audio Unit, VST3 since VST3-16, and LV2
 with a worker) replaces the whole `HostProcessor`, since the block size

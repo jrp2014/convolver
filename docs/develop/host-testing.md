@@ -1163,7 +1163,8 @@ qualification for a later release.
    long-tail silence, stop/start/seek and offline/bounce rendering. Align numerical
    comparison by the reported latency (0 frames by default); use an independent time-domain convolution reference.
 3. Exercise bypass automation, multiple instances and filter replacements. Check
-   levels and nonfinite output. The filter transition starts with fresh history.
+   levels and nonfinite output. A replacement leaves no gap: the old filter plays
+   on for the new one's length, at most 3 seconds.
 4. Save a project, remove its original IRs, close/reopen, and transfer the project
    to another supported architecture. Check a prior release's state after upgrading.
 5. Try incorrect rate/layout and malformed presets. Confirm the last valid state

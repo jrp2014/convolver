@@ -446,21 +446,26 @@ void lifted_from_the_same_filter() {
 // Two loads at once, and a change by the user, before the first filter is
 // heard alone: no output gets louder until the last one is.
 void lifted_after_several() {
-    Instance i(four, 4096);
-    i.load(state(straight()));
-    settled(i.playing());
-    // The first mutes output 1, which its own filter needs; the second lifts
-    // that while the first is warming up, and the user a trim of output 2.
-    i.load(state(straight(.5f), Outputs{muted(), trimmed(-20)}));
-    played(i.playing(), 1024, 512);
-    i.load(state(straight(.25f), Outputs{{}, trimmed(-20)}));
-    require(i.core.set_outputs({{}, {}}).empty(), "settings refused");
-    // Until the first has gone and the second begins its crossfade.
-    const auto all = played(i.playing(), 7424, 512);
-    const std::vector<float> until(all[0].begin() + 64, all[0].end());
-    require(peak(until) == 0, "a mute was lifted while its own filter played");
-    played(i.playing(), 4096, 512);
-    require(heard(i.playing()) == Levels({.25f, .25f, .25f, .25f}), "the last settings");
+    // The second arrives while the first fades in, or while it still waits
+    // (EDGE-4): it then takes its place, and the filter before both plays on.
+    for (const bool fades : {true, false}) {
+        Instance i(four, 4096);
+        i.load(state(straight()));
+        settled(i.playing());
+        // The first mutes output 1, which its own filter needs; the second
+        // lifts that, and the user a trim of output 2.
+        i.load(state(straight(.5f), Outputs{muted(), trimmed(-20)}));
+        const std::size_t first = fades ? 4096 + 128 : 1024;
+        played(i.playing(), first, 128);
+        i.load(state(straight(.25f), Outputs{{}, trimmed(-20)}));
+        require(i.core.set_outputs({{}, {}}).empty(), "settings refused");
+        // Until the second begins its crossfade.
+        const auto all = played(i.playing(), fades ? 128 + 4096 : 4096, 128);
+        const std::vector<float> until(all[0].begin() + 64, all[0].end());
+        require(peak(until) == 0, "a mute was lifted while its own filter played");
+        played(i.playing(), 4096, 512);
+        require(heard(i.playing()) == Levels({.25f, .25f, .25f, .25f}), "the last settings");
+    }
 }
 
 // The audio thread may take a new filter before the load that brought it

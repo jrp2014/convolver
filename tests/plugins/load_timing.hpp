@@ -240,12 +240,15 @@ std::pair<std::string, std::optional<double>> stages_in(const std::string& log);
 // PERF-16: how long after a load's call began (`begun`, in the run's seconds)
 // the filter it published was heard in full, at most: from the first
 // callback that entered after the call returned (`ended`; one entering
-// earlier may have taken it sooner), through the replacement's crossfade
-// (`crossfade` frames at zero Latency, which starts in that callback), to
-// the return of the callback in which it ends. None if the callbacks stop
+// earlier may have taken it sooner), through the replacement's wait and
+// crossfade (`frames` of them at zero Latency, which start in that callback),
+// to the return of the callback in which it ends. None if the callbacks stop
 // first.
 std::optional<double> heard_after(const std::vector<CallbackRecord>&, double begun, double ended,
-                                  std::size_t block, std::size_t crossfade);
+                                  std::size_t block, std::size_t frames);
+// EDGE-4: how long `c` waits at zero Latency when it replaces a filter: its
+// tail, at most 3 seconds (longest_wait_seconds in portable/host_processor.cpp).
+std::size_t wait_frames(const Configuration& c, int rate);
 // The replacement's crossfade at `rate`: 5.33 ms, 256 frames at 48 kHz
 // (crossfade_at_reference in portable/host_processor.cpp).
 std::size_t crossfade_frames(int rate);

@@ -1043,6 +1043,20 @@ void worker_loads(host::World& world, const fs::path& work) {
                               [](float v) { return v > .5f - 1e-5f && v < .75f + 1e-5f; }),
               label + "a second file crossfades in");
         check(reported(*p) == b && saved_path(*p) == b, label + "the path follows the new file");
+        // EDGE-4: a file that lasts half a second waits as long, and the
+        // host's log says when it plays.
+        const auto later = files.b.parent_path() / "later.cfg";
+        auto delayed = scaling_cfg(48000, "impulse.wav", ".5");
+        delayed.replace(delayed.find("0 0"), 3, "500 500");
+        write_text(later, delayed);
+        p->set_filter(later.string());
+        play_constant(*p, 256);
+        settle(*p);
+        check(p->log.contains(LV2_LOG__Note, "The new filter plays in 0.5 s"),
+              label + "the log says when a file loaded during playback plays");
+        check(near(play_constant(*p, 20480).back(), .75f) &&
+                  near(play_constant(*p, 4096).back(), .5f),
+              label + "the file before plays until then");
     }
 
     // Loading while inactive: the next activation installs it.

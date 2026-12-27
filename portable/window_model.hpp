@@ -69,7 +69,7 @@ inline constexpr double above_workspace = 12;
 
 // PLUG-73: how often each window reads the report while it is on screen,
 // checks the filter's files while Auto-Reload While Window Is Open is on, and
-// how long Copy Diagnostics says "Copied".
+// how long the "Copied" confirmation shows beside a copy button.
 inline constexpr int refresh_ms = 500;
 inline constexpr int files_ms = 1000;
 inline constexpr int copied_ms = 2000;
@@ -536,9 +536,12 @@ inline constexpr const char* no_recent_filters = "No Recent Filters";
 inline constexpr const char* clear_recent_filters = "Clear Recent Filters";
 inline constexpr const char* try_an_example = "Try an Example"; // PLUG-45: the submenu.
 inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
-inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
-// DIAG-32: on Copy Diagnostics for copied_ms when the clipboard refused the text.
+inline constexpr const char* copied = "Copied"; // Beside a copy button for copied_ms (PLUG-118).
+// DIAG-32, PLUG-118: beside a copy button for copied_ms when the clipboard refused the text.
 inline constexpr const char* copy_failed = "Copy failed";
+// PLUG-118: Copy Diagnostics' answer as screen readers are told it.
+inline constexpr const char* diagnostics_copied = "Diagnostics copied";
+inline constexpr const char* diagnostics_not_copied = "Could not copy diagnostics. Try again.";
 // PLUG-111: Copy Data's answer as screen readers are told it.
 inline constexpr const char* data_copied = "Data copied";
 inline constexpr const char* data_not_copied = "Could not copy the data. Try again.";

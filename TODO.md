@@ -54,7 +54,7 @@ Check the open pull requests for an ID before starting anything.
 
 | Item | What to do | Note |
 | --- | --- | --- |
-| **PLUG-118**, **PLUG-99**, **PLUG-124**, **AU-25** | Keep button accessible names on copy, smaller Mac diagnostic buttons, Windows mixed-DPI opening size, and REAPER Audio Unit keys | AU-25 needs a REAPER check on a Mac first |
+| **PLUG-99**, **PLUG-124**, **AU-25** | Host checks for smaller Mac diagnostic buttons and Windows mixed-DPI opening size, plus REAPER Audio Unit keys | PLUG-99 and PLUG-124 code and tests are in; AU-25 needs a REAPER check on a Mac first |
 | **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | The Gain part is done; the layout follows the agreed pictures, with refreshed user-guide screenshots |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
@@ -108,23 +108,21 @@ and his 26 December 2026 priorities: keep window geometry, focus and host
 interactions predictable and make first use simple before adding filter banks
 and the Outputs panel. Native AppKit and Win32 controls stay.
 
-- [ ] **PLUG-118 — Buttons keep their names.** Copy Diagnostics, the fix's
-  copy button and Plot options turn into "Copied" for two seconds; only
-  the Windows Plot options keeps its accessible name. **Done when** each
-  keeps its name, the confirmation shows beside it and VoiceOver and
-  Narrator announce it, with tests in `vst3.editor` and `au.editor`.
 - [ ] **PLUG-99 — Make the two diagnostic buttons a little smaller on
-  macOS.** In the Technical details row, use one size smaller for the text
-  and padding of Copy Diagnostics and Show Log in Finder, leaving the
-  disclosure and label unchanged. **Done when** Choose Filter stands out,
-  both buttons stay legible and keyboard focus and VoiceOver still work in
-  REAPER and GarageBand.
+  macOS.** Copy Diagnostics and Show Log in Finder in the Technical details
+  row now use `NSControlSizeSmall` and the small font (leaving the disclosure
+  and label unchanged), checked in `au.editor` and `vst3.editor`.
+  **Remains:** visual and VoiceOver check in REAPER and GarageBand in both
+  appearances, including the Copied confirmation. **Done when** Choose Filter
+  stands out, both buttons stay legible and keyboard focus and VoiceOver work
+  in REAPER and GarageBand.
 - [ ] **PLUG-124 — The Windows window's opening size on a monitor at
-  another scale.** `Editor::open_at_size()` in `plugins/vst3/editor_win.cpp`
-  limits the remembered size to the host monitor's work area but converts it
-  using the pre-attach scale rather than the target monitor's DPI. **Done
-  when** the opening size uses the target monitor's DPI, checked through a
-  test seam in `vst3.editor`.
+  another scale.** `Editor::Editor()` and `Editor::open_at_size()` in
+  `plugins/vst3/editor_win.cpp` now read the target monitor's DPI before
+  attachment and size `getSize()` in that monitor's pixels, verified through
+  `win::set_test_monitor` in `vst3.editor`. **Remains:** check on a physical
+  second monitor at another scale on Windows. **Done when** the window opens
+  wholly on that monitor.
 - [ ] **AU-25 — Keys in the Audio Unit window in REAPER.** REAPER offers
   keys to a VST3 view first (`onKeyDown`), but not to an Audio Unit view,
   so Space on a focused button in the AU window can still start playback.
@@ -194,7 +192,9 @@ and preserves its
   (A–H), Before/Now Auto-Reload comparison, attenuation-only K-weighted level
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
-  the window, host automation and program lists (VST3-2). **Remains:**
+  the window, host automation and program lists (VST3-2). A filter replaced
+  during playback already waits until it can play without a gap.
+  **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
   window, host switching, saving a bank (the CNVS 7 codec is built, and no
   plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
