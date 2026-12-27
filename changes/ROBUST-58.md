@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# ROBUST-58
+
+## For contributors
+
+- The engine soak and long-reverb benchmark reject durations too short to
+  measure or too large to count. The long-reverb check fails on non-finite
+  samples. The many-instance benchmark times at least one callback even
+  for a very short run (ROBUST-58).
+
+## Done
+
+- [x] **ROBUST-58 — Keep empty measurements and non-finite output out of
+  benchmark results.** 27 December 2026, from the codebase audit of v1.4.82
+  ([native tests](../docs/develop/testing.md#native-production-tests)).

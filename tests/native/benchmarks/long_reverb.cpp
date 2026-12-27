@@ -36,6 +36,7 @@
 // at irregular callback sizes; the measurement modes time each callback.
 #include "convolver/engine.hpp"
 #include "denormals.hpp"
+#include "engine_run.hpp"
 #include "fft.hpp"
 #include "kernels.hpp"
 #include "oracle.hpp"
@@ -56,6 +57,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #if defined(CONVOLVER_WITH_FFTCONVOLVER)
 #include "TwoStageFFTConvolver.h"
@@ -580,7 +582,12 @@ Options parse(int argc, char** argv) {
         if (i + 1 >= argc)
             throw std::invalid_argument(usage);
         const std::string key = argv[i], value = argv[i + 1];
-        const auto size = [&] { return static_cast<std::size_t>(std::stoull(value)); };
+        const auto size = [&] {
+            const auto n = std::stoll(value);
+            if (!std::in_range<std::size_t>(n))
+                throw std::invalid_argument(usage);
+            return static_cast<std::size_t>(n);
+        };
         if (key == "--mode")
             o.mode = value;
         else if (key == "--candidate")
@@ -655,15 +662,18 @@ std::unique_ptr<Mono> make(const Options& o, const std::string& candidate,
 }
 
 double percentile(std::vector<double> v, double q) {
-    if (v.empty())
-        return 0;
     const auto k = static_cast<std::size_t>(q * static_cast<double>(v.size() - 1));
     std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(k), v.end());
     return v[k];
 }
 
 int measure(const Options& o) {
-    const auto taps = static_cast<std::size_t>(o.ir_seconds * o.rate);
+    if (!o.paths || !o.callback)
+        throw std::invalid_argument(usage);
+    const auto taps = convolver::test::duration_frames(o.ir_seconds, o.rate);
+    const auto callbacks = convolver::test::duration_frames(o.seconds, o.rate) / o.callback;
+    if (!callbacks)
+        throw std::invalid_argument("--seconds must cover at least one callback");
     std::vector<std::unique_ptr<Mono>> paths;
     const auto prepare_start = Clock::now();
     for (std::size_t p = 0; p < o.paths; ++p)
@@ -681,8 +691,6 @@ int measure(const Options& o) {
                     x = uniform(rng);
                 p->process(in.data(), out.data(), o.callback);
             }
-    const auto callbacks =
-        static_cast<std::size_t>(o.seconds * o.rate / static_cast<double>(o.callback));
     std::vector<double> times;
     times.reserve(callbacks);
     const auto period = std::chrono::duration<double>(static_cast<double>(o.callback) / o.rate);
@@ -785,8 +793,11 @@ int check(const Options& o) {
                 pos += n;
             }
             double worst = 0;
-            for (std::size_t t = 0; t + latency < total && t < expected.size(); ++t)
+            for (std::size_t t = 0; t + latency < total && t < expected.size(); ++t) {
+                if (!std::isfinite(out[t + latency]))
+                    throw std::runtime_error(c.name + ": non-finite output");
                 worst = std::max(worst, std::abs(out[t + latency] - expected[t]));
+            }
             const double relative = worst / peak;
             const bool ok = relative < 1e-5;
             failures += ok ? 0 : 1;

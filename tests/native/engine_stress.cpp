@@ -39,6 +39,7 @@
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -498,6 +499,7 @@ void spreading(std::uint32_t seed) {
 
 void soak(double seconds, std::uint32_t seed) {
     constexpr std::size_t rate = 48000, length = 480000, dense = 16384;
+    const auto total = test::duration_frames(seconds, rate);
     std::mt19937 random(seed);
     std::uniform_real_distribution<float> sample(-1.f, 1.f);
     for (const std::size_t latency : {std::size_t(0), std::size_t(256)}) {
@@ -524,7 +526,6 @@ void soak(double seconds, std::uint32_t seed) {
         while (ring < span + 8192)
             ring <<= 1;
         std::vector<float> history(ring * 2, 0.f);
-        const auto total = static_cast<std::size_t>(seconds * rate);
         std::size_t position = 0, checked = 0, silent_since = 0, exact_silence = 0;
         double residue = 0;
         std::vector<double> times;
@@ -645,7 +646,7 @@ void soak(double seconds, std::uint32_t seed) {
 int main(int argc, char** argv) {
     std::uint32_t seed = 0x5713e55;
     std::size_t trials = 12, longest = 40000;
-    double soak_seconds = 0;
+    std::optional<double> soak_seconds;
     try {
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
@@ -665,8 +666,8 @@ int main(int argc, char** argv) {
             else
                 throw std::invalid_argument("unknown option " + arg);
         }
-        if (soak_seconds > 0)
-            soak(soak_seconds, seed);
+        if (soak_seconds)
+            soak(*soak_seconds, seed);
         else {
             callback_peaks();
             spreading(seed);
