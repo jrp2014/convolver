@@ -295,18 +295,27 @@ class Stream(unittest.TestCase):
         self.assertTrue(json.loads(self.reader.readline())['ok'])
 
     def test_stop_controller(self):
-        cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
+        cmd = [sys.executable, '-X', 'faulthandler', SCRIPT, '--engine', ENGINE, *self.args]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
             self.assertTrue(proc.stderr.readline().startswith(b'http://127.0.0.1:'))
             proc.send_signal(signal.SIGINT)
-            self.assertEqual(proc.wait(timeout=10), 130)
+            try:
+                code = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                # Say where each thread was. The end of the input ends the
+                # player, which shares the script's stderr.
+                proc.send_signal(signal.SIGABRT)
+                proc.stdin.close()
+                self.fail('still running 10 s after Ctrl-C:\n' + proc.stderr.read().decode(errors='replace'))
+            self.assertEqual(code, 130)
             self.assertNotIn(b'Traceback', proc.stderr.read())
 
     def test_ctrl_c_that_does_not_wake_the_wait(self):
         # TEST-12, TEST-30: a SIGINT that another thread takes, or that comes
         # just before the main thread's wait begins, is noted but wakes
-        # nothing, and the test above timed out (macOS CI, 26 and 27 December
-        # 2026). Here a thread sends it to itself once the main thread waits.
+        # nothing. The test above timed out for the first reason on macOS CI on
+        # 26 December 2026, and most likely for the second on the 27th. Here a
+        # thread sends it to itself once the main thread waits.
         code = (
             'import runpy, signal, sys, threading, time\n'
             'def interrupt():\n'
