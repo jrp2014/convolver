@@ -2727,15 +2727,21 @@ void first_view(const fs::path& picture) {
     require(view->attached(host, kPlatformTypeHWND) == kResultOk, "first view: attach");
     HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
     require(shown != nullptr, "first view: no window");
+    // Everything that is wrong at once: a run on CI's machines is slow.
+    std::string wrong;
+    const auto expect = [&](bool right, const std::string& what) {
+        if (!right)
+            wrong += "\n  " + what;
+    };
     // A first file refused: the reason, and both ways to start stay.
     HWND start_file = item(shown, win::problem_fix), start = item(shown, win::problem_example);
     drop(shown, fs::temp_directory_path() / "convolver-no-such-filter.wav");
-    require(text(item(shown, win::status)) == L"Load failed" &&
-                text(item(shown, win::problem_headline)).find(L"convolver-no-such-filter.wav") !=
-                    std::wstring::npos &&
-                IsWindowVisible(start_file) && IsWindowVisible(start),
-            "first view: a first file refused: " + utf8(text(item(shown, win::status))) + " | " +
-                utf8(text(item(shown, win::problem_headline))));
+    expect(text(item(shown, win::status)) == L"Load failed" &&
+               text(item(shown, win::problem_headline)).find(L"convolver-no-such-filter.wav") !=
+                   std::wstring::npos &&
+               IsWindowVisible(start_file) && IsWindowVisible(start),
+           "first view: a first file refused: " + utf8(text(item(shown, win::status))) + " | " +
+               utf8(text(item(shown, win::problem_headline))));
     // Without the examples, Try an Example names the folder it checked.
     ExamplesFolder examples;
     {
@@ -2744,10 +2750,10 @@ void first_view(const fs::path& picture) {
                 const auto items = reinterpret_cast<HMENU>(SendMessageW(window, MN_GETHMENU, 0, 0));
                 std::array<wchar_t, 1024> said{};
                 GetMenuStringW(items, 0, said.data(), static_cast<int>(said.size()), MF_BYPOSITION);
-                require(GetMenuItemCount(items) == 1 &&
-                            (GetMenuState(items, 0, MF_BYPOSITION) & MF_GRAYED) &&
-                            said.data() == L"No examples found in " + examples.path.wstring(),
-                        "without examples, Try an Example says " + utf8(said.data()));
+                expect(GetMenuItemCount(items) == 1 &&
+                           (GetMenuState(items, 0, MF_BYPOSITION) & MF_GRAYED) &&
+                           said.data() == L"No examples found in " + examples.path.wstring(),
+                       "without examples, Try an Example says " + utf8(said.data()));
             },
             {VK_ESCAPE});
         click(start);
@@ -2762,10 +2768,10 @@ void first_view(const fs::path& picture) {
         menu.check("a click on Try an Example");
         pump();
     }
-    require(text(item(shown, win::filter_name)) == L"concert-hall.txt" &&
-                !IsWindowVisible(start_file) && !IsWindowVisible(start),
-            "first view: Concert hall chosen: " + utf8(text(item(shown, win::filter_name))) +
-                " | " + utf8(text(item(shown, win::problem_headline))));
+    expect(text(item(shown, win::filter_name)) == L"concert-hall.txt" &&
+               !IsWindowVisible(start_file) && !IsWindowVisible(start),
+           "first view: Concert hall chosen: " + utf8(text(item(shown, win::filter_name))) + " | " +
+               utf8(text(item(shown, win::problem_headline))));
     show_and_wait_for_response(shown);
     const auto kept = [&](const char* part) {
         if (picture.empty())
@@ -2783,66 +2789,66 @@ void first_view(const fs::path& picture) {
     HWND views = item(shown, win::response_view), pane = item(shown, win::workspace_pane);
     const auto decay = SendMessageW(views, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
                                     reinterpret_cast<LPARAM>(L"Decay"));
-    require(decay != CB_ERR, "first view: no Decay");
+    expect(decay != CB_ERR, "first view: no Decay");
     select_response_view(shown, views, static_cast<WPARAM>(decay));
     pump();
-    require(text(headline).find(L"ades by 60 dB in ") != std::wstring::npos &&
-                !IsWindowVisible(caption),
-            "first view: the reverb's finding: " + utf8(text(headline)) + " | " +
-                utf8(text(caption)));
+    expect(text(headline).find(L"ades by 60 dB in ") != std::wstring::npos &&
+               !IsWindowVisible(caption),
+           "first view: the reverb's finding: " + utf8(text(headline)) + " | " +
+               utf8(text(caption)));
     const RECT more_box = own_rect(item(shown, win::response_more_toggle));
     const RECT decay_box = own_rect(item(shown, win::response_decay_toggle));
-    require(more_box.top == decay_box.top && more_box.right < decay_box.left,
-            "first view: the disclosures are not side by side");
+    expect(more_box.top == decay_box.top && more_box.right < decay_box.left,
+           "first view: the disclosures are not side by side");
     kept("-reverb");
 
     // Filter only, from Plot options: the plot gives the words their room.
     const RECT plot_then = own_rect(plot), headline_then = own_rect(headline);
     command(win::plot_filter_only);
-    require(IsWindowVisible(caption) && fits(caption) && !text(caption).empty() &&
-                own_rect(headline).top == headline_then.top &&
-                own_rect(plot).bottom < plot_then.bottom,
-            "first view: Filter only: " + utf8(text(caption)));
+    expect(IsWindowVisible(caption) && fits(caption) && !text(caption).empty() &&
+               own_rect(headline).top == headline_then.top &&
+               own_rect(plot).bottom < plot_then.bottom,
+           "first view: Filter only: " + utf8(text(caption)));
     kept("-filter-only");
     command(win::plot_effective);
-    require(!IsWindowVisible(caption) && same_rect(own_rect(plot), plot_then),
-            "first view: Effective response again: " + utf8(text(caption)));
+    expect(!IsWindowVisible(caption) && same_rect(own_rect(plot), plot_then),
+           "first view: Effective response again: " + utf8(text(caption)));
 
     // The cues, in the shortest window.
     const auto cue = [&](int id) {
         const HWND found = find_item(shown, id);
         return found && IsWindowVisible(found);
     };
-    require(!scrolls(pane) && !cue(win::more_above) && !cue(win::more_below),
-            "first view: a cue with nothing beyond");
+    expect(!scrolls(pane) && !cue(win::more_above) && !cue(win::more_below),
+           "first view: a cue with nothing beyond");
     ViewRect shortest(0, 0, size.getWidth(), 10);
-    require(view->checkSizeConstraint(&shortest) == kResultTrue &&
-                view->onSize(&shortest) == kResultTrue,
-            "first view: the least height");
+    expect(view->checkSizeConstraint(&shortest) == kResultTrue &&
+               view->onSize(&shortest) == kResultTrue,
+           "first view: the least height");
     pump();
     click(item(shown, win::response_more_toggle));
     RECT first = own_rect(more), room = own_rect(pane);
-    require(IsWindowVisible(more) && scrolls(pane) && first.top >= room.top &&
-                std::min<LONG>(first.bottom, first.top + 20) <= room.bottom,
-            "first view: More's first line is out of view: " + std::to_string(first.top) + " in " +
-                std::to_string(room.top) + " to " + std::to_string(room.bottom));
+    expect(IsWindowVisible(more) && scrolls(pane) && first.top >= room.top &&
+               std::min<LONG>(first.bottom, first.top + 20) <= room.bottom,
+           "first view: More's first line is out of view: " + std::to_string(first.top) + " in " +
+               std::to_string(room.top) + " to " + std::to_string(room.bottom));
     SendMessageW(pane, WM_VSCROLL, SB_TOP, 0);
     pump();
-    require(!cue(win::more_above) && cue(win::more_below) &&
-                own_rect(find_item(shown, win::more_below)).bottom == room.bottom,
-            "first view: the cue at the top");
+    expect(!cue(win::more_above) && cue(win::more_below) &&
+               own_rect(find_item(shown, win::more_below)).bottom == room.bottom,
+           "first view: the cue at the top");
     kept("-more-below");
     SendMessageW(pane, WM_VSCROLL, SB_LINEDOWN, 0);
     pump();
-    require(cue(win::more_above) && cue(win::more_below) &&
-                own_rect(find_item(shown, win::more_above)).top == room.top,
-            "first view: the cues in the middle");
+    expect(cue(win::more_above) && cue(win::more_below) &&
+               own_rect(find_item(shown, win::more_above)).top == room.top,
+           "first view: the cues in the middle");
     kept("-both");
     // A click on a cue is the workspace's own.
     const RECT over = own_rect(find_item(shown, win::more_below));
     const POINT at{over.left + 5, (over.top + over.bottom) / 2};
-    require(WindowFromPoint(at) != find_item(shown, win::more_below),
-            "first view: the cue takes the mouse");
+    expect(WindowFromPoint(at) != find_item(shown, win::more_below),
+           "first view: the cue takes the mouse");
     // On Windows the plot's left edge, a line down the window, fades out
     // towards the workspace's (Wine has a plain line).
     if (!under_wine()) {
@@ -2873,56 +2879,57 @@ void first_view(const fs::path& picture) {
         };
         const int clear = darkness(edge.bottom + 5), faded = darkness(edge.top + 1);
         std::cout << "the cue: the plot's edge is " << clear << " dark, then " << faded << '\n';
-        require(line.top < edge.top && clear > 40 && faded < clear / 2,
-                "first view: the workspace does not fade at its edge: " + std::to_string(clear) +
-                    ", then " + std::to_string(faded));
+        expect(line.top < edge.top && clear > 40 && faded < clear / 2,
+               "first view: the workspace does not fade at its edge: " + std::to_string(clear) +
+                   ", then " + std::to_string(faded));
     }
     SendMessageW(pane, WM_VSCROLL, SB_BOTTOM, 0);
     pump();
-    require(cue(win::more_above) && !cue(win::more_below), "first view: the cue at the end");
+    expect(cue(win::more_above) && !cue(win::more_below), "first view: the cue at the end");
     click(item(shown, win::response_more_toggle));
-    require(view->onSize(&size) == kResultTrue, "first view: the size given back");
+    expect(view->onSize(&size) == kResultTrue, "first view: the size given back");
     pump();
-    require(!cue(win::more_above) && !cue(win::more_below), "first view: a cue stayed");
+    expect(!cue(win::more_above) && !cue(win::more_below), "first view: a cue stayed");
 
     // Latency: the last row, in smaller words, its menu as tall as Gain
     // mode's and after Mix in Tab order.
     HWND latency = setting(shown, 3, win::control);
     const RECT menu = own_rect(latency), mode = own_rect(setting(shown, 1, win::control));
-    require(menu.top > own_rect(item(shown, win::mix_note)).top &&
-                menu.bottom - menu.top >= mode.bottom - mode.top - 1 &&
-                GetNextDlgTabItem(shown, setting(shown, 2, win::value), FALSE) == latency,
-            "first view: Latency's menu is " + std::to_string(menu.bottom - menu.top) +
-                " high, Gain mode's " + std::to_string(mode.bottom - mode.top));
+    expect(menu.top > own_rect(item(shown, win::mix_note)).top &&
+               menu.bottom - menu.top >= mode.bottom - mode.top - 1 &&
+               GetNextDlgTabItem(shown, setting(shown, 2, win::value), FALSE) == latency,
+           "first view: Latency's menu is " + std::to_string(menu.bottom - menu.top) +
+               " high, Gain mode's " + std::to_string(mode.bottom - mode.top));
     if (!under_wine())
-        require(spoken_name(latency) == L"Latency",
-                "first view: Latency is named " + utf8(spoken_name(latency)));
+        expect(spoken_name(latency) == L"Latency",
+               "first view: Latency is named " + utf8(spoken_name(latency)));
 
     // Late blocks: a notice once there are three, which moves no setting and
     // goes with Clear Peaks.
-    require(!IsWindowVisible(item(shown, win::problem_headline)), "first view: a problem");
+    expect(!IsWindowVisible(item(shown, win::problem_headline)), "first view: a problem");
     for (int i = 0; i < 400 && !IsWindowVisible(item(shown, win::problem_headline)); ++i) {
         play(p, 0.1F, 1024, 2, 1);
         tick(shown, win::refresh_timer);
     }
     pump();
     kept("-late");
-    require(text(item(shown, win::problem_headline)) ==
-                    L"Convolver has run late, so the sound may have clicked." &&
-                IsWindowVisible(item(shown, win::problem_headline)) &&
-                shows_last_line(item(shown, win::message)) &&
-                text(item(shown, win::status)) == L"Active" &&
-                own_rect(setting(shown, 3, win::control)).top == menu.top,
-            "first view: late blocks: " + utf8(text(item(shown, win::problem_headline))) + " | " +
-                utf8(text(item(shown, win::message))) + " | " +
-                utf8(text(item(shown, win::status))));
+    expect(text(item(shown, win::problem_headline)) ==
+                   L"Convolver has run late, so the sound may have clicked." &&
+               IsWindowVisible(item(shown, win::problem_headline)) &&
+               shows_last_line(item(shown, win::message)) &&
+               text(item(shown, win::status)) == L"Active" &&
+               own_rect(setting(shown, 3, win::control)).top == menu.top,
+           "first view: late blocks: " + utf8(text(item(shown, win::problem_headline))) + " | " +
+               utf8(text(item(shown, win::message))) + " | " +
+               utf8(text(item(shown, win::status))));
     kept("-late");
     SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::clear_peaks, BN_CLICKED), 0);
     tick(shown, win::refresh_timer);
     pump();
-    require(!IsWindowVisible(item(shown, win::problem_headline)),
-            "first view: Clear Peaks left the notice of late blocks");
+    expect(!IsWindowVisible(item(shown, win::problem_headline)),
+           "first view: Clear Peaks left the notice of late blocks");
 
+    require(wrong.empty(), "first view:" + wrong);
     require(view->removed() == kResultOk, "first view: remove");
     view->release();
     DestroyWindow(host);

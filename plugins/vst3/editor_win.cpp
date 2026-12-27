@@ -2109,16 +2109,18 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
             if (s.list && s.control)
                 SendMessageW(s.control, CB_SETMINVISIBLE, s.choices.size(), 0);
         }
-        // PLUG-119: Latency's line in the small type, its menu as tall as
-        // the others.
+        // PLUG-119: Latency's line in the small type. Its menu keeps the
+        // body font, which makes it as tall as the others and its open list
+        // as easy to read; paint_quiet_menu() writes the choice small.
         if (latency_ != SIZE_MAX) {
             const Setting& s = settings_[latency_];
-            for (HWND control : {s.label, s.control, s.value})
+            for (HWND control : {s.label, s.value})
                 font(control, small_);
-            if (s.control && gain_mode_ != SIZE_MAX)
-                SendMessageW(s.control, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1),
-                             SendMessageW(settings_[gain_mode_].control, CB_GETITEMHEIGHT,
-                                          static_cast<WPARAM>(-1), 0));
+            int widest = 0;
+            for (const auto& item : s.choices)
+                widest = std::max(widest, extent(body_, item).cx);
+            if (s.control)
+                SendMessageW(s.control, CB_SETDROPPEDWIDTH, widest + px(24), 0);
         }
         // VST3-21: Gain mode's value is the note under the Gain row, in the
         // small type arrange() measures it in, as Mix's note is.
@@ -2335,8 +2337,8 @@ int Editor::button_wide(const std::wstring& text) const {
 int Editor::quiet_menu_wide(const Setting& s) const {
     int widest = 0;
     for (const auto& item : s.choices)
-        widest = std::max(widest, extent(small_, item).cx);
-    // In high contrast it has the system's border and arrow button.
+        widest = std::max(widest, extent(contrast_ ? body_ : small_, item).cx);
+    // In high contrast the system draws it, with its border and arrow button.
     return widest + px(contrast_ ? 40 : 2 * quiet_inset + quiet_arrow + 6);
 }
 

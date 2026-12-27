@@ -1405,6 +1405,12 @@ void first_view(const std::filesystem::path& picture) {
             "first view: attach");
     CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
     require(shown != nil, "first view: no view");
+    // Everything that is wrong at once: a run on CI's machines is slow.
+    std::string wrong;
+    const auto expect = [&](bool right, const std::string& what) {
+        if (!right)
+            wrong += "\n  " + what;
+    };
     // The opening size, on a screen with room for it.
     [shown setFrameSize:NSMakeSize(560, convolver::view::opening_height)];
     const auto in_view = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
@@ -1427,7 +1433,7 @@ void first_view(const std::filesystem::path& picture) {
         const NSRect words = in_view(shown.explanationView.enclosingScrollView);
         const NSRect first = in_view(shown.problemFixButton), second = in_view(shown.exampleButton);
         const NSRect box = in_view(shown.problemsArea);
-        require(
+        expect(
             [shown.problemHeadlineField.stringValue isEqualToString:@"Choose a filter to start."] &&
                 [shown.problemFixButton.title isEqualToString:@"Choose File…"] &&
                 !shown.exampleButton.hiddenOrHasHiddenAncestor &&
@@ -1435,16 +1441,16 @@ void first_view(const std::filesystem::path& picture) {
                 response.optionsMenu.hiddenOrHasHiddenAncestor && !response.plot.hidden,
             "nothing loaded: " + text(shown.problemHeadlineField.stringValue) + " | " +
                 text(shown.explanationView.string) + " | " + text(shown.problemFixButton.title));
-        require(NSMinY(first) >= NSMaxY(words) && NSMaxX(first) < NSMinX(second) &&
-                    std::abs(NSMidY(first) - NSMidY(second)) <= 2 &&
-                    NSMaxY(second) <= NSMaxY(box) && NSWidth(words) > NSWidth(box) - 60,
-                "nothing loaded: the words " + text(NSStringFromRect(words)) + ", the buttons " +
-                    text(NSStringFromRect(first)) + " and " + text(NSStringFromRect(second)));
+        expect(NSMinY(first) >= NSMaxY(words) && NSMaxX(first) < NSMinX(second) &&
+                   std::abs(NSMidY(first) - NSMidY(second)) <= 2 && NSMaxY(second) <= NSMaxY(box) &&
+                   NSWidth(words) > NSWidth(box) - 60,
+               "nothing loaded: the words " + text(NSStringFromRect(words)) + ", the buttons " +
+                   text(NSStringFromRect(first)) + " and " + text(NSStringFromRect(second)));
         NSMenu* examples = shown.exampleButton.menu;
         [examples.delegate menuNeedsUpdate:examples];
-        require(examples.numberOfItems == 10 &&
-                    [examples.itemArray[1].title isEqualToString:@"Echo — three fading repeats"],
-                "Try an Example's button lists " + std::to_string(examples.numberOfItems - 1));
+        expect(examples.numberOfItems == 10 &&
+                   [examples.itemArray[1].title isEqualToString:@"Echo — three fading repeats"],
+               "Try an Example's button lists " + std::to_string(examples.numberOfItems - 1));
         kept("-empty");
 
         // A first file refused: the reason, and both ways to start stay.
@@ -1452,29 +1458,29 @@ void first_view(const std::filesystem::path& picture) {
             [shown loadFile:[NSTemporaryDirectory()
                                 stringByAppendingPathComponent:@"convolver-no-such-filter.wav"]];
         [shown refresh];
-        require(!loaded && [shown.statusField.stringValue isEqualToString:@"Load failed"] &&
-                    [shown.problemHeadlineField.stringValue
-                        containsString:@"convolver-no-such-filter.wav"] &&
-                    !shown.problemFixButton.hiddenOrHasHiddenAncestor &&
-                    !shown.exampleButton.hiddenOrHasHiddenAncestor,
-                "first view: a first file refused: " + text(shown.statusField.stringValue) + " | " +
-                    text(shown.problemHeadlineField.stringValue));
+        expect(!loaded && [shown.statusField.stringValue isEqualToString:@"Load failed"] &&
+                   [shown.problemHeadlineField.stringValue
+                       containsString:@"convolver-no-such-filter.wav"] &&
+                   !shown.problemFixButton.hiddenOrHasHiddenAncestor &&
+                   !shown.exampleButton.hiddenOrHasHiddenAncestor,
+               "first view: a first file refused: " + text(shown.statusField.stringValue) + " | " +
+                   text(shown.problemHeadlineField.stringValue));
         // Without the examples, Try an Example names the folder it checked.
         shown.examplesFolder = @"/no/such/folder";
         [examples.delegate menuNeedsUpdate:examples];
-        require(examples.numberOfItems == 2 && !examples.itemArray[1].enabled &&
-                    [examples.itemArray[1].title
-                        isEqualToString:@"No examples found in /no/such/folder"],
-                "without examples, Try an Example says " + text(examples.itemArray[1].title));
+        expect(examples.numberOfItems == 2 && !examples.itemArray[1].enabled &&
+                   [examples.itemArray[1].title
+                       isEqualToString:@"No examples found in /no/such/folder"],
+               "without examples, Try an Example says " + text(examples.itemArray[1].title));
         shown.examplesFolder = @(CONVOLVER_TRY_EXAMPLES_DIR);
         // An example chosen from the button's menu.
         [examples.delegate menuNeedsUpdate:examples];
         [examples performActionForItemAtIndex:4];
         [shown refresh];
-        require([shown.filterNameField.stringValue isEqualToString:@"concert-hall.txt"] &&
-                    shown.problemsArea.hidden,
-                "first view: Concert hall chosen: " + text(shown.filterNameField.stringValue) +
-                    " | " + text(shown.problemHeadlineField.stringValue));
+        expect([shown.filterNameField.stringValue isEqualToString:@"concert-hall.txt"] &&
+                   shown.problemsArea.hidden,
+               "first view: Concert hall chosen: " + text(shown.filterNameField.stringValue) +
+                   " | " + text(shown.problemHeadlineField.stringValue));
     }
     for (int i = 0; i < 400 && !response.content.message.empty(); ++i) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
@@ -1482,91 +1488,100 @@ void first_view(const std::filesystem::path& picture) {
     }
     [response chooseView:convolver::view::ResponseView::decay];
     [shown layoutSubtreeIfNeeded];
-    require([response.headlineField.stringValue containsString:@"ades by 60 dB in "] &&
-                response.captionField.hidden && shown.problemsArea.hidden,
-            "first view: the reverb's finding: " + text(response.headlineField.stringValue) +
-                " | " + text(response.captionField.stringValue));
+    expect([response.headlineField.stringValue containsString:@"ades by 60 dB in "] &&
+               response.captionField.hidden && shown.problemsArea.hidden,
+           "first view: the reverb's finding: " + text(response.headlineField.stringValue) + " | " +
+               text(response.captionField.stringValue));
     const NSRect more_box = in_view(response.moreButton), decay_box = in_view(response.decayButton);
-    require(std::abs(NSMidY(more_box) - NSMidY(decay_box)) <= 1 &&
-                NSMaxX(more_box) < NSMinX(decay_box) &&
-                std::abs(NSMidY(in_view(response.viewMenu)) -
-                         NSMidY(in_view(response.optionsMenu))) <= 2,
-            "first view: the disclosures, or the first row, are not in one line");
+    expect(std::abs(NSMidY(more_box) - NSMidY(decay_box)) <= 1 &&
+               NSMaxX(more_box) < NSMinX(decay_box) &&
+               std::abs(NSMidY(in_view(response.viewMenu)) -
+                        NSMidY(in_view(response.optionsMenu))) <= 2,
+           "first view: the disclosures, or the first row, are not in one line");
     kept("-reverb");
 
     // Filter only, from Plot options: the plot gives the words their room.
+    const auto places = [&] {
+        NSScrollView* workspace = response.enclosingScrollView;
+        return "headline " + text(NSStringFromRect(in_view(response.headlineField))) + ", plot " +
+               text(NSStringFromRect(in_view(response.plot))) + ", caption " +
+               text(NSStringFromRect(in_view(response.captionField))) + ", Response " +
+               std::to_string(NSHeight(response.frame)) + " in " +
+               std::to_string(NSHeight(workspace.contentView.bounds));
+    };
+    const std::string places_then = places();
     const CGFloat plot_then = NSHeight(response.plot.frame);
     const CGFloat headline_then = NSMinY(in_view(response.headlineField));
     [response chooseOption:response.showsItem.submenu.itemArray[1]];
     [shown layoutSubtreeIfNeeded];
-    require(!response.captionField.hidden && response.captionField.stringValue.length > 0 &&
-                std::abs(NSMinY(in_view(response.headlineField)) - headline_then) <= 1 &&
-                NSHeight(response.plot.frame) < plot_then &&
-                [response.showsItem.title isEqualToString:@"Plot shows: Filter only"],
-            "first view: Filter only: " + text(response.captionField.stringValue));
+    expect(!response.captionField.hidden && response.captionField.stringValue.length > 0 &&
+               std::abs(NSMinY(in_view(response.headlineField)) - headline_then) <= 1 &&
+               NSHeight(response.plot.frame) < plot_then &&
+               [response.showsItem.title isEqualToString:@"Plot shows: Filter only"],
+           "first view: Filter only: " + text(response.showsItem.title) + ", " + places() +
+               "; before: " + places_then);
     [response chooseOption:response.showsItem.submenu.itemArray[0]];
     [shown layoutSubtreeIfNeeded];
-    require(response.captionField.hidden &&
-                std::abs(NSHeight(response.plot.frame) - plot_then) <= 1,
-            "first view: Effective response again");
+    expect(response.captionField.hidden && std::abs(NSHeight(response.plot.frame) - plot_then) <= 1,
+           "first view: Effective response again");
 
     // The cues, in the shortest window.
-    require(!shown.moreAbove && !shown.moreBelow && cue_in(shown, true) == nil &&
-                cue_in(shown, false) == nil,
-            "first view: a cue with nothing beyond");
+    expect(!shown.moreAbove && !shown.moreBelow && cue_in(shown, true) == nil &&
+               cue_in(shown, false) == nil,
+           "first view: a cue with nothing beyond");
     [shown setFrameSize:[shown sizeWithin:NSMakeSize(560, 100)]];
     [response.moreButton performClick:nil];
     [shown layoutSubtreeIfNeeded];
     NSScrollView* workspace = response.enclosingScrollView;
     const NSRect room = in_view(workspace), first_line = in_view(response.moreField);
-    require(!response.moreField.hidden && NSMinY(first_line) >= NSMinY(room) &&
-                NSMinY(first_line) + 12 <= NSMaxY(room),
-            "first view: More's first line is out of view: " + text(NSStringFromRect(first_line)) +
-                " in " + text(NSStringFromRect(room)));
+    expect(!response.moreField.hidden && NSMinY(first_line) >= NSMinY(room) &&
+               NSMinY(first_line) + 12 <= NSMaxY(room),
+           "first view: More's first line is out of view: " + text(NSStringFromRect(first_line)) +
+               " in " + text(NSStringFromRect(room)));
     const auto scroll_to = [&](CGFloat y) {
         [workspace.contentView scrollToPoint:NSMakePoint(0, y)];
         [workspace reflectScrolledClipView:workspace.contentView];
     };
     const CGFloat most =
         NSHeight(workspace.documentView.frame) - NSHeight(workspace.contentView.bounds);
-    require(most > 4, "first view: nothing to scroll in the shortest window");
+    expect(most > 4, "first view: nothing to scroll in the shortest window");
     scroll_to(0);
-    require(!shown.moreAbove && shown.moreBelow, "first view: the cue at the top");
+    expect(!shown.moreAbove && shown.moreBelow, "first view: the cue at the top");
     scroll_to(most / 2);
-    require(shown.moreAbove && shown.moreBelow, "first view: the cues in the middle");
+    expect(shown.moreAbove && shown.moreBelow, "first view: the cues in the middle");
     kept("-both");
     NSView* above = cue_in(shown, true);
     NSView* below = cue_in(shown, false);
-    require(above && below && std::abs(NSMinY(in_view(above)) - NSMinY(room)) <= 1 &&
-                std::abs(NSMaxY(in_view(below)) - NSMaxY(room)) <= 1,
-            "first view: the cues are not at the workspace's edges");
+    expect(above && below && std::abs(NSMinY(in_view(above)) - NSMinY(room)) <= 1 &&
+               std::abs(NSMaxY(in_view(below)) - NSMaxY(room)) <= 1,
+           "first view: the cues are not at the workspace's edges");
     if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast) {
         const auto [above_edge, above_in] = cue_ends(above);
         const auto [below_in, below_edge] = cue_ends(below);
-        require(above_edge > 0.7 && above_in < 0.2 && below_edge > 0.7 && below_in < 0.2,
-                "first view: the cues fade " + std::to_string(above_edge) + " to " +
-                    std::to_string(above_in) + " and " + std::to_string(below_in) + " to " +
-                    std::to_string(below_edge));
+        expect(above_edge > 0.7 && above_in < 0.2 && below_edge > 0.7 && below_in < 0.2,
+               "first view: the cues fade " + std::to_string(above_edge) + " to " +
+                   std::to_string(above_in) + " and " + std::to_string(below_in) + " to " +
+                   std::to_string(below_edge));
     }
     // A click on a cue is the workspace's own.
     const NSPoint on_cue =
         [shown convertPoint:NSMakePoint(NSMidX(in_view(below)), NSMidY(in_view(below)))
                      toView:shown.superview];
-    require([shown hitTest:on_cue] != below, "first view: the cue takes the mouse");
+    expect([shown hitTest:on_cue] != below, "first view: the cue takes the mouse");
     scroll_to(most);
-    require(shown.moreAbove && !shown.moreBelow, "first view: the cue at the end");
+    expect(shown.moreAbove && !shown.moreBelow, "first view: the cue at the end");
     [response.moreButton performClick:nil];
     [shown setFrameSize:NSMakeSize(560, convolver::view::opening_height)];
     [shown layoutSubtreeIfNeeded];
-    require(!shown.moreAbove && !shown.moreBelow, "first view: a cue stayed");
+    expect(!shown.moreAbove && !shown.moreBelow, "first view: a cue stayed");
 
     // Latency: the last row, its menu as tall to click as Gain mode's.
     NSPopUpButton* latency = shown.settingMenus[1];
     const NSRect menu = in_view(latency), mode = in_view(shown.settingMenus[0]);
-    require(NSMinY(menu) >= NSMaxY(in_view(shown.mixNoteField)) - 1 && !latency.bordered &&
-                NSHeight(menu) >= NSHeight(mode) - 1,
-            "first view: Latency's menu is " + text(NSStringFromRect(menu)) + ", Gain mode's " +
-                text(NSStringFromRect(mode)));
+    expect(NSMinY(menu) >= NSMaxY(in_view(shown.mixNoteField)) - 1 && !latency.bordered &&
+               NSHeight(menu) >= NSHeight(mode) - 1,
+           "first view: Latency's menu is " + text(NSStringFromRect(menu)) + ", Gain mode's " +
+               text(NSStringFromRect(mode)));
 
     // Late blocks: a notice, which moves no setting and goes with Clear Peaks.
     std::vector<float> in(1, 0.1F), left(1), right(1);
@@ -1584,22 +1599,23 @@ void first_view(const std::filesystem::path& picture) {
     data.outputs = &output;
     for (int i = 0; i < 400 && shown.problemsArea.hidden; ++i) {
         for (int k = 0; k < 1024; ++k)
-            require(p.process(data) == kResultOk, "first view: process");
+            expect(p.process(data) == kResultOk, "first view: process");
         [shown refresh];
     }
     [shown layoutSubtreeIfNeeded];
-    require([shown.problemHeadlineField.stringValue
-                isEqualToString:@"Convolver has run late, so the sound may have clicked."] &&
-                !shown.problemsArea.hidden &&
-                [shown.statusField.stringValue isEqualToString:@"Active"] &&
-                NSEqualRects(in_view(latency), menu),
-            "first view: late blocks: " + text(shown.problemHeadlineField.stringValue) + " | " +
-                text(shown.explanationView.string) + " | " + text(shown.statusField.stringValue));
+    expect([shown.problemHeadlineField.stringValue
+               isEqualToString:@"Convolver has run late, so the sound may have clicked."] &&
+               !shown.problemsArea.hidden &&
+               [shown.statusField.stringValue isEqualToString:@"Active"] &&
+               NSEqualRects(in_view(latency), menu),
+           "first view: late blocks: " + text(shown.problemHeadlineField.stringValue) + " | " +
+               text(shown.explanationView.string) + " | " + text(shown.statusField.stringValue));
     kept("-late");
     [shown clearPeaks:nil];
     [shown refresh];
-    require(shown.problemsArea.hidden, "first view: Clear Peaks left the notice of late blocks");
+    expect(shown.problemsArea.hidden, "first view: Clear Peaks left the notice of late blocks");
 
+    require(wrong.empty(), "first view:" + wrong);
     require(view->removed() == kResultOk, "first view: remove");
     view->setFrame(nullptr);
     view->release();
