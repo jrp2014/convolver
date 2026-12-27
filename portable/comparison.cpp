@@ -212,7 +212,9 @@ std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Confi
             for (auto i = std::max<std::ptrdiff_t>(start, 0); i < end; ++i)
                 data[static_cast<std::size_t>(i - start)].imag(y(static_cast<std::size_t>(i)));
             transform.forward(data);
-            for (std::size_t k = 0; k < size; ++k) {
+            // The other half of the circle holds the same, conjugate, and is
+            // left out: only the real part of what comes back is used.
+            for (std::size_t k = 0; k < size / 2; ++k) {
                 const auto z = data[k], w = std::conj(data[(size - k) & (size - 1)]);
                 const auto xk = z + w, yk = Complex{(z - w).imag(), -(z - w).real()};
                 sum[k] += Complex{xk.real() * yk.real() + xk.imag() * yk.imag(),
@@ -222,12 +224,9 @@ std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Confi
     });
     const double spacing = static_cast<double>(rate) / static_cast<double>(size);
     Phasor at(k_omega * spacing);
-    for (std::size_t k = 0; k <= size / 2; ++k) {
+    for (std::size_t k = 0; k < size / 2; ++k) {
         const double hz = static_cast<double>(k) * spacing, cosine = at.next().real();
-        const double w = hz >= low_hz && hz <= high_hz ? k_power(cosine) : 0;
-        sum[k] *= w;
-        if (k && k < size / 2)
-            sum[size - k] *= w;
+        sum[k] *= hz >= low_hz && hz <= high_hz ? k_power(cosine) : 0;
     }
     transform.inverse(sum);
     // The lag of largest size, the one nearest none of several as large.

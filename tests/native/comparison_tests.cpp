@@ -257,6 +257,25 @@ void hard_lags() {
             static_cast<float>(1.5 - 1.5 * std::cos(2 * std::numbers::pi * double(i) / 9000));
     swell.paths[0].impulse[7000] += 1;
     expect_lag(click, swell, 2000, "a click in a swell");
+    // And a 30 Hz hum with 4.5 times the click's energy.
+    click = swell = lay_out(48000, {std::vector<float>(30000)});
+    for (std::size_t i = 0; i < 20000; ++i) {
+        const double x = static_cast<double>(i) - 10000,
+                     hum = .0345 * std::exp(-x * x / 1.8e7) *
+                           std::sin(x * 2 * std::numbers::pi / 1600);
+        click.paths[0].impulse[i] = swell.paths[0].impulse[i + 7000] = static_cast<float>(hum);
+    }
+    click.paths[0].impulse[5000] += 1;
+    swell.paths[0].impulse[7000] += 1;
+    expect_lag(click, swell, 2000, "a click in a hum");
+    // The largest samples half a second from the lag, and two lags as large.
+    a = b = lay_out(48000, {std::vector<float>(24001)});
+    a.paths[0].impulse.front() = b.paths[0].impulse.back() = 1;
+    a.paths[0].impulse.back() = b.paths[0].impulse.front() = .9f;
+    expect_lag(a, b, 0, "two echoes");
+    expect_lag(lay_out(48000, {{1}}), lay_out(48000, {{0, 1, 0, 0, 0, 0, 1}}), 1, "a tie");
+    expect_lag(lay_out(48000, {{0, 0, 0, 0, 1}}), lay_out(48000, {{0, 1, 0, 0, 0, 0, 1}}), 2,
+               "a tie either side of none");
     // Only the routes both have count, and none, or a silent one, has no lag.
     auto two = lay_out(48000, {{1}, {0, 0, 0, 9}}), one = lay_out(48000, {{0, 1}, {1}});
     one.paths.pop_back();

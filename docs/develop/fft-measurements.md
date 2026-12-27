@@ -169,8 +169,8 @@ The second filter's schedule of large blocks is half a period from the
 first's, so that they do not both do their largest work in one callback. The
 last column is without that: it helps long filters and makes no clear
 difference to the rest. The machine is shared, so single maxima say little:
-of 245,760 timed calls, four went over their period, two with one filter and
-one with two, in the 8 × 8 matrix, and one in the eight channels.
+of 860,160 timed calls at 64 and 256 frames four went over their period,
+three of them with one filter.
 
 Loading a second filter also finds each filter's loudness and the
 difference in time between the two

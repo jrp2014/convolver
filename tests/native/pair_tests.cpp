@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -221,8 +222,230 @@ void pair_restored() {
     require(play(host, input, 61) == uninterrupted({d}, input), "a pair before any audio");
     // And after a reset both start afresh.
     host.reset();
-    close(play(host, input, 61, {selected(3000, 0)}),
-          in_turn(uninterrupted({d}, input), {{3000, uninterrupted({c}, input)}}), "after a reset");
+    close(play(host, input, 61, {selected(100, 0)}),
+          in_turn(uninterrupted({d}, input), {{100, uninterrupted({c}, input)}}), "after a reset");
+}
+
+// Only what replaces the filter that plays, or a restored pair, is heard
+// before its whole tail; and what is said of a wait before it is taken.
+void waits_at_most() {
+    const std::size_t at = 1000, taps = longest + 3000;
+    const auto a = decay(300, 2), b = decay(200, 3), c = decay(taps, 4), d = decay(taps, 5);
+    const auto input = noise(at + taps + 2000);
+    const auto pa = uninterrupted({a}, input);
+    {
+        HostProcessor host(filter_playback(a), 61);
+        host.replace(playback(b), 1);
+        const auto both = [&](HostProcessor& h) {
+            require(h.publish(h.prepare(playback(d), 0), h.prepare(playback(c), 1), 1), "refused");
+        };
+        close(play(host, input, 61, {{at, both}}),
+              in_turn(pa, {{at + longest, heard_from({c}, input, at)}}),
+              "a restored pair that plays the other slot");
+    }
+    {
+        // The filter waiting beside the one that plays is replaced.
+        HostProcessor host(filter_playback(a), 61);
+        close(play(host, input, 61, {filled(500, c), selected(500, 1), filled(at, d)}),
+              in_turn(pa, {{at + taps - 1, heard_from({d}, input, at)}}),
+              "another filter beside the one that plays");
+    }
+    HostProcessor host(filter_playback(a), 61);
+    std::array<std::optional<std::size_t>, 4> said;
+    std::array<std::size_t, 2> playing{};
+    play(host, input, 61,
+         {{500,
+           [&](HostProcessor& h) {
+               h.replace(playback(c), 0);
+               h.replace(playback(b), 1);
+               said[0] = h.waiting_frames();
+           }},
+          {600,
+           [&](HostProcessor& h) {
+               said[1] = h.waiting_frames();
+               h.replace(playback(d), 1);
+               said[2] = h.waiting_frames();
+           }},
+          {700,
+           [&](HostProcessor& h) {
+               h.select(1);
+               said[3] = h.waiting_frames();
+               playing[0] = h.playing_slot();
+           }},
+          {800, [&](HostProcessor& h) { playing[1] = h.playing_slot(); }}});
+    require(said[0] == longest && said[1] == longest - 100 && said[2] == said[1] &&
+                said[3] == taps - 1 - 100 && playing[0] == 0 && playing[1] == 0,
+            "the wait or the slot said");
+}
+
+// What reaches the processor between two callbacks is all in place at the
+// next, in whatever order it came.
+void before_it_is_taken() {
+    const auto a = decay(300, 2), b = decay(400, 3), c = decay(500, 4), d = decay(600, 5),
+               e = decay(200, 6);
+    const auto input = noise(3000);
+    using Change = std::function<void(HostProcessor&)>;
+    const auto plays = [&](const Change& change, const Configuration& expected, std::size_t taps,
+                           const char* what) {
+        HostProcessor host(filter_playback(a), 61);
+        host.replace(playback(b), 1);
+        close(play(host, input, 61, {{1000, change}}),
+              in_turn(uninterrupted({a}, input),
+                      {{1000 + taps - 1, heard_from({expected}, input, 1000)}}),
+              what);
+    };
+    const auto both = [&](HostProcessor& h, std::size_t which) {
+        require(h.publish(h.prepare(playback(c), 0), h.prepare(playback(d), 1), which), "refused");
+    };
+    plays([&](HostProcessor& h) { both(h, 1), h.replace(playback(e), 0); }, d, 600,
+          "the other filter of a pair replaced");
+    plays([&](HostProcessor& h) { both(h, 1), h.replace(playback(e), 1); }, e, 200,
+          "the chosen filter of a pair replaced");
+    plays([&](HostProcessor& h) { both(h, 1), h.select(0); }, c, 500, "a slot after the pair");
+    plays([&](HostProcessor& h) { h.select(0), both(h, 1); }, d, 600, "a pair after a slot");
+    plays([&](HostProcessor& h) { both(h, 0), h.remove(1); }, c, 500, "the other removed");
+    plays([&](HostProcessor& h) { both(h, 0), h.remove(0); }, d, 600, "the chosen removed");
+    // Before any audio too.
+    HostProcessor fresh(filter_playback(a), 61);
+    both(fresh, 1), fresh.select(0);
+    require(play(fresh, input, 61) == uninterrupted({c}, input),
+            "a slot after a pair at the start");
+    // Settings that came with the filter that does not play are not the
+    // other's: the change is heard at once.
+    HostProcessor host(filter_playback(a), 61);
+    const auto change = [&](HostProcessor& h) {
+        h.replace(playback(b, with(-20)), 1);
+        h.replace(playback(a), 0);
+        h.set_gain_db(-20);
+    };
+    const auto output = play(host, input, 61, {{1000, change}});
+    const auto low = uninterrupted({a, with(-20)}, input);
+    for (std::size_t t = 1000 + ramp; t < input.size(); ++t)
+        require(std::abs(output[t] - low[t]) < 1e-6f, "a change of Gain waited for a filter");
+}
+
+// A cancelled switch leaves the ramps, the mute and the gain of the filter
+// that plays as they would have been.
+void cancelled_in_a_change() {
+    const auto a = decay(300, 2), b = decay(2000, 3);
+    const auto input = noise(4000);
+    const auto quieter = [](HostProcessor& h) { h.set_gain_db(-20), h.set_mix(.3); };
+    const auto fixed = [](HostProcessor& h) { h.set_gain_mode(GainMode::no_clipping); };
+    const auto silenced = [](HostProcessor& h) { h.silence(); };
+    // After silence() there is nothing to wait for, so only a request before.
+    for (const auto& [change, last] : {std::pair{Event{1100, quieter}, 1105},
+                                       {Event{1100, fixed}, 1105},
+                                       {Event{1100, silenced}, 1095}})
+        for (const int asked : {1095, 1100, 1105}) {
+            if (asked > last)
+                continue;
+            std::array<std::vector<float>, 2> outputs;
+            for (const bool ask : {false, true}) {
+                auto p = filter_playback(a);
+                p.gains = {-6, -9};
+                HostProcessor host(p, 1, with(-3, .8));
+                std::vector<Event> events{filled(1000, b), change};
+                if (ask) {
+                    events.push_back(selected(static_cast<std::size_t>(asked), 1));
+                    events.push_back(selected(1106, 0));
+                    std::ranges::stable_sort(events, {}, &Event::frame);
+                }
+                outputs[ask] = play(host, input, 1, events);
+            }
+            require(outputs[0] == outputs[1], "a cancelled switch changed what plays");
+        }
+    // Silenced before the other filter came, it stays so.
+    HostProcessor host(filter_playback(a), 1, with(0, 1, 64));
+    const auto output = play(host, input, 1,
+                             {{1000,
+                               [&](HostProcessor& h) {
+                                   h.silence();
+                                   h.replace(playback(b), 1);
+                               }},
+                              selected(1000, 1),
+                              selected(1001, 0)});
+    for (std::size_t t = 1000 + ramp; t < output.size(); ++t)
+        require(output[t] == 0, "a cancelled switch lifted a mute");
+    // The settings of a preset the switch was for reach the one that plays.
+    const auto preset = [&](HostProcessor& h) {
+        h.replace(playback(b, with(-20, .3)), 1);
+        quieter(h);
+    };
+    HostProcessor waits(filter_playback(a), 1, with(-3, .8)),
+        direct(filter_playback(a), 1, with(-3, .8));
+    require(play(waits, input, 1,
+                 {filled(1000, b), selected(1000, 1), {1100, preset}, selected(1200, 0)}) ==
+                play(direct, input, 1, {{1200, quieter}}),
+            "the settings of a cancelled preset");
+}
+
+// Match levels turned on while a switch waits is heard at once.
+void matched_during_a_wait() {
+    const auto of = [](float gain, std::size_t taps) {
+        std::vector<float> h(taps);
+        h[0] = gain;
+        auto p = filter_playback(mono(std::move(h)));
+        p.level_db = 20 * std::log10(double(gain));
+        return p;
+    };
+    const std::vector<float> input(3000, .5f);
+    const auto on = [](HostProcessor& h) { h.set_match_levels(true); };
+    const auto off = [](HostProcessor& h) { h.set_match_levels(false); };
+    HostProcessor host(of(.5f, 1), 61);
+    host.set_match_levels(true);
+    const auto output = play(host, input, 61,
+                             {{500, [&](HostProcessor& h) { h.replace(of(.25f, 1500), 1); }},
+                              selected(600, 1),
+                              {800, off},
+                              {1200, on}});
+    const auto is = [&](std::size_t from, std::size_t to, float level) {
+        for (std::size_t t = from; t < to; ++t)
+            require(output[t] == level, "matching during a wait");
+    };
+    is(0, 500, .25f), is(500 + ramp, 800, .125f), is(800 + ramp, 1200, .25f);
+    is(1200 + ramp, input.size(), .125f);
+    // The one that plays keeps the match it had while a preset waits.
+    HostProcessor held(of(.5f, 1), 61);
+    held.set_match_levels(true);
+    held.replace(of(.25f, 1500), 1);
+    auto preset = of(.125f, 1500);
+    preset.settings = HostSettings{};
+    const auto kept = play(held, input, 61,
+                           {{100, [&](HostProcessor& h) { h.replace(of(.25f, 1500), 1); }},
+                            selected(100, 1),
+                            {1000, [&](HostProcessor& h) { h.replace(preset, 1); }}});
+    for (std::size_t t = 1000; t < 2499; ++t)
+        require(kept[t] == .125f, "a waiting preset changed the match of what plays");
+    require(kept.back() == .0625f, "a preset's own match");
+}
+
+// While nothing plays that could be heard, the other filter comes in after
+// the Latency block alone.
+void nothing_plays() {
+    const auto b = decay(2000, 3);
+    const auto input = noise(4000);
+    for (const std::size_t latency : {std::size_t{0}, std::size_t{64}}) {
+        auto none = filter_playback(mono({1.f}));
+        none.plain = none.unfiltered = true;
+        HostProcessor host(none, 61, with(0, 1, latency));
+        host.set_never_unfiltered(true);
+        const auto output = play(host, input, 61, {filled(1000, b), selected(1200, 1)});
+        const auto pb = heard_from({b, with(0, 1, latency)}, input, 1000);
+        for (std::size_t t = 1200 + latency + fade; t < input.size(); ++t)
+            require(std::abs(output[t] - pb[t]) < 1e-6f, "waited although nothing plays");
+        for (std::size_t t = 0; t < 1200; ++t)
+            require(output[t] == 0, "unfiltered sound played");
+        // What is to start with a filter that then does not play starts.
+        const auto allowed = [&](HostProcessor& h) {
+            h.replace(playback(b), 1);
+            h.set_never_unfiltered(false, h.publications());
+        };
+        HostProcessor lifted(none, 61, with(0, 1, latency));
+        lifted.set_never_unfiltered(true);
+        require(play(lifted, input, 61, {{1000, allowed}}).back() ==
+                    input[input.size() - 1 - latency],
+                "a setting waited for a filter that does not play");
+    }
 }
 
 // Match levels turns the louder filter down to the quieter, whatever gain each
@@ -435,6 +658,17 @@ void with_the_rest() {
         late.delay_frames = 1600;
         host.replace(late, 1);
         require(host.tail_frames() == 1899, "a tail with a delay");
+        host.replace(playback(decay(10, 5)), 1);
+        host.replace(playback(decay(10, 6)), 0);
+        require(host.tail_frames() == 1899, "a tail that shrank");
+        // Match timing's delay is added to the filter's own.
+        delayed.output_delays = {30};
+        auto own = playback(delayed);
+        own.delay_frames = 370;
+        delayed.output_delays = {400};
+        require(play(*std::make_unique<HostProcessor>(own, 61), input, 61) ==
+                    uninterrupted({delayed}, input),
+                "a delay beside the filter's own");
     }
     {
         HostProcessor host(filter_playback(a), 61);
@@ -575,6 +809,11 @@ int main(int argc, char** argv) {
                                          {"during_a_crossfade", during_a_crossfade},
                                          {"replaced_beside_another", replaced_beside_another},
                                          {"pair_restored", pair_restored},
+                                         {"waits_at_most", waits_at_most},
+                                         {"before_it_is_taken", before_it_is_taken},
+                                         {"cancelled_in_a_change", cancelled_in_a_change},
+                                         {"matched_during_a_wait", matched_during_a_wait},
+                                         {"nothing_plays", nothing_plays},
                                          {"matched_levels", matched_levels},
                                          {"matched_by_loudness", matched_by_loudness},
                                          {"after_the_music", after_the_music},

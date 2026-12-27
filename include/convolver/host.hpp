@@ -551,6 +551,9 @@ struct HostPlayback {
     // (an empty instance), so HostProcessor::set_never_unfiltered() silences
     // all of it, not only its dry signal.
     bool unfiltered = false;
+    // EDGE-4: that as a side of a comparison (No filter), which Gain, Gain
+    // mode and Mix leave alone.
+    bool plain = false;
     // EDGE-4, for a filter compared with another (HostProcessor::replace()).
     // Its loudness, pink_level_db() on the channels it plays on, for
     // set_match_levels(); absent for a silent filter, which is not matched.
@@ -560,9 +563,6 @@ struct HostPlayback {
     double offset_db = 0;
     // Whole samples added to every output (Match timing).
     std::size_t delay_frames = 0;
-    // No filter as a side of a comparison: the input through an identity
-    // filter, which Gain, Gain mode and Mix leave alone. With `unfiltered`.
-    bool plain = false;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
