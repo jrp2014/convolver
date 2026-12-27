@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
@@ -557,9 +557,21 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   preset name, the settings and a Gain mode, reopens and loads again, and a
   state an earlier version (up to 0.19) could save, 960 samples over that limit,
   decodes but is refused on load with the explanation, keeping the playing
-  filter. A live replacement and a reset, at B = 257, 255 and
-  64 with callbacks of 1, 64, 100 and 1000 frames, are compared with the
-  oracle of the input from that moment on (PERF-5).
+  filter. A live replacement, once its wait is over, and a reset, at B = 257,
+  255 and 64 with callbacks of 1, 64, 100 and 1000 frames, are compared with
+  the oracle of the input, all of it or from the reset on (PERF-5).
+- `native.replacement`: a filter replaced during playback (EDGE-4), against
+  processors that were never interrupted, one for each filter, joined by the
+  crossfade where the design puts it; it prints the worst error. The wait's
+  length at three latencies and callbacks of 1 to 4096 frames, and one frame
+  each side of 3 seconds; a filter replaced by itself, a linear-phase one
+  included, changing nothing; the newest of several winning during a wait and
+  a crossfade, the others freed; no wait for a project being opened or in
+  silence; a preset's settings, whenever they arrive, left to its own filter,
+  the user's changes heard at once, and no Gain mode making what plays louder;
+  bypass, `silence()` and a reset during the wait; an overflowing filter not
+  disturbing what plays; and the wait and meters reported. The audio thread
+  is checked for allocation throughout.
 - `native.host_settings`: the [settings](plugin-contract.md#settings)
   (PLUG-10). Default settings give output bit-identical to a processor built
   without them, through bypass and a replacement; gain and mix from the first

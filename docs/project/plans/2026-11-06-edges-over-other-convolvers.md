@@ -455,7 +455,9 @@ the release, not before. Once it does:
   and shows what a larger value saves (jrp: "with an indication to the user
   of any gain from moving away from it"), as a figure measured for the
   loaded filter or a measured range, never an unmeasured claim.
-- **A new filter plays as soon as possible**, as it does today (a short
+- **A new filter plays as soon as possible** (since 26 December 2026 it
+  waits for its tail first,
+  [decision 33](2026-12-12-filter-banks-outputs-and-display.md)), as it does today (a short
   crossfade from the old filter, whose tail is faded, not left to ring
   out): jrp expects a load to take effect at once. Letting the old tail
   ring out ("spillover" on guitar and live-sound processors, for preset

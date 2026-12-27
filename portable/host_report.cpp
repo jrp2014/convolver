@@ -1475,7 +1475,7 @@ std::optional<HostReport> decode_report(std::string_view bytes) {
 }
 
 namespace {
-constexpr std::uint64_t meters_encoding = 2; // The first number; bump on any change.
+constexpr std::uint64_t meters_encoding = 3; // The first number; bump on any change.
 } // namespace
 
 std::string encode_meters(const HostMeters& m) {
@@ -1494,6 +1494,7 @@ std::string encode_meters(const HostMeters& m) {
                          static_cast<std::uint64_t>(p.block)})
         w.number(n);
     w.number(p.offline ? 1 : 0);
+    w.number(m.waiting ? *m.waiting + 1 : 0); // EDGE-4, encoding 3.
     return std::move(w.bytes);
 }
 
@@ -1516,13 +1517,16 @@ std::optional<HostMeters> decode_meters(std::string_view bytes) {
         if (!magnitude(o.peak) || !magnitude(o.level) || !reader.number(o.overs))
             return std::nullopt;
     auto& p = m.processing;
-    std::uint64_t block = 0, offline = 0;
+    std::uint64_t block = 0, offline = 0, waiting = 0;
     if (!reader.number(p.calls) || !reader.number(p.nanoseconds) || !reader.number(p.longest) ||
         !reader.number(p.overruns) || !reader.number(p.frames) || !reader.number(block) ||
-        block > max_block_frames || !reader.number(offline) || offline > 1)
+        block > max_block_frames || !reader.number(offline) || offline > 1 ||
+        !reader.number(waiting) || !std::in_range<std::size_t>(waiting))
         return std::nullopt;
     p.block = static_cast<std::size_t>(block);
     p.offline = offline != 0;
+    if (waiting)
+        m.waiting = static_cast<std::size_t>(waiting - 1);
     if (!reader.done())
         return std::nullopt;
     return m;
@@ -1670,6 +1674,8 @@ std::string meters_text(const std::optional<HostMeters>& meters, bool busy) {
     auto text = "Output meters, since the host last started the plug-in, a filter was loaded or "
                 "Clear Peaks was pressed" +
                 (time.empty() ? std::string() : " (" + time + " of audio)") + ":\n";
+    if (const auto when = plays_in_words(m.waiting, m.sample_rate); !when.empty())
+        text += "The filter loaded last " + when + "; what played before goes on until then\n";
     const auto loudest = loudest_words(m);
     text += "Peak: " + (loudest.empty() ? std::string("silent on every output") : loudest) + "; " +
             overs_words(m.total_overs()) + "\n";

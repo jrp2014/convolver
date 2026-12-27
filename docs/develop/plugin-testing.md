@@ -82,7 +82,7 @@ PLUG-2's 1e-5.
 | `restore-after-activation` | A filter loaded after activation but before audio is installed directly, without a crossfade |
 | `restore-before-setup` | State restored before the host negotiates rate and layout (VST3, AU) is installed directly at activation; skipped for formats that always know their configuration first (LV2) |
 | `restore-before-setup-mismatch` | Well-formed state for another rate, restored before setup, is kept as the saved state; activation plays exact silence; correcting the rate brings the filter back |
-| `live-replacement` | A replacement starts with fresh history; the old filter plays on for 256 frames, then a 5.33 ms linear crossfade (256 frames at 48 kHz, the fixtures' rate); two loads before the next callback coalesce to the newest |
+| `live-replacement` | The old filter plays on for the latency and the new filter's tail, then a 5.33 ms linear crossfade (256 frames at 48 kHz, the fixtures' rate), after which the new filter plays as if it had always played; two loads before the next callback, and a third during the wait, coalesce to the newest |
 | `tail-after-replacement` | Replacing long with short keeps reporting the long tail; reactivation reports the short tail exactly and plays the short filter afresh; replacing short with long raises it again |
 | `same-filter-restore` | During playback, state holding the filter already playing (made 2000 frames longer, so the tail outlasts the crossfade) is restored after the input stops: the tail rings on as if nothing arrived, at the same latency ([scope of each change](plugin-contract.md#scope-of-each-change)); after a reset, the same filter arriving again plays silence. A known deviation in every format from 12 to 13 November 2026, until PLUG-38 |
 | `same-filter-new-latency` | During playback, state holding the filter already playing (lengthened as above) with Latency 256 and Gain −6 dB builds a new processor, as the Latency row of the [scope of each change](plugin-contract.md#scope-of-each-change) says: the host is told 256 frames at once, the tail is the filter's, and from the next frame the filter plays at the new latency and the state's Gain with fresh history, nothing of the earlier audio or its tail (PLUG-39 step 0). Skipped where the harness cannot restore settings with a filter: the Audio Unit's are parameters in its ClassInfo's data entry (`au.adapter`'s `latency_parameter` checks the reported latency and the delay for this case, and `restore_latency_prepared_once` a different filter with a new Latency), and LV2's host sets its ports |
@@ -1035,8 +1035,8 @@ other orders of events (AU-18):
 After a change made while the engine runs, the renderer renders silence and
 runs the main queue until the Status parameter reads Active and the unit
 reports the new latency, at most 30 seconds. Both change when the
-replacement is accepted, before the audio thread has filled its latency and
-finished the 5.33 ms crossfade of a
+replacement is accepted, before the audio thread has filled its latency (its
+whole wait in silence) and finished the 5.33 ms crossfade of a
 [live replacement](plugin-contract.md#initial-restoration-and-live-replacement),
 so silence renders on for the latency and 50 ms more before the input
 starts: the test checks the filter that plays after the change, not the

@@ -314,10 +314,13 @@ void restore_after_activation(const Context& x) {
     x.adapter.destroy();
 }
 
-// Live replacement: the new filter starts with fresh history, the old one plays
-// on for the latency, then a linear crossfade of 5.33 ms (256 frames at 48 kHz,
-// to the nearest frame at other rates; PLUG-17). Two loads before the
-// next callback coalesce: only the newest is heard.
+// Live replacement: the new filter starts with fresh history and hears the
+// input for the latency and its own tail (EDGE-4; at most 3 seconds of it) while
+// the old one plays on, then a linear crossfade of 5.33 ms (256 frames at 48 kHz,
+// to the nearest frame at other rates; PLUG-17). From its first frame the new
+// filter plays as if it had always played. Two loads before the next callback
+// coalesce, and a third while the second waits takes its place: only the newest
+// is heard.
 void live_replacement(const Context& x) {
     const auto& a = x.c();
     const auto b = replacement(a);
@@ -326,20 +329,27 @@ void live_replacement(const Context& x) {
     auto s = x.start(&a);
     auto out = s.render(x.f.input, 0, at);
     require(x.adapter.load({"superseded", {}, shortened(a)}), "first replacement rejected");
+    require(x.adapter.load({"replaced while waiting", {}, shortened(b)}),
+            "second replacement rejected");
+    // Inside its wait, which is at least the latency.
+    const std::size_t again = at + latency / 2;
+    auto rest = s.render(x.f.input, at, again - at);
+    out.insert(out.end(), rest.begin(), rest.end());
     require(x.adapter.load({"replacement", {}, b}), "replacement rejected");
     x.tail_is(std::max(test::tail(a), test::tail(b)), "after a replacement");
     const auto frames = x.span(b);
-    const auto rest = s.render(x.f.input, at, frames - at);
+    rest = s.render(x.f.input, again, frames - again);
     out.insert(out.end(), rest.begin(), rest.end());
-    auto later = x.f.input; // The new filter hears only what arrives after the switch.
-    std::fill_n(later.begin(), at * a.input_channels, 0.f);
+    const std::size_t heard =
+        again + latency +
+        std::min(test::tail(b), 3 * static_cast<std::size_t>(a.sample_rate)); // The wait's end.
     const auto old_wet = reference(a, x.f.input, latency);
-    const auto new_wet = reference(b, later, latency);
+    const auto new_wet = reference(b, x.f.input, latency);
     std::vector<double> expected(frames * no);
     for (std::size_t t = 0; t < frames; ++t) {
         double blend = 0;
-        if (t >= at + latency)
-            blend = static_cast<float>(std::min<std::size_t>(t - at - latency + 1, fade)) /
+        if (t >= heard)
+            blend = static_cast<float>(std::min<std::size_t>(t - heard + 1, fade)) /
                     static_cast<float>(fade);
         for (std::size_t c = 0; c < no; ++c) {
             const auto i = t * no + c;

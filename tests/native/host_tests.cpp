@@ -3454,8 +3454,10 @@ void costly_moments_against_oracle() {
         play(5 * b, false);
         play(5 * b + 512, true);
         host.collect();
-        // Warm-up (one block) and the 256-frame crossfade.
-        check(second, adopted, b + 256, "replacement differs from the oracle");
+        // EDGE-4: after its wait (one block and its tail) and the 256-frame
+        // crossfade it plays as if it had always played, history included.
+        check(second, 0, adopted + b + test::tail(second) + 256,
+              "replacement differs from the oracle");
         play(3 * b + 5, false); // The history must hold audio when it is reset.
         host.reset();
         const auto reset = input.size() / 2;

@@ -38,8 +38,8 @@ The screenshot shows 1.4.53 in REAPER, playing a configuration list. Later versi
 - **Reverb.** Load a mono, stereo or four-channel true stereo impulse response.
   Try **Reservoir** to hear a 30-second reverb on a stereo track.
 - **Live updates.** Turn on **Auto-Reload While Window Is Open** and save
-  changes in your filter design program. Convolver crossfades to the new filter
-  on macOS and Windows.
+  changes in your filter design program. Convolver changes to the new filter
+  without a gap, on macOS and Windows.
 - **Portable projects.** Save up to 64 MiB of filters per instance with your
   project. A [configuration list](docs/use/plugin-filters.md#configuration-lists)
   lets Convolver pick the right filter when you change sample rates.

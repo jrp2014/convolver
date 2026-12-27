@@ -107,7 +107,8 @@ has also fits ([channels](plugins.md#channels)); nothing is resampled.
 
 The file is loaded on the host's worker thread, so audio carries on
 meanwhile: the status port shows Loading, then Active once the new filter
-plays (fading in, or starting at once if no audio has played yet). If you
+is ready. During playback the old filter may play on for up to 3 seconds
+more ([replacing a filter](plugin-filters.md#replacing-a-filter)). If you
 choose several files quickly, only the newest is loaded; one that was still
 being loaded when you chose another is never heard, and if it fails, its
 failure is not reported either. The plug-in tells the host which file plays,

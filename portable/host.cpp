@@ -1075,10 +1075,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
             // suit plays silence, with no dry share and no bypass, as a
             // failed first load does.
-            const auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
-                                    : accepted.filter
-                                        ? HostPlayback{}
-                                        : unfiltered_playback(*host, state.failed, !state.failed);
+            auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
+                              : accepted.filter
+                                  ? HostPlayback{}
+                                  : unfiltered_playback(*host, state.failed, !state.failed);
             // PLUG-42: what plays before a kept filter that does not suit
             // mutes at once, as for a failed first load, rather than for
             // the new playback's warm-up (the Latency); the silent playback
@@ -1101,6 +1101,14 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 if (counting)
                     detail::give_outputs(*counting, outputs_, speakers, before);
             };
+            // EDGE-4: how what plays goes on until this is heard, also when
+            // the project or preset holds no filter: a file may follow at once.
+            const auto arrives = [&](HostPlayback& playback) {
+                playback.at_once = request.kind == HostRequestKind::session;
+                playback.settings = state.settings;
+                playback.unknown_settings =
+                    request.kind == HostRequestKind::restore && !state.settings;
+            };
             try {
                 if (accepted.filter && !kept_failure) {
                     // Shared, not copied: a filter can be large.
@@ -1112,12 +1120,14 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // session the host is opening keeps nothing from before.
                     playback.playing =
                         same && plays_suiting() && request.kind != HostRequestKind::session;
+                    arrives(playback);
                     install(playback);
                     // Kept: nothing is published, so nothing to wait for but
                     // a filter that came before.
                     if (counting && playback.playing && counting->publications() == before)
                         detail::give_outputs(*counting, speakers, outputs_, before);
                 } else {
+                    arrives(unfiltered);
                     install(unfiltered);
                     if (kept_failure && heard_before && counting)
                         counting->silence(before);
