@@ -64,6 +64,7 @@
 #include "host_instance.hpp"
 #include "host_log.hpp"
 #include "host_skipped.hpp"
+#include "immortal.hpp"
 #include "playing_processor.hpp"
 #include "presets.hpp"
 #include <algorithm>
@@ -90,6 +91,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace convolver::lv2 {
@@ -482,8 +484,17 @@ struct Instance {
 };
 
 // URIs live as long as the library: lv2_descriptor hands out pointers to them.
+// Fixed inline buffers keep descriptors() free of heap allocations so
+// LeakSanitizer never flags them when a host unloads the library (dlclose).
+constexpr std::size_t max_uri_bytes = [] {
+    std::size_t longest = 0;
+    for (const auto& layout : identity::fixed_layouts)
+        longest = std::max(longest, std::string_view(identity::lv2_base_uri).size() +
+                                        std::string_view(layout.id).size() + 1);
+    return longest;
+}();
 struct Descriptors {
-    std::array<std::string, layout_count> uris;
+    std::array<std::array<char, max_uri_bytes>, layout_count> uris{};
     std::array<LV2_Descriptor, layout_count> list{};
 };
 const Descriptors& descriptors();
@@ -1078,11 +1089,12 @@ constexpr std::uint64_t padded(std::uint64_t size) noexcept {
 // object, whatever sizes the host's bytes claim (lv2_atom_object_get()
 // checks only where each property starts). It walks the host's buffer, not
 // the object's struct, as read_messages() does.
-const LV2_Atom* object_value(const std::uint8_t* bytes, std::size_t first, std::size_t last,
+const LV2_Atom* object_value(const std::uint8_t* bytes, std::uint64_t first, std::uint64_t last,
                              LV2_URID key) noexcept {
-    std::size_t at = first;
-    while (at + sizeof(LV2_Atom_Property_Body) <= last) {
-        const auto* property = reinterpret_cast<const LV2_Atom_Property_Body*>(bytes + at);
+    std::uint64_t at = first;
+    while (at <= last && last - at >= sizeof(LV2_Atom_Property_Body)) {
+        const auto* property =
+            reinterpret_cast<const LV2_Atom_Property_Body*>(bytes + static_cast<std::size_t>(at));
         // ROBUST-21: in 64 bits, as a 32-bit build would wrap a huge size.
         const std::uint64_t length =
             sizeof(LV2_Atom_Property_Body) + std::uint64_t{property->value.size};
@@ -1090,7 +1102,10 @@ const LV2_Atom* object_value(const std::uint8_t* bytes, std::size_t first, std::
             return nullptr;
         if (property->key == key)
             return &property->value;
-        at += static_cast<std::size_t>(padded(length));
+        const std::uint64_t step = padded(length);
+        if (step > last - at)
+            return nullptr;
+        at += step;
     }
     return nullptr;
 }
@@ -1105,15 +1120,17 @@ void read_messages(Instance& p) {
     // 4 GiB cannot wrap round to a small one.
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(p.control_in);
     const std::uint64_t end = sizeof(LV2_Atom) + std::uint64_t{p.control_in->atom.size};
-    std::size_t at = sizeof(LV2_Atom_Sequence);
-    while (at + sizeof(LV2_Atom_Event) <= end) {
-        const auto* event = reinterpret_cast<const LV2_Atom_Event*>(bytes + at);
-        const std::size_t body_start = at + sizeof(LV2_Atom_Event);
+    std::uint64_t at = sizeof(LV2_Atom_Sequence);
+    while (at <= end && end - at >= sizeof(LV2_Atom_Event)) {
+        const auto* event =
+            reinterpret_cast<const LV2_Atom_Event*>(bytes + static_cast<std::size_t>(at));
+        const std::uint64_t body_start = at + sizeof(LV2_Atom_Event);
         const std::uint64_t body_size = event->body.size;
         if (body_size > end - body_start)
             break;
-        const auto body_end = static_cast<std::size_t>(body_start + body_size);
-        at += sizeof(LV2_Atom_Event) + static_cast<std::size_t>(padded(body_size));
+        const std::uint64_t body_end = body_start + body_size;
+        const std::uint64_t step = sizeof(LV2_Atom_Event) + padded(body_size);
+        at = step <= end - at ? at + step : end;
         // ROBUST-18: an object too short for its own type is not read.
         if (!lv2_atom_forge_is_object_type(&p.forge, event->body.type) ||
             event->body.size < sizeof(LV2_Atom_Object_Body))
@@ -1512,8 +1529,9 @@ std::optional<HostState> read_state(Instance& p, const void* value, std::size_t 
 // atom:String, or PipeWire's bare value (type 0, maybe without a NUL).
 std::optional<std::string> read_path(Instance& p, const void* value, std::size_t size,
                                      std::uint32_t type, const Paths& paths,
-                                     const HostRequest& request) {
+                                     const HostRequest& request, LV2_State_Status& status) {
     if (type != p.uris.path && type != p.uris.string && type != 0) {
+        status = LV2_STATE_ERR_BAD_TYPE;
         p.filter.reject(HostFailureKind::state_unreadable,
                         Advice{.problem = "the saved filter path has the wrong type",
                                .cause =
@@ -1561,7 +1579,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
     auto status = LV2_STATE_SUCCESS;
     std::optional<std::string> path;
     if (saved_path)
-        path = read_path(p, saved_path, path_size, path_type, Paths(features), from_state);
+        path = read_path(p, saved_path, path_size, path_type, Paths(features), from_state, status);
     // LV2 fixes the rate and channels at instantiation, so the host's
     // configuration is always known and checked here. While active, a
     // prepared replacement is published (installed directly if no audio has
@@ -1725,17 +1743,23 @@ const void* extension_data(const char* uri) {
 }
 
 const Descriptors& descriptors() {
-    static const Descriptors all = [] {
+    struct Cached {
         Descriptors d;
-        for (std::size_t i = 0; i < layout_count; ++i) {
-            d.uris[i] =
-                std::string(identity::lv2_base_uri) + std::string(identity::fixed_layouts[i].id);
-            d.list[i] = {d.uris[i].c_str(), instantiate, connect_port,  activate, run,
-                         deactivate,        cleanup,     extension_data};
+        Cached() {
+            const std::string_view base = identity::lv2_base_uri;
+            for (std::size_t i = 0; i < layout_count; ++i) {
+                const std::string_view id = identity::fixed_layouts[i].id;
+                auto& buf = d.uris[i];
+                std::memcpy(buf.data(), base.data(), base.size());
+                std::memcpy(buf.data() + base.size(), id.data(), id.size());
+                buf[base.size() + id.size()] = '\0';
+                d.list[i] = {buf.data(), instantiate, connect_port, activate,
+                             run,        deactivate,  cleanup,      extension_data};
+            }
         }
-        return d;
-    }();
-    return all;
+    };
+    static detail::Immortal<Cached> all;
+    return all.get().d;
 }
 } // namespace
 } // namespace convolver::lv2

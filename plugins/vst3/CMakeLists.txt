@@ -351,115 +351,111 @@ if(CONVOLVER_BUILD_TESTS)
             TIMEOUT 180 SKIP_RETURN_CODE 77)
         # A small host with a real X11 window, to try a face with the real
         # view (tests/window/faces_test.py, or by hand on a desktop).
-        find_package(X11 QUIET)
-        if(X11_FOUND)
-            convolver_vst3_test_program(convolver_vst3_x11_host
-                "${PROJECT_SOURCE_DIR}/tests/vst3/x11_host.cpp")
-            target_link_libraries(convolver_vst3_x11_host PRIVATE sdk_hosting X11::X11)
-            set_target_properties(convolver_vst3_x11_host PROPERTIES
-                RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
-            if(convolver_window_faces)
-                add_dependencies(convolver_vst3_x11_host ${convolver_window_faces})
-            endif()
-            # Each face in that host under a virtual display of its own, at
-            # 100%, 150% and 200%, used through the accessibility interface,
-            # the pointer and the keyboard (tests/window/faces_test.py says
-            # what it needs). PyGObject comes with the system's Python, not
-            # with one installed beside it, so that one is looked for first.
-            find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
-            set(faces_python "${Python3_EXECUTABLE}")
-            foreach(candidate IN ITEMS /usr/bin/python3 /usr/bin/python3.14 /usr/bin/python3.13
-                    /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.10)
-                if(EXISTS "${candidate}")
-                    execute_process(COMMAND "${candidate}" -c
-                        "import gi; gi.require_version('Atspi', '2.0'); from gi.repository import Atspi"
-                        RESULT_VARIABLE faces_python_failed OUTPUT_QUIET ERROR_QUIET)
-                    if(NOT faces_python_failed)
-                        set(faces_python "${candidate}")
-                        break()
-                    endif()
+        convolver_vst3_test_program(convolver_vst3_x11_host
+            "${PROJECT_SOURCE_DIR}/tests/vst3/x11_host.cpp")
+        target_link_libraries(convolver_vst3_x11_host PRIVATE sdk_hosting X11::X11)
+        set_target_properties(convolver_vst3_x11_host PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
+        if(convolver_window_faces)
+            add_dependencies(convolver_vst3_x11_host ${convolver_window_faces})
+        endif()
+        # Each face in that host under a virtual display of its own, at
+        # 100%, 150% and 200%, used through the accessibility interface,
+        # the pointer and the keyboard (tests/window/faces_test.py says
+        # what it needs). PyGObject comes with the system's Python, not
+        # with one installed beside it, so that one is looked for first.
+        set(faces_python "${Python3_EXECUTABLE}")
+        foreach(candidate IN ITEMS /usr/bin/python3 /usr/bin/python3.14 /usr/bin/python3.13
+                /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.10)
+            if(EXISTS "${candidate}")
+                execute_process(COMMAND "${candidate}" -c
+                    "import gi; gi.require_version('Atspi', '2.0'); from gi.repository import Atspi"
+                    RESULT_VARIABLE faces_python_failed OUTPUT_QUIET ERROR_QUIET)
+                if(NOT faces_python_failed)
+                    set(faces_python "${candidate}")
+                    break()
                 endif()
+            endif()
+        endforeach()
+        foreach(face IN LISTS convolver_window_faces)
+            string(REPLACE "convolver_window_" "" face_name "${face}")
+            foreach(percent IN ITEMS 100 150 200)
+                math(EXPR whole "${percent} / 100")
+                math(EXPR tenths "${percent} % 100 / 10")
+                add_test(NAME window.face.${face_name}.${percent}
+                    COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                        --scale "${whole}.${tenths}"
+                        --keep "${Convolver_BINARY_DIR}/window/faces")
+                set_tests_properties(window.face.${face_name}.${percent} PROPERTIES
+                    LABELS "vst3;window;real-libraries" TIMEOUT 240)
             endforeach()
+        endforeach()
+        # Each face once more under GNOME's window manager, where it is
+        # installed and can still manage an X11 screen: Mutter composes
+        # the screen and tells a toolkit when it has shown a picture,
+        # and a toolkit that waits to be told draws nothing more in a
+        # window that is not the window manager's (the GTK 4 face did;
+        # every run of the journey makes Openbox's screen say the same,
+        # so this is the real thing beside the stand-in). Mutter 50
+        # manages Wayland alone: started as before it takes no window
+        # (Ubuntu 26.04, CI's machine).
+        find_program(convolver_mutter mutter)
+        set(convolver_mutter_x11 OFF)
+        if(convolver_mutter)
+            execute_process(COMMAND "${convolver_mutter}" --version
+                OUTPUT_VARIABLE convolver_mutter_version ERROR_QUIET)
+            execute_process(COMMAND "${convolver_mutter}" --help
+                OUTPUT_VARIABLE convolver_mutter_help ERROR_QUIET)
+            if(convolver_mutter_version MATCHES "([0-9]+)\\."
+                    AND CMAKE_MATCH_1 LESS 50 AND convolver_mutter_help MATCHES "--x11")
+                set(convolver_mutter_x11 ON)
+            endif()
+        endif()
+        if(convolver_mutter_x11)
             foreach(face IN LISTS convolver_window_faces)
                 string(REPLACE "convolver_window_" "" face_name "${face}")
-                foreach(percent IN ITEMS 100 150 200)
-                    math(EXPR whole "${percent} / 100")
-                    math(EXPR tenths "${percent} % 100 / 10")
-                    add_test(NAME window.face.${face_name}.${percent}
-                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
-                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
-                            --scale "${whole}.${tenths}"
-                            --keep "${Convolver_BINARY_DIR}/window/faces")
-                    set_tests_properties(window.face.${face_name}.${percent} PROPERTIES
-                        LABELS "vst3;window;real-libraries" TIMEOUT 240)
-                endforeach()
-            endforeach()
-            # Each face once more under GNOME's window manager, where it is
-            # installed and can still manage an X11 screen: Mutter composes
-            # the screen and tells a toolkit when it has shown a picture,
-            # and a toolkit that waits to be told draws nothing more in a
-            # window that is not the window manager's (the GTK 4 face did;
-            # every run of the journey makes Openbox's screen say the same,
-            # so this is the real thing beside the stand-in). Mutter 50
-            # manages Wayland alone: started as before it takes no window
-            # (Ubuntu 26.04, CI's machine).
-            find_program(convolver_mutter mutter)
-            set(convolver_mutter_x11 OFF)
-            if(convolver_mutter)
-                execute_process(COMMAND "${convolver_mutter}" --version
-                    OUTPUT_VARIABLE convolver_mutter_version ERROR_QUIET)
-                execute_process(COMMAND "${convolver_mutter}" --help
-                    OUTPUT_VARIABLE convolver_mutter_help ERROR_QUIET)
-                if(convolver_mutter_version MATCHES "([0-9]+)\\."
-                        AND CMAKE_MATCH_1 LESS 50 AND convolver_mutter_help MATCHES "--x11")
-                    set(convolver_mutter_x11 ON)
-                endif()
-            endif()
-            if(convolver_mutter_x11)
-                foreach(face IN LISTS convolver_window_faces)
-                    string(REPLACE "convolver_window_" "" face_name "${face}")
-                    add_test(NAME window.face.${face_name}.mutter
-                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
-                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
-                            --window-manager mutter
-                            --keep "${Convolver_BINARY_DIR}/window/faces")
-                    set_tests_properties(window.face.${face_name}.mutter PROPERTIES
-                        LABELS "vst3;window;real-libraries" TIMEOUT 240)
-                endforeach()
-            else()
-                message(STATUS "Linux window prototype: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
-            endif()
-            # And each face in GNOME's Wayland session, which is what most
-            # desktops start: Mutter as the compositor, with the X server it
-            # brings for X11 programs (XWayland) and no screen. The host's
-            # window and the window program's are X11 windows there too.
-            find_program(convolver_xwayland Xwayland)
-            if(convolver_mutter AND convolver_xwayland
-                    AND convolver_mutter_help MATCHES "--headless" AND convolver_mutter_help MATCHES "--virtual-monitor")
-                foreach(face IN LISTS convolver_window_faces)
-                    string(REPLACE "convolver_window_" "" face_name "${face}")
-                    add_test(NAME window.face.${face_name}.wayland
-                        COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
-                            --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
-                            --window-manager mutter-wayland
-                            --keep "${Convolver_BINARY_DIR}/window/faces")
-                    set_tests_properties(window.face.${face_name}.wayland PROPERTIES
-                        LABELS "vst3;window;real-libraries" TIMEOUT 240)
-                endforeach()
-            else()
-                message(STATUS "Linux window prototype: no test in GNOME's Wayland session (needs mutter and Xwayland)")
-            endif()
-            # The Qt 6 face once more with GTK's file dialog, which Qt shows
-            # on a GNOME desktop: another library's dialog on a connection
-            # of its own to the X server, in the same process.
-            if(convolver_window_qt6_gtk3_dialog AND "convolver_window_qt6" IN_LIST convolver_window_faces)
-                add_test(NAME window.face.qt6.gtk-dialog
+                add_test(NAME window.face.${face_name}.mutter
                     COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
-                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face qt6 --dialog gtk3
+                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                        --window-manager mutter
                         --keep "${Convolver_BINARY_DIR}/window/faces")
-                set_tests_properties(window.face.qt6.gtk-dialog PROPERTIES
+                set_tests_properties(window.face.${face_name}.mutter PROPERTIES
                     LABELS "vst3;window;real-libraries" TIMEOUT 240)
-            endif()
+            endforeach()
+        else()
+            message(STATUS "Linux window prototype: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
+        endif()
+        # And each face in GNOME's Wayland session, which is what most
+        # desktops start: Mutter as the compositor, with the X server it
+        # brings for X11 programs (XWayland) and no screen. The host's
+        # window and the window program's are X11 windows there too.
+        find_program(convolver_xwayland Xwayland)
+        if(convolver_mutter AND convolver_xwayland
+                AND convolver_mutter_help MATCHES "--headless" AND convolver_mutter_help MATCHES "--virtual-monitor")
+            foreach(face IN LISTS convolver_window_faces)
+                string(REPLACE "convolver_window_" "" face_name "${face}")
+                add_test(NAME window.face.${face_name}.wayland
+                    COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                        --window-manager mutter-wayland
+                        --keep "${Convolver_BINARY_DIR}/window/faces")
+                set_tests_properties(window.face.${face_name}.wayland PROPERTIES
+                    LABELS "vst3;window;real-libraries" TIMEOUT 240)
+            endforeach()
+        else()
+            message(STATUS "Linux window prototype: no test in GNOME's Wayland session (needs mutter and Xwayland)")
+        endif()
+        # The Qt 6 face once more with GTK's file dialog, which Qt shows
+        # on a GNOME desktop: another library's dialog on a connection
+        # of its own to the X server, in the same process.
+        if(convolver_window_qt6_gtk3_dialog AND "convolver_window_qt6" IN_LIST convolver_window_faces)
+            add_test(NAME window.face.qt6.gtk-dialog
+                COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                    --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face qt6 --dialog gtk3
+                    --keep "${Convolver_BINARY_DIR}/window/faces")
+            set_tests_properties(window.face.qt6.gtk-dialog PROPERTIES
+                LABELS "vst3;window;real-libraries" TIMEOUT 240)
         endif()
     endif()
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
@@ -478,8 +474,6 @@ if(CONVOLVER_BUILD_TESTS)
         set(vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp")
         if(APPLE)
             list(APPEND vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_mac.mm")
-            set_source_files_properties("${SDK_ROOT}/public.sdk/source/vst/hosting/module_mac.mm"
-                PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         elseif(WIN32)
             list(APPEND vst3_render_sdk_sources "${SDK_ROOT}/public.sdk/source/vst/hosting/module_win32.cpp")
         else()
@@ -488,6 +482,10 @@ if(CONVOLVER_BUILD_TESTS)
         # CI-107: the SDK's sources compile as published, without our warnings.
         set_source_files_properties(${vst3_render_sdk_sources} PROPERTIES COMPILE_OPTIONS
             "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
+        if(APPLE)
+            set_property(SOURCE "${SDK_ROOT}/public.sdk/source/vst/hosting/module_mac.mm"
+                APPEND PROPERTY COMPILE_OPTIONS "-fobjc-arc")
+        endif()
         add_executable(convolver_vst3_render "${PROJECT_SOURCE_DIR}/tests/upgrade/vst3_render.cpp"
             ${vst3_render_sdk_sources})
         target_link_libraries(convolver_vst3_render PRIVATE sdk sdk_hosting ${CMAKE_DL_LIBS})
@@ -555,8 +553,13 @@ if(CONVOLVER_BUILD_TESTS)
     add_test(NAME vst3.install_probe COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/vst3/install_probe_tests.py" "$<TARGET_FILE:convolver_vst3_install_probe>")
     set_tests_properties(vst3.install_probe PROPERTIES LABELS "vst3")
-    add_dependencies(check convolver_vst3 convolver_vst3_tests validator convolver_vst3_moduleinfo_reader
-        convolver_vst3_install_probe)
+    add_dependencies(check convolver_vst3 convolver_vst3_tests convolver_vst3_sync validator
+        convolver_vst3_moduleinfo_reader convolver_vst3_install_probe)
+    foreach(target IN ITEMS convolver_vst3_editor_tests convolver_vst3_x11_host)
+        if(TARGET ${target})
+            add_dependencies(check ${target})
+        endif()
+    endforeach()
 endif()
 
 if(CONVOLVER_BUILD_IO)
@@ -740,8 +743,8 @@ cmake_language(DEFER CALL convolver_test_logs)
 foreach(target IN ITEMS convolver_vst3 convolver_vst3_test_adapter convolver_vst3_tests
         convolver_vst3_sync convolver_vst3_preset_format convolver_vst3_harness
         convolver_vst3_lifecycle convolver_vst3_render convolver_vst3_package_probe
-        convolver_vst3_editor_tests convolver_vst3_restore_benchmark convolver_vst3_moduleinfo_reader
-        convolver_vst3_install_probe)
+        convolver_vst3_editor_tests convolver_vst3_x11_host convolver_vst3_restore_benchmark
+        convolver_vst3_moduleinfo_reader convolver_vst3_install_probe)
     if(TARGET ${target})
         target_include_directories(${target} SYSTEM PRIVATE "${SDK_ROOT}")
         convolver_warnings(${target})
@@ -754,5 +757,5 @@ endforeach()
 # runtimes. The bundle still links the instrumented core.
 convolver_sanitize(convolver_vst3_test_adapter convolver_vst3_tests convolver_vst3_sync
     convolver_vst3_preset_format convolver_vst3_harness convolver_vst3_lifecycle
-    convolver_vst3_package_probe convolver_vst3_editor_tests convolver_vst3_moduleinfo_reader
-    convolver_vst3_moduleinfo_parser convolver_vst3_install_probe)
+    convolver_vst3_package_probe convolver_vst3_editor_tests convolver_vst3_x11_host
+    convolver_vst3_moduleinfo_reader convolver_vst3_moduleinfo_parser convolver_vst3_install_probe)

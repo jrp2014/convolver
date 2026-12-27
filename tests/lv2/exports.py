@@ -26,7 +26,8 @@ def exported(binary):
         return sorted(n for n in names if not n.startswith(('_init', '_fini', '_edata', '_end', '__bss_start')))
     if system == 'Darwin' and shutil.which('nm'):
         output = subprocess.run(['nm', '-gU', binary], check=True, text=True, stdout=subprocess.PIPE).stdout
-        return sorted(line.split()[-1].lstrip('_') for line in output.splitlines() if line.strip())
+        names = [line.split()[-1] for line in output.splitlines() if line.strip()]
+        return sorted(name[1:] if name.startswith('_') else name for name in names if not name.startswith('__mh_'))
     return None
 
 

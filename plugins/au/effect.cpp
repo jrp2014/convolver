@@ -6,6 +6,7 @@
 #include "effect.hpp"
 #include "convolver_sdk.hpp"
 #include "host_log.hpp"
+#include "immortal.hpp"
 #include <AudioUnitSDK/AUPlugInDispatch.h>
 #include <array>
 #include <chrono>
@@ -28,20 +29,23 @@ std::string next_tag() {
 // Every pairing of 1 to 16 input and output channels (equal counts first), or
 // equal counts only if the registry forbids unequal ones.
 const std::vector<AUChannelInfo>& channel_infos() {
-    static const auto infos = [] {
-        std::vector<AUChannelInfo> v;
-        const auto lo = static_cast<SInt16>(identity::min_channels);
-        const auto hi = static_cast<SInt16>(identity::max_channels);
-        for (SInt16 n = lo; n <= hi; ++n)
-            v.push_back({n, n});
-        if (identity::unequal_counts)
-            for (SInt16 i = lo; i <= hi; ++i)
-                for (SInt16 o = lo; o <= hi; ++o)
-                    if (i != o)
-                        v.push_back({i, o});
-        return v;
-    }();
-    return infos;
+    struct Cached {
+        std::vector<AUChannelInfo> values = [] {
+            std::vector<AUChannelInfo> v;
+            const auto lo = static_cast<SInt16>(identity::min_channels);
+            const auto hi = static_cast<SInt16>(identity::max_channels);
+            for (SInt16 n = lo; n <= hi; ++n)
+                v.push_back({n, n});
+            if (identity::unequal_counts)
+                for (SInt16 i = lo; i <= hi; ++i)
+                    for (SInt16 o = lo; o <= hi; ++o)
+                        if (i != o)
+                            v.push_back({i, o});
+            return v;
+        }();
+    };
+    static detail::Immortal<Cached> infos;
+    return infos.get().values;
 }
 } // namespace
 
@@ -478,10 +482,6 @@ void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
                 tell_listeners(notice);
                 return;
             }
-    if (id == load_property && !pthread_main_np()) {
-        tell_listeners(notice_load);
-        return;
-    }
     AUBase::PropertyChanged(id, scope, element);
 }
 

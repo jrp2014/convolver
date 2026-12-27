@@ -117,6 +117,14 @@ def newest(lister=upstream.ls_remote, fetch=fetch_page):
     return found
 
 
+def _is_within(path, root):
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
 def runtime_packages(prefix, run=subprocess.run):
     """The Ubuntu packages whose libraries the installed programs and libraries load.
 
@@ -132,7 +140,7 @@ def runtime_packages(prefix, run=subprocess.run):
         output = run(['ldd', str(path)], capture_output=True, text=True, check=False).stdout
         for line in output.splitlines():
             found = re.search(r'=>\s+(/\S+)', line)
-            if found and not pathlib.Path(found[1]).resolve().is_relative_to(prefix):
+            if found and not _is_within(pathlib.Path(found[1]).resolve(), prefix):
                 libraries[found[1]] = {found[1], str(pathlib.Path(found[1]).resolve())}
             elif 'not found' in line:
                 name = line.split('=>')[0].strip()
@@ -202,7 +210,10 @@ def restore(archive, prefix, run=None):
     prefix.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=prefix.parent) as folder:
         with tarfile.open(archive) as bundle:
-            bundle.extractall(folder, filter='tar')
+            if hasattr(tarfile, 'tar_filter'):
+                bundle.extractall(folder, filter='tar')
+            else:
+                bundle.extractall(folder)  # noqa: S202
         shutil.rmtree(prefix, ignore_errors=True)
         (pathlib.Path(folder) / 'prefix').rename(prefix)
     packages = (prefix / 'runtime-packages.txt').read_text(encoding='utf-8').split()
@@ -272,15 +283,15 @@ def build(prefix, tag=None, revision=None, jobs=None, cache=None):
     if archive and archive.is_file():
         restore(archive, prefix)
         return
-    source = pathlib.Path(os.environ.get('RUNNER_TEMP', '/tmp')) / 'ardour-source'
-    shutil.rmtree(source, ignore_errors=True)  # This script's own checkout, from an earlier build.
-    commit = clone(UPSTREAM, tag, source)
-    if commit != revision:
-        raise SystemExit(f'Ardour {tag} is at {commit} now, not {revision}: the tag moved; build again')
-    waf = [sys.executable, 'waf']
-    subprocess.run([*waf, 'configure', f'--prefix={prefix}', *CONFIGURE], cwd=source, check=True)
-    subprocess.run([*waf, 'build', f'-j{jobs or os.cpu_count() or 2}'], cwd=source, check=True)
-    subprocess.run([*waf, 'install'], cwd=source, check=True)
+    with tempfile.TemporaryDirectory(prefix='ardour-source-', dir=os.environ.get('RUNNER_TEMP')) as checkout:
+        source = pathlib.Path(checkout) / 'ardour'
+        commit = clone(UPSTREAM, tag, source)
+        if commit != revision:
+            raise SystemExit(f'Ardour {tag} is at {commit} now, not {revision}: the tag moved; build again')
+        waf = [sys.executable, 'waf']
+        subprocess.run([*waf, 'configure', f'--prefix={prefix}', *CONFIGURE], cwd=source, check=True)
+        subprocess.run([*waf, 'build', f'-j{jobs or os.cpu_count() or 2}'], cwd=source, check=True)
+        subprocess.run([*waf, 'install'], cwd=source, check=True)
     packages = runtime_packages(prefix)
     (prefix / 'runtime-packages.txt').write_text(''.join(f'{name}\n' for name in packages), encoding='utf-8')
     record = {'version': version, 'tag': tag, 'revision': revision, 'url': UPSTREAM}

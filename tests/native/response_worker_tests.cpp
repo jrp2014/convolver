@@ -256,7 +256,10 @@ void codec_refuses() {
                     convolver::decode_response(convolver::encode_response(changed)).has_value(),
                 "two paths round-trip");
         change(changed.pairs[0]);
-        require(!convolver::decode_response(convolver::encode_response(changed)), what);
+        std::uint64_t id = 0xfeedfaceULL;
+        require(!convolver::decode_response(convolver::encode_response(changed), &id) &&
+                    id == 0xfeedfaceULL,
+                what);
     };
     unlike(
         [](auto& p) {
@@ -269,6 +272,20 @@ void codec_refuses() {
     // Every truncation is refused, none crashes.
     for (std::size_t n = 0; n < bytes.size(); n += 7)
         require(!convolver::decode_response(bytes.substr(0, n)), "a truncation");
+}
+
+void zero_identity_kept() {
+    ResponseAnalysis a;
+    const auto c = shared(mono(48000, {1, 0.5f}));
+    const auto done = wait_for(a, c, 0);
+    require(done.state == State::ready && done.identity == 0 && done.response,
+            "identity 0 completes");
+    wait_idle(a);
+    // A second request for identity 0 hits the cache immediately.
+    const auto cached = a.request(c, 0);
+    require(cached.state == State::ready && cached.identity == 0 &&
+                cached.response == done.response,
+            "identity 0 stays cached");
 }
 } // namespace
 
@@ -285,6 +302,7 @@ int main(int argc, char** argv) {
             {"failure_is_said", failure_is_said},
             {"codec_round_trip", codec_round_trip},
             {"codec_refuses", codec_refuses},
+            {"zero_identity_kept", zero_identity_kept},
         };
         const auto failed =
             convolver::test::run_cases(convolver::test::select_cases(cases, argc, argv));

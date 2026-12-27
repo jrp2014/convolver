@@ -53,12 +53,23 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/SOURCE_COMMIT")
 else()
     find_package(Git QUIET)
     if(Git_FOUND)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-            OUTPUT_VARIABLE source_commit OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=normal
-            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE source_status COMMAND_ERROR_IS_FATAL ANY)
-        if(source_status)
-            set(source_dirty true)
+        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --show-toplevel
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            OUTPUT_VARIABLE git_root OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE git_root_rc ERROR_QUIET)
+        set(in_git_root FALSE)
+        if(git_root_rc EQUAL 0 AND git_root)
+            file(REAL_PATH "${git_root}" real_git_root)
+            file(REAL_PATH "${PROJECT_SOURCE_DIR}" real_source_dir)
+            cmake_path(COMPARE "${real_git_root}" EQUAL "${real_source_dir}" in_git_root)
+        endif()
+        if(in_git_root)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+                OUTPUT_VARIABLE source_commit OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" status --porcelain --untracked-files=normal
+                WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE source_status COMMAND_ERROR_IS_FATAL ANY)
+            if(source_status)
+                set(source_dirty true)
+            endif()
         endif()
     endif()
 endif()
@@ -237,6 +248,7 @@ if(CONVOLVER_BUILD_TESTS)
     # The probe loads every staged list. Its dependency generates the files
     # even where no bundle copy builds them first (PLUG-94).
     add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_host_audio
+        convolver_packaged_guides ${convolver_packaged_plugins} ${convolver_packaged_tools}
         convolver_vst3_package_probe convolver_try_examples_tests)
     # release.stage carries the vst3 label and installs the whole distribution.
     add_dependencies(convolver_vst3_suite convolver_vst3_package_probe convolver_plugin_examples

@@ -129,7 +129,7 @@ std::vector<std::string> read_recent() {
     } catch (const std::exception& error) {
         // An unreadable old list must not keep the new one from starting: the
         // next save removes it.
-        host_log("Editor", std::string("Recent Filters from ") + earlier.string() +
+        host_log("Editor", std::string("Recent Filters from ") + detail::utf8_string(earlier) +
                                " not read; the list starts empty. " + error.what());
         return {};
     }
@@ -138,8 +138,8 @@ std::vector<std::string> read_recent() {
             save(files);
         } catch (const std::exception& error) {
             // The list still shows; the next read tries again.
-            host_log("Editor", std::string("Recent Filters not moved from ") + earlier.string() +
-                                   ". " + error.what());
+            host_log("Editor", std::string("Recent Filters not moved from ") +
+                                   detail::utf8_string(earlier) + ". " + error.what());
         }
     }
     return files;

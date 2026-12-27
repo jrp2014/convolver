@@ -21,15 +21,35 @@ EXAMPLE = re.compile(
 )
 
 
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
+
+
+def _unquoted_lines(text):
+    fence = None
+    for line in text.splitlines():
+        if fence is None:
+            opened = FENCE_OPEN.match(line)
+            if opened:
+                marker = opened.group(1) or opened.group(2)
+                fence = (marker[0], len(marker))
+            else:
+                yield line
+        else:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
+                fence = None
+
+
 def check(package):
     docs = package / 'docs'
     for page in docs.rglob('*.md'):
-        for link in re.findall(r'\]\(([^)\s]+)\)', page.read_text(encoding='utf-8')):
-            if '://' in link or link.startswith('#'):
-                continue
-            target = (page.parent / link.split('#', 1)[0]).resolve()
-            if not target.exists():
-                raise ValueError(f'broken packaged guide link in {page.relative_to(docs)}: {link}')
+        for line in _unquoted_lines(page.read_text(encoding='utf-8')):
+            for link in re.findall(r'\]\(([^)\s]+)\)', line):
+                if '://' in link or link.startswith('#'):
+                    continue
+                target = (page.parent / link.split('#', 1)[0]).resolve()
+                if not target.exists():
+                    raise ValueError(f'broken packaged guide link in {page.relative_to(docs)}: {link}')
     examples = []
     for page in sorted((docs / 'use').glob('*.md')):
         text = page.read_text(encoding='utf-8')

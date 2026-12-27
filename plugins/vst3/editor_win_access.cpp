@@ -224,6 +224,9 @@ class Element final : public IRawElementProviderSimple,
         UiaDisconnectProvider(this);
         window_ = nullptr;
     }
+    bool connected() const noexcept {
+        return window_ != nullptr;
+    }
 
   private:
     ~Element() = default; // Release() deletes it.
@@ -255,8 +258,20 @@ LRESULT CALLBACK element_proc(HWND window, UINT message, WPARAM w, LPARAM l, UIN
             return UiaReturnRawElementProvider(window, w, l, element);
         break;
     case WM_SETFOCUS: {
+        // DefSubclassProc may tear down the window and release `element`.
+        element->AddRef();
+        struct Hold {
+            Element* e;
+            explicit Hold(Element* p) : e(p) {}
+            Hold(const Hold&) = delete;
+            Hold& operator=(const Hold&) = delete;
+            ~Hold() {
+                e->Release();
+            }
+        } hold{element};
         const LRESULT done = DefSubclassProc(window, message, w, l);
-        UiaRaiseAutomationEvent(element, UIA_AutomationFocusChangedEventId);
+        if (element->connected())
+            UiaRaiseAutomationEvent(element, UIA_AutomationFocusChangedEventId);
         return done;
     }
     case WM_DESTROY:
@@ -371,6 +386,7 @@ void ScreenReaders::name_element(HWND control, const std::wstring& words, bool m
         role(control, ROLE_SYSTEM_BUTTONMENU);
     auto* own = static_cast<Element*>(element(control));
     if (!own) {
+        elements_.reserve(elements_.size() + 1);
         own = own_element(control, menu ? Element::Kind::menu_button : Element::Kind::slider);
         if (!own)
             return;
@@ -414,6 +430,8 @@ bool ScreenReaders::value(HWND control, const std::wstring& text) {
             : s->SetHwndPropStr(control, client_object, self_child, property, text.c_str());
     if (FAILED(set))
         return false;
+    if (!text.empty())
+        remember(control);
     if (auto* own = static_cast<Element*>(element(control)))
         own->value(text);
     NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, control, OBJID_CLIENT, CHILDID_SELF);

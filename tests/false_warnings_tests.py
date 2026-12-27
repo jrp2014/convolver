@@ -116,6 +116,38 @@ class Reading(unittest.TestCase):
         self.assertIn('| b.cpp:2 | `-Wy` | **no** |', text)
         self.assertIn('| c.cpp:3 | `-Wz` | not built here |', text)
 
+    def test_nested_ifdef_inside_guard_keeps_later_pragmas(self):
+        nested = """\
+#if defined(__GNUC__) && !defined(__clang__) && !defined(CONVOLVER_CHECK_FALSE_WARNINGS)
+#if defined(__x86_64__)
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#endif
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+#endif
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'portable').mkdir()
+            (root / 'portable' / 'a.cpp').write_text(nested, encoding='utf-8')
+            self.assertEqual(
+                check.workarounds(root),
+                [
+                    ('portable/a.cpp', 3, '-Warray-bounds'),
+                    ('portable/a.cpp', 5, '-Wstringop-overflow'),
+                ],
+            )
+
+    def test_relative_path_and_obj_extension(self):
+        log = (
+            '[1/2] Building CXX object CMakeFiles/t.dir/portable/a.cpp.obj\n'
+            'portable/a.cpp:10:5: warning: bogus [-Warray-bounds]\n'
+        )
+        self.assertTrue(check.given(log, 'portable/a.cpp', '-Warray-bounds'))
+        self.assertEqual(
+            check.verdicts([('portable/a.cpp', 10, '-Warray-bounds')], {'Release': log}),
+            [('portable/a.cpp', 10, '-Warray-bounds', ['Release'])],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

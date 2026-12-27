@@ -8,7 +8,7 @@ For jrp and anyone preparing a release: how candidate packages are made, how a
 preview is published, and what a production release still needs.
 
 **In short:** the "Plug-in distribution candidates" workflow builds and tests
-packages for four platforms with their corresponding source, and
+packages for five platforms with their corresponding source, and
 cannot publish anything. Publishing a preview is a manual step owned by jrp:
 run that workflow on a tag, then the "Draft preview release" workflow, which
 checks the files against their checksums and attaches them unchanged to a
@@ -982,7 +982,8 @@ Apache-2.0 (`licenses/audiounitsdk.txt` in macOS packages); the built-in
 PFFFT, in the Linux and Windows packages, carries FFTPACK's NCAR licence and
 its authors' BSD-style notices, shipped as `licenses/PFFFT.txt`, and the
 built-in Ooura FFT, which PFFFT builds use for transforms under 32 points
-and every package's command line uses for `--inspect --response`, has a
+and every package's plug-ins and command line use for Response analysis
+(`--inspect --response` and the Response tab), has a
 permissive notice, shipped as `licenses/Ooura.txt` in every package
 (`verify_artifact.py` refuses a package without it or without the notices
 of its backend). Packages include

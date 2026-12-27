@@ -73,11 +73,14 @@ def run_fake_tool(folder, argv, *, stdin=None, gh_error=None):
                         existing = json.loads(keychain.read_text(encoding='utf-8'))
                         keychain.write_text(json.dumps(existing + p12['identities']), encoding='utf-8')
         elif command == 'find-identity':
-            if rest[rest.index('-p') + 1] != 'basic':
-                err.write('fake security: find-identity needs -p basic\n')
+            policy = rest[rest.index('-p') + 1]
+            if policy not in ('basic', 'codesigning'):
+                err.write(f'fake security: unexpected policy {policy}\n')
                 returncode = 1
             else:
                 identities = json.loads(Path(rest[-1]).read_text(encoding='utf-8'))
+                if policy == 'codesigning':
+                    identities = [i for i in identities if 'Developer ID Installer:' not in i]
                 valid = [i for i in identities if not i.startswith('!')]
                 if '-v' in rest:
                     for number, name in enumerate(valid, 1):

@@ -64,7 +64,7 @@ A test's Convolver log should be the file CTest names in the build folder
 deleted, so a crash, a sanitizer abort or a timeout that kills the test
 leaves it for the collector; a test that copied its log at exit would lose
 it then (CI-27, from jrp's review of `f2dc691`). Each VST3 and Audio Unit
-test, and `release.stage`, has a folder of its own for it,
+test, `release.stage` and `native.host.exit` have a folder of their own for it,
 `test-logs/<test>/convolver-tests.log` in the folder of the build that adds
 the test (`plugins/vst3/`, for example), set by `convolver_test_logs()` in
 the top-level `CMakeLists.txt`, because the

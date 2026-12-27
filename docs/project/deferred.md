@@ -110,8 +110,6 @@ Contents: [parked platform and format work](#parked-platform-and-format-work) ·
 - [ ] **VST3-5 — Progress for slow filter preparation.** `IProgress` or a
   worker. **Worth doing when** load-timing tests show `setState` holding a
   host's thread over its limit.
-- [ ] **VST3-39 — VST3 text without the SDK's shared converter.** Write UTF-16
-  directly instead of using the SDK's UI-thread converter. Low priority.
 - [ ] **VST3-40 — Controller calls off the UI thread.** **Worth doing when** a
   host is shown to call `setParamNormalized` off the UI thread.
 - [ ] **VST3-44 — Status after a lifecycle message off the UI thread.**

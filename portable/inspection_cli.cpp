@@ -779,6 +779,7 @@ Responses analyse(const InspectionReport& r, std::vector<std::optional<Configura
 constexpr std::array<std::string_view, 18> pipewire_speakers{
     "FL", "FR", "FC", "LFE", "RL",  "RR",  "FLC", "FRC", "RC",
     "SL", "SR", "TC", "TFL", "TFC", "TFR", "TRL", "TRC", "TRR"};
+static_assert(pipewire_speakers.size() == identity::speakers.size());
 // Positions for a count where no speaker mask names them: the WAVE order,
 // which ALSA's surround profiles also name (for six, FL FR FC LFE RL RR).
 std::vector<std::string> default_positions(std::size_t count) {

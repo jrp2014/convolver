@@ -297,8 +297,13 @@ def qualify(archive, identifier, work, cmake, output, run_url, jobs=None):
         else:
             print('::endgroup::', flush=True)
         path = folder / f'{name}-load-timing.json'
-        # A run stopped part-way may have left an earlier run's records: none.
-        records = json.loads(path.read_text(encoding='utf-8')) if path.is_file() and code is not None else None
+        # A run stopped part-way may have left an earlier run's or truncated records: none.
+        records = None
+        if path.is_file() and code is not None:
+            try:
+                records = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError) as exc:
+                print(f'{name} {kind}: unreadable load-timing records ({exc})', flush=True)
         if records is not None:
             shutil.copy(path, output / f'{name}-{kind}-load-timing.json')
         print(f'{name} {kind}: exit {code}, {(records or {}).get("result", "no records")}', flush=True)
