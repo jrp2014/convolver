@@ -283,6 +283,17 @@ void decay_view() {
     auto c = response_content(s, ch);
     require(c.panels.at(0).curves.size() == 1, "the broadband curve alone by default");
     require(c.panels[0].x.ticks.back().label.ends_with(" s"), "seconds for a long decay");
+    // Each point is drawn at the frame the analysis took it at.
+    const auto& broadband = c.panels[0].curves[0];
+    const auto limit = r.pairs.at(0).decay[0].limit_frames;
+    require(broadband.x.size() == decay_curve_points, "every point of the curve is drawn");
+    for (std::size_t k = 0; k < broadband.x.size(); ++k)
+        require(broadband.x[k] == static_cast<double>(decay_curve_frame(k, limit)) / r.sample_rate,
+                "decay point " + std::to_string(k) + " is at its own frame");
+    require(decay_curve_frame(decay_curve_points - 1, limit) == limit - 1 &&
+                decay_curve_frame(1, 1) == 0 && decay_curve_frame(3, 0) == 0 &&
+                decay_curve_frame(0, 5, 1) == 0,
+            "the last point is the frame before the limit, and no frame is past it");
     require(c.decay_times.size() == decay_bands &&
                 c.decay_times[0].starts_with("All frequencies: T30 "),
             "decay times by band: " + c.decay_times[0]);

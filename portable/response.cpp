@@ -528,8 +528,7 @@ Decay decay(const std::vector<double>& x, std::size_t content, int rate) {
     const double from_onset = d[onset];
     result.curve.resize(decay_curve_points);
     for (std::size_t k = 0; k < decay_curve_points; ++k)
-        result.curve[k] = static_cast<float>(db_power(
-            d[std::min(limit - 1, spread(k, limit, decay_curve_points - 1))] / from_onset));
+        result.curve[k] = static_cast<float>(db_power(d[decay_curve_frame(k, limit)] / from_onset));
     // EDGE-27: measure each decay time, then decide whether the curve
     // supports it. The levels in dB from the onset to the first sample below
     // the lowest level any fit uses replace the energies in place: the fits

@@ -27,7 +27,6 @@ double detail::saddle_series(double t2) noexcept {
     return 1 / 6.0 - t2 * (1 / 60.0 - t2 / 567.0);
 }
 namespace {
-using detail::played;
 using detail::visit_kernels;
 double attenuation_db(double peak) {
     return peak > 0 ? -20 * std::log10(peak) : 0;

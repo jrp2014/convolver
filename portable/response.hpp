@@ -6,9 +6,11 @@
 // "Computing the analysis".
 #pragma once
 #include "convolver/engine.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -24,6 +26,15 @@ inline constexpr std::size_t decay_bands = 8;
 inline constexpr std::array<double, decay_bands> decay_band_centres_hz{0,    125,  250,  500,
                                                                        1000, 2000, 4000, 8000};
 inline constexpr std::size_t decay_curve_points = 400;
+// The frame a decay curve's point k of `points` is taken at: the points are
+// spread evenly over [0, limit) and the last is the frame before the limit.
+constexpr std::size_t decay_curve_frame(std::size_t k, std::size_t limit,
+                                        std::size_t points = decay_curve_points) noexcept {
+    if (limit == 0 || points < 2)
+        return 0;
+    return std::min(limit - 1,
+                    static_cast<std::size_t>(static_cast<std::uint64_t>(k) * limit / (points - 1)));
+}
 inline constexpr std::size_t envelope_columns = 1000;
 
 // Schroeder's backward integral of a band's energy, integrated to where the
