@@ -670,6 +670,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # EDGE-4: a filter replaced during playback, without a hole in the sound.
         convolver_native_test(native.replacement convolver_replacement_tests
             SOURCES tests/native/replacement_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # EDGE-4: two filters running side by side, and switching between them.
+        convolver_native_test(native.pair convolver_pair_tests
+            SOURCES tests/native/pair_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
         convolver_native_test(native.output_stage convolver_output_stage_tests
             SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host Threads::Threads)
