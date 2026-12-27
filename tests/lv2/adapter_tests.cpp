@@ -1873,6 +1873,64 @@ void preset_name_state(host::World& world, const fs::path& work) {
           "preset name: a file chosen afterwards plays and saves no name");
 }
 
+// EDGE-4: a session keeps two filters, in state version 7, with no path beside
+// them, in an instance that is new and in one that plays. A file chosen while
+// there are two takes the place of the one that plays, and the other stays.
+void pair_state(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    const auto last = [](host::Plugin& p) { return play_constant(p, 8192).back(); };
+    const auto level = [](float gain) {
+        return std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+    };
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    bank.match_levels = true;
+    bank.slots.resize(2);
+    bank.slots[1].letter = 1;
+    bank.slots[0].filter = level(1);
+    bank.slots[1].filter = level(-.25f);
+    const auto encoded = [&] {
+        HostState s;
+        s.bank = std::make_shared<const HostBank>(bank);
+        return encode_host_state(s);
+    };
+    auto fresh = worker_instance(world, host::Worker::threaded);
+    check(fresh->restore(encoded(), chunk(world)) == LV2_STATE_SUCCESS, "pair: restored");
+    fresh->activate();
+    auto p = with_file(world, host::Worker::threaded, files.a);
+    last(*p);
+    check(p->restore(encoded(), chunk(world)) == LV2_STATE_SUCCESS, "pair: restored while playing");
+    for (auto* plugin : {fresh.get(), p.get()}) {
+        check(near(last(*plugin), .25f), "pair: the louder is matched to the quieter");
+        const auto saved = plugin->save();
+        const auto kept = decode_host_state(saved.bytes);
+        check(std::to_integer<int>(saved.bytes.at(4)) == 7 && !saved.filter && kept.bank &&
+                  kept.bank->slots.size() == 2 && kept.bank->playing == 0,
+              "pair: both are saved, with no path");
+        std::swap(bank.playing, *bank.partner);
+        check(plugin->restore(encoded(), chunk(world)) == LV2_STATE_SUCCESS &&
+                  near(last(*plugin), -.25f),
+              "pair: restored with the other playing");
+        std::swap(bank.playing, *bank.partner);
+    }
+    p->set_filter(files.a.string());
+    settle(*p);
+    last(*p);
+    const auto saved = p->save();
+    const auto kept = decode_host_state(saved.bytes);
+    check(kept.bank && !saved.filter && kept.bank->playing == 1 && kept.bank->partner == 0u &&
+              same_configuration(*kept.bank->slots[0].filter, *level(1)) &&
+              same_configuration(*kept.bank->slots[1].filter, load_configuration(files.a)) &&
+              kept.bank->slots[1].source == files.a.filename().string(),
+          "pair: a file chosen takes the place of the one that plays");
+    // One filter alone again, whose file's path is saved.
+    check(p->restore(state_of(load_configuration(files.b)), chunk(world)) == LV2_STATE_SUCCESS &&
+              !decode_host_state(p->save().bytes).bank,
+          "pair: one filter restored after it");
+}
+
 // EDGE-20: a session keeps the speaker settings and "Never play unfiltered
 // sound" in its state (version 7). No file path is saved beside them: an
 // earlier Convolver refuses the state and would play the file without its
@@ -2810,6 +2868,7 @@ int main(int argc, char** argv) {
             {"path_state", [&] { path_state(world, work); }},
             {"refused_first_loads", [&] { refused_first_loads(world, work); }},
             {"preset_name_state", [&] { preset_name_state(world, work); }},
+            {"pair_state", [&] { pair_state(world, work); }},
             {"output_settings_state", [&] { output_settings_state(world, work); }},
             {"restored_list", [&] { restored_list(world, work); }},
             {"empty_state_resets", [&] { empty_state_resets(world, work); }},

@@ -805,7 +805,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   when installed). All three must hold the same encoded state, which a separate
   version-1 and version-5 decoder checks against the fixture's WAV samples, routes, gains and
   delays, and the preset's own name (PLUG-53: `--name`, or the file's). It also converts a `.vstpreset` after its source files are deleted,
-  and checks that refused requests write nothing. Each `.vstpreset` names its
+  and checks that refused requests write nothing, and that `--bank` writes the same two filters in every format (EDGE-4), read by a version 7 decoder of the test's own. Each `.vstpreset` names its
   source file (not `--name`), each `.aupreset` names it under
   `convolver-filter-name`, a conversion keeps the filter and its name and
   takes the new preset's own name, and a name whose identity does not match

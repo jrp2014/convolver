@@ -2153,6 +2153,58 @@ void preset_name_heading() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-4: ClassInfo keeps two filters (state version 7), matched from the first
+// render, and a preset with the other one playing only switches to it.
+void pair_state() {
+    const auto play = [](Unit& unit) {
+        Buffers b(2, 2, 512);
+        for (auto& channel : b.in)
+            std::fill(channel.begin(), channel.end(), 1.f);
+        bool silent = false;
+        check(render(unit, b, 512, false, silent), "pair render");
+        return b.out[0].back();
+    };
+    const auto expect = [](float value, float expected, const std::string& what) {
+        require(std::abs(value - expected) < 1e-3f, what + ": plays " + std::to_string(value));
+    };
+    HostBank bank;
+    bank.playing = 0;
+    bank.partner = 1;
+    bank.match_levels = true;
+    bank.slots.resize(2);
+    bank.slots[1].letter = 1;
+    for (auto& [slot, gain] : {std::pair{&bank.slots[0], 1.f}, std::pair{&bank.slots[1], -.25f}})
+        slot->filter = std::make_shared<const Configuration>(Configuration{
+            48000, 2, 2, 0, {}, {}, {{{gain}, {{0, 1}}, {{0, 1}}}, {{gain}, {{1, 1}}, {{1, 1}}}}});
+    bank.slots[0].source = "reference.cfg";
+    HostState pair;
+    pair.preset_name = "Living room";
+    pair.bank = std::make_shared<const HostBank>(bank);
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "pair formats");
+    check(unit.load(pair), "a preset with two filters");
+    check(unit.initialize(), "pair initialization");
+    expect(play(unit), .25f, "the louder of a pair");
+    const auto plist = unit.class_info_now();
+    Unit reopened;
+    check(reopened.configure(48000, 2, 2, 512), "pair formats");
+    const auto restored = reopened.restore(plist);
+    CFRelease(plist);
+    check(restored, "restoring a pair");
+    check(reopened.initialize(), "pair initialization");
+    expect(play(reopened), .25f, "a reopened project with a pair");
+    const auto saved = reopened.saved();
+    require(saved.bank && saved.bank->slots.size() == 2 && saved.preset_name == "Living room" &&
+                saved.bank->slots[0].source == "reference.cfg",
+            "ClassInfo does not keep both filters");
+    std::swap(bank.playing, *bank.partner);
+    pair.bank = std::make_shared<const HostBank>(bank);
+    check(reopened.load(pair), "the same pair with the other filter playing");
+    expect(play(reopened), -.25f, "the other filter, one crossfade later");
+    unit.uninitialize();
+    reopened.uninitialize();
+}
+
 // EDGE-20: ClassInfo keeps the speaker settings and "Never play unfiltered
 // sound" (state version 7), and a preset without them leaves them alone.
 void output_settings_state() {
@@ -3190,6 +3242,7 @@ int main(int argc, char** argv) {
             {"chosen_preset", chosen_preset},
             {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
+            {"pair_state", pair_state},
             {"output_settings_state", output_settings_state},
             {"report_count", report_count},
             {"meters_property", meters_property},

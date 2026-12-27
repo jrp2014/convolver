@@ -553,6 +553,8 @@ struct HostPlayback {
     // EDGE-4: that as a side of a comparison (No filter), which Gain, Gain
     // mode and Mix leave alone.
     bool plain = false;
+    // EDGE-4: whether the louder of this and `partner` is turned down.
+    bool match_levels = false;
     // EDGE-4, for a filter compared with another (HostProcessor::replace()).
     // Its loudness, pink_level_db() on the channels it plays on, for
     // set_match_levels(); absent for a silent filter, which is not matched.
@@ -566,7 +568,6 @@ struct HostPlayback {
     // the moment it is chosen; it has no partner of its own. Null for one
     // filter alone.
     std::shared_ptr<const HostPlayback> partner{};
-    bool match_levels = false; // Only with a partner.
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and

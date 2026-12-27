@@ -1198,6 +1198,86 @@ void failed_first_loads() {
         stop_and_terminate(reopened);
     }
 }
+// EDGE-4: setState() with two filters plays one from the first block, matched
+// to the other, and getState() saves both; restoring the pair that plays with
+// the other one chosen interrupts nothing.
+void pair_state() {
+    HostApplication context;
+    Processor p;
+    prepare(p, context, SpeakerArr::kStereo, "pair");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    // 1 on both inputs: the frames of one call.
+    const auto heard = [](Processor& playing) {
+        Block block(2, 2, 512);
+        for (auto& channel : block.in)
+            std::fill(channel.begin(), channel.end(), 1.f);
+        require(playing.process(block.data) == kResultOk, "pair process");
+        return block.out[0];
+    };
+    const auto slot = [](std::uint32_t letter, float left, float right, std::size_t late) {
+        convolver::HostSlot s;
+        s.letter = letter;
+        s.source = std::string(1, static_cast<char>('a' + letter)) + ".cfg";
+        std::vector<float> l(late + 1), r(late + 1);
+        l.back() = left;
+        r.back() = right;
+        s.filter = std::make_shared<const convolver::Configuration>(convolver::Configuration{
+            48000, 2, 2, 0, {}, {}, {{l, {{0, 1}}, {{0, 1}}}, {r, {{1, 1}}, {{1, 1}}}}});
+        return s;
+    };
+    convolver::HostBank bank;
+    bank.playing = 1;
+    bank.partner = 0;
+    bank.match_levels = true;
+    bank.slots = {slot(0, -.25f, .25f, 100), slot(1, 1, 1, 0)};
+    convolver::HostState pair;
+    pair.bank = std::make_shared<const convolver::HostBank>(bank);
+    pair.preset_name = "Living room";
+    ProjectStream project;
+    write_rewound_state(project, pair, "encode a pair");
+    require(p.setState(&project) == kResultOk, "a project with two filters was refused");
+    start_processing(p, setup, "pair activate");
+    const auto near = [](float value, float expected, const std::string& what) {
+        require(std::abs(value - expected) < 1e-3f, what + ": plays " + std::to_string(value));
+    };
+    // Latency 64: matched from the first frame of the filter.
+    near(heard(p).back(), .25f, "the louder of a pair");
+    const auto saved = saved_state(p, "save the pair");
+    require(saved.bank && saved.bank->playing == 1 && saved.bank->partner == 0u &&
+                saved.bank->slots.size() == 2 && saved.preset_name == "Living room" &&
+                saved.bank->slots[1].source == "b.cfg" &&
+                convolver::same_configuration(*saved.bank->slots[0].filter, *bank.slots[0].filter),
+            "getState does not save both filters");
+    {
+        // The controller reads the processor's state too, for its settings.
+        Controller c;
+        require(c.initialize(&context) == kResultOk &&
+                    c.setComponentState(state_stream(saved, "encode for the controller").get()) ==
+                        kResultOk,
+                "the controller refused a state with two filters");
+        c.terminate();
+    }
+    std::swap(bank.playing, *bank.partner);
+    pair.bank = std::make_shared<const convolver::HostBank>(bank);
+    require(p.setState(state_stream(pair, "encode the other").get()) == kResultOk,
+            "the pair with the other filter was refused");
+    // It has heard everything: over in one crossfade, with no silence.
+    const auto change = heard(p);
+    for (std::size_t i = 0; i + 1 < change.size(); ++i)
+        require(std::abs(change[i + 1] - change[i]) < .01f, "a restore of the pair clicked");
+    near(change.back(), -.25f, "the other filter of the pair");
+    require(saved_state(p, "save the other").bank->playing == 0, "what plays was not saved");
+    // One filter alone, as any preset holds.
+    convolver::HostState plain;
+    plain.configuration = *bank.slots[1].filter;
+    require(p.setState(state_stream(plain, "encode one filter").get()) == kResultOk,
+            "one filter after a pair was refused");
+    for (int i = 0; i < 4; ++i)
+        heard(p);
+    near(heard(p).back(), 1, "one filter after a pair");
+    require(!saved_state(p, "save one filter").bank, "one filter was saved as a pair");
+    stop_and_terminate(p);
+}
 // EDGE-20: a project keeps the speaker settings and "Never play unfiltered
 // sound": setState() plays them, getState() saves them in state version 7, and
 // the controller reads that state. A preset without them leaves the instance's
@@ -7691,6 +7771,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"kept_until_channels_fit", kept_until_channels_fit},
         {"chosen_file_kept_until_it_fits", chosen_file_kept_until_it_fits},
         {"failed_first_loads", failed_first_loads},
+        {"pair_state", pair_state},
         {"output_settings_state", output_settings_state},
         {"failure_records", failure_records},
         {"preset_name_heading", preset_name_heading},
