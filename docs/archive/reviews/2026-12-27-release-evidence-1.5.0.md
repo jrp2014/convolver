@@ -43,8 +43,8 @@ Audio Unit passed; no host showed Audio fault (J1, J.log).
   relative to its peak).
 - **Manual keeps the level** (E3, PLUG-119). Choosing Manual after Auto
   (Estimated) kept +0.8 dB and named the earlier −3.0 dB. Three REAPER undo
-  entries went back to Auto, then Manual at −3 dB, with no louder moment on
-  the meter.
+  entries went back to Auto at +0.8 dB, then to Bypass on, as E2 had it, then
+  to Manual at −3 dB with Bypass off, with no unexpected rise on the meter.
 - **The outputs' settings** (Q9, EDGE-20). In REAPER and GarageBand, Solo
   left only the second channel playing and a −12 dB trim lowered the first by
   12 dB. In REAPER, Bypass was silent with **Never play unfiltered sound**
@@ -79,64 +79,18 @@ What this run left open:
   screen (Q3), every focus stop and Space key (Q5), dragging the window's
   corner (Q6/Q7; GarageBand's window has a fixed size), **Plot options**
   worked by the keyboard (Q8) and VoiceOver (M1). The parts of each that were
-  seen are in the answers. 1.4.99's run passed Q2 and Q8 in REAPER.
+  seen are in the answers. 1.4.99's run passed Q2 and
+  Q8 in both.
 - **Not observed:** the window closed during an analysis, which finished too
   quickly, and Undo after choosing Manual in Logic Pro.
+- **Windows by hand.** When this page was written the 1.5.0 window had not
+  been used in a host on Windows. The installers were upgraded, run and
+  removed only by the [automatic checks](#installation-upgrade-uninstall-and-download).
 - **One name cut short.** In the picture of Response's Decay view with Show
   Bands, the first curve's name reads "Front left, all frequencie": the names
   beside the plot get at most 110 points on macOS, whatever the window's
   width. Nothing else on the pictures was cut off (PLUG-132 in
   [TODO](../../../TODO.md)).
-
-### The Linux window, by architecture
-
-The released Linux package is x86-64 and jrp's Ubuntu machine is 64-bit Arm,
-so the two checks he asked for on 27 December 2026 cover different builds and
-are recorded apart (VST3-13):
-
-| | Released package | Source on a desktop |
-| --- | --- | --- |
-| Architecture | x86-64 | 64-bit Arm (aarch64) |
-| Built from | `v1.5.0` (`5c2f99ef`) | `v1.5.0` (`5c2f99ef`) |
-| Built by | The candidate run above, on `ubuntu-22.04` with GCC 12 | jrp, on the machine it ran on, with GCC 15.2, by `tests/window/desktop_try.sh` |
-| Tried in | REAPER and Ardour, both window programs: **not yet when this page was written**; it needs the draft release's ZIP | Ardour 9.0.0 and REAPER 7.86, both window programs: **passed**, below |
-
-#### Ubuntu desktop, 64-bit Arm, 27 December 2026
-
-jrp's report covers Ubuntu 26.04.1 in a virtual machine: GNOME 50.1 on
-Wayland with the hosts under XWayland, Qt 6.10.2, GTK 4.22.4 and Orca 50.3.
-The hosts were worked with virtual mouse and key events, the windows, X focus
-and accessible states inspected, and the machine's own output captured.
-
-All 15 automated window tests passed. By hand, each with the Qt 6 and the
-GTK 4 program:
-
-- **Keyboard.** Space worked **Bypass** without moving the host's transport.
-  Choose Filter… opened again with Space after Escape five times out of five
-  in each host. REAPER's **Send all keyboard input to plug-in** was off.
-- **Gain and Undo.** Escape put back a typed Gain and left REAPER's window
-  open; one Undo in REAPER took Gain back to −6 dB in the box and on the
-  slider and changed nothing else.
-- **Scaling.** At 125% and 200% every control was whole and legible in both
-  hosts.
-- **Orca** named all eight controls in Ardour, and the controls in REAPER,
-  and said "Loaded small-room.txt" and "Problem. Could not load
-  not-a-filter.wav."
-- **Projects** saved in both hosts reopened with the filter, Gain and
-  Latency, and two instances kept their own settings.
-
-What it found or left open, none of which jrp's report counts as a failure:
-
-- After a refusal Orca did not go on to say the cause, which the window shows
-  with its fix.
-- GTK wrote warnings that a grid was measured at 256 or 258 points where it
-  needs 286. Nothing was cut off once the window had settled.
-- GCC 16.2, that system's default, does not build the Qt 6 program:
-  `::_exit` is not declared at `plugins/window/qt6/main.cpp:214`. The file
-  does not include `<unistd.h>`, the likely cause. The package is built with
-  GCC 12, and a source build leaves the window out unless asked for it.
-- Closing the window with the file dialog open could not be tried: GNOME
-  does not allow it.
 
 Candidate 1.5.0 (`5c2f99ef211b`), upgrade from 1.4.99.
 
@@ -233,6 +187,56 @@ Candidate 1.5.0 (`5c2f99ef211b`), upgrade from 1.4.99.
 
 </details>
 
+### The Linux window, by architecture
+
+The released Linux package is x86-64 and jrp's Ubuntu machine is 64-bit Arm,
+so the two checks he asked for on 27 December 2026 cover different builds and
+are recorded apart (VST3-13):
+
+| | Released package | Source on a desktop |
+| --- | --- | --- |
+| Architecture | x86-64 | 64-bit Arm (aarch64) |
+| Built from | `v1.5.0` (`5c2f99ef`) | `v1.5.0` (`5c2f99ef`) |
+| Built by | The candidate run above, on `ubuntu-22.04` with GCC 12 | jrp, on the machine it ran on, with GCC 15.2, by `tests/window/desktop_try.sh` |
+| Tried in | REAPER and Ardour, both window programs: **not yet when this page was written**; it needs the draft release's ZIP | Ardour 9.0.0 and REAPER 7.86, both window programs: **passed**, below |
+
+#### Ubuntu desktop, 64-bit Arm, 27 December 2026
+
+jrp's report covers Ubuntu 26.04.1 in a virtual machine: GNOME 50.1 on
+Wayland with the hosts under XWayland, Qt 6.10.2, GTK 4.22.4 and Orca 50.3.
+The hosts were worked with virtual mouse and key events, the windows, X focus
+and accessible states inspected, and the machine's own output captured.
+
+All 15 automated window tests passed. By hand, each with the Qt 6 and the
+GTK 4 program:
+
+- **Keyboard.** Space worked **Bypass** without moving the host's transport.
+  Choose Filter… opened again with Space after Escape five times out of five
+  in each host. REAPER's **Send all keyboard input to plug-in** was off.
+- **Gain and Undo.** Escape put back a typed Gain and left REAPER's window
+  open; one Undo in REAPER took Gain back to −6 dB in the box and on the
+  slider and changed nothing else.
+- **Scaling.** At 125% and 200% every control was whole and legible in both
+  hosts.
+- **Orca** named all eight controls in Ardour, and the controls in REAPER,
+  and said "Loaded small-room.txt" and "Problem. Could not load
+  not-a-filter.wav."
+- **Projects** saved in both hosts reopened with the filter, Gain and
+  Latency, and two instances kept their own settings.
+
+What it found or left open, none of which jrp's report counts as a failure:
+
+- After a refusal Orca did not go on to say the cause, which the window shows
+  with its fix.
+- GTK wrote warnings that a grid was measured at 256 or 258 points where it
+  needs 286. Nothing was cut off once the window had settled.
+- GCC 16.2, that system's default, does not build the Qt 6 program:
+  `::_exit` is not declared at `plugins/window/qt6/main.cpp:214`. The file
+  does not include `<unistd.h>`, the likely cause. The package is built with
+  GCC 12, and a source build leaves the window out unless asked for it.
+- Closing the window with the file dialog open could not be tried: GNOME
+  does not allow it.
+
 ### Files
 
 | File | SHA-256 |
@@ -263,7 +267,7 @@ licence files are checked in every package by `verify_artifact.py` on every
 candidate.
 
 One thing is new since 1.4.99: the Linux package holds the two programs that
-draw the VST3 window (VST3-13), as jrp decided on 26 and 27 December 2026.
+draw the VST3 window (VST3-13), as jrp decided on 26 December 2026.
 They are Convolver's own code. They use the Qt 6 or GTK 4 already on the
 computer; the package ships neither, and the release policy lists the system
 libraries each may name (`window_programs`).
@@ -320,6 +324,9 @@ libraries each may name (`window_programs`).
 - Clean machine macOS 15 (Intel): [success](https://github.com/jrp2014/convolver/actions/runs/52166865513/job/161329752830)
 - check-signed (macos-26, macos-arm64): [success](https://github.com/jrp2014/convolver/actions/runs/52166865513/job/161328136306)
 - check-signed (macos-26-intel, macos-x86_64): [success](https://github.com/jrp2014/convolver/actions/runs/52166865513/job/161328136365)
+- Windows packages side by side, 1.4.99's two installers and then this release's
+  over them, the 32-bit one first: [success](https://github.com/jrp2014/convolver/actions/runs/52166865513/job/161329752737)
+- The same, the x64 one first: [success](https://github.com/jrp2014/convolver/actions/runs/52166865513/job/161329752811)
 
 ## Automated checks on the tag
 
@@ -340,4 +347,4 @@ Loading responsiveness, every attempt of the candidate run's job:
 
 ## Missing evidence
 
-None.
+None that the production gate requires.

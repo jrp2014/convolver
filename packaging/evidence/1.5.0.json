@@ -105,6 +105,15 @@
       }
     },
     {
+      "kind": "upgrade",
+      "result": "passed",
+      "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#installation-upgrade-uninstall-and-download",
+      "files": {
+        "Convolver-1.5.0-windows-x86-unsigned-setup.exe": "716ad415407f86dcea9331a18cd051000ee637fcd766149a0fdccc2775076751",
+        "Convolver-1.5.0-windows-x86_64-unsigned-setup.exe": "8fe719f506ddf0c57e26d50b4c6c29b10db6817764a03a183e4ae274c3c41dcb"
+      }
+    },
+    {
       "kind": "license_review",
       "result": "passed",
       "record": "https://github.com/jrp2014/convolver/blob/main/docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#dependency-recheck",

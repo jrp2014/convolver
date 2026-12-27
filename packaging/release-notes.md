@@ -217,7 +217,7 @@ pre-commit runs it whenever the file changes.
   sound** ticked, and the trim, delay and that tick back with a saved project;
   and Undo after choosing Manual going back to the earlier Gain in REAPER. In
   Logic Pro that Undo was not tried.
-- The Linux window was used on an Ubuntu 26.04 desktop, in REAPER 7.86 and
+- The Linux window was used on an Ubuntu 26.04 desktop in a virtual machine, in REAPER 7.86 and
   Ardour 9.0, with Qt 6 and with GTK 4, in a build of this release's source
   for 64-bit Arm rather than the x86-64 package: the keyboard, Undo in REAPER,
   125% and 200% scaling, and Orca, which names a refused file but does not go
