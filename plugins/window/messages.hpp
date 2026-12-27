@@ -200,9 +200,9 @@ struct Summary {
 static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The top line.
                       + 2 * (6 * most_short + 4 * most_name + 10 * 4 + 5) // The sliders.
                       + 2 * ((1 + most_entries) * most_short + 3 * most_name +
-                             (4 + most_entries) * 4 + 8)            // The menus.
-                      + 5 * most_short + 5 * most_name + 10 * 4 + 6 // The speakers.
-                      + most_name + 4 + 8                           // What is said.
+                             (4 + most_entries) * 4 + 8)                        // The menus.
+                      + 5 * most_short + 4 * most_name + most_text + 10 * 4 + 6 // The speakers.
+                      + most_name + 4 + 8                                       // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");
 // `text` if it is within `most` bytes, else its start, cut between

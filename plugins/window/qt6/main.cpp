@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // PLUG-112 and VST3-13: the Qt 6 face of the Linux window program
 // (convolver-window-qt6): the window's top line, problems area and
-// playback settings and the speakers in Qt Widgets, shown inside the window the plug-in gives it:
-// the holder that the plug-in keeps in the host's X11 window and at its size (holder.hpp), "the
-// host's window" below. What it shows and the conversation with the plug-in are face.hpp's; putting
-// the window in the host's is embed_x11.hpp's. Qt is the desktop's own copy and is loaded into this
-// process only, never the host's.
+// playback settings and the speakers in Qt Widgets, shown inside the window
+// the plug-in gives it: the holder that
+// the plug-in keeps in the host's X11 window and at its size (holder.hpp),
+// "the host's window" below. What it shows and the
+// conversation with the plug-in are face.hpp's; putting the window in the
+// host's is embed_x11.hpp's. Qt is the desktop's own copy and is loaded
+// into this process only, never the host's.
 #include "../embed_x11.hpp"
 #include "../face.hpp"
 #include <QAbstractNativeEventFilter>
@@ -64,7 +66,8 @@ unsigned long id_mask() {
 
 // The window's least size before the desktop's scale: the other windows'
 // least width, and a height for the top line, a short message, the
-// playback settings and the speakers (the plug-in opens the host's window at this size).
+// playback settings and the speakers (the plug-in opens the host's window
+// at this size).
 constexpr int least_width = 560;
 constexpr int least_height = 500;
 
@@ -531,10 +534,12 @@ class Window final : public QWidget {
         showing_ = false;
         tell(never_, text(shown.box_help));
         // The keyboard goes to a new question's Cancel, and back to where
-        // it was once the question or notice has gone.
-        const bool asks = !shown.no.empty();
+        // it was once the button that has it goes. A notice's OK takes it
+        // from nothing, and keeps it for as long as the notice shows.
+        const bool asks = !shown.no.empty(), answers = !shown.yes.empty();
         const bool held = yes_->hasFocus() || no_->hasFocus();
-        if (asks && !held && shown.asks != asked_)
+        const bool goes = (yes_->hasFocus() && !answers) || (no_->hasFocus() && !asks);
+        if (answers && !held && shown.asks != asked_)
             before_ = focusWidget();
         reset_->setText(text(shown.reset));
         tell(reset_, text(shown.reset_help));
@@ -547,16 +552,16 @@ class Window final : public QWidget {
             button->setAccessibleDescription(question);
         }
         no_->setVisible(asks);
-        yes_->setVisible(!shown.yes.empty());
+        yes_->setVisible(answers);
         reset_->setEnabled(shown.resets);
         if (asks && shown.asks != asked_) {
             no_->setFocus(Qt::OtherFocusReason);
-        } else if (held && !asks) {
+        } else if (goes) {
             QWidget* back = before_ && before_->isEnabled() ? before_.data() : never_;
             back->setFocus(Qt::OtherFocusReason);
             before_.clear();
         }
-        asked_ = asks ? shown.asks : 0;
+        asked_ = answers ? shown.asks : 0;
     }
     void add_slider(QGridLayout* rows, int row, Setting setting, Row& made) {
         made.label = new QLabel;

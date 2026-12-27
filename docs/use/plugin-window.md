@@ -755,8 +755,9 @@ as the VST3 window above, except:
 
 The VST3 plug-in's window on Linux is a smaller one: the top line, the
 filter's description, any problem, the four settings and what is set for
-each speaker, in words. It has no **Show** bar, so Response, the rows of
-Speakers and Details are not in it, nor are Recent Filters, Reload, Try an Example and Copy Diagnostics. The
+each speaker, in words. It has no **Show** bar, so it lacks Response,
+Details and the controls of Speakers, and also Recent Filters, Reload,
+Try an Example and Copy Diagnostics. The
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
 shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
 says what a filter does. The LV2 plug-in has no window.
@@ -816,13 +817,13 @@ says what a filter does. The LV2 plug-in has no window.
     amplifier ([when to tick it](crossovers-and-bypass.md#never-play-unfiltered-sound)).
     Unticking it asks first.
   - **Reset All Alignment…**, which clears every speaker's mute, trim, delay
-    and polarity. It asks first, and says what it removes and which speakers
-    it unmutes.
+    and polarity. It asks first, and says which speakers it unmutes and what
+    it removes.
 - **A question or a notice** appears under the top line, with its buttons
-  beside it, and not in a window of its own. The keyboard goes to a
-  question's **Cancel**; Escape is Cancel too. Loading a filter or restoring
-  the project withdraws the question. When a project or preset lifts a mute
-  or unticks the box, a notice says so until you press **OK**.
+  beside it, and not in a window of its own; a long one scrolls. The keyboard
+  goes to a question's **Cancel**; Escape is Cancel too. Choosing a filter in
+  the window or restoring the project withdraws the question. When a preset
+  lifts a mute or unticks the box, a notice says so until you press **OK**.
 - **Keyboard and screen readers.** Tab and Shift+Tab reach every control,
   unless the host takes those keys for itself first. Each control has a
   name for a screen reader. When a load you asked for in the window

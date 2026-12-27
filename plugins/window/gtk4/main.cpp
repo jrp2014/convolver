@@ -100,8 +100,8 @@ struct Face {
     Note adjusted;
     GtkWidget* never = nullptr;
     GtkWidget* reset = nullptr;
-    std::uint32_t asked = 0;     // The question shown; 0 for none.
-    GtkWidget* before = nullptr; // Had the keyboard when it came.
+    std::uint32_t asked = 0;     // The question or notice shown; 0 for none.
+    GtkWidget* before = nullptr; // Had the keyboard when it came (a weak pointer).
     GtkWidget* dialog = nullptr;
     bool closed_for_user = false; // end_choice() closed the dialog, not the user.
     bool showing = false;         // refresh() is setting a control: not the user's change.
@@ -300,12 +300,14 @@ void show_speakers(Face& face, const Shown& all, int room) {
     face.showing = false;
     tell(face.never, valid(shown.box_help));
     // The keyboard goes to a new question's Cancel, and back to where it
-    // was once the question or notice has gone.
-    const bool asks = !shown.no.empty();
+    // was once the button that has it goes. A notice's OK takes it from
+    // nothing, and keeps it for as long as the notice shows.
+    const bool asks = !shown.no.empty(), answers = !shown.yes.empty();
     GtkWidget* now = gtk_window_get_focus(GTK_WINDOW(face.window));
     const bool held = now && (now == face.yes || now == face.no);
-    if (asks && !held && shown.asks != face.asked)
-        face.before = now;
+    const bool goes = held && !(now == face.yes ? answers : asks);
+    if (answers && !held && shown.asks != face.asked)
+        g_set_weak_pointer(&face.before, now);
     gtk_button_set_label(GTK_BUTTON(face.reset), valid(shown.reset).c_str());
     const std::string help = valid(shown.reset_help);
     tell(face.reset, help);
@@ -325,15 +327,15 @@ void show_speakers(Face& face, const Shown& all, int room) {
         gtk_widget_set_visible(face.no, TRUE);
         if (shown.asks != face.asked)
             gtk_widget_grab_focus(face.no);
-    } else if (held) {
+    } else if (goes) {
         // Before they go: GTK would choose a place for it itself.
         gtk_widget_grab_focus(face.before && gtk_widget_is_sensitive(face.before) ? face.before
                                                                                   : face.never);
-        face.before = nullptr;
+        g_clear_weak_pointer(&face.before);
     }
     gtk_widget_set_visible(face.no, asks);
-    gtk_widget_set_visible(face.yes, !shown.yes.empty());
-    face.asked = asks ? shown.asks : 0;
+    gtk_widget_set_visible(face.yes, answers);
+    face.asked = answers ? shown.asks : 0;
 }
 
 void refresh(Face& face) {
@@ -901,6 +903,9 @@ void build(Face& face) {
     face.details_scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(face.details_scroll), GTK_POLICY_NEVER,
                                    GTK_POLICY_AUTOMATIC);
+    // Its scroll bar stays in sight: one that shows only under the pointer
+    // leaves nothing to say that a text goes on.
+    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(face.details_scroll), FALSE);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(face.details_scroll), face.details);
     gtk_widget_set_vexpand(face.details_scroll, TRUE);
     // Room for a short explanation; a longer one scrolls.

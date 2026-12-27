@@ -1963,11 +1963,26 @@ def check(args, env, scratch, notes, host_libraries):
             lambda: f'the notice about the speakers\n{screen.listing(face)}',
         )
         require(button('Cancel') is None, 'a notice offers Cancel')
-        click(button('OK'))
+        # The keyboard stays on OK while something else changes: the next
+        # Space is for the notice, not for the box that protects speakers.
+        wait_for(with_focus, 'the keyboard back after the file dialog')
+        for _ in range(20):
+            if with_keyboard_on('OK'):
+                break
+            xdo('key', 'Tab')
+            time.sleep(0.1)
+        require(with_keyboard_on('OK'), f'Tab does not reach OK: {with_focus()}')
+        one.done('set gain -6', 'host-set ')
+        wait_for(lambda: one.state('gain') == '-6.0', lambda: f'the gain the host set: {one.last("state ")}')
+        wait_for(lambda: says(gain_box, -6), 'the gain the host set, in the window')
+        require(with_keyboard_on('OK'), f'a change took the keyboard from OK to {with_focus()}')
+        xdo('key', 'space')
         wait_for(
             lambda: button('OK') is None and screen.find(face, LABELS, starts=notice) is None,
             lambda: f'the notice to go once it was read\n{screen.listing(face)}',
         )
+        require(one.last('speakers ').startswith('speakers protect=0'), 'Space on OK ticked the box')
+        one.done('set gain 0', 'host-set ')
         one.done('speaker 2 mute 0', 'speaker-set ')
         one.done('speaker 2 name', 'speaker-set ')
         choose(good)

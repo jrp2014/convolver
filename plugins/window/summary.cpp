@@ -221,15 +221,25 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
     opened_ = false;
     // A notice of what loads did to the speakers is not the load's result:
     // both are said, the notice when it is new.
-    const bool notice =
-        top && !content.outputs_note.empty() && top->headline == content.outputs_note;
+    const std::string& note = content.outputs_note;
+    const bool notice = top && !note.empty() && top->headline == note;
+    const bool noted = !opened && !note.empty() && note != noted_;
+    noted_ = note;
     std::string words;
     if (load && *load && (!top || notice || top->kind == view::TopKind::notice))
         words = std::string(view::words::loaded) + " " + content.filter_name + ".";
-    if (top && top->kind != view::TopKind::notice &&
-        ((load && !notice) || view::message_announced(before, *top, opened)))
-        words += (words.empty() ? "" : " ") + std::string(view::kind_word(top->kind)) + ": " +
-                 top->headline;
+    const auto add = [&words](view::TopKind kind, const std::string& text) {
+        if (!words.empty())
+            words += ' ';
+        words += view::kind_word(kind);
+        words += ": ";
+        words += text;
+    };
+    if (top && !notice && top->kind != view::TopKind::notice &&
+        (load || view::message_announced(before, *top, opened)))
+        add(top->kind, top->headline);
+    if (noted)
+        add(view::TopKind::warning, note);
     if (words.empty())
         return;
     words_ = std::move(words);

@@ -4,6 +4,7 @@
 #include "cases.hpp"
 #include "outputs_view.hpp"
 #include "require.hpp"
+#include "utf8.hpp"
 #include <cmath>
 #include <iostream>
 #include <optional>
@@ -274,7 +275,7 @@ void questions() {
          "what it removes");
     q = reset_question(facts, 3);
     require(q.has_value(), "a mute can be reset");
-    same(q->text, "This removes: Out 4: muted. It unmutes Out 4.", "a mute it lifts");
+    same(q->text, "This unmutes Out 4. It removes: Out 4: muted.", "a mute it lifts");
     require(!reset_question(facts, 0) && !reset_question(facts, 9) &&
                 !reset_question({}, std::nullopt),
             "nothing to reset");
@@ -283,7 +284,7 @@ void questions() {
     q = reset_question(facts, std::nullopt);
     require(q && q->edit.kind == Kind::reset_all, "reset all");
     require(q->text.find("Left treble") != std::string::npos &&
-                q->text.ends_with("It unmutes Out 4."),
+                q->text.starts_with("This unmutes Out 4. It removes: "),
             q->text);
     const auto u = unprotect_question();
     require(u.edit.kind == Kind::protect && !u.edit.on, "turning the box off");
@@ -296,7 +297,8 @@ void questions() {
             "nothing changed since");
     (*facts.speaker_settings.settings)[2].muted = true;
     const auto more = question_now(one, facts);
-    require(more && *more != one && more->text.ends_with("It unmutes Left treble.") &&
+    require(more && *more != one &&
+                more->text.starts_with("This unmutes Left treble. It removes: ") &&
                 question_now(all, facts) != all,
             "a mute since the question");
     facts.speaker_settings.settings.reset();
@@ -333,11 +335,27 @@ void adjusted_in_words() {
     require(words.text.ends_with("; and " + std::to_string(16 - named) + " more"),
             "every output is named or counted: " + words.text);
     require(words.whole.ends_with("; Out 16: muted, \u22121.5 dB"), words.whole);
-    // The first is whole however long its name.
-    (*facts.speaker_settings.settings)[0].name.assign(max_output_name_bytes, 'n');
-    words = adjusted_words(facts);
-    require(words.text.starts_with("Out 1, nnn") && words.text.ends_with("; and 15 more"),
-            words.text);
+    // The first one's settings are there however long its name, which is cut
+    // between characters; the tooltip has it whole.
+    facts = crossover();
+    facts.outputs.resize(3);
+    facts.speaker_settings.settings.emplace(16, HostOutputSettings{"", -1.5, 0, false, true});
+    for (std::size_t c = 0; c < 3; ++c)
+        (*facts.speaker_settings.settings)[c] = {};
+    std::string accents;
+    while (accents.size() < max_output_name_bytes)
+        accents += "\u00e9";
+    for (const auto& name :
+         {std::string(max_output_name_bytes, 'n'), accents, "n" + accents.substr(2) + "n"}) {
+        (*facts.speaker_settings.settings)[3] = {name, -24.0, 49.98, true, true};
+        words = adjusted_words(facts);
+        require(words.text.size() <= adjusted_words_room().size() &&
+                    detail::valid_utf8(words.text) &&
+                    words.text.ends_with("\u2026: muted, \u221224.0 dB, 49.98 ms (2399 samples), "
+                                         "inverted (not used by this filter); and 12 more"),
+                std::to_string(words.text.size()) + " bytes: " + words.text);
+        require(words.whole.starts_with("Out 4, " + name + ": muted"), words.whole);
+    }
     facts.speaker_settings.settings = {{"Only a name", 0, 0, false, false}};
     words = adjusted_words(facts);
     require(!words.adjusted && words.text == "No speaker is adjusted.", "a name adjusts nothing");

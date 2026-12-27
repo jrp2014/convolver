@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "outputs_view.hpp"
 #include "decimal_text.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -241,12 +242,17 @@ std::optional<OutputQuestion> reset_question(const HostWindowFacts& facts,
     OutputQuestion question;
     question.title = output ? "Reset the alignment of " + speaker_name(facts, *output) + "?"
                             : "Reset the alignment of every speaker?";
-    question.text = "This removes: " + adjusted + ".";
+    // What starts to sound comes first: a small window may show only the
+    // start of a long list.
+    question.text = "This ";
     if (!unmuted.empty()) {
-        question.text += " It unmutes ";
+        question.text += "unmutes ";
         question.text += listed(unmuted);
-        question.text += '.';
+        question.text += ". It ";
     }
+    question.text += "removes: ";
+    question.text += adjusted;
+    question.text += '.';
     question.button = "Reset";
     question.edit.kind = output ? OutputEdit::Kind::reset : OutputEdit::Kind::reset_all;
     question.edit.output = first;
@@ -332,9 +338,11 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
 }
 
 namespace {
-// The most bytes that adjusted_words() gives several outputs: two lines in
-// the narrowest window. One output is always given whole.
-constexpr std::size_t most_adjusted = 120;
+// The most bytes that adjusted_words() gives: two lines in the narrowest
+// window. An output on its own fits with every setting and this much of
+// its name.
+constexpr std::size_t most_adjusted = 140;
+constexpr std::size_t most_name_adjusted = 30;
 std::string and_more(std::size_t count) {
     if (count == 0)
         return {};
@@ -350,10 +358,30 @@ AdjustedWords adjusted_words(const HostWindowFacts& facts) {
     const auto& own = facts.speaker_settings;
     const auto held = own.settings ? own.settings->size() : 0;
     std::vector<std::string> outputs;
+    std::string first; // The first one, with its name shortened to fit.
     for (std::size_t c = 0; c < held; ++c)
         if (auto text = detail::outputs_words(own, facts.sample_rate, c, c + 1); !text.empty()) {
-            if (!facts.outputs.empty() && c >= facts.outputs.size())
-                text += " (not used by this filter)";
+            const std::string_view unused = !facts.outputs.empty() && c >= facts.outputs.size()
+                                                ? " (not used by this filter)"
+                                                : "";
+            if (outputs.empty()) {
+                HostOutputs shorter = own;
+                auto& name = (*shorter.settings)[c].name;
+                if (name.size() > most_name_adjusted) {
+                    std::size_t end = 0;
+                    while (const auto length =
+                               detail::utf8_character_length(std::string_view(name).substr(end))) {
+                        if (end + length > most_name_adjusted)
+                            break;
+                        end += length;
+                    }
+                    name.resize(end);
+                    name += "\u2026";
+                }
+                first = detail::outputs_words(shorter, facts.sample_rate, c, c + 1);
+                first += unused;
+            }
+            text += unused;
             outputs.push_back(std::move(text));
         }
     if (outputs.empty())
@@ -365,18 +393,20 @@ AdjustedWords adjusted_words(const HostWindowFacts& facts) {
         const auto next = (i == 0 ? "" : "; ") + outputs[i];
         words.whole += next;
         const auto after = and_more(outputs.size() - i - 1);
-        if (fits && i > 0 && words.text.size() + next.size() + after.size() > most_adjusted) {
+        if (i == 0) {
+            words.text = next.size() + after.size() > most_adjusted ? first : next;
+        } else if (fits && words.text.size() + next.size() + after.size() > most_adjusted) {
             words.text += and_more(outputs.size() - i);
             fits = false;
-        }
-        if (fits)
+        } else if (fits) {
             words.text += next;
+        }
     }
     return words;
 }
 
 std::string adjusted_words_room() {
-    // One output with every setting and a name of ordinary length.
+    // One output with every setting.
     std::string room = "Out 16, Left surround treble: muted, -24.0 dB, 50.00 ms (9600 samples), "
                        "inverted (not used by this filter)";
     return room.append(most_adjusted > room.size() ? most_adjusted - room.size() : 0, 'n');

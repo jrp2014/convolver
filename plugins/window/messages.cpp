@@ -171,7 +171,7 @@ bool get_menu(std::string_view& rest, Menu& m) {
     return count == 0 ? m.chosen == 0 : m.chosen < count;
 }
 template <class S, class Each> bool speaker_texts(S& s, Each&& each) {
-    return each(s.name, most_short) && each(s.text, most_name) && each(s.whole, most_name) &&
+    return each(s.name, most_short) && each(s.text, most_name) && each(s.whole, most_text) &&
            each(s.text_room, most_name) && each(s.reset, most_short) &&
            each(s.reset_help, most_name) && each(s.box, most_short) &&
            each(s.box_help, most_name) && each(s.yes, most_short) && each(s.no, most_short);

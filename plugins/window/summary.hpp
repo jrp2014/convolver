@@ -62,8 +62,9 @@ class Asking {
 // theirs by (view::message_announced), and the result of a load asked for
 // in this window, which a reader otherwise learns only by going to look
 // ("Loaded room.wav.", or the problem and its headline, also when it is
-// the problem already shown: the user asked again), with what it did to the
-// speakers. What a window opens with is not said.
+// the problem already shown: the user asked again). What a load did to the
+// speakers is said after it, also where another message has the headline.
+// What a window opens with is not said.
 class Said {
   public:
     // `report` as the window is told of it now. `load`: a load asked for
@@ -78,6 +79,7 @@ class Said {
 
   private:
     std::optional<view::TopMessage> shown_;
+    std::string noted_;  // HostReport::outputs_note as last read.
     bool opened_ = true; // Nothing has been shown yet.
     std::string words_;
     std::uint32_t count_ = 0;

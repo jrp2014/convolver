@@ -3207,6 +3207,22 @@ void says() {
     require(script.last("settings ").find(" said=4 ") != std::string::npos,
             "a problem that stayed was said again: " + script.last("settings "));
     shut(view, host);
+    // EDGE-20: what a load did to the speakers is said once, also under
+    // another message's headline.
+    auto report = plug.c.report();
+    require(report.has_value(), "no report");
+    convolver::window::Said said;
+    said.next(&*report, std::nullopt);
+    report->outputs_note = "Out 2 is no longer muted.";
+    for (int i = 0; i < 2; ++i)
+        said.next(&*report, std::nullopt);
+    require(said.count() == 1 && said.words() == "Warning: Out 2 is no longer muted.",
+            "a notice under a problem: " + said.words());
+    report->outputs_note = "Out 3 is no longer muted.";
+    said.next(&*report, false);
+    require(said.words() ==
+                "Problem: Could not load “notes.wav”. Warning: Out 3 is no longer muted.",
+            "a load's problem and what it did: " + said.words());
 }
 
 // Run one at a time, after the others.
