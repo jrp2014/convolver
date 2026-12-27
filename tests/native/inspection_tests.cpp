@@ -38,6 +38,11 @@ void text_file(const fs::path& p, const std::string& s) {
     if (!f)
         throw std::runtime_error("fixture write failed");
 }
+void write_bytes(const fs::path& path, const std::vector<unsigned char>& data) {
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    require(static_cast<bool>(f), "binary fixture write failed");
+}
 void wave(const fs::path& p, int rate, std::size_t channels, const std::vector<float>& samples) {
     AudioWriter w(p, {rate, channels}, OutputEncoding{Container::wav, SampleType::float32});
     w.write(samples);
@@ -474,13 +479,8 @@ void run(const fs::path& dir) {
     // A .pcm or .raw filter is mono little-endian float32 at the configuration's
     // rate: decoded, located when damaged, and flagged by portable-paths.
     {
-        const auto raw_bytes = [&](const char* name, const std::vector<unsigned char>& b) {
-            std::ofstream f(dir / name, std::ios::binary);
-            f.write(reinterpret_cast<const char*>(b.data()),
-                    static_cast<std::streamsize>(b.size()));
-        };
-        raw_bytes("drc.pcm", {0, 0, 0, 0x3f, 0, 0, 0x80, 0x3e}); // 0.5, 0.25
-        raw_bytes("cut.RAW", {0, 0, 0x80});
+        write_bytes(dir / "drc.pcm", {0, 0, 0, 0x3f, 0, 0, 0x80, 0x3e}); // 0.5, 0.25
+        write_bytes(dir / "cut.RAW", {0, 0, 0x80});
         text_file(dir / "raw.cfg", "44100 1 1 0\n0\n0\ndrc.pcm\n0\n0\n0\n");
         text_file(dir / "cut.cfg", "44100 1 1 0\n0\n0\ncut.RAW\n0\n0\n0\n");
         text_file(dir / "rawch.cfg", "44100 1 1 0\n0\n0\ndrc.pcm\n1\n0\n0\n");
@@ -505,7 +505,7 @@ void run(const fs::path& dir) {
         require(f.raw_encoding == RawEncoding{},
                 "inspection reports the raw filter's assumed sample type (f32le)");
         // Another sample type can be chosen: big-endian 24-bit integers here.
-        raw_bytes("s24.pcm", {0x40, 0, 0, 0xc0, 0, 0}); // 0.5, -0.5
+        write_bytes(dir / "s24.pcm", {0x40, 0, 0, 0xc0, 0, 0}); // 0.5, -0.5
         text_file(dir / "s24.cfg", "44100 1 1 0\n0\n0\ns24.pcm\n0\n0\n0\n");
         ConfigurationSelection s24;
         s24.raw_filter_encoding = {SampleType::pcm24, true};
@@ -571,11 +571,6 @@ void run(const fs::path& dir) {
     {
         const auto box = dir / "headered";
         fs::create_directory(box);
-        const auto bytes = [&](const char* name, const std::vector<unsigned char>& b) {
-            std::ofstream f(box / name, std::ios::binary);
-            f.write(reinterpret_cast<const char*>(b.data()),
-                    static_cast<std::streamsize>(b.size()));
-        };
         // Sun/NeXT AU, mono float32 at 44100 Hz: 1, 0.5, 0.25, 0.125 (big-endian).
         const std::vector<unsigned char> au{'.', 's', 'n',  'd',  0,    0,    0,    24, 0,    0,
                                             0,   16,  0,    0,    0,    6,    0,    0,  0xac, 0x44,
@@ -584,7 +579,7 @@ void run(const fs::path& dir) {
         InspectionOptions portable;
         portable.profile = InspectionProfile::portable_paths;
         for (const auto* name : {"sun.raw", "sun.PCM"}) {
-            bytes(name, au);
+            write_bytes(box / name, au);
             text_file(box / "sun.cfg", std::string("44100 1 1 0\n0\n0\n") + name + "\n0\n0\n0\n");
             const auto report = inspect_configuration(box / "sun.cfg", portable);
             const auto& f = report.configurations.at(0).paths.at(0);
@@ -609,7 +604,7 @@ void run(const fs::path& dir) {
                 for (int k = 0; k < 4; ++k)
                     b.push_back(static_cast<unsigned char>(word >> (8 * k)));
             }
-            bytes(name, b);
+            write_bytes(box / name, b);
             text_file(box / "first.cfg", std::string("44100 1 1 0\n0\n0\n") + name + "\n0\n0\n0\n");
             const auto impulse = load_configuration(box / "first.cfg").paths.at(0).impulse;
             require(impulse.size() == 4096 && impulse[0] == std::bit_cast<float>(first) &&
@@ -619,11 +614,12 @@ void run(const fs::path& dir) {
         // Markers libsndfile does not report as recognised (BW64, an AU in an
         // encoding it lacks) still make the file a sound file: an error that
         // explains itself, not header bytes read as coefficients.
-        bytes("bw.raw", {'B', 'W', '6', '4', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 0, 0, 0, 0});
-        bytes("unknown.raw", {'.', 's', 'n', 'd', 0,    0,    0, 24, 0, 0, 0, 4, 0, 0,
-                              0,   99,  0,   0,   0xac, 0x44, 0, 0,  0, 1, 0, 0, 0, 0});
+        write_bytes(box / "bw.raw",
+                    {'B', 'W', '6', '4', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 0, 0, 0, 0});
+        write_bytes(box / "unknown.raw", {'.', 's', 'n', 'd', 0,    0,    0, 24, 0, 0, 0, 4, 0, 0,
+                                          0,   99,  0,   0,   0xac, 0x44, 0, 0,  0, 1, 0, 0, 0, 0});
         // A recognised header that cannot be read is an error that explains itself.
-        bytes("broken.raw", {'.', 's', 'n', 'd', 0, 0, 0, 0, 0, 0, 0, 0});
+        write_bytes(box / "broken.raw", {'.', 's', 'n', 'd', 0, 0, 0, 0, 0, 0, 0, 0});
         for (const auto* name : {"broken.raw", "bw.raw", "unknown.raw"}) {
             text_file(box / "broken.cfg",
                       std::string("44100 1 1 0\n0\n0\n") + name + "\n0\n0\n0\n");

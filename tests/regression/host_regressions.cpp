@@ -134,25 +134,28 @@ template<typename SampleT> static void vst_case(const char* name, const ConvertS
     const bool delayed = !std::strcmp(name, "delays");
     if (delayed) {
         mixer.input_delay[0] = 1;
-        delay[0][0] = 0.375f;
+        delay[0][0] = 0.875f;
         mixer.output_delay[1] = 2;
-        output[1][7] = -0.5f;
+        output[1][7] = 0.625f;
+        output[1][0] = -0.375f;
     }
     const bool null_output = !std::strcmp(name, "null_output");
     if (null_output) outputs[1] = NULL;
     VSTIO<SampleT, float> io(inputs, outputs, &converter, &converter);
     DWORD processed = 0, generated = 0;
     io.TransferFrame(mixer, input, output, 0.5f, 1, processed, generated, delay, 1);
-    equal(input[0][1], 0.375, "preserve first input before writing output");
+    equal(input[0][1], delayed ? 0.875 : 0.375, "preserve first input before writing output");
     equal(input[1][1], disconnected ? 0 : -0.125, "preserve second input or provide silence");
     const bool additive = !std::strcmp(name, "accumulate");
     equal(outputs[0][0], additive ? 10.25 : 0.25, "first output");
-    if (!null_output) equal(outputs[1][0], additive ? 19.5 : -0.5, "second output");
+    if (delayed) equal(outputs[1][0], 0.625, "wrapped output delay");
+    else if (!null_output) equal(outputs[1][0], additive ? 19.5 : -0.5, "second output");
     equal(processed, (disconnected ? 1 : 2) * sizeof(SampleT), "VST input byte count");
     equal(generated, (null_output ? 1 : 2) * sizeof(SampleT), "VST output byte count");
     io.TransferFrame(mixer, input, output, 1.0f, 2, processed, generated, delay, 2);
     equal(input[0][2], delayed ? 0.375 : -0.75, "advance first input cursor");
     equal(input[1][2], disconnected ? 0 : 0.25, "advance second input or provide silence");
+    if (delayed) equal(outputs[1][1], -0.375, "advance delayed output across wrap");
     equal(processed, (disconnected ? 2 : 4) * sizeof(SampleT), "VST second input byte count");
     equal(generated, (null_output ? 2 : 4) * sizeof(SampleT), "VST second output byte count");
 }

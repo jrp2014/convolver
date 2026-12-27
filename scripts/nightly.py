@@ -117,18 +117,8 @@ CHANGES_LISTED = 50
 def changed_paths(api, repository, old, new):
     """Files changed on main from old to new (both names of a rename), or
     None when GitHub cannot list them (not an ancestor, too many files)."""
-    comparison = api(f'/repos/{repository}/compare/{old}...{new}')
-    if comparison.get('status') not in ('ahead', 'identical'):
-        return None
-    files = comparison.get('files') or []
-    if len(files) >= ci_scope.COMPARE_LIMIT:
-        return None
-    paths = set()
-    for entry in files:
-        paths.add(entry['filename'])
-        if entry.get('previous_filename'):
-            paths.add(entry['previous_filename'])
-    return paths
+    paths = ci_scope.changed_between(repository, old, new, api=api)
+    return None if isinstance(paths, str) else paths
 
 
 def code_changed(paths):

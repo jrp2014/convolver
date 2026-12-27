@@ -45,7 +45,7 @@ struct Fixture {
     size_t pos = 0;
     int maxRead = 1000000, readFailure = 0, writeFailure = 0, closeFailure = 0;
     bool rateMismatch = false, channelsMismatch = false, binaryFailure = false, engineFailure = false;
-    unsigned binaryCalls = 0, constructions = 0, processes = 0, lastFrames = 0;
+    unsigned binaryCalls = 0, constructions = 0, processes = 0, partitionedCalls = 0;
     unsigned partitions = 0, configurations = 1;
     DWORD padded = 8, block = 4;
     sf_count_t ir = 3;
@@ -88,7 +88,7 @@ template<class T> struct Engine {
     ChannelPaths Mixer;
     std::vector<float> history;
     DWORD process(InterleavedIO<T>& io,DWORD count) {
-        ++fixture.processes; fixture.lastFrames=count;
+        ++fixture.processes;
         if(fixture.engineFailure) return 0;
         const size_t delay=fixture.block+fixture.inputDelay+fixture.outputDelay;
         for(DWORD i=0;i<count;++i) {
@@ -101,8 +101,8 @@ template<class T> struct Engine {
         }
         return count*sizeof(float);
     }
-    DWORD doConvolution(InterleavedIO<T>& io,DWORD count,float) {fixture.partitions=0;return process(io,count);}
-    DWORD doPartitionedConvolution(InterleavedIO<T>& io,DWORD count,float) {return process(io,count);}
+    DWORD doConvolution(InterleavedIO<T>& io,DWORD count,float) {return process(io,count);}
+    DWORD doPartitionedConvolution(InterleavedIO<T>& io,DWORD count,float) {++fixture.partitionedCalls;return process(io,count);}
 };
 template<class T> struct ConvolutionList {
     Engine<T> engine;
@@ -162,12 +162,14 @@ int main() {
         reset();check(run(1,L"4097")!=0 && fixture.constructions==0,"partition guard");
         reset();check(run(4,L"0")!=0,"zero chunk count");
         for(unsigned arg: {5u,6u,7u,8u}) {reset();check(run(arg,L"invalid")!=0,"invalid format");}
-        for(unsigned n: {0u,1u,3u,8u,16u,19u}) for(unsigned partitions: {0u,2u}) for(int chunk: {1,3,100}) {
+        for(unsigned n: {0u,1u,3u,8u,16u,19u}) for(unsigned partitions: {0u,1u,2u}) for(int chunk: {1,3,100}) {
             reset();fixture.source.assign(n,0);if(n)fixture.source[n-1]=1;fixture.maxRead=chunk;
             check(run(1,std::to_wstring(partitions))==0,"stream success");
+            check(fixture.partitions==(partitions?partitions:1),"engine partition count");
             check(fixture.written.size()==(n?n+9:0),"exact output length including tail");
             check(fixture.binaryCalls==2,"binary stdio");
             if(n) {
+                check(fixture.processes && fixture.partitionedCalls==(partitions?fixture.processes:0),"partition dispatch");
                 check(fixture.written[n+6]==1 && fixture.written[n+7]==2 && fixture.written[n+8]==3,"last impulse tail");
                 check(fixture.written[0]==0,"leading latency");
             } else check(fixture.processes==0,"empty input engine call");

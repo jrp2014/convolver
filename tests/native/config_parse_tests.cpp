@@ -11,13 +11,14 @@ using namespace convolver::detail;
 namespace {
 using ::convolver::test::require;
 // Returns the error, or fails if parsing succeeds.
-ConfigurationError rejected(std::string_view text) {
+ConfigurationError rejected(std::string_view text, const char* name = "t.cfg") {
     try {
-        parse_configuration_text(text, "t.cfg");
+        parse_configuration_text(text, name);
     } catch (const ConfigurationError& e) {
         return e;
     }
-    throw std::runtime_error("expected parse failure: " + std::string(text));
+    throw std::runtime_error(std::string("expected parse failure for ") + name + ": " +
+                             std::string(text));
 }
 void located(std::string_view text, std::size_t line, std::size_t column, const char* message) {
     const auto e = rejected(text);
@@ -191,12 +192,7 @@ int main() {
         // DIAG-22: a plug-in preset given as a filter is named as one, not
         // read as a list whose first entry is its XML declaration.
         const auto preset = [](std::string_view content, const char* name) {
-            try {
-                parse_configuration_text(content, name);
-            } catch (const ConfigurationError& e) {
-                return advice_of(e);
-            }
-            throw std::runtime_error(std::string("a preset was parsed: ") + name);
+            return advice_of(rejected(content, name));
         };
         const std::string plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist "
                                   "PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"\">\n<plist "
