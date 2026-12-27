@@ -2115,9 +2115,10 @@ void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
             const Setting& s = settings_[latency_];
             for (HWND control : {s.label, s.control, s.value})
                 font(control, small_);
-            if (s.control)
+            if (s.control && gain_mode_ != SIZE_MAX)
                 SendMessageW(s.control, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1),
-                             std::max(px(button_height), extent(body_, L"Xg").cy + px(8)) - px(6));
+                             SendMessageW(settings_[gain_mode_].control, CB_GETITEMHEIGHT,
+                                          static_cast<WPARAM>(-1), 0));
         }
         // VST3-21: Gain mode's value is the note under the Gain row, in the
         // small type arrange() measures it in, as Mix's note is.

@@ -3942,16 +3942,19 @@ void window_resizing() {
         show_workspace(shown, convolver::view::Workspace::response);
     }
 
-    // Shorter than the content: the plot gives up height first, down to
-    // its least, and every control stays inside the window.
+    // Shorter than the content: the plot gives up height first, and the
+    // workspace scrolls only once the plot is at its least; every control
+    // stays inside the window.
     ViewRect shortest(0, 0, units(760), 10);
     require(view->checkSizeConstraint(&shortest) == kResultTrue && shortest.getHeight() <= least,
             "resizing: wider is not shorter at least");
     require(view->onSize(&shortest) == kResultTrue, "resizing: onSize short");
     pump();
     const RECT short_window = own_rect(shown);
-    require(height_of(short_window) == shortest.getHeight() &&
-                std::abs(height_of(own_rect(plot)) - units(convolver::view::least_plot)) <= 1 &&
+    const int plot_short = height_of(own_rect(plot)),
+              plot_least = units(convolver::view::least_plot);
+    require(height_of(short_window) == shortest.getHeight() && plot_short >= plot_least - 1 &&
+                (!scrolls(item(shown, win::workspace_pane)) || plot_short <= plot_least + 1) &&
                 own_rect(setting(shown, 3, win::label)).bottom <= short_window.bottom,
             "resizing: at the least height, window " + std::to_string(height_of(short_window)) +
                 ", plot " + std::to_string(height_of(own_rect(plot))));

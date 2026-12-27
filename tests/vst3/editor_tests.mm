@@ -1156,13 +1156,19 @@ void window(const std::filesystem::path& picture) {
                     "resizing: another view is " + std::to_string(NSHeight(response.frame)) +
                         " high in " + std::to_string(NSHeight(response_scroll.contentView.bounds)));
         }
-        // At the least height the plot gives up height first, then the
-        // workspace scrolls; it is the same whatever the workspace shows.
+        // At the least height the plot gives up height first; the workspace
+        // scrolls only once the plot is at its least. It is the same
+        // whatever the workspace shows.
         ViewRect shortest(0, 0, 760, 10);
         require(view->checkSizeConstraint(&shortest) == kResultTrue &&
                     view->onSize(&shortest) == kResultTrue,
                 "resizing: shortest");
-        require(std::abs(NSHeight(response.plot.frame) - convolver::view::least_plot) < 1 &&
+        const CGFloat plot_short = NSHeight(response.plot.frame);
+        const BOOL whole_response = NSHeight(response.frame) <=
+                                    NSHeight(response.enclosingScrollView.contentView.bounds) + 1;
+        require(plot_short > convolver::view::least_plot - 1 &&
+                    plot_short < NSHeight(plot_opened) &&
+                    (whole_response || plot_short < convolver::view::least_plot + 1) &&
                     std::abs(NSHeight(shown.frame) - shortest.getHeight()) < 1,
                 "resizing: at the least height, view " + text(NSStringFromRect(shown.frame)) +
                     ", plot " + text(NSStringFromRect(response.plot.frame)));
