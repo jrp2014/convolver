@@ -83,9 +83,6 @@ What this run left open:
   Q8 in both.
 - **Not observed:** the window closed during an analysis, which finished too
   quickly, and Undo after choosing Manual in Logic Pro.
-- **Windows by hand.** When this page was written the 1.5.0 window had not
-  been used in a host on Windows. The installers were upgraded, run and
-  removed only by the [automatic checks](#installation-upgrade-uninstall-and-download).
 - **One name cut short.** In the picture of Response's Decay view with Show
   Bands, the first curve's name reads "Front left, all frequencie": the names
   beside the plot get at most 110 points on macOS, whatever the window's
@@ -186,6 +183,48 @@ Candidate 1.5.0 (`5c2f99ef211b`), upgrade from 1.4.99.
 - J1. Did every Convolver window and Status stay free of Audio fault (orange)? If not, fail and say in which part. **ok** No Audio fault observed in host windows or Status. Orange rate mismatch was the expected test.
 
 </details>
+
+### Windows by hand
+
+jrp's checks from 23:07 to about 23:38 UTC the same evening, with the
+unsigned x64 setup of the candidate run (its SHA-256 is the one under
+[Files](#files)), on Windows 11 Pro for Workstations 26H2 (26300.10251) in an
+Arm virtual machine, whose x64 emulation ran REAPER 7.86 and Audacity 3.7.9,
+on one display at 200% scaling. Playback, meters, project files and the project
+Undo went through REAPER's scripting interface; the window was worked on the
+desktop. The steps are Q1 to Q9 and P1 to P5 of
+[host testing](../../develop/host-testing.md#the-windows-window-in-a-host).
+
+- **Installer.** Setup upgraded the installed 1.4.99.
+- **Passed in REAPER:** the opening layout and the echo (Q1); a wrong-rate
+  file refused while the echo played on, and recovery by the keyboard with the
+  focus still on Choose Filter (Q2); scrolling to the last line of Technical
+  details (Q3); Return, both Escapes, Undo and closing with a number typed,
+  which kept it (Q4); Tab both ways without a trap, Space on the buttons, and
+  Space on the Gain slider starting REAPER (Q5); the window's size after
+  closing it and after the project was reopened (Q7; REAPER itself was not
+  restarted); Plot options by the keyboard (Q8); and Solo, a −12 dB trim,
+  a 20 ms delay, silent Bypass with **Never play unfiltered sound** ticked,
+  and all three settings back with the project (Q9). No click was heard, but
+  the change fell in quiet audio.
+- **Passed elsewhere:** still text and the tooltip (P1); 200% scaling, with no
+  second display to move to (P2); the whole window, the echo and moving meters
+  in Audacity (P4); and the installed Convolver Doctor, which reported nothing
+  needing attention and hid the account's paths (P5).
+- **Narrator, a partial failure** (P3). It read Gain and Mix in dB and percent
+  wet, Response's controls and the plot, each refusal once without moving the
+  focus, "Diagnostics copied", and Plot options with its ticked and disabled
+  items. After **Copy Data** it did not say "Data copied" in three tries, one
+  of them with no refusal showing, though the data was on the clipboard. The
+  cause is not known (VST3-53 in [TODO](../../../TODO.md)). NVDA was not
+  installed.
+- **Small sizes, qualified** (Q6). Wide, the plot grew and the rows stayed
+  readable. Near 560 × 640 points REAPER put scroll bars of its own around the
+  window, and Bypass, the number boxes and Latency had to be scrolled to.
+  Convolver asks for at least 560 points of width and the height its controls
+  need; whether REAPER gave it less was not measured (PLUG-133).
+
+The separate 32-bit Convolver Doctor and the 32-bit package were left out.
 
 ### The Linux window, by architecture
 

@@ -99,7 +99,7 @@ pre-commit runs it whenever the file changes.
   no host was seen to meet either.
 - **Copy Diagnostics**, **Plot options** and the copy button beside a problem
   keep their names after a copy. "Copied" now appears beside the button, and
-  VoiceOver and Narrator say it.
+  VoiceOver and Narrator say it, though Narrator not yet after **Copy Data**.
 - On Windows, the window opens at the right size on a monitor scaled
   differently from the main one; Recent Filters and Response's choices are
   saved even when another program holds their file for a moment; and **Copy
@@ -169,18 +169,20 @@ pre-commit runs it whenever the file changes.
   Audacity, and the Linux packages in a desktop host.
 - <!-- full releases --> Not verified on this release's files, and to follow
   it: an independent walkthrough of the guides by someone outside the
-  project; listening in any host;
-  VoiceOver on macOS and a screen reader on Windows; Audacity; the stereo and crossover journeys in a host;
+  project; long listening in any host;
+  VoiceOver on macOS and a screen reader on Windows other than Narrator; Audacity on macOS; the stereo and crossover journeys in a host;
   a 7.1.4 or 9.1.6 track in a host (12 or 16 channels, checked only by
   automated tests); the window's Processing time figures in a host;
-  every place the keyboard reaches in the window, in a host, on macOS and on Windows;
-  the speakers' Mute, Solo and other settings in a host on Windows;
-  the window resized by dragging, in REAPER; the window near the bottom of the screen, on macOS;
+  every place the keyboard reaches in the window, in a host, on macOS;
+  the window resized by dragging, in REAPER on macOS; the window near the bottom of the screen, on macOS;
   Routing's columns after a move to a monitor with another scale;
   closing the window while Response is still working out a filter; the 32-bit Windows plug-in in a host, by hand; the gain reduction meter in Studio One; foobar2000, Pedalboard and
   Qtractor with this release's packages, as their fixes were checked on
   test builds; and GarageBand's Latency changes and recent files ([checks
   left]({base}/blob/{tag}/docs/project/status.md#checks-left-before-publication)).
+- On Windows, Narrator does not say "Data copied" after **Copy Data** in
+  Response's **Plot options**, though the data is copied and "Copied" shows
+  beside the button.
 - <!-- generated -->
 - In Ardour, a crossover cannot play in the VST3
   plug-in; on Linux use the LV2 plug-in on a Flexible-I/O track
@@ -217,6 +219,15 @@ pre-commit runs it whenever the file changes.
   sound** ticked, and the trim, delay and that tick back with a saved project;
   and Undo after choosing Manual going back to the earlier Gain in REAPER. In
   Logic Pro that Undo was not tried.
+- <!-- full releases --> The x64 Windows installer and its VST3 plug-in were
+  also tried by hand, on Windows 11 on Arm at 200% scaling: an upgrade from
+  1.4.99; in 64-bit REAPER 7.86 the window's keys, Undo, a refused filter,
+  **Solo**, a trim and a delay, silent Bypass with **Never play unfiltered
+  sound** ticked, those settings back with a saved project, and Narrator; an
+  example played in 64-bit Audacity 3.7.9; and the installed Convolver Doctor.
+  These add to the automatic checks; they are not the full host test that the
+  Mac installers had, so the known limitations still list Windows as without
+  one.
 - The Linux window was used on an Ubuntu 26.04 desktop in a virtual machine, in REAPER 7.86 and
   Ardour 9.0, with Qt 6 and with GTK 4, in a build of this release's source
   for 64-bit Arm rather than the x86-64 package: the keyboard, Undo in REAPER,

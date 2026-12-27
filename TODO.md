@@ -59,6 +59,7 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-99**, **PLUG-124**, **AU-25** | Host checks for smaller Mac diagnostic buttons and Windows mixed-DPI opening size, plus REAPER Audio Unit keys | PLUG-99 and PLUG-124 code and tests are in; AU-25 needs a REAPER check on a Mac first |
 | **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
 | **PLUG-132** | Whole curve names beside the plot | Small; seen in 1.5.0's smoke test |
+| **VST3-53**, **PLUG-133** | Narrator after Copy Data, and REAPER's scroll bars around a small window | Found on Windows in 1.5.0's host checks; each needs its cause shown first |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -140,6 +141,21 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   points, whatever the window's width, and `plugins/vst3/editor_win_plot.cpp`
   has the same limit, not yet seen to cut one. **Done when** each name is whole or
   ends in an ellipsis, on macOS and Windows, at the smallest and a wide window.
+- [ ] **VST3-53 — Narrator says nothing after Copy Data.** On 1.5.0 in REAPER
+  on Windows, choosing **Copy Data** in **Plot options** (PLUG-111) copied the
+  data, but Narrator did not say "Data copied" in three tries; it does say
+  "Diagnostics copied"
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
+  `vst3.editor` sees the announcement sent, so the cause is not shown. To
+  check first: whether Narrator drops it as the menu closes and the focus goes
+  back to Plot options, which Copy Diagnostics does not do. **Done when**
+  Narrator says it in REAPER after a choice by the keyboard and by the mouse.
+- [ ] **PLUG-133 — REAPER's scroll bars around a small window on Windows.** At
+  200% scaling, near 560 by 640 points, REAPER put its own scroll bars around
+  the window, and Bypass, the number boxes and Latency had to be scrolled to
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#windows-by-hand)).
+  **Done when** the size REAPER gives the window there is known, and either
+  Bypass and the settings stay in reach or the guide says what REAPER does.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
