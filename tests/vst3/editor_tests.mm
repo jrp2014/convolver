@@ -1424,6 +1424,7 @@ void first_view(const std::filesystem::path& picture) {
     };
     CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
 
+    setenv("CONVOLVER_TRACE_FIT", "1", 1);
     // Nothing loaded: what to do first, its two buttons in a row under the
     // words, and nothing to choose in Response.
     shown.examplesFolder = @(CONVOLVER_TRY_EXAMPLES_DIR);
@@ -1510,6 +1511,7 @@ void first_view(const std::filesystem::path& picture) {
                std::to_string(NSHeight(workspace.contentView.bounds));
     };
     const std::string places_then = places();
+    unsetenv("CONVOLVER_TRACE_FIT");
     const CGFloat plot_then = NSHeight(response.plot.frame);
     const CGFloat headline_then = NSMinY(in_view(response.headlineField));
     [response chooseOption:response.showsItem.submenu.itemArray[1]];

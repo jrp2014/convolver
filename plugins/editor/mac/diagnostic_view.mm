@@ -1283,6 +1283,20 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self layoutSubtreeIfNeeded];
     // What is in view now, held until the size, the message or the
     // workspace changes.
+    if (getenv("CONVOLVER_TRACE_FIT")) {
+        std::string parts;
+        for (NSView* v in _responseWorkspace.subviews.firstObject.subviews)
+            parts += std::string(" ") + v.className.UTF8String + (v.hidden ? "-" : "+") +
+                     std::to_string(static_cast<int>(NSHeight(v.frame)));
+        fprintf(stderr,
+                "fit %lu change %d held %d refill %d drawn %d top %.0f measured %.0f plot %.0f "
+                "now %.0f fitting %.0f response %.0f in %.0f message '%s' view %d:%s\n",
+                static_cast<unsigned long>(_fitCount), static_cast<int>(change), held == YES,
+                refill == YES, drawn == YES, top, workspace, f.plot, _responseWorkspace.plotHeight,
+                workspaces_.fittingSize.height, NSHeight(_responseWorkspace.frame),
+                NSHeight(workspaceScroll_.contentView.bounds), response.message.c_str(),
+                static_cast<int>(response.view), parts.c_str());
+    }
     laid_ = f;
     laid_->explanation = scrollHeight_.constant;
     laid_->plot = plot ? _responseWorkspace.plotHeight : 0;
