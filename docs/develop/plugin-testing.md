@@ -517,8 +517,8 @@ the words for Filter only their room and takes it back, that More's first
 line scrolls into view, that the cues at the workspace's edges show exactly
 while it has more there, Latency's line at the foot (on Windows, its place
 in the Tab order too), and the notice once blocks have run late, which
-Clear Peaks ends. For that it plays blocks of one frame at 96 kHz, which no
-computer keeps up with every time. The main window tests do the same for
+Clear Peaks ends. For that it plays blocks of one frame at 96 kHz, which
+leaves fast computers late too. The main window tests do the same for
 the words that Mix and Bypass bring. The Windows test reads the fade's pixels, but not under Wine, which misplaces
 see-through child windows: the window draws a line there, as in high
 contrast.
