@@ -79,8 +79,9 @@ VST3 plug-ins, `Convolver.vst3`
 **Crossover safety.** Convolver can mute the outputs to protect your
 speakers. The host's own bypass can send full-range audio to individual
 drivers, and so can Convolver's Bypass and Mix with a crossover it [cannot
-recognise](crossovers-and-bypass.md#what-convolver-cannot-recognise). Don't use them
-while checking the [routing](plugin-settings.md#bypass).
+recognise](crossovers-and-bypass.md#what-convolver-cannot-recognise). Don't use them,
+unless [Never play unfiltered sound](crossovers-and-bypass.md#never-play-unfiltered-sound)
+is ticked, while checking the [routing](plugin-settings.md#bypass).
 
 <details markdown="1">
 <summary>Other causes, channel exceptions and log messages</summary>
@@ -93,6 +94,8 @@ while checking the [routing](plugin-settings.md#bypass).
 | No filter is loaded, and the input and output counts differ (a crossover, for example) | Choose a filter in Convolver's window, or load a preset |
 | The project was saved after its first filter failed | Choose or load a matching filter |
 | Bypass is on, and the filter's input and output counts differ or it does not feed every output from its own input | Switch bypass off ([bypass](plugin-settings.md#bypass)) |
+| Bypass is on, or no filter is loaded, and **Never play unfiltered sound** is ticked | Switch bypass off or choose a filter ([that box](crossovers-and-bypass.md#never-play-unfiltered-sound)) |
+| Only some speakers are silent: one is muted, or another is soloed | In Convolver's window choose **Show: Speakers**, untick **Mute** or press **Clear Solo** ([line up speakers](line-up-speakers.md)). Where Convolver has no window, load the filter in a new instance |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | The window says “The filter produces no sound” or Status says “The filter plays as silence” | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |

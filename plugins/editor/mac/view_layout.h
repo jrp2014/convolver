@@ -5,8 +5,19 @@
 #pragma once
 #include "window_model.hpp"
 #import <AppKit/AppKit.h>
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
+
+#ifndef CONVOLVER_FLIPPED_VIEW
+#error                                                                                             \
+    "CONVOLVER_FLIPPED_VIEW names the window's container class; each format's CMakeLists.txt defines it."
+#endif
+// PLUG-110: a container laid out from the top, the document of the window's
+// scroll views, so what they hold starts at their top (diagnostic_view.mm).
+@interface CONVOLVER_FLIPPED_VIEW : NSView
+@end
 
 namespace convolver::view {
 
@@ -108,6 +119,21 @@ inline NSTextField* wrapping(NSFont* font, NSColor* colour, CGFloat wide) {
     return text;
 }
 
+// The height of the longest of `texts` in `field` at its width.
+inline CGFloat tallest(NSTextField* field, const std::vector<std::string>& texts) {
+    NSString* shown = field.stringValue;
+    CGFloat most = 0;
+    for (const auto& text : texts) {
+        field.stringValue = ns(text);
+        most = std::max(
+            most, ceil([field.cell cellSizeForBounds:NSMakeRect(0, 0, field.preferredMaxLayoutWidth,
+                                                                CGFLOAT_MAX)]
+                           .height));
+    }
+    field.stringValue = shown;
+    return most;
+}
+
 // Adds `part` to the end of `text`, with a paragraph style where one is given.
 inline void append_text(NSMutableAttributedString* text, NSString* part, NSFont* font,
                         NSColor* colour, NSParagraphStyle* style = nil) {
@@ -125,6 +151,14 @@ inline void say(NSView* view, NSString* words, NSAccessibilityPriorityLevel prio
         view, NSAccessibilityAnnouncementRequestedNotification,
         @{NSAccessibilityAnnouncementKey : words,
           NSAccessibilityPriorityKey : @(priority)});
+}
+
+// Escape alone, pressed: it cancels what is typed in a box.
+inline bool plain_escape(NSEvent* event) {
+    return event.type == NSEventTypeKeyDown &&
+           !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                                    NSEventModifierFlagOption | NSEventModifierFlagShift)) &&
+           [event.charactersIgnoringModifiers isEqualToString:@"\033"];
 }
 
 // A disclosure triangle, named for VoiceOver by the words beside it.

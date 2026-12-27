@@ -1074,7 +1074,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     std::optional<HeldFilter> partner;         // EDGE-4: and the one it is compared with.
     HostBankHead comparison;
     HostOutputs speakers; // EDGE-20: outputs(), once accepted.
-    std::string speakers_note;
+    HostOutputsNote speakers_note;
     try {
         const int filters = (state.configuration ? 1 : 0) + (state.list ? 1 : 0) +
                             (state.bank ? 1 : 0) + (state.failed ? 1 : 0);
@@ -1321,8 +1321,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             saved_failure = std::move(f);
         }
         speakers_note =
-            detail::outputs_load_note(outputs_, speakers, held_.chosen.filter.get(), filter.get(),
-                                      request.kind != HostRequestKind::session);
+            detail::outputs_load_note(outputs_note_, outputs_, speakers, held_.chosen.filter.get(),
+                                      filter.get(), request.kind != HostRequestKind::session);
         if (host && install) {
             // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
             // suit plays silence, with no dry share and no bypass, as a
@@ -1425,7 +1425,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                   std::is_nothrow_move_assignable_v<HostRequest> &&
                   std::is_nothrow_move_assignable_v<std::optional<OfferedName>> &&
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
-                  std::is_nothrow_move_assignable_v<Advice>);
+                  std::is_nothrow_move_assignable_v<Advice> &&
+                  std::is_nothrow_move_assignable_v<HostOutputsNote>);
     // PLUG-72: what is kept and how it plays (kept_failure, below, is built
     // only from a filter). load() refuses state that records a failed load
     // and holds a filter, so failed_load_ is never set with one.

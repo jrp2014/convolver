@@ -8,6 +8,7 @@
 // with a scrollable workspace between the header and playback controls.
 #pragma once
 #include "host_report.hpp"
+#import "outputs_workspace.h"
 #import "response_workspace.h"
 #import "setting_rows.h"
 #import <AppKit/AppKit.h>
@@ -65,6 +66,9 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // alone; a format sets both after init.
 @property(copy, nonatomic, nullable) ConvolverMeterSource meterSource;
 @property(copy, nonatomic, nullable) ConvolverMeterReset meterReset;
+// EDGE-20: carries out what the user does to the outputs in Speakers, and
+// answers why it did not; a format sets it after init.
+@property(copy, nonatomic, nullable) ConvolverOutputEdit outputEdit;
 // EDGE-2 step 7: where Response reads the analysis of the playing filter,
 // at each refresh while it is shown, and what stops an analysis once it is
 // not (another workspace, the window closing). Without `responseSource`
@@ -137,15 +141,15 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // The workspace bar: a segmented control after "Show:", Response, Speakers
 // and Details (decision 24), and the three workspaces, one shown at a time.
 // The window opens on Response; the workspace chosen is remembered for the
-// library's session. Speakers' segment carries a warning symbol while
-// samples have gone over full scale.
+// library's session. Speakers' segment carries a warning sign while
+// samples have gone over full scale, or a dot while an output is muted.
 @property(readonly, nonatomic) NSSegmentedControl* workspaceBar;
 @property(readonly, nonatomic) CONVOLVER_RESPONSE_WORKSPACE* responseWorkspace;
 // PLUG-119: whether the workspace has more above and below what it shows,
 // as the cues at its edges say; for the tests.
 @property(readonly, nonatomic) BOOL moreAbove;
 @property(readonly, nonatomic) BOOL moreBelow;
-@property(readonly, nonatomic) NSView* speakersWorkspace;
+@property(readonly, nonatomic) CONVOLVER_OUTPUTS_WORKSPACE* speakersWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
 // Shows the bar's `segment`, as clicking it does.
 - (void)showWorkspace:(NSInteger)segment;
@@ -203,15 +207,6 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // In Details, Host and signal: one label and one value (value and note) per fact.
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioLabels;
 @property(readonly, nonatomic) NSArray<NSTextField*>* audioValues;
-// PLUG-10, PLUG-102: Speakers: the summary (the loudest peak and the
-// samples over full scale, on one line), one row for each output (its
-// speaker and level, then what feeds it), a slot of fixed height that says
-// what the levels measure, or what to do once samples went over full
-// scale, and Clear Peaks beside the summary.
-@property(readonly, nonatomic) NSTextField* outputSummaryField;
-@property(readonly, nonatomic) NSTextField* outputAdviceField;
-@property(readonly, nonatomic) NSTextField* outputRowsField;
-@property(readonly, nonatomic) NSButton* clearPeaksButton;
 // In Details, the instance, file, software and log lines and their
 // disclosure button, with Copy Diagnostics and Show Log on the same row.
 @property(readonly, nonatomic) NSButton* referenceButton;

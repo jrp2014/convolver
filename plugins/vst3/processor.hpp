@@ -209,6 +209,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     void chosen_gain_mode(GainMode) override;
     bool chosen_manual_gain(const TakenGain&) override;
     LoadAnswer load_chosen(const ChosenLoad&) override;
+    OutputEdited edit_outputs(const OutputEdit&) override;
     std::uint64_t restored_at() const noexcept override {
         return restored_at_.load();
     }
@@ -567,6 +568,10 @@ class Controller final : public Steinberg::Vst::EditController,
     // is shown an edit of Latency that keeps its value instead (VST3-17).
     // `reloaded`: ChosenLoad::reloaded.
     bool load_file(const std::string& path, bool reloaded = false);
+    // EDGE-20: what the user did to the outputs in the window. Why it changed
+    // nothing, for the window to say; empty when it was carried out. The host
+    // is told that the project changed, but for solo, which is never saved.
+    Advice edit_outputs(const OutputEdit&);
     // PLUG-112: the processor's stamp of the last restore it accepted
     // (PairView::restored_at); 0 before any, and for an unpaired controller.
     // The Linux window's requests arrive later than they were made, and one
@@ -648,6 +653,9 @@ class Controller final : public Steinberg::Vst::EditController,
     // PLUG-26 and VST3-17 after an accepted file: a preset's settings as
     // edits, and the project marked changed.
     void accepted_file(const LoadAnswer&);
+    // The state the host saves holds something new that none of its
+    // parameters shows.
+    void project_changed();
     mutable std::mutex bridge_lock_;
     std::shared_ptr<Bridge> bridge_; // Null while unpaired.
     // VST3-27, under bridge_lock_: the current connection's number

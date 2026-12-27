@@ -6,6 +6,7 @@
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -84,7 +85,7 @@ Advice output_settings_error(const std::vector<HostOutputSettings>& outputs) {
                 const auto by = trim_text(o.trim_db);
                 why.cause = "Trim only lowers a speaker.";
                 why.fix = "To raise this one by " + by + ", lower the others by " + by +
-                          " and raise Gain by " + by + ".";
+                          " and raise Gain, in Manual, by " + by + ".";
             } else {
                 why.fix = "Enter a trim in that range, or mute the output.";
             }
@@ -103,6 +104,123 @@ Advice output_settings_error(const std::vector<HostOutputSettings>& outputs) {
                     .fix = "Enter a shorter name."};
     }
     return {};
+}
+
+namespace {
+bool of_one_output(OutputEdit::Kind kind) noexcept {
+    return kind <= OutputEdit::Kind::reset;
+}
+// `s` without what aligns the speaker.
+HostOutputSettings named_only(const HostOutputSettings& s) {
+    HostOutputSettings kept;
+    kept.name = s.name;
+    return kept;
+}
+} // namespace
+
+HostOutputs edited(HostOutputs outputs, const OutputEdit& edit) {
+    using Kind = OutputEdit::Kind;
+    const auto c = edit.output;
+    auto setting = settings_of(c, outputs);
+    switch (edit.kind) {
+    case Kind::mute:
+        setting.muted = edit.on;
+        break;
+    case Kind::polarity:
+        setting.inverted = edit.on;
+        break;
+    case Kind::trim:
+        setting.trim_db = edit.value;
+        break;
+    case Kind::delay:
+        setting.delay_ms = edit.value;
+        break;
+    case Kind::name:
+        setting.name = edit.name;
+        break;
+    case Kind::reset:
+        setting = named_only(setting);
+        break;
+    case Kind::reset_all:
+        if (outputs.settings)
+            for (auto& s : *outputs.settings)
+                s = named_only(s);
+        return outputs;
+    case Kind::solo:
+        if (const auto at = std::ranges::lower_bound(outputs.soloed, c);
+            at != outputs.soloed.end() && *at == c) {
+            if (!edit.on)
+                outputs.soloed.erase(at);
+        } else if (edit.on) {
+            outputs.soloed.insert(at, c);
+        }
+        return outputs;
+    case Kind::clear_solo:
+        outputs.soloed.clear();
+        return outputs;
+    case Kind::protect:
+        if (outputs.never_unfiltered.value_or(false) != edit.on)
+            outputs.never_unfiltered = edit.on;
+        return outputs;
+    case Kind::note_read:
+        return outputs;
+    }
+    if (setting == settings_of(c, outputs))
+        return outputs;
+    if (!outputs.settings)
+        outputs.settings.emplace();
+    if (outputs.settings->size() <= c)
+        outputs.settings->resize(c + 1);
+    (*outputs.settings)[c] = std::move(setting);
+    return outputs;
+}
+
+Advice output_edit_error(const OutputEdit& edit) {
+    if (!of_one_output(edit.kind))
+        return {};
+    if (edit.output >= max_host_outputs)
+        return {.problem = "Convolver keeps settings for " + std::to_string(max_host_outputs) +
+                           " outputs, and this is output " + std::to_string(edit.output + 1),
+                .fix = "Use a filter with fewer outputs."};
+    const auto after = edited({}, edit);
+    return after.settings ? output_settings_error(*after.settings) : Advice{};
+}
+
+namespace {
+constexpr char edit_encoding = 1; // The first byte; bump on any change.
+constexpr std::size_t edit_head = 1 + 1 + 1 + 8 + 8;
+void put_word(std::string& bytes, std::uint64_t n) {
+    for (int i = 0; i < 8; ++i)
+        bytes += static_cast<char>((n >> (8 * i)) & 0xff);
+}
+std::uint64_t word_at(std::string_view bytes, std::size_t at) {
+    std::uint64_t n = 0;
+    for (std::size_t i = 0; i < 8; ++i)
+        n |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes[at + i])) << (8 * i);
+    return n;
+}
+} // namespace
+
+std::string encode_output_edit(const OutputEdit& edit) {
+    std::string bytes{edit_encoding, static_cast<char>(edit.kind), edit.on ? '\1' : '\0'};
+    put_word(bytes, edit.output);
+    put_word(bytes, std::bit_cast<std::uint64_t>(edit.value));
+    return bytes + edit.name;
+}
+
+std::optional<OutputEdit> decode_output_edit(std::string_view bytes) {
+    if (bytes.size() < edit_head || bytes.size() > edit_head + max_output_name_bytes ||
+        bytes[0] != edit_encoding || static_cast<unsigned char>(bytes[2]) > 1)
+        return std::nullopt;
+    const auto kind = static_cast<unsigned char>(bytes[1]);
+    if (kind > static_cast<unsigned char>(OutputEdit::Kind::note_read))
+        return std::nullopt;
+    const auto output = word_at(bytes, 3);
+    if (output >= max_host_outputs)
+        return std::nullopt;
+    return OutputEdit{static_cast<OutputEdit::Kind>(kind), static_cast<std::size_t>(output),
+                      bytes[2] != 0, std::bit_cast<double>(word_at(bytes, 11)),
+                      std::string(bytes.substr(edit_head))};
 }
 
 namespace detail {
@@ -148,26 +266,51 @@ std::string soloed_words(const HostOutputs& outputs) {
     return joined(names, "; ");
 }
 
-std::string outputs_load_note(const HostOutputs& before, const HostOutputs& after,
-                              const Configuration* from, const Configuration* to, bool kept) {
-    if (!kept) // A project the host opens starts afresh.
-        return {};
+namespace {
+std::string note_text(const HostOutputsNote& note, const HostOutputs& after) {
     std::vector<std::string> notes;
-    std::vector<std::string> unmuted;
-    for (std::size_t c = 0; before.settings && c < before.settings->size(); ++c)
-        if (settings_of(c, before).muted && !settings_of(c, after).muted)
-            unmuted.push_back(output_name(c, before));
-    if (!unmuted.empty())
-        notes.push_back("The project or preset unmuted " + joined(unmuted, "; ") + ".");
-    if (before.never_unfiltered.value_or(false) && !after.never_unfiltered.value_or(false))
+    if (!note.unmuted.empty()) {
+        std::vector<std::string> names;
+        for (const auto& [output, name] : note.unmuted)
+            names.push_back(name);
+        notes.push_back("The project or preset unmuted " + joined(names, "; ") + ".");
+    }
+    if (note.unprotected)
         notes.emplace_back("The project or preset turned Never play unfiltered sound off, so "
                            "Bypass, and Mix below 100%, can play the input unfiltered.");
-    if (const auto words = outputs_words(after, 0); to && !words.empty() &&
-                                                    after.settings == before.settings &&
-                                                    !(from && feeds_alike(*from, *to)))
-        notes.push_back("The speaker settings stay as they were (" + words +
+    if (note.rerouted)
+        notes.push_back("The speaker settings stay as they were (" + outputs_words(after, 0) +
                         "). This filter feeds its outputs differently, so check them.");
     return joined(notes, " ");
+}
+} // namespace
+
+HostOutputsNote outputs_load_note(const HostOutputsNote& unread, const HostOutputs& before,
+                                  const HostOutputs& after, const Configuration* from,
+                                  const Configuration* to, bool kept) {
+    HostOutputsNote note;
+    if (!kept) // A project the host opens starts afresh.
+        return note;
+    for (std::size_t c = 0; before.settings && c < before.settings->size(); ++c)
+        if (settings_of(c, before).muted && !settings_of(c, after).muted)
+            note.unmuted.emplace_back(c, output_name(c, before));
+    note.unprotected =
+        before.never_unfiltered.value_or(false) && !after.never_unfiltered.value_or(false);
+    const bool stay = to && after.settings == before.settings && !outputs_words(after, 0).empty();
+    note.rerouted = stay && !(from && feeds_alike(*from, *to));
+    note.last = note_text(note, after);
+    // What was not read, unless it no longer holds.
+    for (const auto& lifted : unread.unmuted)
+        if (!settings_of(lifted.first, after).muted &&
+            std::ranges::find(note.unmuted, lifted.first,
+                              &std::pair<std::size_t, std::string>::first) == note.unmuted.end())
+            note.unmuted.push_back(lifted);
+    std::ranges::sort(note.unmuted);
+    note.unprotected =
+        note.unprotected || (unread.unprotected && !after.never_unfiltered.value_or(false));
+    note.rerouted = note.rerouted || (stay && unread.rerouted);
+    note.text = note_text(note, after);
+    return note;
 }
 
 std::string outputs_changed_line(const HostOutputs& before, const HostOutputs& after, int rate) {
@@ -233,8 +376,15 @@ void HostFilter::commit_outputs(HostOutputs next, HostProcessor* playing) noexce
     // A filter still on its way in keeps what the one before it needs.
     if (playing)
         detail::give_outputs(*playing, next, outputs_, playing->publications());
+    // outputs_note() stays: an edit does not mean that it was read.
     outputs_ = std::move(next);
-    outputs_note_.clear();
+}
+
+void HostFilter::outputs_note_read() noexcept {
+    if (outputs_note_.text.empty())
+        return;
+    touch();
+    outputs_note_ = {};
 }
 
 void HostFilter::give_outputs(HostProcessor& processor) const noexcept {

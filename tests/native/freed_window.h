@@ -10,6 +10,17 @@
 #include <optional>
 
 namespace convolver::test {
+// EDGE-20: Speakers' rows as a user reads them: each output's name, its level
+// and what feeds or silences it, with tabs between, a line for each.
+inline std::string rows_text(CONVOLVER_DIAGNOSTIC_VIEW* view) {
+    std::string words;
+    for (CONVOLVER_OUTPUT_ROW* row in view.speakersWorkspace.rows)
+        words += std::string(words.empty() ? "" : "\n") + row.selectButton.title.UTF8String + "\t" +
+                 row.levelField.stringValue.UTF8String + "\t" +
+                 row.detailsField.stringValue.UTF8String;
+    return words;
+}
+
 // PLUG-110: the view follows its window's focus (revealFocus). A host that
 // frees its window with the view still in it leaves nothing behind that a
 // later focus could reach: the view, kept, works in another window.

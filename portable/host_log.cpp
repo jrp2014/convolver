@@ -393,7 +393,7 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 ".";
     line += comparison_sentence(filter);
     // EDGE-20: what the load did to the output settings, then what they are.
-    if (const auto& note = filter.outputs_note(); !note.empty())
+    if (const auto& note = filter.outputs_load_note(); !note.empty())
         line += " " + note;
     line += detail::outputs_sentences(filter.outputs(), known ? known->sample_rate : 0);
     const auto& f = filter.failure();

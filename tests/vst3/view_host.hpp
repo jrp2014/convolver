@@ -78,6 +78,33 @@ inline HostReport delayed_gain_report(Processor& p, Controller& c, GainMode next
     return *current;
 }
 
+// Plays `blocks` blocks of 512 frames at `level` through the mono
+// processor, as a host's audio thread does, so the meters move. With the
+// Latency of 1024 the window sets, a level reaches the outputs two blocks
+// later: three blocks show it. `channels`: those of a wider processor, each
+// at `level`.
+// `frames`: fewer than 512, for a processor that takes no more.
+inline void play(Processor& p, float level, int blocks = 1, int channels = 1, int frames = 512) {
+    const auto n = static_cast<std::size_t>(channels);
+    std::vector<float> in(512, level), out(512 * n, 0.f);
+    std::vector<float*> ins(n, in.data()), outs(n);
+    for (std::size_t i = 0; i < n; ++i)
+        outs[i] = out.data() + 512 * i;
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = channels;
+    input.channelBuffers32 = ins.data();
+    output.channelBuffers32 = outs.data();
+    ProcessData data{};
+    data.processMode = kRealtime;
+    data.symbolicSampleSize = kSample32;
+    data.numSamples = frames;
+    data.numInputs = data.numOutputs = 1;
+    data.inputs = &input;
+    data.outputs = &output;
+    for (int i = 0; i < blocks; ++i)
+        require(p.process(data) == kResultOk, "process");
+}
+
 // PLUG-22 with PLUG-23, CI-67: the host side of both windows' Mix-note
 // case. A six-channel (5.1) track restores a saved 2->6 crossover and
 // activates it, so the filter leaves no dry signal and the report dims Mix.
@@ -108,19 +135,6 @@ struct SurroundCrossover {
         require(p.setState(&state) == kResultOk && p.setupProcessing(setup) == kResultOk &&
                     p.setActive(true) == kResultOk,
                 "mix note activate");
-    }
-    // Before audio starts, each unnamed band shows its number and source.
-    static std::string expected_rows(const char* newline, const char* indent) {
-        std::string rows;
-        for (int i = 0; i < 6; ++i) {
-            if (i)
-                rows += newline;
-            rows += "Out " + std::to_string(i + 1) + "\tno audio yet";
-            rows += newline;
-            rows += indent;
-            rows += i % 2 == 0 ? "In 1" : "In 2";
-        }
-        return rows;
     }
     SurroundCrossover(const SurroundCrossover&) = delete;
     SurroundCrossover& operator=(const SurroundCrossover&) = delete;

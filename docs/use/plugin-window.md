@@ -5,7 +5,8 @@
 
 On macOS and in VST® 3 on Windows, the window shows the active filter, any
 problem with it, what the filter does to the sound (**Show: Response**),
-each output's speaker and level, and the current
+each output's level, with controls to
+[mute, trim, delay and invert it](line-up-speakers.md), and the current
 [settings](plugin-settings.md). After a failed change, check **Still
 playing** before adjusting the filter. **Fix** tells you what to try next.
 **Show: Details** has the host's values; expand **Technical details** there
@@ -270,13 +271,15 @@ otherwise it has the current layout. From the top, the window has:
   before listing the entries. Convolver keeps the list and tries it again
   when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
-  off moves nothing.
+  off moves nothing. While Bypass is on and a speaker is adjusted, the
+  note there says that the alignment still applies.
 - **Show: Response · Speakers · Details**, a bar under the
   filter's line that chooses what the lower part of the window shows; a
   problem arriving or clearing never moves it. The first window opens on Response; after that,
   each window opens on the one shown last, in any Convolver window the
   host has open. While samples have gone over full scale, Speakers'
-  button carries a warning sign, so it shows from the others too.
+  button carries a warning sign, and while a speaker is muted a dot, so both
+  show from the others too; its tooltip says which.
 - **The problems area**, under the Show bar, with a line below it to set it
   apart from Response, Speakers or Details, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
@@ -288,7 +291,10 @@ otherwise it has the current layout. From the top, the window has:
   When the newest file was refused, its first line names it
   (`Could not load “broken.wav”.`, also while a kept filter waits for
   settings that suit it), distinct from the watched file the description
-  names. A refusal's box is red even if the status is green. A plain notice
+  names. A refusal's box is red even if the status is green. While a speaker is
+  soloed, a notice in Response and Details names it and offers **Clear
+  Solo**. When a project, a preset or a new filter changes what your speaker
+  settings do, a warning says how and offers **Show Speakers**. A plain notice
   sits in the same place (for example, Bypassed's explanation when there is no dry signal, as
   with most crossovers, or before the host sends its audio settings; ordinary
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
@@ -408,7 +414,9 @@ otherwise it has the current layout. From the top, the window has:
     does not apply to the view is greyed.
     - **Plot shows**: **Effective response** (the default) is the filter as
       each speaker receives it, at the gain it plays at with the current
-      Gain and Gain mode; **Filter only** is the filter as designed, with its
+      Gain and Gain mode, and with the speaker's own trim, delay and
+      polarity (a muted speaker is drawn faint and marked `(muted)`);
+      **Filter only** is the filter as designed, with its
       routing but nothing after it, the same numbers as
       [`--inspect --response`](command-line-checks.md#what-a-filter-does).
     - **Smoothing** (Frequency only) is 1/6 octave unless you choose
@@ -459,48 +467,57 @@ otherwise it has the current layout. From the top, the window has:
   a screen reader the plot is a chart (an audio graph on macOS) named
   with its view and speakers, whose value is the summary of every curve
   and the cursor line, and whose description says what the curves are.
-- **Speakers** (named **Outputs** while no output has a speaker's name,
-  from the filter or the host): a line for each of the filter's outputs with the speaker it
-  is labelled for (from the filter's own channel layout, or the host's when
-  the filter names none and has as many inputs as outputs) and what feeds it
-  (`In 1 delayed 1 frame`), from the moment a filter loads, and the level
-  each actually plays once audio does. A two-in, six-out crossover without
-  speaker labels shows **Outputs** and **Out 1** to **Out 6** even on a 5.1
-  track. The levels are measured on the samples
-  the host receives (Theoretical peak, above, is the most the filter could
-  reach); an output the host gives no channel for counts as silent. The
-  measurements start afresh when a filter loads, when the host starts the
-  plug-in again (as it does after a change of Latency or of its audio
-  settings), and when you press **Clear Peaks**, the button at the
-  right-hand end of the first line. It clears the peaks, the count of
-  samples over full scale and the Processing time figures in Details, and
-  measures again from that moment; it changes neither the sound nor any
-  setting. Use it after a change, such as a lower Gain, to see whether any
-  new samples go over.
-  Just after a filter loads they include the previous filter's sound
-  fading out.
+- **Speakers** (named **Outputs** while no output has a name, from you, the
+  filter or the host): a row for each of the filter's outputs, with its level
+  and controls that change that output alone.
+  [Line up speakers while listening](line-up-speakers.md) shows how to use
+  them. From the top:
   - The first line gives the loudest output's peak since then and how many
     samples went over full scale: `Peak −3.2 dBFS on Out 2 in 12 s; no
     samples over full scale`. When samples went over, the line is orange,
-    after a warning sign, and the one-line note under the levels says what
-    to do: choose Gain mode Clip-safe (Static) or a lower Gain, then press
-    Clear Peaks (otherwise it says what the levels measure). Its tooltip
-    says the rest: samples over full scale clip where the audio becomes
-    fixed point (a sound card, a 16- or 24-bit file), and Gain does not
-    reach the unfiltered input that Bypass or a Mix below 100% plays, so if
-    that input is over full scale, lower the level coming into the plug-in.
-  - Then a line for each output, in the window's text size (its name in
-    bold on macOS): its name, its speaker and its level now and its own peak, such as
-    `Out 1   Front left   −12.0 dBFS now, peak −3.5 dBFS`, with what feeds
-    it on the next line. The lines never wrap, so the window keeps its size
-    as the levels change; past 16 outputs, one more line counts the rest,
-    which Copy Diagnostics lists. A long list scrolls. While you have some of
-    the lines selected, their levels wait, so the selection stays. An output whose level is below
-    −80 dBFS, or one the host has stopped sending audio through for a
-    second, reads `no audio now` (in grey on macOS); one that has had none
-    since the reset reads `no audio yet`. For a crossover this shows which outputs receive audio. The
-    level falls 20 dB a second after the audio stops, like a peak meter.
-  - Before audio plays, the first line says the levels appear then.
+    after a warning sign, and the line at the bottom says what to do.
+    **Clear Peaks**, at its right-hand end, clears the peaks, the count of
+    samples over full scale and the Processing time figures in Details, and
+    measures again from that moment. It changes neither the sound nor any
+    setting. Use it after a change, such as a lower Gain, to see whether any
+    new samples go over. Before audio plays, the line says the levels appear
+    then.
+  - **Never play unfiltered sound**
+    ([what it does](crossovers-and-bypass.md#never-play-unfiltered-sound)),
+    **Clear Solo**, grey while nothing is soloed, and **Reset All
+    Alignment…**, grey while nothing is adjusted.
+  - A row for each output: its name and number (`Left treble · Out 5`; the
+    speaker the filter labels it for, or the host's label when the filter
+    names none and has as many inputs as outputs), its level now and its own
+    peak, a level bar with a mark at the peak, **Mute** and **Solo**. The line
+    below says what feeds it (`In 1 delayed 1 frame`), what you have set and
+    why it is silent. Click a row, or reach its button with Tab and press
+    Space, to select it; the speaker selected here is the one selected in
+    Response. A long list scrolls by itself.
+  - **Adjust**, for the selected row: **Trim**, **Delay** with its unit,
+    **Polarity**, **Name** and **Reset Alignment…**.
+  - One line for what matters now: why something you typed was refused, which
+    speakers are soloed, that a filter just chosen is not heard yet, what to
+    do about samples over full scale, settings that this filter does not use,
+    or else what the levels measure. Hold the pointer over it for more: samples
+    over full scale clip where the audio becomes fixed point (a sound card, a
+    16- or 24-bit file), and Gain does not reach the unfiltered input that
+    Bypass or a Mix below 100% plays, so if that input is over full scale,
+    lower the level coming into the plug-in.
+
+  The levels are measured on the samples the host receives, after everything
+  Convolver does (Theoretical peak, above, is the most the filter could
+  reach); an output the host gives no channel for counts as silent. They
+  start afresh when a filter loads, when the host starts the plug-in again (as
+  it does after a change of Latency or of its audio settings), and when you
+  press **Clear Peaks**. Just after a filter loads they include the previous
+  filter's sound fading out. An output whose level is below −80 dBFS, or one
+  the host has stopped sending audio through for a second, reads `no audio
+  now`; one that has had none since the reset reads `no audio yet`. For a
+  crossover this shows which outputs receive audio. The level falls 20 dB a
+  second after the audio stops, like a peak meter. A two-in, six-out crossover
+  without speaker labels shows **Outputs** and **Out 1** to **Out 6** even on a
+  5.1 track.
 - **Details**:
   - **A first line** with the Convolver version (the release number; the
     Software line under Technical details also names the source revision
@@ -638,7 +655,8 @@ otherwise it has the current layout. From the top, the window has:
     says the choice "applies when the host next starts the plug-in". The host is told the
     delay, so it can delay
     other tracks to keep them in time.
-The text in the problems area, Speakers and Details can be selected and copied. The controls are standard macOS ones
+The text in the problems area and Details can be selected and copied; for the
+speakers' levels and settings, use Copy Diagnostics. The controls are standard macOS ones
 with names for VoiceOver, and they follow the system's light or dark appearance. The
 window updates twice a second while it is on screen. While the host restores
 a project or preset on another thread, it shows what plays until the
@@ -704,9 +722,11 @@ as the VST3 window above, except:
   green, red and orange are dark shades, each above 4.5:1 against the
   window. The word is in
   the ordinary text colour, as on macOS, and always says it.
-  Text in the problems area, Speakers' lines and the technical details
-  can be selected and copied; other labels cannot. Speakers' lines are all
-  in the ordinary text colour (`no audio now` is not grey); the words say it.
+  Text in the problems area and the technical details
+  can be selected and copied; other labels cannot.
+- Where Convolver asks before a change (**Reset Alignment…**, or unticking
+  **Never play unfiltered sound**), Return cancels; on macOS Return does
+  nothing. Escape cancels on both.
 - The technical details fold away under a **Show technical details**
   checkbox. Scroll down to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host

@@ -88,7 +88,9 @@ enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty 
 
 // The button that carries out the fix, highlighted; never the default button,
 // so Return still goes to the host.
-enum class WindowAction { none, choose_filter, copy_diagnostics };
+// EDGE-20: the last two are what the user did in Speakers, and what a load did
+// to that (outputs_message(), outputs_view.hpp).
+enum class WindowAction { none, choose_filter, copy_diagnostics, clear_solo, show_speakers };
 
 // PLUG-45: what a window's Try an Example has: no such menu (the Linux
 // window, which takes no dropped file either), a menu whose examples are
@@ -206,7 +208,11 @@ struct FrameNeeds {
     double least_keep = 0;
     double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
     double plot = 0;      // The plot's own height in it (0: no plot).
-    double playback = 0;  // Playback's fixed height, its gaps and the bottom margin included.
+    // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
+    // no taller than its rows, as it scrolls them itself. False for a plot,
+    // which takes all the room there is.
+    bool list = false;
+    double playback = 0; // Playback's fixed height, its gaps and the bottom margin included.
     // The layout the window has, while only the workspace's own content
     // has changed since (a disclosure, Speakers' rows, an analysis
     // arriving): the explanation and the plot keep their heights and the
@@ -309,7 +315,8 @@ enum class FrameChange { display, choice, content, workspace, resize };
 // What a window lays out for: its size, its scale, the rest of the top's
 // height, which problem it shows (a number the window changes with each
 // new message), the workspace shown, whether Response has a filter to show
-// and has drawn its answer, and the View and Input chosen.
+// and has drawn its answer, the View and Input chosen, and how many outputs
+// Speakers lists.
 struct FrameKey {
     double width = 0;
     double height = 0;
@@ -322,6 +329,7 @@ struct FrameKey {
     int view = 0;
     std::size_t input = 0;
     double caption = 0; // PLUG-119: the height of the words under the plot.
+    std::size_t outputs = 0;
     bool operator==(const FrameKey&) const = default;
 };
 // The kind of change from the layout made for `laid` (none yet: a resize)
@@ -706,24 +714,26 @@ inline constexpr const char* clear_peaks = "Clear Peaks";
 inline constexpr const char* details = "Details";   // PLUG-102: the bar's other workspace.
 inline constexpr const char* response = "Response"; // EDGE-2: the bar's first.
 inline constexpr const char* show = "Show:";        // Before the bar.
+inline constexpr const char* clear_solo = "Clear Solo";
+inline constexpr const char* show_speakers = "Show Speakers";
 } // namespace words
 // An output whose level now is at least this is receiving audio.
 inline constexpr double meter_active_db = -80;
+// The level at a level bar's empty end; full scale is its other end.
+inline constexpr double meter_bar_db = -60;
 // Meters that have measured no more audio for this long mean the host has
 // stopped calling the plug-in: longer than the window's refresh_ms and than
 // any host's block, so a refresh between two blocks, or one made at once
 // after Clear Peaks or a load, does not show a playing output as stopped.
 inline constexpr int meter_stop_ms = 1000;
-// At most this many outputs get a line of their own; the rest are counted
-// in one more line, and Copy Diagnostics lists them all.
-inline constexpr std::size_t meter_rows = 16;
 struct OutputMeterRow {
     // "Out 2" and "−10.1 dBFS now, peak −3.2 dBFS, 14 samples over full
     // scale"; "Out 3" and "no audio now, peak −40.0 dBFS"; "Out 6" and "no
-    // audio yet". The outputs past meter_rows: "Out 17 to Out 24" and "8
-    // more outputs, listed by Copy Diagnostics".
+    // audio yet".
     std::string name, level;
     bool active = false; // Receiving audio now (meter_active_db).
+    // EDGE-20: the level now and the peak on a level bar, 0 (empty) to 1.
+    double bar = 0, bar_peak = 0;
     bool operator==(const OutputMeterRow&) const = default;
 };
 struct OutputMeterContent {
@@ -735,7 +745,7 @@ struct OutputMeterContent {
     // Samples went over full scale: the summary is shown as a problem (in
     // words too: it says how many) and clip_advice() says what to do.
     bool over = false;
-    std::vector<OutputMeterRow> rows;
+    std::vector<OutputMeterRow> rows; // One for every output.
     // The section's tooltip: what the meters measure and since when.
     std::string help;
     // EDGE-23: the Processing time lines (processing_time_lines()), which
@@ -825,7 +835,8 @@ struct TopMessage {
     std::string reason;
     std::string cause, fix, note;
     WindowAction action = WindowAction::none;
-    bool start = false; // PLUG-119: Try an Example stands beside Choose File….
+    bool start = false;   // PLUG-119: Try an Example stands beside Choose File….
+    std::string button{}; // The action's button, when not fix_title(action).
     bool operator==(const TopMessage&) const = default;
 };
 // Nothing when the window has nothing to say there.
@@ -850,6 +861,7 @@ class LateBlocks {
 
   private:
     std::optional<std::uint64_t> count_; // Of the last reading.
+    std::uint64_t calls_ = 0;            // And its blocks.
     double read_at_ = 0;
     std::vector<double> times_; // When the newest late blocks were read, at most three.
     bool noticed_ = false;
@@ -876,50 +888,6 @@ bool message_announced(const std::optional<TopMessage>& before, const TopMessage
 // speakers its outputs are labelled for; empty without a filter.
 std::string filter_description(const WindowContent& c);
 
-// Speakers: a row for each of the filter's outputs, the speaker it is
-// labelled for and what feeds it from the report, before anything plays;
-// its level from the meters once audio does. Without a filter, the meters'
-// rows alone. A meter refresh changes only levels and the summary, so the
-// window updates those in place: the rows change only with the report or
-// when the host starts or stops the plug-in.
-struct SpeakerRow {
-    std::string name;    // "Out 3", or "Out 17 to Out 24" for the rest.
-    std::string speaker; // "Front left"; empty when none is named.
-    std::string feed;    // "In 1 delayed 1 frame" (PLUG-51); empty without a filter.
-    std::string level;   // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
-    bool active = false; // Receiving audio now.
-    bool operator==(const SpeakerRow&) const = default;
-};
-struct SpeakersContent {
-    // The meters' summary, or what to expect while nothing is measured.
-    std::string summary;
-    bool over = false; // Samples went over full scale: clip_advice() applies.
-    std::vector<SpeakerRow> rows;
-    bool operator==(const SpeakersContent&) const = default;
-};
-SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters);
-// Whether any of the listed rows names a speaker.
-bool speakers_named(const std::vector<SpeakerRow>& rows);
-// PLUG-105: what a window changes to show `now` where it shows `shown`
-// (nothing yet when the window has just opened); nothing when they are the
-// same. `selecting`: the reader has some of the rows' text selected, so
-// rows whose levels alone changed are held back, as new text would drop
-// the selection, and remembered as not shown, so the first refresh after
-// shows them. A meter refresh never lays the rows out again or resizes the
-// window: only a change of the outputs themselves does (a new report, or
-// the host starting or stopping the plug-in).
-struct SpeakersUpdate {
-    bool lay_out = false;      // The outputs changed: lay the rows out and fit the window.
-    bool rows = false;         // Set the rows' text (otherwise held back).
-    bool over_changed = false; // Samples went over full scale, or Clear Peaks cleared it.
-    bool announce = false;     // Newly over while the window is open: said once.
-    SpeakersContent shown;     // What the window shows after: remember it.
-};
-std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
-                                              const SpeakersContent& now, bool selecting);
-// The bar's Speakers button's tooltip while samples are over full scale;
-// empty otherwise.
-std::string speakers_tab_help(const SpeakersContent& s);
 // Speakers' summary while nothing is measured.
 inline constexpr const char* no_levels_yet = "Output levels appear here once audio plays.";
 } // namespace convolver::view
