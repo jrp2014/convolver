@@ -916,6 +916,11 @@ struct HostProcessor::Impl {
         dropped.store(dropped.load(std::memory_order_relaxed) + lost, std::memory_order_release);
         return kept;
     }
+    // Control side: what take() has `p` wait when it is to play: its whole
+    // tail unless it replaces the filter that plays.
+    std::size_t wait_beside(const Prepared& p) const noexcept {
+        return p.slot == playing_slot.load(std::memory_order_relaxed) ? p.wait : p.tail;
+    }
     // Control side: `prepared` for its slot, and `beside` for the other, both
     // taken by the audio thread in the same call. `chooses`: its slot plays
     // from then on.
@@ -952,7 +957,8 @@ struct HostProcessor::Impl {
         const auto last = choice.load(std::memory_order_relaxed) & 1;
         const bool plays = prepared->slot == (latest[last] ? last : last ^ 1);
         if (plays)
-            published_wait.store(prepared->wait, std::memory_order_relaxed);
+            published_wait.store(chooses ? prepared->wait : wait_beside(*prepared),
+                                 std::memory_order_relaxed);
         if (plays || !kept)
             published_plays.store(plays, std::memory_order_relaxed);
         if (prepared->settings || prepared->unknown_settings)
@@ -967,6 +973,8 @@ struct HostProcessor::Impl {
         if (!latest[slot] || !latest[slot ^ 1])
             return false;
         collect();
+        // First, so that select() on another thread refuses the slot.
+        filled.fetch_and(~(1u << slot));
         // Asked for from now on, not when the audio thread finds the slot
         // empty: another filter may have it by then, to be heard when asked.
         if ((choice.load(std::memory_order_relaxed) & 1) == slot)
@@ -975,10 +983,9 @@ struct HostProcessor::Impl {
         gone[slot] = true;
         auto* const kept = take_back(gone);
         latest[slot] = nullptr;
-        filled.fetch_and(~(1u << slot), std::memory_order_release);
         // The filter left is the one to play.
         if (kept)
-            published_wait.store(kept->wait, std::memory_order_relaxed);
+            published_wait.store(wait_beside(*kept), std::memory_order_relaxed);
         published_plays.store(kept != nullptr, std::memory_order_relaxed);
         removed_below[slot].store(published.load(std::memory_order_relaxed) + 1,
                                   std::memory_order_release);

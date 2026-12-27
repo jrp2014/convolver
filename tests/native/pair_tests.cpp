@@ -283,6 +283,18 @@ void waits_at_most() {
                playing[0] = h.playing_slot();
            }},
           {800, [&](HostProcessor& h) { playing[1] = h.playing_slot(); }}});
+    // The filter left when the one that plays is removed waits for its tail.
+    HostProcessor remaining(filter_playback(a), 61);
+    std::array<std::optional<std::size_t>, 2> wait;
+    play(remaining, input, 61,
+         {{500,
+           [&](HostProcessor& h) {
+               h.replace(playback(c), 1);
+               h.remove(0);
+               wait[0] = h.waiting_frames();
+           }},
+          {600, [&](HostProcessor& h) { wait[1] = h.waiting_frames(); }}});
+    require(wait[0] == taps - 1 && wait[1] == taps - 1 - 100, "the wait said after a removal");
     require(said[0] == longest && said[1] == longest - 100 && said[2] == said[1] &&
                 said[3] == taps - 1 - 100 && playing[0] == 0 && playing[1] == 0,
             "the wait or the slot said");
