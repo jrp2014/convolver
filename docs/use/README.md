@@ -43,7 +43,7 @@ own filter in place of the example.
 | --- | --- | --- | --- |
 | Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe (Static)** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugin-settings.md#settings) |
 | Convolution reverb on a send | The reverb's IR file: stereo, mono (on each channel) or four-channel true stereo | An aux or send track, Mix at its 100% default, Gain mode **Auto (Estimated)** | [Free impulse responses to try](free-impulse-responses.md), [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
-| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe (Static)**; check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [bypass](plugin-settings.md#bypass), [channels](plugins.md#channels) |
+| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe (Static)**; keep Bypass off and check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [protect your tweeters](crossovers-and-bypass.md), [channels](plugins.md#channels) |
 
 ## All pages for users
 
@@ -57,6 +57,7 @@ you need that proof.
 | --- | --- | --- |
 | [Concepts](concepts.md) | Background | What a filter, an impulse response, a configuration and a preset are and where each comes from; audio terms, latency, tails, files versus streams |
 | [How Convolver processes audio](processing.md) | Background | How a filter is split into blocks, precision, what costs processor time and how to lower it, measuring it on your computer, clocks |
+| [Crossovers, Bypass and Mix](crossovers-and-bypass.md) | Background | Why unfiltered sound can damage a tweeter, when Bypass and Mix let it through, which crossovers Convolver cannot recognise, and how to stay safe |
 | [Your first filter](first-filter.md) | Tutorial | The bundled example filters with the command-line tool |
 | [Your first sound in a host](first-sound-in-a-host.md) | Tutorial | Choosing an example filter in a plug-in host, playing it and saving the project |
 | [Check a stereo filter in a host](check-a-stereo-filter.md) | Tutorial | From download to a host render checked against the expected output |

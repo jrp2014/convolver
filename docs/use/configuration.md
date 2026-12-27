@@ -138,7 +138,7 @@ Its bands only show the routing; they are not a crossover for real
 speakers. In a plug-in it needs a track with six output channels.
 Convolver's own Bypass then silences every output, but a host's own off or
 offline switch can send full-range audio to the tweeters
-([bypass](plugin-settings.md#bypass)).
+([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 
 <a id="reverb-responses"></a>
 
