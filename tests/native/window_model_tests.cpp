@@ -1024,15 +1024,6 @@ void watch_tests(const fs::path& dir) {
     require(!check_now() && check_now() && !check_now(),
             "an edit of the .cfg after its old IR had gone was never reloaded");
     fs::remove(replacement);
-    // A new baseline starts a worker while the last one is busy; a burst of
-    // them (more than the cancelled workers left waiting may number) still
-    // ends in a working check once they have ended.
-    for (int i = 0; i < 64; ++i)
-        watch.settle();
-    wait_for_baseline();
-    touch(cfg, "after a burst of new baselines", start + std::chrono::minutes(7));
-    require(!check_now() && check_now() && !check_now(),
-            "the watch stopped checking after a burst of new baselines");
 
     // No filter: nothing is due.
     watch.follow("", {});
@@ -1210,18 +1201,22 @@ void watch_worker_tests(const fs::path& dir) {
     require(FileWatch::workers_started() == expected, "an idle worker was not used again");
 
     // A list long enough that its scan is still running a little later
-    // stands in for a call that never returns.
+    // stands in for a call that never returns. ROBUST-22: more busy workers
+    // than may be left waiting at once give way in turn, and checks still
+    // work once they have ended.
+    constexpr std::uint64_t replaced = 12; // max_abandoned_scans is 8.
     const std::vector<std::string> many(50000, names[0]);
-    for (int i = 0; i < 200 && FileWatch::workers_started() == expected; ++i) {
+    for (int i = 0; i < 400 && FileWatch::workers_started() < expected + replaced; ++i) {
         watch.follow(names[0], many, ++request);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         choose(names[1]);
     }
-    require(FileWatch::workers_started() == ++expected, "a busy worker was waited for");
+    require(FileWatch::workers_started() >= expected + replaced, "a busy worker was waited for");
     wait_until_idle();
     touch(names[1], "after a busy worker", start + std::chrono::minutes(30));
     require(!changed() && changed() && !changed(), "the worker that took over");
 
+    expected = FileWatch::workers_started();
     watch.enable(false); // A closed window keeps no worker.
     watch.enable(true);
     wait_until_idle();

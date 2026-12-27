@@ -708,10 +708,8 @@ struct FileWatch::Sampler {
             }
             lock.lock();
             scanning = false;
-            if (next.empty()) {
-                result = std::move(scan);
-                busy = false;
-            }
+            result = std::move(scan);
+            busy = false;
         }
     }
 
