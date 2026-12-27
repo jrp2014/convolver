@@ -430,7 +430,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
-    std::optional<convolver::HostMeters> metersRead_; // As read, for the notice of late blocks.
+    LateBlocks lateBlocks_;                           // From the meters, for the notice (PLUG-119).
     NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
@@ -1967,8 +1967,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showResponse];
 }
 
-// The problems area's message: the report's, or with none that blocks have
-// run late (PLUG-119).
+// The problems area's message: the report's, or with none that blocks are
+// running late (PLUG-119).
 - (std::optional<TopMessage>)messageNow {
     if (!shown_)
         return std::nullopt;
@@ -1978,7 +1978,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     for (CONVOLVER_SETTING* s in settingList_)
         if (s.kind == ConvolverSettingKind::latency)
             larger = std::lround(s.readValue()) + 1 < static_cast<long>(s.choices.count);
-    return late_message(metersRead_, larger == YES);
+    return late_message(lateBlocks_, larger == YES);
 }
 
 // EDGE-2 step 7: Response, while it is shown: the analysis's answer with the
@@ -2012,13 +2012,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         resetWanted_ = _meterReset && !_meterReset();
     if (_meterSource == nil) {
         metersShown_.reset();
-        metersRead_.reset();
+        lateBlocks_ = {};
         [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         [self showSpeakers];
         return;
     }
-    metersRead_ = _meterSource();
-    const auto c = meterReader_.read(metersRead_);
+    const auto meters = _meterSource();
+    lateBlocks_.read(meters, NSProcessInfo.processInfo.systemUptime);
+    const auto c = meterReader_.read(meters);
     // Both asked at every refresh, even with the readings unchanged, so
     // that figures (EDGE-23) and rows held back while text was selected are
     // shown once it is not, even if playback has stopped. Each changes

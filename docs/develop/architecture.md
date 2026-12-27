@@ -78,7 +78,7 @@ following the playing filter's files for Auto-Reload While Window Is Open
 (PLUG-119) is in [`gain_rules.hpp`](../../portable/gain_rules.hpp)
 ([contract](plugin-contract.md#gain-from-the-window)). Also shared for
 PLUG-119: the words of an empty window (`WindowContent::start`), the notice
-of late blocks (`late_message()`), and, in
+of late blocks (`LateBlocks`, `late_message()`), and, in
 [`response_view.hpp`](../../portable/response_view.hpp), a decay's one
 sentence (`decay_finding()`) and the words under the plot
 (`ResponseContent::heard`).

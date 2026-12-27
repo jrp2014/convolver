@@ -696,7 +696,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int workspace_width() const;
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
-    std::optional<HostMeters> meters_read_;              // For late blocks and Speakers.
+    LateBlocks late_blocks_;                             // From the meters, for the notice.
     std::vector<std::pair<RECT, LegendEntry>> swatches_; // The legend's, painted.
     ResponseChoices response_choices() const;
     void show_response();
@@ -1061,6 +1061,7 @@ void Editor::forget_controls() {
     meters_.reset();
     shown_time_.clear();
     meter_reader_ = {};
+    late_blocks_ = {};
     // The tooltips belong to the host's top-level window, not the view (a
     // child window cannot own one), so the view going leaves them unless
     // destroyed here (PLUG-67): when the view is removed, and (ROBUST-18)
@@ -4022,8 +4023,9 @@ bool Editor::selecting(HWND box) const {
 void Editor::show_meters() {
     if (!hwnd_)
         return;
-    meters_read_ = controller ? owner().meters() : std::nullopt;
-    const auto c = meter_reader_.read(meters_read_);
+    const auto meters = controller ? owner().meters() : std::nullopt;
+    late_blocks_.read(meters, static_cast<double>(GetTickCount64()) / 1000);
+    const auto c = meter_reader_.read(meters);
     show_time(c.processing_time);
     meters_ = c;
     show_speakers();
@@ -4040,7 +4042,7 @@ std::optional<TopMessage> Editor::message_now() {
     const bool larger =
         latency_ != SIZE_MAX &&
         std::lround(plain(latency_id)) + 1 < static_cast<long>(settings_[latency_].choices.size());
-    return late_message(meters_read_, larger);
+    return late_message(late_blocks_, larger);
 }
 
 // Relayout only when the outputs themselves change. Keep selected rows
