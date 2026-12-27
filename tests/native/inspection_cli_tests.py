@@ -215,11 +215,12 @@ def response_reports():
         assert len(response['cells']['edges_hz']) == len(edges)
         assert all(abs(a - b) < 1e-9 * b for a, b in zip(response['cells']['edges_hz'], edges))
         for pair, gain in ((pairs[0], 1.0), (pairs[1], 0.25)):
-            assert len(pair['magnitude_db']) == len(levels)
+            assert len(pair['magnitude_db']) == len(pair['group_delay_ms']) == len(levels)
             for got, level in zip(pair['magnitude_db'], levels):
                 expected = level + 20 * math.log10(gain)
                 assert abs(got - expected) <= 0.01, (got, expected)
         # The pure delay of input 2 adds 0.5 ms of group delay at every audible cell.
+        assert any(delay is not None for delay in pairs[0]['group_delay_ms'])
         for a, b in zip(pairs[0]['group_delay_ms'], pairs[1]['group_delay_ms']):
             assert (a is None) == (b is None) and (a is None or abs(b - a - 0.5) < 1e-9), (a, b)
         # EDGE-27: five taps have no decay to time, so each time is refused with its check and its reason.
@@ -279,6 +280,7 @@ def decay_ends():
     def analyse(d, name, taps):
         write_float_wav(d / name, rate, [taps])
         pair = report(['--inspect', str(d / name), '--response'])['configurations'][0]['response']['pairs'][0]
+        assert [band['centre_hz'] for band in pair['decay']] == [None, 125, 250, 500, 1000, 2000, 4000, 8000]
         for band in pair['decay']:
             assert band['range_db'] is None or band['range_db'] >= 0, (name, band['centre_hz'], band['range_db'])
             assert band['noise_floor'] in ('found', 'none', 'indeterminate'), band['noise_floor']
@@ -566,8 +568,7 @@ def main():
             bad = os.fsencode(d) + b'/bad\xff.cfg'
             with Path(os.fsdecode(bad)).open('w', encoding='utf-8') as f:
                 f.write('48000 1 1 0\n0\n0\nir.wav\n0\n0\n0\n')
-            p = subprocess.run([EXE, '--inspect', bad, '--json'], capture_output=True, check=False)
-            data = json.loads(p.stdout.decode('utf-8'))
+            data = report(['--inspect', bad])
             assert '�' in data['selection']['path']
             assert any(x['code'] == 'invalid-utf8' for x in data['diagnostics'])
             Path(os.fsdecode(bad)).unlink()
@@ -577,9 +578,10 @@ def main():
         assert sorted(d.rglob('*')) == before, set(d.rglob('*')) ^ set(before)
     # Bundled pre-portable samples are diagnosed (exit 1), never crash or pass.
     samples = Path(__file__).resolve().parents[2] / 'historical' / 'configs'
-    for sample in sorted(samples.rglob('*.txt')):
-        p = call(['--validate', str(sample), '--all-configurations', '--json'], 1)
-        assert json.loads(p.stdout)['diagnostics'], sample
+    configs = sorted(samples.rglob('*.txt'))
+    assert configs, samples
+    for sample in configs:
+        assert report(['--validate', str(sample), '--all-configurations'], 1)['diagnostics'], sample
     print('PASS: inspection CLI modes, exit codes, JSON escaping and determinism')
 
 
