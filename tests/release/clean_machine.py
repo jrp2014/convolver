@@ -218,29 +218,10 @@ def check_sums(candidate_dir, names):
 
 def render_first_use(cli, examples):
     """The installed CLI renders the stereo first-use example to its expected output."""
-    folder = examples / 'stereo'
+    from package_smoke import render_and_compare
+
     with temporary_directory(prefix='convolver-clean-') as temporary:
-        render = Path(temporary) / 'render ü.wav'
-        subprocess.run(
-            [
-                str(cli),
-                '--filter',
-                str(folder / 'filter.cfg'),
-                '--input',
-                str(folder / 'input.wav'),
-                '--output',
-                str(render),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        compared = subprocess.run(
-            [str(cli), '--compare', str(render), str(folder / 'expected.wav')],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert compared.returncode == 0 and 'Match' in compared.stdout, compared.stdout + compared.stderr
+        render_and_compare(cli, examples / 'stereo/filter.cfg', Path(temporary))
 
 
 def registry_key_exists(winreg, key, view):
