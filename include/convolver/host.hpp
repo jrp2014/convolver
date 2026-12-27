@@ -1459,7 +1459,7 @@ class HostFilter {
     static void fit_partner(HeldFilter& other, const HostLayout& host);
     // Says which filters of a playback() for `one` and `other` play already
     // (HostPlayback::playing, compared).
-    void mark_held(HostPlayback&, const HeldFilter& one, bool one_suits, const HeldFilter* other,
+    void mark_held(HostPlayback&, const HeldFilter& one, const HeldFilter* other,
                    const HostLayout&) const;
     // Measures what comparing the two needs and no state gave: the loudness of
     // each and, for Match timing, their delays. `timed`: both suit the host.
@@ -1836,6 +1836,9 @@ class HostProcessor {
     // EDGE-4: without a slot, for all there is to play: true when every filter
     // it names is held (HostPlayback::playing, compared), so the one to be
     // heard is selected, as by select(), and a slot it does not name emptied.
+    // It refuses to change which one plays when `playback` changes a level or
+    // brings settings other than those in use: they would act on the one that
+    // plays now, until the other is heard.
     bool keep(const HostPlayback& playback) noexcept;
     bool keep(const HostPlayback& playback, std::size_t slot) noexcept;
     // PLUG-39: what an install callback does with what HostFilter::load()

@@ -144,8 +144,10 @@ The plug-in plays the first filter given and keeps the second ready beside
 it, so both take processor time. **You cannot switch between them in the
 plug-in yet**: that comes with the comparison in Convolver's window. For now
 make a second preset with the `--slot` options the other way round, which
-plays the other filter; loading one after the other while the music plays
-switches between them with no gap, as both are ready.
+plays the other filter. Loading one after the other while the music plays
+switches between them with no gap: at once when the Gain, Mix and output
+settings stay the same, otherwise (and always in an LV2 host) after up to
+3 seconds, as for any new filter.
 
 - **Level:** the louder filter is turned down until both are equally loud
   for pink noise, a test sound with the balance of music, so that neither

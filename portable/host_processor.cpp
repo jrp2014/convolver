@@ -310,6 +310,11 @@ struct HostProcessor::Impl {
             loudness.store(level_db ? gain_from_db(*level_db) : 0.f, std::memory_order_relaxed);
             offset.store(gain_from_db(offset_db), std::memory_order_relaxed);
         }
+        bool has_level(const std::optional<double>& level_db, double offset_db) const noexcept {
+            return loudness.load(std::memory_order_relaxed) ==
+                       (level_db ? gain_from_db(*level_db) : 0.f) &&
+                   offset.load(std::memory_order_relaxed) == gain_from_db(offset_db);
+        }
         // Control thread; the audio thread reads them (relaxed: each figure
         // stands alone, and the ramp hides when it is seen).
         void set_gains(const FilterGains& gains) noexcept {
@@ -563,6 +568,21 @@ struct HostProcessor::Impl {
         float mix = 1;
         bool operator==(const Played&) const = default;
     };
+    static Played played(const HostSettings& s) noexcept {
+        return {gain_from_db(clamp_gain_db(s.gain_db)), s.gain_mode,
+                static_cast<float>(clamp_mix(s.mix))};
+    }
+    // Field by field: gain, mode, mix. Hosts hand back values they keep as a
+    // share of the range in single precision, so a little beside is the same.
+    static std::array<bool, 3> same_fields(const Played& a, const Played& b) noexcept {
+        return {std::abs(a.gain - b.gain) <= 1e-4f * b.gain, a.mode == b.mode,
+                std::abs(a.mix - b.mix) <= 1e-5f};
+    }
+    static bool same_settings(const Played& a, const Played& b) noexcept {
+        return same_fields(a, b) == std::array{true, true, true};
+    }
+    // `given`, for the control side (new_settings()), with `given_mode`.
+    std::atomic<float> given_gain{1}, given_mix{1};
     // The settings the adapter gave last, those that play, what the outgoing
     // filter plays, and those `current` arrived to and brought. While
     // `previous_holds` (below) the outgoing filter stays as it was: the
@@ -647,6 +667,7 @@ struct HostProcessor::Impl {
     // PLUG-119: the mode a publication brings (`mode_waits_for`). Manual is
     // none: the mode has been chosen since (drop_brought_gain_mode()).
     std::atomic<GainMode> brought_mode{GainMode::set};
+    std::atomic<GainMode> given_mode{GainMode::set}; // Beside `given_gain`.
     // Publications below this number were made before mute(), and are silent.
     // Only a filter published after it ends the silence.
     std::uint64_t muted_below = 0;
@@ -735,8 +756,10 @@ struct HostProcessor::Impl {
         tail.store(prepared->engine.tail_frames());
         current = slots[0] = latest[0] = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
-        applied = given = {gain_from_db(set_db), settings.gain_mode,
-                           static_cast<float>(clamp_mix(settings.mix))};
+        applied = given = played(settings);
+        given_gain.store(given.gain, std::memory_order_relaxed);
+        given_mix.store(given.mix, std::memory_order_relaxed);
+        given_mode.store(given.mode, std::memory_order_relaxed);
         gain = gain_target = target_gain(*current);
         mix = mix_target = applied.mix;
         silent_input = all_silent;
@@ -784,14 +807,9 @@ struct HostProcessor::Impl {
     // EDGE-4, audio thread: what the outgoing filter plays at.
     void settle_previous(const Played& before) noexcept {
         if (previous_holds) {
-            // Hosts hand back values they keep as a share of the range in
-            // single precision, so a little beside is the same setting.
-            const auto same = [](const Played& a, const Played& b) {
-                return std::array{std::abs(a.gain - b.gain) <= 1e-4f * b.gain, a.mode == b.mode,
-                                  std::abs(a.mix - b.mix) <= 1e-5f};
-            };
-            const auto old = same(applied, previous_played), arrived = same(applied, at_adoption),
-                       with = same(applied, brought);
+            const auto old = same_fields(applied, previous_played),
+                       arrived = same_fields(applied, at_adoption),
+                       with = same_fields(applied, brought);
             if (std::ranges::all_of(std::array{0U, 1U, 2U},
                                     [&](std::size_t i) { return old[i] || arrived[i] || with[i]; }))
                 return;
@@ -891,6 +909,28 @@ struct HostProcessor::Impl {
         return (p.playing || p.compared) && !faults_since_clear() && latest[slot]
                    ? std::optional(slot)
                    : std::nullopt;
+    }
+    // Control side: whether update() would leave the level of what `slot`
+    // holds as it is.
+    bool as_loud(const HostPlayback& p, std::size_t slot, bool match_levels) const noexcept {
+        return latest[slot]->has_level(match_levels ? p.level_db : std::nullopt, p.offset_db);
+    }
+    // Control side: whether `p` brings settings other than those the adapter
+    // gave last, or may.
+    bool new_settings(const HostPlayback& p) const noexcept {
+        return p.unknown_settings ||
+               (p.settings &&
+                !same_settings(played(*p.settings), {given_gain.load(std::memory_order_relaxed),
+                                                     given_mode.load(std::memory_order_relaxed),
+                                                     given_mix.load(std::memory_order_relaxed)}));
+    }
+    // Control side: whether the other of the pair may take over from what
+    // plays, for `p`, with nothing changed but which one plays. Anything else
+    // would act on the one that plays, during the crossfade and for as long as
+    // the other still waits.
+    bool only_switches(const HostPlayback& p, std::size_t to) const noexcept {
+        return !new_settings(p) && (!p.partner || (as_loud(p, to, p.match_levels) &&
+                                                   as_loud(*p.partner, to ^ 1, p.match_levels)));
     }
     // Control side: the figures of the filter `slot` holds.
     void update(const HostPlayback& p, std::size_t slot, bool match_levels = true) noexcept {
@@ -1247,8 +1287,7 @@ struct HostProcessor::Impl {
         if (previous && arrives) {
             at_adoption = applied;
             if (const auto& with = arrives->settings) {
-                brought = {gain_from_db(clamp_gain_db(with->gain_db)), with->gain_mode,
-                           static_cast<float>(clamp_mix(with->mix))};
+                brought = played(*with);
                 previous_holds = true;
             } else if (brings_mode) {
                 brought = {previous_played.gain, applied.mode, previous_played.mix};
@@ -1736,13 +1775,17 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p, std::si
 }
 HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     // What keep() refused: a filter held where it is wanted plays on beside the
-    // new one. A held one on the other side is prepared again with it, as for
-    // a comparison restored whole.
+    // new one, unless it still waits and settings come that must not reach the
+    // one before it. A held one on the other side is prepared again with it, as
+    // for a comparison restored whole, and so is one whose level changes, which
+    // may change what plays now.
     const auto plays = impl_->to_play(), other = plays ^ 1;
     const auto one = side(p, p.match_levels);
     const auto beside = p.partner ? std::optional(side(*p.partner, p.match_levels)) : std::nullopt;
-    const bool keeps_other = beside && impl_->held(*beside) == other;
-    const bool keeps_one = beside && !keeps_other && impl_->held(one) == plays;
+    const bool keeps_other =
+        beside && impl_->held(*beside) == other && impl_->as_loud(*beside, other, p.match_levels);
+    const bool keeps_one = beside && !keeps_other && impl_->held(one) == plays &&
+                           !(waiting_frames() && (p.settings || p.unknown_settings));
     auto r = keeps_one ? prepare(*beside, other) : prepare(one, plays);
     auto& data = *r.data_;
     if (keeps_one || keeps_other) {
@@ -1825,12 +1868,15 @@ void HostProcessor::set_gain_db(double db) noexcept {
         return;
     impl_->set_db = db;
     impl_->given.gain = gain_from_db(db);
+    impl_->given_gain.store(impl_->given.gain, std::memory_order_relaxed);
 }
 void HostProcessor::set_mix(double mix) noexcept {
     impl_->given.mix = static_cast<float>(clamp_mix(mix));
+    impl_->given_mix.store(impl_->given.mix, std::memory_order_relaxed);
 }
 void HostProcessor::set_gain_mode(GainMode mode) noexcept {
     impl_->given.mode = mode;
+    impl_->given_mode.store(mode, std::memory_order_relaxed);
 }
 std::size_t HostProcessor::max_output_delay_frames(int rate) noexcept {
     return rate > 0 ? static_cast<std::size_t>(std::llround(rate * max_output_delay_ms / 1000)) : 0;
@@ -1878,7 +1924,8 @@ bool HostProcessor::keep(const HostPlayback& playback, std::size_t slot) noexcep
 bool HostProcessor::keep(const HostPlayback& p) noexcept {
     const auto slot = impl_->held(p);
     if (!slot || (p.partner && impl_->held(*p.partner) != (*slot ^ 1)) ||
-        (waiting_frames() && (p.settings || p.unknown_settings)))
+        (waiting_frames() && (p.settings || p.unknown_settings)) ||
+        (*slot != impl_->to_play() && !impl_->only_switches(p, *slot)))
         return false;
     impl_->update(p, *slot, p.match_levels);
     if (p.partner) {

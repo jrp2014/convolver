@@ -568,9 +568,11 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   EDGE-4): every field back byte for byte; the two within 0.1 dB of each other
   from the first block in each Gain mode, by a project, a preset during
   playback and a start of the host; a restore of the running pair publishing
-  nothing; a file chosen, reloaded and refused beside another; a filter left
-  alone with its offset of −106 dB and its delay; one or both not suiting the
-  track; lists at another rate; Match timing; the size limit for the two
+  nothing; what plays unchanged until the filter that brings a Gain, output
+  settings or another level is heard, whether that one was ready, still
+  warming up or left alone; a file chosen, reloaded and refused beside
+  another; a filter left alone with its offset of −106 dB and its delay; one
+  or both not suiting the track, and its partner heard once it has gone; lists at another rate; Match timing; the size limit for the two
   together; figures past what is measured; and the words in the log and report.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the

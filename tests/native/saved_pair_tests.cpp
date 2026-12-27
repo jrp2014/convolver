@@ -145,6 +145,13 @@ struct Instance {
         last = played[0];
         return last.back();
     }
+    // What the adapter gives the processor on the audio thread.
+    void give(const HostSettings& s) {
+        settings = s;
+        playing().set_gain_db(s.gain_db);
+        playing().set_mix(s.mix);
+        playing().set_gain_mode(s.gain_mode);
+    }
     float settled() {
         for (int i = 0; i < 12; ++i)
             heard();
@@ -273,9 +280,15 @@ void restored_while_it_plays() {
     i.settled();
     const auto before = i.playing().publications();
     const auto engine = i.core.host();
+    // With the settings in use, as VST3 and the Audio Unit save them.
+    const auto with_settings = [&] {
+        auto s = state(b);
+        s.settings = i.settings;
+        return s;
+    };
     i.load(state(b));
     std::swap(b.playing, *b.partner);
-    i.load(state(b));
+    i.load(with_settings());
     require(i.playing().publications() == before && i.core.host() == engine,
             "a filter that plays was built again");
     // B has heard everything, so the switch is over in one crossfade.
@@ -296,7 +309,7 @@ void restored_while_it_plays() {
     const auto now = i.playing().publications();
     std::swap(b.slots[0].filter, b.slots[1].filter);
     std::swap(b.playing, *b.partner);
-    i.load(state(b));
+    i.load(with_settings());
     require(i.playing().publications() == now, "the same two in other slots were built again");
     // A project being opened keeps nothing of what plays.
     i.load(state(b), Kind::session);
@@ -306,6 +319,158 @@ void restored_while_it_plays() {
     require(!i.filter().partner() && !i.playing().select(1 - i.playing().playing_slot()),
             "the comparison stayed");
     require(near_db(i.settled(), .7) && !decode_host_state(i.saved()).bank, "one filter alone");
+}
+
+// What a restore brings beside its filters is for the filter it chooses. The one
+// that plays until then never takes it, whether the other is ready at once, still
+// warming up, alone or held by a pair that has not been heard.
+void settings_wait_for_their_filter() {
+    // A tail of half a second, so that a wait is long.
+    const auto lasting = [](float gain) {
+        auto c = level(gain, 48000, 24000);
+        for (auto& p : c.paths)
+            std::swap(p.impulse.front(), p.impulse.back());
+        for (auto& p : c.paths)
+            p.impulse.back() = 1e-7f;
+        return c;
+    };
+    const auto both = [&](float a, float b, std::uint32_t plays) {
+        auto x = slot(A, lasting(a)), y = slot(B, lasting(b));
+        auto p = plays == A ? pair(x, y) : pair(y, x);
+        p.match_levels = false;
+        return p;
+    };
+    // What plays goes on as it was; then the loudest sample while the host
+    // gives the settings `s` brings, and what is heard in the end.
+    const auto expect = [](Instance& i, HostState s, const HostSettings& given, double loudest,
+                           double then, const std::string& what) {
+        const float was = i.heard();
+        i.load(std::move(s));
+        i.give(given);
+        i.heard();
+        require(std::ranges::all_of(i.last, [&](float v) { return v == was; }),
+                what + ": what plays changed at once");
+        double peak = 0;
+        for (int n = 0; n < 60; ++n) {
+            i.heard();
+            for (const float v : i.last)
+                peak = std::max(peak, std::abs(double(v)));
+        }
+        require(peak < loudest * 1.001 && near_db(i.last.back(), then, .01),
+                what + ": as loud as " + std::to_string(peak) + ", then " +
+                    std::to_string(i.last.back()));
+    };
+    const auto louder = with_gain(12);
+    const double more = std::pow(10., 12 / 20.);
+    const auto play = [](Instance& i, int blocks) {
+        for (int n = 0; n < blocks; ++n)
+            i.heard();
+    };
+    for (const bool warm : {true, false}) { // B is ready, or still warming up.
+        const auto played = [&](HostBank b, std::optional<bool> muted = {}) {
+            auto i = std::make_unique<Instance>();
+            if (!warm) {
+                i->load(state(lasting(.5f)));
+                play(*i, 60);
+            }
+            auto s = state(std::move(b));
+            if (muted) {
+                HostOutputSettings o;
+                o.muted = *muted;
+                s.outputs = {o, o};
+            }
+            i->load(std::move(s));
+            play(*i, 5);
+            return i;
+        };
+        const auto when = warm ? "" : " while it warms up";
+        auto i = played(both(.5f, .1f, A));
+        auto s = state(both(.5f, .1f, B));
+        s.settings = louder;
+        expect(*i, s, louder, .5, .1 * more, std::string("a switch with Gain") + when);
+        // Again, with the settings in use: nothing but the switch.
+        i->settled();
+        const auto before = i->playing().publications();
+        s = state(both(.5f, .1f, A));
+        s.settings = louder;
+        i->load(s);
+        i->give(louder);
+        i->heard();
+        i->heard();
+        require(i->playing().publications() == before && near_db(i->last.back(), .5 * more, .01),
+                std::string("a switch alone") + when);
+        // The settings come some other way (LV2).
+        i = played(both(.5f, .1f, A));
+        expect(*i, state(both(.5f, .1f, B)), louder, .5, .1 * more,
+               std::string("a switch with settings of the host's") + when);
+        i = played(both(.5f, .1f, A));
+        s = state(lasting(.1f));
+        s.settings = louder;
+        expect(*i, s, louder, .5, .1 * more, std::string("the other alone") + when);
+        i = played(both(.5f, .1f, A), true);
+        s = state(both(.5f, .1f, B));
+        s.settings = i->settings;
+        s.outputs = std::vector<HostOutputSettings>(2);
+        expect(*i, s, i->settings, .1, .1, std::string("outputs no longer muted") + when);
+        // The own level of the filter that plays, and what matching makes of it.
+        auto quiet = both(.5f, .1f, A);
+        quiet.slots[0].offset_db = -40;
+        i = played(quiet);
+        s = state(both(.5f, .1f, B));
+        s.settings = i->settings;
+        expect(*i, s, i->settings, .1, .1, std::string("another offset") + when);
+        quiet = both(.5f, .1f, A);
+        quiet.match_levels = true;
+        quiet.slots[1].offset_db = -40;
+        i = played(quiet);
+        expect(*i, s, i->settings, .1, .1, std::string("levels no longer matched") + when);
+        i = played(quiet);
+        s.bank = std::make_shared<const HostBank>([&] {
+            auto b = both(.5f, .1f, B);
+            b.match_levels = true;
+            return b;
+        }());
+        expect(*i, s, i->settings, .1, .1, std::string("matched to another offset") + when);
+    }
+    // A second pair with one of the first, which nobody has heard yet.
+    Instance i;
+    i.load(state(lasting(.5f)));
+    play(i, 60);
+    auto s = state(both(.1f, .05f, A));
+    s.settings = i.settings;
+    i.load(s);
+    i.heard();
+    s = state(both(.1f, .06f, A));
+    s.settings = louder;
+    expect(i, s, louder, .5, .1 * more, "another pair before the first was heard");
+    // The one that plays until another is ready is compared with a third, at
+    // another level.
+    Instance k;
+    k.load(state(lasting(.5f)));
+    play(k, 60);
+    k.load(state(both(.5f, .1f, A)));
+    play(k, 5);
+    s = state(both(.5f, .1f, B));
+    s.settings = k.settings;
+    k.load(s);
+    require(k.playing().waiting_frames().value_or(0) > 0, "the other was ready");
+    auto third = both(.5f, .2f, B);
+    third.slots[0].offset_db = -40;
+    s = state(third);
+    s.settings = k.settings;
+    expect(k, s, k.settings, .5, .2, "compared with a third at another level");
+    // A new filter beside the one that is compared, whose level changes.
+    auto s2 = both(.5f, .1f, A);
+    s2.match_levels = true;
+    s2.slots[1].offset_db = -40;
+    Instance j;
+    j.load(state(s2));
+    play(j, 5);
+    s2.slots[1].offset_db = 0;
+    s2.slots[0].filter = std::make_shared<const Configuration>(lasting(.01f));
+    s = state(s2);
+    s.settings = j.settings;
+    expect(j, s, j.settings, .01, .01, "a filter beside one whose level changes");
 }
 
 // A file chosen beside another filter takes the place of the one that plays.
@@ -434,6 +599,28 @@ void one_does_not_suit() {
         require((plays ? then : the_other) > 0 && (plays ? the_other : then) == 0,
                 "at the other rate");
     }
+    // Its level counts in every Gain mode, as if it suited.
+    for (const auto mode : {GainMode::set, GainMode::estimate, GainMode::no_clipping}) {
+        double heard[2] = {};
+        for (const int rate : {48000, 44100}) {
+            Instance i(with_gain(-3, mode));
+            i.load(state(pair(slot(B, level(4)), slot(A, level(.25f, rate)))), Kind::session);
+            heard[rate == 44100] = i.heard();
+        }
+        require(near_db(heard[1], heard[0], .01), "beside one that does not suit");
+    }
+    // It silences what played, not what is left when it goes.
+    Instance next;
+    const auto b = slot(B, level(.25f));
+    next.load(state(pair(slot(A, level(.5f)), b)));
+    next.settled();
+    next.load(state(pair(slot(C, level(1, 96000)), b)));
+    require(next.settled() == 0, "one that does not suit is heard");
+    next.load(state(level(.25f)));
+    require(near_db(next.settled(), .25), "the filter left stayed silent");
+    next.load(state(pair(slot(A, level(.5f)), b)));
+    next.load(state(pair(slot(C, level(1, 96000)), b)));
+    require(next.settled() == 0 && near_db(next.other(), .25), "the filter beside it");
     // Neither suits: silence, and both stay.
     Instance i;
     i.load(state(pair(slot(A, level(1, 44100)), slot(B, level(1, 44100)))), Kind::session);
@@ -597,6 +784,7 @@ int main(int argc, char** argv) {
             {"round_trip", round_trip},
             {"matched_from_the_first_block", matched_from_the_first_block},
             {"restored_while_it_plays", restored_while_it_plays},
+            {"settings_wait_for_their_filter", settings_wait_for_their_filter},
             {"chosen_in_a_pair", chosen_in_a_pair},
             {"one_that_is_left", one_that_is_left},
             {"one_does_not_suit", one_does_not_suit},

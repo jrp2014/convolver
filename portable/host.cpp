@@ -641,8 +641,8 @@ std::string ignored_inputs(const Configuration& c, const HostLayout& host, const
     return "inputs " + first + dash + std::to_string(host.inputs);
 }
 
-void HostFilter::mark_held(HostPlayback& p, const HeldFilter& one, bool one_suits,
-                           const HeldFilter* other, const HostLayout& host) const {
+void HostFilter::mark_held(HostPlayback& p, const HeldFilter& one, const HeldFilter* other,
+                           const HostLayout& host) const {
     // Equal in full (figures_for() shares it), and as late as before.
     const auto runs = [&](const HeldFilter& next, const HostPlayback& at, const HeldFilter& now) {
         return next.chosen.filter == now.chosen.filter &&
@@ -652,7 +652,7 @@ void HostFilter::mark_held(HostPlayback& p, const HeldFilter& one, bool one_suit
         at.playing = suits && plays_suiting() && runs(next, at, held_);
         at.compared = suits && partner_ && partner_->unsuited.empty() && runs(next, at, *partner_);
     };
-    mark(p, one, one_suits);
+    mark(p, one, true);
     if (p.playing && p.compared) // The same filter in both slots.
         (one.slot.letter == held_.slot.letter ? p.compared : p.playing) = false;
     if (!other)
@@ -1369,10 +1369,13 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     // on with its history: one accepted, suiting the host
                     // (no failure found at activation keeps it silent), and
                     // equal in full, not by name or identity alone. A
-                    // session the host is opening keeps nothing from before.
-                    if (!opening)
-                        mark_held(playback, accepted, !kept_failure, partner ? &*partner : nullptr,
-                                  *host);
+                    // session the host is opening keeps nothing from before,
+                    // nor does one whose playing filter does not suit:
+                    // silence() below mutes all that was published before.
+                    if (!opening && !kept_failure)
+                        mark_held(playback, accepted, partner ? &*partner : nullptr, *host);
+                    // EDGE-20: outputs that change would do so for what plays.
+                    playback.compared = playback.compared && speakers == outputs_;
                     arrives(playback);
                     install(playback);
                     // Kept: nothing is published for it, so nothing to wait

@@ -1360,11 +1360,17 @@ all three formats:
   slot take the whole. A filter equal in every stored value to one that is
   held already, whichever of the two it was, keeps its engine and its
   history; a restore of the running pair publishes nothing and at most
-  switches (`select()`).
+  switches (`select()`). It switches only when nothing else changes: a
+  restore that chooses the other filter and brings other settings, output
+  settings or levels, or settings nobody can compare (LV2), prepares both
+  again, because the engine that plays would take them at once. That filter
+  then plays on unchanged for [the usual wait](#settings-during-a-wait).
 - **A filter that does not suit the track** is kept and saved. It is silence
   if it is the one that plays, and the other still plays at the level it
-  would have beside it (`partner_unsuited()` says why). A bank never gives way
-  to the file LV2 saves beside a state, so LV2 saves no path beside one.
+  would have beside it (`partner_unsuited()` says why). It silences all that
+  was published before it, so its partner is prepared again even if it is
+  held. A bank never gives way to the file LV2 saves beside a state, so LV2
+  saves no path beside one.
 - **A file chosen** while there are two takes the place of the one that
   plays, in its slot; its partner stays, and what is matched is worked out
   again. The same file reloaded also keeps the slot's name, offset and
