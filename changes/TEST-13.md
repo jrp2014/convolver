@@ -8,6 +8,7 @@
   first backtrace of it shows the main thread writing a record of port
   connections; Ardour's source and a reproduction show its audio backend's
   thread changing that record with no lock. The test now removes the file
-  the record is read from before each Ardour process. Two crashes of
+  the record is read from before each Ardour process, until CI builds a
+  release with Ardour's fix (after 9.11) for every writer. Two crashes of
   `ardour9-lua` are not explained by this. See
   [Ardour, headless](../docs/develop/plugin-testing.md#ardour-headless).

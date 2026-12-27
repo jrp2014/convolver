@@ -315,8 +315,10 @@ plus active CI checks and passive flake watches.
   ([Ardour, headless](docs/develop/plugin-testing.md#ardour-headless)). Two were
   in `ardour9-lua` as it reopened a session, cause unknown; CI prints a
   backtrace if one comes back. jrp reported the race to Ardour
-  ([issue 10610](https://tracker.ardour.org/view.php?id=10610)). Close if no
-  Ardour tool has ended with signal 11 by the end of March 2027.
+  ([issue 10610](https://tracker.ardour.org/view.php?id=10610)), which has
+  fixed it since 9.11 but for one narrow case; the page above says when the
+  test's way round it can go. Close if no Ardour tool has ended with signal
+  11 by the end of March 2027.
 
 ## Documented limitations
 
