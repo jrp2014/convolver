@@ -119,7 +119,8 @@ Gain mode, until you next load or change a filter.
 - **Reload** and **Auto-Reload While Window Is Open** follow the file of the
   filter that plays.
 - **Gain**, **Mix** and the speakers' settings apply to both filters, but
-  Gain and Mix do nothing while **No filter** plays. In
+  Gain and Mix do nothing while **No filter** plays. If the host automates
+  Gain, removing a filter cannot keep the level: automation sets it again. In
   **Auto** and **Clip-safe**, each filter has its own gain, and Match levels
   takes that into account. If you choose **Manual** during a comparison, Gain
   starts at the level both play at.

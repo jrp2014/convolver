@@ -329,7 +329,7 @@ void replaced_as_its_settings_come() {
     }
 }
 
-// Whatever comes next, one on its way out plays as it did until the filter
+// Whatever comes next, one on its way out plays no louder or quieter until the filter
 // left alone has caught up.
 void what_goes_keeps_its_level() {
     for (const std::string next :
@@ -341,9 +341,9 @@ void what_goes_keeps_its_level() {
         w.heard();
         auto with = w.does(Do::remove, A).value();
         w.give(with);
-        const auto stays = [&](int calls) {
+        const auto stays = [&](int calls, double at = .25) {
             for (int i = 0; i < calls; ++i)
-                is(w.heard(), .25, next + ", call " + std::to_string(i));
+                is(w.heard(), at, next + ", call " + std::to_string(i));
         };
         stays(19);
         if (next == "put back")
@@ -358,7 +358,8 @@ void what_goes_keeps_its_level() {
             with.gain_db += next == "Gain up" ? 1 : -6;
         if (next.starts_with("Gain"))
             w.give(with);
-        stays(150);
+        // Only turned down is it heard on the one that goes too.
+        stays(150, next == "Gain down" ? .25 * gain_from(-6) : .25);
         for (int i = 0; i < 200; ++i)
             w.heard();
         is(w.heard(),

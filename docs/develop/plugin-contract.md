@@ -1439,7 +1439,7 @@ draws it.
   (`into_gain()`), in the same request. The adapter gives the processor the new
   settings a moment later, so the filter plays at them from its first frame
   (`HostPlayback::left_alone`) and the one that goes keeps its own until it has
-  gone, whatever is done meanwhile. If other settings come instead, as when
+  gone, whatever is done meanwhile, but for a Gain the user turns down. If other settings come instead, as when
   the user moves Gain at that moment, the filter that stays follows them after
   a twentieth of a second. A removal that changes no setting holds none, so
   automation goes on through it. The delay of Match timing ends at once,

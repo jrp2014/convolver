@@ -307,7 +307,7 @@ struct HostProcessor::Impl {
             set_level(p.level_db, p.offset_db);
         }
         void set_level(const std::optional<double>& level_db, double offset_db) noexcept {
-            loudness.store(level_db ? gain_from_db(*level_db) : 0.f, std::memory_order_relaxed);
+            loudness.store(level_db ? gain_from_db(*level_db) : 0.f, std::memory_order_release);
             offset.store(gain_from_db(offset_db), std::memory_order_release);
         }
         bool has_level(const std::optional<double>& level_db, double offset_db) const noexcept {
@@ -605,6 +605,9 @@ struct HostProcessor::Impl {
     // What level matching makes of the current filter's gain, and what it made
     // of the outgoing one's when that still played alone.
     float match = 1, previous_match = 1;
+    // While `previous_keeps`: its gain then, and the Gain setting that came for
+    // the filter left alone.
+    float kept_gain = 1, kept_at = 1;
     // The mix of the outgoing filter, which ramps as `mix` does.
     float previous_mix = 1, previous_mix_target = 1, previous_mix_step = 0;
     // PLUG-119: whether a publication still to be taken brings a new mode
@@ -628,7 +631,7 @@ struct HostProcessor::Impl {
             return 1;
         const auto level = [this](const Prepared& of) {
             return target_gain(of, applied.mode, applied.gain) *
-                   of.loudness.load(std::memory_order_relaxed);
+                   of.loudness.load(std::memory_order_acquire); // Before any new hold.
         };
         const float own = level(p), other = level(*slots[p.slot ^ 1]);
         return own > 0 && other > 0 && other < own ? other / own : 1.f;
@@ -682,6 +685,21 @@ struct HostProcessor::Impl {
         if (ends)
             hold_ended = asked;
         return !ends && brings;
+    }
+    // Audio thread: whether a filter has been left alone since the last look.
+    bool look_for_hold() noexcept {
+        if (hold_asked.load(std::memory_order_acquire) == hold_seen)
+            return false;
+        settings_held();
+        return true;
+    }
+    // Audio thread: what matching makes of `p`, or while a filter is left
+    // alone, `was` for the other. The control side changes what a filter is
+    // matched to only after it has asked for a hold, so the look comes last.
+    float matched_or(float was, const Prepared& p) noexcept {
+        const auto now = matched(p);
+        look_for_hold();
+        return !holding() ? now : is_held(p) ? 1.f : was;
     }
     // The adapter's settings play from here on, unless they may have come with
     // a filter that is still to be adopted (after a crossfade).
@@ -880,6 +898,13 @@ struct HostProcessor::Impl {
             previous_ceiling = std::min(previous_ceiling, previous_gain_target);
         previous_played = applied;
     }
+    void ramp_previous_gain(float to) noexcept {
+        if (to == previous_gain_target)
+            return;
+        previous_gain_target = to;
+        previous_gain_step = (to - previous_gain) / static_cast<float>(setting_ramp);
+        previous_gain_ramp = setting_ramp;
+    }
     // Audio thread, at the start of a call: a new gain or mix starts a ramp.
     // `before` is what the last call played.
     void retarget(const Played& before) noexcept {
@@ -892,43 +917,40 @@ struct HostProcessor::Impl {
         };
         auto wanted = aim();
         // A filter left alone since this call began has its new offset already.
-        if (hold_asked.load(std::memory_order_acquire) != hold_seen) {
-            settings_held();
+        if (look_for_hold())
             wanted = aim();
-        }
-        if (!holding())
-            match = matched(*current);
-        else if (is_held(*current))
-            match = 1;
+        match = matched_or(match, *current);
         if (wanted != gain_target) {
             gain_target = wanted;
             gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
         // One whose settings are now another's plays as it did until it has gone.
-        if (previous && is_held(*current) && held_brings.load(std::memory_order_relaxed))
+        // Only a Gain turned down since acts on it too, by as much.
+        if (previous && !previous_keeps && is_held(*current) &&
+            held_brings.load(std::memory_order_relaxed)) {
             previous_keeps = true;
-        if (previous && !previous_keeps) {
+            kept_gain = previous_gain_target;
+            kept_at = held_settings().gain;
+        }
+        if (previous && previous_keeps) {
+            const bool lower = !holding() && !previous_holds && applied.mode == GainMode::set &&
+                               applied.gain < kept_at;
+            ramp_previous_gain(lower ? kept_gain * (applied.gain / kept_at) : kept_gain);
+        } else if (previous) {
             settle_previous(before);
             const auto& p = previous_played;
             // One on its way out, or with settings of its own, is matched as
             // it was; the other of the pair as the pair is now.
-            if (!holding()) {
-                if (!previous_holds && stays(previous))
-                    previous_match = matched(*previous);
-                else if (!matching.load(std::memory_order_relaxed))
-                    previous_match = 1;
-            }
+            if (!previous_holds && stays(previous))
+                previous_match = matched_or(previous_match, *previous);
+            else if (!holding() && !matching.load(std::memory_order_relaxed))
+                previous_match = 1;
             const auto t = is_held(*previous)
                                ? target_gain(*previous)
                                : std::min(previous_ceiling,
                                           target_gain(*previous, p.mode, p.gain) * previous_match);
-            if (t != previous_gain_target) {
-                previous_gain_target = t;
-                previous_gain_step =
-                    (previous_gain_target - previous_gain) / static_cast<float>(setting_ramp);
-                previous_gain_ramp = setting_ramp;
-            }
+            ramp_previous_gain(t);
             if (p.mix != previous_mix_target && !previous_mix_holds) {
                 previous_mix_target = p.mix;
                 previous_mix_step = (p.mix - previous_mix) / static_cast<float>(setting_ramp);
@@ -1268,9 +1290,7 @@ struct HostProcessor::Impl {
     void turn_to(Prepared* next, const Played& was) noexcept {
         if (next == current)
             return;
-        // What left `next` alone since this call began says what it plays at.
-        if (hold_asked.load(std::memory_order_acquire) != hold_seen)
-            settings_held();
+        look_for_hold(); // It may say what `next` plays at.
         if (next == previous) {
             // Nobody has heard the other yet, so nothing changes.
             current = std::exchange(previous, nullptr);
