@@ -321,6 +321,14 @@ class Window final : public QWidget {
         rows->addWidget(mix_note_, 4, 1, 1, 3);
         add_menu(rows, 5, Setting::latency, latency_);
         column->addLayout(rows);
+        settling_.setSingleShot(true);
+        connect(&settling_, &QTimer::timeout, this, [this] {
+            if (dialog_ || !isVisible() || QApplication::activePopupWidget() ||
+                !click_.recent(clock_now()))
+                return;
+            if (auto* x = display())
+                convolver::window::recover_click(x, parent_, winId(), id_mask());
+        });
         looking_.setSingleShot(true);
         connect(&looking_, &QTimer::timeout, this, [this] { keyboard_back_here(); });
         connect(choose_, &QPushButton::clicked, this, [this] { choose(); });
@@ -552,6 +560,7 @@ class Window final : public QWidget {
                                room - menu->sizeHint().width() - layout()->spacing());
     }
     void choose() {
+        settling_.stop();
         if (dialog_) {
             dialog_->raise();
             dialog_->activateWindow();
@@ -622,6 +631,7 @@ class Window final : public QWidget {
         if (auto* x = display()) {
             convolver::window::take_keyboard(x, winId(), time);
             click_.clicked(clock_now(), time);
+            settling_.start(convolver::window::ClickKeyboard::settle);
         }
     }
     void keyboard_lost() {
@@ -665,6 +675,7 @@ class Window final : public QWidget {
 
     convolver::window::KeyboardWait wait_;
     convolver::window::ClickKeyboard click_;
+    QTimer settling_;
     QTimer looking_;
     QPointer<QFileDialog> dialog_;
     bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.

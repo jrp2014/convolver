@@ -98,6 +98,7 @@ struct Face {
     int put_back = 0;    // Times running that the window was put back at the host's top left.
     KeyboardWait wait;   // The looks for the keyboard since the dialog closed.
     ClickKeyboard click; // The last click, for the keyboard a host takes back after it.
+    guint settling = 0;  // One look after activation.
     guint looking = 0;   // The timer of the next look; 0 when none is due.
 };
 
@@ -400,6 +401,7 @@ void chosen(GtkDialog* dialog, int response, gpointer data) {
 
 void choose(GtkButton*, gpointer data) {
     auto& face = *static_cast<Face*>(data);
+    g_clear_handle_id(&face.settling, g_source_remove);
     if (face.dialog) {
         gtk_window_present(GTK_WINDOW(face.dialog));
         return;
@@ -541,6 +543,15 @@ long long clock_now() {
         .count();
 }
 
+gboolean settled(gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    face.settling = 0;
+    if (face.click.recent(clock_now()) && !face.dialog && !face.done && face.own &&
+        gtk_widget_get_mapped(face.window))
+        convolver::window::recover_click(face.x, face.parent, face.own, id_mask(face.x));
+    return G_SOURCE_REMOVE;
+}
+
 // A click in the window takes the keyboard for it, and takes it again
 // from a host that took it back at once: ClickKeyboard's rule
 // (embed_x11.hpp).
@@ -552,6 +563,8 @@ void clicked(GtkGestureClick* click, int, double, double, gpointer data) {
         gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click));
     convolver::window::take_keyboard(face.x, face.own, time);
     face.click.clicked(clock_now(), time);
+    g_clear_handle_id(&face.settling, g_source_remove);
+    face.settling = g_timeout_add(ClickKeyboard::settle, settled, &face);
 }
 // The window no longer has the keyboard, as GTK says it ("is-active"):
 // GDK reads the X server's own events for that, which come to it through
@@ -959,6 +972,7 @@ int main(int argc, char** argv) {
     session.shown_in_host(needs(face));
     while (!face.done)
         g_main_context_iteration(nullptr, TRUE);
+    g_clear_handle_id(&face.settling, g_source_remove);
     return 0;
 }
 

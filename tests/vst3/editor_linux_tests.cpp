@@ -1280,6 +1280,26 @@ void keyboard_holders() {
     made_by(third, dialog, static_cast<long>(::getpid()) + 1);
     require(found(third, dialog_inner) == Keyboard::another,
             "with another process's window, it stays");
+    // A late focus change on activation goes to a tiny keyboard proxy.
+    // Another FX window can have an identical proxy on the same connection.
+    const auto proxy = [&](Window parent) {
+        const Window child = XCreateSimpleWindow(host, parent, -1, -1, 1, 1, 0, 0, 0);
+        XMapWindow(host, child);
+        XSync(host, False);
+        return child;
+    };
+    const auto after_click = [&](Window target, Window expected) {
+        found(host, target);
+        convolver::window::recover_click(face, hosts_inner, own, mask);
+        Window has = 0;
+        int revert = 0;
+        XGetInputFocus(host, &has, &revert);
+        require(has == expected, "recover only from the clicked host window's keyboard proxy");
+    };
+    const Window other = proxy(shown(host, DefaultRootWindow(host), 320));
+    after_click(other, other);
+    after_click(hosts_inner, hosts_inner);
+    after_click(proxy(hosts), own);
     // Where the X server leaves the keyboard when the window that had it is
     // destroyed and the window manager has not had its turn. (A window
     // destroyed between the question and the look at its process cannot be
@@ -1411,6 +1431,8 @@ void keyboard_waits() {
         require(click.lost(1020) == 77UL,
                 "lost 20 ms after a click: looked for at the click's time");
         require(!click.lost(1030), "lost again after the same click: once for each click");
+        require(click.recent(1060), "the host can still move the keyboard to its proxy");
+        require(!click.recent(1251), "a delayed timer must leave the keyboard alone");
         click.clicked(2000, 78);
         require(click.lost(2250) == 78UL, "lost 250 ms after a click: still the host's answer");
         click.clicked(3000, 79);
@@ -2678,7 +2700,8 @@ void load_removes_view() {
     for (int more = 0; more < 20; ++more)
         turn();
     plug.handler.on_end = nullptr;
-    require(edits_of(plug, gain_id) == "bpe" && plain(plug, gain_id) == -6.0,
+    // The normalized round trip can miss -6 dB by one double ULP on Arm.
+    require(edits_of(plug, gain_id) == "bpe" && std::abs(plain(plug, gain_id) + 6.0) < 1e-12,
             "the preset's Gain reached the host as one edit");
     require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
     view->setFrame(nullptr);

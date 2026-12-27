@@ -148,10 +148,12 @@ class KeyboardWait {
 // keyboard at that time: the click's own, for take_keyboard()'s reason.
 // The host's answer to the window manager carries the same time, which
 // the X server accepts from both; a host that takes the keyboard at a
-// later time keeps it. No X11 in it, so that the rule is tested as it is
-// (`keyboard-wait` in vst3.editor).
+// later time can still move it again (recover_click below).
 class ClickKeyboard {
   public:
+    // Check once after activation. REAPER on GNOME moved the keyboard
+    // first to the FX window, then to its proxy, within 20 ms of the press.
+    static constexpr int settle = 60; // ms
     // How long after a click a loss is taken for the host's answer to it.
     // Carla's came within 20 ms. After that the user has gone elsewhere.
     static constexpr long long within = 250; // ms
@@ -159,6 +161,10 @@ class ClickKeyboard {
     // server.
     constexpr void clicked(long long now, unsigned long time) {
         click_ = Click{now, time};
+        pressed_ = now;
+    }
+    constexpr bool recent(long long now) const {
+        return pressed_ && now >= *pressed_ && now - *pressed_ <= within;
     }
     constexpr std::optional<unsigned long> lost(long long now) {
         if (!click_)
@@ -176,7 +182,11 @@ class ClickKeyboard {
         unsigned long time;
     };
     std::optional<Click> click_;
+    std::optional<long long> pressed_;
 };
+// After a click, recover from a host that moved focus again with a newer
+// timestamp. Only the keyboard proxy of this very host window qualifies.
+void recover_click(XDisplay* display, XWindow parent, XWindow own, unsigned long id_mask);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);

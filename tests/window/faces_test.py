@@ -1385,27 +1385,34 @@ def check(args, env, scratch, notes, host_libraries):
         # does at each click, and that lands after the window took it. The
         # keyboard comes back to the window, and Space goes to Bypass.
         (own_window,) = geometry(env, geometry(env, area)[1][0][0])[1]
-        one.done('keys on', 'keys on')
-        taken = host.count('keys-taken')
-        was = one.state('bypass')
-        click(bypass)
-        wait_for(lambda: one.state('bypass') != was, 'a click on Bypass, in a host that takes the keyboard')
-        if args.window_manager == 'openbox':
+
+        def host_takes_keyboard(mode):
+            one.done(f'keys {mode}', f'keys {mode}')
+            taken = host.count('keys-taken')
+            was = one.state('bypass')
+            click(bypass)
+            wait_for(lambda: one.state('bypass') != was, 'a click on Bypass, in a host that takes the keyboard')
+            if args.window_manager == 'openbox':
+                wait_for(
+                    lambda: host.count('keys-taken') > taken,
+                    'the test host to take the keyboard after a click, as the window manager offers it',
+                )
             wait_for(
-                lambda: host.count('keys-taken') > taken,
-                'the test host to take the keyboard after a click, as the window manager offers it',
+                lambda: keyboard_x() == str(own_window[0]),
+                lambda: (
+                    f'the keyboard to come back to the window ({own_window[0]}) after the host took it ({mode}): '
+                    f'the X server says window {keyboard_x()}'
+                ),
             )
-        wait_for(
-            lambda: keyboard_x() == str(own_window[0]),
-            lambda: (
-                f'the keyboard to come back to the window ({own_window[0]}) from a host that took it after a click: '
-                f'the X server says window {keyboard_x()}'
-            ),
-        )
-        xdo('key', 'space')
-        wait_for(lambda: one.state('bypass') == was, 'Space on Bypass, in a host that takes the keyboard')
-        require(host.count('host-key') == 0, 'a host that takes the keyboard after a click got the Space')
-        one.done('keys off', 'keys off')
+            xdo('key', 'space')
+            wait_for(lambda: one.state('bypass') == was, 'Space on Bypass, in a host that takes the keyboard')
+            require(host.count('host-key') == 0, 'a host that takes the keyboard after a click got the Space')
+            one.done('keys off', 'keys off')
+
+        host_takes_keyboard('on')
+        if args.window_manager == 'openbox':
+            # REAPER takes it twice with newer timestamps on activation.
+            host_takes_keyboard('late')
 
         # The playback settings (VST3-13): Gain, Gain mode, Mix and Latency,
         # each by the name a screen reader is told, changed as a user
@@ -1466,6 +1473,8 @@ def check(args, env, scratch, notes, host_libraries):
                 time.sleep(0.05)
             xdo('key', 'ctrl+a')
             xdo('type', '--', words)
+            if key == 'Escape':
+                wait_for(lambda: screen.typed(box) == words, 'the pending text to be visible before Escape')
             xdo('key', key)
 
         # A value typed in a setting's box is the setting's on Return, and
@@ -1493,7 +1502,9 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(lambda: screen.typed(gain_box) != '-6.000', "Gain's box to show Gain's own text")
         require(says(gain_box, -6) and one.state('gain') == '-6.0', f'-6.000 entered: {one.last("state ")}')
         # Escape drops text not yet entered.
+        one.done('keys late', 'keys late')
         enter(gain_box, '-40', key='Escape')
+        one.done('keys off', 'keys off')
         wait_for(lambda: says(gain_box, -6), lambda: f"Escape to put Gain's value back, not {screen.typed(gain_box)!r}")
         xdo('key', 'Tab', 'shift+Tab')
         time.sleep(0.3)

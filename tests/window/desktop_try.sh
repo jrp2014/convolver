@@ -228,9 +228,13 @@ Then the plug-in's own choice, as a released package starts it:
 If REAPER is installed, the same in REAPER (its own program path in place
 of "reaper" if it is not on the PATH):
   $script run any reaper
-18. Repeat steps 1, 2, 4, 6, 7, 11, 13 and 14 there. REAPER may keep
-    Space, Return and Escape for itself: say which keys reach Convolver's
-    window, in a setting's box and on Choose Filter. After step 11's
+18. Leave "Send all keyboard input to plug-in" off. Repeat steps 1, 2,
+    4, 6, 7, 11, 13 and 14 there. Bring REAPER's main window to the
+    front before clicking Bypass in the FX window. Does Space change
+    Bypass without starting playback? Try Space on Choose Filter too.
+    Set Gain to -6 with Return. Click in the box and replace it with -3.
+    With -3 still showing, does Escape restore -6 and leave the FX
+    window open? After step 11's
     Ctrl-click, one press of Ctrl+Z with REAPER's main window in front:
     does Gain go back to -6, in the box and on the slider, and nothing
     else change?

@@ -32,13 +32,15 @@
 //   set NAME PLAIN
 //              set gain, mode, mix or latency to this value, as a host's
 //              own control or its automation does
-//   keys on|off
+//   keys on|late|off
 //              from now on, answer the window manager's offer of the
 //              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
 //              in the window) by giving it to a window of the host's own,
 //              at the offer's time and a moment after it came: what a
 //              host built with JUCE does, which takes the keyboard from a
 //              plug-in's window that took it at the same click
+//              late: move it first to the top level and then to the host's
+//              keyboard window at newer times, as seen in REAPER
 //   setenv NAME VALUE
 //              for the window programs started from here on (a desktop
 //              whose scale has changed)
@@ -101,7 +103,8 @@ struct HostWindow {
     }
     // "keys": the host's own window for the keyboard, as JUCE keeps one in
     // each of its windows, and the offer of the keyboard asked for.
-    void take_keys(bool on) {
+    void take_keys(bool on, bool late) {
+        two_moves = late;
         if (!top)
             return;
         Atom offered = XInternAtom(x, "WM_TAKE_FOCUS", False);
@@ -133,6 +136,12 @@ struct HostWindow {
     bool answer() {
         if (!due || !keys || std::chrono::steady_clock::now() < due->first)
             return false;
+        if (two_moves && due->second != CurrentTime) {
+            XSetInputFocus(x, top, RevertToParent, CurrentTime);
+            XSync(x, False);
+            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(10), CurrentTime};
+            return false;
+        }
         XSetInputFocus(x, keys, RevertToParent, due->second);
         XSync(x, False);
         due.reset();
@@ -208,6 +217,7 @@ struct HostWindow {
     }
     Display* x;
     Window top = 0, area = 0;
+    bool two_moves = false;
     Window keys = 0; // The host's own window for the keyboard ("keys on").
     std::optional<std::pair<std::chrono::steady_clock::time_point, Time>> due; // An answer owed.
     bool adopting = false;
@@ -342,8 +352,8 @@ struct Instance {
         } else if (command == "keys") {
             std::string on;
             words >> on;
-            window.take_keys(on == "on");
-            std::cout << prefix << "keys " << (on == "on" ? "on" : "off") << std::endl;
+            window.take_keys(on != "off", on == "late");
+            std::cout << prefix << "keys " << on << std::endl;
         } else if (command == "set") {
             // As a host's own control does: the controller is told, and
             // the processor with the next process() call.
