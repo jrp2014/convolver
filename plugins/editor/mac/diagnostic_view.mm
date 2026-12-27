@@ -2422,13 +2422,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSTextField* name = nil;
     if (naming) {
         alert.messageText = ns(name_question(item));
-        alert.informativeText = @(name_help);
+        alert.informativeText = @(slot_name_help);
         name = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
         name.stringValue = ns(item.edit.name);
         name.accessibilityLabel = alert.messageText;
         alert.accessoryView = name;
         alert.window.initialFirstResponder = name;
-        [alert addButtonWithTitle:@(name_button)];
+        [alert addButtonWithTitle:@(slot_name_button)];
     } else {
         const auto question = clear_question(*shown_);
         alert.messageText = ns(question.title);

@@ -179,13 +179,13 @@ struct TwoFilters {
     TwoFilters(const TwoFilters&) = delete;
     TwoFilters& operator=(const TwoFilters&) = delete;
     // The filters compared, as the processor reports them.
-    HostComparison held() const {
+    HostComparison held() {
         const auto report = c.report();
         require(report.has_value(), "two filters: no report");
         return report->comparison;
     }
     // Which plays: "A" or "B".
-    std::string plays() const {
+    std::string plays() {
         const auto now = held();
         return now.active ? std::string(1, static_cast<char>('A' + (now.sides[0].plays ? 0 : 1)))
                           : std::string();

@@ -92,8 +92,8 @@ struct ClearQuestion {
 ClearQuestion clear_question(const HostWindowFacts&);
 // What the window calls the dialog that asks for a slot's name.
 std::string name_question(const ComparisonItem&);
-inline constexpr const char* name_help = "Leave it empty for the file's name.";
-inline constexpr const char* name_button = "Rename";
+inline constexpr const char* slot_name_help = "Leave it empty for the file's name.";
+inline constexpr const char* slot_name_button = "Rename";
 // A name typed there: without spaces at either end; empty for the file's.
 std::string typed_slot_name(std::string_view text);
 } // namespace convolver::view
