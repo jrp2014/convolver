@@ -64,8 +64,8 @@ function(convolver_warnings target)
         # C files (PFFFT) the C++ options anyway, which is harmless. Beyond
         # /W4, the off-by-default warnings for narrowing (C4242, C4254),
         # a function that hides a virtual one or a class with virtual
-        # functions and a non-virtual destructor (C4263, C4265), a test that
-        # is always true or false (C4287, C4296), sign extension (C4826)
+        # functions and a non-virtual destructor (C4263, C4265), an unsigned
+        # negative constant comparison (C4287), sign extension (C4826)
         # and casts of string literals (C4905, C4906).
         target_compile_options(${target} PRIVATE /W4 $<$<COMPILE_LANGUAGE:CXX>:/permissive-> /utf-8
             /w14242 /w14254 /w14263 /w14265 /w14287 /w14826 /w14905 /w14906)
@@ -521,12 +521,15 @@ if(CONVOLVER_BUILD_NATIVE)
         target_include_directories(convolver_long_reverb_benchmark PRIVATE portable tests/native)
         target_link_libraries(convolver_long_reverb_benchmark PRIVATE convolver_core)
         if(CONVOLVER_FFTCONVOLVER_DIR)
-            target_sources(convolver_long_reverb_benchmark PRIVATE
+            set(fftconvolver_sources
                 "${CONVOLVER_FFTCONVOLVER_DIR}/AudioFFT.cpp"
                 "${CONVOLVER_FFTCONVOLVER_DIR}/FFTConvolver.cpp"
                 "${CONVOLVER_FFTCONVOLVER_DIR}/TwoStageFFTConvolver.cpp"
                 "${CONVOLVER_FFTCONVOLVER_DIR}/Utilities.cpp")
-            target_include_directories(convolver_long_reverb_benchmark PRIVATE "${CONVOLVER_FFTCONVOLVER_DIR}")
+            target_sources(convolver_long_reverb_benchmark PRIVATE ${fftconvolver_sources})
+            set_source_files_properties(${fftconvolver_sources} PROPERTIES
+                COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
+            target_include_directories(convolver_long_reverb_benchmark SYSTEM PRIVATE "${CONVOLVER_FFTCONVOLVER_DIR}")
             target_compile_definitions(convolver_long_reverb_benchmark PRIVATE CONVOLVER_WITH_FFTCONVOLVER)
             if(fft_backend STREQUAL "FFTW")
                 # The same FFT library as the engine, so only the partitioning differs.
@@ -802,7 +805,10 @@ if(CONVOLVER_BUILD_NATIVE)
         if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR NOT CONVOLVER_BUILD_IO)
             message(FATAL_ERROR "CONVOLVER_BUILD_FUZZERS needs Clang (with libFuzzer) and CONVOLVER_BUILD_IO.")
         endif()
-        foreach(harness config_text config_list host_state host_transitions ir_file vst3_preset)
+        if(NOT DEFINED fuzz_harnesses)
+            set(fuzz_harnesses config_text config_list host_state host_transitions ir_file vst3_preset)
+        endif()
+        foreach(harness IN LISTS fuzz_harnesses)
             add_executable(fuzz_${harness} tests/fuzz/fuzz_${harness}.cpp)
             target_include_directories(fuzz_${harness} PRIVATE portable)
             target_link_libraries(fuzz_${harness} PRIVATE convolver_io convolver_presets Convolver::host)

@@ -210,7 +210,7 @@ jobs:
         with:
           prerelease: 'true'
       - name: pluginval pre-release on every plug-in (advisory)
-        if: always() && steps.pluginval.outcome == 'success' && github.event_name != 'pull_request'
+        if: steps.pluginval.outcome == 'success' && github.event_name != 'pull_request' && !cancelled()
         env:
           FETCHED: ${{ steps.pluginval-prerelease.outcome }}
           AVAILABLE: ${{ steps.pluginval-prerelease.outputs.available }}
@@ -366,12 +366,12 @@ jobs:
           python tests/lv2/jalv_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
           --jalv "$RUNNER_TEMP/jalv-prefix/bin/jalv"
       - name: Ubuntu's Jalv plays every layout, by path and by preset, against the oracle
-        if: always() && steps.bundle.outcome == 'success'
+        if: steps.bundle.outcome == 'success' && !cancelled()
         run: >-
           python tests/lv2/jalv_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
           --jalv /usr/bin/jalv
       - name: Carla loads, plays, saves and reopens the first-use examples
-        if: always() && steps.bundle.outcome == 'success'
+        if: steps.bundle.outcome == 'success' && !cancelled()
         run: python tests/plugins/carla_tests.py build-lv2/lv2/convolver.lv2 build-lv2/convolver-preset
       - name: Explain a failure that may come from a new upstream release
         if: failure()

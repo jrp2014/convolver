@@ -1088,6 +1088,7 @@ FORMAT_REFERENCES = {
         'plugins/vst3/editor_linux.cpp': 'the view that starts the window program; VST3 code',
         'tests/vst3/editor_linux_tests.cpp': "tests the view with the window's scripted program; VST3 code",
         'tests/vst3/x11_host.cpp': 'a comment; VST3 code',
+        'scripts/check_repository.py': 'a comment',
     },
     'lv2': {
         'CMakeLists.txt': 'adds plugins/lv2 only with CONVOLVER_BUILD_LV2',

@@ -282,6 +282,7 @@ uninstall_for_all_users() {
 no_copies_for_all_users() { [ ! -e "$SYS_VST3" ] && [ ! -e "$SYS_AU" ]; }
 AUVAL_PID=""
 INTEL_INSTALLED=""
+DOWNLOADS_COPY=""
 stop_auval() {
   [ -n "$AUVAL_PID" ] || return 0
   # The loop is held still while its auval is ended: otherwise it could start
@@ -343,6 +344,7 @@ restore_parked() {
 on_exit() {
   local status=$?
   stop_auval
+  if [ -n "$DOWNLOADS_COPY" ] && [ -d "$DOWNLOADS_COPY" ]; then rm -rf "$DOWNLOADS_COPY"; fi
   if [ -n "$INTEL_INSTALLED" ]; then restore_arm || status=1; fi
   restore_parked || status=1
   if [ "$LOG_FAILED" -ne 0 ]; then
@@ -734,6 +736,7 @@ if DOWNLOADS_COPY=$(mktemp -d "$HOME/Downloads/convolver-g3.XXXXXX") && run cp -
   observe "Turn bypass off. Reload the installed $SUPPORT/examples/echo-44100-stereo/filter.cfg, then Choose File..., press Command-Shift-G and open $DOWNLOADS_COPY/echo-44100-stereo/filter.cfg. Then play the first 7 s again. Open Technical details and note the reason under Failed load details." \
     G3 "Does Could not load identify the copy in Downloads and Still playing the installed example? Does the red box say macOS prevents this Audio Unit from reading Downloads and suggest copying the folder to Music/Convolver? Badge still Loaded and each click back 3 times on the meter?"
   run rm -rf "$DOWNLOADS_COPY"
+  DOWNLOADS_COPY=""
 else
   say "MANUAL: G3. GarageBand Downloads refusal"
   say "  -> skip Could not copy the example into a new folder in Downloads."
@@ -773,7 +776,7 @@ if [ -n "$ROSETTA" ]; then
   if [ -n "$CHECKER" ] && [ -x "$REAPER_APP" ]; then
     say "REAPER now starts under Rosetta; set it back to 48 kHz if asked, and answer any rescan dialog."
     check H.render "HOST vst3 x86_64 rosetta: REAPER render, save and reopen match (reaper_check.py)" /usr/bin/python3 "$CHECKER" --package "$X86" --zip "$X86_PKG" --reaper "$WRAPPER"
-    result=$(find "$X86" -maxdepth 2 -name result.md -path '*reaper-check-*' | tail -n 1)
+    result=$(find "$X86" -maxdepth 2 -name result.md -path '*reaper-check-*' | sort | tail -n 1)
     if [ -n "$result" ]; then cat "$result" >>"$LOG" || LOG_FAILED=1; fi
   else
     skipped H.render "Intel REAPER render" "Checker or REAPER unavailable"

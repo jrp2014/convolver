@@ -6,6 +6,7 @@ against a GitHub that answers from memory."""
 import itertools
 import re
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -531,6 +532,29 @@ class OutsideTheProject(unittest.TestCase):
             'Run ./.github/actions/newest-compiler',
         ):
             self.assertNotIn(name, outside)
+
+    def test_workflow_steps_ignores_block_scalars_and_keeps_quoted_hashes(self):
+        yaml = (
+            'jobs:\n'
+            '  j:\n'
+            '    steps:\n'
+            '      - name: "Step # 1"\n'
+            '        uses: actions/checkout@v7  # pinned\n'
+            '      - name: Generate YAML\n'
+            '        run: |\n'
+            '          cat <<EOF\n'
+            '          - name: Not a step\n'
+            '            uses: fake/action@v1\n'
+            '          EOF\n'
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'sample.yml'
+            path.write_text(yaml, encoding='utf-8')
+            steps = nightly.workflow_steps(path)
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(steps[0], {'name': 'Step # 1', 'uses': 'actions/checkout@v7'})
+        self.assertEqual(steps[1]['name'], 'Generate YAML')
+        self.assertNotIn('uses', steps[1])
 
     def test_which_failures_are_outside_the_project(self):
         self.github.job_notes = {

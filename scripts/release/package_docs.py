@@ -16,18 +16,41 @@ import re
 from pathlib import Path, PurePosixPath
 
 LINK = re.compile(r'\]\(([^)\s]+)\)')
-IMAGE = re.compile(r'!\[[^\]]*\]\(([^)\s]+)\)|<img\s[^>]*?src="([^"]+)"')
+IMAGE = re.compile(r'!\[[^\]]*\]\(([^)\s]+)\)|<img\s[^>]*?src=(?:"([^"]+)"|\'([^\']+)\')')
+FENCE_OPEN = re.compile(r'^\s*(`{3,}|~{3,})')
 DEFAULT_REPOSITORY = 'https://github.com/jrp2014/convolver'
+
+
+def _markdown_lines(text):
+    """Yield (line, in_fence) for each line in text, tracking ``` and ~~~ fences."""
+    fence = None
+    for line in text.split('\n'):
+        if fence is None:
+            opened = FENCE_OPEN.match(line)
+            if opened:
+                marker = opened.group(1)
+                fence = (marker[0], len(marker))
+                yield line, True
+            else:
+                yield line, False
+        else:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
+                fence = None
+            yield line, True
 
 
 def images(text, page):
     """Repository-relative paths of the images a page shows."""
     found = []
-    for match in IMAGE.finditer(text):
-        target = match.group(1) or match.group(2)
-        if '://' in target:
-            raise ValueError(f'{page}: image from the network, which an offline package cannot show: {target}')
-        found.append(posixpath.normpath(posixpath.join(posixpath.dirname(page), target.partition('#')[0])))
+    for line, in_fence in _markdown_lines(text):
+        if in_fence:
+            continue
+        for match in IMAGE.finditer(line):
+            target = match.group(1) or match.group(2) or match.group(3)
+            if '://' in target:
+                raise ValueError(f'{page}: image from the network, which an offline package cannot show: {target}')
+            found.append(posixpath.normpath(posixpath.join(posixpath.dirname(page), target.partition('#')[0])))
     return found
 
 
@@ -52,7 +75,7 @@ def rewrite(text, page, shipped, base, shipped_dirs=()):
                 f'{page}: image {resolved} is not in a folder the package ships '
                 f'(--packaged-dir: {", ".join(shipped_dirs) or "none"})'
             )
-    return LINK.sub(replace, text)
+    return '\n'.join(line if in_fence else LINK.sub(replace, line) for line, in_fence in _markdown_lines(text))
 
 
 def package(source, pages, packaged_dirs, output, version, revision=None, repository=DEFAULT_REPOSITORY):
