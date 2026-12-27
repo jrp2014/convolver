@@ -1070,7 +1070,11 @@ int run_inspection(int argc, char** argv) {
             return 0;
         }
     try {
-        std::string mode_option;
+        const auto is_mode = [](std::string_view a) {
+            return a == "--inspect" || a == "--validate" || a == "--pipewire-config";
+        };
+        // The mode's option, and the option that took one as its value.
+        std::string mode_option, taker, taken;
         for (int i = 1; i < argc; ++i) {
             const std::string option = argv[i];
             auto value = [&]() -> std::string {
@@ -1078,9 +1082,13 @@ int run_inspection(int argc, char** argv) {
                     bad_option(option + " needs a value", "It is the last argument.",
                                "Write its value after it; convolver --inspect --help lists each "
                                "option.");
+                if (is_mode(argv[i]) && !is_mode(option)) {
+                    taker = option;
+                    taken = argv[i];
+                }
                 return argv[i];
             };
-            if (option == "--inspect" || option == "--validate" || option == "--pipewire-config") {
+            if (is_mode(option)) {
                 if (mode)
                     bad_option(option == mode_option
                                    ? option + " is given twice"
@@ -1141,13 +1149,29 @@ int run_inspection(int argc, char** argv) {
                     bad_option("--profile " + name + " is not a profile", {},
                                "Use --profile convolver (the default) or --profile "
                                "portable-paths.");
-            } else
+            } else if (option.empty() || option.front() != '-')
+                bad_option("unexpected argument: " + option,
+                           "The filter is named once, after --inspect, --validate or "
+                           "--pipewire-config, and every other argument is an option or an "
+                           "option's value.",
+                           "Leave it out, or put quotes round a name that has spaces.");
+            else
                 bad_option(option + " is not an option of --inspect, --validate or "
                                     "--pipewire-config",
                            {},
                            "Leave it out, or check its spelling; convolver --inspect --help "
                            "lists the options.");
         }
+        // is_inspection() found a mode's option that the loop did not: an
+        // option before it (--name or --target) took it as its value.
+        if (!mode && !taker.empty())
+            bad_option(taker + " took " + taken + " as its value",
+                       "An option that takes a value uses the argument after it.",
+                       "Write the value of " + taker + " after it, and then " + taken +
+                           " and the filter.");
+        if (!mode)
+            bad_option("--inspect, --validate and --pipewire-config need a filter", {},
+                       "Name an IR file, a .cfg or a configuration list after the one you use.");
         if (options.all_configurations &&
             (options.expected_rate || options.expected_inputs || options.expected_outputs))
             bad_option("--all-configurations cannot be used with --sample-rate, "
@@ -1165,14 +1189,12 @@ int run_inspection(int argc, char** argv) {
                        "Name an IR file, a .cfg or a configuration list.");
         if (path == "-")
             bad_option(mode_option + " cannot read the filter from standard input ('-')",
-                       "An inspection opens the filter more than once, which standard input "
-                       "does not allow.",
+                       "The filter is read by its name, and a configuration more than once.",
                        "Save the filter to a file and name that file.");
         if (!pipewire && (named || !request.target.empty()))
-            bad_option(std::string(named ? "--name" : "--target") + " cannot be used with " +
-                           mode_option,
-                       "It describes the sound device that --pipewire-config sets up.",
-                       "Leave it out, or use --pipewire-config.");
+            bad_option(
+                std::string(named ? "--name" : "--target") + " cannot be used with " + mode_option,
+                "It is an option of --pipewire-config.", "Leave it out, or use --pipewire-config.");
         if (pipewire)
             if (const char* extra = json                         ? "--json"
                                     : options.all_configurations ? "--all-configurations"

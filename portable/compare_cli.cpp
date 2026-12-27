@@ -78,8 +78,8 @@ std::string milliseconds(std::size_t frames, int rate) {
 std::unique_ptr<AudioReader> open(const std::filesystem::path& path) {
     if (path == "-")
         detail::bad_option("--compare needs two files, not standard input ('-')", {},
-                           "Name both files; a pipe can be named by its path, such as "
-                           "/dev/stdin.");
+                           "Name both files; on macOS and Linux a pipe can be named by its "
+                           "path, such as /dev/stdin.");
     // IO-23: /dev/stdin or /dev/fd/N open on a file reads as the file, as
     // rendering does (IO-17); on macOS the descriptor's shared position
     // otherwise made a valid WAV read as an unknown format.
@@ -191,7 +191,7 @@ int run_comparison(int argc, char** argv) {
             const auto form = "Name the rendered file and then the file it should match: "
                               "convolver --compare OUTPUT EXPECTED";
             for (int i = 2; i < argc; ++i)
-                if (const std::string_view a = argv[i]; a.size() > 1 && a.front() == '-')
+                if (const std::string_view a = argv[i]; a.size() > 2 && a.starts_with("--"))
                     detail::bad_option("unknown option: " + std::string(a),
                                        "--compare takes two files and no options.",
                                        std::string(form) + ".");

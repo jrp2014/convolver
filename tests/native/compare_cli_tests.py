@@ -283,6 +283,8 @@ def main():
             (['--compare', 'a', 'b', 'c'], '--compare takes two files, and 3 are given'),
             (['--compare', 'a', 'b', '--tolerance', '0.1'], 'unknown option: --tolerance'),
             (['--compare', '--json'], 'unknown option: --json'),
+            # Only a word after two dashes is an option; other names are files.
+            (['--compare', '-3dB.wav', 'b', 'c'], '--compare takes two files, and 3 are given'),
             (['--compare', '-', str(expected)], "--compare needs two files, not standard input ('-')"),
             (['--filter', 'a', '--compare', 'a', 'b'], '--compare must be the first argument'),
         ):

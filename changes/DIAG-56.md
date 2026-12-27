@@ -13,7 +13,9 @@
   these modes does not have is named, `--compare` says how many files it was
   given or which option it does not take, and `--compare` after another
   option says that it must come first. `--help` after the mode still
-  prints its options. An option given twice still keeps its last value. See
+  prints its options. An option given twice still keeps its last value, and
+  a second `--inspect`, `--validate` or `--pipewire-config` is still
+  refused. See
   [exit status](../docs/use/command-line.md#exit-status).
 
 ## For contributors

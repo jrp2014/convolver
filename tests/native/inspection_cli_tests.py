@@ -582,6 +582,10 @@ def main():
             (['--inspect', cfg, '--input-channels', '0'], '--input-channels 0 is not a whole number from 1 to 256'),
             (['--inspect', cfg, '--raw-filter-format', 'float'], 'unsupported raw filter format: float'),
             (['--inspect', '-'], "--inspect cannot read the filter from standard input ('-')"),
+            # An option that takes the mode's own option as its value says so.
+            (['--name', '--inspect'], '--name took --inspect as its value'),
+            (['--target', '--validate', '--json'], '--target took --validate as its value'),
+            (['--inspect', cfg, 'extra.cfg'], 'unexpected argument: extra.cfg'),
         ):
             usage_error(args, problem)
         # The fix gives an example with the option's own name.

@@ -7,6 +7,7 @@ configurations of the first-use examples were played through PipeWire
 1.6.11 by hand (docs/develop/host-testing.md#lv2-hosts)."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -192,22 +193,31 @@ def made_here():
 
 def usage():
     cfg = str(EXAMPLES / 'stereo' / 'filter.cfg')
-    for args in (
-        ['--inspect', cfg, '--name', 'x'],
-        ['--validate', cfg, '--target', 'x'],
-        ['--pipewire-config', cfg, '--json'],
-        ['--pipewire-config', cfg, '--block-size', '256'],
-        ['--pipewire-config', cfg, '--inspect', cfg],
-        ['--pipewire-config', cfg, '--name', ''],
-        ['--pipewire-config', '-'],
+    mode = '--pipewire-config'
+    for args, problem in (
+        (['--inspect', cfg, '--name', 'x'], '--name cannot be used with --inspect'),
+        (['--validate', cfg, '--target', 'x'], '--target cannot be used with --validate'),
+        ([mode, cfg, '--json'], f'--json cannot be used with {mode}'),
+        ([mode, cfg, '--block-size', '256'], f'--block-size cannot be used with {mode}'),
+        ([mode, cfg, '--syntax-only', '--warnings-as-errors'], f'--syntax-only cannot be used with {mode}'),
+        ([mode, cfg, '--profile', 'portable-paths'], f'--profile cannot be used with {mode}'),
+        ([mode, cfg, '--inspect', cfg], f'{mode} and --inspect cannot be used together'),
+        ([mode, cfg, '--name', ''], '--name needs a name for the device'),
+        ([mode, '-'], f"{mode} cannot read the filter from standard input ('-')"),
         # The plug-in reads a headerless filter as f32le whatever is given.
-        ['--pipewire-config', cfg, '--raw-filter-format', 's16le'],
-        ['--pipewire-config', cfg, '--warnings-as-errors'],
+        ([mode, cfg, '--raw-filter-format', 's16le'], f'--raw-filter-format cannot be used with {mode}'),
+        ([mode, cfg, '--warnings-as-errors'], f'--warnings-as-errors cannot be used with {mode}'),
     ):
         out, err = call(args, 2)
         # DIAG-56: the problem and a fix, without the usage text.
-        assert not out and err.startswith('convolver: error: ') and '\n  Fix: ' in err, (args, err)
-        assert 'Usage:' not in err, (args, err)
+        err = err.replace('\r\n', '\n')
+        assert not out and err.startswith(f'convolver: error: {problem}\n'), (args, err)
+        assert '\n  Fix: ' in err and 'Usage:' not in err, (args, err)
+    if os.name != 'nt':  # A pipe has no path to name on Windows.
+        p = subprocess.run([EXE, mode, '/dev/stdin'], stdin=subprocess.PIPE, capture_output=True, check=False)
+        assert p.returncode == 2 and p.stderr.startswith(
+            b'convolver: error: --pipewire-config needs a filter file, '
+        ), p
     out, _ = call(['--pipewire-config', cfg, '--help'], 0)
     assert '--pipewire-config FILTER' in out, out
 
