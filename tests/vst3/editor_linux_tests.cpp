@@ -103,7 +103,7 @@ class HostWindow {
         top_ =
             XCreateSimpleWindow(x_, RootWindow(x_, screen), (place % places_across) * place_width,
                                 (place / places_across) * place_height, 560, 460, 0, 0, grey);
-        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 420, 0, 0, grey);
+        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 500, 0, 0, grey);
         XMapWindow(x_, area_);
         if (shown)
             XMapWindow(x_, top_);
@@ -444,7 +444,7 @@ void use() {
         IPlugView* view = open(plug, host);
         ViewRect size;
         require(view->getSize(&size) == kResultOk && size.getWidth() == 560 &&
-                    size.getHeight() == 420,
+                    size.getHeight() == 500,
                 "the opening size");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         require(host.events.size() == 2 && host.timers.size() == 1,
@@ -455,7 +455,7 @@ void use() {
         // size from the window.
         HostWindow& window = host_window();
         const auto holders = window.inside();
-        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 420U} &&
+        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 500U} &&
                     !window.says(),
                 "the view's holder in the host's window");
         require(script.last("start ") == start_line(holders[0]), script.last("start "));
@@ -505,14 +505,14 @@ void use() {
                 "the view does not keep the host's size");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 560 &&
-                    small.getHeight() == 420,
+                    small.getHeight() == 500,
                 "a size under the least was kept");
         // The holder follows the host's X11 window, whatever the host
         // tells the view.
         window.resize(700, 500);
         script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 500U}; },
                     "the holder to take the size of the host's window", turn);
-        window.resize(560, 420);
+        window.resize(560, 500);
         // Nothing changed: the timer sends nothing more.
         const auto summaries = script.count("summary ");
         const auto until = Clock::now() + std::chrono::milliseconds(1200);
@@ -593,20 +593,20 @@ void scaled() {
         host.tells = kind != 1;
         host.refuses = kind == 2;
         const auto turn = [&] { host.turn(); };
-        Scripted script("hello\nshown 1120 440\ngate later\nshown 1200 500\n");
+        Scripted script("hello\nshown 1120 520\ngate later\nshown 1200 500\n");
         IPlugView* view = open(plug, host);
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         script.wait([&] { return host.asked.size() == 1; }, "the view's request for a size", turn);
-        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 440,
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 520,
                 "the size the view asked the host for");
         ViewRect size;
         require(view->getSize(&size) == kResultOk, "getSize");
         // Told by the host or not, the view's size is the host's answer.
         if (host.refuses)
-            require(size.getWidth() == 560 && size.getHeight() == 420,
+            require(size.getWidth() == 560 && size.getHeight() == 500,
                     "the view took a size the host refused");
         else
-            require(size.getWidth() == 1120 && size.getHeight() == 440, "the view's size");
+            require(size.getWidth() == 1120 && size.getHeight() == 520, "the view's size");
         // What the window needs later is its least size, and never
         // resizes the host's window.
         script.open("later");
@@ -662,7 +662,7 @@ void reopens_scaled() {
         script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 0.0; }, "Bypass", turn);
         ViewRect small(0, 0, 100, 50);
         require(host.asked.size() == 1 && view->checkSizeConstraint(&small) == kResultOk &&
-                    small.getWidth() == 560 && small.getHeight() == 420 &&
+                    small.getWidth() == 560 && small.getHeight() == 500 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120,
                 "the least size is still the larger scale's, or the host's size was changed");
     }
@@ -1432,6 +1432,15 @@ void keyboard_waits() {
     {
         ClickKeyboard click;
         require(!click.lost(1000), "the keyboard lost with no click before: nothing to look for");
+        require(!click.next_look(), "a look with no click before");
+        for (int again = 0; again < 2; ++again) {
+            click.clicked(500, 76);
+            int asked = 0, waited = 0;
+            for (std::optional<int> next; (next = click.next_look()); waited += *next)
+                require(++asked < 10 && (asked > 1 || *next == 60), "the looks after a click");
+            require(asked == 5 && waited == 180, "five looks after each click, the last after " +
+                                                     std::to_string(waited) + " ms, not 180");
+        }
         click.clicked(1000, 77);
         require(click.lost(1020) == 77UL,
                 "lost 20 ms after a click: looked for at the click's time");
@@ -1456,6 +1465,7 @@ void keyboard_waits() {
         // time to take the keyboard at again.
         ClickKeyboard after_dialog;
         after_dialog.taken(1000);
+        require(after_dialog.next_look() == 60, "no look after the dialog's take");
         require(after_dialog.recent(1060) && !after_dialog.recent(1251),
                 "the look after the dialog's take is allowed for as long as a click's");
         require(!after_dialog.lost(1010), "a take with no click was taken for a click");
@@ -2064,7 +2074,7 @@ void together() {
     require(c->release() == 0, "release");
     // Two's window is opened again, at 200% now.
     require(b->removed() == kResultOk, "removed");
-    Scripted again("hello\nshown 1120 440\nexpect summary\nbypass 1\n");
+    Scripted again("hello\nshown 1120 520\nexpect summary\nbypass 1\n");
     require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach two again");
     again.wait([&] { return two.c.getParamNormalized(bypass_id) == 1.0; }, "two's window to work",
                turn);
@@ -2980,6 +2990,173 @@ void mix_held_without_dry() {
     shut(view, host);
 }
 
+// EDGE-20: the speakers' rows and the questions asked for them
+// (window::Asking), with the real plug-in's settings.
+const convolver::HostOutputs& outputs_of(PlugIn& plug) {
+    static std::optional<convolver::HostReport> report;
+    report = plug.c.report();
+    require(report.has_value(), "no report");
+    return report->speaker_settings;
+}
+bool muted(PlugIn& plug, std::size_t output) {
+    const auto& settings = outputs_of(plug).settings;
+    return settings && output < settings->size() && (*settings)[output].muted;
+}
+void set_speaker(PlugIn& plug, convolver::OutputEdit::Kind kind, std::size_t output, double value) {
+    convolver::OutputEdit edit;
+    edit.kind = kind;
+    edit.output = output;
+    edit.on = value != 0;
+    edit.value = value;
+    require(plug.c.edit_outputs(edit).empty(), "a speaker's setting");
+}
+void speakers() {
+    using Kind = convolver::OutputEdit::Kind;
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    const auto step = [](const char* commands, const char* name) {
+        return std::string("gate ") + name + "\n" + commands + "note " + name + "\n";
+    };
+    Scripted script("hello\nshown\nexpect summary\n" +
+                    step("press tick\nexpect summary\n", "tick") +
+                    step("press untick\nexpect summary\n", "untick") +
+                    step("press no\nexpect summary\n", "no") +
+                    step("press untick\nexpect summary\npress yes\nexpect summary\n"
+                         // The same answer again: its question has gone.
+                         "press yes 3\nexpect summary\n",
+                         "yes") +
+                    step("expect summary\npress reset\nexpect summary\n", "reset") +
+                    // One more output was muted since.
+                    step("press yes 5\nexpect summary\n", "again") +
+                    step("press yes\nexpect summary\n", "done") +
+                    step("press reset\nexpect summary\n", "nothing"));
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto after = [&](const char* name, const std::string& headline, const std::string& says) {
+        script.open(name);
+        script.wait_for(std::string("noted ") + name, 1, turn);
+        require(script.last("summary ").find("|" + headline + "|") != std::string::npos &&
+                    script.last("speakers ") == "speakers " + says,
+                std::string("after \"") + name + "\": " + script.last("summary ") + "\n" +
+                    script.last("speakers "));
+    };
+    const std::string none = "No speaker is adjusted. resets=0";
+    const std::string silent =
+        "You chose never to play unfiltered sound, so Convolver plays silence.";
+    const int dirty = static_cast<int>(plug.handler.dirty);
+    after("tick", silent, none + " ticked=1 yes= no= asks=0");
+    require(outputs_of(plug).never_unfiltered == true &&
+                static_cast<int>(plug.handler.dirty) > dirty,
+            "the box did not reach the plug-in and the host's project");
+    after("untick", "Allow unfiltered sound?", none + " ticked=1 yes=Allow no=Cancel asks=1");
+    require(outputs_of(plug).never_unfiltered == true,
+            "unfiltered sound allowed before the answer");
+    after("no", silent, none + " ticked=1 yes= no= asks=2");
+    require(outputs_of(plug).never_unfiltered == true, "Cancel allowed unfiltered sound");
+    after("yes", "Audio passes unchanged.", none + " ticked=0 yes= no= asks=4");
+    require(outputs_of(plug).never_unfiltered == false, "Allow did not reach the plug-in");
+
+    set_speaker(plug, Kind::mute, 1, 1);
+    after("reset", "Reset the alignment of every speaker?",
+          "Out 2: muted resets=1 ticked=0 yes=Reset no=Cancel asks=5");
+    set_speaker(plug, Kind::mute, 0, 1);
+    const std::string both = "Out 1: muted; Out 2: muted resets=1 ticked=0 yes=Reset no=Cancel ";
+    after("again", "Reset the alignment of every speaker?", both + "asks=6");
+    require(muted(plug, 1), "a reset did what its question did not say");
+    after("done", "Audio passes unchanged.", none + " ticked=0 yes= no= asks=7");
+    require(!muted(plug, 0) && !muted(plug, 1), "Reset did not reset");
+    after("nothing", "Audio passes unchanged.", none + " ticked=0 yes= no= asks=7");
+    shut(view, host);
+}
+
+// What a load did to the speakers is said, with OK, until it is read. A
+// question goes unanswered when a filter loads or the project is restored,
+// and a press made before a restore changes nothing of the restored project.
+void speakers_and_loads() {
+    using Kind = convolver::OutputEdit::Kind;
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    set_speaker(plug, Kind::mute, 1, 1);
+    Scripted script("hello\nshown\nexpect summary\npress reset\nexpect summary\nnote asked\n"
+                    "gate load\nload " +
+                    files.good.string() +
+                    "\nexpect summary\nnote loaded\ngate read\npress yes\nexpect summary\n"
+                    "note read\ngate ask\npress reset\nexpect summary\nnote again\n"
+                    "gate late\npress yes\npress tick\nnote late\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted asked", 1, turn);
+    require(script.last("speakers ").ends_with(" yes=Reset no=Cancel asks=1"),
+            script.last("speakers "));
+    script.open("load");
+    script.wait_for("noted loaded", 1, turn);
+    const std::string notice = "The speaker settings stay as they were (Out 2: muted). This filter "
+                               "feeds its outputs differently, so check them.";
+    require(script.last("summary ").find("|Warning: " + notice + "|") != std::string::npos &&
+                script.last("speakers ").ends_with(" yes=OK no= asks=3"),
+            "after the load: " + script.last("summary ") + "\n" + script.last("speakers "));
+    require(script.last("settings ").ends_with(" says=Loaded room one.wav. Warning: " + notice),
+            script.last("settings "));
+    script.open("read");
+    script.wait_for("noted read", 1, turn);
+    require(script.last("speakers ") == "speakers Out 2: muted resets=1 ticked=0 yes= no= asks=4" &&
+                script.last("summary ").find("Warning") == std::string::npos &&
+                plug.c.report()->outputs_note.empty(),
+            "OK did not read the notice: " + script.last("speakers "));
+
+    script.open("ask");
+    script.wait_for("noted again", 1, turn);
+    require(script.last("speakers ").ends_with(" yes=Reset no=Cancel asks=5"),
+            script.last("speakers "));
+    const Project project = project_of(plug);
+    restore(plug, project);
+    // Both presses go out under the number from before the restore, whose
+    // summary the program has not read.
+    script.open("late");
+    script.wait_for("noted late", 1, [] {});
+    script.wait([&] { return script.last("speakers ").ends_with(" yes= no= asks=6"); },
+                "the question to go with the project it was asked for", turn);
+    script.wait(
+        [&] {
+            return logged(plug, "A change to the speakers made in Convolver's window before the "
+                                "project was restored was not applied.");
+        },
+        "the late press refused", turn);
+    require(saved(plug) == project.processor && muted(plug, 1),
+            "a press made before the restore changed the restored project");
+    shut(view, host);
+}
+
+// A host that removes the view as it is told that the project changed.
+void press_removes_view() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ngate go\npress tick\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    bool removed = false;
+    plug.handler.on_dirty = [&] {
+        removed = true;
+        require(view->removed() == kResultOk, "removed, as the project changed");
+    };
+    script.open("go");
+    script.wait([&] { return removed; }, "the host told that the project changed", turn);
+    for (int more = 0; more < 20; ++more)
+        turn();
+    require(outputs_of(plug).never_unfiltered == true, "the box did not reach the plug-in");
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "the view was not released");
+    script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
+}
+
 // What the window has a screen reader say (window::Said): the result of a
 // load asked for in the window, each time; a problem that arrives while
 // the window is open, once; and nothing for what the window opens with.
@@ -3040,6 +3217,22 @@ void says() {
     require(script.last("settings ").find(" said=4 ") != std::string::npos,
             "a problem that stayed was said again: " + script.last("settings "));
     shut(view, host);
+    // EDGE-20: what a load did to the speakers is said once, also under
+    // another message's headline.
+    auto report = plug.c.report();
+    require(report.has_value(), "no report");
+    convolver::window::Said said;
+    said.next(&*report, std::nullopt);
+    report->outputs_note = "Out 2 is no longer muted.";
+    for (int i = 0; i < 2; ++i)
+        said.next(&*report, std::nullopt);
+    require(said.count() == 1 && said.words() == "Warning: Out 2 is no longer muted.",
+            "a notice under a problem: " + said.words());
+    report->outputs_note = "Out 3 is no longer muted.";
+    said.next(&*report, false);
+    require(said.words() ==
+                "Problem: Could not load “notes.wav”. Warning: Out 3 is no longer muted.",
+            "a load's problem and what it did: " + said.words());
 }
 
 // Run one at a time, after the others.
@@ -3097,6 +3290,9 @@ const std::map<std::string, void (*)()> cases{
     {"late-bypass", late_bypass},
     {"settings", settings},
     {"says", says},
+    {"speakers", speakers},
+    {"speakers-and-loads", speakers_and_loads},
+    {"press-removes-view", press_removes_view},
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},
     {"edit-ends-when-hidden", [] { edit_ends(2); }},
@@ -3114,6 +3310,11 @@ const std::map<std::string, void (*)()> cases{
          // An edit packet whose setting and action are neither's.
          broken("hello\nshown\nexpect summary\nraw 1600000001000000000000000909\n",
                 "sent a change to a setting that cannot be read", true);
+     }},
+    {"bad-press",
+     [] {
+         broken("hello\nshown\nraw 170000000000000000000000090000000\n",
+                "sent a press of a button that cannot be read and was stopped", true);
      }},
     {"bad-entry",
      [] {

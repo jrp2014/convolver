@@ -32,7 +32,12 @@
 //   set NAME PLAIN
 //              set gain, mode, mix or latency to this value, as a host's
 //              own control or its automation does
-//   keys on|late|off
+//   speaker OUT mute 0|1
+//   speaker OUT trim DB
+//   speaker OUT name TEXT
+//              what the project does with an output, counted from 1, which
+//              the window on macOS and Windows sets
+//   keys on|late|later|off
 //              from now on, answer the window manager's offer of the
 //              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
 //              in the window) by giving it to a window of the host's own,
@@ -46,6 +51,8 @@
 //              another window of the host's had it): REAPER under Openbox
 //              made the same two moves then, after the plug-in's file
 //              dialog closed
+//              later: as late, with 50 ms between the moves and not 10, as
+//              on a busy machine
 //   tool on|off
 //              ask the window manager to leave the host's window out of
 //              the taskbar, as a host's window for a plug-in may be: a
@@ -65,6 +72,10 @@
 //                          whenever the plug-in's own state changes: the
 //                          settings' values, and how many changes the
 //                          view began and ended
+//   speakers protect=0 Out 2: muted
+//                          whenever what the project does with its outputs
+//                          changes: "Never play unfiltered sound", and each
+//                          output in words
 //   keys-taken             after "keys on": the host answered an offer of
 //                          the keyboard by taking it; after "keys late"
 //                          also when it answered the keyboard coming in
@@ -72,6 +83,7 @@
 //                          window from another, with no offer
 //   host-key CODE          a key press reached a window of the host's
 #include "linux_host.hpp"
+#include "output_settings.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -116,8 +128,9 @@ struct HostWindow {
     }
     // "keys": the host's own window for the keyboard, as JUCE keeps one in
     // each of its windows, and the offer of the keyboard asked for.
-    void take_keys(bool on, bool late) {
+    void take_keys(bool on, bool late, std::chrono::milliseconds apart) {
         two_moves = late;
+        between = apart;
         if (!top)
             return;
         Atom offered = XInternAtom(x, "WM_TAKE_FOCUS", False);
@@ -184,8 +197,7 @@ struct HostWindow {
         if (two_moves && due->first) {
             XSetInputFocus(x, top, RevertToParent, CurrentTime);
             XSync(x, False);
-            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(10), CurrentTime,
-                   false};
+            due = {std::chrono::steady_clock::now() + between, CurrentTime, false};
             return false;
         }
         XSetInputFocus(x, keys, RevertToParent, due->time);
@@ -264,7 +276,8 @@ struct HostWindow {
     Display* x;
     Window top = 0, area = 0;
     bool two_moves = false;
-    Window keys = 0; // The host's own window for the keyboard ("keys on").
+    std::chrono::milliseconds between{}; // The two moves.
+    Window keys = 0;                     // The host's own window for the keyboard ("keys on").
     struct Owed {
         std::chrono::steady_clock::time_point at;
         Time time;
@@ -294,6 +307,14 @@ std::string state(PlugIn& plug) {
          << " changes=" << begun << '/' << ended
          << " refused=" << (report ? report->filter_refused : "");
     return line.str();
+}
+std::string speakers(PlugIn& plug) {
+    const auto report = plug.c.report();
+    if (!report)
+        return "speakers none";
+    const auto& own = report->speaker_settings;
+    return std::string("speakers protect=") + (own.never_unfiltered.value_or(false) ? "1 " : "0 ") +
+           convolver::detail::outputs_words(own, 0);
 }
 // One instance of the plug-in in a window of the host's.
 struct Instance {
@@ -346,6 +367,10 @@ struct Instance {
             window.resize(host.asked[asked].getWidth(), host.asked[asked].getHeight());
             std::cout << prefix << "asked " << host.asked[asked].getWidth() << ' '
                       << host.asked[asked].getHeight() << std::endl;
+        }
+        if (const std::string now = speakers(plug); now != said) {
+            said = now;
+            std::cout << prefix << now << std::endl;
         }
         if (const std::string now = state(plug); now != shown) {
             shown = now;
@@ -403,7 +428,8 @@ struct Instance {
         } else if (command == "keys") {
             std::string on;
             words >> on;
-            window.take_keys(on != "off", on == "late");
+            window.take_keys(on != "off", on == "late" || on == "later",
+                             std::chrono::milliseconds(on == "later" ? 50 : 10));
             std::cout << prefix << "keys " << on << std::endl;
         } else if (command == "tool") {
             std::string on;
@@ -432,6 +458,20 @@ struct Instance {
             data.inputParameterChanges = &changes;
             require(plug.p.process(data) == kResultOk, "passing the host's change on");
             std::cout << prefix << "host-set " << name << std::endl;
+        } else if (command == "speaker") {
+            convolver::OutputEdit edit;
+            std::string what;
+            words >> edit.output >> what;
+            --edit.output;
+            using Kind = convolver::OutputEdit::Kind;
+            edit.kind = what == "mute" ? Kind::mute : what == "trim" ? Kind::trim : Kind::name;
+            if (edit.kind == Kind::name)
+                std::getline(words >> std::ws, edit.name);
+            else
+                words >> edit.value;
+            edit.on = edit.value != 0;
+            require(plug.c.edit_outputs(edit).empty(), "the speaker's setting to be taken");
+            std::cout << prefix << "speaker-set " << what << std::endl;
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;
@@ -448,7 +488,7 @@ struct Instance {
     bool attached = false;
     bool held = false;
     std::size_t asked = 0, passed = 0;
-    std::string shown;
+    std::string shown, said;
     Project project;
 };
 } // namespace

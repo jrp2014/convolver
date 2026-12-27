@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "outputs_view.hpp"
 #include "decimal_text.hpp"
+#include "utf8.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -60,6 +61,13 @@ std::string speaker_name(const std::vector<HostOutput>& outputs, const HostOutpu
     if (auto name = setting_of(own, c).name; !name.empty())
         return name;
     return c < outputs.size() && !outputs[c].speaker.empty() ? outputs[c].speaker : number_name(c);
+}
+
+bool speakers_named(const HostWindowFacts& facts) {
+    const auto& own = facts.speaker_settings.settings;
+    return std::ranges::any_of(facts.outputs,
+                               [](const HostOutput& o) { return !o.speaker.empty(); }) ||
+           (own && std::ranges::any_of(*own, [](const auto& s) { return !s.name.empty(); }));
 }
 
 OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterContent& meters) {
@@ -234,12 +242,17 @@ std::optional<OutputQuestion> reset_question(const HostWindowFacts& facts,
     OutputQuestion question;
     question.title = output ? "Reset the alignment of " + speaker_name(facts, *output) + "?"
                             : "Reset the alignment of every speaker?";
-    question.text = "This removes: " + adjusted + ".";
+    // What starts to sound comes first: a small window may show only the
+    // start of a long list.
+    question.text = "This ";
     if (!unmuted.empty()) {
-        question.text += " It unmutes ";
+        question.text += "unmutes ";
         question.text += listed(unmuted);
-        question.text += '.';
+        question.text += ". It ";
     }
+    question.text += "removes: ";
+    question.text += adjusted;
+    question.text += '.';
     question.button = "Reset";
     question.edit.kind = output ? OutputEdit::Kind::reset : OutputEdit::Kind::reset_all;
     question.edit.output = first;
@@ -297,12 +310,8 @@ std::optional<OutputsNotice> outputs_notice(const HostWindowFacts& facts) {
     notice.text = facts.outputs_note;
     notice.shows_outputs = true;
     notice.edit.kind = OutputEdit::Kind::note_read;
-    const auto& own = facts.speaker_settings.settings;
-    const bool named =
-        std::ranges::any_of(facts.outputs,
-                            [](const HostOutput& o) { return !o.speaker.empty(); }) ||
-        (own && std::ranges::any_of(*own, [](const auto& s) { return !s.name.empty(); }));
-    notice.button = std::string("Show ") + workspace_name(Workspace::speakers, named);
+    notice.button =
+        std::string("Show ") + workspace_name(Workspace::speakers, speakers_named(facts));
     return notice;
 }
 
@@ -326,6 +335,76 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
     m.kind = notice->shows_outputs ? TopKind::warning : TopKind::notice;
     m.action = notice->shows_outputs ? WindowAction::show_speakers : WindowAction::clear_solo;
     return m;
+}
+
+namespace {
+// The most bytes that adjusted_words() gives, two lines in the narrowest
+// window, and the most of a name in it: an output with every setting then
+// fits, and a name without a space is no wider than a line.
+constexpr std::size_t most_adjusted = 140;
+constexpr std::size_t most_name_adjusted = 30;
+void shorten_name(std::string& name) {
+    if (name.size() <= most_name_adjusted)
+        return;
+    std::size_t end = 0;
+    while (const auto length = detail::utf8_character_length(std::string_view(name).substr(end))) {
+        if (end + length > most_name_adjusted)
+            break;
+        end += length;
+    }
+    name.resize(end);
+    name += "\u2026";
+}
+std::string and_more(std::size_t count) {
+    if (count == 0)
+        return {};
+    // Appended piece by piece: GCC 12.3 warns wrongly of a sum (CI-118).
+    std::string more = "; and ";
+    more += std::to_string(count);
+    more += " more";
+    return more;
+}
+} // namespace
+
+AdjustedWords adjusted_words(const HostWindowFacts& facts) {
+    const auto& own = facts.speaker_settings;
+    HostOutputs shorter = own;
+    const auto held = own.settings ? own.settings->size() : 0;
+    std::vector<std::string> texts, wholes;
+    for (std::size_t c = 0; c < held; ++c) {
+        auto whole = detail::outputs_words(own, facts.sample_rate, c, c + 1);
+        if (whole.empty())
+            continue;
+        shorten_name((*shorter.settings)[c].name);
+        auto text = detail::outputs_words(shorter, facts.sample_rate, c, c + 1);
+        if (!facts.outputs.empty() && c >= facts.outputs.size())
+            for (auto* words : {&text, &whole})
+                *words += " (not used by this filter)";
+        texts.push_back(std::move(text));
+        wholes.push_back(std::move(whole));
+    }
+    if (texts.empty())
+        return {"No speaker is adjusted.", "No speaker is adjusted.", false};
+    AdjustedWords words{texts[0], wholes[0], true};
+    std::size_t shown = 1;
+    for (std::size_t i = 1; i < texts.size(); ++i) {
+        words.whole += "; " + wholes[i];
+        const auto next = "; " + texts[i];
+        if (shown == i && words.text.size() + next.size() + and_more(texts.size() - i - 1).size() <=
+                              most_adjusted) {
+            words.text += next;
+            ++shown;
+        }
+    }
+    words.text += and_more(texts.size() - shown);
+    return words;
+}
+
+std::string adjusted_words_room() {
+    // One output with every setting.
+    std::string room = "Out 16, Left surround treble: muted, -24.0 dB, 50.00 ms (9600 samples), "
+                       "inverted (not used by this filter)";
+    return room.append(most_adjusted > room.size() ? most_adjusted - room.size() : 0, 'n');
 }
 
 std::string muted_words(const HostWindowFacts& facts) {

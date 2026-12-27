@@ -54,11 +54,12 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using Clock = std::chrono::steady_clock;
 
-// The small window is the top line, the message under it and the playback
-// settings: the window programs' least size at a desktop scale of 100%
-// (a program that needs more says so, and the host is asked once).
+// The small window is the top line, the message under it, the playback
+// settings and the speakers: the window programs' least size at a desktop
+// scale of 100% (a program that needs more says so, and the host is asked
+// once).
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
-constexpr int32 opening_height = 420;
+constexpr int32 opening_height = 500;
 // A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
 // A program that has not read for this long is said so in the log, once.
@@ -224,6 +225,8 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         // load asked for in the window that the next summary is to say.
         window::Said reader;
         std::optional<bool> loaded;
+        // EDGE-20: the question or notice about the speakers.
+        window::Asking asking;
         // PLUG-119: the note beside Gain mode after Manual was chosen in
         // this window, until Gain, Gain mode or the filter changes.
         ManualGainNote manual_note;
@@ -286,6 +289,9 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     view::SettingEdits::Host host_edits();
     // What the user did to a setting in the window.
     void change(std::uint64_t number, const window::Edit& edit);
+    // EDGE-20: what the user pressed in the speakers' rows or beside the
+    // message.
+    void press(std::uint64_t number, const window::Press& press);
     // PLUG-119: Manual chosen in the window's Gain mode menu
     // (gain_rules.hpp). False when there is no gain to take over, and
     // Manual is a choice like any other.
@@ -473,6 +479,7 @@ void Editor::look() {
     // The next summary closes any dialog opened before the hide.
     if (seen.closed) {
         ++o.request;
+        o.asking.drop();
         edits_.close();
         if (!opening_)
             return;
@@ -645,6 +652,7 @@ void Editor::note_restore() {
         return;
     opening_->restored_at = at;
     opening_->since_restore = ++opening_->request;
+    opening_->asking.drop();
     // An edit begun on the project that was replaced is over.
     edits_.close();
 }
@@ -760,6 +768,35 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     }
 }
 
+void Editor::press(std::uint64_t number, const window::Press& press) {
+    using What = window::Press::What;
+    note_restore();
+    if (!opening_)
+        return;
+    if (number < opening_->since_restore) {
+        // (An answer needs no line: its question went with the project.)
+        if (press.what != What::yes && press.what != What::no)
+            controller_.log("A change to the speakers made in Convolver's window before the "
+                            "project was restored was not applied.");
+        return;
+    }
+    // The speakers as they are now, not as the last summary had them.
+    const auto report = controller_.report();
+    if (!opening_)
+        return;
+    const auto edit = opening_->asking.pressed(press, report ? &*report : nullptr);
+    if (!edit)
+        return;
+    // Tells the host that the project changed, and the host may close the
+    // window in answer.
+    const Advice why = controller_.edit_outputs(*edit);
+    if (why.empty())
+        return;
+    controller_.log("Convolver's window: " + why.problem + ". " + why.fix);
+    if (opening_)
+        ++opening_->refused;
+}
+
 void Editor::read_manual(const HostReport* report, const window::SettingsNow& now) {
     opening_->manual_note.read(
         report ? report->filter_request : 0, report ? report->reported_gain_mode : GainMode::set,
@@ -804,7 +841,9 @@ void Editor::send_summary() {
         return;
     Opening& o = *opening_;
     const window::SettingsNow now = settings_now();
-    window::Summary summary = window::summary_of(report ? &*report : nullptr, now);
+    window::Summary summary = window::summary_of(report ? &*report : nullptr, now,
+                                                 controller_.getParamNormalized(bypass_id) >= 0.5);
+    o.asking.show(report ? &*report : nullptr, summary);
     // PLUG-119: the note of a Manual chosen here, in the mode's note's
     // place, as the other windows show it.
     read_manual(report ? &*report : nullptr, now);
@@ -812,7 +851,6 @@ void Editor::send_summary() {
         summary.gain_mode.note = o.manual_note.text();
     summary.request = o.request;
     summary.since = o.since_restore;
-    summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
     summary.refused = o.refused;
     // What a screen reader is to say of this report, and of a load asked
     // for in the window that has just finished.
@@ -929,6 +967,7 @@ void Editor::handle(const window::Message& message) {
             return send_summary();
         }
         ++o.request; // Dealt with: a later answer to the same summary is old.
+        o.asking.drop();
         // The summary then says what happened: the new filter, or the
         // refusal and what still plays.
         // Loading tells the host of each setting a chosen preset changes,
@@ -974,6 +1013,17 @@ void Editor::handle(const window::Message& message) {
         }
         change(asked->number, *edit);
         // The host may have closed the window in answer.
+        if (!opening_ || !opening_->program)
+            return;
+        opening_->sent.reset(); // The program shows what the plug-in then has.
+        return send_summary();
+    }
+    case Kind::press: {
+        const auto asked = window::read_request(message.payload);
+        const auto pressed = asked ? window::read_press(asked->what) : std::nullopt;
+        if (!pressed)
+            return stop("sent a press of a button that cannot be read");
+        press(asked->number, *pressed);
         if (!opening_ || !opening_->program)
             return;
         opening_->sent.reset(); // The program shows what the plug-in then has.

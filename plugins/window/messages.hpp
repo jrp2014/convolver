@@ -24,10 +24,10 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 5;
+inline constexpr std::uint32_t protocol_version = 6;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
-inline constexpr std::size_t most_payload = 64 * 1024;
+inline constexpr std::size_t most_payload = 72 * 1024;
 
 enum class Kind : std::uint32_t {
     // Both ways, first. Payload: protocol_version (number()).
@@ -66,6 +66,10 @@ enum class Kind : std::uint32_t {
     // From the program: what the user did to a playback setting. Payload:
     // request(), the newest request number the program has and edit().
     edit = 22,
+    // From the program: a button or the box of the speakers' rows, or a
+    // button beside the message (EDGE-20). Payload: request(), the newest
+    // request number the program has and press().
+    press = 23,
 };
 
 struct Message {
@@ -136,6 +140,27 @@ struct Menu {
     bool operator==(const Menu&) const = default;
 };
 
+// EDGE-20: what the project does with each speaker, as the window shows it:
+// a row that says it in words, the box and the reset button; and the
+// buttons beside the message above the settings.
+struct Speakers {
+    std::string name;              // "Speakers"
+    std::string text;              // "Out 5, Left treble: muted; Out 6: -3.0 dB"
+    std::string whole;             // The same with every output, for the row's tooltip.
+    std::string text_room;         // As a note's `note_room`.
+    std::string reset, reset_help; // "Reset All Alignment…"
+    bool resets = false;           // There is something to reset.
+    std::string box, box_help;     // "Never play unfiltered sound"
+    bool ticked = false;
+    // The message is a question or a notice to be read, with these buttons
+    // beside it: "Reset" and "Cancel", "OK" alone, or none (empty).
+    std::string yes, no;
+    // Goes up with each new question and notice: an answer says which it
+    // is for (Press), so that none is taken for a later one.
+    std::uint32_t asks = 0;
+    bool operator==(const Speakers&) const = default;
+};
+
 struct Summary {
     // Changes on opening, hiding the editor, restoring the project or
     // handling a file choice. Each request carries the number it saw.
@@ -160,6 +185,7 @@ struct Summary {
     // each as the window shows it: the plug-in works out every text.
     Slider gain, mix;
     Menu gain_mode, latency;
+    Speakers speakers;
     // What a screen reader is to say once, a finished load's outcome, and
     // how many there have been: the program says it when the count goes up.
     std::string said;
@@ -174,8 +200,9 @@ struct Summary {
 static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The top line.
                       + 2 * (6 * most_short + 4 * most_name + 10 * 4 + 5) // The sliders.
                       + 2 * ((1 + most_entries) * most_short + 3 * most_name +
-                             (4 + most_entries) * 4 + 8) // The menus.
-                      + most_name + 4 + 8                // What is said.
+                             (4 + most_entries) * 4 + 8)                        // The menus.
+                      + 5 * most_short + 4 * most_name + most_text + 10 * 4 + 6 // The speakers.
+                      + most_name + 4 + 8                                       // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");
 // `text` if it is within `most` bytes, else its start, cut between
@@ -219,6 +246,24 @@ struct Edit {
 // does not have, a position past the slider's end, or a text too long.
 std::string edit(const Edit&);
 std::optional<Edit> read_edit(std::string_view what);
+
+// What the user pressed in the speakers' rows or beside the message, as a
+// request's `what`. The program asks nothing itself: the plug-in answers
+// `reset` and `untick` with the question that the window then shows.
+struct Press {
+    enum class What : std::uint8_t {
+        reset = 1,  // Reset All Alignment…
+        tick = 2,   // The box, to be ticked,
+        untick = 3, // and to be cleared.
+        yes = 4,    // The message's button that does it (Speakers::yes),
+        no = 5,     // and the one that does not.
+    };
+    What what = What::no;
+    std::uint32_t asks = 0; // For yes and no: the Speakers::asks answered.
+    bool operator==(const Press&) const = default;
+};
+std::string press(const Press&);
+std::optional<Press> read_press(std::string_view what);
 
 // A message as its packet, and back: nothing for a packet shorter than a
 // kind, with a kind this version does not know, or longer than most_payload

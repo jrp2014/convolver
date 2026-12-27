@@ -151,9 +151,16 @@ class KeyboardWait {
 // later time can still move it again (recover_click below).
 class ClickKeyboard {
   public:
-    // Check once after activation. REAPER on GNOME moved the keyboard
-    // first to the FX window, then to its proxy, within 20 ms of the press.
+    // Check after activation. REAPER on GNOME moved the keyboard first to
+    // the FX window, then to its proxy, within 20 ms of the press.
     static constexpr int settle = 60; // ms
+    // And again this long after each look, for a host on a busy machine: on
+    // one of GitHub's the test host moved it after the first look. Often
+    // enough that Qt, which closes a menu's list 100 ms after its window
+    // lost the keyboard, seldom has to. (A click on the host's own control
+    // in that time can lose the keyboard to this window.)
+    static constexpr int settle_again = 30; // ms
+    static constexpr int looks = 5;         // The last 180 ms after the click.
     // How long after a click a loss is taken for the host's answer to it.
     // Carla's came within 20 ms. After that the user has gone elsewhere.
     static constexpr long long within = 250; // ms
@@ -161,16 +168,24 @@ class ClickKeyboard {
     // server.
     constexpr void clicked(long long now, unsigned long time) {
         click_ = Click{now, time};
-        pressed_ = now;
+        taken(now);
     }
     // The keyboard was taken with no click, after the dialog closed: a
-    // host may answer that as it answers a click, so the face looks once
-    // more `settle` ms later (recover_click below). Seen in REAPER 7.86
+    // host may answer that as it answers a click, so the face looks again
+    // as after one (recover_click below). Seen in REAPER 7.86
     // under Openbox, where the keyboard was with REAPER's main window
     // when the dialog had gone: as this window took it, REAPER moved it
     // to its window for the plug-in and then to that window's proxy.
     constexpr void taken(long long now) {
         pressed_ = now;
+        looks_ = looks;
+    }
+    // In how many milliseconds to look next, after clicked(), taken() or a
+    // look; none when the looks are over.
+    constexpr std::optional<int> next_look() {
+        if (looks_ == 0)
+            return std::nullopt;
+        return looks_-- == looks ? settle : settle_again;
     }
     constexpr bool recent(long long now) const {
         return pressed_ && now >= *pressed_ && now - *pressed_ <= within;
@@ -192,6 +207,7 @@ class ClickKeyboard {
     };
     std::optional<Click> click_;
     std::optional<long long> pressed_;
+    int looks_ = 0;
 };
 // After a click, or after the keyboard was taken when the dialog had
 // closed, recover from a host that moved focus again with a newer
