@@ -1595,7 +1595,8 @@ void first_view(const std::filesystem::path& picture) {
            "first view: Latency's menu is " + text(NSStringFromRect(menu)) + ", Gain mode's " +
                text(NSStringFromRect(mode)));
 
-    // Late blocks: a notice, which moves no setting and goes with Clear Peaks.
+    // Late blocks: a notice, which moves no setting and goes with Clear Peaks,
+    // or by itself ten seconds after the last.
     std::vector<float> in(1, 0.1F), left(1), right(1);
     std::array<float*, 2> ins{in.data(), in.data()}, outs{left.data(), right.data()};
     AudioBusBuffers input{}, output{};
@@ -1609,12 +1610,17 @@ void first_view(const std::filesystem::path& picture) {
     data.numInputs = data.numOutputs = 1;
     data.inputs = &input;
     data.outputs = &output;
-    for (int i = 0; i < 400 && shown.problemsArea.hidden; ++i) {
-        for (int k = 0; k < 1024; ++k)
-            expect(p.process(data) == kResultOk, "first view: process");
-        [shown refresh];
-    }
-    [shown layoutSubtreeIfNeeded];
+    auto last = std::chrono::steady_clock::now(); // Before the newest reading.
+    const auto play_late = [&] {
+        for (int i = 0; i < 400 && shown.problemsArea.hidden; ++i) {
+            for (int k = 0; k < 1024; ++k)
+                expect(p.process(data) == kResultOk, "first view: process");
+            last = std::chrono::steady_clock::now();
+            [shown refresh];
+        }
+        [shown layoutSubtreeIfNeeded];
+    };
+    play_late();
     expect([shown.problemHeadlineField.stringValue
                isEqualToString:@"Convolver has run late, so the sound may have clicked."] &&
                !shown.problemsArea.hidden &&
@@ -1626,6 +1632,16 @@ void first_view(const std::filesystem::path& picture) {
     [shown clearPeaks:nil];
     [shown refresh];
     expect(shown.problemsArea.hidden, "first view: Clear Peaks left the notice of late blocks");
+    play_late();
+    const auto since = [&] {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - last).count();
+    };
+    while (!shown.problemsArea.hidden && since() < 20) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, false);
+        [shown refresh];
+    }
+    expect(shown.problemsArea.hidden && since() > 9.5,
+           "first view: the notice of late blocks after " + std::to_string(since()) + " s");
 
     require(wrong.empty(), "first view:" + wrong);
     require(view->removed() == kResultOk, "first view: remove");

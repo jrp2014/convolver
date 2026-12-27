@@ -254,7 +254,11 @@ ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
 // its own end or noise floor; else the decay time as an estimate; else why
 // there is no reliable one. The figures and the checks behind it are
 // response.hpp's, unchanged.
-std::string decay_finding(const PairResponse&, int sample_rate);
+struct DecayFinding {
+    std::string sentence;
+    std::string fitted; // For an estimate, which part of the fade gave it; behind More.
+};
+DecayFinding decay_finding(const PairResponse&, int sample_rate);
 // The plot's description: the caption, then what the view leaves out (note,
 // left_out).
 std::string caption_text(const ResponseContent&);

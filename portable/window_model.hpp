@@ -841,14 +841,36 @@ struct TopMessage {
 };
 // Nothing when the window has nothing to say there.
 std::optional<TopMessage> top_message(const WindowContent& c);
-// PLUG-119: with nothing else to say, that blocks have run late, which is
-// when Latency matters: a notice that offers a larger one (`larger`: the
-// menu has one), as Processing time's Suggestion does. The same words
-// whatever the count, so a new late block lays nothing out again; Clear
-// Peaks, a new filter and a start of the host begin the count again. One or
-// two late blocks can be the system's own doing, so it waits for three.
-inline constexpr std::uint64_t late_blocks_noticed = 3;
-std::optional<TopMessage> late_message(const std::optional<HostMeters>& meters, bool larger);
+// PLUG-119: whether blocks are running late now. A stray one can be the
+// system's own doing and needs nothing done, so it takes three within ten
+// seconds, and ten seconds without one end it. Processing time in Details
+// keeps the whole count.
+inline constexpr std::size_t late_blocks_noticed = 3;
+inline constexpr double late_blocks_seconds = 10;
+class LateBlocks {
+  public:
+    // The meters as the window reads them, at `now` seconds of a steady
+    // clock. What ran late before the first reading, or while the window
+    // read none for the ten seconds, is not known to be recent and does not
+    // count. Clear Peaks, a new filter and a start of the host begin the
+    // meters' count, and this one, again.
+    void read(const std::optional<HostMeters>& meters, double now);
+    bool noticed() const {
+        return noticed_;
+    }
+
+  private:
+    std::optional<std::uint64_t> count_; // Of the last reading.
+    std::uint64_t calls_ = 0;            // And its blocks.
+    double read_at_ = 0;
+    std::vector<double> times_; // When the newest late blocks were read, at most three.
+    bool noticed_ = false;
+};
+// With nothing else to say, that blocks are running late, which is when
+// Latency matters: a notice that offers a larger one (`larger`: the menu has
+// one), as Processing time's Suggestion does. The same words while it shows,
+// so a new late block lays nothing out again.
+std::optional<TopMessage> late_message(const LateBlocks& late, bool larger);
 // PLUG-110: what of a message stays in view however short the window
 // (ExplanationHeights' `through_fix`): what was refused, what still plays,
 // why and the fix, without the cause and the note, which scroll.

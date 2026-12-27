@@ -635,21 +635,74 @@ void frame_tests() {
     require(changed([](FrameKey& k) { k.caption = 34; }) == FrameChange::choice,
             "words on what is heard came, for which the plot gives the room");
 
-    // PLUG-119: blocks that ran late, once there are a few.
-    HostMeters late;
-    require(!late_message(std::nullopt, true) && !late_message(late, true), "nothing ran late");
-    late.processing.overruns = late_blocks_noticed - 1;
-    require(!late_message(late, true), "a stray late block is no notice");
-    late.processing.overruns = late_blocks_noticed;
-    const auto larger = late_message(late, true), largest = late_message(late, false);
-    require(larger && larger->kind == TopKind::notice && !larger->start &&
-                larger->action == WindowAction::none &&
-                larger->fix.find("larger Latency") != std::string::npos,
-            "late blocks point to Latency");
-    require(largest && largest->fix.find("Latency") == std::string::npos && !largest->fix.empty(),
-            "late blocks at the largest Latency point elsewhere");
-    late.processing.overruns = 5000;
-    require(late_message(late, true) == larger, "more late blocks lay nothing out again");
+    // PLUG-119: the notice of late blocks: three within ten seconds, until
+    // ten seconds pass without one, read twice a second.
+    {
+        LateBlocks late;
+        HostMeters m;
+        double now = 100;
+        const auto read = [&](double at, std::uint64_t more) {
+            now = at;
+            m.processing.overruns += more;
+            late.read(m, now);
+            return late.noticed();
+        };
+        const auto quiet = [&](double until) {
+            while (now + 0.5 < until)
+                read(now + 0.5, 0);
+        };
+        require(!late_message(late, true), "nothing read");
+        m.processing.overruns = 5000;
+        require(!read(100, 0), "late blocks from before the window opened");
+        // Three, each more than ten seconds after the last but one.
+        require(!read(100.5, 1), "one");
+        quiet(106);
+        require(!read(106, 1), "two");
+        quiet(111);
+        require(!read(111, 1), "three over more than ten seconds");
+        require(read(115.5, 1), "three within ten seconds");
+        const auto larger = late_message(late, true), largest = late_message(late, false);
+        require(larger && larger->kind == TopKind::notice && !larger->start &&
+                    larger->action == WindowAction::none &&
+                    larger->fix.find("larger Latency") != std::string::npos,
+                "late blocks point to Latency");
+        require(largest && largest->fix.find("Latency") == std::string::npos &&
+                    !largest->fix.empty(),
+                "late blocks at the largest Latency point elsewhere");
+        require(read(116, 5000) && late_message(late, true) == larger,
+                "more late blocks lay nothing out again");
+        // It stays while a single one comes now and then, and goes ten
+        // seconds after the last.
+        quiet(125);
+        require(late.noticed() && read(125, 1), "one more keeps it");
+        quiet(134.9);
+        require(late.noticed(), "not yet ten seconds without one");
+        require(!read(135, 0) && !late_message(late, true), "ten seconds without one");
+        require(!read(135.5, 2) && read(136, 1), "and three again");
+        // Clear Peaks, a new filter or a start: the count begins again.
+        m.processing.overruns = 0;
+        require(!read(136.5, 0), "Clear Peaks");
+        require(!read(137, 2), "two since");
+        require(read(137.5, 6), "eight since");
+        m.processing.overruns = 0;
+        require(read(138, 3), "a count that began again counts from none");
+        m.processing.overruns = 0;
+        require(!read(138.5, 2), "and two of it are too few");
+        // A window that was not looking does not know when they came.
+        require(!read(160, 50), "late blocks while the window was closed");
+        late.read(m, 160.5);
+        require(!read(161, 2), "two after it");
+        late.read(std::nullopt, 161.5);
+        require(!late.noticed() && !read(162, 1), "no meters begin afresh");
+        // Begun again between two readings, with as many late since: the two
+        // are new, so one more makes three.
+        m.processing.overruns = 2;
+        m.processing.calls = 1000;
+        late = {};
+        require(!read(200, 0), "two from before");
+        m.processing.calls = 20;
+        require(!read(200.5, 0) && read(201, 1), "a start that reached the same count");
+    }
     require(changed([](FrameKey& k) {
                 k.width = 700;
                 k.workspace = 1;
