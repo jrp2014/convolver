@@ -84,11 +84,11 @@ class PhaseTests(unittest.TestCase):
         built_copy = self.work / 'Convolver-source/convolver/scripts/release'
         built_copy.mkdir(parents=True)
         (built_copy / 'verify_artifact.py').write_text('changed by a test', encoding='utf-8')
-        with self.assertRaises(Exception) as raised:
+        bundle = self.work / 'package-source/Convolver-source'
+        with self.assertRaises(FileNotFoundError) as raised:
             self.package()
-        # It got past the source check, to the release policy the fixture lacks.
-        self.assertNotIn('inventory', str(raised.exception))
-        self.assertEqual(candidate.checked_manifest(self.work / 'package-source/Convolver-source'), manifest)
+        self.assertEqual(Path(raised.exception.filename), bundle / 'convolver/packaging/release-policy.json')
+        self.assertEqual(candidate.checked_manifest(bundle), manifest)
 
     def test_refuses_an_archive_that_does_not_match_its_manifest(self):
         self.bundle_archive(changed='not what the manifest lists')

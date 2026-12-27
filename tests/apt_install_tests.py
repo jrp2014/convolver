@@ -19,7 +19,7 @@ SCRIPT = ROOT / 'scripts' / 'apt_install.sh'
 # time limit). Its update fails, as apt's does, while a source file still
 # names $BLOCKED, a host answering 403 (CI-123).
 APT_GET = """#!/usr/bin/env bash
-echo "$*" >> "$LOG"
+echo "${TIMED_FETCH:-}$*" >> "$LOG"
 if [[ " $* " == *" update "* && -n ${BLOCKED:-} ]] &&
   cat "$APT_SOURCES_DIR"/*.list "$APT_SOURCES_DIR"/*.sources 2>/dev/null |
   grep -q -i -E "://${BLOCKED//./[.]}([:/[:space:]]|$)"; then
@@ -81,10 +81,10 @@ class AptInstall(unittest.TestCase):
             APT_FETCH_SECONDS='1',
         )
 
-    def install(self, plan, *arguments):
+    def install(self, plan, *arguments, script=SCRIPT):
         self.plan.write_text(''.join(step + '\n' for step in plan), encoding='utf-8')
         result = subprocess.run(
-            ['bash', str(SCRIPT), *arguments],
+            ['bash', str(script), *arguments],
             env=self.environment,
             capture_output=True,
             text=True,
@@ -119,18 +119,22 @@ class AptInstall(unittest.TestCase):
         self.assertTrue(calls[-1].endswith('install -y libsndfile1-dev'))
 
     def test_the_last_try_has_no_time_limit(self):
-        self.environment['APT_FETCH_SECONDS'] = '1'
-        # A fetch taking 30 s would be cut off on the first two tries; the
-        # stand-in's hang is the same on the third, so give it a quick one.
-        result, _ = self.install(['fail', 'hang', 'ok'], 'serdi')
+        # Record the actual bounded updates and downloads, then run GNU timeout.
+        wrapper = self.folder / 'bin/timeout'
+        wrapper.write_text(
+            '#!/usr/bin/env bash\nexport TIMED_FETCH="bounded "\nexec "$REAL_TIMEOUT" "$@"\n', encoding='utf-8'
+        )
+        wrapper.chmod(0o755)
+        self.environment['REAL_TIMEOUT'] = shutil.which('timeout')
+        result, calls = self.install(['fail', 'hang', 'ok'], 'serdi')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('failed (exit 100)', result.stdout)
         self.assertEqual(
             self.mirrors.read_text(encoding='utf-8').splitlines()[0].split('\t')[0],
             'https://security.ubuntu.com/ubuntu/',
         )
-        script = SCRIPT.read_text(encoding='utf-8')
-        self.assertRegex(script, r'if \(\(attempt == 3\)\); then\n\s+seconds=0')
+        fetches = [call for call in calls if call.endswith(' update') or '--download-only' in call]
+        self.assertEqual([call.startswith('bounded ') for call in fetches], [True] * 4 + [False] * 2)
 
     def test_three_failures_stop_the_job(self):
         result, calls = self.install(['fail', 'fail', 'fail'], 'serdi')
@@ -208,8 +212,20 @@ class AptInstall(unittest.TestCase):
 
     def test_without_a_mirror_list_the_azure_sources_are_replaced(self):
         self.mirrors.unlink()
-        script = SCRIPT.read_text(encoding='utf-8')
-        self.assertIn("sed -i 's|azure\\.archive\\.ubuntu\\.com|archive.ubuntu.com|g'", script)
+        # Redirect the runner's absolute paths, including the legacy sources.list.
+        script = self.folder / 'install.sh'
+        text = SCRIPT.read_text(encoding='utf-8').replace('/etc/apt/', '"$TEST_APT"/')
+        # Both BSD and GNU sed accept an explicit backup suffix.
+        script.write_text(text.replace('sed -i ', 'sed -i.bak '), encoding='utf-8')
+        self.environment.update(TEST_APT=str(self.folder), BLOCKED='azure.archive.ubuntu.com')
+        files = [self.folder / 'sources.list', self.sources / 'ubuntu.list', self.sources / 'ubuntu.sources']
+        for source in files:
+            source.write_text('http://azure.archive.ubuntu.com/ubuntu/', encoding='utf-8')
+        result, calls = self.install(['ok'], 'serdi', script=script)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sum(call.endswith(' update') for call in calls), 2)
+        for source in files:
+            self.assertEqual(source.read_text(encoding='utf-8'), 'http://archive.ubuntu.com/ubuntu/')
 
     def test_needs_a_package(self):
         result, _ = self.install([], '--no-install-recommends')
