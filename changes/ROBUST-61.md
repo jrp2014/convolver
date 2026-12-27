@@ -11,5 +11,5 @@
 ## Done
 
 - [x] **ROBUST-61 — Catch missing or incorrect command-line results.**
-  From the codebase audit of v1.4.82
+  27 December 2026, #890, from the codebase audit of v1.4.82
   ([native tests](../docs/develop/testing.md)).

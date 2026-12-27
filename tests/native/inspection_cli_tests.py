@@ -219,10 +219,9 @@ def response_reports():
             for got, level in zip(pair['magnitude_db'], levels):
                 expected = level + 20 * math.log10(gain)
                 assert abs(got - expected) <= 0.01, (got, expected)
-        # The pure delay of input 2 adds 0.5 ms of group delay at every audible cell.
-        assert any(delay is not None for delay in pairs[0]['group_delay_ms'])
+        # All cells are within 40 dB of the peak here. Input 2 adds 0.5 ms to each delay.
         for a, b in zip(pairs[0]['group_delay_ms'], pairs[1]['group_delay_ms']):
-            assert (a is None) == (b is None) and (a is None or abs(b - a - 0.5) < 1e-9), (a, b)
+            assert a is not None and b is not None and abs(b - a - 0.5) < 1e-9, (a, b)
         # EDGE-27: five taps have no decay to time, so each time is refused with its check and its reason.
         broadband = pairs[0]['decay'][0]
         assert broadband['centre_hz'] is None and len(broadband['decay_db']) == 400, broadband
