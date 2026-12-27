@@ -677,6 +677,8 @@ ParamValue PLUGIN_API Controller::plainParamToNormalized(ParamID id, ParamValue 
 }
 tresult PLUGIN_API Controller::getParamStringByValue(ParamID id, ParamValue value,
                                                      String128 string) try {
+    if (!string)
+        return kInvalidArgument;
     value = defined(*this, id, value);
     if (id == latency_id) {
         // PLUG-44: the time the choice adds at the host's rate, once known.

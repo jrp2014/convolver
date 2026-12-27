@@ -130,23 +130,41 @@ def code_changed(paths):
 def workflow_steps(path):
     """The steps of a workflow or action file, as dicts of their top-level
     keys, read by indentation (no YAML library on the runner's Python)."""
-    steps, step, indent = [], None, 0
+    steps, step, indent, block_indent = [], None, 0, None
 
     def value(text):
-        return re.sub(r'\s+#\s.*$', '', text).strip().strip('\'"')
+        text = text.strip()
+        if text and text[0] in ('"', "'"):
+            quote = text[0]
+            end = text.find(quote, 1)
+            if end != -1:
+                return text[1:end]
+        return re.sub(r'\s+#.*$', '', text).strip()
 
     for line in path.read_text(encoding='utf-8').splitlines():
-        if not line.strip() or line.lstrip().startswith('#'):
+        if not line.strip():
             continue
         depth = len(line) - len(line.lstrip())
+        if block_indent is not None:
+            if depth > block_indent:
+                continue
+            block_indent = None
+        if line.lstrip().startswith('#'):
+            continue
         start = re.match(r'^(\s*)- ([\w-]+): ?(.*)$', line)
         if start:
-            step, indent = {start[2]: value(start[3])}, len(start[1])
+            raw = value(start[3])
+            step, indent = {start[2]: raw}, len(start[1])
             steps.append(step)
+            if re.match(r'^[|>][+-]?\d*$', raw):
+                block_indent = indent + 2
             continue
         key = re.match(r'^\s*([\w-]+): ?(.*)$', line)
         if step is not None and depth == indent + 2 and key:
-            step[key[1]] = value(key[2])
+            raw = value(key[2])
+            step[key[1]] = raw
+            if re.match(r'^[|>][+-]?\d*$', raw):
+                block_indent = depth
         elif depth <= indent:
             step = None
     return [step for step in steps if 'uses' in step or 'run' in step]

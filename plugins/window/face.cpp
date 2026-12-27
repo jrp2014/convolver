@@ -105,6 +105,9 @@ void Session::shown_in_host(Size needs) {
     send(socket_, Kind::shown, size(needs), Wait::for_room);
 }
 void Session::closed_by_host() {
+    if (closed_)
+        return;
+    closed_ = true;
     send(socket_, Kind::closed, {}, Wait::for_room);
 }
 void Session::choosing() {

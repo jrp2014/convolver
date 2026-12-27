@@ -140,9 +140,13 @@ std::string find_own_file() {
 #endif
 }
 // The file cannot change while this code is loaded, so it is looked up once.
+// ROBUST-21: never destroyed, as a host's thread may log while the process exits.
 std::string own_file() {
-    static const std::string file = find_own_file();
-    return file;
+    struct Cached {
+        std::string path = find_own_file();
+    };
+    static detail::Immortal<Cached> file;
+    return file.get().path;
 }
 unsigned long process_id() {
 #ifdef _WIN32
@@ -785,11 +789,19 @@ std::string host_program_name() {
     return name ? name : "";
 #elif defined(_WIN32)
     std::wstring module(MAX_PATH, L'\0');
-    const auto size = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
-    if (!size || size >= module.size())
-        return {};
-    module.resize(size);
-    return detail::utf8_string(std::filesystem::path(module).stem());
+    while (true) {
+        const auto size =
+            GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+        if (!size)
+            return {};
+        if (size < module.size()) {
+            module.resize(size);
+            return detail::utf8_string(std::filesystem::path(module).stem());
+        }
+        if (module.size() >= 32768)
+            return {};
+        module.resize(module.size() * 2);
+    }
 #elif defined(__GLIBC__)
     return program_invocation_short_name ? program_invocation_short_name : "";
 #else

@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MACRO = 'CONVOLVER_CHECK_FALSE_WARNINGS'
 GUARD = re.compile(r'^\s*#\s*if\b.*!\s*defined\s*\(\s*' + MACRO + r'\s*\)')
 IGNORED = re.compile(r'^\s*#\s*pragma\s+(?:GCC|clang)\s+diagnostic\s+ignored\s+"(-W[\w=+-]+)"')
+IF_DIRECTIVE = re.compile(r'^\s*#\s*(?:if|ifdef|ifndef)\b')
 ENDIF = re.compile(r'^\s*#\s*endif\b')
 SOURCES = ('include', 'portable', 'plugins', 'tests')
 SUFFIXES = {'.c', '.cpp', '.h', '.hpp', '.inc', '.mm'}
@@ -44,13 +45,20 @@ def workarounds(root=ROOT):
         for path in sorted((root / top).rglob('*')):
             if path.suffix not in SUFFIXES or not path.is_file():
                 continue
-            guarded = False
+            depth = 0
+            guard_depth = None
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                 if GUARD.match(line):
-                    guarded = True
+                    depth += 1
+                    if guard_depth is None:
+                        guard_depth = depth
+                elif IF_DIRECTIVE.match(line):
+                    depth += 1
                 elif ENDIF.match(line):
-                    guarded = False
-                elif guarded and (match := IGNORED.match(line)):
+                    if guard_depth is not None and depth == guard_depth:
+                        guard_depth = None
+                    depth = max(0, depth - 1)
+                elif guard_depth is not None and (match := IGNORED.match(line)):
                     found.append((path.relative_to(root).as_posix(), number, match.group(1)))
     return found
 
@@ -85,7 +93,9 @@ def compiled(logs, path):
     source file is when the build names its object file."""
     if not path.endswith(('.c', '.cpp', '.mm')):
         return True
-    return any(Path(path).name + '.o' in log for log in logs.values())
+    pattern = re.compile(r'(?:^|[/\\\s])' + re.escape(path) + r'\.(?:o|obj)(?:\s|$)')
+    fallback = re.compile(r'(?:^|[/\\\s])' + re.escape(Path(path).name) + r'\.(?:o|obj)(?:\s|$)')
+    return any(pattern.search(log) or fallback.search(log) for log in logs.values())
 
 
 def verdicts(found, logs):

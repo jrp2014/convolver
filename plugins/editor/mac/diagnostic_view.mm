@@ -1506,7 +1506,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     return YES; // Laid out from the top.
 }
 
+- (void)stopFollowingWindow {
+    if (!followed_)
+        return;
+    [followed_ removeObserver:self forKeyPath:@"firstResponder" context:focus_changes];
+    followed_ = nil;
+}
+
 - (void)dealloc {
+    [self stopFollowingWindow];
     if (keyMonitor_)
         [NSEvent removeMonitor:keyMonitor_];
     [NSNotificationCenter.defaultCenter removeObserver:self];
@@ -1529,6 +1537,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // window ends ends here too (ROBUST-18: a drag cut short by the host closing
 // the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
+    [self stopFollowingWindow];
+    if (keyMonitor_) {
+        [NSEvent removeMonitor:keyMonitor_];
+        keyMonitor_ = nil;
+    }
+    takenKey_ = nil;
+    takenRelease_ = nil;
     [self rememberSize];
     watch_.enable(false);
     if (_responseStop)
@@ -1653,7 +1668,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (void)viewWillMoveToWindow:(NSWindow*)window {
     [super viewWillMoveToWindow:window];
-    [followed_ removeObserver:self forKeyPath:@"firstResponder" context:focus_changes];
+    [self stopFollowingWindow];
     followed_ = window;
     [window addObserver:self forKeyPath:@"firstResponder" options:0 context:focus_changes];
 }
@@ -1711,8 +1726,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)windowVisibilityChanged:(NSNotification*)notification {
     // A host can order the same retained window back on screen without
     // reattaching its view. Never query a closed unit on a hide notification.
-    if (!timer_ && notification.object == self.window && [self shown])
+    if (!timer_ && notification.object == self.window && [self shown]) {
+        if (!followed_) {
+            followed_ = self.window;
+            [followed_ addObserver:self
+                        forKeyPath:@"firstResponder"
+                           options:0
+                           context:focus_changes];
+        }
         [self startWatching];
+    }
 }
 
 // Sizing an unattached view needs the Reload title and watch note. Leave

@@ -388,8 +388,14 @@ Advice filter_notice(const Configuration& c, const HostLayout& host, bool plays_
 }
 
 void set_host_rate(HostLayout& host, double hertz) noexcept {
+    constexpr double max_rate = static_cast<double>(std::numeric_limits<int>::max());
+    if (!std::isfinite(hertz) || hertz <= 0 || hertz > max_rate) {
+        host.sample_rate = 0;
+        host.fractional_rate = 0;
+        return;
+    }
     const double whole = std::round(hertz);
-    if (std::abs(hertz - whole) <= 1e-12 * hertz) {
+    if (std::abs(hertz - whole) <= 1e-12 * hertz && whole <= max_rate) {
         host.sample_rate = static_cast<int>(whole);
         host.fractional_rate = 0;
     } else {
@@ -474,11 +480,11 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
         gains = cached->gains;
         return;
     }
+    // Validate first so an invalid filter is rejected before summing kernels.
+    tail = detail::configuration_tail_frames(*filter, nonfinite_path);
     // PERF-27: the peak, and the noise gain for gains_for(), from one pass.
     const auto sums = detail::kernel_sums(*filter);
     peak = sums.peak;
-    // Validates the filter, which throws for one HostFilter must refuse.
-    tail = detail::configuration_tail_frames(*filter, nonfinite_path);
     gains = gains_for(*filter, peak, sums.noise_gain);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
     dry = own_dry(*filter, sums.own_inputs);

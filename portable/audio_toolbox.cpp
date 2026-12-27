@@ -12,6 +12,7 @@
 #include "advice.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
+#include "immortal.hpp"
 #include "sound_files.hpp"
 #include "utf8.hpp"
 #include <AudioToolbox/AudioToolbox.h>
@@ -311,35 +312,38 @@ bool recognised(const std::filesystem::path& path) {
 } // namespace
 
 const SoundFiles& audio_toolbox_files() {
-    static const SoundFiles files{
-        [](const std::filesystem::path& path) -> std::unique_ptr<SoundFile> {
-            // A .pcm or .raw file without a container marker is a headerless
-            // filter, read only as a .cfg names one (with its rate and
-            // channels). Chosen or listed directly, ExtAudioFile could take
-            // its samples for some other format and play noise as the filter
-            // (the fourth review); libsndfile refuses such a file.
-            const auto header = inspect_header(path);
-            if (raw_filter_name(path) && header.marker != HeaderMarker::container)
-                throw AdvisedError<std::runtime_error>(
-                    {.problem = "cannot open sound file " + utf8_string(path) +
-                                ": a headerless .pcm or .raw filter is read only when a .cfg "
-                                "names it",
-                     .cause =
-                         "The file has no header, so its sample rate and channels are not known.",
-                     .fix = "Name it in a .cfg, which gives its rate and channels, or convert it "
-                            "to WAV, for example with SoX."});
-            // A damaged WAV is refused as the libsndfile reader refuses it.
-            // IO-12: stored samples are read as that reader reads them,
-            // whatever AudioToolbox would make of them.
-            header.check();
-            if (const auto& stored = header.stored)
-                return open_stored_samples(path, *stored, false, sandbox_hint);
-            return std::make_unique<ToolboxFile>(path, header);
-        },
-        open_raw_file,
-        recognised,
-        {},
-        /*probe_text_first=*/true};
-    return files;
+    struct Cached {
+        SoundFiles files{
+            [](const std::filesystem::path& path) -> std::unique_ptr<SoundFile> {
+                // A .pcm or .raw file without a container marker is a headerless
+                // filter, read only as a .cfg names one (with its rate and
+                // channels). Chosen or listed directly, ExtAudioFile could take
+                // its samples for some other format and play noise as the filter
+                // (the fourth review); libsndfile refuses such a file.
+                const auto header = inspect_header(path);
+                if (raw_filter_name(path) && header.marker != HeaderMarker::container)
+                    throw AdvisedError<std::runtime_error>(
+                        {.problem = "cannot open sound file " + utf8_string(path) +
+                                    ": a headerless .pcm or .raw filter is read only when a .cfg "
+                                    "names it",
+                         .cause = "The file has no header, so its sample rate and channels are not "
+                                  "known.",
+                         .fix = "Name it in a .cfg, which gives its rate and channels, or convert "
+                                "it to WAV, for example with SoX."});
+                // A damaged WAV is refused as the libsndfile reader refuses it.
+                // IO-12: stored samples are read as that reader reads them,
+                // whatever AudioToolbox would make of them.
+                header.check();
+                if (const auto& stored = header.stored)
+                    return open_stored_samples(path, *stored, false, sandbox_hint);
+                return std::make_unique<ToolboxFile>(path, header);
+            },
+            open_raw_file,
+            recognised,
+            {},
+            /*probe_text_first=*/true};
+    };
+    static detail::Immortal<Cached> cached;
+    return cached.get().files;
 }
 } // namespace convolver::detail

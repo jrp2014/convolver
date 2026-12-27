@@ -30,7 +30,7 @@ INSTALLER = 'packaging/macos/Distribution.xml'
 BEGIN = '<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->'
 END = '<!-- End of the VST trademark notice -->'
 BLOCK = re.compile(re.escape(BEGIN) + r'.*?' + re.escape(END), re.DOTALL)
-FENCE = re.compile(r'^(```|~~~).*?^\1[^\n]*$', re.MULTILINE | re.DOTALL)
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 CODE = re.compile(r'`[^`\n]*`')
 COMMENT = re.compile(r'<!--.*?-->', re.DOTALL)
 TARGET = re.compile(r'\]\([^)\s]*\)')
@@ -42,9 +42,27 @@ def load(root):
     return json.loads((root / WORDING).read_text(encoding='utf-8'))
 
 
+def _strip_fences(text):
+    kept, fence = [], None
+    for line in text.splitlines():
+        if fence is None:
+            opened = FENCE_OPEN.match(line)
+            if opened:
+                marker = opened.group(1) or opened.group(2)
+                fence = (marker[0], len(marker))
+            else:
+                kept.append(line)
+        else:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
+                fence = None
+    return '\n'.join(kept)
+
+
 def prose(text):
     """The text a reader sees as words: no closing block, code, comments or link targets."""
-    for pattern in (BLOCK, FENCE, COMMENT, CODE, TARGET):
+    text = _strip_fences(BLOCK.sub(' ', text))
+    for pattern in (COMMENT, CODE, TARGET):
         text = pattern.sub(' ', text)
     return text
 

@@ -5,15 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <condition_variable>
 #include <exception>
 #include <mutex>
 #include <new>
 #include <optional>
-#include <stdexcept>
 #include <string_view>
 #include <utility>
-#include <vector>
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #elif defined(_WIN32)
@@ -42,6 +39,7 @@ void lower_priority() noexcept {
 
 struct ResponseAnalysis::Shared {
     struct Kept {
+        bool occupied = false;
         std::uint64_t identity = 0;
         std::shared_ptr<const FilterResponse> response; // Null: failed.
         std::string failure;
@@ -49,17 +47,19 @@ struct ResponseAnalysis::Shared {
     mutable std::mutex mutex;
     std::shared_ptr<const Configuration> pending;
     std::uint64_t pending_identity = 0;
-    std::uint64_t working = 0; // The identity being analysed, 0 for none.
+    std::optional<std::uint64_t> working; // The identity being analysed, nullopt for none.
     std::atomic<bool> cancel{false};
     bool running = false, stopping = false;
     std::array<Kept, kept> results; // Newest first.
     std::uint64_t finished = 0;
 
     const Kept* find(std::uint64_t identity) const {
-        const auto at = std::ranges::find(results, identity, &Kept::identity);
+        const auto at = std::ranges::find_if(
+            results, [identity](const Kept& k) { return k.occupied && k.identity == identity; });
         return at == results.end() ? nullptr : &*at;
     }
     void keep(Kept k) {
+        k.occupied = true;
         std::shift_right(results.begin(), results.end(), 1);
         results.front() = std::move(k);
     }
@@ -180,13 +180,15 @@ ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
         return answer;
     }
     answer.state = State::analysing;
+    if (shared_->stopping)
+        return answer;
     if (shared_->working == identity && !shared_->cancel)
         return answer;
     shared_->pending = filter;
     shared_->pending_identity = identity;
-    if (shared_->working != 0) // Another filter's analysis: the newest request wins.
+    if (shared_->working) // Another filter's analysis: the newest request wins.
         shared_->cancel = true;
-    if (shared_->running || shared_->stopping)
+    if (shared_->running)
         return answer;
     // A thread that ran out of work has returned, or is returning without
     // the lock, so joining it here takes no time.
@@ -207,7 +209,7 @@ ResponseAnalysis::request(const std::shared_ptr<const Configuration>& filter,
 void ResponseAnalysis::cancel() {
     const std::lock_guard lock(shared_->mutex);
     shared_->pending.reset();
-    if (shared_->working != 0)
+    if (shared_->working)
         shared_->cancel = true;
 }
 
@@ -254,7 +256,7 @@ void ResponseAnalysis::run() {
             }
         }
         lock.lock();
-        s.working = 0;
+        s.working.reset();
         ++s.finished;
         if (!cancelled)
             s.keep(std::move(result));

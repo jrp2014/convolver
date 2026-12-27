@@ -395,7 +395,7 @@ writes nothing when it cannot be played. Its options are under
 
 ## Options
 
-`convolver` runs in one of five modes, chosen by its options:
+`convolver` runs in one of six modes, chosen by its options:
 
 ```text
 convolver --filter FILTER --input FILE --output FILE [options]
@@ -448,6 +448,7 @@ reason, and nothing is written.
 | `--block-size N` | 0 to 1048576 frames | 0 | The latency used for the reported latency, tail and storage |
 | `--all-configurations` | None | Off | Check every entry of a list; not with the three selectors above |
 | `--syntax-only` | None | Off | Check one `.cfg`'s text without opening its IR files |
+| `--response` | None | Off | Compute each pair's frequency response, phase, group delay and decay times (`--inspect` only, not with `--syntax-only`; [inspecting](command-line-checks.md#inspecting-and-validating-configurations)) |
 | `--profile P` | `convolver` or `portable-paths` | `convolver` | Add warnings for paths that will not travel ([profiles](other-programs.md#check-that-a-configuration-will-travel)) |
 | `--raw-filter-format F` | As `--raw-format` | `f32le` | As for rendering |
 | `--warnings-as-errors` | None | Off | Fail when any warning is reported |

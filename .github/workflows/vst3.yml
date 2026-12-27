@@ -289,8 +289,8 @@ jobs:
       # artifact (docs/develop/load-timing.md).
       - name: Full-history small blocks (HOST-17, by hand)
         if: >-
-          always() && github.event_name == 'workflow_dispatch' && inputs.small_blocks &&
-          runner.os == 'macOS'
+          github.event_name == 'workflow_dispatch' && inputs.small_blocks &&
+          runner.os == 'macOS' && !cancelled()
         continue-on-error: true
         shell: bash
         run: >-

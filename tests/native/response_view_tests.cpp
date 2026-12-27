@@ -885,6 +885,23 @@ void preferences() {
                 "left behind: " + entry.path().string());
     std::filesystem::remove_all(folder);
 }
+
+void low_sample_rate_crossover() {
+    // Sample rate <= 20 Hz yields zero frequency cells; crossover finding must
+    // not dereference max_element() on empty magnitude_db vectors.
+    Configuration c;
+    c.sample_rate = 10;
+    c.input_channels = 1;
+    c.output_channels = 2;
+    c.paths.push_back({{1, 0.5f}, {{0, 1}}, {{0, 1}}});
+    c.paths.push_back({{0.5f, 1}, {{0, 1}}, {{1, 1}}});
+    const auto r = analyse_response(c);
+    require(r.cell_edges_hz.empty(), "expected no frequency cells at 10 Hz");
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    const auto content = response_content(ready(r), ch);
+    require(content.message.empty(), "plot content at 10 Hz");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -909,6 +926,7 @@ int main(int argc, char** argv) {
             {"bass_advisory", bass_advisory},
             {"plot_options_menu", plot_options_menu},
             {"preferences", preferences},
+            {"low_sample_rate_crossover", low_sample_rate_crossover},
         };
         const auto failed =
             convolver::test::run_cases(convolver::test::select_cases(cases, argc, argv));

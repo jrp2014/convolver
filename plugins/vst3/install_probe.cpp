@@ -170,7 +170,8 @@ int check(const std::filesystem::path& path, Need file_need, bool whole) {
     }
     for (const auto& entry : entries) {
         if (!free_soon(entry)) {
-            print(std::filesystem::absolute(entry.path, error));
+            const auto full = std::filesystem::absolute(entry.path, error);
+            print(error ? entry.path : full);
             return 1;
         }
     }

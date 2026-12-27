@@ -23,7 +23,9 @@ devices only, not yet on a desktop with a real sound card
 
 Contents: [check your PipeWire](#check-your-pipewire) ·
 [add the device](#add-the-room-correction-device) ·
+[start the device](#start-the-device) ·
 [desktop](#filter-the-whole-desktop) · [one program](#filter-one-program-with-zestbay) ·
+[check that it plays](#check-that-the-filter-is-playing) ·
 [crossovers](#check-the-crossover-outputs) ·
 [choose a filter for each rate](#choose-a-filter-for-each-rate) ·
 [compared with PipeWire's own convolver](#compared-with-pipewires-own-convolver) ·

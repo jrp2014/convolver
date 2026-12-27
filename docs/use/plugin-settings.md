@@ -187,7 +187,7 @@ block boundaries:
   VST3 and the Audio Unit, once the host has started the plug-in, the time
   it adds at the host's rate: `256 frames (5.3 ms)`. Where a VST3 host lets you type a value, type one of
   the menu's frame counts (`256`); another number is refused. VST3 hosts with narrow controls show
-  the short names Gain, Mode, Mix, Lat, Bypass and Status.
+  the short names Gain, GainMode, Mix, Latency, Bypass and Status.
 - Hosts may leave settings that cannot be automated out of their own
   controls: Ardour does so for the VST3 plug-in's Gain mode and Latency
   ([Ardour](plugin-hosts.md#ardour)).

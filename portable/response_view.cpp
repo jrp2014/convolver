@@ -837,26 +837,29 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
         // Landmarks: where two outputs of this input cross (a crossover),
         // within 20 dB of the higher's top, and the selected speaker's
         // largest boost and cut.
-        for (std::size_t a = 0; a < drawn.size(); ++a)
-            for (std::size_t b = a + 1; b < drawn.size(); ++b) {
-                if (!silenced(drawn[a]->output).empty() || !silenced(drawn[b]->output).empty())
-                    continue; // Only one of the two is heard.
-                const auto& va = levels[drawn[a]->output];
-                const auto& vb = levels[drawn[b]->output];
-                const double top_a = *std::ranges::max_element(va),
-                             top_b = *std::ranges::max_element(vb);
-                for (std::size_t k = 1; k < cells.cells.size(); ++k) {
-                    const auto i = cells.cells[k - 1], j = cells.cells[k];
-                    if (!std::isfinite(va[i] + vb[i] + va[j] + vb[j]))
+        if (cells.cells.size() >= 2)
+            for (std::size_t a = 0; a < drawn.size(); ++a)
+                for (std::size_t b = a + 1; b < drawn.size(); ++b) {
+                    if (!silenced(drawn[a]->output).empty() || !silenced(drawn[b]->output).empty())
+                        continue; // Only one of the two is heard.
+                    const auto& va = levels[drawn[a]->output];
+                    const auto& vb = levels[drawn[b]->output];
+                    if (va.empty() || vb.empty())
                         continue;
-                    if ((va[i] - vb[i]) * (va[j] - vb[j]) < 0 && va[j] > top_a - 20 &&
-                        vb[j] > top_b - 20) {
-                        panel.marks.push_back({cells.centre[j], std::nullopt,
-                                               "Crossover " + hertz_text(cells.centre[j])});
-                        break;
+                    const double top_a = *std::ranges::max_element(va),
+                                 top_b = *std::ranges::max_element(vb);
+                    for (std::size_t k = 1; k < cells.cells.size(); ++k) {
+                        const auto i = cells.cells[k - 1], j = cells.cells[k];
+                        if (!std::isfinite(va[i] + vb[i] + va[j] + vb[j]))
+                            continue;
+                        if ((va[i] - vb[i]) * (va[j] - vb[j]) < 0 && va[j] > top_a - 20 &&
+                            vb[j] > top_b - 20) {
+                            panel.marks.push_back({cells.centre[j], std::nullopt,
+                                                   "Crossover " + hertz_text(cells.centre[j])});
+                            break;
+                        }
                     }
                 }
-            }
         const auto e = extremes(levels[c.output], cells);
         const auto& sel = levels[c.output];
         if (e.boost)

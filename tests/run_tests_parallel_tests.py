@@ -82,6 +82,14 @@ class RunTestsParallel(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual(self.run_file(text).returncode, 0)
 
+    def test_zero_jobs_clamps_to_one(self):
+        self.file.write_text(SAMPLE, encoding='utf-8')
+        result = subprocess.run(
+            [sys.executable, str(RUNNER), str(self.file), '--jobs', '0'], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('on 1 processes:', result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

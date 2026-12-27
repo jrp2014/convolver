@@ -10,6 +10,7 @@ load, **Still playing** identifies the previous filter you can hear.
 Contents: [reading Convolver's messages](#reading-convolvers-messages) ·
 [the host does not list Convolver](#the-host-does-not-list-convolver) ·
 [a plug-in plays silence](#a-plug-in-plays-silence) ·
+[a plug-in refuses a filter, or the output clips](#a-plug-in-refuses-a-filter-or-the-output-clips) ·
 [filters and configurations](#filters-and-configurations) ·
 [a tool will not write its output](#a-tool-will-not-write-its-output) ·
 [Equalizer APO](#equalizer-apo) · [PipeWire](#pipewire) ·

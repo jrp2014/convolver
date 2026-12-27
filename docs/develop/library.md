@@ -68,7 +68,7 @@ find_package(Convolver REQUIRED COMPONENTS core io)
 target_link_libraries(my_app PRIVATE Convolver::core Convolver::io)
 ```
 
-Add a version, such as `find_package(Convolver 0.20 REQUIRED COMPONENTS core)`,
+Add a version, such as `find_package(Convolver 1.0 REQUIRED COMPONENTS core)`,
 to refuse an installation whose API differs.
 
 The installation does not include `convolver/host.hpp` or `Convolver::host`,

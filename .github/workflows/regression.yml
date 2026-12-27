@@ -486,7 +486,7 @@ jobs:
       # a warning here, and its workaround can go once no compiler CI uses
       # gives it.
       - name: Known false warnings (advisory)
-        if: always() && matrix.compiler == 'gcc-container'
+        if: matrix.compiler == 'gcc-container' && !cancelled()
         continue-on-error: true
         run: python3 scripts/check_false_warnings.py --build build-false-warnings -DCMAKE_CXX_COMPILER=g++
       - name: Report the advisory result
