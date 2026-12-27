@@ -18,9 +18,9 @@ often in sessions that end without warning. These rules let one contributor
 continue where another stopped.
 
 Contents: [kinds of task](#kinds-of-task) ·
-[before you start](#before-you-start) ·
+[before you start](#before-you-start) · [isolated checkouts](#isolated-checkouts) ·
 [while working](#while-working) · [full CI runs](#full-ci-runs) ·
-[handoff note](#handoff-note) ·
+[background CI](#following-ci-in-the-background) · [handoff note](#handoff-note) ·
 [picking up someone else's work](#picking-up-someone-elses-work) ·
 [verification](#verification-for-each-kind-of-change) ·
 [definition of done](#definition-of-done) ·
@@ -76,6 +76,40 @@ repository; recording a review's or a host test's results in it is a change.
    when you need macOS or Windows evidence
    ([drafts and later pushes](ci.md#drafts-and-later-pushes)).
 
+### Isolated checkouts
+
+For a scratch build or review, reuse objects from a trusted local checkout.
+Keep the contributor's files, branch and index untouched. If the task tests
+a fresh download or specifies how to clone, follow those instructions.
+
+For example, from the repository root, set `pr` to the pull request number.
+This fetches the current head from GitHub, copies matching objects locally
+and leaves an independent checkout. If the fetched commit differs from
+the requested one, stop and check which revision to test.
+
+```sh
+(
+  set -eu
+  repo=jrp2014/convolver
+  sha=$(gh pr view "${pr:?set pr first}" -R "$repo" --json headRefOid --jq .headRefOid)
+  dir=$(mktemp -d)
+  echo "$dir"
+  git clone --no-checkout --reference-if-able "$PWD" --dissociate \
+    "https://github.com/$repo.git" "$dir"
+  cd "$dir"
+  git fetch --no-tags origin "refs/pull/$pr/head"
+  test "$(git rev-parse FETCH_HEAD)" = "$sha"
+  git checkout --detach "$sha"
+  test "$(git rev-parse HEAD)" = "$sha"
+)
+```
+
+Git downloads missing objects. If there is no suitable local repository,
+omit `--reference-if-able "$PWD" --dissociate`. For an already verified
+commit, a detached worktree also suffices when shared Git metadata is
+acceptable. Keep a review read-only. For changes, follow the branch and
+[hook rules](#while-working) in the new checkout.
+
 ## While working
 
 - **Push at every stopping point.** Cloud sessions are discarded when they end,
@@ -92,7 +126,7 @@ repository; recording a review's or a host test's results in it is a change.
 - **Check that each push started its runs,** and report any failure where
   the work is discussed when you first see it, naming the commit and whether
   a later one fixes it. No runs usually means the pull request conflicts
-  with `main`.
+  with `main`. [Follow the checks in the background](#following-ci-in-the-background).
 - **Let the Git hook check every commit,** draft commits included
   (`pre-commit install`, once for each clone; cloud sessions have it). It runs
   the checks that the commit's files affect; stage any files it changed and
@@ -230,6 +264,57 @@ cancelled full runs as before them
 ([CI-59's count](../archive/reviews/2026-12-13-ci-59-cancelled-macos-minutes.md)),
 and CI-82 aims to spend fewer macOS minutes
 ([the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
+
+### Following CI in the background
+
+For a request to open a pull request, confirm the expected workflows have
+started on the pushed commit. Keep the [draft and ready sequence](#full-ci-runs).
+Do other work while CI runs. Use one monitor for the pull request and full
+head SHA. Record the owner and how the result will reach the requester in
+the [handoff note](#handoff-note).
+
+- **Return early only with reliable follow-up.** Report the pull request,
+  commit and **CI pending** once a background task can resume after the
+  session and deliver failures and the verified result. A shell process
+  tied to the session cannot do this alone.
+- **Stay through verification** if asked to wait, if the next step depends
+  on the result or if no such follow-up is available. Reuse the same
+  monitor. On resuming, check for an existing owner before starting another.
+
+Where `gh event listen` is available, set `url` to the pull request URL.
+Run the listener as a bounded background task that delivers each event
+to the owner.
+
+```sh
+gh event listen --resource "$url" --follow --timeout 5m \
+  --event com.github.pull_request.check_suite.status.changed.v1 \
+  --event com.github.pull_request.head.changed.v1 \
+  --event com.github.pull_request.state.changed.v1
+```
+
+Read the current state in parallel as soon as the listener attaches.
+`gh pr checks` exits with 8 while checks are pending.
+
+```sh
+gh pr view "$url" --json state,isDraft,headRefOid
+gh pr checks "$url"
+```
+
+1. Refresh on each event, reconnect and timeout. Restart the listener if
+   checks are still pending. Events can be missed or repeated. One suite
+   finishing says nothing about the others. If events are unavailable, check immediately, then
+   about once a minute during long builds and every 10 seconds near completion.
+   If a status request fails, the result is unknown. Retry transient errors
+   briefly, then report the interruption and who will resume.
+2. Stop the old watch on closure or a new head. Ignore late results and
+   follow the replacement if still responsible. On a draft transition or
+   retry, check the new runs even if the SHA stayed the same. Report a
+   failure promptly with the commit, job and run link. Keep the original
+   evidence and follow the [retry rule](#full-ci-runs).
+3. Before reporting success, [verify the named jobs](#merging-and-afterwards)
+   and recheck the head, open state and draft flag. If any changed,
+   discard the verdict. Deliver the result, update the handoff
+   and stop the monitor.
 
 ## Handoff note
 
@@ -474,11 +559,17 @@ approve or merge; jrp does that.
   and another push can replace the commit. Verify the current head below.
 - Before calling a pull request green, list its jobs by name on the head
   commit: a draft's runs show success while the macOS, Windows and Audio
-  Unit jobs were skipped.
+  Unit jobs were skipped. Set `url` to the pull request URL.
 
   ```sh
-  gh api "repos/jrp2014/convolver/commits/SHA/check-runs?per_page=100" --jq '.check_runs[] | "\(.conclusion) \(.name)"'
+  sha=$(gh pr view "$url" --json headRefOid --jq .headRefOid) &&
+    gh api --paginate "repos/jrp2014/convolver/commits/$sha/check-runs?per_page=100" \
+      --jq '.check_runs[] | [(.conclusion // .status), .name, .details_url] | @tsv'
   ```
+
+  Check the expected workflows and platforms against [CI triggers](ci.md#ci-triggers).
+  Resolve missing jobs, skips and superseded runs before drawing a conclusion.
+  Confirm the SHA still matches the revision under review.
 
 - CI must be green on the final commit. A workflow that carried an earlier
   commit's passed result forward
