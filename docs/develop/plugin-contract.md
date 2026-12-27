@@ -1327,6 +1327,8 @@ One filter alone runs one engine, and its output is unchanged.
 - **The newest request wins.** Asking for the filter that plays cancels a
   switch still waiting. A request during a crossfade starts at the frame after
   it, whatever the callback size.
+  An empty slot cannot be asked for. Removing the slot asked for asks for the
+  other one, and what a filter brought waits no longer once it is removed.
 - **Match levels** (`set_match_levels()`) compares the loudness each filter
   brings (`HostPlayback::level_db`) at the gain it plays with, and turns the
   louder one down. The audio thread works it out, so it follows Gain and Gain

@@ -188,7 +188,8 @@ Medians in milliseconds:
 
 The loudness takes about a quarter of what the prototype's did (504 and
 871 ms for the last two rows on this machine), with the same figure within
-0.0000000001 dB and 28 MiB of working memory at most. A filter of 16,777,216
+0.0000000001 dB from 44.1 kHz up (0.0005 dB at 8 kHz, where the topmost bin now
+counts half, as it should) and 28 MiB of working memory at most. A filter of 16,777,216
 taps took 2.0 s. The time difference is found in blocks, so its memory does
 not grow with the filters.
 

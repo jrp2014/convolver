@@ -355,9 +355,12 @@ struct HostProcessor::Impl {
         return request / first_choice;
     }
     // Control side: remove() empties the slot of what was published before
-    // this number, and how many slots are then filled.
+    // this number, and which slots are then filled, a bit each.
     std::array<std::atomic<std::uint64_t>, 2> removed_below{};
-    std::atomic<std::uint64_t> filled{1};
+    std::atomic<unsigned> filled{1};
+    // Odd while the control side holds what it took back from `pending`
+    // (take_back()), until the rest of it is pending again.
+    std::atomic<std::uint64_t> handing{0};
     // HostProcessor::set_match_levels().
     std::atomic<bool> matching{false};
     // Control side: the filter each slot was given last. Only the control
@@ -384,7 +387,8 @@ struct HostProcessor::Impl {
         const auto lost = dropped.load(std::memory_order_acquire);
         const auto made = published.load(std::memory_order_acquire);
         return retirements.load(std::memory_order_acquire) + lost +
-                       filled.load(std::memory_order_acquire) ==
+                       static_cast<unsigned>(
+                           std::popcount(filled.load(std::memory_order_acquire))) ==
                    made + 1 &&
                !retired.load(std::memory_order_acquire);
     }
@@ -883,11 +887,13 @@ struct HostProcessor::Impl {
         return next;
     }
     // Control side: takes back what the audio thread has not taken yet and
-    // frees what of it is for the slots `gone`. The rest is returned.
+    // frees what of it is for the slots `gone`. The rest is returned, to be
+    // pending again before `handing` is made even.
     Prepared* take_back(std::array<bool, 2> gone, Prepared* heir = nullptr) noexcept {
+        ++handing;
         Prepared* kept = nullptr;
         std::uint64_t lost = 0;
-        for (auto* p = pending.exchange(nullptr, std::memory_order_acq_rel); p;) {
+        for (auto* p = pending.exchange(nullptr); p;) {
             auto* const next = std::exchange(p->with, nullptr);
             // Settings that came with a filter the audio thread never took
             // are in place all the same, so what plays still keeps its own,
@@ -930,8 +936,8 @@ struct HostProcessor::Impl {
             // Conservative tail never shrinks during a session, including
             // transitions, and is the longer of the pair's.
             tail.store(std::max(tail.load(), p->tail));
-            if (!std::exchange(latest[p->slot], p))
-                filled.store(filled.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+            latest[p->slot] = p;
+            filled.fetch_or(1u << p->slot, std::memory_order_release);
         }
         auto* const kept = take_back(given_to, prepared.get());
         prepared->with = beside ? beside.release() : kept;
@@ -952,7 +958,8 @@ struct HostProcessor::Impl {
         if (prepared->settings || prepared->unknown_settings)
             settings_wait_for.store(number, std::memory_order_release);
         published.store(number, std::memory_order_release);
-        pending.store(prepared.release(), std::memory_order_release);
+        pending.store(prepared.release());
+        ++handing;
         watch();
     }
     // Control side: empties a slot while the other is filled.
@@ -968,11 +975,16 @@ struct HostProcessor::Impl {
         gone[slot] = true;
         auto* const kept = take_back(gone);
         latest[slot] = nullptr;
-        filled.store(filled.load(std::memory_order_relaxed) - 1, std::memory_order_release);
+        filled.fetch_and(~(1u << slot), std::memory_order_release);
+        // The filter left is the one to play.
+        if (kept)
+            published_wait.store(kept->wait, std::memory_order_relaxed);
+        published_plays.store(kept != nullptr, std::memory_order_relaxed);
         removed_below[slot].store(published.load(std::memory_order_relaxed) + 1,
                                   std::memory_order_release);
         if (kept)
-            pending.store(kept, std::memory_order_release);
+            pending.store(kept);
+        ++handing;
         watch();
         return true;
     }
@@ -1065,15 +1077,18 @@ struct HostProcessor::Impl {
     // takes over once it has heard enough, or at once before any audio. The
     // one that plays, asked for again, plays on.
     void follow(const Played& was) noexcept {
-        auto* next = slots[chosen & 1];
-        if (!next) {
-            // Not there, unless it is still to be taken: the other plays on.
-            if (pending.load(std::memory_order_relaxed))
-                return;
-            chosen ^= 1;
-            next = slots[chosen & 1];
-        }
+        // Empty, if it was removed, or is filled and still to be taken: the
+        // other plays, and the request stands.
+        auto* const next = slots[chosen & 1] ? slots[chosen & 1] : slots[~chosen & 1];
         turn_to(next, was);
+    }
+    // Audio thread: whether everything published so far has been taken or
+    // dropped. The control side fills `pending` and `handing` counts what it
+    // does to it, so nothing was held back if it read the same and even on
+    // both sides of an empty `pending`.
+    bool nothing_to_come() const noexcept {
+        const auto before = handing.load();
+        return before % 2 == 0 && !pending.load() && handing.load() == before;
     }
     // `was`: the settings that played until now.
     void turn_to(Prepared* next, const Played& was) noexcept {
@@ -1161,8 +1176,18 @@ struct HostProcessor::Impl {
             if (slots[slot] && slots[slot ^ 1] &&
                 slots[slot]->number < removed_below[slot].load(std::memory_order_acquire))
                 *out++ = std::exchange(slots[slot], nullptr);
-        if (out == replaced.begin())
+        // What was published and removed before it could be taken is not to
+        // come, so nothing waits for it.
+        const auto below = std::max(removed_below[0].load(std::memory_order_acquire),
+                                    removed_below[1].load(std::memory_order_acquire));
+        if (below > taken + 1 && nothing_to_come())
+            taken = below - 1;
+        if (out == replaced.begin()) {
+            take_settings();
+            if (!previous)
+                alone = taken;
             return;
+        }
         // PLUG-119: the first filter from the one that brings a mode on plays
         // in it at once: the adapter may have read its setting just before the
         // change. The next call plays what the adapter gives then. The filter
@@ -1285,7 +1310,8 @@ struct HostProcessor::Impl {
         }
         started = true;
         const bool transition = previous || adopted.load(std::memory_order_relaxed) != taken ||
-                                followed.load(std::memory_order_relaxed) != number_of(chosen);
+                                followed.load(std::memory_order_relaxed) != number_of(chosen) ||
+                                playing_slot.load(std::memory_order_relaxed) != current->slot;
         bool invalid_input = false, invalid_output = false;
         // PERF-56: a callback longer than the scratch is processed in chunks;
         // every ramp, the crossfade and the dry delay carry across them.
@@ -1689,7 +1715,7 @@ bool HostProcessor::remove(std::size_t slot) noexcept {
     return slot < 2 && impl_->remove(slot);
 }
 bool HostProcessor::select(std::size_t slot) noexcept {
-    if (slot >= 2)
+    if (slot >= 2 || !(impl_->filled.load(std::memory_order_acquire) >> slot & 1))
         return false;
     impl_->request(slot, 0);
     return true;

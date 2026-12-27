@@ -9,9 +9,11 @@
 #include "uninterrupted.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -81,7 +83,8 @@ void beside_what_plays() {
     const auto alone = uninterrupted({a}, input);
     HostProcessor host(filter_playback(a), 64);
     require(!host.remove(0) && !host.remove(1) && !host.remove(2) && !host.select(2),
-            "an empty slot or the only filter was removed");
+            "an empty slot was chosen, or the only filter removed");
+    require(!host.select(1), "an empty slot was chosen");
     const auto output =
         play(host, input, 64,
              {filled(1000, decay(900, 3)),
@@ -220,6 +223,13 @@ void pair_restored() {
     // Before any audio the chosen one plays from the first frame.
     require(host.publish(host.prepare(playback(c), 0), host.prepare(playback(d), 1), 1), "refused");
     require(play(host, input, 61) == uninterrupted({d}, input), "a pair before any audio");
+    // A reset during a crossfade, with another request, plays that one.
+    HostProcessor crossed(filter_playback(c), 16);
+    crossed.replace(playback(d), 1);
+    play(crossed, noise(48), 16, {{0, [](HostProcessor&) {}}, selected(16, 1), selected(32, 0)});
+    crossed.reset();
+    play(crossed, noise(16), 16);
+    require(crossed.playing_slot() == 0, "the slot said after a reset");
     // And after a reset both start afresh.
     host.reset();
     close(play(host, input, 61, {selected(100, 0)}),
@@ -302,12 +312,18 @@ void before_it_is_taken() {
     plays([&](HostProcessor& h) { both(h, 1), h.replace(playback(e), 1); }, e, 200,
           "the chosen filter of a pair replaced");
     plays([&](HostProcessor& h) { both(h, 1), h.select(0); }, c, 500, "a slot after the pair");
-    plays([&](HostProcessor& h) { h.select(0), both(h, 1); }, d, 600, "a pair after a slot");
+    plays(
+        [&](HostProcessor& h) {
+            h.select(0);
+            both(h, 1);
+        },
+        d, 600, "a pair after a slot");
     plays([&](HostProcessor& h) { both(h, 0), h.remove(1); }, c, 500, "the other removed");
     plays([&](HostProcessor& h) { both(h, 0), h.remove(0); }, d, 600, "the chosen removed");
     // Before any audio too.
     HostProcessor fresh(filter_playback(a), 61);
-    both(fresh, 1), fresh.select(0);
+    both(fresh, 1);
+    fresh.select(0);
     require(play(fresh, input, 61) == uninterrupted({c}, input),
             "a slot after a pair at the start");
     // Settings that came with the filter that does not play are not the
@@ -322,6 +338,160 @@ void before_it_is_taken() {
     const auto low = uninterrupted({a, with(-20)}, input);
     for (std::size_t t = 1000 + ramp; t < input.size(); ++t)
         require(std::abs(output[t] - low[t]) < 1e-6f, "a change of Gain waited for a filter");
+}
+
+// A filter removed before the audio thread takes it leaves nothing waiting
+// for it, whichever slot it was for.
+void removed_before_it_is_taken() {
+    const auto a = decay(300, 2), b = decay(400, 3), c = decay(2000, 4);
+    const auto input = noise(6000);
+    // The slot, whether it plays, and whether it was empty before.
+    struct Case {
+        std::size_t slot;
+        bool plays, empty;
+    };
+    for (const auto& [slot, plays, empty] :
+         {Case{0, false, false}, Case{0, true, false}, Case{1, false, false}, Case{1, true, false},
+          Case{1, false, true}}) {
+        const auto& stays = slot ? a : b;
+        // Any setting that came with it, or was to start with it.
+        for (const int what : {0, 1, 2, 3}) {
+            auto first = playback(a), second = playback(b);
+            first.gains = second.gains = {0, -20};
+            HostProcessor host(first, 61);
+            if (!empty)
+                host.replace(second, 1);
+            host.select(plays ? slot : slot ^ 1);
+            if (what == 2) // A mute, to be lifted.
+                host.set_outputs(std::vector<HostOutputPlay>{{0, 0}}, 0);
+            std::optional<std::size_t> said = 1;
+            const auto change = [&](HostProcessor& h) {
+                auto p = playback(c, what == 0 ? std::optional(with(-20)) : std::nullopt);
+                p.at_once = what == 3;
+                if (what == 1)
+                    h.bring_gain_mode(GainMode::no_clipping);
+                h.replace(p, slot);
+                require(h.remove(slot) && !h.select(slot), "not removed");
+                if (what == 0)
+                    h.set_gain_db(-20);
+                if (what == 1)
+                    h.set_gain_mode(GainMode::no_clipping);
+                if (what == 2)
+                    h.set_outputs(std::vector<HostOutputPlay>{{.1, 0}}, h.publications());
+                require(!h.waiting_frames().value_or(0), "waits for a filter that is gone");
+            };
+            const auto output =
+                play(host, input, 61,
+                     {{1000, change},
+                      {1200, [&](HostProcessor& h) { said = h.waiting_frames(); }},
+                      {3000, [&](HostProcessor& h) { h.replace(playback(c), slot ^ 1); }}});
+            require(!said, "waits for a filter that is gone, once audio plays");
+            const auto before = uninterrupted({stays}, input);
+            const float factor = what == 3 ? 1.f : .1f;
+            for (std::size_t t = 1100; t < 4999; ++t)
+                require(std::abs(output[t] - before[t] * factor) < 1e-6f,
+                        "a change waited for a filter that is gone, or the next file did not wait");
+        }
+    }
+}
+
+#ifdef __linux__
+// The thread that frees filters ends once there is nothing more to free,
+// whatever was dropped or removed.
+void freeing_thread_ends() {
+    const auto threads = [] {
+        std::size_t n = 0;
+        for ([[maybe_unused]] const auto& thread :
+             std::filesystem::directory_iterator("/proc/self/task"))
+            ++n;
+        return n;
+    };
+    const auto input = noise(500);
+    HostProcessor host(filter_playback(decay(10, 1)), 61);
+    const auto ends = [&](const char* after) {
+        play(host, input, 61);
+        const auto from = std::chrono::steady_clock::now();
+        while (threads() > 1) {
+            if (std::chrono::steady_clock::now() - from > std::chrono::seconds(10))
+                throw std::runtime_error(std::string("the freeing thread runs on after ") + after);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+    play(host, input, 61);
+    ends("nothing");
+    host.replace(playback(decay(10, 2)), 1);
+    ends("a second filter");
+    host.replace(playback(decay(10, 3)), 1);
+    host.replace(playback(decay(10, 4)), 1);
+    ends("a filter never taken");
+    host.replace(playback(decay(10, 5)), 0);
+    host.remove(0);
+    ends("a filter removed before it was taken");
+    host.replace(playback(decay(10, 6)), 0);
+    host.remove(1);
+    ends("a removal");
+}
+#endif
+
+// A live audio thread that never pauses: whatever it is doing when a filter
+// is filled, chosen, replaced or removed, the newest request is what plays.
+void newest_request_wins_live() {
+    const auto tap = [](float gain) { return filter_playback(mono({gain})); };
+    HostProcessor host(tap(.5f), 16);
+    std::atomic<bool> stop{false};
+    std::atomic<unsigned> calls{0};
+    std::atomic<float> heard{0};
+    std::thread audio([&] {
+        std::array<float, 16> in{}, out{};
+        in.fill(1);
+        const std::array<const float*, 1> inputs{in.data()};
+        const std::array<float*, 1> outputs{out.data()};
+        while (!stop) {
+            audio_thread = true;
+            host.process(inputs, outputs, 16);
+            audio_thread = false;
+            heard = out.back();
+            ++calls;
+        }
+    });
+    const auto settle = [&] {
+        for (const auto from = calls.load(); calls - from < 12;)
+            std::this_thread::yield();
+    };
+    std::string wrong;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    for (unsigned round = 0; wrong.empty() && std::chrono::steady_clock::now() < until; ++round) {
+        host.select(0);
+        host.remove(1);
+        host.replace(tap(.5f), 0);
+        settle();
+        const auto kind = round % 4;
+        auto b = host.prepare(tap(.25f), 1), next = host.prepare(tap(.125f), kind == 1 ? 0 : 1),
+             first = host.prepare(tap(.0625f), 0);
+        float expected = .125f;
+        if (kind == 2) {
+            host.publish(std::move(first), std::move(b), 1);
+        } else {
+            host.publish(std::move(b));
+            if (kind == 3)
+                host.remove(0);
+            else
+                host.select(1);
+        }
+        if (kind == 3)
+            host.publish(std::move(first));
+        else
+            host.publish(std::move(next));
+        if (kind == 1 || kind == 3)
+            expected = .25f;
+        settle();
+        if (host.playing_slot() != 1 || heard != expected)
+            wrong = "round " + std::to_string(round) + ": slot " +
+                    std::to_string(host.playing_slot()) + " plays at " + std::to_string(heard);
+    }
+    stop = true;
+    audio.join();
+    require(wrong.empty(), wrong);
 }
 
 // A cancelled switch leaves the ramps, the mute and the gain of the filter
@@ -346,9 +516,10 @@ void cancelled_in_a_change() {
                 HostProcessor host(p, 1, with(-3, .8));
                 std::vector<Event> events{filled(1000, b), change};
                 if (ask) {
-                    events.push_back(selected(static_cast<std::size_t>(asked), 1));
+                    const auto from = static_cast<std::size_t>(asked);
+                    events.insert(from < change.frame ? events.end() - 1 : events.end(),
+                                  selected(from, 1));
                     events.push_back(selected(1106, 0));
-                    std::ranges::stable_sort(events, {}, &Event::frame);
                 }
                 outputs[ask] = play(host, input, 1, events);
             }
@@ -417,6 +588,38 @@ void matched_during_a_wait() {
     for (std::size_t t = 1000; t < 2499; ++t)
         require(kept[t] == .125f, "a waiting preset changed the match of what plays");
     require(kept.back() == .0625f, "a preset's own match");
+    // Matching turned off is off for it too.
+    held.select(0);
+    require(play(held, input, 61).back() == .0625f, "matched to the preset");
+    auto louder = of(.5f, 1500);
+    louder.settings = HostSettings{};
+    const auto freed =
+        play(held, input, 61, {{100, [&](HostProcessor& h) { h.replace(louder, 0); }}, {500, off}});
+    for (std::size_t t = 500 + ramp; t < 1599; ++t)
+        require(freed[t] == .25f, "matching turned off");
+}
+
+// Silence before a filter arrives is taken off its wait beside another too.
+void after_silence() {
+    const auto a = decay(300, 2), b = decay(2000, 3);
+    auto input = noise(6000);
+    std::fill(input.begin() + 1000, input.begin() + 3500, 0.f);
+    HostProcessor host(filter_playback(a), 61);
+    close(play(host, input, 61, {filled(3400, b), selected(3600, 1)}),
+          in_turn(uninterrupted({a}, input), {{3600, uninterrupted({b}, input)}}),
+          "silence counted in the wait");
+    // What a session brought is still at once if two files follow it before it is heard.
+    HostProcessor opened(filter_playback(a), 61);
+    const auto three = [&](HostProcessor& h) {
+        auto session = playback(b);
+        session.at_once = true;
+        h.replace(session);
+        h.replace(playback(decay(1500, 4)));
+        h.replace(playback(decay(1500, 5)));
+    };
+    close(play(opened, input, 61, {{500, three}}),
+          in_turn(uninterrupted({a}, input), {{500, heard_from({decay(1500, 5)}, input, 500)}}),
+          "files after a session");
 }
 
 // While nothing plays that could be heard, the other filter comes in after
@@ -494,6 +697,11 @@ void matched_levels() {
                     "the match did not ramp to its level");
         }
         settled(host, 1, .25f, "matching off");
+        // Nor is there anything to match once the slot filled last is empty.
+        host.set_match_levels(true);
+        settled(host, 0, .25f, "matched");
+        require(host.remove(1), "not removed");
+        settled(host, 0, .5f, "beside a removed filter");
     }
     HostProcessor host(of(.25f), 61, with(-6));
     host.set_match_levels(true);
@@ -663,10 +871,10 @@ void with_the_rest() {
         require(host.tail_frames() == 1899, "a tail that shrank");
         // Match timing's delay is added to the filter's own.
         delayed.output_delays = {30};
-        auto own = playback(delayed);
-        own.delay_frames = 370;
+        auto both = playback(delayed);
+        both.delay_frames = 370;
         delayed.output_delays = {400};
-        require(play(*std::make_unique<HostProcessor>(own, 61), input, 61) ==
+        require(play(*std::make_unique<HostProcessor>(both, 61), input, 61) ==
                     uninterrupted({delayed}, input),
                 "a delay beside the filter's own");
     }
@@ -792,6 +1000,8 @@ void any_order() {
             const std::vector<float> piece(input.begin() + std::ptrdiff_t(t),
                                            input.begin() + std::ptrdiff_t(t + n));
             const auto played = play(host, piece, callback);
+            if (!changing && asked == slot && !pending[0] && !pending[1])
+                require(host.playing_slot() == slot && !host.waiting_frames(), "the slot said");
             output.insert(output.end(), played.begin(), played.end());
             t += n;
         }
@@ -811,6 +1021,13 @@ int main(int argc, char** argv) {
                                          {"pair_restored", pair_restored},
                                          {"waits_at_most", waits_at_most},
                                          {"before_it_is_taken", before_it_is_taken},
+                                         {"removed_before_it_is_taken", removed_before_it_is_taken},
+
+#ifdef __linux__
+                                         {"freeing_thread_ends", freeing_thread_ends},
+#endif
+                                         {"newest_request_wins_live", newest_request_wins_live},
+                                         {"after_silence", after_silence},
                                          {"cancelled_in_a_change", cancelled_in_a_change},
                                          {"matched_during_a_wait", matched_during_a_wait},
                                          {"nothing_plays", nothing_plays},

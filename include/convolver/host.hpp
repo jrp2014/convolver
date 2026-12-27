@@ -1626,8 +1626,8 @@ class HostProcessor {
     // next call, crossfading over 5.33 ms, or once it has heard its tail
     // (waiting_frames()). The newest request wins: one during that wait takes
     // its place, or cancels it by asking for the filter that plays, and one
-    // during a crossfade starts at the frame after it. Asking for an empty
-    // slot changes nothing. False for a slot there is not.
+    // during a crossfade starts at the frame after it. False, and nothing
+    // changes, for an empty slot.
     bool select(std::size_t slot) noexcept;
     // EDGE-4, control thread, serialized with replace() and publish(): empties
     // a slot; the other plays on, or takes over as if selected. False, and no
