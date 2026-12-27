@@ -558,17 +558,22 @@ void Editor::passed_over(const std::string& path, const std::string& why) {
     tell();
 }
 
+// No window can be shown in this host's run: the log says why, once.
+void give_up(Controller& controller, const std::string& why) {
+    unavailable = true;
+    controller.log("Convolver's window cannot be shown: " + why +
+                   ". The host's own controls still work; the window is not offered again "
+                   "until the host is restarted.");
+    // Status and the report then say how to load a filter without the
+    // window, and the host is told that they changed.
+    static_cast<void>(controller.report());
+}
+
 tresult Editor::cannot_here(const std::string& why) {
     // A window has been shown in this host: this one's fault is its own.
     if (shown_once)
         return not_now(why);
-    unavailable = true;
-    controller_.log("Convolver's window cannot be shown: " + why +
-                    ". The host's own controls still work; the window is not offered again "
-                    "until the host is restarted.");
-    // Status and the report then say how to load a filter without the
-    // window, and the host is told that they changed.
-    static_cast<void>(controller_.report());
+    give_up(controller_, why);
     return kResultFalse;
 }
 
@@ -1038,18 +1043,27 @@ void PLUGIN_API Editor::onTimer() {
 } // namespace
 
 IPlugView* create_editor(Controller& controller) {
-    if (!has_editor())
-        return nullptr;
-    return new Editor(controller);
+    if (has_editor())
+        return new Editor(controller);
+    // A window program is here and no display is named: the log says so
+    // the first time a host asks for the view, as it does of a window
+    // that could not be shown.
+    if (!programs().empty() && !unavailable && !window::display_named())
+        give_up(controller, window::no_display);
+    return nullptr;
 }
 
 bool has_editor() noexcept {
-    // Whether this build came with a window program, and nothing has shown
-    // that no window can be shown in this host's run: Status and the
-    // report stop naming the window's chooser as the view stops being
-    // offered.
+    // Whether this build came with a window program, a display is named,
+    // and nothing has shown that no window can be shown in this host's
+    // run: Status and the report stop naming the window's chooser as the
+    // view stops being offered. With no display named no view is offered
+    // at all, since a host may make an X11 window of its own for a view
+    // before it attaches it: REAPER 7.86 does, and ended with a
+    // segmentation fault in XCreateWindow when it rendered, with no
+    // display, a project that was saved with Convolver's window open.
     try {
-        return !programs().empty() && !unavailable;
+        return !programs().empty() && !unavailable && window::display_named();
     } catch (...) { // No memory to look: no window.
         return false;
     }

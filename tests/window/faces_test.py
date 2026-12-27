@@ -2373,6 +2373,62 @@ def check(args, env, scratch, notes, host_libraries):
             ),
         )
         require(one.state('bypass') == '1' and screen.checked(bypass), "the second window's Bypass changed the first")
+
+        # After its dialog closes the window takes the keyboard back with
+        # no click, and a host may answer that as it answers a click. Seen
+        # in REAPER 7.86 under Openbox: the keyboard was with another
+        # window of REAPER's when the dialog had gone, and when the
+        # plug-in's window took it REAPER moved it to its own window for
+        # the plug-in and from there to that window's keyboard window, so
+        # that Space did nothing. The window looks once more, as after a
+        # click. The test host's first window is here one that Openbox
+        # passes over when it looks for a window to give the keyboard (it
+        # is kept out of the taskbar, as REAPER's window for a plug-in
+        # is), so that its second has the keyboard when the dialog has gone.
+        if args.window_manager == 'openbox':
+            (holder,) = geometry(env, area)[1]
+            (inside,) = geometry(env, holder[0])[1]
+            one.done('tool on', 'tool on')
+            xdo('windowactivate', '--sync', str(other_top))
+            xdo('windowactivate', '--sync', str(top))
+            before = shown('.')
+            click(screen.find(face, BUTTONS, CHOOSE))
+            for time_round in range(2):
+                window = wait_for(
+                    lambda before=before: dialog_since(before),
+                    f'the file dialog in a host that answers the keyboard coming in, time {time_round + 1}',
+                )
+                wait_for(lambda window=window: with_keyboard() == str(window), 'the file dialog to get the keyboard')
+                if not time_round:
+                    # From here on: this host's answer to the click that
+                    # opened the dialog comes after the dialog has the
+                    # keyboard, and would take it from the dialog.
+                    one.done('keys late', 'keys late')
+                entered, taken = host.count('keys-entered'), host.count('keys-taken')
+                screen.press(dialog_button('Cancel'))
+                gone(window, 'after Cancel, in a host that answers the keyboard coming in')
+                wait_for(
+                    lambda entered=entered, taken=taken: (
+                        host.count('keys-entered') > entered and host.count('keys-taken') > taken
+                    ),
+                    lambda: (
+                        'the test host to take the keyboard as it came into its window after the dialog: '
+                        f'the X server says window {keyboard_x()}, the host has windows {top} and {other_top}'
+                    ),
+                )
+                wait_for(
+                    lambda: keyboard_x() == str(inside[0]),
+                    lambda time_round=time_round: (
+                        f'the keyboard to come back to the window ({inside[0]}) from a host that took it '
+                        f'after the dialog, time {time_round + 1}: the X server says window {keyboard_x()}'
+                    ),
+                )
+                if not time_round:
+                    before = shown('.')
+                    xdo('key', 'space')
+            require(host.count('host-key') == 0, 'a host that takes the keyboard after the dialog got the Space')
+            one.done('keys off', 'keys off')
+            one.done('tool off', 'tool off')
         # The second window's program crashes while the first is in use:
         # the log says so, the first goes on, and the second reopens.
         # In a host that destroys the window it gave when the window put

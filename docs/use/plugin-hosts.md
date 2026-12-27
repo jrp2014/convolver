@@ -123,6 +123,11 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   In the Gain box, Return applies what you typed and Escape discards it.
   Both [Linux windows](../project/host-compatibility.md#linux-hosts)
   worked with **Send all keyboard input to plug-in** off.
+- On Linux, to render a project on a machine with no screen
+  (`reaper -renderproject`), leave `DISPLAY` unset. REAPER 7.86 ends with
+  a segmentation fault there when `DISPLAY` names a display that is not
+  running and the project was saved with a plug-in's window open,
+  Convolver's included.
 - With Convolver 1.4.53 and earlier, in
   [REAPER 7.86 on Windows](../project/host-compatibility.md#windows-hosts),
   Return can leave a typed Gain value pending, and Escape can close the

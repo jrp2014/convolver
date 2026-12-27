@@ -776,6 +776,10 @@ says what a filter does. The LV2 plug-in has no window.
   the host shows its own controls
   ([on Linux](first-sound-in-a-host.md#on-linux)). After installing Qt 6
   or GTK 4, restart the host: the plug-in does not try again until then.
+  Where no display is named at all (`DISPLAY` is not set, as for a
+  render on a machine with no screen), the plug-in offers the host no
+  window and the Convolver log says so; a project saved with the window
+  open loads and plays there.
 - **The top line** has **Choose Filter…**, the filter's name (shortened
   in the middle where it does not fit, and whole in its tooltip), the
   status word and **Bypass**. Under it are the filter's description

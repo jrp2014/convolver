@@ -95,6 +95,65 @@ the second instance stayed at −9. The GTK 4 program was not gone
 through by hand in that run. The journeys for GTK 4 at 100%, 150% and
 200% and for Qt 6 at 100% passed there.
 
+## After the file dialog, and with no display
+
+Found the same day on another machine, by the release's check of the
+Linux build: a cloud machine (x86-64, Ubuntu 24.04, Openbox under
+Xvfb, Qt 6.4 and GTK 4.14), REAPER 7.86 with a dummy audio device, a
+GCC Release build of `e1c2cf1`, pointer and keys sent with `xdotool`.
+All its other steps passed with both programs.
+
+**Space after Choose Filter closed.** With the dialog closed by Escape,
+Space did not open it again, with either program (0 of 5), and REAPER
+did nothing with it either. On the Ubuntu desktop above the same step
+passed 5 of 5. The X server's keyboard focus, read each millisecond
+from the dialog's closing (Qt program; `0x800006` is the plug-in's
+window, `0x400016` REAPER's main window and `0x400017` its 1 by 1
+child, `0x400081` REAPER's window for the plug-in and `0x400082` its
+1 by 1 child):
+
+```text
+    0.1 0x80001e   the dialog
+  183.3 0x20011f   a window of the window manager's
+  184.5 0x400016
+  185.9 0x400017
+  303.9 0x800006   the plug-in's window takes it, as after every dialog
+  305.2 0x400081
+  313.9 0x400082   and there it stayed before the change
+  362.5 0x800006   with the change: the look 60 ms after the take
+```
+
+Shown: the keyboard was with REAPER's main window when the plug-in's
+window took it, and REAPER then moved it twice, as it does after a
+click. REAPER's window for the plug-in is kept out of the taskbar and
+belongs to its main window (`_NET_WM_STATE_SKIP_TASKBAR`,
+`WM_TRANSIENT_FOR`), read with `xprop`. Not shown: that this is why
+Openbox gave the keyboard to the main window; the journey's test host,
+whose window is made so, is passed over by Openbox in the same way.
+With the look added after that take (this pull request's change put
+on `e1c2cf1` and built there), Space opened the dialog again 5 of 5
+with each program and REAPER's transport stayed stopped, and all 19 of
+that check's steps passed with each program. In its GTK trace the
+window took the keyboard at about 316 ms, REAPER had moved it to its
+keyboard window by 337 ms and the window had it back at about 378 ms.
+
+**A render with no display.** `env -u DISPLAY reaper -renderproject`
+on a project saved with Convolver's window open ended with a
+segmentation fault. The stack was in `XCreateWindow`, called from
+REAPER's own library for windows, with no frame of Convolver's in it.
+The same project with the plug-in's window closed, with no plug-in, or
+with a window of one of REAPER's own effects saved open rendered and
+ended with 0. Shown: REAPER makes an X11 window for a plug-in's view
+with no display to make it on. With no view offered where `DISPLAY` is
+not set (the same build), six such renders ended with 0, three of a
+project saved from each program with two Convolver windows open; each
+differed from `convolver`'s own render of the same filter by at most
+6.9e-8 of full scale, and the Convolver log said once in each process
+that the window cannot be shown as no display is named. Ardour 8.4.0's
+plug-in scanner ended with 0 with no `DISPLAY`, and Ardour passed that
+check's 17 steps with each program. With `DISPLAY` naming a display that is not
+running (`:99`) REAPER still ends so; nothing was changed for that.
+
 ## Other things seen on that machine
 
 - **The journey's step that measures Gain's box** failed once there,

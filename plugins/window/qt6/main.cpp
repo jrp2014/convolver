@@ -621,10 +621,15 @@ class Window final : public QWidget {
             return;
         const auto next = wait_.found(convolver::window::keyboard_holder(
             x, convolver::window::host_window(x, parent_), winId(), id_mask()));
-        if (next.then == Then::take)
+        if (next.then == Then::take) {
             convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
-        else if (next.then == Then::look)
+            // A host may answer this as it answers a click
+            // (ClickKeyboard::taken): one look more.
+            click_.taken(clock_now());
+            settling_.start(convolver::window::ClickKeyboard::settle);
+        } else if (next.then == Then::look) {
             looking_.start(next.after);
+        }
     }
 
   public:

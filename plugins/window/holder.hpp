@@ -30,6 +30,11 @@ namespace convolver::window {
 // loads once for the host's run.
 std::string xcb_problem(const char* library);
 
+// Whether this process is told of a display (DISPLAY), and what is said
+// where it is not. Reads the environment only: nothing is connected to.
+bool display_named() noexcept;
+inline constexpr const char* no_display = "no X11 display: DISPLAY is not set";
+
 class Holder {
   public:
     // Why no holder could be made.

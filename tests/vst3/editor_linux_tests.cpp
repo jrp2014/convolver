@@ -1444,6 +1444,17 @@ void keyboard_waits() {
         click.clicked(5000, 82);
         require(!click.lost(4990), "a clock that went back: nothing");
     }
+    {
+        // The keyboard taken with no click, after the dialog closed: a
+        // host may answer that as it answers a click, so the look that
+        // follows is allowed as after a click, and there is no click's
+        // time to take the keyboard at again.
+        ClickKeyboard after_dialog;
+        after_dialog.taken(1000);
+        require(after_dialog.recent(1060) && !after_dialog.recent(1251),
+                "the look after the dialog's take is allowed for as long as a click's");
+        require(!after_dialog.lost(1010), "a take with no click was taken for a click");
+    }
 }
 #endif
 
@@ -2067,14 +2078,33 @@ void together() {
     convolver::forget_recent_files();
 }
 
-// No X11 display is named: no window can be shown in this host's run,
-// which the log says, nothing is started, and the plug-in plays on.
+// No X11 display is named: no view is offered, since a host may make a
+// window of its own for a view before it attaches it (REAPER does, and
+// crashed in it when rendering with no display). The log says why the
+// first time a host asks, nothing is started, and the plug-in plays on.
 void no_display() {
     ::unsetenv("DISPLAY");
+    PlugIn plug;
+    Scripted script("hello\nshown\n");
+    require(!has_editor() && !names_chooser(plug),
+            "a view or its chooser was offered with no display named, before any was asked for");
+    require(plug.view() == nullptr, "a view was offered with no display named");
+    require(script.count("start ") == 0 && children().empty(),
+            "asking for a view with no display named started a program");
+    given_up(plug, "no X11 display: DISPLAY is not set");
+    // Said once, however often a host asks.
+    const std::string log = plug.c.diagnostics(), said = "Convolver's window cannot be shown";
+    require(log.find(said) == log.rfind(said), "the log says twice that no window can be shown");
+}
+
+// The display's name goes after the view was made (a host that changes
+// its own environment): the view refuses its window, with the same words.
+void display_gone() {
     PlugIn plug;
     Host host;
     Scripted script("hello\nshown\n");
     IPlugView* view = open(plug, host);
+    ::unsetenv("DISPLAY");
     require(view->attached(reinterpret_cast<void*>(std::uintptr_t{0x2a00007}),
                            kPlatformTypeX11EmbedWindowID) == kResultFalse,
             "attached without a display");
@@ -3092,6 +3122,7 @@ const std::map<std::string, void (*)()> cases{
     {"closes-in-callback", closes_in_callback},
     {"no-program", no_program},
     {"no-display", no_display},
+    {"display-gone", display_gone},
     {"no-such-window", no_such_window},
     {"unsupported", unsupported},
     {"other-version",

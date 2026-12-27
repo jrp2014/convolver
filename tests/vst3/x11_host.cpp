@@ -40,7 +40,16 @@
 //              host built with JUCE does, which takes the keyboard from a
 //              plug-in's window that took it at the same click
 //              late: move it first to the top level and then to the host's
-//              keyboard window at newer times, as seen in REAPER
+//              keyboard window at newer times, as seen in REAPER; and
+//              answer so too when the keyboard comes into the window from
+//              another with no offer (the plug-in's window took it while
+//              another window of the host's had it), as seen in REAPER
+//              under Openbox after the plug-in's file dialog closed
+//   tool on|off
+//              ask the window manager to leave the host's window out of
+//              the taskbar, as a host's window for a plug-in may be: a
+//              window manager may then pass it over when it looks for a
+//              window to give the keyboard (Openbox does)
 //   setenv NAME VALUE
 //              for the window programs started from here on (a desktop
 //              whose scale has changed)
@@ -56,7 +65,10 @@
 //                          settings' values, and how many changes the
 //                          view began and ended
 //   keys-taken             after "keys on": the host answered an offer of
-//                          the keyboard by taking it
+//                          the keyboard by taking it; after "keys late"
+//                          also when it answered the keyboard coming in
+//   keys-entered           after "keys late": the keyboard came into the
+//                          window from another, with no offer
 //   host-key CODE          a key press reached a window of the host's
 #include "linux_host.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
@@ -109,6 +121,7 @@ struct HostWindow {
             return;
         Atom offered = XInternAtom(x, "WM_TAKE_FOCUS", False);
         XSetWMProtocols(x, top, &offered, on ? 1 : 0);
+        XSelectInput(x, top, StructureNotifyMask | KeyPressMask | (late ? FocusChangeMask : 0));
         if (on && !keys) {
             XSetWindowAttributes with{};
             with.event_mask = KeyPressMask;
@@ -122,6 +135,22 @@ struct HostWindow {
         }
         XSync(x, False);
     }
+    void tool(bool on) {
+        if (!top)
+            return;
+        XEvent ask{};
+        ask.xclient.type = ClientMessage;
+        ask.xclient.window = top;
+        ask.xclient.message_type = XInternAtom(x, "_NET_WM_STATE", False);
+        ask.xclient.format = 32;
+        ask.xclient.data.l[0] = on ? 1 : 0; // _NET_WM_STATE_ADD or _NET_WM_STATE_REMOVE.
+        ask.xclient.data.l[1] =
+            static_cast<long>(XInternAtom(x, "_NET_WM_STATE_SKIP_TASKBAR", False));
+        ask.xclient.data.l[3] = 1; // From an application.
+        XSendEvent(x, DefaultRootWindow(x), False,
+                   SubstructureRedirectMask | SubstructureNotifyMask, &ask);
+        XSync(x, False);
+    }
     // True when `event` is the window manager's offer of the keyboard to
     // this window: answered by answer(), a moment later.
     bool offered(const XEvent& event) {
@@ -130,19 +159,35 @@ struct HostWindow {
             static_cast<Atom>(event.xclient.data.l[0]) != XInternAtom(x, "WM_TAKE_FOCUS", False))
             return false;
         due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(15),
-               static_cast<Time>(event.xclient.data.l[1])};
+               static_cast<Time>(event.xclient.data.l[1]), true};
+        return true;
+    }
+    // "keys late": true when `event` says that the keyboard came to a
+    // window inside this one from a window outside it, which no offer
+    // came before: answered as an offer is. (A move between two windows
+    // inside this one, as the host's own to its keyboard window and the
+    // plug-in's back from there, tells the top level nothing.)
+    bool entered(const XEvent& event) {
+        if (!keys || !two_moves || event.type != FocusIn || event.xfocus.window != top ||
+            (event.xfocus.mode != NotifyNormal && event.xfocus.mode != NotifyWhileGrabbed) ||
+            (event.xfocus.detail != NotifyVirtual && event.xfocus.detail != NotifyNonlinearVirtual))
+            return false;
+        if (!due)
+            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(15), CurrentTime,
+                   true};
         return true;
     }
     bool answer() {
-        if (!due || !keys || std::chrono::steady_clock::now() < due->first)
+        if (!due || !keys || std::chrono::steady_clock::now() < due->at)
             return false;
-        if (two_moves && due->second != CurrentTime) {
+        if (two_moves && due->first) {
             XSetInputFocus(x, top, RevertToParent, CurrentTime);
             XSync(x, False);
-            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(10), CurrentTime};
+            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(10), CurrentTime,
+                   false};
             return false;
         }
-        XSetInputFocus(x, keys, RevertToParent, due->second);
+        XSetInputFocus(x, keys, RevertToParent, due->time);
         XSync(x, False);
         due.reset();
         return true;
@@ -219,7 +264,12 @@ struct HostWindow {
     Window top = 0, area = 0;
     bool two_moves = false;
     Window keys = 0; // The host's own window for the keyboard ("keys on").
-    std::optional<std::pair<std::chrono::steady_clock::time_point, Time>> due; // An answer owed.
+    struct Owed {
+        std::chrono::steady_clock::time_point at;
+        Time time;
+        bool first; // "keys late": the move to the top level is still to come.
+    };
+    std::optional<Owed> due; // An answer owed.
     bool adopting = false;
 };
 
@@ -354,6 +404,11 @@ struct Instance {
             words >> on;
             window.take_keys(on != "off", on == "late");
             std::cout << prefix << "keys " << on << std::endl;
+        } else if (command == "tool") {
+            std::string on;
+            words >> on;
+            window.tool(on == "on");
+            std::cout << prefix << "tool " << on << std::endl;
         } else if (command == "set") {
             // As a host's own control does: the controller is told, and
             // the processor with the next process() call.
@@ -433,6 +488,8 @@ int main() {
                     if (each->window.lost(event))
                         std::cout << each->prefix << "area-destroyed" << std::endl;
                     each->window.offered(event);
+                    if (each->window.entered(event))
+                        std::cout << each->prefix << "keys-entered" << std::endl;
                 }
             }
             for (auto& [number, each] : instances)

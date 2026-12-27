@@ -350,6 +350,9 @@ void take(Face& face, convolver::window::Area size) {
         convolver::window::resize_in_host(face.x, own, size.width, size.height);
 }
 
+long long clock_now();
+gboolean settled(gpointer data);
+
 // By the time the window manager has had its turn after a dialog closed,
 // the user may have gone on: with the dialog open again the keyboard is
 // the dialog's, and with a window of another program's it stays there.
@@ -362,10 +365,16 @@ gboolean keyboard_back_here(gpointer data) {
         const auto next = face.wait.found(convolver::window::keyboard_holder(
             face.x, convolver::window::host_window(face.x, face.parent), face.own,
             id_mask(face.x)));
-        if (next.then == KeyboardWait::Then::take)
+        if (next.then == KeyboardWait::Then::take) {
             convolver::window::take_keyboard(face.x, face.own, 0 /* CurrentTime */);
-        else if (next.then == KeyboardWait::Then::look)
+            // A host may answer this as it answers a click
+            // (ClickKeyboard::taken): one look more.
+            face.click.taken(clock_now());
+            g_clear_handle_id(&face.settling, g_source_remove);
+            face.settling = g_timeout_add(ClickKeyboard::settle, settled, &face);
+        } else if (next.then == KeyboardWait::Then::look) {
             face.looking = g_timeout_add(static_cast<guint>(next.after), keyboard_back_here, &face);
+        }
     }
     return G_SOURCE_REMOVE;
 }

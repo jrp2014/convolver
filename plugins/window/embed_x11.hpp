@@ -163,6 +163,15 @@ class ClickKeyboard {
         click_ = Click{now, time};
         pressed_ = now;
     }
+    // The keyboard was taken with no click, after the dialog closed: a
+    // host may answer that as it answers a click, so the face looks once
+    // more `settle` ms later (recover_click below). Seen in REAPER 7.86
+    // under Openbox, where the keyboard was with REAPER's main window
+    // when the dialog had gone: as this window took it, REAPER moved it
+    // to its window for the plug-in and then to that window's proxy.
+    constexpr void taken(long long now) {
+        pressed_ = now;
+    }
     constexpr bool recent(long long now) const {
         return pressed_ && now >= *pressed_ && now - *pressed_ <= within;
     }
@@ -184,7 +193,8 @@ class ClickKeyboard {
     std::optional<Click> click_;
     std::optional<long long> pressed_;
 };
-// After a click, recover from a host that moved focus again with a newer
+// After a click, or after the keyboard was taken when the dialog had
+// closed, recover from a host that moved focus again with a newer
 // timestamp. Only the keyboard proxy of this very host window qualifies.
 void recover_click(XDisplay* display, XWindow parent, XWindow own, unsigned long id_mask);
 // Gives `own`, placed in the host's window, the size the host gave. The

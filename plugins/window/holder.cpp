@@ -237,11 +237,16 @@ struct Holder::Connection {
 Holder::Holder(std::unique_ptr<Connection> connection) : x_(std::move(connection)) {}
 Holder::~Holder() = default;
 
+bool display_named() noexcept {
+    const char* display = std::getenv("DISPLAY");
+    return display && *display;
+}
+
 std::unique_ptr<Holder> Holder::make(unsigned long parent, Problem& problem) {
     // Before the library: where no display is named, nothing is loaded.
     const char* display = std::getenv("DISPLAY");
     if (!display || !*display) {
-        problem = {"no X11 display: DISPLAY is not set", true};
+        problem = {no_display, true};
         return nullptr;
     }
     const Library& library = xcb();
