@@ -191,8 +191,11 @@ std::optional<OutputQuestion> reset_question(const HostWindowFacts& facts,
     question.title = output ? "Reset the alignment of " + speaker_name(facts, *output) + "?"
                             : "Reset the alignment of every speaker?";
     question.text = "This removes: " + adjusted + ".";
-    if (!unmuted.empty())
-        question.text += " " + listed(unmuted) + " will play again.";
+    if (!unmuted.empty()) {
+        question.text += ' ';
+        question.text += listed(unmuted);
+        question.text += " will play again.";
+    }
     question.button = "Reset";
     question.edit.kind = output ? OutputEdit::Kind::reset : OutputEdit::Kind::reset_all;
     question.edit.output = first;
