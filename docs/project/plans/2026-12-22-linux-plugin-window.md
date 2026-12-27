@@ -313,13 +313,17 @@ A summary is the whole of what the window shows, so one that is lost or late is 
 
 Step 3 adds the playback settings of the macOS and Windows windows under
 the top line, in their order and with their words: **Gain** (slider, box,
-"dB") with **Gain mode** beside it and the mode's note under it, **Mix**
-(slider, box, "% wet", Dry and Wet under its ends) with its note, and
-**Latency** (menu) with what it adds beside it. The window has no
-workspace, so its height is fixed by these rows: every note has a slot
-as tall as its tallest text, and a change of mode, of the dry signal or of
-Latency moves no control. The status word is drawn as plain text, which
-a tester took for a button in the prototype.
+"dB"), **Gain mode** (menu) with the mode's note beside it, **Mix**
+(slider, box, "% wet", Dry and Wet under its ends) with its note under
+it, and **Latency** (menu) with what it adds beside it. Each has its name
+in front of it, which is also what a screen reader calls it. The window
+has no workspace, so its height is fixed by these rows: every note has a
+slot as tall as its tallest text at the window's least width, and a change
+of mode, of the dry signal or of Latency moves no control. The window
+opens 560 by 420 at a desktop scale of 100%, which keeps room under the
+top line for three lines of a problem's explanation whether or not there
+is one; a longer explanation scrolls. The status word is drawn as plain
+text, which a tester took for a button in the prototype.
 
 The same rules as for the top line hold, with one addition for an edit
 that lasts:
@@ -351,7 +355,14 @@ that lasts:
   the edit ends it shows what the plug-in has, whatever that is.
 - **Text that is not a number is refused** by the plug-in, which tells
   the program so: the box shows the value again and the program sounds
-  the desktop's bell, as the other windows beep.
+  the desktop's bell, as the other windows beep. The answer to entered
+  text is always shown in the box, also when the value is the one it had
+  ("-6.000" becomes "-6"). Return or leaving the box enters its text,
+  and Escape drops text not yet entered.
+- **The window keeps the keyboard** at every press in it, the second of
+  a double click included (a window manager gives the host's window the
+  keyboard at each press, and what is typed next must not reach the
+  host).
 - **Gain while a Gain mode sets it** takes no changes: the slider and box
   show the gain the mode plays, the box's tooltip says to choose Manual,
   and an edit of it that was open ends.

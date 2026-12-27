@@ -89,7 +89,7 @@ namespace fs = std::filesystem;
 // plug-in (the area) in it, on a connection of the test's own. The cases
 // that run at once share a screen, so each has a place of its own on it
 // (main() says which), and no case's window covers another's.
-constexpr int place_width = 720, place_height = 360, places_across = 4, places_down = 2;
+constexpr int place_width = 720, place_height = 500, places_across = 4, places_down = 2;
 class HostWindow {
   public:
     // `shown`: false for a host that has not shown its window yet.
@@ -101,8 +101,8 @@ class HostWindow {
         const int place = named ? std::atoi(named) : 0;
         top_ =
             XCreateSimpleWindow(x_, RootWindow(x_, screen), (place % places_across) * place_width,
-                                (place / places_across) * place_height, 560, 260, 0, 0, grey);
-        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 220, 0, 0, grey);
+                                (place / places_across) * place_height, 560, 460, 0, 0, grey);
+        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 420, 0, 0, grey);
         XMapWindow(x_, area_);
         if (shown)
             XMapWindow(x_, top_);
@@ -443,7 +443,7 @@ void use() {
         IPlugView* view = open(plug, host);
         ViewRect size;
         require(view->getSize(&size) == kResultOk && size.getWidth() == 560 &&
-                    size.getHeight() == 220,
+                    size.getHeight() == 420,
                 "the opening size");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         require(host.events.size() == 2 && host.timers.size() == 1,
@@ -454,7 +454,7 @@ void use() {
         // size from the window.
         HostWindow& window = host_window();
         const auto holders = window.inside();
-        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 220U} &&
+        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 420U} &&
                     !window.says(),
                 "the view's holder in the host's window");
         require(script.last("start ") == start_line(holders[0]), script.last("start "));
@@ -494,24 +494,24 @@ void use() {
         // The host resizes the window: the view keeps the host's size for
         // the host, corrects one under the least, and sends the program
         // nothing (it follows the host's window itself).
-        ViewRect wanted(0, 0, 700, 300);
+        ViewRect wanted(0, 0, 700, 500);
         require(view->canResize() == kResultTrue &&
                     view->checkSizeConstraint(&wanted) == kResultOk && wanted.getWidth() == 700 &&
-                    wanted.getHeight() == 300,
+                    wanted.getHeight() == 500,
                 "a larger size was changed");
         require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
-                    size.getWidth() == 700 && size.getHeight() == 300,
+                    size.getWidth() == 700 && size.getHeight() == 500,
                 "the view does not keep the host's size");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 560 &&
-                    small.getHeight() == 220,
+                    small.getHeight() == 420,
                 "a size under the least was kept");
         // The holder follows the host's X11 window, whatever the host
         // tells the view.
-        window.resize(700, 300);
-        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 300U}; },
+        window.resize(700, 500);
+        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 500U}; },
                     "the holder to take the size of the host's window", turn);
-        window.resize(560, 220);
+        window.resize(560, 420);
         // Nothing changed: the timer sends nothing more.
         const auto summaries = script.count("summary ");
         const auto until = Clock::now() + std::chrono::milliseconds(1200);
@@ -602,7 +602,7 @@ void scaled() {
         require(view->getSize(&size) == kResultOk, "getSize");
         // Told by the host or not, the view's size is the host's answer.
         if (host.refuses)
-            require(size.getWidth() == 560 && size.getHeight() == 220,
+            require(size.getWidth() == 560 && size.getHeight() == 420,
                     "the view took a size the host refused");
         else
             require(size.getWidth() == 1120 && size.getHeight() == 440, "the view's size");
@@ -639,17 +639,17 @@ void reopens_scaled() {
     }
     {
         // At 200% now.
-        Scripted script("hello\nshown 1120 440\n");
+        Scripted script("hello\nshown 1120 840\n");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
                 "attached again");
         script.wait([&] { return host.asked.size() == 1; }, "a request for room", turn);
-        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 440 &&
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 840 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120 &&
-                    size.getHeight() == 440,
+                    size.getHeight() == 840,
                 "the view did not get the room its controls need at the new scale");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1120 &&
-                    small.getHeight() == 440,
+                    small.getHeight() == 840,
                 "the least size is not the new scale's");
         require(view->removed() == kResultOk, "removed");
     }
@@ -661,7 +661,7 @@ void reopens_scaled() {
         script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 0.0; }, "Bypass", turn);
         ViewRect small(0, 0, 100, 50);
         require(host.asked.size() == 1 && view->checkSizeConstraint(&small) == kResultOk &&
-                    small.getWidth() == 560 && small.getHeight() == 220 &&
+                    small.getWidth() == 560 && small.getHeight() == 420 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120,
                 "the least size is still the larger scale's, or the host's size was changed");
     }

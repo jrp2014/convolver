@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): a small host with a real X11 window, for trying
+// PLUG-112 and VST3-13: a small host with a real X11 window, for trying
 // a face of the Linux window program with the real VST3 view, controller
 // and processor (tests/window/faces_test.py drives it under a virtual
 // display, and a person can run it on a desktop). It knows nothing of
@@ -29,6 +29,9 @@
 //   attach     make the window again and attach the view
 //   save       keep the plug-in's state, as a host saves a project
 //   restore    give the kept state back, as a host reopens the project
+//   set NAME PLAIN
+//              set gain, mode, mix or latency to this value, as a host's
+//              own control or its automation does
 //   setenv NAME VALUE
 //              for the window programs started from here on (a desktop
 //              whose scale has changed)
@@ -38,13 +41,18 @@
 //   window TOP AREA        the X11 window IDs, after attaching and after
 //                          "dock"
 //   asked W H              the view asked for this size (and got it)
-//   state bypass=0 status=Active filter=room.wav refused=...
-//                          whenever the plug-in's own state changes
+//   state bypass=0 status=Active filter=room.wav gain=0.0 mode=0 mix=100.0
+//         latency=0 changes=0/0 refused=...
+//                          whenever the plug-in's own state changes: the
+//                          settings' values, and how many changes the
+//                          view began and ended
 #include "linux_host.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -149,9 +157,21 @@ struct HostWindow {
 std::string state(PlugIn& plug) {
     const auto report = plug.c.report();
     std::ostringstream line;
+    const auto plain = [&](ParamID id) {
+        Parameter* setting = plug.c.getParameterObject(id);
+        return setting ? setting->toPlain(plug.c.getParamNormalized(id)) : 0.0;
+    };
+    std::size_t begun = 0, ended = 0;
+    for (const auto& edit : plug.handler.edits) {
+        begun += edit.kind == 'b';
+        ended += edit.kind == 'e';
+    }
     line << "state bypass=" << (plug.c.getParamNormalized(bypass_id) >= 0.5 ? 1 : 0)
          << " status=" << (report ? report->status_name : "none")
-         << " filter=" << (report ? report->filter_name : "")
+         << " filter=" << (report ? report->filter_name : "") << std::fixed << std::setprecision(1)
+         << " gain=" << plain(gain_id) << " mode=" << std::lround(plain(gain_mode_id))
+         << " mix=" << plain(mix_id) << " latency=" << std::lround(plain(latency_id))
+         << " changes=" << begun << '/' << ended
          << " refused=" << (report ? report->filter_refused : "");
     return line.str();
 }
@@ -260,6 +280,28 @@ struct Instance {
             // until it goes on.
             held = command == "hold";
             std::cout << prefix << (held ? "held" : "going") << std::endl;
+        } else if (command == "set") {
+            // As a host's own control does: the controller is told, and
+            // the processor with the next process() call.
+            std::string name;
+            double value = 0;
+            words >> name >> value;
+            const ParamID id = name == "gain"   ? gain_id
+                               : name == "mode" ? gain_mode_id
+                               : name == "mix"  ? mix_id
+                                                : latency_id;
+            Parameter* setting = plug.c.getParameterObject(id);
+            require(setting != nullptr, "the setting to set");
+            const ParamValue normalized = setting->toNormalized(value);
+            require(plug.c.setParamNormalized(id, normalized) == kResultOk, "set");
+            ParameterChanges changes;
+            int32 index = 0;
+            if (auto* queue = changes.addParameterData(id, index))
+                queue->addPoint(0, normalized, index);
+            ProcessData data{};
+            data.inputParameterChanges = &changes;
+            require(plug.p.process(data) == kResultOk, "passing the host's change on");
+            std::cout << prefix << "host-set " << name << std::endl;
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;

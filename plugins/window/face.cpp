@@ -106,7 +106,11 @@ Session::Update Session::read() {
             else
                 held_.reset();
         }
-        update.content = update.content || !(shown_ == before);
+        // The answer to text entered in a box is shown even when it is
+        // what the window showed before: the box then holds the user's
+        // text, not the setting's.
+        update.content = update.content || !(shown_ == before) || entered_;
+        entered_ = false;
         update.say = update.say ||
                      (said_count_ && summary->said_count != *said_count_ && !summary->said.empty());
         update.refused = update.refused || (refused_ && summary->refused != *refused_);
@@ -196,6 +200,7 @@ void Session::entered(Setting setting, const std::string& text) {
     // A text too long for a number is sent as far as a message takes it:
     // the plug-in refuses it as it would the whole.
     send_edit({setting, Edit::Action::typed, 0, 0, text.substr(0, most_short)});
+    entered_ = true;
 }
 void Session::chosen(Setting setting, std::uint32_t entry) {
     Menu* menu = setting == Setting::gain_mode ? &shown_.gain_mode

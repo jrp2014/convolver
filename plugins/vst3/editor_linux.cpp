@@ -49,10 +49,11 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using Clock = std::chrono::steady_clock;
 
-// The prototype's window is the top line and the message under it; the
-// stable frame's sizes (PLUG-110) come with the full window.
+// The small window is the top line, the message under it and the playback
+// settings: the window programs' least size at a desktop scale of 100%
+// (a program that needs more says so, and the host is asked once).
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
-constexpr int32 opening_height = 220;
+constexpr int32 opening_height = 420;
 // A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
 // A program that has not read for this long is said so in the log, once.

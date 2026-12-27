@@ -8,7 +8,7 @@
 // line. A summary is two lines: "summary ..." with the top line and
 // "settings ..." with the playback settings. Commands:
 //   hello [version]   say hello (this build's version, or another)
-//   shown [W H]       say the window is shown and the size it needs (560 220)
+//   shown [W H]       say the window is shown and the size it needs (560 420)
 //   closed            say the host closed its window
 //   load PATH         ask for a filter file, under the request number of the
 //                     last summary this program has read (0 before any)
@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            Size needs{560, 220};
+            Size needs{560, 420};
             if (!rest.empty())
                 std::istringstream(rest) >> needs.width >> needs.height;
             send(fd, Kind::shown, size(needs), Wait::for_room);

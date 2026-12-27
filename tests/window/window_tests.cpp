@@ -159,7 +159,7 @@ void starts_and_stops() {
         require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
                 "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got == Message{Kind::shown, size({560, 220})}, "shown");
+        require(got == Message{Kind::shown, size({560, 420})}, "shown");
         Summary shown;
         shown.request = 7;
         shown.bypass = true;
@@ -475,10 +475,12 @@ void summaries() {
     s.cause = "because";
     s.note = "note";
     s.bypass_help = "bypass";
-    s.gain = {"Gain", " dB", "", "", 437'500, false, "-6", "-6 dB", "slide", "type", "why"};
-    s.mix = {"Mix", "% wet", "Dry", "Wet", whole, true, "100", "100% wet", "slide", "type", ""};
-    s.gain_mode = {"Gain mode", "modes", {"Manual", "Estimated", "Clip-safe"}, 2, "a note"};
-    s.latency = {"Latency", "latencies", {"Lowest", "Balanced"}, 1, "Adds 5.3 ms"};
+    s.gain = {"Gain", " dB",   "",      "",     437'500, false,
+              "-6",   "-6 dB", "slide", "type", "why",   "room for a note"};
+    s.mix = {"Mix", "% wet",    "Dry",   "Wet",  whole, true,
+             "100", "100% wet", "slide", "type", "",    "room"};
+    s.gain_mode = {"Gain mode", "modes", {"Manual", "Estimated", "Clip-safe"}, 2, "a note", "room"};
+    s.latency = {"Latency", "latencies", {"Lowest", "Balanced"}, 1, "Adds 5.3 ms", "room"};
     s.said = "Loaded room “one”.wav";
     s.said_count = 7;
     s.refused = 3;
@@ -496,12 +498,12 @@ void summaries() {
           &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help, &big.said})
         *text = *text + huge;
     for (Slider* slider : {&big.gain, &big.mix})
-        for (std::string* text :
-             {&slider->name, &slider->unit, &slider->low, &slider->high, &slider->text,
-              &slider->spoken, &slider->slider_help, &slider->box_help, &slider->note})
+        for (std::string* text : {&slider->name, &slider->unit, &slider->low, &slider->high,
+                                  &slider->text, &slider->spoken, &slider->slider_help,
+                                  &slider->box_help, &slider->note, &slider->note_room})
             *text = *text + huge;
     for (Menu* menu : {&big.gain_mode, &big.latency}) {
-        for (std::string* text : {&menu->name, &menu->help, &menu->note})
+        for (std::string* text : {&menu->name, &menu->help, &menu->note, &menu->note_room})
             *text = *text + huge;
         // More entries than a menu may have, each too long, with the last chosen.
         menu->entries.assign(most_entries + 5, "entry " + huge);
@@ -845,6 +847,12 @@ void session_settings() {
     require(sent({Setting::mix, Action::typed, 0, 0, "25"}) &&
                 sent({Setting::gain, Action::reset, 0, 0, {}}),
             "a typed value and a reset");
+    // The answer to entered text is to be shown even when it says what
+    // the window showed before (the box holds the user's text), once.
+    update = tell();
+    require(update.content, "the answer to entered text was not to be shown");
+    update = tell();
+    require(!update.content, "an unchanged summary was to be shown again");
     // A setting that takes no changes sends none, and a hold of it ends.
     session.slider_held(Setting::gain);
     require(sent({Setting::gain, Action::begin, 0, 0, {}}), "held again");

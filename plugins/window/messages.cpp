@@ -113,7 +113,8 @@ template <class S, class Each> bool texts(S& s, Each&& each) {
 template <class S, class Each> bool slider_texts(S& s, Each&& each) {
     return each(s.name, most_short) && each(s.unit, most_short) && each(s.low, most_short) &&
            each(s.high, most_short) && each(s.text, most_short) && each(s.spoken, most_short) &&
-           each(s.slider_help, most_name) && each(s.box_help, most_name) && each(s.note, most_name);
+           each(s.slider_help, most_name) && each(s.box_help, most_name) &&
+           each(s.note, most_name) && each(s.note_room, most_name);
 }
 void put_slider(std::string& out, const Slider& s) {
     put(out, s.position > whole ? whole : s.position);
@@ -142,6 +143,7 @@ void put_menu(std::string& out, const Menu& m) {
     put_text(out, m.name, most_short);
     put_text(out, m.help, most_name);
     put_text(out, m.note, most_name);
+    put_text(out, m.note_room, most_name);
     put(out, static_cast<std::uint32_t>(count));
     for (std::size_t i = 0; i < count; ++i)
         put_text(out, m.entries[i], most_short);
@@ -149,7 +151,8 @@ void put_menu(std::string& out, const Menu& m) {
 }
 bool get_menu(std::string_view& rest, Menu& m) {
     if (!get_text(rest, m.name, most_short) || !get_text(rest, m.help, most_name) ||
-        !get_text(rest, m.note, most_name) || rest.size() < 4)
+        !get_text(rest, m.note, most_name) || !get_text(rest, m.note_room, most_name) ||
+        rest.size() < 4)
         return false;
     const std::size_t count = get(rest);
     rest.remove_prefix(4);

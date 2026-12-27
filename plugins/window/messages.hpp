@@ -120,6 +120,9 @@ struct Slider {
     std::string slider_help; // The slider's tooltip.
     std::string box_help;    // The box's tooltip.
     std::string note;        // Under the row; empty for none.
+    // The longest text the note can show: the window gives the note that
+    // much room, so that a change of note moves no control.
+    std::string note_room;
     bool operator==(const Slider&) const = default;
 };
 // Gain mode or Latency as the window shows it.
@@ -129,6 +132,7 @@ struct Menu {
     std::vector<std::string> entries;
     std::uint32_t chosen = 0; // An index into `entries`.
     std::string note;         // Beside or under the menu; empty for none.
+    std::string note_room;    // As a slider's.
     bool operator==(const Menu&) const = default;
 };
 
@@ -160,10 +164,10 @@ struct Summary {
     std::uint32_t refused = 0;
     bool operator==(const Summary&) const = default;
 };
-static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                 // The top line.
-                      + 2 * (6 * most_short + 3 * most_name + 9 * 4 + 5) // The sliders.
-                      + 2 * ((1 + most_entries) * most_short + 2 * most_name +
-                             (3 + most_entries) * 4 + 8) // The menus.
+static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The top line.
+                      + 2 * (6 * most_short + 4 * most_name + 10 * 4 + 5) // The sliders.
+                      + 2 * ((1 + most_entries) * most_short + 3 * most_name +
+                             (4 + most_entries) * 4 + 8) // The menus.
                       + most_name + 4 + 8                // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");

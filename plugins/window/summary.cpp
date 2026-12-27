@@ -10,6 +10,14 @@ namespace {
 std::uint32_t along(double part) {
     return static_cast<std::uint32_t>(std::lround(std::clamp(part, 0.0, 1.0) * whole));
 }
+// The longest of the texts a note can show.
+std::string longest(const std::vector<std::string>& texts) {
+    std::string most;
+    for (const auto& text : texts)
+        if (text.size() > most.size())
+            most = text;
+    return most;
+}
 std::uint32_t entry_of(const SettingNow& now) {
     if (now.entries.empty() || !(now.value > 0))
         return 0;
@@ -76,6 +84,10 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings) {
     s.gain_mode.chosen = entry_of(settings.gain_mode);
     if (display == view::GainDisplay::automatic)
         s.gain_mode.note = content.gain_note;
+
+    s.gain_mode.note_room = longest(view::gain_note_texts());
+    s.mix.note_room = longest(view::mix_note_texts());
+    s.latency.note_room = longest(view::latency_note_texts());
 
     s.mix.name = words::mix;
     s.mix.unit = words::mix_unit;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""PLUG-112: one face of the Linux window program in a real X11 window.
+"""PLUG-112, VST3-13: one face of the Linux window program in a real X11 window.
 
 Runs the small test host (tests/vst3/x11_host.cpp: the real VST3 view,
 controller and processor, and a plain X11 window) under a virtual display of
@@ -8,7 +8,8 @@ its own, with a window manager, a session bus and the accessibility bus, and
 uses the face as a person would: through the accessibility interface a
 screen reader reads (AT-SPI), and with the pointer and the keyboard
 (xdotool). One session, with its steps overlapping as a person's do: what
-the window shows, Bypass, the file dialog and its owner, a refused file, a
+the window shows, Bypass, the playback settings (typed, dragged, reset,
+chosen, and set by the host), the file dialog and its owner, a refused file, a
 cancelled dialog, a project restored while the dialog is open, keyboard
 focus, the host resizing its window with and without telling the view, a
 second instance in the same host whose program is killed while the first
@@ -52,6 +53,8 @@ from pathlib import Path
 
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
+# The window's least size at a desktop scale of 100%, as the programs and the plug-in have it.
+LEAST = (560, 420)
 # How long after its file dialog closes the window takes the keyboard back
 # (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
@@ -277,6 +280,8 @@ class Screen:
                     ('focusable', self.atspi.StateType.FOCUSABLE),
                     ('has the keyboard', self.atspi.StateType.FOCUSED),
                     ('checked', self.atspi.StateType.CHECKED),
+                    ('takes changes', self.atspi.StateType.SENSITIVE),
+                    ('takes text', self.atspi.StateType.EDITABLE),
                     ('showing', self.atspi.StateType.SHOWING),
                 )
                 if states.contains(state)
@@ -285,6 +290,32 @@ class Screen:
             if self.role(node) == 'text' and self.typed(node):
                 lines += [f'{"  " * (depth + 1)}| {line}' for line in self.typed(node).split('\n')]
         return '\n'.join(lines)
+
+    def labels(self, node):
+        """The names of the labels that a screen reader is told go with the node."""
+        names = []
+        try:
+            for relation in node.get_relation_set():
+                if relation.get_relation_type() == self.atspi.RelationType.LABELLED_BY:
+                    names += [relation.get_target(index).get_name() for index in range(relation.get_n_targets())]
+        except Exception:  # noqa: BLE001
+            return []
+        return names
+
+    def enabled(self, node):
+        """Whether a screen reader is told the control can be used (GTK says sensitive, Qt that and enabled)."""
+        node.clear_cache()
+        return node.get_state_set().contains(self.atspi.StateType.SENSITIVE)
+
+    def editable(self, node):
+        """Whether a screen reader is told the box takes text (Qt calls a box editable that is read-only too)."""
+        node.clear_cache()
+        states = node.get_state_set()
+        return states.contains(self.atspi.StateType.EDITABLE) and not states.contains(self.atspi.StateType.READ_ONLY)
+
+    def has_keyboard(self, node):
+        node.clear_cache()
+        return node.get_state_set().contains(self.atspi.StateType.FOCUSED)
 
     def focused(self, application):
         """The control that has the keyboard, in any of the application's windows."""
@@ -460,6 +491,9 @@ def told(program, env, screen):
     def put(number, width=4):
         return int(number).to_bytes(width, 'little')
 
+    def text(utf8):
+        return put(len(utf8)) + utf8
+
     def summary(request, *, bypass=False, **texts):
         said = {
             'filter': b'room.wav',
@@ -484,7 +518,18 @@ def told(program, env, screen):
             'note',
             'bypass_help',
         ):
-            payload += put(len(said.get(part, b''))) + said.get(part, b'')
+            payload += text(said.get(part, b''))
+        # Its settings: two sliders (position in millionths, whether it
+        # takes changes, ten texts), two menus, then what to say and the
+        # counts of things said and of entries refused.
+        for name, unit, shown in ((b'Gain', b' dB', b'0.0'), (b'Mix', b'% wet', b'100')):
+            payload += put(500000) + bytes([1])
+            for part in (name, unit, b'', b'', shown, shown + unit, b'Drag.', b'Type.', b'', b''):
+                payload += text(part)
+        for name, entries in ((b'Gain mode', (b'Manual', b'Auto')), (b'Latency', (b'Zero', b'Low'))):
+            payload += text(name) + text(b'Choose.') + text(b'') + text(b'')
+            payload += put(len(entries)) + b''.join(text(entry) for entry in entries) + put(0)
+        payload += text(b'') + put(0) + put(0)
         return put(2) + payload
 
     x11, display = xlib(env)
@@ -504,7 +549,7 @@ def told(program, env, screen):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(3))  # hello, and the messages' version.
+        ours.send(put(1) + put(4))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
@@ -687,7 +732,7 @@ def check(args, env, scratch, notes, host_libraries):
     # GTK scales its windows by whole numbers only, and enlarges its text by the rest.
     whole = max(1, int(scale))
     kept_as = kept_name(args)
-    least = (round(560 * scale), round(220 * scale))
+    least = (round(LEAST[0] * scale), round(LEAST[1] * scale))
     good, bad, third = scratch / 'room.wav', scratch / 'notes.wav', scratch / 'hall.wav'
     write_wav(good)
     write_wav(third)
@@ -707,7 +752,16 @@ def check(args, env, scratch, notes, host_libraries):
         draws its frames from a program of its own (Mutter does) gives each
         frame its window's title.
         """
-        found = set(run(['xdotool', 'search', '--onlyvisible', '--name', name], env).stdout.split())
+        # A window that goes while xdotool lists them ends xdotool with an
+        # X error and no list at all, which is not "none shown": list again.
+        for _ in range(40):
+            listed = run(['xdotool', 'search', '--onlyvisible', '--name', name], env)
+            if not listed.stderr.strip():
+                break
+            time.sleep(0.05)
+        else:
+            raise Failure(f'xdotool could not list the windows shown: {listed.stderr.strip()}')
+        found = set(listed.stdout.split())
         if program:
             found = {
                 window
@@ -913,7 +967,7 @@ def check(args, env, scratch, notes, host_libraries):
                 ),
             )
         require(
-            one.count('asked ') == (0 if size == (560, 220) else 1),
+            one.count('asked ') == (0 if size == LEAST else 1),
             'the view did not ask the host once, and only for a larger opening size',
         )
         notes.append(f'Opening size at scale {scale:g}: {size[0]} x {size[1]} pixels.')
@@ -1085,7 +1139,7 @@ def check(args, env, scratch, notes, host_libraries):
         start = wait_for(with_focus, 'a control with the keyboard after a click on Bypass')
         require('Bypass' in start, f'after a click on Bypass the keyboard is with {start}')
         stops = []
-        for _ in range(8):
+        for _ in range(16):
             before = with_focus()
             xdo('key', 'Tab')
             stops.append(
@@ -1104,6 +1158,185 @@ def check(args, env, scratch, notes, host_libraries):
         require(any(CHOOSE in stop for stop in stops), f'Tab from {start} did not reach Choose Filter: {stops}')
         require(host.count('host-key') == 0, "the host got the window's Tab keys")
         notes.append('Tab from Bypass goes to: ' + ', then '.join(stops) + '.')
+
+        # The playback settings (VST3-13): Gain, Gain mode, Mix and Latency,
+        # each by the name a screen reader is told, changed as a user
+        # changes them and as the host does. No filter is loaded yet.
+        def setting(roles, name):
+            return wait_for(lambda: screen.named(face, roles, name), f'"{name}" in the accessibility list')
+
+        def menu(name):
+            def labelled():
+                for node, _ in screen.walk(face):
+                    if screen.role(node) == 'combo box' and name in screen.labels(node):
+                        return node
+                return None
+
+            return wait_for(labelled, lambda: f'a menu a screen reader calls "{name}"\n{screen.listing(face)}')
+
+        gain, gain_box = setting(('slider',), 'Gain'), setting(('text',), 'Gain value')
+        mix, mix_box = setting(('slider',), 'Mix'), setting(('text',), 'Mix value')
+        gain_mode, latency = menu('Gain mode'), menu('Latency')
+        require(
+            (one.state('gain'), one.state('mode'), one.state('mix'), one.state('latency'))
+            == ('0.0', '0', '100.0', '0'),
+            f'the settings a new instance starts with: {one.last("state ")}',
+        )
+
+        def changes():
+            begun, ended = one.state('changes').split('/')
+            return int(begun), int(ended)
+
+        def says(box, value):
+            try:
+                return float(screen.typed(box)) == value
+            except ValueError:
+                return False
+
+        own = keyboard_x()  # The window's own X11 window: it has the keyboard after the Tab keys.
+
+        def enter(box, words, key='Return', presses=1):
+            if presses == 1:
+                click(box)
+            else:
+                xdo('mousemove', *(str(n) for n in centre(box)), 'click', '--repeat', str(presses), '1')
+                xdo('mousemove', '5', '5')
+            # At a click the window manager gives the host's window the
+            # keyboard and the window takes it back: keys sent sooner than
+            # a person types them would go to the host.
+            wait_for(
+                lambda: screen.has_keyboard(box),
+                lambda: f'a click in a box to give it the keyboard, not {with_focus()}',
+            )
+            settled = 0
+            end = time.monotonic() + WAIT
+            while settled < 3:
+                require(
+                    time.monotonic() < end, f'the window to have the keyboard after a click in a box: {keyboard_x()}'
+                )
+                settled = settled + 1 if keyboard_x() == own else 0
+                time.sleep(0.05)
+            xdo('key', 'ctrl+a')
+            xdo('type', '--', words)
+            xdo('key', key)
+
+        # A value typed in a setting's box is the setting's on Return, and
+        # one change to the host; text that is not a number changes
+        # nothing and the box shows the value again; leaving the box
+        # enters its text too.
+        before = changes()
+        enter(gain_box, '-6')
+        wait_for(lambda: one.state('gain') == '-6.0', 'Gain typed in its box to reach the plug-in')
+        wait_for(lambda: changes() == (before[0] + 1, before[1] + 1), 'a typed Gain as one change to the host')
+        enter(gain_box, 'loud')
+        wait_for(lambda: says(gain_box, -6), lambda: f"Gain's box to show -6 again, not {screen.typed(gain_box)!r}")
+        require(one.state('gain') == '-6.0', 'text that is not a number changed Gain')
+        # A double click in the box, which selects in it, leaves the
+        # keyboard with the window as a single click does. (The Qt program
+        # took the keyboard back at the first press only, and what was
+        # typed next went to the host.)
+        enter(gain_box, '-9', presses=2)
+        wait_for(lambda: one.state('gain') == '-9.0', 'Gain typed after a double click in its box')
+        require(host.count('host-key') == 0, 'the host got keys typed after a double click in a box')
+        enter(gain_box, '-6')
+        wait_for(lambda: one.state('gain') == '-6.0', 'Gain typed in its box again')
+        # The same value in other words: the box shows the setting's.
+        enter(gain_box, '-6.000')
+        wait_for(lambda: screen.typed(gain_box) != '-6.000', "Gain's box to show Gain's own text")
+        require(says(gain_box, -6) and one.state('gain') == '-6.0', f'-6.000 entered: {one.last("state ")}')
+        # Escape drops text not yet entered.
+        enter(gain_box, '-40', key='Escape')
+        wait_for(lambda: says(gain_box, -6), lambda: f"Escape to put Gain's value back, not {screen.typed(gain_box)!r}")
+        xdo('key', 'Tab', 'shift+Tab')
+        time.sleep(0.3)
+        require(one.state('gain') == '-6.0', 'text dropped with Escape was entered on leaving the box')
+        enter(gain_box, '-3', key='Tab')
+        wait_for(lambda: one.state('gain') == '-3.0', 'Gain typed in its box and left with Tab')
+        require(host.count('host-key') == 0, 'the host got keys typed in a box of the window')
+
+        # A key on the slider is a change of its own, and the box follows.
+        xdo('key', 'shift+Tab', 'shift+Tab')
+        wait_for(
+            lambda: (found := screen.focused(face)) and screen.role(found) == 'slider',
+            lambda: f'the keyboard on the Gain slider, not {with_focus()}',
+        )
+        before = changes()
+        xdo('key', 'Right')
+        wait_for(lambda: float(one.state('gain')) > -3.0, 'the Right key on the Gain slider to raise Gain')
+        wait_for(lambda: changes() == (before[0] + 1, before[1] + 1), 'a key on the slider as one change')
+        wait_for(lambda: says(gain_box, float(one.state('gain'))), "Gain's box to follow its slider")
+
+        # A drag is one change from the press to the release, and Ctrl-click
+        # puts the default back without moving the handle to the pointer.
+        enter(mix_box, '50')
+        wait_for(lambda: one.state('mix') == '50.0', 'Mix typed in its box')
+        left, upper, width, height = pixels(mix)
+        middle = upper + height // 2
+        before = changes()
+        xdo('mousemove', str(left + width // 2), str(middle), 'mousedown', '1')
+        wait_for(lambda: changes() == (before[0] + 1, before[1]), 'a press on the Mix slider to begin a change')
+        for step in range(1, 6):
+            xdo('mousemove', str(left + width // 2 + step * width // 20), str(middle))
+        wait_for(lambda: 60 < float(one.state('mix')) < 90, lambda: f'a drag to raise Mix: {one.last("state ")}')
+        require(changes() == (before[0] + 1, before[1]), f'a drag is not one open change: {one.last("state ")}')
+        xdo('mouseup', '1')
+        wait_for(lambda: changes() == (before[0] + 1, before[1] + 1), 'the release to end the change')
+        wait_for(lambda: says(mix_box, float(one.state('mix'))), "Mix's box to follow its slider")
+        xdo('mousemove', str(left + width // 4), str(middle), 'keydown', 'ctrl', 'click', '1', 'keyup', 'ctrl')
+        wait_for(lambda: one.state('mix') == '100.0', lambda: f'Ctrl-click to put Mix back: {one.last("state ")}')
+        xdo('mousemove', '5', '5')
+
+        # A menu, from the keyboard: Space opens it in a window of its own
+        # over the host's, an arrow moves and Return chooses.
+        def choose_in(node, box_before, key, what):
+            click(box_before)
+            xdo('key', 'Tab')
+            wait_for(
+                lambda: (found := screen.focused(face)) and screen.role(found) in ('combo box', 'toggle button'),
+                lambda: f'the keyboard on the {what} menu, not {with_focus()}',
+            )
+            windows = set(root_children(env))
+            xdo('key', 'space')
+            wait_for(lambda: set(root_children(env)) - windows, f"the {what} menu's list on the screen")
+            xdo('key', key)
+            xdo('key', 'Return')
+            wait_for(lambda: not set(root_children(env)) - windows, f"the {what} menu's list to go")
+            return node
+
+        choose_in(latency, mix_box, 'Down', 'Latency')
+        wait_for(lambda: one.state('latency') == '1', lambda: f'Latency chosen in its menu: {one.last("state ")}')
+        # Gain takes no changes while a Gain mode sets it: its slider is
+        # shown and cannot be moved, and its box takes no text.
+        choose_in(gain_mode, gain_box, 'Down', 'Gain mode')
+        wait_for(lambda: one.state('mode') == '1', lambda: f'Gain mode chosen in its menu: {one.last("state ")}')
+        require(screen.enabled(mix) and screen.editable(mix_box), 'Mix is not said to take changes')
+        wait_for(
+            lambda: not screen.enabled(gain) and not screen.editable(gain_box),
+            lambda: f'Gain to take no changes while a Gain mode sets it\n{screen.listing(face)}',
+        )
+        was = one.state('gain')
+        enter(gain_box, '-20')
+        time.sleep(0.3)
+        require(one.state('gain') == was, 'Gain typed in its box changed Gain while a Gain mode sets it')
+        require(host.count('host-key') == 0, "the host got the keys of the window's menus")
+
+        # The host's own controls and automation: the window follows.
+        one.done('set mode 0', 'host-set ')
+        wait_for(
+            lambda: screen.enabled(gain) and screen.editable(gain_box),
+            lambda: f'Gain to take changes again in Manual\n{screen.listing(face)}',
+        )
+        one.done('set gain -12', 'host-set ')
+        wait_for(
+            lambda: says(gain_box, -12), lambda: f"Gain's box to show the host's -12, not {screen.typed(gain_box)!r}"
+        )
+        one.done('set mix 40', 'host-set ')
+        wait_for(lambda: says(mix_box, 40), lambda: f"Mix's box to show the host's 40, not {screen.typed(mix_box)!r}")
+        one.done('set latency 0', 'host-set ')
+        one.done('set mix 100', 'host-set ')
+        one.done('set gain 0', 'host-set ')
+        wait_for(lambda: says(gain_box, 0) and says(mix_box, 100), 'the settings as they were')
+        notes.append('Gain, Gain mode, Mix and Latency: typed, dragged, reset, chosen and set by the host.')
 
         # Choose Filter: the dialog belongs to the host's window and gets
         # the keyboard.
@@ -1746,7 +1979,7 @@ def check(args, env, scratch, notes, host_libraries):
         after = 2.0 if scale < 2 else 1.0
         one.done('remove', 'removed')
         wait_for(lambda: not programs(), 'the program to go with the window')
-        one.done('area 560 220', 'sized ')
+        one.done(f'area {LEAST[0]} {LEAST[1]}', 'sized ')
         if args.face == 'qt6':
             host.say(f'setenv QT_SCALE_FACTOR {after:g}')
         else:
@@ -1758,7 +1991,7 @@ def check(args, env, scratch, notes, host_libraries):
         top, area = one.windows()
         managed(top)
         face = wait_for(lambda: (screen.faces() or [None])[0], 'the window at the new scale')
-        needs = (round(560 * after), round(220 * after))
+        needs = (round(LEAST[0] * after), round(LEAST[1] * after))
         resized = wait_for(lambda: fills(area), 'the window at the new scale to fill its area')
         if needs[0] > given[0] or needs[1] > given[1]:
             wait_for(lambda: one.count('asked ') == asked + 1, 'the view to ask for room at the new scale')

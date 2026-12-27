@@ -60,7 +60,9 @@ class Session {
     // Reads everything the plug-in has sent. Never blocks.
     struct Update {
         // shown() differs from what the window shows: from the last
-        // summary, with the user's own Bypass change since then.
+        // summary, with the user's own Bypass change since then. Also set
+        // by the plug-in's answer to text entered in a setting's box,
+        // which the box is to show in place of the user's text.
         bool content = false;
         // The host hid the editor, restored a project or dealt with another
         // choice. The face closes the old dialog because its answer is stale.
@@ -122,6 +124,9 @@ class Session {
     // The newest summary's counts; none before the first, which says
     // and sounds nothing for what happened before the window opened.
     std::optional<std::uint32_t> said_count_, refused_;
+    // Text was entered in a box since the newest summary: the next one is
+    // its answer, to be shown whatever it says.
+    bool entered_ = false;
     void send_edit(const Edit& edit);
     Slider* slider(Setting setting) noexcept;
 };
