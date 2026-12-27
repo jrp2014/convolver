@@ -24,8 +24,11 @@ suits a filter, and what plays when Convolver is bypassed.
   some output none of its own input, as most crossovers do, or no filter
   suits the track, bypass plays silence instead.
 - **Convolver cannot recognise every filter that protects a speaker driver.**
-  Don't use Bypass, or Mix below 100%, with one
+  With one, tick **Never play unfiltered sound** in the window, or don't use
+  Bypass or Mix below 100%
   ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
+- Each output's mute, trim, delay and polarity are set in the window
+  ([line up speakers while listening](line-up-speakers.md)).
 
 Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
 [bypass](#bypass)
@@ -126,17 +129,20 @@ flowchart LR
     dry["Input delayed by the Latency<br/>(the dry signal)"]
     mix["Mix<br/>(the filtered share)"]
     bypass["Bypass<br/>(fades to the dry signal)"]
+    speakers["Each speaker's delay, trim,<br/>polarity, mute and solo"]
     out["Output"]
     in --> filter --> gain --> mix
     in --> dry
     dry --> mix
     dry --> bypass
-    mix --> bypass --> out
+    mix --> bypass --> speakers --> out
 ```
 
 Where there is no dry signal, as with most crossovers, Mix stays at 100% and
 Bypass fades to silence; the Mix row above and [bypass](#bypass) say when
-that is.
+that is. Each speaker's own settings come last, so they apply under Bypass
+too. Auto (Estimated) and Clip-safe (Static) do not count them: trimming one
+speaker never raises another.
 
 ### Which Gain mode to choose
 
@@ -311,7 +317,9 @@ channels, copies one input to several outputs or leaves an output unfed. What
 counts is the filter, not the track.
 
 **Convolver cannot recognise every filter that protects a driver.** With one,
-keep Bypass off and Mix at 100%. [Crossovers, Bypass and
+tick [Never play unfiltered sound](crossovers-and-bypass.md#never-play-unfiltered-sound)
+in the window: nothing then has a dry signal. Otherwise keep Bypass off and Mix
+at 100%. [Crossovers, Bypass and
 Mix](crossovers-and-bypass.md) explains the danger, the filters Convolver
 misses, how to check yours, and what changed for projects saved with releases
 up to 1.4.99.
@@ -327,6 +335,7 @@ Bypass and Mix then pass the input only in the first of these cases:
 | A load failed and no earlier filter is kept: a missing or unreadable file or preset, a filter too large to save, an Ambisonic B-format file on a stereo track, a first filter or configuration list whose rate or channel counts do not suit the track in LV2 (VST3 and Audio Unit keep that one, as in the row above), or a project saved after such a failure | Silent: Convolver cannot tell that the failed filter was not a crossover |
 | The track's inputs and outputs differ | Silent |
 | The filter could not be started when the host started the plug-in (out of memory) | Silent: nothing runs to pass the input |
+| **Never play unfiltered sound** is ticked | Silent |
 
 The same applies to a mono instance (one input, one output). An instance
 with no filter passes its input until a load fails; then it stays silent

@@ -67,7 +67,7 @@ window uses, in [`window_model.hpp`](../../portable/window_model.hpp), part
 of `Convolver::host`: what to show for a report (the status's tone and
 symbol, the Audio and reference lines; PLUG-102: the problems area with its
 fix's button, `top_message()`, the filter in one line, `filter_description()`,
-Speakers' rows, `speakers_content()`, and the bar's `workspaces`), the Latency note, typed values, Gain's slider taper
+and the bar's `workspaces`), the Latency note, typed values, Gain's slider taper
 (`gain_position()`), the settings' tooltips (`slider_help()`, `choice_help()`,
 `value_box_help`), the collapsible message height (`message_height()`, PLUG-76),
 Choose File… requests, the recent files in the Choose Filter menu, and
@@ -90,11 +90,15 @@ file check, which reads the report again before reloading
 (`SettingEdits`: one host edit open at a time, the box typed in, a reset, a
 setting held while a Gain mode plays, typed text set or refused) and the
 labels both windows write (`words`); each window keeps only how its controls
-report a drag, a click or typing. PLUG-105: also what both windows decide as
-a report or the meters change: whether Speakers lays its rows out again,
-holds back levels while its rows are selected or says that samples went
-over full scale (`speakers_update()`), the bar's tooltip then
-(`speakers_tab_help()`), whether a new problem is announced
+report a drag, a click or typing. EDGE-20: what Speakers shows and what an
+action there sends is in [`outputs_view.hpp`](../../portable/outputs_view.hpp):
+the rows, the Adjust box, the values typed, the questions asked first, the
+notices, the line under them and the bar's button. Its controls on macOS are in
+[`outputs_workspace.mm`](../../plugins/editor/mac/outputs_workspace.mm) and on
+Windows in
+[`editor_win_outputs.cpp`](../../plugins/vst3/editor_win_outputs.cpp).
+PLUG-105: also what both windows decide as a report changes: whether a new
+problem is announced
 (`message_announced()`), the problem's kind in words (`kind_word()`), the
 fix's button (`fix_title()`) and the workspace the next window opens on
 (`chosen_workspace()`). It knows no plug-in

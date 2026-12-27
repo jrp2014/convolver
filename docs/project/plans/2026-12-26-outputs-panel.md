@@ -471,7 +471,23 @@ the engine's is.
 
 ## Steps
 
-Built so far: steps 0 and 1.
+Built so far: steps 0 and 1, and step 2 in the macOS and Windows windows. The
+Linux window's part of step 2 waits for that window.
+
+**Where the panel differs from this page** as built:
+
+- The input's own peak is not shown above the rows: the plug-in does not
+  measure its input. It stays open in [TODO](../../../TODO.md).
+- **Reset All Peaks** kept today's name, **Clear Peaks**.
+- A speaker is named in a **Name** box in Adjust, not by a **Rename
+  Speaker…** dialog.
+- While Speakers is open, a solo is said in the line under Adjust, not in the
+  problems area, so that soloing one speaker after another moves no box from
+  under the pointer. **Clear Solo** and the reset buttons are always there,
+  grey when they have nothing to do, for the same reason.
+- The words while bypassed are at the end of the filter's line: "The alignment
+  still applies while bypassed."
+- The rows' words can no longer be selected; Copy Diagnostics has them.
 
 | Step | What | Depends on |
 | --- | --- | --- |

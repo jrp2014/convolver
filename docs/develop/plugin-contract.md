@@ -1126,7 +1126,8 @@ EDGE-20 ([design](../project/plans/2026-12-26-outputs-panel.md)). Each instance
 holds its outputs' settings (name, trim, delay, polarity, mute), the outputs
 soloed and **Never play unfiltered sound** in `HostFilter` (`HostOutputs`,
 `outputs()`), because LV2 has no `HostInstance`. They arrive with a project or a preset;
-the VST3 plug-in and the Audio Unit also take a window's edits, which no window sends yet.
+the VST3 plug-in and the Audio Unit also take their window's edits
+([what the window shows](architecture.md#the-shared-macos-window)).
 
 - **They belong to the output number,** not to the filter, as they describe
   the speaker wired to each. A filter with fewer outputs keeps the rest for
@@ -1184,7 +1185,9 @@ the VST3 plug-in and the Audio Unit also take a window's edits, which no window 
 `output_settings_state` case of `vst3.adapter`, `lv2.adapter` and `au.adapter`
 checks that each format saves, restores and plays them. `window_output_edits`
 in `vst3.adapter` and `au.adapter` checks a window's edits, and
-`native.outputs_view` what a window shows of them and sends.
+`native.outputs_view` what a window shows of them and sends. `vst3.editor` on
+macOS and Windows works the panel itself (`outputs_panel()`), and `au.editor`
+checks that an edit in the window reaches the unit.
 
 ## Channel layouts
 

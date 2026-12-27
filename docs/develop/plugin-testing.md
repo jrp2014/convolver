@@ -507,6 +507,13 @@ tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
 menu's keys; and hears Copy Data's answer. It keeps a
 picture of the open menu, `vst3-editor-plot-options.bmp`.
 
+EDGE-20: `outputs_panel()`, in both windows' tests, works Speakers as a user
+does, with the 2→6 crossover on its six-channel bus: a mute, a solo and its
+notice with **Clear Solo**, a trim, a delay in each unit, polarity and a name,
+each read back from the plug-in; what is typed out of range, and Escape; each
+question answered both ways; and the box. It keeps pictures of the panel
+(`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
+
 PLUG-119: with nothing loaded, both windows' tests check the box's words,
 its two buttons side by side, the examples Try an Example lists and that
 Response has nothing to choose (on Windows in the main window test, which
