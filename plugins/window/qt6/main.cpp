@@ -323,8 +323,11 @@ class Window final : public QWidget {
         column->addLayout(rows);
         settling_.setSingleShot(true);
         connect(&settling_, &QTimer::timeout, this, [this] {
-            if (dialog_ || !isVisible() || QApplication::activePopupWidget() ||
-                !click_.recent(clock_now()))
+            // With a menu's list open too: the click that opened it gave
+            // the host the keyboard like any other, the list's own keys
+            // come to it either way, and once it has gone the keys are
+            // the menu's (Up, Down, Space), not the host's.
+            if (dialog_ || !isVisible() || !click_.recent(clock_now()))
                 return;
             if (auto* x = display())
                 convolver::window::recover_click(x, parent_, winId(), id_mask());

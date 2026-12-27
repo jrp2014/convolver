@@ -1575,6 +1575,41 @@ def check(args, env, scratch, notes, host_libraries):
 
         choose_in(latency, mix_box, 'Down', 'Latency')
         wait_for(lambda: one.state('latency') == '1', lambda: f'Latency chosen in its menu: {one.last("state ")}')
+
+        # A menu opened with the pointer, in a host that takes the keyboard back after the click, at the
+        # click's time or later: the keyboard is the window's again with the list open and after it has gone,
+        # so that the next keys are the menu's and not the host's.
+        def menu_by_pointer(mode):
+            one.done(f'keys {mode}', f'keys {mode}')
+            taken = host.count('keys-taken')
+            windows = set(root_children(env))
+            click(latency)
+            wait_for(lambda: set(root_children(env)) - windows, "the Latency menu's list, opened with the pointer")
+            wait_for(
+                lambda: host.count('keys-taken') > taken,
+                'the test host to take the keyboard after a click on a menu',
+            )
+            wait_for(
+                lambda: keyboard_x() == str(own_window[0]),
+                lambda: (
+                    f'the keyboard to come back to the window ({own_window[0]}) with a menu open ({mode}): '
+                    f'the X server says window {keyboard_x()}'
+                ),
+            )
+            xdo('key', 'Escape')
+            wait_for(lambda: not set(root_children(env)) - windows, "the Latency menu's list to go at Escape")
+            time.sleep(0.2)
+            require(
+                keyboard_x() == str(own_window[0]),
+                f'the keyboard left the window after its menu closed ({mode}): window {keyboard_x()}',
+            )
+            one.done('keys off', 'keys off')
+
+        if args.window_manager == 'openbox':
+            menu_by_pointer('on')
+            menu_by_pointer('late')
+            require(one.state('latency') == '1', f'Escape in the Latency menu changed it: {one.last("state ")}')
+            require(host.count('host-key') == 0, 'the host got a key of a menu opened with the pointer')
         # Gain takes no changes while a Gain mode sets it: its slider is
         # shown and cannot be moved, and its box takes no text.
         choose_in(gain_mode, gain_box, 'Down', 'Gain mode')
@@ -1609,17 +1644,29 @@ def check(args, env, scratch, notes, host_libraries):
         # starts the longer ones at the same place.) Where the text starts is read, not how wide it is drawn:
         # the box may have the keyboard, and its caret blinks at the text's end.
         def starts_in_box(value):
-            one.done(f'set gain {value}', 'host-set ')
-            wait_for(
-                lambda: screen.typed(gain_box) == value,
-                lambda: f"Gain's box to show the host's {value}, not {screen.typed(gain_box)!r}",
-            )
             edge = round(3 * units)  # The box's own frame, which is not text.
 
             def start():
                 left, top, width, height = pixels(gain_box)
                 return drawn_from((left + edge, top + edge, width - 2 * edge, height - 2 * edge))
 
+            before = start()
+            one.done(f'set gain {value}', 'host-set ')
+            wait_for(
+                lambda: screen.typed(gain_box) == value,
+                lambda: f"Gain's box to show the host's {value}, not {screen.typed(gain_box)!r}",
+            )
+            # The picture follows the text a screen reader is given, and not at once: on CI
+            # (27 December 2026) three journeys took the value before's picture for this one's
+            # with their first read. Each value here starts at least a digit from the one before
+            # unless the box cuts it, so the reads begin once the text has moved. A box that cuts
+            # it never moves it, and the reads then say so.
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                now = start()
+                if now is not None and (before is None or abs(now - before) >= 3):
+                    break
+                time.sleep(0.05)
             # Longer than a caret's blink, should one ever stand before the text: without it the text
             # starts furthest right.
             reads = []

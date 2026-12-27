@@ -67,3 +67,16 @@ Ardour and 0 in Carla. Return accepted −7 and then −6. Space reopened
 Choose Filter after closing it with Escape. These were keyboard checks.
 The [earlier Ubuntu run](../2026-12-27-linux-window-ubuntu-desktop/README.md)
 covers Ardour's undo history, sound, scaling and Orca.
+
+## A menu opened with the pointer
+
+Found afterwards by the review, with the test host on a cloud machine and
+not tried on this desktop: after a click that opened **Latency** or
+**Gain mode** in the Qt 6 program, the keyboard stayed with a host that
+takes it back after a click, at the click's time (as Carla does) or
+later (as REAPER does), while the list was open and after it had gone,
+and Space then went to the host. The GTK 4 program had the keyboard
+back. The look 60 ms after a click left the keyboard alone while a list
+was open; it no longer does, and the journey opens Latency with the
+pointer in both kinds of host, which failed for the Qt 6 program before
+the change.

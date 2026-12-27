@@ -98,6 +98,17 @@ tells the host of each change as VST3 asks, with a beginning and an end
 (`vst3.editor` counts them, and the automated journey reads the count
 after each change).
 
+Confirmed by jrp on the same desktop later that day: Ardour's own
+controls for Convolver and Ardour's own ACE Amplifier gave the same
+result, a build that logged them showed Ardour receiving and accepting
+all three of the VST3 notices of an edit, and an
+[Ardour developer's answer](https://discourse.ardour.org/t/undo-in-plugins/105857/2)
+says the same of changes made by hand in the mixer. In REAPER 7.86 there,
+with the same plug-in, one Undo each took back the reset, a typed value
+and a whole drag of the slider
+([the keyboard record](../2026-12-27-linux-window-keys/README.md) has
+REAPER's other checks).
+
 So the step asked for something Ardour does not offer, and the step was
 wrong, not the window. It now leaves Ardour's Undo alone and asks about
 it in REAPER, which has an undo for plug-in settings; the
@@ -131,7 +142,7 @@ What came of it:
 
 ## Not checked
 
-- REAPER, and a release package: this was the source build.
+- REAPER in this run (it was tried [later the same day](../2026-12-27-linux-window-keys/README.md)), and a release package: this was the source build.
 - A hand on a real pointer and keyboard, and loudspeakers or headphones.
 - The two fixes above on this machine: they were made afterwards and
   tested on a cloud machine.
