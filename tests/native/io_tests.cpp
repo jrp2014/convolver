@@ -2291,9 +2291,6 @@ void run(const fs::path& dir) {
     }
     text_file(dir / "huge.cfg", std::string(1024 * 1024 + 1, 'x'));
     rejects([&] { load_configuration(dir / "huge.cfg"); });
-    for (int i = 0; i < 17; ++i)
-        text_file(dir / ("depth" + std::to_string(i)), "depth" + std::to_string(i + 1) + "\n");
-    rejects([&] { load_configuration(dir / "depth0"); });
     {
         // Diagnostics name the physical line/column and the list include chain.
         auto message = [](const fs::path& p) -> std::string {

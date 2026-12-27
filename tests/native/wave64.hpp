@@ -13,6 +13,10 @@
 #include <vector>
 
 namespace convolver::test {
+inline void wave64_put(std::string& to, std::uint64_t value, int size) {
+    for (int i = 0; i < size; ++i)
+        to += static_cast<char>((value >> (8 * i)) & 0xffU);
+}
 // Little-endian samples: 32- or 64-bit float, or 32-bit PCM (x * 2^31).
 inline std::string wave64_samples(const std::vector<double>& values, int bits, bool pcm = false) {
     std::string out;
@@ -21,14 +25,9 @@ inline std::string wave64_samples(const std::vector<double>& values, int bits, b
             pcm          ? static_cast<std::uint32_t>(static_cast<std::int32_t>(x * 2147483648.0))
             : bits == 32 ? std::uint64_t{std::bit_cast<std::uint32_t>(static_cast<float>(x))}
                          : std::bit_cast<std::uint64_t>(x);
-        for (int i = 0; i < bits / 8; ++i)
-            out += static_cast<char>((v >> (8 * i)) & 0xffU);
+        wave64_put(out, v, bits / 8);
     }
     return out;
-}
-inline void wave64_put(std::string& to, std::uint64_t value, int size) {
-    for (int i = 0; i < size; ++i)
-        to += static_cast<char>((value >> (8 * i)) & 0xffU);
 }
 // A Wave64 file holding `format` as its format chunk and `audio` as its data
 // chunk's contents. `after_audio`: the contents of a 'junk' chunk after the
