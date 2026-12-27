@@ -96,6 +96,7 @@ Session::Update Session::read() {
         shown_.mix = summary->mix;
         shown_.gain_mode = summary->gain_mode;
         shown_.latency = summary->latency;
+        shown_.speakers = summary->speakers;
         shown_.said = summary->said;
         // A slider the user holds stays where the user has it, unless it
         // no longer takes changes: then the hold is over. Nor does it stay
@@ -224,6 +225,12 @@ void Session::chosen(Setting setting, std::uint32_t entry) {
         return;
     menu->chosen = entry; // Until the plug-in says what it has, as for Bypass.
     send_edit({setting, Edit::Action::choose, 0, entry, {}}, request_);
+}
+void Session::pressed(Press::What what) {
+    if (what == Press::What::tick || what == Press::What::untick)
+        shown_.speakers.ticked = what == Press::What::tick; // As for Bypass.
+    send(socket_, Kind::press, request(request_, press({what, shown_.speakers.asks})),
+         Wait::for_room);
 }
 void Session::missed(const std::string& why) {
     send(socket_, Kind::missed, why.substr(0, most_payload), Wait::for_room);

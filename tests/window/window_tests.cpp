@@ -54,7 +54,7 @@ void packets() {
             "packet round trip");
     require(read_packet(packet(Kind::shown, {})) == Message{Kind::shown, {}}, "empty payload");
     require(!read_packet("") && !read_packet("abc"), "a packet shorter than a kind was read");
-    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(23)),
+    require(!read_packet(number(0)) && !read_packet(number(5)) && !read_packet(number(24)),
             "an unknown kind was read");
     const std::string most(most_payload, 'x');
     require(read_packet(packet(Kind::summary, most)).has_value(), "the longest payload");
@@ -169,7 +169,7 @@ void starts_and_stops() {
         require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
                 "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got == Message{Kind::shown, size({560, 420})}, "shown");
+        require(got == Message{Kind::shown, size({560, 500})}, "shown");
         Summary shown;
         shown.request = 7;
         shown.bypass = true;
@@ -491,6 +491,9 @@ void summaries() {
              "100", "100% wet", "slide", "type", "",    "room"};
     s.gain_mode = {"Gain mode", "modes", {"Manual", "Estimated", "Clip-safe"}, 2, "a note", "room"};
     s.latency = {"Latency", "latencies", {"Lowest", "Balanced"}, 1, "Adds 5.3 ms", "room"};
+    s.speakers = {"Speakers", "Out 2: muted", "Out 2: muted, whole", "room", "Reset", "resets",
+                  true,       "Never",        "never helps",         true,   "Yes",   "Cancel",
+                  0x01020304u};
     s.said = "Loaded room “one”.wav";
     s.said_count = 7;
     s.refused = 3;
@@ -520,6 +523,11 @@ void summaries() {
         menu->entries.assign(most_entries + 5, "entry " + huge);
         menu->chosen = most_entries + 4;
     }
+    for (std::string* text :
+         {&big.speakers.name, &big.speakers.text, &big.speakers.whole, &big.speakers.text_room,
+          &big.speakers.reset, &big.speakers.reset_help, &big.speakers.box, &big.speakers.box_help,
+          &big.speakers.yes, &big.speakers.no})
+        *text = *text + huge;
     big.gain.position = whole + 1;
     const std::string bytes = summary(big);
     require(bytes.size() <= most_payload, "a summary can be longer than one message holds");
@@ -536,6 +544,12 @@ void summaries() {
                 back->gain_mode.note.starts_with("a note") && back->said.starts_with("Loaded") &&
                 back->said.size() <= most_name && back->said_count == 7 && back->refused == 3,
             "a menu's entries, or what is said and counted");
+    require(back->speakers.text.starts_with("Out 2: muted") &&
+                back->speakers.text.size() <= most_name && back->speakers.yes.starts_with("Yes") &&
+                back->speakers.yes.size() <= most_short &&
+                back->speakers.no.starts_with("Cancel") && back->speakers.resets &&
+                back->speakers.ticked && back->speakers.asks == 0x01020304u,
+            "the speakers' clipped texts");
     // A chosen entry the menu does not have, and a position past the end.
     {
         Summary odd = s;
@@ -594,6 +608,15 @@ void summaries() {
                 !read_edit(edit({Setting::gain, Action::move, 1, 0, ""}) + "x") &&
                 !read_edit(edit({Setting::latency, Action::choose, 0, 1, ""}).substr(0, 4)),
             "an edit of the wrong length was read");
+    using What = Press::What;
+    for (const Press& p : {Press{What::reset, 0}, Press{What::tick, 1}, Press{What::untick, 2},
+                           Press{What::yes, 0x01020304u}, Press{What::no, 5}})
+        require(read_press(press(p)) == p, "a press does not come back as it went");
+    for (const auto what : {0, 6, 255})
+        require(!read_press(press({static_cast<What>(what), 0})), "a press there is not was read");
+    require(!read_press("") && !read_press(press({What::yes, 1}) + "x") &&
+                !read_press(press({What::yes, 1}).substr(0, 4)),
+            "a press of the wrong length was read");
 }
 
 // The program's side: a file choice carries the request number its dialog
@@ -944,6 +967,21 @@ void session_settings() {
     update = tell();
     require(update.say && update.refused && session.shown().said == "Loaded a.wav",
             "a finished load or a refused text was not passed on");
+    // EDGE-20: a press answers the question that is shown, and the box
+    // shows the user's tick until the plug-in says what it has.
+    s.speakers.ticked = true;
+    s.speakers.asks = 3;
+    update = tell();
+    session.pressed(Press::What::untick);
+    require(!session.shown().speakers.ticked, "the box did not show what the user did");
+    session.pressed(Press::What::yes);
+    for (const Press& p : {Press{Press::What::untick, 3}, Press{Press::What::yes, 3}})
+        require(receive(ends[0], got) == Received::message &&
+                    got == Message{Kind::press, request(s.request, press(p))},
+                "a press under the newest request and question numbers");
+    update = tell();
+    require(update.content && session.shown().speakers.ticked,
+            "the plug-in's answer did not put the box back");
     ::close(ends[0]);
     ::close(ends[1]);
 }

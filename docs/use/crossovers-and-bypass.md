@@ -21,9 +21,9 @@ let it through, and how to stay safe.
 - A host that switches the effect off can still send the music around
   Convolver, straight to the amplifiers.
 
-**Status:** the tick box is in the window on macOS (VST® 3 and Audio Unit) and
-Windows (VST3). On Linux, and in LV2, Convolver obeys a box ticked in the
-project or preset but has no control to change it
+**Status:** the tick box is in the window on macOS (VST® 3 and Audio Unit),
+Windows (VST3) and Linux (VST3). LV2 obeys a box ticked in the project or
+preset but has no control to change it
 ([limitations and open work](../../TODO.md#documented-limitations)).
 
 Contents: [does this affect you](#does-this-affect-you) ·
@@ -127,7 +127,8 @@ recognises that, as the counts differ.
 ## Never play unfiltered sound
 
 This box is in Convolver's window, under **Show: Speakers** (named **Outputs**
-while no output has a name). While it is ticked, whatever the filter:
+while no output has a name); [on Linux](plugin-window.md#on-linux) it is at the
+bottom of the window. While it is ticked, whatever the filter:
 
 - Bypass plays silence;
 - Mix below 100% adds nothing unfiltered;

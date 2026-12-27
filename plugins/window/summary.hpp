@@ -7,10 +7,12 @@
 // cannot keep what plays, what was refused, why and the fix from arriving.
 //
 // VST3-13: the playback settings too, each as the window shows it, by the
-// rules the macOS and Windows windows follow for their rows.
+// rules the macOS and Windows windows follow for their rows. EDGE-20: what
+// the project does with each speaker, in words (portable/outputs_view.hpp).
 #pragma once
 #include "host_report.hpp"
 #include "messages.hpp"
+#include "outputs_view.hpp"
 #include "window_model.hpp"
 #include <cstdint>
 #include <optional>
@@ -28,18 +30,41 @@ struct SettingNow {
 struct SettingsNow {
     SettingNow gain, gain_mode, mix, latency;
 };
-// The summary's texts for `report` (none: the plug-in has no report to
-// give) and `settings`. The caller sets `request`, `bypass` and what is
-// said and counted.
-Summary summary_of(const HostReport* report, const SettingsNow& settings);
+// The summary for `report` (none: the plug-in has no report to give),
+// `settings` and Bypass. The caller sets `request`, `since` and what is
+// said, asked and counted.
+Summary summary_of(const HostReport* report, const SettingsNow& settings, bool bypassed);
+// EDGE-20: what the message above the settings asks: the question before a
+// reset or before unfiltered sound is allowed, and what a load did to the
+// speakers, which stays until OK. The question's words, and what its answer
+// does, are the other windows' (outputs_view.hpp).
+class Asking {
+  public:
+    // What the user pressed: the edit to send, if it asks for one now.
+    std::optional<OutputEdit> pressed(const Press& press, const HostReport* report);
+    // Puts the question, or the notice's button, into `summary`.
+    void show(const HostReport* report, Summary& summary);
+    // The question is over unanswered: the project was restored, the host
+    // hid the window or another filter was loaded.
+    void drop();
+
+  private:
+    void ask(std::optional<view::OutputQuestion> question);
+    std::optional<view::OutputQuestion> question_;
+    std::string note_; // The notice the window shows.
+    // Of questions and notices, and of questions that ended: an answer
+    // sent twice, or after its question went, is an answer to nothing.
+    std::uint32_t count_ = 0;
+};
 // What the window has a screen reader say, and how often it has had
 // something to say (Summary's `said` and `said_count`): a problem that is
 // new while the window is open, by the rule the other windows announce
 // theirs by (view::message_announced), and the result of a load asked for
 // in this window, which a reader otherwise learns only by going to look
 // ("Loaded room.wav.", or the problem and its headline, also when it is
-// the problem already shown: the user asked again). What a window opens
-// with is not said.
+// the problem already shown: the user asked again). What a load did to the
+// speakers is said after it, also where another message has the headline.
+// What a window opens with is not said.
 class Said {
   public:
     // `report` as the window is told of it now. `load`: a load asked for
@@ -54,6 +79,7 @@ class Said {
 
   private:
     std::optional<view::TopMessage> shown_;
+    std::string noted_;  // HostReport::outputs_note as last read.
     bool opened_ = true; // Nothing has been shown yet.
     std::string words_;
     std::uint32_t count_ = 0;

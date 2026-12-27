@@ -1192,7 +1192,9 @@ checks that each format saves, restores and plays them. `window_output_edits`
 in `vst3.adapter` and `au.adapter` checks a window's edits, and
 `native.outputs_view` what a window shows of them and sends. `vst3.editor` on
 macOS and Windows works the panel itself (`outputs_panel()`), and `au.editor`
-checks that an edit in the window reaches the unit.
+checks that an edit in the window reaches the unit. On Linux the `speakers`
+cases of `vst3.editor` check the questions and notices that the plug-in keeps
+for its window programs, and `window.face.*` works them in each program.
 
 ## Channel layouts
 

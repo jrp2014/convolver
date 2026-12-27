@@ -48,6 +48,10 @@ struct Shown {
     // choice until the plug-in says what it has.
     Slider gain, mix;
     Menu gain_mode, latency;
+    // EDGE-20: the speakers' rows and the buttons beside the message as the
+    // plug-in gives them; the box has the user's tick until the plug-in
+    // says what it has.
+    Speakers speakers;
     // What a screen reader is to say when Update::say is set.
     std::string said;
     bool operator==(const Shown&) const = default;
@@ -105,6 +109,9 @@ class Session {
     void slider_reset(Setting setting);                     // Its default again.
     void entered(Setting setting, const std::string& text); // In its box.
     void chosen(Setting setting, std::uint32_t entry);      // In its menu.
+    // The user pressed a button of the speakers' rows or beside the
+    // message, or changed the box.
+    void pressed(Press::What what);
     // Why no window can be shown in this session of the host at all (no
     // display is named, or the toolkit gave no connection to it).
     void fail(const std::string& why);
