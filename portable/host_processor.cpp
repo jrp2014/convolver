@@ -954,7 +954,7 @@ struct HostProcessor::Impl {
             opened = number;
             prepared->wait = 0;
         }
-        const auto last = choice.load(std::memory_order_relaxed) & 1;
+        const auto last = static_cast<std::size_t>(choice.load(std::memory_order_relaxed) & 1);
         const bool plays = prepared->slot == (latest[last] ? last : last ^ 1);
         if (plays)
             published_wait.store(chooses ? prepared->wait : wait_beside(*prepared),
