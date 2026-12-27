@@ -75,6 +75,8 @@ void require_no_desktop(const std::filesystem::path& bundle, const std::string& 
             when + ", no library of the packaged plug-in is in the process: " + bundle.string());
     for (const auto& thread : std::filesystem::directory_iterator("/proc/self/task")) {
         std::ifstream children(thread.path() / "children");
+        require(children.is_open(), when + ", the list of programs started cannot be read: " +
+                                        (thread.path() / "children").string());
         std::string started;
         std::getline(children, started);
         require(started.empty(), when + ", the plug-in has started other programs: " + started);
@@ -84,10 +86,9 @@ void require_no_desktop(const std::filesystem::path& bundle, const std::string& 
 
 // One instance from start to finish: given its filter by `restore`, played
 // against the oracle, and asked for its state, which is returned.
-std::vector<char> played(IComponent& component, int rate, int count, const std::string& kind,
-                         const std::function<bool(IComponent&)>& restore,
+std::vector<char> played(IComponent& component, HostApplication& context, int rate, int count,
+                         const std::string& kind, const std::function<bool(IComponent&)>& restore,
                          const std::string& which) {
-    HostApplication context;
     require(component.initialize(&context) == kResultOk, which + ": initialize");
     FUnknownPtr<IAudioProcessor> audio(&component);
     require(audio != nullptr, which + ": the component does not process audio");
@@ -156,6 +157,8 @@ int probe(const std::filesystem::path& path, int rate, int count, const std::str
           const std::filesystem::path& bundle) {
     try {
         require(count == 1 || count == 2, "mono/stereo only");
+        // Before the instances, which hold it until they are released.
+        HostApplication context;
         std::function<IPtr<IComponent>()> instance = [] {
             return IPtr<IComponent>(new Processor, false);
         };
@@ -182,7 +185,7 @@ int probe(const std::filesystem::path& path, int rate, int count, const std::str
         const auto first = instance();
         require(first != nullptr, "the plug-in gave no processor");
         auto state = played(
-            *first, rate, count, kind,
+            *first, context, rate, count, kind,
             [&bytes](IComponent& component) {
                 MemoryStream preset(bytes.data(), static_cast<TSize>(bytes.size()));
                 return PresetFile::loadPreset(&preset, processor_id, &component);
@@ -194,7 +197,7 @@ int probe(const std::filesystem::path& path, int rate, int count, const std::str
         const auto second = instance();
         require(second != nullptr, "the plug-in gave no second processor");
         played(
-            *second, rate, count, kind,
+            *second, context, rate, count, kind,
             [&state](IComponent& component) {
                 MemoryStream saved(state.data(), static_cast<TSize>(state.size()));
                 return component.setState(&saved) == kResultOk;

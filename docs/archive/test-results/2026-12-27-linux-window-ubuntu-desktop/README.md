@@ -24,7 +24,7 @@ The tester's answers by step are [`answers.txt`](answers.txt), word for
 word, and the script's report with versions, hashes, the automated
 tests' results and the Convolver log is [`report.txt`](report.txt). The
 fifteen automated window tests in it passed; they are from an earlier
-run of the same build that day and were not run again. The screenshots,
+run of the same build and were not run again. The screenshots,
 recordings and logs are not kept here; [the pictures](pictures.png) are
 four of the screenshots.
 
@@ -70,14 +70,13 @@ Also observed:
   gave the whole text. See [the Gain box](#the-gain-box).
 - **Orca did not read the longer explanation** of a refused file by
   itself: after "Problem. Could not load not-a-filter.wav" it went on to
-  the window and the button. The explanation is text in the window that
-  Orca reads when asked.
+  the window and the button. The explanation is text in the window.
 - **Closing with the dialog open** could not be done, as
   [on 26 December](../2026-12-26-linux-window-ubuntu-vm/README.md#what-was-observed):
   with the dialog moved clear of Ardour's plug-in window, a click on that
   window's close button left both on the screen.
-- **Resized through Xwayland** to 1250 by 700 and to 700 by 454, the
-  window followed at 1250 by 667 and 700 by 421, with the rows and the
+- **Resized through Xwayland** to 1250 by 700 and to 700 by 454, with
+  the Qt program, the window followed at 1250 by 667 and 700 by 421, with the rows and the
   top line fitting at both.
 - **At 200%** the controls were large and sharp while Ardour's own strip
   stayed small ([the pictures](pictures.png), bottom row: Qt, then GTK).
@@ -114,20 +113,21 @@ Shown: Ardour keeps a VST3 plug-in's settings in single precision (its
 source holds them as `float`) and gives Gain's 0 dB back as a value just
 off it (7.15e-07 dB for a new instance,
 [seen the same day](../2026-12-27-linux-window-hosts/README.md#other-things-seen)),
-and the text every window uses wrote such a value with two significant
-digits. The GTK box had room for seven characters.
+and the window wrote such a value with two significant digits. The GTK
+box had room for seven characters.
 
 What came of it:
 
-- **PLUG-131.** A value too small for one decimal is written to four
-  decimals at most, so Ardour's 0 dB reads 0, in every window, in
-  Status and in the log. Over Gain's range a single-precision host
-  resolves about 0.00001 dB, so no setting a user makes is lost by it.
+- **PLUG-131.** The VST3 processor already took a Gain within
+  0.00001 dB of 0 as 0 dB, which is why Status, the log and the sound
+  were right; the windows read the host's value without that rule. They
+  now read Gain through the same rule, on macOS and Windows as well, so
+  Ardour's 0 dB reads 0.
 - **Both boxes have room for the longest value text**, a value just
   inside an end of its range (`-99.999999`). The automated journey now
-  has the host set such a value and measures what is drawn: it failed
+  has the host set such values and measures what is drawn: it failed
   with the GTK box as it was, and it showed that the Qt box, wide enough
-  for `0.000001`, cut that longer text too.
+  for `0.000001`, cut a text one character longer.
 
 ## Not checked
 

@@ -1024,6 +1024,35 @@ def check(args, env, scratch, notes, host_libraries):
         # One colour: nothing is drawn there, and trimming leaves the whole box.
         return int(found[0]) if len(found) == 2 and int(found[1]) > 1 else 0
 
+    def drawn_from(box):
+        """How far from a box's left edge what is drawn in it starts, in pixels; None where nothing is drawn.
+
+        `box` is where the box is on the screen, in pixels.
+        """
+        left, top, width, height = box
+        if width <= 0 or height <= 0:
+            return None
+        window, left, top = on_screen(box)
+        picture = subprocess.run(
+            ['import', '-window', window, '-crop', f'{width}x{height}+{left}+{top}', '+repage', 'png:-'],
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        # The smallest box that holds what differs from the corners' colour: WxH+X+Y.
+        trimmed = subprocess.run(
+            ['convert', 'png:-', '-format', '%@ %k', 'info:-'],
+            env=env,
+            input=picture.stdout,
+            capture_output=True,
+            text=False,
+            check=False,
+        )
+        found = trimmed.stdout.decode(errors='replace').split()
+        if len(found) != 2 or int(found[1]) <= 1:
+            return None
+        return int(found[0].split('+')[1])
+
     def settled(read, what):
         """What `read` gives once it gives the same twice, a moment apart, and not nothing.
 
@@ -1563,10 +1592,12 @@ def check(args, env, scratch, notes, host_libraries):
         one.done('set mix 40', 'host-set ')
         wait_for(lambda: says(mix_box, 40), lambda: f"Mix's box to show the host's 40, not {screen.typed(mix_box)!r}")
 
-        # The longest value text is one just inside an end of its range, and the box shows all of it: one more
-        # digit is drawn wider. (GTK's box was a character too narrow for "0.000001" on jrp's desktop,
-        # 27 December 2026; a box that cuts its text draws both of these at its own width.)
-        def drawn_in_box(value):
+        # The longest value text is one just inside an end of its range (-99.999999), and the box shows all of
+        # it: the text ends at the box's right, so each digit more starts a digit further left. (GTK's box was
+        # a character too narrow for "0.000001" on jrp's desktop, 27 December 2026; a box that cuts its text
+        # starts the longer ones at the same place.) Where the text starts is read, not how wide it is drawn:
+        # the box may have the keyboard, and its caret blinks at the text's end.
+        def starts_in_box(value):
             one.done(f'set gain {value}', 'host-set ')
             wait_for(
                 lambda: screen.typed(gain_box) == value,
@@ -1574,16 +1605,25 @@ def check(args, env, scratch, notes, host_libraries):
             )
             edge = round(3 * units)  # The box's own frame, which is not text.
 
-            def inside():
+            def start():
                 left, top, width, height = pixels(gain_box)
-                return drawn_width((left + edge, top + edge, width - 2 * edge, height - 2 * edge))
+                return drawn_from((left + edge, top + edge, width - 2 * edge, height - 2 * edge))
 
-            return settled(inside, f"{value} to be drawn in Gain's box")
+            # Longer than a caret's blink, should one ever stand before the text: without it the text
+            # starts furthest right.
+            reads = []
+            for _ in range(7):
+                reads.append(start())
+                time.sleep(0.2)
+            require(None not in reads, f"nothing was drawn in Gain's box for {value}")
+            return max(reads)
 
-        shorter, longest = drawn_in_box('-99.9999'), drawn_in_box('-99.99999')
+        starts = [starts_in_box(value) for value in ('-99.9999', '-99.99999', '-99.999999')]
+        digit = starts[0] - starts[1]
         require(
-            longest >= shorter + 3,
-            f"Gain's box cuts its longest text: -99.99999 is drawn {longest} pixels wide and -99.9999 {shorter}",
+            digit >= 3 and starts[1] - starts[2] >= digit - 1,
+            "Gain's box cuts its longest text: -99.9999, -99.99999 and -99.999999 start "
+            f'{starts} pixels from its left edge',
         )
         one.done('set latency 0', 'host-set ')
         one.done('set mix 100', 'host-set ')

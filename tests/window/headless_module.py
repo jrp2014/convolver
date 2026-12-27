@@ -29,6 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The package probe holds the same list, for the libraries in its own process.
 DESKTOP = re.compile(
     r'^lib(xcb|X11|Xext|Xau|Xdmcp|Xrender|Xi|Xcursor|Xrandr|xkb|Qt|gtk|gdk|wayland|glib|gobject|gio|cairo|pango'
     r'|atk|atspi|dbus|GL|EGL)',

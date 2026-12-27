@@ -2842,6 +2842,33 @@ void manual_from_window() {
     shut(view, host);
 }
 
+// PLUG-131: a host that keeps normalized values as float gives 0 dB back a
+// rounding away (Ardour: 7.15e-07 dB, and the box read "0.000001"). The
+// window is sent the Gain that plays, which counts that as 0 dB.
+void gain_as_float() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nuntil gain=-6@\nnote minus six\n"
+                    "gate zero\nuntil gain=0@\nnote zero\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    Parameter* gain = plug.c.getParameterObject(gain_id);
+    require(gain != nullptr, "the Gain parameter");
+    const auto as_float = [&](double db) {
+        return static_cast<ParamValue>(static_cast<float>(gain->toNormalized(db)));
+    };
+    require(as_float(0) != gain->toNormalized(0), "0 dB is the same as float and as double");
+    require(plug.c.setParamNormalized(gain_id, as_float(-6)) == kResultOk, "the host's -6 dB");
+    script.wait_for("noted minus six", 1, turn);
+    script.open("zero");
+    require(plug.c.setParamNormalized(gain_id, as_float(0)) == kResultOk, "the host's 0 dB");
+    script.wait_for("noted zero", 1, turn);
+    require(plain(plug, gain_id) == 0,
+            "Gain as the window reads it: " + std::to_string(plain(plug, gain_id)));
+    shut(view, host);
+}
+
 // The host itself chooses a Gain mode (its own control, automation) while
 // the window's Gain slider is held: the edit ends, since Gain no longer
 // takes changes, and the window is told so.
@@ -3016,6 +3043,7 @@ const std::map<std::string, void (*)()> cases{
     {"edit-before-restore", edit_before_restore},
     {"gain-held-by-mode", gain_held_by_mode},
     {"manual-from-window", manual_from_window},
+    {"gain-as-float", gain_as_float},
     {"gain-mode-from-host", gain_mode_from_host},
     {"mix-held-without-dry", mix_held_without_dry},
     {"bad-edit",

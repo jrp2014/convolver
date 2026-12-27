@@ -170,8 +170,8 @@ names the channels Ardour gave it
   controls cannot change those two: they keep what the saved project
   or preset gives them, or their defaults. Ardour shows all four of
   the LV2 plug-in's settings by name. Ardour's **Undo** is for edits on
-  its timeline: it does not take back a change to a plug-in's settings,
-  made in Ardour's controls or in Convolver's window.
+  its timeline: it does not take back a change to Gain or to another of
+  Convolver's settings.
 - **Which to use.** On Linux, use the LV2 plug-in for a crossover, or to
   reach every setting where the VST3 plug-in's window does not open. Convolver's macOS and Windows packages have no LV2
   plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
