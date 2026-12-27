@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "output_settings.hpp"
+#include "advice.hpp"
+#include "decimal_text.hpp"
+#include "host_common.hpp"
+#include "utf8.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace convolver {
+namespace {
+// The settings of output `c`, neutral past the last one held.
+HostOutputSettings settings_of(std::size_t c, const HostOutputs& o) {
+    return o.settings && c < o.settings->size() ? (*o.settings)[c] : HostOutputSettings{};
+}
+std::string trim_text(double db) {
+    return detail::signed_text(detail::fixed_text(db, 1)) + " dB";
+}
+// Whether `from` and `to` feed their outputs from the same inputs. An empty
+// instance has fed them from no filter, so any filter differs from it.
+bool feeds_alike(const Configuration& from, const Configuration& to) {
+    if (from.output_channels != to.output_channels)
+        return false;
+    // For each output, a bit for each input that reaches it.
+    const auto fed = [](const Configuration& c) {
+        const auto words = (c.input_channels + 63) / 64;
+        std::vector<std::vector<std::uint64_t>> outputs(c.output_channels,
+                                                        std::vector<std::uint64_t>(words));
+        std::vector<std::uint64_t> inputs(words);
+        for (const auto& p : c.paths) {
+            std::ranges::fill(inputs, 0);
+            for (const auto& route : p.inputs)
+                if (route.gain != 0)
+                    inputs[route.channel / 64] |= std::uint64_t{1} << (route.channel % 64);
+            for (const auto& route : p.outputs)
+                if (route.gain != 0)
+                    for (std::size_t w = 0; w < words; ++w)
+                        outputs[route.channel][w] |= inputs[w];
+        }
+        for (auto& o : outputs) // So that inputs no output reads do not count.
+            while (!o.empty() && !o.back())
+                o.pop_back();
+        return outputs;
+    };
+    return fed(from) == fed(to);
+}
+} // namespace
+
+HostOutputPlay HostOutputs::play(std::size_t c, int rate) const noexcept {
+    HostOutputPlay plays;
+    if (!soloed.empty() && !std::ranges::binary_search(soloed, c))
+        plays.gain = 0;
+    if (!settings || c >= settings->size())
+        return plays;
+    const auto& s = (*settings)[c];
+    if (s.muted)
+        plays.gain = 0;
+    if (plays.gain != 0 && s.trim_db != 0)
+        plays.gain = std::pow(10.0, s.trim_db / 20);
+    if (s.inverted && plays.gain != 0)
+        plays.gain = -plays.gain;
+    plays.delay = rate > 0 && s.delay_ms > 0
+                      ? static_cast<std::size_t>(std::llround(s.delay_ms * rate / 1000))
+                      : 0;
+    return plays;
+}
+
+Advice output_settings_error(const std::vector<HostOutputSettings>& outputs) {
+    if (outputs.empty() || outputs.size() > max_host_outputs)
+        return {.problem = "Convolver keeps settings for 1 to " + std::to_string(max_host_outputs) +
+                           " outputs, not " + std::to_string(outputs.size()),
+                .fix = "Use a filter with fewer outputs."};
+    for (std::size_t c = 0; c < outputs.size(); ++c) {
+        const auto& o = outputs[c];
+        const auto name = "Out " + std::to_string(c + 1);
+        if (!std::isfinite(o.trim_db) || o.trim_db < min_output_trim_db || o.trim_db > 0) {
+            Advice why{.problem = "the trim of " + name + " must be from " +
+                                  trim_text(min_output_trim_db) + " to " + trim_text(0)};
+            if (o.trim_db > 0 && std::isfinite(o.trim_db)) {
+                const auto by = trim_text(o.trim_db);
+                why.cause = "Trim only lowers a speaker.";
+                why.fix = "To raise this one by " + by + ", lower the others by " + by +
+                          " and raise Gain by " + by + ".";
+            } else {
+                why.fix = "Enter a trim in that range, or mute the output.";
+            }
+            return why;
+        }
+        if (!std::isfinite(o.delay_ms) || o.delay_ms < 0 || o.delay_ms > max_output_delay_ms)
+            return {.problem = "the delay of " + name + " must be from 0 to " +
+                               detail::general_text(max_output_delay_ms, 3) + " ms",
+                    .fix = "Enter a delay in that range. To play this speaker earlier, delay the "
+                           "others instead."};
+        if (!o.name.empty() &&
+            (o.name.size() > max_output_name_bytes || !storable_preset_name(o.name)))
+            return {.problem = "the name of " + name + " cannot be saved",
+                    .cause = "A speaker's name holds at most " +
+                             std::to_string(max_output_name_bytes) + " bytes of text on one line.",
+                    .fix = "Enter a shorter name."};
+    }
+    return {};
+}
+
+namespace detail {
+std::string output_name(std::size_t output, const HostOutputs& outputs) {
+    auto name = "Out " + std::to_string(output + 1);
+    if (const auto s = settings_of(output, outputs); !s.name.empty())
+        name += ", " + s.name;
+    return name;
+}
+
+std::string output_words(std::size_t output, const HostOutputs& outputs, int rate) {
+    const auto s = settings_of(output, outputs);
+    std::vector<std::string> words;
+    if (s.muted)
+        words.emplace_back("muted");
+    if (s.trim_db != 0)
+        words.push_back(trim_text(s.trim_db));
+    if (s.delay_ms > 0) {
+        const auto samples = outputs.play(output, rate).delay;
+        words.push_back(
+            fixed_text(s.delay_ms, 2) + " ms" +
+            (rate > 0 ? " (" + std::to_string(samples) + (samples == 1 ? " sample)" : " samples)")
+                      : std::string()));
+    }
+    if (s.inverted)
+        words.emplace_back("inverted");
+    return joined(words, ", ");
+}
+
+std::string outputs_words(const HostOutputs& outputs, int rate, std::size_t first,
+                          std::size_t last) {
+    std::vector<std::string> words;
+    for (auto c = first; outputs.settings && c < std::min(last, outputs.settings->size()); ++c)
+        if (const auto text = output_words(c, outputs, rate); !text.empty())
+            words.push_back(output_name(c, outputs) + ": " + text);
+    return joined(words, "; ");
+}
+
+std::string soloed_words(const HostOutputs& outputs) {
+    std::vector<std::string> names;
+    for (const auto c : outputs.soloed)
+        names.push_back(output_name(c, outputs));
+    return joined(names, "; ");
+}
+
+std::string outputs_load_note(const HostOutputs& before, const HostOutputs& after,
+                              const Configuration* from, const Configuration* to, bool kept) {
+    if (!kept) // A project the host opens starts afresh.
+        return {};
+    std::vector<std::string> notes;
+    std::vector<std::string> unmuted;
+    for (std::size_t c = 0; before.settings && c < before.settings->size(); ++c)
+        if (settings_of(c, before).muted && !settings_of(c, after).muted)
+            unmuted.push_back(output_name(c, before));
+    if (!unmuted.empty())
+        notes.push_back("The project or preset unmuted " + joined(unmuted, "; ") + ".");
+    if (before.never_unfiltered.value_or(false) && !after.never_unfiltered.value_or(false))
+        notes.emplace_back("The project or preset turned Never play unfiltered sound off, so "
+                           "Bypass, and Mix below 100%, can play the input unfiltered.");
+    if (const auto words = outputs_words(after, 0); to && !words.empty() &&
+                                                    after.settings == before.settings &&
+                                                    !(from && feeds_alike(*from, *to)))
+        notes.push_back("The speaker settings stay as they were (" + words +
+                        "). This filter feeds its outputs differently, so check them.");
+    return joined(notes, " ");
+}
+
+std::string outputs_changed_line(const HostOutputs& before, const HostOutputs& after, int rate) {
+    std::vector<std::string> lines;
+    const auto held = [](const HostOutputs& o) { return o.settings ? o.settings->size() : 0; };
+    for (std::size_t c = 0; c < std::max(held(before), held(after)); ++c)
+        if (settings_of(c, before) != settings_of(c, after)) {
+            const auto words = output_words(c, after, rate);
+            lines.push_back(output_name(c, after) + ": " + (words.empty() ? "neutral" : words) +
+                            ".");
+        }
+    if (before.soloed != after.soloed)
+        lines.push_back(after.soloed.empty()
+                            ? std::string("Solo cleared.")
+                            : "Soloed: " + soloed_words(after) + ". Every other output is silent.");
+    if (before.never_unfiltered != after.never_unfiltered)
+        lines.push_back(std::string("Never play unfiltered sound: ") +
+                        (after.never_unfiltered.value_or(false) ? "on." : "off."));
+    return joined(lines, " ");
+}
+
+std::string outputs_sentences(const HostOutputs& outputs, int rate) {
+    std::string text;
+    if (const auto words = outputs_words(outputs, rate); !words.empty())
+        text += " Speaker settings: " + words + ".";
+    if (!outputs.soloed.empty())
+        text += " Soloed: " + soloed_words(outputs) + ". Every other output is silent.";
+    if (outputs.never_unfiltered.value_or(false))
+        text += " Never play unfiltered sound is on.";
+    return text;
+}
+namespace {
+bool adjusts(const HostOutputs& outputs) noexcept {
+    return outputs.settings || !outputs.soloed.empty();
+}
+} // namespace
+
+void give_outputs(HostProcessor& processor, const HostOutputs& outputs, const HostOutputs& before,
+                  std::uint64_t after) noexcept {
+    processor.set_never_unfiltered(outputs.never_unfiltered.value_or(false), after);
+    // One that is given none does no work for them.
+    if (!adjusts(outputs) && !adjusts(before))
+        return;
+    std::array<HostOutputPlay, max_host_outputs> plays;
+    for (std::size_t c = 0; c < plays.size(); ++c)
+        plays[c] = outputs.play(c, processor.sample_rate());
+    processor.set_outputs(plays, after);
+}
+} // namespace detail
+
+Advice HostFilter::take_outputs(HostOutputs next, HostProcessor* playing) {
+    auto saved = snapshot();
+    saved.outputs = next.settings;
+    saved.never_unfiltered = next.never_unfiltered;
+    if (auto why = host_state_size_error(saved.view()); !why.empty())
+        return why;
+    commit_outputs(std::move(next), playing);
+    return {};
+}
+
+void HostFilter::commit_outputs(HostOutputs next, HostProcessor* playing) noexcept {
+    touch();
+    // A filter still on its way in keeps what the one before it needs.
+    if (playing)
+        detail::give_outputs(*playing, next, outputs_, playing->publications());
+    outputs_ = std::move(next);
+    outputs_note_.clear();
+}
+
+void HostFilter::give_outputs(HostProcessor& processor) const noexcept {
+    detail::give_outputs(processor, outputs_, {}, 0);
+}
+
+Advice HostFilter::set_outputs(std::vector<HostOutputSettings> settings, HostProcessor* playing) {
+    // One is kept even when all are neutral, so that a project saved now says
+    // so (HostState::outputs).
+    while (settings.size() > 1 && settings.back() == HostOutputSettings{})
+        settings.pop_back();
+    if (settings.empty())
+        settings.emplace_back();
+    if (auto why = output_settings_error(settings); !why.empty())
+        return why;
+    HostOutputs next = outputs_;
+    next.settings = std::move(settings);
+    return take_outputs(std::move(next), playing);
+}
+
+void HostFilter::set_soloed(std::vector<std::size_t> outputs, HostProcessor* playing) {
+    std::ranges::sort(outputs);
+    const auto repeated = std::ranges::unique(outputs);
+    outputs.erase(repeated.begin(), repeated.end());
+    HostOutputs next = outputs_;
+    next.soloed = std::move(outputs);
+    commit_outputs(std::move(next), playing);
+}
+
+Advice HostFilter::set_never_unfiltered(bool on, HostProcessor* playing) {
+    HostOutputs next = outputs_;
+    next.never_unfiltered = on;
+    return take_outputs(std::move(next), playing);
+}
+} // namespace convolver

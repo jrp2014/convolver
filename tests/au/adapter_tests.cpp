@@ -597,7 +597,7 @@ void rejected_presets() {
     recorded(HostFailureKind::state_unreadable, 0, false, "a truncated convolver-state");
     require(modified([&](CFMutableDictionaryRef d) {
                 const auto key = au_test::state_key();
-                const UInt8 newer[] = {'C', 'N', 'V', 'S', 7, 0, 0, 0, 0, 0, 0, 0};
+                const UInt8 newer[] = {'C', 'N', 'V', 'S', 8, 0, 0, 0, 0, 0, 0, 0};
                 const auto data = CFDataCreate(nullptr, newer, sizeof newer);
                 CFDictionarySetValue(d, key, data);
                 CFRelease(data);
@@ -2153,6 +2153,54 @@ void preset_name_heading() {
     std::filesystem::remove_all(folder);
 }
 
+// EDGE-20: ClassInfo keeps the speaker settings and "Never play unfiltered
+// sound" (state version 7), and a preset without them leaves them alone.
+void output_settings_state() {
+    const auto play = [](Unit& unit) {
+        Buffers b(2, 2, 512);
+        for (auto& channel : b.in)
+            std::fill(channel.begin(), channel.end(), 1.f);
+        bool silent = false;
+        for (int block = 0; block < 32; ++block)
+            check(render(unit, b, 512, false, silent), "output settings render");
+        return std::pair{b.out[0].back(), b.out[1].back()};
+    };
+    const auto one = unfiltered_configuration(HostLayout{48000, 2, 2}, false);
+    auto speakers = state_of(one);
+    speakers.outputs = {{"Woofer", -20, 0, true, false}, {"Tweeter", 0, 0, false, true}};
+    speakers.never_unfiltered = true;
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "output settings formats");
+    check(unit.load(speakers), "a preset with output settings");
+    check(unit.initialize(), "output settings initialization");
+    const auto expect = [&](Unit& playing, const std::string& what) {
+        const auto [left, right] = play(playing);
+        require(std::abs(left + .1f) < 1e-4f && right == 0,
+                what + ": plays " + std::to_string(left) + " and " + std::to_string(right));
+    };
+    expect(unit, "trimmed, inverted and muted");
+    unit.set_bypass(true);
+    const auto bypassed = play(unit);
+    require(bypassed.first == 0 && bypassed.second == 0,
+            "Bypass plays the input under Never play unfiltered sound");
+    unit.set_bypass(false);
+    check(unit.load(state_of(one)), "a preset without output settings");
+    expect(unit, "a preset without output settings");
+    const auto plist = unit.class_info_now();
+    Unit reopened;
+    check(reopened.configure(48000, 2, 2, 512), "output settings formats");
+    const auto restored = reopened.restore(plist);
+    CFRelease(plist);
+    check(restored, "restoring output settings");
+    check(reopened.initialize(), "output settings initialization");
+    expect(reopened, "a reopened project");
+    require(reopened.saved().outputs == speakers.outputs &&
+                reopened.saved().never_unfiltered == true,
+            "ClassInfo does not keep the output settings");
+    unit.uninitialize();
+    reopened.uninitialize();
+}
+
 // PERF-26 (jrp's review of 7bd024f): SaveState encodes outside the lock,
 // from a snapshot taken under it. A restore on another thread between the
 // two must not reach the ClassInfo being saved: its taps, preset name and
@@ -3142,6 +3190,7 @@ int main(int argc, char** argv) {
             {"chosen_preset", chosen_preset},
             {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
+            {"output_settings_state", output_settings_state},
             {"report_count", report_count},
             {"meters_property", meters_property},
             {"save_overlapping_replacement", save_overlapping_replacement},

@@ -600,7 +600,7 @@ void status_and_log(host::World& world, const Fixture& f) {
               p->failure()->request.number == 7,
           label + "corrupt state: recorded as unreadable state");
     const auto newer =
-        std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 7, 0, 0, 0, 0, 0, 0, 0});
+        std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, 8, 0, 0, 0, 0, 0, 0, 0});
     p->log.messages.clear();
     check(p->restore(std::as_bytes(std::span(newer)), chunk(world)) != LV2_STATE_SUCCESS &&
               p->failure() && p->failure()->kind == HostFailureKind::state_newer &&
@@ -1859,6 +1859,59 @@ void preset_name_state(host::World& world, const fs::path& work) {
           "preset name: a file chosen afterwards plays and saves no name");
 }
 
+// EDGE-20: a session keeps the speaker settings and "Never play unfiltered
+// sound" in its state (version 7). No file path is saved beside them: an
+// earlier Convolver refuses the state and would play the file without its
+// mutes. A state without them leaves the instance's alone.
+void output_settings_state(host::World& world, const fs::path& work) {
+    const auto files = worker_files(work);
+    const auto last = [](host::Plugin& p) {
+        const auto out = render(p, std::vector<float>(8192 * 2, 1.f), 8192, 256);
+        return std::pair{out[out.size() - 2], out.back()};
+    };
+    auto p = with_file(world, host::Worker::threaded, files.a);
+    check(!saved_path(*p).empty(), "output settings: a chosen file's path is saved");
+    const auto [left, right] = last(*p);
+    check(left != 0 && right != 0, "output settings: the filter plays on both outputs");
+    auto state = decode_host_state(p->save().bytes);
+    state.outputs = {{"Woofer", -20, 0, true, false}, {"Tweeter", 0, 0, false, true}};
+    check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS,
+          "output settings: restored");
+    const auto set = last(*p);
+    check(near(set.first, left * -.1f) && set.second == 0,
+          "output settings: trimmed, inverted and muted");
+    // The same file chosen again: its path is known, and still not saved.
+    p->set_filter(files.a.string());
+    settle(*p);
+    const auto saved = p->save();
+    const auto kept = decode_host_state(saved.bytes);
+    check(kept.outputs == state.outputs && std::to_integer<int>(saved.bytes.at(4)) == 7,
+          "output settings: a chosen file keeps them, saved in version 7");
+    check(reported(*p) == files.a.string() && !saved.filter,
+          "output settings: no path is saved beside them");
+    auto reopened = worker_instance(world, host::Worker::threaded);
+    check(reopened->restore(saved.bytes, chunk(world)) == LV2_STATE_SUCCESS,
+          "output settings: reopened");
+    reopened->activate();
+    const auto again = last(*reopened);
+    check(near(again.first, left * -.1f) && again.second == 0,
+          "output settings: played by the reopened session");
+    check(p->restore(state_of(load_configuration(files.b)), chunk(world)) == LV2_STATE_SUCCESS &&
+              decode_host_state(p->save().bytes).outputs == state.outputs,
+          "output settings: a state without them leaves them alone");
+    // "Never play unfiltered sound", in a session with no filter.
+    HostState box;
+    box.never_unfiltered = true;
+    auto empty = worker_instance(world, host::Worker::threaded);
+    check(empty->restore(encode_host_state(box), chunk(world)) == LV2_STATE_SUCCESS,
+          "output settings: the box alone is restored");
+    empty->activate();
+    const auto silent = play_constant(*empty, 1024);
+    check(std::all_of(silent.begin(), silent.end(), [](float v) { return v == 0; }) &&
+              decode_host_state(empty->save().bytes).never_unfiltered == true,
+          "output settings: an empty instance under the box plays its input, or loses the box");
+}
+
 // PLUG-23: the discrete-6-6 plug-in takes a 2-in, 6-out filter, as REAPER
 // gives VST3 plug-ins on a six-channel track. It reads inputs 1-2: its output
 // matches discrete-2-6's exactly whatever plays on inputs 3-6; bypass plays
@@ -2743,6 +2796,7 @@ int main(int argc, char** argv) {
             {"path_state", [&] { path_state(world, work); }},
             {"refused_first_loads", [&] { refused_first_loads(world, work); }},
             {"preset_name_state", [&] { preset_name_state(world, work); }},
+            {"output_settings_state", [&] { output_settings_state(world, work); }},
             {"restored_list", [&] { restored_list(world, work); }},
             {"empty_state_resets", [&] { empty_state_resets(world, work); }},
         };

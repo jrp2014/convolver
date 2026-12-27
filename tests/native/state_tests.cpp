@@ -124,7 +124,7 @@ struct Wire {
     }
 };
 std::vector<std::byte> read_again(const std::vector<std::byte>& bytes) {
-    return encode_host_state(decode_host_state(bytes, newest_state_version));
+    return encode_host_state(decode_host_state(bytes, HostBanks::read));
 }
 std::shared_ptr<const Configuration> one_path(std::vector<float> impulse, int rate = 48000) {
     return std::make_shared<const Configuration>(
@@ -233,7 +233,7 @@ void version_7_layout() {
     const auto wire = full_bank_wire().bytes;
     require(encode_host_state(state) == wire, "version-7 wire encoding");
     require(encoded_host_state_size(state) == wire.size(), "version-7 size counted");
-    const auto read = decode_host_state(wire, newest_state_version);
+    const auto read = decode_host_state(wire, HostBanks::read);
     require(read.bank && same_bank(*read.bank, *state.bank) && read.outputs == state.outputs &&
                 read.never_unfiltered == true && read.bypass && read.preset_name == "Evening" &&
                 read.settings && read.settings->gain_mode == GainMode::estimate &&
@@ -241,7 +241,7 @@ void version_7_layout() {
             "version-7 wire decoding");
     // The names come from the start alone, with none of the filters there.
     const auto start = std::span(wire).first(std::min(wire.size(), host_state_header_bytes));
-    const auto header = decode_host_state_header(start, wire.size(), newest_state_version);
+    const auto header = decode_host_state_header(start, wire.size(), HostBanks::read);
     require(header.bank == static_cast<const HostBankHead&>(*state.bank) &&
                 header.slots.size() == 3 && header.slots[0].name == "Room" && header.outputs &&
                 header.never_unfiltered == true && header.preset_name == "Evening",
@@ -252,7 +252,7 @@ void version_7_layout() {
           +[](const std::vector<std::byte>& b) { (void)decode_host_state_header(b, b.size()); }}) {
         try {
             refuse(wire);
-            throw std::runtime_error("a plug-in read version 7");
+            throw std::runtime_error("a plug-in read a bank");
         } catch (const NewerHostState&) {
         }
     }
@@ -265,7 +265,7 @@ void version_7_damage() {
         std::optional<std::vector<std::byte>> in_memory, streamed;
         if (bytes.size() == declared) {
             try {
-                in_memory = encode_host_state(decode_host_state(bytes, newest_state_version));
+                in_memory = encode_host_state(decode_host_state(bytes, HostBanks::read));
             } catch (const std::invalid_argument&) {
             }
         }
@@ -279,7 +279,7 @@ void version_7_damage() {
                     std::ranges::copy(left.first(part.size()), part.begin());
                     left = left.subspan(part.size());
                 },
-                newest_state_version));
+                HostBanks::read));
         } catch (const std::invalid_argument&) {
         }
         require(in_memory == streamed, "version-7 decoders disagree");
@@ -428,7 +428,7 @@ void version_7_fields() {
     const auto wire = full_bank_wire();
     const auto reads = [](const std::vector<std::byte>& bytes) {
         try {
-            (void)decode_host_state(bytes, newest_state_version);
+            (void)decode_host_state(bytes, HostBanks::read);
             return true;
         } catch (const std::invalid_argument&) {
             return false;
@@ -530,12 +530,12 @@ void version_7_fields() {
     };
     for (const std::uint32_t none : {0U, 2U, 4U, 256U, 129U, 144U, 640U})
         require(!reads(bare(none)), "flags that cannot be");
-    require(decode_host_state(bare(128), newest_state_version).never_unfiltered == false &&
-                decode_host_state(bare(128 | 256 | 4), newest_state_version).failed,
+    require(decode_host_state(bare(128), HostBanks::read).never_unfiltered == false &&
+                decode_host_state(bare(128 | 256 | 4), HostBanks::read).failed,
             "the box alone");
     auto more = bare(128);
     more.push_back(std::byte{0});
-    rejects([&] { (void)decode_host_state_header(more, more.size(), newest_state_version); });
+    rejects([&] { (void)decode_host_state_header(more, more.size(), HostBanks::read); });
 }
 // Each field at its least, greatest and default, and what the writer brings
 // into range rather than refuse to save.
@@ -558,7 +558,7 @@ void version_7_ranges() {
     state.preset_name = std::string(max_preset_name_bytes, 'p');
     state.settings = HostSettings{};
     const auto bytes = encode_host_state(state);
-    require(same_bank(*decode_host_state(bytes, newest_state_version).bank, bank),
+    require(same_bank(*decode_host_state(bytes, HostBanks::read).bank, bank),
             "every field at its ends");
     // The preset name's 204 bytes and the settings' 24 are in the room kept.
     require(largest_host_state_size(view_of(state)) == bytes.size() - 228 +
@@ -566,7 +566,7 @@ void version_7_ranges() {
                                                            (4 + max_output_name_bytes + 20),
             "with names at their longest only the outputs can grow");
     const auto header = decode_host_state_header(std::span(bytes).first(host_state_header_bytes),
-                                                 bytes.size(), newest_state_version);
+                                                 bytes.size(), HostBanks::read);
     require(header.slots.size() == 8 && header.slots[7].source.size() == max_slot_source_bytes,
             "the longest header fits in what a reader takes");
 
@@ -575,8 +575,7 @@ void version_7_ranges() {
     const auto stored = [&](double offset, HostLoudness loudness) {
         bank.slots[1].offset_db = offset;
         bank.slots[1].loudness = {loudness};
-        const auto read =
-            decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+        const auto read = decode_host_state(encode_host_state(bank_state(bank)), HostBanks::read);
         return std::pair(read.bank->slots[1].offset_db, read.bank->slots[1].loudness.front());
     };
     require(stored(-INFINITY, {}).first == -200, "an offset without end is saved at its limit");
@@ -598,14 +597,14 @@ void version_7_alone() {
     state.outputs = {{"", -3}};
     state.preset_name = "Name";
     const auto beside = encode_host_state(state);
-    auto read = decode_host_state(beside, newest_state_version);
-    require(decode_host_state_header(beside, beside.size(), newest_state_version).outputs,
+    auto read = decode_host_state(beside, HostBanks::read);
+    require(decode_host_state_header(beside, beside.size(), HostBanks::read).outputs,
             "the header of a state with output settings");
     HostState empty; // An empty instance can hold them too.
     empty.outputs = state.outputs;
     const auto only = encode_host_state(empty);
-    require(decode_host_state_header(only, only.size(), newest_state_version).outputs &&
-                decode_host_state(only, newest_state_version).outputs == state.outputs,
+    require(decode_host_state_header(only, only.size(), HostBanks::read).outputs &&
+                decode_host_state(only, HostBanks::read).outputs == state.outputs,
             "output settings alone");
     require(read.configuration && !read.bank && read.outputs == state.outputs &&
                 !read.never_unfiltered && read.preset_name == "Name" &&
@@ -613,28 +612,28 @@ void version_7_alone() {
             "a filter beside output settings");
     state.configuration.reset();
     state.list = full_bank().bank->slots[1].list;
-    read = decode_host_state(encode_host_state(state), newest_state_version);
+    read = decode_host_state(encode_host_state(state), HostBanks::read);
     require(read.list && !read.bank && list_identity(*read.list) == list_identity(*state.list),
             "a list beside output settings");
     HostBank bank;
     bank.playing = 2;
     bank.slots = {filter_slot(2, one_path({.5f}))};
-    read = decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+    read = decode_host_state(encode_host_state(bank_state(bank)), HostBanks::read);
     require(read.bank && read.bank->playing == 2 && !read.bank->partner, "one filter as slot C");
     bank = {};
     bank.delays_known = true;
     bank.slots = {filter_slot(0, one_path({.5f}))};
     bank.slots[0].offset_db = -6;
     bank.slots[0].delay_ms = 25;
-    read = decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+    read = decode_host_state(encode_host_state(bank_state(bank)), HostBanks::read);
     require(read.bank && read.bank->slots[0].offset_db == -6 && read.bank->slots[0].delay_ms == 25,
             "a filter alone keeps its offset and delay");
     bank.slots[0].offset_db = bank.slots[0].delay_ms = 0;
-    read = decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+    read = decode_host_state(encode_host_state(bank_state(bank)), HostBanks::read);
     require(read.bank && read.bank->delays_known, "a delay worked out to be nothing");
     bank.delays_known = false;
     bank.slots[0].loudness = {{HostLoudness::State::measured, -2}};
-    read = decode_host_state(encode_host_state(bank_state(bank)), newest_state_version);
+    read = decode_host_state(encode_host_state(bank_state(bank)), HostBanks::read);
     require(read.bank && read.bank->slots[0].loudness == bank.slots[0].loudness,
             "a filter alone keeps its loudness");
     // Nothing of version 7, nothing changed in what is written.
@@ -649,7 +648,7 @@ void version_7_packing() {
         state.configuration = *one_path(impulse);
         state.never_unfiltered = false;
         const auto bytes = encode_host_state(state);
-        const auto again = decode_host_state(bytes, newest_state_version);
+        const auto again = decode_host_state(bytes, HostBanks::read);
         require(again.configuration->paths[0].impulse.size() == impulse.size() &&
                     std::memcmp(again.configuration->paths[0].impulse.data(), impulse.data(),
                                 impulse.size() * 4) == 0,
@@ -759,11 +758,12 @@ void version_7_packed_alone() {
     require(host_state_size_error(bank_state(bank)).empty(), "80 MiB of floats, 40 MiB packed");
     bank.slots[0].name.clear();
     const auto bytes = encode_host_state(bank_state(bank));
-    const auto read = decode_host_state(bytes, newest_state_version);
+    const auto read = decode_host_state(bytes, HostBanks::read);
     require(read.configuration && host_state_size_error(read, newest_state_version).empty() &&
                 encoded_host_state_size(read) == bytes.size() && encode_host_state(read) == bytes,
             "still saved, and opened again");
-    require(!host_state_size_error(read).empty(), "a plug-in that reads version 6 refuses it");
+    require(!host_state_size_error(read).empty(),
+            "a plug-in, which does not take it packed yet, refuses it");
     HostState floats; // Sized as version 1 would write it.
     floats.configuration = *one_path(std::vector<float>(20U * 1024 * 1024, .1f));
     require(!host_state_size_error(floats, newest_state_version).empty(),
@@ -1008,7 +1008,7 @@ int main() {
             rejects([&] { (void)decode_host_state(bytes_bad); });
         }
         // PLUG-8: a newer state version is told apart from damaged state.
-        for (const unsigned char format : std::to_array<unsigned char>({7, 0xff})) {
+        for (const unsigned char format : std::to_array<unsigned char>({8, 0xff})) {
             const auto newer =
                 std::to_array<unsigned char>({0x43, 0x4e, 0x56, 0x53, format, 0, 0, 0, 0, 0, 0, 0});
             try {

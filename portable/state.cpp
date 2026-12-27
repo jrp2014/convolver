@@ -647,10 +647,17 @@ bool storable_host_list(const HostList& list, bool validated) {
         return false;
     }
 }
-Advice host_state_size_error(const HostState& whole, std::uint32_t newest) {
-    const auto state = view_of(whole);
+Advice host_state_size_error(const HostState& state, std::uint32_t newest) {
+    return host_state_size_error(view_of(state), newest);
+}
+Advice host_state_size_error(HostStateView state, std::uint32_t newest) {
+    const auto largest = says_version_7(state) ? largest_host_state_size(state) : 0;
+    if (largest <= max_host_state_bytes && !state.bank) {
+        // The filter on its own, below: a later project may hold it so.
+        state.outputs = nullptr;
+        state.never_unfiltered.reset();
+    }
     if (says_version_7(state)) {
-        const auto largest = largest_host_state_size(state);
         if (largest <= max_host_state_bytes)
             return {};
         const bool several = state.bank && state.bank->slots.size() > 1;
@@ -903,9 +910,23 @@ std::vector<HostOutputSettings> read_outputs(Reader& r) {
     check_outputs(outputs);
     return outputs;
 }
+// Whether a bank is one filter whose slot says nothing an earlier version
+// could not, its loudness aside.
+template <class Slot> bool plain(const HostBankHead& bank, const std::vector<Slot>& slots) {
+    const HostSlotHead& s = slots.front();
+    return slots.size() == 1 && bank == HostBankHead{} &&
+           s == plain_slot(s.kind == HostSlotHead::Kind::list);
+}
+// EDGE-4: nothing plays a bank yet, so no plug-in or tool takes one.
+detail::AdvisedError<NewerHostState> newer_bank() {
+    return detail::AdvisedError<NewerHostState>(
+        {.problem = "it holds filters to compare, which this version of Convolver cannot play",
+         .fix = "Update Convolver to load it."});
+}
 // Everything before the filter, or version 7's output settings, for both
-// decoders. `version` is the newest to read.
-HostStateHeader read_header(Reader& r, std::uint32_t version) {
+// decoders.
+HostStateHeader read_header(Reader& r, HostBanks banks) {
+    constexpr auto version = newest_state_version;
     if (r.word() != magic)
         throw std::invalid_argument("it was not saved by Convolver");
     const auto format = r.word();
@@ -974,17 +995,20 @@ HostStateHeader read_header(Reader& r, std::uint32_t version) {
         header.never_unfiltered = (flags & never_unfiltered_ticked) != 0;
     if (flags & slots_flag)
         read_slots(r, header);
+    // Before a filter is read, though its loudness may still make one a bank.
+    if (banks == HostBanks::refuse && header.bank && !plain(*header.bank, header.slots))
+        throw newer_bank();
     return header;
 }
 } // namespace
 HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size,
-                                         std::uint32_t newest) {
+                                         HostBanks banks) {
     if (size > max_host_state_bytes)
         throw std::length_error(too_large());
     if (start.size() > size)
         throw std::invalid_argument("host state header beyond the state");
     Reader r{start.first(std::min(start.size(), host_state_header_bytes))};
-    auto header = read_header(r, newest);
+    auto header = read_header(r, banks);
     // With no filter the state ends with its header, as decode_host_state()
     // requires.
     const auto read = std::min(start.size(), host_state_header_bytes) - r.left;
@@ -1085,10 +1109,8 @@ std::shared_ptr<const HostList> read_list(Reader& r, std::vector<HostLoudness>* 
 // Whether a bank is one filter that says nothing about itself, which
 // HostState holds as its configuration or list.
 bool plain(const HostBank& bank) {
-    const auto& s = bank.slots.front();
-    return bank.slots.size() == 1 && static_cast<const HostBankHead&>(bank) == HostBankHead{} &&
-           static_cast<const HostSlotHead&>(s) == plain_slot(s.list != nullptr) &&
-           std::ranges::all_of(s.loudness,
+    return plain(bank, bank.slots) &&
+           std::ranges::all_of(bank.slots.front().loudness,
                                [](const HostLoudness& l) { return l == HostLoudness{}; });
 }
 void read_version_7(Reader& r, HostStateHeader& header, HostState& state) {
@@ -1119,8 +1141,8 @@ void read_version_7(Reader& r, HostStateHeader& header, HostState& state) {
     else
         state.list = bank.slots.front().list;
 }
-HostState decode(Reader& r, std::uint32_t newest) {
-    auto header = read_header(r, newest);
+HostState decode(Reader& r, HostBanks banks) {
+    auto header = read_header(r, banks);
     HostState state;
     state.bypass = header.bypass;
     state.failed = header.failed;
@@ -1133,21 +1155,23 @@ HostState decode(Reader& r, std::uint32_t newest) {
     read_version_7(r, header, state); // Nothing for an earlier version.
     if (r.left)
         throw std::invalid_argument(more_than_needed);
+    if (banks == HostBanks::refuse && state.bank)
+        throw newer_bank();
     state.validated_list = state.list; // read_filter() validated each filter.
     return state;
 }
 } // namespace
-HostState decode_host_state(std::span<const std::byte> bytes, std::uint32_t newest) {
+HostState decode_host_state(std::span<const std::byte> bytes, HostBanks banks) {
     if (bytes.size() > max_host_state_bytes)
         throw std::length_error(too_large());
     Reader r{bytes};
-    return decode(r, newest);
+    return decode(r, banks);
 }
-HostState decode_host_state(std::size_t size, const HostStateRead& read, std::uint32_t newest) {
+HostState decode_host_state(std::size_t size, const HostStateRead& read, HostBanks banks) {
     if (size > max_host_state_bytes)
         throw std::length_error(too_large());
     Reader r{{}, &read, size};
-    return decode(r, newest);
+    return decode(r, banks);
 }
 // In state.cpp, beside the codec it matches, so the state's fuzz target
 // needs nothing of HostFilter (CI-34).

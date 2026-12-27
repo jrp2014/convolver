@@ -57,7 +57,8 @@ optimization in every adapter.
 Contents: [loading and failure](#loading-and-failure) ·
 [scope of each change](#scope-of-each-change) ·
 [initial restoration and live replacement](#initial-restoration-and-live-replacement) ·
-[bypass](#bypass) · [settings](#settings) · [channel layouts](#channel-layouts) ·
+[bypass](#bypass) · [settings](#settings) ·
+[output settings](#output-settings) · [channel layouts](#channel-layouts) ·
 [replacement and threads](#replacement-and-threads) · [format notes](#format-notes).
 Failure reasons and what the Status and the log say are in
 [plug-in diagnostics](plugin-diagnostics.md); saved state and preset files
@@ -561,6 +562,7 @@ place.
 | Change | What it does | What must stay unchanged |
 | --- | --- | --- |
 | Gain, Mix, Gain mode or a calculated gain; bypass | Updates the value and ramps: `set_gain_db()`, `set_mix()`, `set_gain_mode()`, `update_gains()`, `set_bypass()` | The filter, its history, the latency and the tail |
+| An output's trim, polarity, mute, solo or delay; **Never play unfiltered sound** | Gives the processor a new set and ramps, or crossfades a delay: `set_outputs()`, `set_never_unfiltered()` ([output settings](#output-settings)) | The filter, its history, the latency, the settings and every other output |
 | Filter name, diagnostics, the window | Updates what is shown only | Everything the audio thread uses |
 | A different filter | Prepares it off the audio thread and crossfades (`HostProcessor::replace`, [replacement and threads](#replacement-and-threads)) | The settings and the latency |
 | The filter already playing, in restored state or a preset | Keeps the processor (`HostProcessor::keep()`, below); the state's settings take their rows | The filter, its history, the latency and the tail |
@@ -707,6 +709,10 @@ What decides is what plays (`dry_signal_rule()` in `host.hpp`):
   saved failure record no counts, and nothing shows that the failed filter
   was not a crossover. An untouched instance passes its input, and a failed
   replacement keeps the previous filter with its own rule.
+
+- **Never play unfiltered sound is ticked** (EDGE-20): no dry signal,
+  whatever plays (`HostDrySignal::chosen`), so an empty instance is silent
+  too. Where a reason above holds as well, Status and the log give that one.
 
 Each prepared filter carries the answer: `HostPlayback` holds the
 configuration and whether it has a dry signal, and `HostFilter::activation()`,
@@ -1113,6 +1119,60 @@ and words its notes alike.
   systems' window tests. The Linux view:
   `manual-from-window` in `vst3.editor`, and a step of the window journey in
   both window programs (`tests/window/faces_test.py`).
+
+## Output settings
+
+EDGE-20 ([design](../project/plans/2026-12-26-outputs-panel.md)). Each instance
+holds its outputs' settings (name, trim, delay, polarity, mute), the outputs
+soloed and **Never play unfiltered sound** in `HostFilter` (`HostOutputs`,
+`outputs()`), because LV2 has no `HostInstance`. No window sets them yet: they
+arrive with a project or a preset.
+
+- **They belong to the output number,** not to the filter, as they describe
+  the speaker wired to each. A filter with fewer outputs keeps the rest for
+  the next one.
+- **Every processor has them before it plays.** `HostFilter::start()` and
+  `load()` give them, so no adapter does, but for a processor that it builds
+  itself: `HostInstance` calls `give_outputs()` for one built for a new
+  Latency, and LV2 for the silent one it plays after a failed start.
+- **What comes with a filter waits for the filter before to go.** Until the
+  crossfade ends, no output gets louder or changes its delay or polarity, and
+  **Never play unfiltered sound** stays on, so a crossover on its way out
+  never loses a mute it needs. An output with a delay, before or after, waits
+  for that many frames more, as its delay still holds the old filter's sound.
+  What gets quieter does so at once. The same
+  holds for a change the user makes meanwhile; with no filter on its way in,
+  or when a state holds the filter already playing, all of it starts at once.
+  `load()` gives the settings before the filter, with the publication they
+  belong to (`HostProcessor::set_outputs()`), because the audio thread may
+  take the filter before `load()` returns. At Latency 0 a mute that arrives
+  with its filter ramps down over 1.33 ms while that filter fades in, so the
+  filter is heard at up to −24 dB for about a millisecond. In the same way, a
+  state that ticks the box and lifts a mute on the filter already playing can
+  let the unfiltered signal through at up to −12 dB while the two ramps cross.
+- **A state without them leaves the instance's alone,** as jrp decided on
+  26 December 2026: a protective mute comes before an exact undo. The same
+  holds for **Never play unfiltered sound** by itself. Only a session that a
+  VST3 host opens (`HostRequestKind::session`) starts afresh.
+- **What a state records is obeyed,** a lifted mute or the box unticked
+  included, because the Audio Unit and LV2 cannot tell a preset from a project
+  that must reopen as saved. `outputs_note()` then names what it lifted, and
+  says when settings were kept for a filter that feeds its outputs
+  differently, and so does the log's line for the request.
+- **Solo is never saved.** It lasts until it is cleared, through every other
+  request, or until a session is opened.
+- **A change that could not be saved is refused.** `set_outputs()` and
+  `set_never_unfiltered()` return why, changing nothing: a value out of range,
+  or a filter so large that the project would pass 64 MiB with them. A
+  restored state is refused in the same way when the settings the instance
+  keeps would not fit beside it.
+- **LV2 saves no file path beside them**, because an earlier LV2 plug-in
+  would play that file without its mutes
+  ([version 7](plugin-state-format.md#version-7)).
+
+`native.output_settings` checks these rules on the shared code, and the
+`output_settings_state` case of `vst3.adapter`, `lv2.adapter` and `au.adapter`
+checks that each format saves, restores and plays them.
 
 ## Channel layouts
 

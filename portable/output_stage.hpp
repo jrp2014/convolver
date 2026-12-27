@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -33,24 +34,42 @@ class OutputStage {
     OutputStage(std::size_t outputs, std::size_t most_delay, std::size_t chunk, std::size_t ramp,
                 std::size_t crossfade)
         : most_delay_(most_delay), size_(most_delay + chunk), ramp_(ramp), crossfade_(crossfade),
-          channels_(outputs), line_(outputs * size_) {
-        for (auto& set : sets_)
-            set.resize(outputs);
+          given_(outputs), held_(outputs), channels_(outputs), line_(outputs * size_),
+          alone_(most_delay) {
+        for (auto& set : sets_) {
+            set.plays.resize(outputs);
+            set.held.resize(outputs);
+        }
     }
 
     // Control side, one call at a time: what every output plays from the
     // audio thread's next call, all of them from the same frame. Outputs past
     // the end of `plays` are neutral, and any past the processor's are
     // ignored. Never waits, allocates or fails.
-    void set(std::span<const HostOutputPlay> plays) noexcept {
+    // `after`: the publication these come with. Until the audio thread plays
+    // it alone and no delay can still read what came before, each output
+    // keeps the delay and polarity it has and only gets quieter, so the
+    // filters before never lose a mute or a trim of theirs. `heard`: the last
+    // publication for which that held of every output, or one before it.
+    // 0, for a processor's first filter: nothing waits.
+    void set(std::span<const HostOutputPlay> plays, std::uint64_t after,
+             std::uint64_t heard) noexcept {
         auto& to = sets_[back_];
+        to.after = after;
+        // Worked out here, from every set given, as the audio thread may miss
+        // one whose filter it plays.
+        const bool given_heard = heard >= given_after_;
+        given_after_ = after;
         bool delayed = false;
-        for (std::size_t c = 0; c < to.size(); ++c) {
+        for (std::size_t c = 0; c < given_.size(); ++c) {
+            held_[c] = given_heard ? given_[c] : quieter(held_[c], given_[c]);
             const auto play = c < plays.size() ? plays[c] : HostOutputPlay{};
             // A factor that is not a number is silence, never full level.
-            to[c] = {std::isfinite(play.gain) ? std::clamp(play.gain, -1., 1.) : 0.,
-                     std::min(play.delay, most_delay_)};
-            delayed = delayed || to[c].delay;
+            given_[c] = {std::isfinite(play.gain) ? std::clamp(play.gain, -1., 1.) : 0.,
+                         std::min(play.delay, most_delay_)};
+            to.plays[c] = given_[c];
+            to.held[c] = quieter(held_[c], given_[c]);
+            delayed = delayed || given_[c].delay;
         }
         if (delayed)
             tail_.store(most_delay_, std::memory_order_relaxed);
@@ -67,29 +86,70 @@ class OutputStage {
 
     // Audio side.
 
-    // At the start of a call: the newest set, if there is one. `at_once`,
+    // At the start of a call: the newest set, if there is one. `playing`: the
+    // newest publication that plays alone, or the one it replaces. `at_once`,
     // before any audio since construction or reset(): with nothing to ramp
     // from, its values play from the first frame.
-    void adopt(bool at_once) noexcept {
+    void adopt(bool at_once, std::uint64_t playing) noexcept {
+        if (at_once)
+            alone_ = most_delay_; // The line holds silence.
         if (offered_.load(std::memory_order_relaxed) & fresh) {
             front_ = offered_.exchange(front_, std::memory_order_acq_rel) & index;
+            const auto& set = sets_[front_];
+            holding_ = false;
             for (std::size_t c = 0; c < channels_.size(); ++c) {
                 auto& channel = channels_[c];
-                const auto& play = sets_[front_][c];
-                if (play.gain != channel.target) {
-                    channel.from = channel.gain;
-                    channel.target = play.gain;
-                    channel.ramping = ramp_;
-                }
-                channel.wanted = play.delay;
+                channel.wait = std::max({channel.delay, channel.next, channel.wanted,
+                                         set.held[c].delay, set.plays[c].delay});
+                channel.held = set.after > playing || (set.after && alone_ < channel.wait);
+                holding_ = holding_ || channel.held;
+                aim(channel, channel.held ? set.held[c] : set.plays[c]);
             }
             if (!writing_) {
                 writing_ = true;
                 filled_ = 0;
             }
         }
-        if (at_once)
+        if (at_once) {
+            release(true, playing);
             settle();
+        }
+    }
+    // Before each chunk: whether one filter plays alone, `playing`, and has
+    // since the last chunk. The outputs whose line it has filled as far as a
+    // delay reads play what their set gives them. Returns how many frames
+    // pass before another one does, for the chunk to end there.
+    std::size_t release(bool alone, std::uint64_t playing) noexcept {
+        counting_ = alone;
+        if (!alone)
+            alone_ = 0;
+        std::size_t frames = std::numeric_limits<std::size_t>::max();
+        const auto& set = sets_[front_];
+        if (!holding_ || !alone || set.after > playing)
+            return frames;
+        holding_ = false;
+        for (std::size_t c = 0; c < channels_.size(); ++c) {
+            auto& channel = channels_[c];
+            if (!channel.held)
+                continue;
+            if (alone_ >= channel.wait) {
+                channel.held = false;
+                aim(channel, set.plays[c]);
+            } else {
+                holding_ = true;
+                frames = std::min(frames, channel.wait - alone_);
+            }
+        }
+        return frames;
+    }
+    // Whether any set was taken, so that a filter's last frame matters.
+    bool used() const noexcept {
+        return writing_;
+    }
+    // Whether the longest delay reads nothing from before the filter that
+    // plays alone.
+    bool clear() const noexcept {
+        return alone_ == most_delay_;
     }
     // The stream starts again: no history, and nothing left to ramp.
     void reset() noexcept {
@@ -168,6 +228,8 @@ class OutputStage {
         position_ = (position_ + n) % size_;
         if (writing_)
             filled_ = std::min(most_delay_, filled_ + n);
+        if (counting_)
+            alone_ = std::min(most_delay_, alone_ + n);
     }
 
   private:
@@ -179,6 +241,10 @@ class OutputStage {
         // and for the line to hold that much of what played.
         std::size_t delay = 0, next = 0, wanted = 0;
         std::size_t fading = 0; // Frames until `next` alone plays.
+        // Whether it still plays its set's `held`, and for how many frames a
+        // filter must have played alone before that ends.
+        bool held = false;
+        std::size_t wait = 0;
         bool settled() const noexcept {
             return !ramping && !fading && wanted == delay;
         }
@@ -189,6 +255,20 @@ class OutputStage {
         double gain, share;
         std::size_t delay, before;
     };
+    // What `now` plays, no louder than `limit` lets it be.
+    static HostOutputPlay quieter(HostOutputPlay now, const HostOutputPlay& limit) noexcept {
+        if (std::abs(limit.gain) < std::abs(now.gain))
+            now.gain = std::copysign(limit.gain, now.gain);
+        return now;
+    }
+    void aim(Channel& channel, const HostOutputPlay& play) const noexcept {
+        if (play.gain != channel.target) {
+            channel.from = channel.gain;
+            channel.target = play.gain;
+            channel.ramping = ramp_;
+        }
+        channel.wanted = play.delay;
+    }
     Frame step(Channel& channel, std::size_t t) const noexcept {
         // std::lerp stays between its ends and reaches each exactly.
         if (channel.ramping) {
@@ -213,7 +293,7 @@ class OutputStage {
     }
     // The stream starts: what came before it is silence, which the line holds.
     void settle() noexcept {
-        filled_ = most_delay_;
+        filled_ = alone_ = most_delay_;
         for (auto& channel : channels_) {
             channel.gain = channel.target;
             channel.delay = channel.wanted;
@@ -227,10 +307,17 @@ class OutputStage {
     // `fresh` while the audio thread has not taken it.
     static constexpr std::uint8_t index = 3, fresh = 4;
     static_assert(std::atomic<std::uint8_t>::is_always_lock_free);
-    std::array<std::vector<HostOutputPlay>, 3> sets_;
+    struct Set {
+        std::vector<HostOutputPlay> plays, held; // `held` first, as set() says.
+        std::uint64_t after = 0;
+    };
+    std::array<Set, 3> sets_;
     std::uint8_t back_ = 0, front_ = 1; // Control side's, audio thread's.
     std::atomic<std::uint8_t> offered_{2};
     std::atomic<std::size_t> tail_{0};
+    // Control side: the last set given, and what the outputs hold before it.
+    std::vector<HostOutputPlay> given_, held_;
+    std::uint64_t given_after_ = 0;
     std::vector<Channel> channels_;
     // `size_` frames for each output, whose next one goes to `position_`.
     std::vector<float> line_;
@@ -239,5 +326,9 @@ class OutputStage {
     // and how many frames before `position_` it holds, up to the longest delay.
     bool writing_ = false;
     std::size_t filled_ = 0;
+    // For how many of them, up to the longest delay, one filter has played
+    // alone; whether it does now; and whether any channel is `held`.
+    std::size_t alone_;
+    bool counting_ = true, holding_ = false;
 };
 } // namespace convolver::detail
