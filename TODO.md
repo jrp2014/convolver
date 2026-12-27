@@ -191,9 +191,11 @@ and preserves its
   the window, host automation and program lists (VST3-2). A filter replaced
   during playback already waits until it can play without a gap, and the
   engine holds two filters, matched in level and time. Projects and presets
-  keep both, and `convolver-preset --bank` makes such a preset.
-  **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
-  window with **No filter**, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  keep both, `convolver-preset --bank` makes such a preset, and the macOS and
+  Windows windows add, switch, match and remove one, or compare with **No
+  filter**.
+  **Remains:** Before/Now for Auto-Reload, the other filter's curve in
+  Response, the Linux window's rows, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
@@ -334,6 +336,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but only the macOS and Windows windows can tick it | EDGE-20 (Linux and LV2) | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change them | EDGE-20 (Linux window) | [Line up speakers while listening](docs/use/line-up-speakers.md) |
+| On Linux, and in LV2, two filters to compare play as a project or preset holds them, but nothing there switches between them | EDGE-4 (Linux window), VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

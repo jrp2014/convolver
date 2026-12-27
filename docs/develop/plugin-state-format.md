@@ -137,9 +137,10 @@ unfiltered sound**, with 16-bit and 24-bit samples stored at their own size.
 Every plug-in and `convolver-preset` read and write the output settings and
 the tick, beside one filter, one list or none
 ([what a plug-in does with them](plugin-contract.md#output-settings)).
-They also play and write a bank of one or two filters or lists, in any slots
+They also play and write a bank of one or two filters or lists, or of one with
+**No filter**, in any slots
 ([restoring and saving a pair](plugin-contract.md#restoring-and-saving-a-pair)).
-**A bank that holds more, or No filter, is refused as newer**
+**A bank that holds more is refused as newer**
 (`NewerHostState`, `plays_bank()`), as nothing chooses among those yet. The
 codec reads one only for a caller that passes `HostBanks::read`. The rest of
 the design is in the

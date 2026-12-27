@@ -514,6 +514,16 @@ each read back from the plug-in; what is typed out of range, and Escape; each
 question answered both ways; and the box. It keeps pictures of the panel
 (`…-outputs`, `…-solo` and `…-adjusted` beside `vst3-editor`).
 
+EDGE-4: `comparison()`, in both windows' tests, compares two filters as a user
+does: the second added, each side pressed with the pointer and the keyboard,
+Match levels, a name typed and cancelled, the reference mark, a file that is
+refused, a plug-in out of reach, the removal with the Gain it leaves, Put Back
+and No filter. It checks that nothing is cut, overlaps or moves as they switch,
+and that the host may close the window under a question or its own switch. It
+keeps pictures (`…-comparison`, `…-comparison-b` and `…-comparison-kept`). `window_comparison_edits`
+in `vst3.adapter` checks the way from the window to the processor and the host,
+and `window_comparison` in `au.adapter` the Audio Unit's.
+
 PLUG-119: with nothing loaded, both windows' tests check the box's words,
 its two buttons side by side, the examples Try an Example lists and that
 Response has nothing to choose (on Windows in the main window test, which
