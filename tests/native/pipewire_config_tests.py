@@ -205,7 +205,9 @@ def usage():
         ['--pipewire-config', cfg, '--warnings-as-errors'],
     ):
         out, err = call(args, 2)
-        assert not out and 'error' in err, (args, err)
+        # DIAG-56: the problem and a fix, without the usage text.
+        assert not out and err.startswith('convolver: error: ') and '\n  Fix: ' in err, (args, err)
+        assert 'Usage:' not in err, (args, err)
     out, _ = call(['--pipewire-config', cfg, '--help'], 0)
     assert '--pipewire-config FILTER' in out, out
 

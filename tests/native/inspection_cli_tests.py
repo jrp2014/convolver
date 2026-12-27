@@ -26,6 +26,17 @@ def call(args, code, cwd=None):
     return p
 
 
+def usage_error(args, problem):
+    """DIAG-56: a mistake on the command line is reported as rendering
+    reports one: the problem and a fix, exit status 2, no usage text and no
+    report."""
+    p = call(args, 2)
+    text = p.stderr.decode().replace('\r\n', '\n')  # Windows writes text-mode newlines as CRLF.
+    assert text.startswith(f'convolver: error: {problem}\n'), (args, text)
+    assert '\n  Fix: ' in text and 'Usage:' not in text and not p.stdout, (args, text, p.stdout)
+    return text
+
+
 def report(args, code=0, cwd=None):
     p = call([*args, '--json'], code, cwd)
     text = p.stdout.decode('utf-8')
@@ -262,12 +273,18 @@ def response_reports():
         text = call(['--inspect', str(d / 'list.txt'), '--all-configurations', '--response'], 1).stdout.decode()
         assert 'response not analysed: the report has an error, so no filter is kept for analysis' in text, text
         assert 'response not analysed: the coefficients were not verified' in text, text
-        for args in (
-            ['--validate', str(d / 'room.cfg'), '--response'],
-            ['--inspect', str(d / 'room.cfg'), '--syntax-only', '--response'],
-            ['--pipewire-config', str(d / 'room.cfg'), '--response'],
+        for args, problem in (
+            (['--validate', str(d / 'room.cfg'), '--response'], '--response cannot be used with --validate'),
+            (
+                ['--inspect', str(d / 'room.cfg'), '--syntax-only', '--response'],
+                '--response and --syntax-only cannot be used together',
+            ),
+            (
+                ['--pipewire-config', str(d / 'room.cfg'), '--response'],
+                '--response cannot be used with --pipewire-config',
+            ),
         ):
-            assert b'--response' in call(args, 2).stderr, args
+            usage_error(args, problem)
 
 
 def decay_ends():
@@ -534,23 +551,46 @@ def main():
         call(['--validate', str(d / 'abs.cfg'), '--warnings-as-errors'], 0)
         (d / 'abs.cfg').unlink()
 
-        # Usage errors exit 2 without a report.
+        # Usage errors exit 2 without a report, each naming what is wrong.
         cfg = str(d / 'room.cfg')
-        for args in (
-            ['--inspect', cfg, '--validate', cfg],
-            ['--inspect'],
-            ['--inspect', cfg, '--output', str(d / 'x.wav')],
-            ['--validate', cfg, '--input', cfg],
-            ['--inspect', cfg, '--keep-latency'],
-            ['--inspect', cfg, '--all-configurations', '--sample-rate', '48000'],
-            ['--inspect', cfg, '--all-configurations', '--syntax-only'],
-            ['--inspect', cfg, '--profile', 'roon'],
-            ['--inspect', cfg, '--block-size', '1048577'],
-            ['--inspect', '-'],
-            ['--inspect', cfg, '--fft-wisdom', cfg],
+        other = '--inspect, --validate or --pipewire-config'
+        for args, problem in (
+            (['--inspect', cfg, '--validate', cfg], '--inspect and --validate cannot be used together'),
+            (['--validate', cfg, '--validate', cfg], '--validate is given twice'),
+            (['--inspect'], '--inspect needs a filter'),
+            (['--json', '--validate'], '--validate needs a filter'),
+            (['--inspect', ''], '--inspect needs a filter'),
+            (['--inspect', cfg, '--output', str(d / 'x.wav')], f'--output is not an option of {other}'),
+            (['--validate', cfg, '--input', cfg], f'--input is not an option of {other}'),
+            (['--inspect', cfg, '--keep-latency'], f'--keep-latency is not an option of {other}'),
+            (['--inspect', cfg, '--fft-wisdom', cfg], f'--fft-wisdom is not an option of {other}'),
+            (
+                ['--inspect', cfg, '--all-configurations', '--sample-rate', '48000'],
+                '--all-configurations cannot be used with --sample-rate, --input-channels or --output-channels',
+            ),
+            (
+                ['--inspect', cfg, '--all-configurations', '--syntax-only'],
+                '--all-configurations and --syntax-only cannot be used together',
+            ),
+            (['--inspect', cfg, '--profile', 'roon'], '--profile roon is not a profile'),
+            (['--inspect', cfg, '--profile'], '--profile needs a value'),
+            (
+                ['--inspect', cfg, '--block-size', '1048577'],
+                '--block-size 1048577 is not a whole number from 0 to 1048576',
+            ),
+            (['--inspect', cfg, '--sample-rate', '48k'], '--sample-rate 48k is not a whole number from 1 to 768000'),
+            (['--inspect', cfg, '--input-channels', '0'], '--input-channels 0 is not a whole number from 1 to 256'),
+            (['--inspect', cfg, '--raw-filter-format', 'float'], 'unsupported raw filter format: float'),
+            (['--inspect', '-'], "--inspect cannot read the filter from standard input ('-')"),
         ):
-            p = call(args, 2)
-            assert not p.stdout.startswith(b'{'), args
+            usage_error(args, problem)
+        # The fix gives an example with the option's own name.
+        assert 'such as --block-size 512.' in usage_error(
+            ['--inspect', cfg, '--block-size', 'x'], '--block-size x is not a whole number from 0 to 1048576'
+        )
+        # An option given twice keeps its last value, as in rendering.
+        twice = report(['--inspect', cfg, '--block-size', '64', '--block-size', '128'])
+        assert twice['configurations'][0]['timing']['latency_frames'] == 128, twice
         # Unreadable configuration: a report with a diagnostic, exit 1.
         r = report(['--inspect', str(d / 'none.cfg')], 1)
         assert r['diagnostics'][0]['code'] == 'unreadable'

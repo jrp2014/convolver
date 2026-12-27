@@ -494,7 +494,10 @@ statuses:
 | `2` | Incorrect command-line usage: a missing argument, an unknown option, an option value the tool does not take, or options that cannot be used together |
 
 Status 2 means the command line itself is wrong, whatever the files hold;
-status 1 means the command was understood and the work failed.
+status 1 means the command was understood and the work failed. In every
+mode of `convolver` a mistake on the command line names what is wrong and
+gives a fix, without the list of options, which `--help` after the mode
+prints (`convolver --inspect --help`, `convolver --compare --help`).
 
 Every failure prints its reason on standard error
 ([reading Convolver's messages](troubleshooting.md#reading-convolvers-messages)).
