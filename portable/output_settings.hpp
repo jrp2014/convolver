@@ -67,9 +67,11 @@ std::string soloed_words(const HostOutputs&);
 // What a load that turns `before` into `after` should tell the user
 // (HostFilter::outputs_note()): a mute or the protection it lifts, and
 // settings that `kept` left alone while the filter that plays, once `from`
-// and now `to` (null for none), feeds its outputs differently.
-std::string outputs_load_note(const HostOutputs& before, const HostOutputs& after,
-                              const Configuration* from, const Configuration* to, bool kept);
+// and now `to` (null for none), feeds its outputs differently; with what was
+// `unread` of earlier loads and still holds.
+HostOutputsNote outputs_load_note(const HostOutputsNote& unread, const HostOutputs& before,
+                                  const HostOutputs& after, const Configuration* from,
+                                  const Configuration* to, bool kept);
 // For the log, a sentence for each output that changed, for solo and for the
 // protection; empty when nothing did.
 std::string outputs_changed_line(const HostOutputs& before, const HostOutputs& after, int rate);

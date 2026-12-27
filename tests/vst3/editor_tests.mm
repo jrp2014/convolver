@@ -2217,6 +2217,10 @@ void outputs_panel(const std::filesystem::path& picture) {
     // Reset asks first, in a sheet; Cancel leaves everything.
     const auto answer = [&](NSUInteger button) {
         require(s.question != nil, "outputs: no question");
+        // One asked from the answer to another shows once that has gone.
+        for (int i = 0; i < 100 && host.attachedSheet != s.question.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(host.attachedSheet == s.question.window, "outputs: the question did not show");
         [s.question.buttons[button] performClick:nil];
         for (int i = 0; i < 100 && (s.question || host.attachedSheet); ++i)
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);

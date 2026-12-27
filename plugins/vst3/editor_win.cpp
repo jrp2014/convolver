@@ -1044,6 +1044,8 @@ void Editor::forget_controls() {
     tab_shown_ = {};
     line_shown_ = {};
     refused_ = {};
+    refusal_kept_ = false;
+    polarity_output_.reset();
     outputs_typed_ = nullptr;
     outputs_unwritten_ = false;
     adjust_box_ = {};
@@ -4454,7 +4456,8 @@ bool Editor::output_command(int id, int code, HWND control) {
             outputs_typed_ = control;
         else if (code == EN_KILLFOCUS && control == outputs_typed_) {
             apply_output_box(control);
-            refusal_kept_ = !refused_.empty();
+            // Tab is an action of its own.
+            refusal_kept_ = !refused_.empty() && GetKeyState(VK_TAB) >= 0;
         }
         return true;
     }

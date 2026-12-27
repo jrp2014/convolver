@@ -1160,7 +1160,9 @@ the VST3 plug-in and the Audio Unit also take their window's edits
   included, because the Audio Unit and LV2 cannot tell a preset from a project
   that must reopen as saved. `outputs_note()` then names what it lifted, and
   says when settings were kept for a filter that feeds its outputs
-  differently, and so does the log's line for the request.
+  differently. It stays until the window's reader dismisses it, joined by
+  what later loads lift and without what they undo. The log's line for the
+  request says only what that request did (`outputs_load_note()`).
 - **Solo is never saved.** It lasts until it is cleared, through every other
   request, or until a session is opened.
 - **A change that could not be saved is refused.** `set_outputs()` and

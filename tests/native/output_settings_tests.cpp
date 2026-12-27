@@ -211,6 +211,7 @@ void what_a_load_changes() {
         i.load(HostState{}, kind);
         require(kept(), "a state with no filter");
         i.load(state(straight()), kind);
+        i.core.filter.outputs_note_read();
     }
     // Only what a state records is changed: here the box alone, then the
     // settings alone.
@@ -236,8 +237,25 @@ void what_a_load_changes() {
             "a lifted mute is named: " + i.core.filter.outputs_note());
     require_text(i.log(), "The project or preset unmuted Out 1, Left treble. Speaker settings: "
                           "Out 1: \u22121.0 dB. Soloed: Out 1; Out 3.");
+    // Unread, it outlives a load with nothing to say, and joins the next's.
+    // A mute that is back is no longer news.
+    i.core.filter.outputs_note_read();
+    require(i.core.set_never_unfiltered(true).empty() &&
+                i.core.set_outputs({muted(), muted()}).empty(),
+            "two mutes");
+    i.load(state(straight(), Outputs{{}, muted()}));
+    i.load(state(straight()));
+    require(i.core.filter.outputs_note() == "The project or preset unmuted Out 1." &&
+                i.core.filter.outputs_load_note().empty(),
+            "an unread note after another load: " + i.core.filter.outputs_note());
+    i.load(state(straight(), Outputs{muted(), {}}, false));
+    require(i.core.filter.outputs_note().starts_with(
+                "The project or preset unmuted Out 2. The project or preset turned Never"),
+            "notes joined: " + i.core.filter.outputs_note());
     // A project the host opens starts afresh, but for what it records.
+    i.core.set_soloed({0, 2});
     i.load(state(straight()), HostRequestKind::session);
+    require(i.core.filter.outputs_note().empty(), "a note after a session");
     require(i.core.filter.outputs() == HostOutputs{} && settled(i.playing()) == Levels(4, 1),
             "a session that says nothing");
     i.load(state(straight(), mine, true), HostRequestKind::session);
@@ -551,6 +569,7 @@ void another_routing() {
                 "The speaker settings stay as they were (Out 1: muted; Out 6: \u22123.0 dB). This "
                 "filter feeds its outputs differently, so check them.",
             i.core.filter.outputs_note());
+    i.core.filter.outputs_note_read();
     // A route of no gain feeds nothing.
     auto same = crossover();
     same.paths[0].inputs.push_back({3, 0});

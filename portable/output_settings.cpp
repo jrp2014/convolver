@@ -266,26 +266,51 @@ std::string soloed_words(const HostOutputs& outputs) {
     return joined(names, "; ");
 }
 
-std::string outputs_load_note(const HostOutputs& before, const HostOutputs& after,
-                              const Configuration* from, const Configuration* to, bool kept) {
-    if (!kept) // A project the host opens starts afresh.
-        return {};
+namespace {
+std::string note_text(const HostOutputsNote& note, const HostOutputs& after) {
     std::vector<std::string> notes;
-    std::vector<std::string> unmuted;
-    for (std::size_t c = 0; before.settings && c < before.settings->size(); ++c)
-        if (settings_of(c, before).muted && !settings_of(c, after).muted)
-            unmuted.push_back(output_name(c, before));
-    if (!unmuted.empty())
-        notes.push_back("The project or preset unmuted " + joined(unmuted, "; ") + ".");
-    if (before.never_unfiltered.value_or(false) && !after.never_unfiltered.value_or(false))
+    if (!note.unmuted.empty()) {
+        std::vector<std::string> names;
+        for (const auto& [output, name] : note.unmuted)
+            names.push_back(name);
+        notes.push_back("The project or preset unmuted " + joined(names, "; ") + ".");
+    }
+    if (note.unprotected)
         notes.emplace_back("The project or preset turned Never play unfiltered sound off, so "
                            "Bypass, and Mix below 100%, can play the input unfiltered.");
-    if (const auto words = outputs_words(after, 0); to && !words.empty() &&
-                                                    after.settings == before.settings &&
-                                                    !(from && feeds_alike(*from, *to)))
-        notes.push_back("The speaker settings stay as they were (" + words +
+    if (note.rerouted)
+        notes.push_back("The speaker settings stay as they were (" + outputs_words(after, 0) +
                         "). This filter feeds its outputs differently, so check them.");
     return joined(notes, " ");
+}
+} // namespace
+
+HostOutputsNote outputs_load_note(const HostOutputsNote& unread, const HostOutputs& before,
+                                  const HostOutputs& after, const Configuration* from,
+                                  const Configuration* to, bool kept) {
+    HostOutputsNote note;
+    if (!kept) // A project the host opens starts afresh.
+        return note;
+    for (std::size_t c = 0; before.settings && c < before.settings->size(); ++c)
+        if (settings_of(c, before).muted && !settings_of(c, after).muted)
+            note.unmuted.emplace_back(c, output_name(c, before));
+    note.unprotected =
+        before.never_unfiltered.value_or(false) && !after.never_unfiltered.value_or(false);
+    const bool stay = to && after.settings == before.settings && !outputs_words(after, 0).empty();
+    note.rerouted = stay && !(from && feeds_alike(*from, *to));
+    note.last = note_text(note, after);
+    // What was not read, unless it no longer holds.
+    for (const auto& lifted : unread.unmuted)
+        if (!settings_of(lifted.first, after).muted &&
+            std::ranges::find(note.unmuted, lifted.first,
+                              &std::pair<std::size_t, std::string>::first) == note.unmuted.end())
+            note.unmuted.push_back(lifted);
+    std::ranges::sort(note.unmuted);
+    note.unprotected =
+        note.unprotected || (unread.unprotected && !after.never_unfiltered.value_or(false));
+    note.rerouted = note.rerouted || (stay && unread.rerouted);
+    note.text = note_text(note, after);
+    return note;
 }
 
 std::string outputs_changed_line(const HostOutputs& before, const HostOutputs& after, int rate) {
@@ -356,10 +381,10 @@ void HostFilter::commit_outputs(HostOutputs next, HostProcessor* playing) noexce
 }
 
 void HostFilter::outputs_note_read() noexcept {
-    if (outputs_note_.empty())
+    if (outputs_note_.text.empty())
         return;
     touch();
-    outputs_note_.clear();
+    outputs_note_ = {};
 }
 
 void HostFilter::give_outputs(HostProcessor& processor) const noexcept {

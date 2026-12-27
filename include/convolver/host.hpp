@@ -225,6 +225,14 @@ struct HostOutputs {
     HostOutputPlay play(std::size_t c, int rate) const noexcept;
     bool operator==(const HostOutputs&) const = default;
 };
+// HostFilter::outputs_note(), and what it is made from.
+struct HostOutputsNote {
+    std::string text, last;
+    // Not read yet: the outputs a load unmuted, by their names then, and
+    // whether one turned the protection off or feeds its outputs differently.
+    std::vector<std::pair<std::size_t, std::string>> unmuted;
+    bool unprotected = false, rerouted = false;
+};
 // `name` as a slot's source: each control character a space, cut at a UTF-8
 // character boundary to max_slot_source_bytes; empty when it is not UTF-8.
 std::string slot_source_name(std::string_view name);
@@ -1149,15 +1157,19 @@ class HostFilter {
     const HostOutputs& outputs() const noexcept {
         return outputs_;
     }
-    // What the last accepted load() did to the outputs that the user should
-    // know, in sentences: a mute or "Never play unfiltered sound" it lifted,
-    // or settings kept for a filter that feeds its outputs differently. Empty
-    // for nothing, and after any later change of the settings.
+    // What accepted loads did to the outputs that the user should know, in
+    // sentences: a mute or "Never play unfiltered sound" they lifted, or
+    // settings kept for a filter that feeds its outputs differently. Empty
+    // for nothing. It stays until it is read, a load undoes what it says or
+    // the host opens a project.
     const std::string& outputs_note() const noexcept {
-        return outputs_note_;
+        return outputs_note_.text;
     }
-    // The user has seen outputs_note(): it is empty from now on. Nothing else
-    // empties it but the next load.
+    // The same of the last accepted load alone, for the log.
+    const std::string& outputs_load_note() const noexcept {
+        return outputs_note_.last;
+    }
+    // The user has seen outputs_note(): it is empty from now on.
     void outputs_note_read() noexcept;
     // The user's change, for every output at once (none past the end: those
     // become neutral). Returns why it is refused, changing nothing: a value
@@ -1393,8 +1405,8 @@ class HostFilter {
     // fail_activation().
     std::optional<HostFailure> load_failure_, start_failure_;
     Advice notice_;
-    HostOutputs outputs_;      // EDGE-20: outputs().
-    std::string outputs_note_; // outputs_note().
+    HostOutputs outputs_; // EDGE-20: outputs().
+    HostOutputsNote outputs_note_;
     HostLoadTimes load_times_; // PERF-16: load_times().
     // faults(); the processor's totals at the last clear (the audio side's
     // baseline too) and at the last observe().
