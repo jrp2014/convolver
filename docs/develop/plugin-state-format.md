@@ -141,8 +141,12 @@ that passes `newest_state_version`. What a plug-in does with each value, and
 the tests that must pass before one writes it, are in the
 [filter banks plan](../project/plans/2026-12-12-filter-banks-outputs-and-display.md#version-7-byte-by-byte).
 
-`encode_host_state()` writes it exactly when the state has a `bank`,
-`outputs` or `never_unfiltered`. One filter or list beside output settings is
+`encode_host_state()` writes it only when the state has a `bank`, `outputs`
+or `never_unfiltered`, or holds one filter or list that passes 64 MiB as
+floats and fits packed. `host_state_size_error()` accepts that last kind only
+from a caller that reads version 7, so today's plug-ins refuse such a filter
+as before. Until something plays them, `HostFilter::load()` refuses a state
+with any of the three. One filter or list beside output settings is
 written as slot A, and a single slot A that says nothing about itself is read
 back as `HostState::configuration` or `list`.
 
@@ -150,7 +154,8 @@ Words are 32-bit and little-endian. A double is two words, the low
 one first. Text is a length in bytes and then UTF-8, zero-padded to whole
 words. All are as in versions 1 to 6. The names of presets, slots and
 outputs hold no control characters. A source name can come from a file whose
-name has one, so the writer puts a space for each. A list entry's label
+name has one, so whoever sets it calls `slot_source_name()`, which puts a
+space for each and cuts it to length. A list entry's label
 keeps version 6's rule, any valid UTF-8, so no list that a project holds
 today becomes impossible to save.
 
@@ -195,7 +200,7 @@ The **version 7 filter record** is the earlier one with two changes:
   two's complement, low byte first, one after another with no gaps, and
   zero-padded to a whole word at the end. The writer uses one only where
   decoding gives back every float of that impulse bit for bit (a negative
-  zero, for one, stays float), so packing never changes the sound.
+  zero or a subnormal, for example, stays float), so packing never changes the sound.
 
 Everything before the output settings is at most `host_state_header_bytes`
 (4,224), so `decode_host_state_header()` gives the slots and their names from

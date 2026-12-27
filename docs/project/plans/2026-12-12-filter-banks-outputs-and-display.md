@@ -764,7 +764,9 @@ the rules for what plays.
 the names, such as VST3's controller for the Filter Slot values, never reads
 the samples. An impulse whose samples are exactly 16-bit or 24-bit integers
 is stored as those, and every other as floats, so packing never changes the
-sound. Each filter's loudness is stored beside it, which saves measuring when
+sound. Which it is, is worked out once, when the filter is accepted, because
+VST3 writes the state's length first (the codec works it out at each save
+until `HostFilter` keeps it). Each filter's loudness is stored beside it, which saves measuring when
 a project opens; when a filter is added or replaced, all are measured again,
 so one comparison never mixes two measures.
 

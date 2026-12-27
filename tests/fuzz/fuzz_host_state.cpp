@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Embedded host state decoding, version 7 included. Accepted state must re-encode
-// to the same bytes, or in version 7, whose writer packs samples and leaves out
-// what earlier versions say, to bytes that do and are no longer; and decoding through a reader
+// to the same bytes, or from version 7, whose writer packs samples and writes an
+// earlier version where one says as much, to bytes that do; and decoding through a reader
 // callback (PERF-53) must reach the same verdict and state without reading past the declared size.
 #include "convolver/host.hpp"
 #include <algorithm>
@@ -19,9 +19,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     try {
         const auto state = convolver::decode_host_state(bytes, convolver::newest_state_version);
         again = convolver::encode_host_state(state);
-        if (again.size() != convolver::encoded_host_state_size(state) || again.size() > size)
+        if (again.size() != convolver::encoded_host_state_size(state))
             std::abort();
-        if (state.bank || state.outputs || state.never_unfiltered) {
+        if (size > 4 && data[4] == 7) {
             const auto read = convolver::decode_host_state(again, convolver::newest_state_version);
             if (convolver::encode_host_state(read) != again)
                 std::abort();

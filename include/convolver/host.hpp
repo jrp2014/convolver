@@ -239,7 +239,7 @@ struct HostState {
     // immutable). Weak, so that a list put in its place, even at the freed
     // list's address, is validated in full. Never saved.
     std::weak_ptr<const HostList> validated_list{};
-    // Version 7, each written only when it holds something. A bank is never
+    // What only version 7 holds, each written only when there. A bank is never
     // with a configuration, a list or failed. One slot that says nothing an
     // earlier version could not is read as `configuration` or `list`.
     std::shared_ptr<const HostBank> bank = nullptr;
@@ -349,7 +349,9 @@ std::size_t encoded_host_state_size(const HostStateView&) noexcept;
 // host_settings_room_bytes to spare, counted in place of any settings the
 // state holds, so changing a VST3 setting never makes an accepted filter
 // unsaveable.
-Advice host_state_size_error(const HostState&);
+// EDGE-12: a filter that fits only with its samples packed is accepted by a
+// caller that reads version 7 (`newest`), which that needs.
+Advice host_state_size_error(const HostState&, std::uint32_t newest = plugin_state_version);
 // EDGE-4, EDGE-20: the most bytes this state can grow to in version 7 without
 // another filter: host_settings_room_bytes for the preset name and settings,
 // each slot's name and source at its longest, and settings for every output

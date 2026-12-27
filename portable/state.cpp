@@ -44,7 +44,8 @@ namespace {
 // words, and its filter as versions 1 to 5 store one
 // (docs/develop/plugin-state-format.md).
 // Version 7 (EDGE-4, EDGE-20, EDGE-12; jrp, 26 December 2026) is written only
-// for a bank of filters, output settings or "Never play unfiltered sound".
+// for a bank of filters, output settings or "Never play unfiltered sound", or
+// for a filter or list that fits only with its samples packed.
 // Its preset name and settings are version 6's; then come the slots with
 // their names, the output settings, and last the filters, so a reader of the
 // names never reads samples. A filter record gains its loudness and, for each
@@ -126,11 +127,15 @@ constexpr float packed_scale(Packing p) noexcept {
     return p == Packing::int16 ? 0x1p15F : 0x1p23F;
 }
 // Whether a sample is a whole number of steps in range. Negative zero, which
-// an integer cannot hold, is not; nor is a value that is not finite.
+// an integer cannot hold, is not; nor is a value that is not finite. Zeros and
+// subnormals are told by their bits, so the answer is the same on a thread
+// that treats subnormals as zero.
 bool packs(float v, float scale) noexcept {
+    const auto bits = std::bit_cast<std::uint32_t>(v);
+    if ((bits & 0x7f800000) == 0)
+        return bits == 0;
     const auto scaled = v * scale; // Exact: a power of two, and no overflow in range.
-    return scaled >= -scale && scaled < scale && scaled == std::trunc(scaled) &&
-           !(v == 0 && std::signbit(v));
+    return scaled >= -scale && scaled < scale && scaled == std::trunc(scaled);
 }
 Packing packing_of(std::span<const float> samples) noexcept {
     auto packing = Packing::int16;
@@ -157,9 +162,13 @@ const HostSlotHead& plain_slot(bool list) noexcept {
     static const HostSlotHead filter{}, whole{.kind = HostSlotHead::Kind::list};
     return list ? whole : filter;
 }
-// The version encode_host_state() writes for this state.
-std::uint32_t state_version(const HostStateView& state) noexcept {
-    if (state.bank || state.outputs || state.never_unfiltered)
+// Whether the state holds what only version 7 can say.
+bool says_version_7(const HostStateView& state) noexcept {
+    return state.bank || state.outputs || state.never_unfiltered;
+}
+// The version for this state, its size aside (state_version()).
+std::uint32_t version_for_contents(const HostStateView& state) noexcept {
+    if (says_version_7(state))
         return 7;
     if (state.list)
         return 6;
@@ -318,7 +327,8 @@ void check_host_list(const HostList& list, bool with_other, bool validated) {
     }
 }
 // Version 7: what the slots must be, whatever their filters hold. The writer
-// raises an offset below the range to its end, so it is no reason to refuse.
+// raises an offset below the range to its end, so there `min_offset_db` is
+// minus infinity.
 template <class Slots>
 void check_slots(const HostBankHead& bank, const Slots& slots, double min_offset_db) {
     const auto damaged = [](bool bad) {
@@ -339,7 +349,7 @@ void check_slots(const HostBankHead& bank, const Slots& slots, double min_offset
         damaged(s.reference && reference);
         damaged(s.preset_name && (s.name.empty() || count == 1));
         damaged(s.entry != 0 && (s.kind != HostSlotHead::Kind::list || !bank.delays_known));
-        damaged(!within(s.offset_db, min_offset_db, 0));
+        damaged(!(s.offset_db >= min_offset_db && s.offset_db <= 0));
         damaged(!within(s.delay_ms, 0, bank.delays_known ? max_slot_delay_ms : 0));
         damaged(!storable_text(s.name, max_preset_name_bytes) ||
                 !storable_text(s.source, max_slot_source_bytes));
@@ -354,7 +364,7 @@ void check_slots(const HostBankHead& bank, const Slots& slots, double min_offset
 }
 // And with their filters, as the writer has them or a reader has read them.
 void check_bank(const HostBank& bank, bool validated) {
-    check_slots(bank, bank.slots, std::numeric_limits<double>::lowest());
+    check_slots(bank, bank.slots, -std::numeric_limits<double>::infinity());
     for (const auto& s : bank.slots) {
         const bool list = s.kind == HostSlotHead::Kind::list;
         if ((s.filter != nullptr) != (s.kind == HostSlotHead::Kind::filter) ||
@@ -552,9 +562,9 @@ std::size_t version_7_words(const HostStateView& state, bool longest) noexcept {
 }
 // Count the filter or list once. Space for the name and settings is
 // reserved at load time and measured exactly when saving.
-std::size_t payload_words(const HostStateView& state) noexcept {
+std::size_t payload_words(const HostStateView& state, std::uint32_t format) noexcept {
     const std::size_t words = 3; // Magic, version, flags.
-    if (state_version(state) == 7)
+    if (format == 7)
         return add(words, version_7_words(state, false));
     if (state.list)
         return add(words, list_words(*state.list));
@@ -581,15 +591,28 @@ std::size_t word_bytes(std::size_t words) noexcept {
                ? std::numeric_limits<std::size_t>::max()
                : words * 4;
 }
-} // namespace
-std::size_t encoded_host_state_size(const HostStateView& state) noexcept {
-    const auto format = state_version(state);
-    auto words = payload_words(state);
+// The bytes encode_host_state() writes for this state in this version.
+std::size_t encoded_size(const HostStateView& state, std::uint32_t format) noexcept {
+    auto words = payload_words(state, format);
     if (format >= 5)
         words = add(words, name_words(state.preset_name.size()));
     if (state.settings)
         words = add(words, settings_words + (format >= 4 ? 1U : 0U));
     return word_bytes(words);
+}
+// The version encode_host_state() writes for this state: the one its contents
+// need, or version 7 for a filter or list that fits only packed (EDGE-12). So
+// a filter a bank held can still be saved once nothing else is left of it.
+std::uint32_t state_version(const HostStateView& state) noexcept {
+    const auto format = version_for_contents(state);
+    return format < 7 && encoded_size(state, format) > max_host_state_bytes &&
+                   encoded_size(state, 7) <= max_host_state_bytes
+               ? 7
+               : format;
+}
+} // namespace
+std::size_t encoded_host_state_size(const HostStateView& state) noexcept {
+    return encoded_size(state, state_version(state));
 }
 std::size_t largest_host_state_size(const HostStateView& state) noexcept {
     // Magic, version, flags; the room kept for a preset name and the settings
@@ -624,15 +647,19 @@ bool storable_host_list(const HostList& list, bool validated) {
         return false;
     }
 }
-Advice host_state_size_error(const HostState& whole) {
+Advice host_state_size_error(const HostState& whole, std::uint32_t newest) {
     const auto state = view_of(whole);
-    if (state_version(state) == 7) {
+    if (says_version_7(state)) {
         const auto largest = largest_host_state_size(state);
         if (largest <= max_host_state_bytes)
             return {};
         const bool several = state.bank && state.bank->slots.size() > 1;
+        const bool list = !several && (state.bank ? state.bank->slots.front().list != nullptr
+                                                  : state.list != nullptr);
         return {.problem = std::string(several ? "the filters are too large to save together: they "
                                                  "and their names and output settings"
+                                       : list  ? "the list is too large to save: the entries it "
+                                                 "keeps, its name and output settings"
                                                : "the filter is too large to save: it and its name "
                                                  "and output settings") +
                            " could take " + std::to_string(largest) + " bytes",
@@ -642,18 +669,22 @@ Advice host_state_size_error(const HostState& whole) {
                          "longest and settings for every output, so that a later change of either "
                          "can always be saved.",
                 .fix = several ? "Remove one of the filters, or shorten their impulse responses."
+                       : list  ? "Choose a smaller list, or one of its filters on its own."
                                : "Shorten the impulse responses (most of a long one's end is "
-                                 "usually silence) or use fewer of them."};
+                                 "usually silence) or use fewer of them.",
+                .note = "Plug-ins refuse it so that a project never holds a filter it cannot "
+                        "save; the convolver command-line tool can still render with it."};
     }
     // PLUG-13: a fixed room for the settings is kept whether or not the
     // state holds them yet, so a filter accepted at default settings still
     // saves once a VST3 setting changes (jrp's review of 276c7dc), now and
     // after later settings are added.
-    auto words = payload_words(state);
+    auto words = payload_words(state, version_for_contents(state));
     if (state.configuration || state.list)
         words = add(words, host_settings_room_bytes / 4);
     const auto size = word_bytes(words);
-    if (size <= max_host_state_bytes)
+    if (size <= max_host_state_bytes ||
+        (newest >= 7 && largest_host_state_size(state) <= max_host_state_bytes))
         return {};
     // Each sample takes 4 bytes, less the room kept; the rest (rates,
     // counts, routes) is small.
@@ -829,7 +860,7 @@ void read_slots(Reader& r, HostStateHeader& header) {
     if (partner != no_partner)
         bank.partner = partner;
     const auto matching = r.word();
-    if (count < 1 || count > max_bank_slots || partner > no_partner || matching > 7)
+    if (count < 1 || count > max_bank_slots || matching > 7)
         throw std::invalid_argument(damaged_bank);
     bank.match_levels = (matching & 1) != 0;
     bank.match_timing = (matching & 2) != 0;
@@ -847,6 +878,8 @@ void read_slots(Reader& r, HostStateHeader& header) {
         s.entry = r.word();
         s.offset_db = r.number();
         s.delay_ms = r.number();
+        if (!bank.delays_known && std::signbit(s.delay_ms))
+            throw std::invalid_argument(damaged_bank); // Zero, not negative zero.
         s.name = r.text(max_preset_name_bytes, damaged_bank);
         s.source = r.text(max_slot_source_bytes, damaged_bank);
     }
