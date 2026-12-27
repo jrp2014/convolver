@@ -2080,9 +2080,16 @@ void kept_list() {
                                        "and waits until the host next starts the plug-in with "
                                        "matching settings.") &&
                     fact(gr, "Host sample rate").note ==
-                        "the filter is for 44100, 88200 or 96000 Hz",
+                        "the filter is for 44100, 88200 or 96000 Hz" &&
+                    // DIAG-54: the filter description under the name lists every kept entry's
+                    // rate and channel layout rather than one arbitrary entry alone.
+                    gr.filter_rate == "44100 Hz, 96000 Hz, 88200 Hz" &&
+                    gr.filter_channels == "2 in → 2 out, 6 in → 6 out" &&
+                    contains(gr.filter_length, "up to ") && contains(gr.filter_taps, "up to ") &&
+                    gr.filter_speakers.empty(),
                 "a list's rates: " + line.text + " | " + gr.plays + " | " +
-                    fact(gr, "Host sample rate").note);
+                    fact(gr, "Host sample rate").note + " | " + gr.filter_rate + " | " +
+                    gr.filter_channels);
     }
     // Channels only: the suggestion keeps the host's rate.
     const auto quad = f.activation(HostLayout{48000, 4, 4});

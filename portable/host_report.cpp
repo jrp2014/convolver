@@ -991,10 +991,12 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_name = heading_name(accepted, "Saved filter (no name)"); // DIAG-28
     else
         r.filter_name = "No filter loaded";
-    // EDGE-1: before the host's settings are known no entry of a list is
-    // chosen, so the facts describe the entries kept, not one of them.
+    // EDGE-1, DIAG-54: before the host's settings are known, or while a kept
+    // list has no entry that suits the host, describe all entries kept rather
+    // than one entry alone.
     const bool unchosen = c && filter.list() && !facts.host;
-    if (unchosen) {
+    const bool describe_list = unchosen || (c && filter.list() && filter.kept_unsuited());
+    if (describe_list) {
         std::vector<std::string> rates, layouts;
         std::size_t taps = 0, most_taps = 0; // The longest in time; the most taps.
         int taps_rate = 0;
