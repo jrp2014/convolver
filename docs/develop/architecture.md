@@ -75,7 +75,12 @@ following the playing filter's files for Auto-Reload While Window Is Open
 (AU-11), with the single-line note at the end of the description's line
 (`watch_note()`). What choosing a file or Manual in the window does to Gain
 (PLUG-119) is in [`gain_rules.hpp`](../../portable/gain_rules.hpp)
-([contract](plugin-contract.md#gain-from-the-window)).
+([contract](plugin-contract.md#gain-from-the-window)). Also shared for
+PLUG-119: the words of an empty window (`WindowContent::start`), the notice
+of late blocks (`late_message()`), and, in
+[`response_view.hpp`](../../portable/response_view.hpp), a decay's one
+sentence (`decay_finding()`) and the words under the plot
+(`ResponseContent::heard`).
 PLUG-73: also what both windows would otherwise write twice: the layout sizes
 (`layout`) and timer periods, the buttons' and menu items' tooltips
 (`choose_help()`, `log_help()` and the rest), Reload's title (`reload_title()`),

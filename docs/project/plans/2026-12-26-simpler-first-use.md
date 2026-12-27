@@ -147,11 +147,12 @@ wording.
 
 | What the analysis gives | The sentence |
 | --- | --- |
-| T30 or T20, and the curve itself falls by 60 dB | "Fades by 60 dB in 1.9 s.", the time where the plotted curve crosses −60 dB |
+| T30 or T20, and the curve itself falls by 60 dB | "Fades by 60 dB in 1.9 s.", the time from the first arrival to where the plotted curve crosses −60 dB |
 | T30 or T20, but the curve ends or meets its noise floor before 60 dB | "Estimated decay time 1.9 s, from the first 35 dB of the fade.", or 25 dB for T20 |
 | Neither, because the fade is too short | "No reliable decay time: the filter ends before it has faded far enough." |
 | Neither, because the level falls in steps | "No reliable decay time: the level falls in steps, as separate echoes do." |
 | Neither, because the fade is not steady | "No reliable decay time: the fade is not steady." |
+| Neither, because noise hides the fade too soon | "No reliable decay time: the fade meets the filter's noise before it has faded far enough." |
 | Neither, because the end is too near | "No reliable decay time: noise or a cut-off near the end may shape the fade." |
 
 The [three checks](../decisions.md#diagnostics) that decide whether a decay

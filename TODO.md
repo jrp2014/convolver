@@ -55,7 +55,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-99**, **PLUG-124**, **AU-25** | Host checks for smaller Mac diagnostic buttons and Windows mixed-DPI opening size, plus REAPER Audio Unit keys | PLUG-99 and PLUG-124 code and tests are in; AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | The Gain part is done; the layout follows the agreed pictures, with refreshed user-guide screenshots |
+| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; a host undo check and new guide screenshots remain |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -136,15 +136,11 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   Its Gain part (Manual takes over the calculated gain, and a file that is far
   too loud starts in Auto) is done, but for a check in REAPER and Logic that
   host undo after Manual is chosen in the window restores Gain and Gain mode,
-  together or one after the other. What remains otherwise is the layout:
-  - the no-filter state with **Try an Example** and a drop cue in plain view;
-  - Response's first level (plot, essential controls and principal finding)
-    with secondary metrics behind the existing disclosure (problems never go
-    behind it) and a clear scroll cue at the workspace edge;
-  - Latency visually de-emphasised relative to Gain and Mix, with optional
-    CPU context from PERF-2 considered there (jrp, 26 December 2026).
-  **Done when** both windows match the pictures with tests, and the
-  user-guide screenshots and prose are refreshed.
+  together or one after the other. Its layout part (the empty window,
+  Response's first view, the scroll cue and Latency) is done, with tests and
+  the guides' words. **Remains:** that undo check, and pictures of the new
+  window for the guides, taken in real hosts during the Mac smoke test of the
+  first release with it. **Done when** both are in.
 
 ## User experience and distribution
 

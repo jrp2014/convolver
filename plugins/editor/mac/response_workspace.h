@@ -4,14 +4,14 @@
 // Details" (decision 24). What it shows comes from the shared model
 // (portable/response_view.hpp), so the Windows window shows the same plot,
 // words and figures; this file only lays it out in AppKit and draws it.
-// Top to bottom: View and Input (with Scale for Impulse and Show Bands for
-// Decay); the legend, whose radio buttons select the speaker; the plot (a
-// native table for Routing); the cursor readout; Plot shows, with the Plot
-// options menu at the end of its line (Smoothing, Show Cursor, Show Paths,
-// Copy Data; PLUG-111); the caption; the
-// finding about the selected speaker with its Try line, the bass advisory
-// and ▸ More about this filter; ▸ Decay times by band in Decay; and the
-// selected speaker with its live level. The window's main thread only.
+// Top to bottom (PLUG-119): View and Input, with Scale for Impulse or Show
+// Bands for Decay, and the Plot options menu at the end of the line (Plot
+// shows, Smoothing, Show Cursor, Show Paths, Copy Data; PLUG-111); the
+// legend, whose radio buttons select the speaker; the plot (a native table
+// for Routing); the cursor readout; the caption, while what is heard differs
+// from the plot; the finding about the selected speaker with its Try line
+// and the bass advisory; and ▸ More about this filter with, in Decay,
+// ▸ Decay times by band beside it. The window's main thread only.
 #pragma once
 #include "response_view.hpp"
 #import <Accessibility/Accessibility.h>
@@ -73,10 +73,6 @@ typedef void (^ConvolverResponseStop)(void);
               gain:(double)gain
               mode:(double)mode
                mix:(double)mix;
-// The selected speaker's live level, at each meter refresh: never changes
-// the workspace's height.
-- (void)showLevels:(const std::optional<convolver::HostMeters>&)meters
-           content:(const convolver::view::OutputMeterContent&)levels;
 // Something the user chose changed the workspace's height.
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at
@@ -84,6 +80,9 @@ typedef void (^ConvolverResponseStop)(void);
 // window shares out its height (frame_layout()).
 - (void)setWidth:(CGFloat)wide;
 @property(nonatomic) CGFloat plotHeight;
+// PLUG-119: the height of the words on what is heard, for which the plot
+// gives the room; 0 while they are not shown.
+@property(readonly, nonatomic) CGFloat captionHeight;
 // Where Copy Data puts its text: the general pasteboard unless a test
 // gives another.
 @property(strong, nonatomic) NSPasteboard* pasteboard;
@@ -97,12 +96,14 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) CONVOLVER_RESPONSE_PLOT* plot;
 @property(readonly, nonatomic) NSTableView* routingTable;
 @property(readonly, nonatomic) NSTextField* cursorField;
-@property(readonly, nonatomic) NSPopUpButton* plotShowsMenu;
 // PLUG-111, PLUG-118: Plot options, a pull-down menu (its title stays Plot
-// options), with Copy Data's answer beside it, and its items; Smoothing's
-// submenu holds the smoothings in smoothings order.
+// options), and its items: Plot shows' submenu holds Effective response and
+// Filter only, Smoothing's the smoothings in smoothings order. Copy Data's
+// answer shows at the end of the cursor readout's line, or beside the menu
+// above the Routing table.
 @property(readonly, nonatomic) NSPopUpButton* optionsMenu;
 @property(readonly, nonatomic) NSTextField* dataCopiedField;
+@property(readonly, nonatomic) NSMenuItem* showsItem;
 @property(readonly, nonatomic) NSMenuItem* smoothingItem;
 @property(readonly, nonatomic) NSMenuItem* cursorItem;
 @property(readonly, nonatomic) NSMenuItem* pathsItem;
@@ -115,9 +116,6 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSTextField* moreField;
 @property(readonly, nonatomic) NSButton* decayButton;
 @property(readonly, nonatomic) NSTextField* decayField;
-@property(readonly, nonatomic) NSPopUpButton* speakerMenu;
-@property(readonly, nonatomic) NSLevelIndicator* levelBar;
-@property(readonly, nonatomic) NSTextField* levelField;
 // What the controls do, for the tests: the view menu's index (in
 // response_views order), the legend's output, a disclosure; an item of
 // Plot options, as the menu chooses it (nothing when it is greyed).
