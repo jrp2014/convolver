@@ -802,11 +802,14 @@ void window_edits() {
     require_text(i.log(), "Out 4, Right treble: inverted.");
     const auto half = level(std::pow(10.F, -.3F));
     require(settled(i.playing()) == Levels({half, 0, 1, -1}), "the edits play");
-    require(changed(edit({Kind::delay, 2, false, 1})) &&
-                i.core.filter.outputs().settings == Outputs{trimmed(-6),
-                                                            muted(),
-                                                            {"", 0, 1, false, false},
-                                                            {"Right treble", 0, 0, true, false}},
+    // Named, not written inside the checks: GCC 15 warns falsely of a dangling
+    // pointer to a list built there.
+    HostOutputSettings delayed, inverted;
+    delayed.delay_ms = 1;
+    inverted.name = "Right treble";
+    inverted.inverted = true;
+    const Outputs each{trimmed(-6), muted(), delayed, inverted};
+    require(changed(edit({Kind::delay, 2, false, 1})) && i.core.filter.outputs().settings == each,
             "each keeps the others");
 
     // Solo is not the project's.
@@ -840,10 +843,10 @@ void window_edits() {
     require(changed(edit({Kind::reset_all})), "all reset");
     HostOutputSettings name;
     name.name = "Right treble";
-    require(i.core.filter.outputs().settings == Outputs{{}, {}, {}, name} &&
-                settled(i.playing()) == Levels(4, 1),
+    const Outputs named{{}, {}, {}, name}, neutral{{}};
+    require(i.core.filter.outputs().settings == named && settled(i.playing()) == Levels(4, 1),
             "a name outlives a reset");
-    require(changed(edit({Kind::name, 3})) && i.core.filter.outputs().settings == Outputs{{}} &&
+    require(changed(edit({Kind::name, 3})) && i.core.filter.outputs().settings == neutral &&
                 version(saved(i.core.filter)) == 7,
             "neutral again, and saved so");
 
