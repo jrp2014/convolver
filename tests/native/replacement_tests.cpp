@@ -221,6 +221,24 @@ void at_once() {
                      h.replace(p);
                  }}}),
           joined(a_plays, b_plays, at + latency), "a project opened during a wait");
+    for (const std::size_t later : {std::size_t{0}, std::size_t{32}}) {
+        // A file on top of the project's own filter, before that is heard:
+        // what the project before played does not go on for it.
+        auto from = input;
+        std::fill_n(from.begin(), at + later, 0.f);
+        HostProcessor project(filter_playback(a), 64, with(0, 1, latency));
+        close(play(project, input, 32,
+                   {{at,
+                     [&](HostProcessor& h) {
+                         auto p = filter_playback(decay(900, 5));
+                         p.at_once = true;
+                         h.replace(p);
+                     }},
+                    replaced(at + later, b)}),
+              joined(a_plays, uninterrupted({b, with(0, 1, latency)}, from, 32),
+                     at + later + latency),
+              "a file " + std::to_string(later) + " frames after a project's filter");
+    }
     // Silence just before counts as heard: the filter waits for the rest of
     // its tail only.
     for (const std::size_t pause : {std::size_t{600}, std::size_t{3000}}) {
@@ -431,6 +449,24 @@ void settings_during_the_wait() {
         close({output.begin(), output.begin() + at + 299 + fade + 1499},
               {plays.begin(), plays.end()}, "a preset during a crossfade", at + 299 + fade);
     }
+    for (const bool fading : {false, true}) {
+        // A preset, then a file before the audio thread has taken the preset's
+        // filter, between two callbacks or during a crossfade: what plays
+        // keeps its own settings although the file brings none.
+        const auto short_b = decay(300, 8), loud = decay(200, 9);
+        const auto far = with(20, .5);
+        const std::size_t from = fading ? at - 299 - 5 : at,
+                          taken = fading ? from + 299 + fade : at;
+        HostProcessor host(filter_playback(fading ? short_b : a), 64, own);
+        std::vector<Event> events{
+            replaced(at, loud, far), {at, apply(far)}, replaced(at, loud), replaced(at, b)};
+        if (fading)
+            events.insert(events.begin(), replaced(from, a));
+        close(play(host, input, 1, events),
+              joined(uninterrupted({a, own}, input), uninterrupted({b, far}, input), taken + 1499),
+              fading ? "a preset, then files, during a crossfade" : "a preset, then files",
+              fading ? taken : 0);
+    }
     {
         // The same preset again after the user turned Gain down during the wait.
         auto again = playback(b, preset);
@@ -456,9 +492,11 @@ void settings_during_the_wait() {
     }
     // Settings a host restores apart from the filter (LV2): what plays may
     // get quieter with them, never louder.
-    // It keeps its Mix. The same while another filter fades in.
+    // It keeps its Mix. The same while another filter fades in, and when a file
+    // takes the restored filter's place at once.
     const auto short_a = decay(300, 8);
-    for (const bool fading : {false, true})
+    for (const auto& [fading, file] :
+         {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
         for (const double gain : {-1., -20.}) {
             auto restored = filter_playback(b);
             restored.unknown_settings = true;
@@ -467,6 +505,8 @@ void settings_during_the_wait() {
                                       {at + 1, apply(with(gain, .25))}};
             if (fading)
                 events.insert(events.begin(), replaced(at - 304, a));
+            if (file)
+                events.insert(events.begin() + 1, replaced(at, b));
             const auto output = play(host, input, 1, events);
             const auto wait_from = fading ? at - 5 + fade : at;
             close(output,

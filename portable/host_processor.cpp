@@ -272,6 +272,7 @@ struct HostProcessor::Impl {
         // EDGE-4: the settings that came with it (HostPlayback::settings).
         std::optional<HostSettings> settings;
         bool unknown_settings; // HostPlayback::unknown_settings.
+        bool at_once;          // HostPlayback::at_once.
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
@@ -281,7 +282,7 @@ struct HostProcessor::Impl {
                  std::uint64_t instance)
             : engine(c, block), dry(p.dry), unfiltered(p.unfiltered),
               wait(p.at_once ? 0 : std::min(engine.tail_frames(), longest_wait(c.sample_rate))),
-              settings(p.settings), unknown_settings(p.unknown_settings) {
+              settings(p.settings), unknown_settings(p.unknown_settings), at_once(p.at_once) {
             if (const auto hook = preparing_filter_for_tests)
                 hook();
             detail::EngineAccess::stagger_schedule(engine, instance);
@@ -766,7 +767,22 @@ struct HostProcessor::Impl {
         // Counted before it is handed over: an audio thread that sees the new
         // count also sees what the control side did before publishing.
         prepared->number = published.load(std::memory_order_relaxed) + 1;
+        // EDGE-4: what the session before played does not go on for a file that
+        // follows the session's own filter before that is heard.
+        if (latest->at_once && heard.load(std::memory_order_acquire) < latest->number) {
+            prepared->at_once = true;
+            prepared->wait = 0;
+        }
         published_wait.store(prepared->wait, std::memory_order_relaxed);
+        // Settings that came with a filter this one replaces before
+        // the audio thread has taken it are in place all the same, so what
+        // plays still keeps its own. One taken meanwhile brings them twice,
+        // which changes nothing.
+        if (!prepared->settings && !prepared->unknown_settings &&
+            adopted.load(std::memory_order_acquire) < latest->number) {
+            prepared->settings = latest->settings;
+            prepared->unknown_settings = latest->unknown_settings;
+        }
         if (prepared->settings || prepared->unknown_settings)
             settings_wait_for.store(prepared->number, std::memory_order_release);
         published.store(prepared->number, std::memory_order_release);

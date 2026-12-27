@@ -1285,7 +1285,7 @@ which it has missed nothing. It is the Latency alone:
   a gain in this mode, or no filter while **Never play unfiltered sound** is on;
 - for a project the host says it is opening (`HostPlayback::at_once`, from
   `HostRequestKind::session`), so that nothing of one project is heard in the
-  next.
+  next, and for a filter that replaces that project's own before it is heard.
 
 A filter published during the wait takes the place of the one waiting, which
 is never heard, and waits in turn; one published during the crossfade follows
@@ -1329,8 +1329,10 @@ louder than it did: its own figure in that mode, or a Gain worked out for the
 new filter, may be far higher. Settings restored apart from the
 filter (`HostPlayback::unknown_settings`: LV2's host sets the ports itself)
 reach what plays only as a lower gain: it keeps its Mix, and a higher gain
-waits for the new filter. Bypass and each output's own
-settings act on what is heard, at once, in every format.
+waits for the new filter. The same holds when a file with no
+settings of its own replaces such a filter before the audio thread has taken
+it. Bypass acts on what is heard, at once, in every format; each output's own
+settings follow [their own rule](#output-settings).
 
 A new Latency while active (the Audio Unit, VST3 since VST3-16, and LV2
 with a worker) replaces the whole `HostProcessor`, since the block size
