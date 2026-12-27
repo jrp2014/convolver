@@ -2338,6 +2338,259 @@ void outputs_panel(const std::filesystem::path& picture) {
     [host close];
     session.close();
 }
+
+// EDGE-4: two filters compared in the window a host opens, from the menu that
+// adds the second to the one that removes it: each is heard by pressing its
+// side, what the window says is what the processor reports, a refusal says
+// why, and nothing is cut or moves as they switch. With a picture named, the
+// window's pictures of it stand beside.
+void comparison(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(std::filesystem::path("vst3-window-comparison"));
+    Controller& c = session.c;
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "comparison: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.getWidth(), size.getHeight())
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "comparison: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "comparison: no view");
+    [host orderFrontRegardless];
+    play(session.p, .25f, 8, 2);
+    [shown refresh];
+    CONVOLVER_COMPARISON_ROW* row = shown.comparisonRow;
+    const auto line = [&] { return text(shown.descriptionField.stringValue); };
+    const auto status = [&](NSUInteger i) { return text(row.playingFields[i].stringValue); };
+    const auto button = [&](NSUInteger i) { return text(row.playButtons[i].title); };
+    const auto listed = [&](NSString* title) {
+        [shown updateFilterMenu];
+        return [shown.chooseButton.menu itemWithTitle:title];
+    };
+    const auto keep = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        [shown refresh];
+    };
+    const NSSize opened = shown.frame.size;
+    require(row.hidden && listed(@"Compare With Another Filter…").enabled &&
+                listed(@"Compare With No Filter").enabled && !listed(@"Remove A · one.wav") &&
+                listed(@"Choose File…"),
+            "comparison: with one filter");
+    const auto described = line();
+
+    // The second, as the file dialog gives it. The first plays on.
+    NSURL* file = [NSURL fileURLWithPath:@(session.two.c_str())];
+    require([shown finishChoosing:[shown startComparing] URL:file], "comparison: the second");
+    settle();
+    require(!row.hidden && session.plays() == "A" &&
+                text(row.questionField.stringValue) == "Which do you prefer?" &&
+                status(0) == "✓ Playing A · one.wav" && row.playButtons[0].hidden &&
+                button(1) == "Play B · two.wav" && !row.playButtons[1].hidden &&
+                row.playButtons[1].enabled && row.playingFields[1].hiddenOrHasHiddenAncestor,
+            "comparison: two filters: " + status(0) + ", " + button(1));
+    require(line().starts_with("Click A or B to hear it.") && !listed(@"Choose File…") &&
+                listed(@"Replace This Filter…"),
+            "comparison: what to do: " + line());
+    require(row.levelsButton.state == NSControlStateValueOn && row.timingButton.hidden &&
+                text(row.detailFields[1].stringValue).starts_with("matched \u2212"),
+            "comparison: matched: " + text(row.detailFields[1].stringValue));
+    keep("-comparison");
+
+    // Everything has its room, and keeps its place as the filters switch.
+    const auto placed = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    const auto room = [&] {
+        [shown layoutSubtreeIfNeeded];
+        NSMutableArray<NSView*>* views = [NSMutableArray
+            arrayWithArray:@[ row.questionField, row.levelsButton, shown.descriptionField ]];
+        for (NSUInteger i = 0; i < 2; ++i) {
+            [views addObject:row.playButtons[i].hidden ? row.playingFields[i] : row.playButtons[i]];
+            [views addObject:row.detailFields[i]];
+        }
+        [views addObject:shown.workspaceBar];
+        for (NSView* v in views) {
+            require(NSContainsRect(NSInsetRect(shown.bounds, 19, 0), placed(v)) &&
+                        NSHeight(v.frame) >= v.fittingSize.height - 1,
+                    "comparison: cut: " + text(NSStringFromClass([v class])) + " at " +
+                        text(NSStringFromRect(placed(v))));
+            for (NSView* other in views)
+                require(v == other || !NSIntersectsRect(NSInsetRect(placed(v), 1, 1),
+                                                        NSInsetRect(placed(other), 1, 1)),
+                        "comparison: overlap: " + text(NSStringFromRect(placed(v))) + " and " +
+                            text(NSStringFromRect(placed(other))));
+        }
+    };
+    room();
+    const NSRect side = placed(row.playButtons[1]), bar = placed(shown.workspaceBar);
+
+    // Pressing a side plays it. The focus stays on the pair, so pressing
+    // again goes back.
+    require([host makeFirstResponder:row.playButtons[1]], "comparison: the button took no focus");
+    [row.playButtons[1] performClick:nil];
+    settle();
+    require(session.plays() == "B" && status(1) == "✓ Playing B · two.wav" &&
+                button(0) == "Play A · one.wav" && host.firstResponder == row.playButtons[0],
+            "comparison: B: " + status(1) + ", " + button(0));
+    require(text(shown.filterNameField.stringValue) == "two.wav" && line() != "" &&
+                !line().starts_with("Click"),
+            "comparison: the name and the line once pressed: " + line());
+    room();
+    require(NSEqualRects(placed(shown.workspaceBar), bar) &&
+                std::abs(NSMinX(placed(row.playButtons[0])) + NSWidth(side) + 12 - NSMinX(side)) <
+                    2,
+            "comparison: moved as it switched");
+    keep("-comparison-b");
+    // By the key, as a host offers it (VST3-47).
+    NSEvent* space = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                                      location:NSZeroPoint
+                                 modifierFlags:0
+                                     timestamp:0
+                                  windowNumber:host.windowNumber
+                                       context:nil
+                                    characters:@" "
+                   charactersIgnoringModifiers:@" "
+                                     isARepeat:NO
+                                       keyCode:49];
+    require([shown takeHostKey:space], "comparison: Space on a side");
+    settle();
+    require(session.plays() == "A", "comparison: Space played " + session.plays());
+
+    // Match levels, off and on.
+    [row.levelsButton performClick:nil];
+    require(!session.held().match_levels && row.levelsButton.state == NSControlStateValueOff &&
+                text(row.detailFields[1].stringValue).starts_with("plays at"),
+            "comparison: not matched: " + text(row.detailFields[1].stringValue));
+    [row.levelsButton performClick:nil];
+    require(session.held().match_levels && row.levelsButton.state == NSControlStateValueOn,
+            "comparison: matched again");
+
+    // A name, in a sheet: Cancel leaves it, Return sets it.
+    const auto answer = [&](NSUInteger which) {
+        NSAlert* asked = shown.comparisonQuestion;
+        require(asked != nil, "comparison: no question");
+        for (int i = 0; i < 100 && host.attachedSheet != asked.window; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(host.attachedSheet == asked.window, "comparison: the question did not show");
+        [asked.buttons[which] performClick:nil];
+        for (int i = 0; i < 100 && (shown.comparisonQuestion || host.attachedSheet); ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        require(!shown.comparisonQuestion && !host.attachedSheet,
+                "comparison: the question stayed open");
+    };
+    step("comparison: a name");
+    for (const NSUInteger which : {1u, 0u}) {
+        require([shown chooseComparison:@"Rename A…"] &&
+                    text(shown.slotNameField.stringValue) == "one.wav",
+                "comparison: Rename");
+        shown.slotNameField.stringValue = @" Night ";
+        answer(which);
+        require(status(0) == (which == 1 ? "✓ Playing A · one.wav" : "✓ Playing A · Night"),
+                "comparison: named: " + status(0));
+    }
+    // The uncorrected reference changes the question.
+    require([shown chooseComparison:@"Mark A as Uncorrected Reference"] &&
+                text(row.questionField.stringValue) == "Which correction do you prefer?" &&
+                listed(@"Mark A as Uncorrected Reference").state == NSControlStateValueOn,
+            "comparison: the reference: " + text(row.questionField.stringValue));
+
+    // One that cannot be read is refused: both filters stay.
+    const auto broken = std::filesystem::path("vst3-window-comparison") / "broken.wav";
+    std::ofstream(broken) << "no sound";
+    require(![shown finishChoosing:[shown startComparing]
+                               URL:[NSURL fileURLWithPath:@(broken.c_str())]] &&
+                !shown.problemsArea.hidden && session.plays() == "A" &&
+                session.held().sides[1].title == "two.wav",
+            "comparison: a broken file");
+    // So does a change the processor cannot take.
+    session.p.disconnect(&c);
+    c.disconnect(&session.p);
+    [row.playButtons[1] performClick:nil];
+    require(status(0) == "✓ Playing A · Night" && line().find("connection") != std::string::npos,
+            "comparison: refused: " + line());
+    [row.levelsButton performClick:nil];
+    require(row.levelsButton.state == NSControlStateValueOn,
+            "comparison: a refused box stayed as clicked");
+    require(session.p.connect(&c) == kResultOk && c.connect(&session.p) == kResultOk,
+            "comparison: connecting again");
+    [shown refresh];
+
+    // Removing A leaves B as loud as it was, which Gain then says; Put Back
+    // undoes both.
+    [row.playButtons[1] performClick:nil];
+    settle();
+    require([shown chooseComparison:@"Remove A · Night"], "comparison: Remove");
+    require(row.hidden && !session.held().active && NSEqualSizes(shown.frame.size, opened) &&
+                text(shown.filterNameField.stringValue) == "two.wav" &&
+                text(shown.settingValues[1].stringValue).find("the level you compared at") !=
+                    std::string::npos,
+            "comparison: removed: " + text(shown.settingValues[1].stringValue));
+    keep("-comparison-kept");
+    require([shown chooseComparison:@"Put Back Night"] && !row.hidden && session.plays() == "B" &&
+                button(0) == "Play A · Night" &&
+                text(shown.settingValues[1].stringValue).find("compared") == std::string::npos,
+            "comparison: Put Back: " + button(0));
+    // No filter takes the other side's place.
+    require([shown chooseComparison:@"Compare With No Filter"] &&
+                button(0).find("No filter") != std::string::npos,
+            "comparison: No filter: " + button(0));
+    settle();
+    [row.playButtons[0] performClick:nil];
+    settle();
+    require(session.plays() == "A" && !listed(@"Rename A…"), "comparison: No filter plays");
+
+    // Closing the window under the box for a name answers it with Cancel.
+    [row.playButtons[1] performClick:nil];
+    settle();
+    step("comparison: closed under a question");
+    require([shown chooseComparison:@"Rename B…"], "comparison: Rename B");
+    require(view->removed() == kResultOk, "comparison: remove");
+    view->release();
+    for (int i = 0; i < 100 && host.attachedSheet; ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    require(!shown.comparisonQuestion && !host.attachedSheet &&
+                session.held().sides[1].title == "two.wav",
+            "comparison: the window closed under a question");
+    // One opened with two filters says nothing of how to compare. The host may
+    // close it as it is told of a switch.
+    view = c.createView(ViewType::kEditor);
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "comparison: attach again");
+    NSButton* again = nil;
+    @autoreleasepool {
+        CONVOLVER_DIAGNOSTIC_VIEW* next = find_view(host.contentView);
+        [next refresh];
+        require(!next.comparisonRow.hidden &&
+                    ![next.descriptionField.stringValue hasPrefix:@"Click"],
+                "comparison: opened with two");
+        again = next.comparisonRow.playButtons[0];
+    }
+    session.handler.on_dirty = [&] {
+        @autoreleasepool {
+            require(view->removed() == kResultOk, "comparison: remove in an edit");
+            view->release();
+        }
+    };
+    [again performClick:nil];
+    require(!session.handler.on_dirty && session.plays() == "A",
+            "comparison: closed under its own switch");
+    [host close];
+    session.close();
+}
 } // namespace
 
 // `argv[1]`, when given, is where to keep the window's picture.
@@ -2382,6 +2635,8 @@ int main(int argc, char** argv) {
             mix_note();
             step("outputs_panel");
             outputs_panel(picture);
+            step("comparison");
+            comparison(picture);
             step("host_keys");
             host_keys();
             step("window_freed_with_the_view_in_it");

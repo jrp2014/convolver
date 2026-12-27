@@ -7,6 +7,7 @@
 // The shared window model supplies the content. The host sets the size,
 // with a scrollable workspace between the header and playback controls.
 #pragma once
+#import "comparison_row.h"
 #include "host_report.hpp"
 #import "outputs_workspace.h"
 #import "response_workspace.h"
@@ -35,6 +36,11 @@ typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // says what plays and why. `reloaded`: PLUG-119, Reload or Auto-Reload reads
 // the file again, which never changes Gain mode.
 typedef BOOL (^ConvolverFileLoader)(NSString* path, BOOL reloaded);
+// EDGE-4: loads the file at `path` beside the filter that plays, to compare
+// them; and does what the user did to the filters compared, answering why it
+// did not, or empty.
+typedef BOOL (^ConvolverCompareLoader)(NSString* path);
+typedef convolver::Advice (^ConvolverComparisonEdit)(const convolver::ComparisonEdit& edit);
 // PLUG-10: the playing processor's output meters (portable/host.hpp), or none
 // while the host has the plug-in stopped; and the Clear Peaks action, which
 // returns whether the plug-in took it (the Audio Unit cannot while a load
@@ -69,6 +75,10 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // EDGE-20: carries out what the user does to the outputs in Speakers, and
 // answers why it did not; a format sets it after init.
 @property(copy, nonatomic, nullable) ConvolverOutputEdit outputEdit;
+// EDGE-4: with both, the Choose Filter menu offers to compare the filter with
+// another, and the window shows the two; a format sets them after init.
+@property(copy, nonatomic, nullable) ConvolverCompareLoader compareLoader;
+@property(copy, nonatomic, nullable) ConvolverComparisonEdit comparisonEdit;
 // EDGE-2 step 7: where Response reads the analysis of the playing filter,
 // at each refresh while it is shown, and what stops an analysis once it is
 // not (another workspace, the window closing). Without `responseSource`
@@ -92,6 +102,14 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // file was loaded.
 - (NSUInteger)startChoosing;
 - (BOOL)finishChoosing:(NSUInteger)request URL:(nullable NSURL*)url;
+// The same for a file to compare with the filter that plays (EDGE-4).
+- (NSUInteger)startComparing;
+// What choosing the Choose Filter menu's comparison item called `title` does.
+- (BOOL)chooseComparison:(NSString*)title;
+// The question it asks, or the box for a name, a sheet on the window while it
+// is there.
+@property(readonly, nonatomic, nullable) NSAlert* comparisonQuestion;
+@property(readonly, nonatomic, nullable) NSTextField* slotNameField;
 // Setting `i` back to its default, as Option-click on its slider does.
 - (void)resetSetting:(NSUInteger)i;
 // What the window does once a second while it is open and Auto-Reload While
@@ -134,8 +152,11 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSPopUpButton* exampleButton;
 // PLUG-118: "Copied" or "Copy failed" under the fix's copy button for copied_ms.
 @property(readonly, nonatomic) NSTextField* problemFixCopiedField;
+// EDGE-4: the two filters compared, over the description; hidden otherwise.
+@property(readonly, nonatomic) CONVOLVER_COMPARISON_ROW* comparisonRow;
 // The filter described ("2 in → 2 out · 48000 Hz · 1.37 s long", then its
-// speakers), with the single-line watch note at the end of the same line.
+// speakers), with the single-line watch note at the end of the same line. In
+// their place for a while, what to know about the comparison (ComparisonNote).
 @property(readonly, nonatomic) NSTextField* descriptionField;
 @property(readonly, nonatomic) NSTextField* watchNoteField;
 // The workspace bar: a segmented control after "Show:", Response, Speakers

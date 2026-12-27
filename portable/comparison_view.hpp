@@ -43,23 +43,25 @@ ComparisonContent comparison_content(const HostWindowFacts&,
                                      const std::optional<std::size_t>& waiting, int sample_rate);
 std::string match_levels_help();
 
-// What the line under it says once a second filter has come, until the user
-// does something with the comparison or closes the window.
+// What the line under it says in place of the filter's description: once a
+// second filter has come, how to use the pair; and why something the user did
+// there changed nothing. It goes when the user does something else there, the
+// filters change or the window closes.
 class ComparisonNote {
   public:
     // What the window has just read. The first reading never brings a note: a
     // project opened with two filters needs none.
     void read(const HostWindowFacts&);
-    // The user pressed something in the comparison.
-    void acted() {
-        note_.clear();
-    }
+    // The user did something in the comparison or its menu: `refused` as the
+    // plug-in answered.
+    void acted(const Advice& refused);
     const std::string& text() const noexcept {
         return note_;
     }
 
   private:
     std::optional<bool> active_;
+    std::uint64_t filter_ = 0; // The request the note is about.
     std::string note_;
 };
 
@@ -77,6 +79,9 @@ struct ComparisonItem {
 };
 // None without a filter, but for Put Back.
 std::vector<ComparisonItem> comparison_items(const HostWindowFacts&);
+// What the file dialog for one to compare with is called, and says.
+inline constexpr const char* compare_title = "Compare With Another Filter";
+inline constexpr const char* compare_prompt = "Choose a filter to compare with the one that plays";
 // "Choose File…", or with two filters "Replace This Filter…".
 const char* choose_file_title(const HostWindowFacts&);
 
@@ -87,10 +92,8 @@ struct ClearQuestion {
 ClearQuestion clear_question(const HostWindowFacts&);
 // What the window calls the dialog that asks for a slot's name.
 std::string name_question(const ComparisonItem&);
+inline constexpr const char* name_help = "Leave it empty for the file's name.";
+inline constexpr const char* name_button = "Rename";
 // A name typed there: without spaces at either end; empty for the file's.
 std::string typed_slot_name(std::string_view text);
-
-// The note under Gain once a filter was kept at the level it was compared at:
-// "Gain is −1.1 dB, the level you compared at. It was 0.0 dB."
-std::string kept_gain_note(double gain_db, const HostSettings& before);
 } // namespace convolver::view

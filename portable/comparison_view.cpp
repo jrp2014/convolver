@@ -106,21 +106,26 @@ std::string match_levels_help() {
 void ComparisonNote::read(const HostWindowFacts& facts) {
     const auto& c = facts.comparison;
     const bool came = active_ && !*active_ && c.active;
+    const bool ended = active_.value_or(false) && !c.active;
     active_ = c.active;
-    if (!c.active)
+    if (std::exchange(filter_, facts.filter_request) != facts.filter_request || ended)
         note_.clear();
     if (!came)
         return;
-    note_ =
-        "Two filters are loaded: " + slot_letter(static_cast<std::uint32_t>(c.sides[0].letter)) +
-        " and " + slot_letter(static_cast<std::uint32_t>(c.sides[1].letter)) +
-        ". Click either to hear it.";
+    note_ = "Click " + slot_letter(static_cast<std::uint32_t>(c.sides[0].letter)) + " or " +
+            slot_letter(static_cast<std::uint32_t>(c.sides[1].letter)) + " to hear it.";
     const auto& plays = playing(c);
     const auto& other = c.sides[c.sides[0].plays ? 1 : 0];
     if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05)
         note_ += " " + slot_letter(static_cast<std::uint32_t>(plays.letter)) + " now plays " +
                  detail::fixed_text(-lower, 1) + " dB lower, to match " +
                  slot_letter(static_cast<std::uint32_t>(other.letter)) + ".";
+}
+
+void ComparisonNote::acted(const Advice& refused) {
+    note_ = detail::as_sentence(refused.problem);
+    if (!note_.empty() && !refused.fix.empty())
+        note_ += " " + refused.fix;
 }
 
 const char* choose_file_title(const HostWindowFacts& facts) {
@@ -213,13 +218,5 @@ std::string typed_slot_name(std::string_view text) {
     if (first == std::string_view::npos)
         return {};
     return std::string(text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1));
-}
-
-std::string kept_gain_note(double gain_db, const HostSettings& before) {
-    auto note = "Gain is " + decibels(gain_db) + ", the level you compared at. It was ";
-    note += before.gain_mode == GainMode::set        ? decibels(before.gain_db)
-            : before.gain_mode == GainMode::estimate ? "set to Auto"
-                                                     : "set to Clip-safe";
-    return note + ".";
 }
 } // namespace convolver::view

@@ -3,6 +3,7 @@
 // the Choose Filter menu does.
 #include "cases.hpp"
 #include "comparison_view.hpp"
+#include "gain_rules.hpp"
 #include "host_log.hpp"
 #include "require.hpp"
 #include <algorithm>
@@ -112,18 +113,24 @@ void note() {
     same(n.text(), ""); // A project that has two already.
     n.read({});
     n.read(two());
-    same(n.text(), "Two filters are loaded: A and B. Click either to hear it. A now plays 1.1 dB "
-                   "lower, to match B.");
+    same(n.text(), "Click A or B to hear it. A now plays 1.1 dB lower, to match B.");
     n.read(two());
     require(!n.text().empty(), "gone before it was read");
-    n.acted();
+    n.acted({});
     n.read(two());
+    same(n.text(), "");
+    n.acted({.problem = "no filter was removed", .fix = "Load one."});
+    n.read(two());
+    same(n.text(), "No filter was removed. Load one.");
+    auto another = two();
+    another.filter_request = 7;
+    n.read(another);
     same(n.text(), "");
     n.read({});
     auto level = two();
     level.comparison.sides[0].reduction_db = 0;
     n.read(level);
-    same(n.text(), "Two filters are loaded: A and B. Click either to hear it.");
+    same(n.text(), "Click A or B to hear it.");
     n.read({});
     same(n.text(), "");
 }
@@ -183,12 +190,29 @@ void menu() {
 void names_and_notes() {
     same(typed_slot_name("  Night \t"), "Night");
     same(typed_slot_name(" "), "");
-    HostSettings before;
-    same(kept_gain_note(-1.1, before),
-         "Gain is −1.1 dB, the level you compared at. It was 0.0 dB.");
-    before.gain_mode = GainMode::estimate;
-    same(kept_gain_note(-1.1, before),
-         "Gain is −1.1 dB, the level you compared at. It was set to Auto.");
+    // Under Gain, as the window reads its settings before and after.
+    ManualGainNote gain;
+    const auto read = [&](std::uint64_t filter, GainMode mode, double db) {
+        gain.read(filter, mode, std::nullopt, static_cast<double>(mode), db);
+    };
+    read(1, GainMode::set, 0);
+    gain.ending();
+    read(2, GainMode::set, -1.1);
+    same(gain.text(), "Gain is −1.1 dB, the level you compared at. It was 0.0 dB.");
+    read(2, GainMode::set, -1.1);
+    require(!gain.text().empty(), "gone before it was read");
+    read(2, GainMode::set, -2);
+    same(gain.text(), "");
+    read(2, GainMode::estimate, -2);
+    gain.ending();
+    read(3, GainMode::set, -8);
+    same(gain.text(), "Gain is −8.0 dB, the level you compared at. It was set to Auto.");
+    // Nothing changed, and what changes later is not that.
+    read(3, GainMode::set, 0);
+    gain.ending();
+    read(4, GainMode::set, 0);
+    read(4, GainMode::set, -3);
+    same(gain.text(), "");
 }
 } // namespace
 

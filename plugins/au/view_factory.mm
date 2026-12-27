@@ -228,6 +228,24 @@ CONVOLVER_SETTING* choice(AudioUnit unit, AudioUnitParameterID parameter_id,
         return {.problem = "The plug-in could not make this change",
                 .fix = "Reload the filter and try again."};
     };
+    // EDGE-4: a file to compare with the filter, by path as above, and what the
+    // user does to the two, as bytes. The report says beforehand what the unit
+    // would refuse, so its answer needs no words here either.
+    view.compareLoader = ^BOOL(NSString* path) {
+      CFStringRef value = (__bridge CFStringRef)path;
+      return AudioUnitSetProperty(unit, convolver::au::compare_property, kAudioUnitScope_Global, 0,
+                                  &value, sizeof value) == noErr;
+    };
+    view.comparisonEdit = ^convolver::Advice(const convolver::ComparisonEdit& edit) {
+        const std::string bytes = convolver::encode_comparison_edit(edit);
+        NSData* data = [NSData dataWithBytes:bytes.data() length:bytes.size()];
+        CFDataRef value = (__bridge CFDataRef)data;
+        if (AudioUnitSetProperty(unit, convolver::au::edit_comparison_property,
+                                 kAudioUnitScope_Global, 0, &value, sizeof value) == noErr)
+            return {};
+        return {.problem = "The plug-in could not make this change",
+                .fix = "Reload the filter and try again."};
+    };
     // EDGE-2 step 7: Response reads the analysis's state each refresh
     // (response_state_property), and the response itself only when it is
     // ready for a filter it has not read (response_property), as values, so
