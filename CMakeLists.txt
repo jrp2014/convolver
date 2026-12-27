@@ -653,6 +653,7 @@ if(CONVOLVER_BUILD_NATIVE)
         # ROBUST-64: a line logged after static destruction.
         add_test(NAME native.host.exit COMMAND convolver_host_tests --exit-with-a-filter-to-free)
         set_tests_properties(native.host.exit PROPERTIES LABELS "native;real-libraries" TIMEOUT 120)
+        convolver_test_logs(native.host.exit)
         # ROBUST-1: filter changes repeated while an audio thread plays,
         # under an allocation guard; callback times reported, not judged.
         convolver_native_test(native.transition_stress convolver_transition_stress

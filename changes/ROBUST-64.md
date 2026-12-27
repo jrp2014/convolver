@@ -26,8 +26,8 @@
   whose identity is 0, a failed `decode_response()` changing its caller's
   identity, host sample rates outside an integer's range, an export for
   Equalizer APO with no filters, a control destroyed as it takes the focus in
-  the Windows editor, and handles left open after a failed start in the Linux
-  window program.
+  the Windows editor, and memory running out while the Linux window program
+  starts.
 - Tooling and workflows (ROBUST-64): validate macOS `Developer ID Application`
   certificates with the `codesigning` policy, end `caffeinate` and REAPER when
   `scripts/reaper_check.py` is interrupted, keep `tests/plugins/ardour_build.py`
