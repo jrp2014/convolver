@@ -321,9 +321,33 @@ class Screen:
         node.clear_cache()
         return node.get_state_set().contains(self.atspi.StateType.FOCUSED)
 
+    def shown(self, node, depth=0):
+        """walk(), without what is inside a part that is not showing.
+
+        Qt 6.10 says of the chosen entry of a menu that is closed that it
+        has the keyboard, whichever control has it; the closed menu's list
+        is not showing. The application itself is never said to be (GTK).
+        """
+        if node is None or depth > 30:
+            return
+        yield node, depth
+        try:
+            node.clear_cache()
+            if depth and not node.get_state_set().contains(self.atspi.StateType.SHOWING):
+                return
+            count = node.get_child_count()
+        except Exception:  # noqa: BLE001
+            return
+        for index in range(count):
+            try:
+                child = node.get_child_at_index(index)
+            except Exception:  # noqa: BLE001, S112
+                continue
+            yield from self.shown(child, depth + 1)
+
     def focused(self, application):
         """The control that has the keyboard, in any of the application's windows."""
-        for node, _ in self.walk(application):
+        for node, _ in self.shown(application):
             try:
                 node.clear_cache()
                 if node.get_state_set().contains(self.atspi.StateType.FOCUSED):

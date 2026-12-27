@@ -390,8 +390,9 @@ says when it has finished what it is saying:
 - A screen reader from before announcements (Orca 43 and older, as on
   Ubuntu 22.04) ignores it.
 
-Tried with Orca 46 on 27 December 2026: it said each of twelve loads
-and problems of the journey in both programs. A first try in Qt, a part
+Tried on 27 December 2026 with Orca 46 (Qt 6.4, GTK 4.14) and with
+Orca 50 (Qt 6.10, GTK 4.22): each said every one of twelve loads and
+problems of the journey in both programs. A first try in Qt, a part
 of the window with the notification role that appears, was heard for
 one load in twelve: after a file dialog closes Orca has hundreds of
 things to read, and with more than fifty waiting it drops what appears
