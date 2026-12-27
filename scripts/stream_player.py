@@ -4,10 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hmac
 import json
 import secrets
-import signal
 import socket
 import socketserver
 import subprocess
@@ -201,26 +201,17 @@ def controller(client, names):
     return server, f'{origin}/#{token}'
 
 
-def start_without_interrupts(thread):
-    """Start the thread with Ctrl-C blocked in it, and in the request threads
-    it starts, so that only the main thread can take the signal (TEST-12).
-    The system gives a signal sent to the process to any thread that does not
-    block it. On macOS a SIGINT sent to this script alone went to the server
-    thread, so the main thread stayed in player.wait() and the script kept
-    running (CI, 26 December 2026). From a terminal, Ctrl-C reaches
-    convolver-stream too, which then ends and lets player.wait() return.
-    A Ctrl-C that comes while the signal is blocked here waits, and arrives
-    as soon as it is unblocked. Windows has no signal masks; Python raises
-    KeyboardInterrupt in its main thread there, and a console Ctrl-C reaches
-    convolver-stream too."""
-    if not hasattr(signal, 'pthread_sigmask'):
-        thread.start()
-        return
-    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
-    try:
-        thread.start()
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+def wait_for(player):
+    """Wait for the player to end, looking up every half second. Python raises
+    KeyboardInterrupt only when its main thread runs again, and a Ctrl-C sent
+    to this script alone does not always wake a wait without a limit: the
+    system can give the signal to the server's thread (TEST-12), or deliver
+    it just before the wait begins (TEST-30). The script then ran on until
+    convolver-stream ended. From a terminal, Ctrl-C reaches convolver-stream
+    too, which ends."""
+    while True:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return player.wait(timeout=0.5)
 
 
 def main():
@@ -251,8 +242,7 @@ def main():
                 client = Client(parent)
                 server, url = controller(client, [f'{i} - {p.name}' for i, p in enumerate(args.filters)])
                 with server:
-                    thread = threading.Thread(target=server.serve_forever, daemon=True)
-                    start_without_interrupts(thread)
+                    threading.Thread(target=server.serve_forever, daemon=True).start()
                     try:
                         # ROBUST-25: the address only once the server runs and
                         # shutdown() is sure to stop it. Printed earlier, a
@@ -263,7 +253,7 @@ def main():
                         # could leave shutdown() waiting for a thread that
                         # never ran.
                         print(url, file=sys.stderr, flush=True)
-                        code = player.wait()
+                        code = wait_for(player)
                         # Killed by a signal: the shell's 128 + signal number.
                         return 128 - code if code < 0 else code
                     finally:

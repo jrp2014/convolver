@@ -81,9 +81,8 @@ runs:
           cat "$prefix/convolver-build.json"
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
-    # TEST-13: Ardour 9.11's tools now and then end with signal 11 as they
-    # start, too rarely to repeat outside CI. The system writes a crash's
-    # core dump here, named by the program's path, and ardour_tests.py
+    # TEST-13: Ardour's tools can crash as they start. The system writes a
+    # crash's core dump here, named by the program's path, and ardour_tests.py
     # prints every thread's stack from it with gdb. Without them the test
     # still runs; a crash then has no backtrace.
     - name: Keep the core dump of a crash
