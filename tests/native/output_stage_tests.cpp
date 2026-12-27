@@ -11,6 +11,7 @@
 #include "require.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -418,6 +420,22 @@ void nothing_unfiltered_reaches_a_tweeter() {
                                     : .5 * std::min(1., (static_cast<double>(t) - 4999) / 64);
         require(std::abs(played[0][t] - expected) < 1e-7, "the box did not ramp");
     }
+    // Ticked before anything plays, as in a project that reopens with Bypass
+    // on or Mix below 100%, and after a reset: silent from the first frame.
+    for (const bool bypass : {true, false}) {
+        HostSettings s;
+        s.mix = bypass ? 1 : .25;
+        HostProcessor reopened(playback, 512, s);
+        reopened.set_never_unfiltered(true);
+        reopened.set_bypass(bypass);
+        for (int start = 0; start < 2; ++start) {
+            const auto first = play<float>(reopened, bass, 4, 100);
+            // With Mix, frame 0 is the filter's own response to a start.
+            require(loudest(first[0], bypass ? 0 : 1, 12000) == 0 && std::abs(first[0][0]) <= .25f,
+                    "a start with the box ticked let the bass through");
+            reopened.reset();
+        }
+    }
     // Mute, solo (the others at 0) and polarity over bypass, a filter with
     // another routing, and a reset: a silenced tweeter stays silent.
     HostProcessor muted(playback, 512);
@@ -476,6 +494,70 @@ void meters_show_what_leaves() {
     }
 }
 
+// A callback longer than the processor's own chunk of 1024 frames is silent
+// only if every chunk was: sound that starts, or arrives late, in the second.
+void silence_flag_across_chunks() {
+    Configuration identity{48000, 1, 2, 0, {}, {}, {}};
+    identity.paths = {{{1.f}, {{0, 1}}, {{0, 1}, {1, 1}}}};
+    std::vector<float> in(4096), a(4096), b(4096);
+    const auto call = [&](const Plays& plays, std::size_t at) {
+        HostProcessor host(filter_playback(identity), 4096);
+        host.set_outputs(plays);
+        std::ranges::fill(in, 0.f);
+        in[at] = 1;
+        const std::vector<const float*> from{in.data()};
+        const std::vector<float*> to{a.data(), b.data()};
+        require(host.process(from, to, 4096), "a long callback was refused");
+        return host.silent_outputs();
+    };
+    require(call({}, 1500) == 0, "sound in the second chunk was flagged as silence");
+    require(call({}, 10) == 0, "sound in the first chunk was flagged as silence");
+    require(call({{0, 0}, {1, 1500}}, 10) == 1, "a delayed or a muted output's flag");
+    require(call({{1, 1500}, {1, 1500}}, 3000) == 3, "sound still in the delay was flagged");
+}
+
+// Every output is given the same settings each time while audio plays, so if
+// they ever differ in a call, the audio thread read part of a set.
+void a_set_arrives_whole() {
+    constexpr std::size_t outputs = 8, frames = 32;
+    Configuration identity{48000, 1, outputs, 0, {}, {}, {}};
+    identity.paths = {{{1.f}, {{0, 1}}, {}}};
+    for (std::size_t c = 0; c < outputs; ++c)
+        identity.paths[0].outputs.push_back({c, 1});
+    HostProcessor host(filter_playback(identity), frames);
+    std::atomic<bool> stop{false}, torn{false};
+    std::atomic<std::size_t> calls{0};
+    std::thread audio([&] {
+        std::vector<float> in(frames, .5f);
+        Channels<float> out(outputs, std::vector<float>(frames));
+        const std::vector<const float*> from{in.data()};
+        std::vector<float*> to;
+        for (auto& channel : out)
+            to.push_back(channel.data());
+        audio_thread = true;
+        while (!stop.load(std::memory_order_relaxed)) {
+            host.process(from, to, frames);
+            for (std::size_t c = 1; c < outputs; ++c)
+                if (out[c] != out[0])
+                    torn.store(true, std::memory_order_relaxed);
+            calls.fetch_add(1, std::memory_order_relaxed);
+        }
+        audio_thread = false;
+    });
+    std::mt19937 random(0x3e7);
+    std::uniform_real_distribution<double> gain(-1, 1);
+    Plays plays(outputs);
+    // Sets as fast as they can be made, for as long as the audio thread needs
+    // to have met many of them half written if it could.
+    while (calls.load(std::memory_order_relaxed) < 20000 && !torn.load(std::memory_order_relaxed)) {
+        std::ranges::fill(plays, HostOutputPlay{gain(random), random() % 2401});
+        host.set_outputs(plays);
+    }
+    stop.store(true, std::memory_order_relaxed);
+    audio.join();
+    require(!torn.load(), "a call played part of one set and part of another");
+}
+
 void tail_and_reset() {
     HostProcessor host(filter_playback(filter(48000, 2)), 512);
     const auto alone = host.tail_frames();
@@ -521,6 +603,34 @@ void values_out_of_range() {
         require(host.process(in, out, 512), "a missing buffer was refused");
     require(second[511] == .25f && host.meters().outputs[0].level < .5f, "a missing buffer");
 }
+
+// An output the host gives no buffer for a while: what it would have played
+// then is silence in its delay, and a ramp started meanwhile has ended.
+void a_buffer_missing_for_a_while() {
+    std::mt19937 random(0xb0f);
+    const auto input = noise<float>(random, 1, 6000, .9);
+    Configuration identity{48000, 1, 1, 0, {}, {}, {}};
+    identity.paths = {{{1.f}, {{0, 1}}, {{0, 1}}}};
+    const std::vector<std::array<std::size_t, 2>> delays{{0, 0}, {500, 900}};
+    for (const auto& [first, second] : delays) {
+        HostProcessor host(filter_playback(identity), 100);
+        host.set_outputs(Plays{{1, first}});
+        std::vector<float> played(6000);
+        for (std::size_t at = 0; at < 6000; at += 100) {
+            const bool missing = at >= 1000 && at < 3000;
+            if (at == 2000)
+                host.set_outputs(Plays{{-.5, second}});
+            const std::vector<const float*> in{input[0].data() + at};
+            const std::vector<float*> out{missing ? nullptr : played.data() + at};
+            require(host.process(in, out, 100), "a missing buffer was refused");
+        }
+        auto today = input[0];
+        std::fill(today.begin() + 1000, today.begin() + 3000, 0.f);
+        auto expected = model(today, {{0, {1, first}}, {2000, {-.5, second}}}, 48000);
+        std::fill(expected.begin() + 1000, expected.begin() + 3000, 0.);
+        compare(played, expected, "a buffer missing for a while");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -534,8 +644,11 @@ int main(int argc, char** argv) {
             {"nothing_unfiltered_reaches_a_tweeter", nothing_unfiltered_reaches_a_tweeter},
             {"one_output_never_moves_another", one_output_never_moves_another},
             {"meters_show_what_leaves", meters_show_what_leaves},
+            {"silence_flag_across_chunks", silence_flag_across_chunks},
+            {"a_set_arrives_whole", a_set_arrives_whole},
             {"tail_and_reset", tail_and_reset},
             {"values_out_of_range", values_out_of_range},
+            {"a_buffer_missing_for_a_while", a_buffer_missing_for_a_while},
         },
         argc, argv, [] { audio_thread = false; });
     std::cout << "worst error against the model, full scale 1: float " << worst_float << ", double "

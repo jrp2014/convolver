@@ -100,7 +100,7 @@ is reached by Tab, and announces its new value once.
 | **Delay** | 0 to 50 ms, in whole samples; saved in milliseconds | Crossfades from the old delay to the new over 5.33 ms |
 | **Polarity** | Normal or Inverted | Ramps through zero over 1.33 ms |
 | **Reset Alignment…** | One output, or all | Asks first, naming what will change, unmuting included |
-| **Never play unfiltered sound** | On or off for the instance; saved; off at first | Bypass and Mix's unfiltered share ramp to silence. Turning it off asks first |
+| **Never play unfiltered sound** | On or off for the instance; saved; off at first | Bypass and Mix's unfiltered share ramp to silence over 1.33 ms, after that output's own delay. Turning it off asks first |
 
 A value outside the range is refused with the range and what to do instead.
 For a positive trim: "Trim only lowers a speaker. To raise this one by 2 dB,

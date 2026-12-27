@@ -667,7 +667,7 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/host_settings_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
         convolver_native_test(native.output_stage convolver_output_stage_tests
-            SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host)
+            SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host Threads::Threads)
         # PLUG-9: the editor report and Copy diagnostics.
         convolver_native_test(native.host_report convolver_host_report_tests
             SOURCES tests/native/host_report_tests.cpp LIBRARIES Convolver::host)

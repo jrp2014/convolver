@@ -486,7 +486,8 @@ struct HostProcessor::Impl {
     std::atomic<bool> never_unfiltered{false};
     std::size_t unfiltered_frames = setting_ramp;
     // EDGE-20: what each output plays after everything above.
-    detail::OutputStage stage;
+    // Built once the constructor has checked the channels and the rate.
+    std::optional<detail::OutputStage> stage;
     bool started = false; // Audio processed since construction or reset.
     // PERF-50: `started`, for the control side. A filter published while
     // no audio plays is installed at the first callback, retiring the one
@@ -527,13 +528,13 @@ struct HostProcessor::Impl {
     Impl(const Configuration& c, bool has_dry, const FilterGains& gains, std::size_t maximum_,
          std::size_t block_, const HostSettings& settings, std::size_t inputs_)
         : rate(c.sample_rate), inputs(std::max(inputs_, c.input_channels)),
-          outputs(c.output_channels), chunk(std::min(maximum_, process_chunk)), block(block_),
-          stage(outputs, max_output_delay_frames(rate), chunk, setting_ramp, crossfade) {
+          outputs(c.output_channels), chunk(std::min(maximum_, process_chunk)), block(block_) {
         if (!c.input_channels || !outputs || inputs > max_channel_count ||
             outputs > max_channel_count || !set_max_frames(maximum_) ||
             (inputs_ && inputs_ < c.input_channels) || (has_dry && outputs > inputs))
             throw std::invalid_argument("invalid host channel count or callback capacity");
         auto prepared = std::make_unique<Prepared>(c, has_dry, block, gains, instance.number);
+        stage.emplace(outputs, max_output_delay_frames(rate), chunk, setting_ramp, crossfade);
         input.resize(inputs * chunk);
         wet.resize(outputs * chunk);
         old_wet.resize(wet.size());
@@ -658,8 +659,7 @@ struct HostProcessor::Impl {
         warm = 0;
         fade = 0;
         dry_frames = bypass ? setting_ramp : 0;
-        unfiltered_frames = never_unfiltered.load(std::memory_order_relaxed) ? 0 : setting_ramp;
-        stage.reset();
+        stage->reset();
         // The stream starts again: the settings apply at once, without ramps.
         gain = gain_target = target_gain(*current);
         mix = mix_target = mix_setting;
@@ -757,7 +757,7 @@ struct HostProcessor::Impl {
             }
         }
         retarget();
-        stage.adopt(!started);
+        stage->adopt(!started);
         const bool filtered_only = never_unfiltered.load(std::memory_order_relaxed);
         if (!started) {
             // Before any audio since construction or reset there is nothing
@@ -971,7 +971,7 @@ struct HostProcessor::Impl {
             // receives, for the meters and the silence flag.
             for (std::size_t c = 0; c < outputs; ++c) {
                 T* const to = c < out.size() && out[c] ? out[c] + offset : nullptr;
-                if (const auto played = stage.process(c, to, n)) {
+                if (const auto played = stage->process(c, to, n)) {
                     chunk_peak[c] = played->peak;
                     chunk_overs[c] = played->overs;
                     chunk_zero[c] = played->zero;
@@ -979,7 +979,7 @@ struct HostProcessor::Impl {
                 if (!chunk_zero[c] && c < 64)
                     silent &= ~(std::uint64_t{1} << c);
             }
-            stage.advance(n);
+            stage->advance(n);
             publish_meters(n, fall);
             // Retired as soon as its crossfade ends, as a run of shorter
             // callbacks would.
@@ -1133,7 +1133,7 @@ std::size_t HostProcessor::max_output_delay_frames(int rate) noexcept {
     return rate > 0 ? static_cast<std::size_t>(std::llround(rate * max_output_delay_ms / 1000)) : 0;
 }
 void HostProcessor::set_outputs(std::span<const HostOutputPlay> plays) noexcept {
-    impl_->stage.set(plays);
+    impl_->stage->set(plays);
 }
 void HostProcessor::set_never_unfiltered(bool never) noexcept {
     impl_->never_unfiltered.store(never, std::memory_order_relaxed);
@@ -1179,7 +1179,7 @@ std::size_t HostProcessor::latency_frames() const noexcept {
     return impl_->block;
 }
 std::size_t HostProcessor::tail_frames() const noexcept {
-    return impl_->tail.load() + impl_->stage.tail();
+    return impl_->tail.load() + impl_->stage->tail();
 }
 HostFaults HostProcessor::faults() const noexcept {
     HostFaults f;

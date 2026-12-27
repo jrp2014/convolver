@@ -587,8 +587,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   scale, never louder than the louder of the two and with no step above the
   ramp's own slope; bass kept from a crossover's tweeters under bypass, Mix,
   a replacement and a reset; one output's settings leaving the others
-  bit-identical in every Gain mode; the meters, silence flags and tail; and
-  values out of range. The audio thread is checked for allocation throughout.
+  bit-identical in every Gain mode; the meters, silence flags and tail; a
+  set published while audio plays, taken whole; a missing buffer; and values
+  out of range. The audio thread is checked for allocation throughout.
 - `native.playing_processor`: the playing processor's ownership
   (`PlayingProcessor`, PLUG-39 step 3) with a probe that records its own
   destruction: a reader adopts the newest offer; the control side returns

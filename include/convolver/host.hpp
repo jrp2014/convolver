@@ -1424,9 +1424,12 @@ class HostProcessor {
     static std::size_t max_output_delay_frames(int rate) noexcept;
     // EDGE-20, any thread: "Never play unfiltered sound". While true every
     // filter plays as one without a dry signal: bypass is silence and Mix is
-    // ignored. Ramps over 1.33 ms. The control side decides Status by the
-    // same setting; here it holds from the audio thread's next call, whatever
-    // HostPlayback::dry says.
+    // ignored. Ramps over 1.33 ms from the audio thread's next call, whatever
+    // HostPlayback::dry says; an output with a delay (set_outputs()) still
+    // plays what its delay holds, so it falls silent that much later, as it
+    // does after mute() and silence(). An instance with no filter plays its
+    // input through an identity filter, not as a dry signal, so its adapter
+    // must give it a silent one instead.
     void set_never_unfiltered(bool) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
     // `playback` whose `playing` says HostFilter found its filter to be the
