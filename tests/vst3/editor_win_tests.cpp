@@ -221,7 +221,8 @@ void select_response_view(HWND shown, HWND views, WPARAM index) {
 // Latency of 1024 the window sets, a level reaches the outputs two blocks
 // later: three blocks show it. `channels`: those of a wider processor, each
 // at `level`.
-void play(Processor& p, float level, int blocks = 1, int channels = 1) {
+// `frames`: fewer than 512, for a processor that takes no more.
+void play(Processor& p, float level, int blocks = 1, int channels = 1, int frames = 512) {
     const auto n = static_cast<std::size_t>(channels);
     std::vector<float> in(512, level), out(512 * n, 0.f);
     std::vector<float*> ins(n, in.data()), outs(n);
@@ -234,7 +235,7 @@ void play(Processor& p, float level, int blocks = 1, int channels = 1) {
     ProcessData data{};
     data.processMode = kRealtime;
     data.symbolicSampleSize = kSample32;
-    data.numSamples = 512;
+    data.numSamples = frames;
     data.numInputs = data.numOutputs = 1;
     data.inputs = &input;
     data.outputs = &output;
@@ -556,6 +557,44 @@ std::wstring spoken_items(HWND menu) {
     }
     items->Release();
     return spoken;
+}
+
+// PLUG-45: the Try an Example filters where a window looks for them,
+// Resources/Examples beside the folder that holds its module: the plug-in's
+// DLL in a bundle, this program here. None until fill(), and gone with this.
+struct ExamplesFolder {
+    ExamplesFolder() {
+        std::wstring program(32768, L'\0');
+        program.resize(
+            GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
+        path = fs::path(program).parent_path().parent_path() / L"Resources" / L"Examples";
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+        // Removed afterwards only if this made it.
+        made_parent_ = fs::create_directories(path.parent_path());
+    }
+    ~ExamplesFolder() {
+        std::error_code ignored;
+        fs::remove_all(path, ignored);
+        if (made_parent_)
+            fs::remove(path.parent_path(), ignored);
+    }
+    ExamplesFolder(const ExamplesFolder&) = delete;
+    ExamplesFolder& operator=(const ExamplesFolder&) = delete;
+    void fill() const {
+        fs::copy(fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)), path,
+                 fs::copy_options::recursive);
+    }
+    fs::path path;
+
+  private:
+    bool made_parent_ = false;
+};
+
+// Response's finding: its headline, and what More about this filter holds.
+std::wstring finding(HWND shown) {
+    return text(item(shown, win::response_headline)) + L"\n" +
+           text(item(shown, win::response_more));
 }
 
 // PLUG-111: does what opens a menu, which runs the menu's own loop until it
@@ -1029,19 +1068,9 @@ void window(const fs::path& picture) {
         std::error_code ignored;
         std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
     }
-    // PLUG-45: the Try an Example filters where a window looks for them,
-    // Resources/Examples beside the folder that holds its module: the
-    // plug-in's DLL in a bundle, this program here.
-    std::wstring program(32768, L'\0');
-    program.resize(GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
-    const auto examples =
-        fs::path(program).parent_path().parent_path() / L"Resources" / L"Examples";
-    std::error_code stale;
-    fs::remove_all(examples, stale);
-    // Removed afterwards only if this test made it.
-    const bool made_resources = fs::create_directories(examples.parent_path());
-    fs::copy(fs::path(reinterpret_cast<const char8_t*>(CONVOLVER_TRY_EXAMPLES_DIR)), examples,
-             fs::copy_options::recursive);
+    ExamplesFolder examples_there;
+    examples_there.fill();
+    const fs::path& examples = examples_there.path;
     require(c.createView("other") == nullptr, "a view for another name");
     IPlugView* view = c.createView(ViewType::kEditor);
     require(view != nullptr, "no editor view");
@@ -1091,14 +1120,63 @@ void window(const fs::path& picture) {
     // the first one loaded moves the bar not at all (below).
     const RECT bar_opened = own_rect(item(shown, win::workspace_first));
     // EDGE-2 step 7: the window opens on Response (decision 24), which
-    // says what will appear while no filter plays.
+    // says what will appear while no filter plays, with nothing to choose
+    // there yet (PLUG-119).
     require(checked(item(shown, win::workspace_first)) &&
                 text(item(shown, win::workspace_first)) == L"Response" &&
                 IsWindowVisible(item(shown, win::response_plot)) &&
-                IsWindowVisible(item(shown, win::response_view)) &&
+                !IsWindowVisible(item(shown, win::response_view)) &&
+                !IsWindowVisible(item(shown, win::response_options)) &&
                 !IsWindowVisible(item(shown, win::response_headline)) &&
                 !IsWindowVisible(item(shown, win::output_summary)),
             "the window opens on Response");
+    // PLUG-119: the box says what to do first: its words take its width, and
+    // Choose File… and Try an Example stand side by side under them, in that
+    // order in Tab order too. The example button lists the same filters as
+    // the Choose Filter menu.
+    {
+        HWND choose_file = item(shown, win::problem_fix);
+        HWND example = item(shown, win::problem_example);
+        const RECT words = own_rect(item(shown, win::message));
+        const RECT first = own_rect(choose_file), second = own_rect(example);
+        require(text(item(shown, win::problem_headline)) == L"Choose a filter to start." &&
+                    text(choose_file) == L"Choose File\u2026" &&
+                    text(example) == L"Try an Example \u25BC" && IsWindowVisible(choose_file) &&
+                    IsWindowVisible(example) && shows_last_line(item(shown, win::message)),
+                "nothing loaded: " + utf8(text(item(shown, win::problem_headline))) + " | " +
+                    utf8(text(item(shown, win::message))) + " | " + utf8(text(choose_file)) +
+                    " | " + utf8(text(example)));
+        require(first.top > words.bottom - 1 && first.top == second.top &&
+                    first.right < second.left && words.right > second.right &&
+                    GetNextDlgTabItem(shown, choose_file, FALSE) == example,
+                "nothing loaded: the box's buttons are not in a row under its words");
+        if (!picture.empty()) {
+            auto file = picture;
+            file.replace_filename(picture.stem().string() + "-empty" +
+                                  picture.extension().string());
+            keep_picture(host, file);
+        }
+        if (!under_wine())
+            require(spoken_button(example) == L"Try an Example, menu button, closed",
+                    "a screen reader hears " + utf8(spoken_button(example)));
+        SetFocus(example);
+        OpenMenu menu(
+            [&](HWND window) {
+                const auto items = GetMenuItemCount(
+                    reinterpret_cast<HMENU>(SendMessageW(window, MN_GETHMENU, 0, 0)));
+                const auto listed = convolver::view::try_entries(examples).size();
+                require(items > 1 && static_cast<std::size_t>(items) == listed,
+                        "Try an Example lists " + std::to_string(items) + " filters, not " +
+                            std::to_string(listed));
+            },
+            {VK_ESCAPE});
+        SendMessageW(example, WM_KEYDOWN, VK_RETURN, 1);
+        SendMessageW(example, WM_KEYUP, VK_RETURN, static_cast<LPARAM>(0xC0000001u));
+        menu.check("Return on Try an Example");
+        pump();
+        require(text(item(shown, win::status)) == L"No filter", "Escape chose an example");
+        SetFocus(shown);
+    }
     // PLUG-10, PLUG-102: Speakers, with Reset Peaks, reads the processor's
     // meters at every refresh; a plug-in the host has started has them.
     // Details is folded away meanwhile.
@@ -1412,10 +1490,11 @@ void window(const fs::path& picture) {
         const auto headline = text(item(shown, win::response_headline));
         require(checked(item(shown, win::workspace_first)) &&
                     IsWindowVisible(item(shown, win::response_plot)) &&
-                    IsWindowVisible(item(shown, win::response_caption)) &&
+                    IsWindowVisible(item(shown, win::response_caption)) && // At Mix 50 %.
                     headline.find(L": ") != std::wstring::npos &&
                     !IsWindowVisible(item(shown, win::output_summary)),
-                "Response after the analysis: " + utf8(headline));
+                "Response after the analysis: " + utf8(headline) + " | " +
+                    utf8(text(item(shown, win::response_caption))));
         HWND views = item(shown, win::response_view);
         select_response_view(shown, views, 4); // Routing.
         HWND table = item(shown, win::response_routing);
@@ -1433,11 +1512,10 @@ void window(const fs::path& picture) {
         const auto plot_command = [&](int id) {
             SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
         };
-        // A smoothing chosen there is named in the plot's note.
+        // A smoothing chosen there is named with the finding.
         plot_command(win::plot_smoothing_first + 3);
-        require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/3 octave.") !=
-                    std::wstring::npos,
-                "Smoothing: " + utf8(text(item(shown, win::response_caption))));
+        require(finding(shown).find(L"1/3-octave smoothing") != std::wstring::npos,
+                "Smoothing: " + utf8(finding(shown)));
         plot_command(win::plot_smoothing_first + 2);
         // PLUG-110: Show Cursor moves neither Plot options nor the plot: the
         // readout's line keeps its room while it is hidden.
@@ -1466,8 +1544,8 @@ void window(const fs::path& picture) {
         require(!IsWindowVisible(response_copied) && text(response_copied).empty() &&
                     text(options) == L"Plot options \u25BC",
                 "Copy Data's answer stayed");
-        // PLUG-76: Mix and Bypass add a sentence to the caption and move
-        // nothing, in a view with a note under it (Impulse) and without.
+        // PLUG-76, PLUG-119: Mix and Bypass bring the caption, whose room the
+        // plot gives, and move nothing under it.
         const auto mix_before = c.getParamNormalized(mix_id);
         for (const int view_index : {1, 0}) {
             select_response_view(shown, views, static_cast<WPARAM>(view_index));
@@ -1475,8 +1553,14 @@ void window(const fs::path& picture) {
             const RECT steady = own_rect(shown);
             const RECT headline_at = own_rect(item(shown, win::response_headline));
             const auto caption = text(item(shown, win::response_caption));
-            for (const auto& [mix, bypassed] : {std::pair{0.5, 0.0}, std::pair{0.5, 1.0},
-                                                std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
+            const auto plot_high = [&] {
+                const RECT plot = own_rect(item(shown, win::response_plot));
+                return plot.bottom - plot.top;
+            };
+            const LONG with_caption = plot_high();
+            for (const auto& [mix, bypassed] :
+                 {std::pair{0.5, 0.0}, std::pair{0.5, 1.0}, std::pair{1.0, 0.0},
+                  std::pair{1.0, 1.0}, std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
                 c.setParamNormalized(mix_id, mix);
                 c.setParamNormalized(bypass_id, bypassed);
                 tick(shown, win::refresh_timer);
@@ -1487,6 +1571,13 @@ void window(const fs::path& picture) {
                         "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
                             " moved Response: " + utf8(text(item(shown, win::response_caption))) +
                             " (was " + utf8(caption) + ")");
+                const bool heard = mix < 1 || bypassed > 0;
+                require((IsWindowVisible(item(shown, win::response_caption)) != FALSE) == heard &&
+                            (heard ? plot_high() == with_caption : plot_high() > with_caption),
+                        "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
+                            ": the caption '" + utf8(text(item(shown, win::response_caption))) +
+                            "', the plot " + std::to_string(plot_high()) + " high, was " +
+                            std::to_string(with_caption));
             }
         }
         select_response_view(shown, views, 1);
@@ -2411,9 +2502,6 @@ void window(const fs::path& picture) {
     view->release();
     std::error_code ignored;
     fs::remove_all(folder, ignored);
-    fs::remove_all(examples, ignored);
-    if (made_resources)
-        fs::remove(examples.parent_path(), ignored);
     convolver::forget_recent_files();
     p.setActive(false);
     p.disconnect(&c);
@@ -2598,6 +2686,259 @@ void gain_from_the_window() {
     DestroyWindow(host);
     std::error_code ignored;
     fs::remove_all(folder, ignored);
+    convolver::forget_recent_files();
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+
+// PLUG-119: Response's first view of a hall reverb in the smallest window:
+// the words on what is heard only while it differs from the plot, the cues
+// where the workspace has more, a disclosure's first lines scrolled into
+// view, Latency's quiet line at the foot, and the notice of late blocks.
+void first_view(const fs::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    HostApplication context;
+    Handler handler;
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "first view: initialize");
+    SpeakerArrangement stereo = SpeakerArr::kStereo;
+    require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "first view: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    // One frame a block at 96 kHz, so that blocks run late on a fast computer
+    // too: each has 10 us, and the hall has twice the taps of its 48 kHz one.
+    ProcessSetup setup{kRealtime, kSample32, 1, 96000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "first view: activate");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "first view: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "first view: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "first view: no window");
+    // Everything that is wrong at once: a run on CI's machines is slow.
+    std::string wrong;
+    const auto expect = [&](bool right, const std::string& what) {
+        if (right)
+            return;
+        std::cerr << what << std::endl; // At once: a check after it may end the test.
+        wrong += "\n  " + what;
+    };
+    // A first file refused: the reason, and both ways to start stay.
+    HWND start_file = item(shown, win::problem_fix), start = item(shown, win::problem_example);
+    drop(shown, fs::temp_directory_path() / "convolver-no-such-filter.wav");
+    expect(text(item(shown, win::status)) == L"Load failed" &&
+               text(item(shown, win::problem_headline)).find(L"convolver-no-such-filter.wav") !=
+                   std::wstring::npos &&
+               IsWindowVisible(start_file) && IsWindowVisible(start),
+           "first view: a first file refused: " + utf8(text(item(shown, win::status))) + " | " +
+               utf8(text(item(shown, win::problem_headline))));
+    // Without the examples, Try an Example names the folder it checked.
+    ExamplesFolder examples;
+    {
+        OpenMenu menu(
+            [&](HWND window) {
+                const auto items = reinterpret_cast<HMENU>(SendMessageW(window, MN_GETHMENU, 0, 0));
+                std::array<wchar_t, 1024> said{};
+                GetMenuStringW(items, 0, said.data(), static_cast<int>(said.size()), MF_BYPOSITION);
+                expect(GetMenuItemCount(items) == 1 &&
+                           (GetMenuState(items, 0, MF_BYPOSITION) & MF_GRAYED) &&
+                           said.data() == L"No examples found in " + examples.path.wstring(),
+                       "without examples, Try an Example says " + utf8(said.data()));
+            },
+            {VK_ESCAPE});
+        click(start);
+        menu.check("a click on Try an Example without examples");
+        pump();
+    }
+    // An example chosen with a click on the box's button and the menu's keys.
+    examples.fill();
+    {
+        OpenMenu menu([](HWND) {}, {VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+        click(start);
+        menu.check("a click on Try an Example");
+        pump();
+    }
+    expect(text(item(shown, win::filter_name)) == L"concert-hall.txt" &&
+               !IsWindowVisible(start_file) && !IsWindowVisible(start),
+           "first view: Concert hall chosen: " + utf8(text(item(shown, win::filter_name))) + " | " +
+               utf8(text(item(shown, win::problem_headline))));
+    // Its first row is there at once, whether or not the answer is.
+    expect(!scrolls(item(shown, win::workspace_pane)),
+           "first view: Response scrolls as a first filter loads");
+    show_and_wait_for_response(shown);
+    const auto kept = [&](const char* part) {
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(host, file);
+    };
+    const auto command = [&](int id) {
+        SendMessageW(shown, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+        pump();
+    };
+    HWND caption = item(shown, win::response_caption), more = item(shown, win::response_more);
+    HWND headline = item(shown, win::response_headline), plot = item(shown, win::response_plot);
+    HWND views = item(shown, win::response_view), pane = item(shown, win::workspace_pane);
+    const auto decay = SendMessageW(views, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1),
+                                    reinterpret_cast<LPARAM>(L"Decay"));
+    expect(decay != CB_ERR, "first view: no Decay");
+    select_response_view(shown, views, static_cast<WPARAM>(decay));
+    pump();
+    expect(text(headline).find(L"ades by 60 dB in ") != std::wstring::npos &&
+               !IsWindowVisible(caption),
+           "first view: the reverb's finding: " + utf8(text(headline)) + " | " +
+               utf8(text(caption)));
+    const RECT more_box = own_rect(item(shown, win::response_more_toggle));
+    const RECT decay_box = own_rect(item(shown, win::response_decay_toggle));
+    expect(more_box.top == decay_box.top && more_box.right < decay_box.left,
+           "first view: the disclosures are not side by side");
+    kept("-reverb");
+
+    // Filter only, from Plot options: the plot gives the words their room.
+    const RECT plot_then = own_rect(plot), headline_then = own_rect(headline);
+    command(win::plot_filter_only);
+    expect(IsWindowVisible(caption) && fits(caption) && !text(caption).empty() &&
+               own_rect(headline).top == headline_then.top &&
+               own_rect(plot).bottom < plot_then.bottom,
+           "first view: Filter only: " + utf8(text(caption)));
+    kept("-filter-only");
+    command(win::plot_effective);
+    expect(!IsWindowVisible(caption) && same_rect(own_rect(plot), plot_then),
+           "first view: Effective response again: " + utf8(text(caption)));
+
+    // The cues, in the shortest window.
+    const auto cue = [&](int id) {
+        const HWND found = find_item(shown, id);
+        return found && IsWindowVisible(found);
+    };
+    expect(!scrolls(pane) && !cue(win::more_above) && !cue(win::more_below),
+           "first view: a cue with nothing beyond");
+    ViewRect shortest(0, 0, size.getWidth(), 10);
+    expect(view->checkSizeConstraint(&shortest) == kResultTrue &&
+               view->onSize(&shortest) == kResultTrue,
+           "first view: the least height");
+    pump();
+    click(item(shown, win::response_more_toggle));
+    RECT first = own_rect(more), room = own_rect(pane);
+    expect(IsWindowVisible(more) && scrolls(pane) && first.top >= room.top &&
+               std::min<LONG>(first.bottom, first.top + 20) <= room.bottom,
+           "first view: More's first line is out of view: " + std::to_string(first.top) + " in " +
+               std::to_string(room.top) + " to " + std::to_string(room.bottom));
+    SendMessageW(pane, WM_VSCROLL, SB_TOP, 0);
+    pump();
+    expect(!cue(win::more_above) && cue(win::more_below) &&
+               own_rect(find_item(shown, win::more_below)).bottom == room.bottom,
+           "first view: the cue at the top");
+    kept("-more-below");
+    SendMessageW(pane, WM_VSCROLL, SB_LINEDOWN, 0);
+    pump();
+    expect(cue(win::more_above) && cue(win::more_below) &&
+               own_rect(find_item(shown, win::more_above)).top == room.top,
+           "first view: the cues in the middle");
+    kept("-both");
+    // A click on a cue is the workspace's own.
+    const RECT over = own_rect(find_item(shown, win::more_below));
+    const POINT at{over.left + 5, (over.top + over.bottom) / 2};
+    expect(WindowFromPoint(at) != find_item(shown, win::more_below),
+           "first view: the cue takes the mouse");
+    // On Windows the plot's left edge, a line down the window, fades out
+    // towards the workspace's (Wine has a plain line).
+    if (!under_wine()) {
+        for (int i = 0; i < 20 && own_rect(plot).top > room.top - 5; ++i)
+            SendMessageW(pane, WM_VSCROLL, SB_LINEDOWN, 0);
+        pump();
+        const auto file = std::filesystem::temp_directory_path() /
+                          ("convolver-cue-" + std::to_string(std::random_device{}()) + ".bmp");
+        keep_picture(host, file); // As composed: a cue is not in any window's own picture.
+        std::ifstream in(file, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), {});
+        in.close();
+        std::filesystem::remove(file, ignored);
+        RECT area{};
+        GetClientRect(host, &area);
+        POINT origin{0, 0};
+        ClientToScreen(host, &origin);
+        const RECT edge = own_rect(find_item(shown, win::more_above)), line = own_rect(plot);
+        const auto darkness = [&](LONG y) {
+            int darkest = 255;
+            for (LONG x = line.left; x < line.left + 3; ++x) {
+                const auto at =
+                    54 + 4 * static_cast<std::size_t>((y - origin.y) * area.right + x - origin.x);
+                darkest = std::min(darkest, static_cast<int>(static_cast<unsigned char>(
+                                                bytes.at(at + 1)))); // Its green.
+            }
+            return 255 - darkest;
+        };
+        const int clear = darkness(edge.bottom + 5), faded = darkness(edge.top + 1);
+        std::cout << "the cue: the plot's edge is " << clear << " dark, then " << faded << '\n';
+        expect(line.top < edge.top && clear > 40 && faded < clear / 2,
+               "first view: the workspace does not fade at its edge: " + std::to_string(clear) +
+                   ", then " + std::to_string(faded));
+    }
+    SendMessageW(pane, WM_VSCROLL, SB_BOTTOM, 0);
+    pump();
+    expect(cue(win::more_above) && !cue(win::more_below), "first view: the cue at the end");
+    click(item(shown, win::response_more_toggle));
+    expect(view->onSize(&size) == kResultTrue, "first view: the size given back");
+    pump();
+    expect(!cue(win::more_above) && !cue(win::more_below), "first view: a cue stayed");
+
+    // Latency: the last row, in smaller words, its menu as tall as Gain
+    // mode's and after Mix in Tab order.
+    HWND latency = setting(shown, 3, win::control);
+    const RECT menu = own_rect(latency), mode = own_rect(setting(shown, 1, win::control));
+    expect(menu.top > own_rect(item(shown, win::mix_note)).top &&
+               menu.bottom - menu.top >= mode.bottom - mode.top - 1 &&
+               GetNextDlgTabItem(shown, setting(shown, 2, win::value), FALSE) == latency,
+           "first view: Latency's menu is " + std::to_string(menu.bottom - menu.top) +
+               " high, Gain mode's " + std::to_string(mode.bottom - mode.top));
+    if (!under_wine())
+        expect(spoken_name(latency) == L"Latency",
+               "first view: Latency is named " + utf8(spoken_name(latency)));
+
+    // Late blocks: a notice once there are three, which moves no setting and
+    // goes with Clear Peaks.
+    expect(!IsWindowVisible(item(shown, win::problem_headline)), "first view: a problem");
+    for (int i = 0; i < 400 && !IsWindowVisible(item(shown, win::problem_headline)); ++i) {
+        play(p, 0.1F, 1024, 2, 1);
+        tick(shown, win::refresh_timer);
+    }
+    pump();
+    kept("-late");
+    expect(text(item(shown, win::problem_headline)) ==
+                   L"Convolver has run late, so the sound may have clicked." &&
+               IsWindowVisible(item(shown, win::problem_headline)) &&
+               shows_last_line(item(shown, win::message)) &&
+               text(item(shown, win::status)) == L"Active" &&
+               own_rect(setting(shown, 3, win::control)).top == menu.top,
+           "first view: late blocks: " + utf8(text(item(shown, win::problem_headline))) + " | " +
+               utf8(text(item(shown, win::message))) + " | " +
+               utf8(text(item(shown, win::status))));
+    kept("-late");
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::clear_peaks, BN_CLICKED), 0);
+    tick(shown, win::refresh_timer);
+    pump();
+    expect(!IsWindowVisible(item(shown, win::problem_headline)),
+           "first view: Clear Peaks left the notice of late blocks");
+
+    require(wrong.empty(), "first view:" + wrong);
+    require(view->removed() == kResultOk, "first view: remove");
+    view->release();
+    DestroyWindow(host);
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
     convolver::forget_recent_files();
     p.setActive(false);
     p.disconnect(&c);
@@ -3184,12 +3525,16 @@ void plot_options(const fs::path& picture) {
                     "a screen reader reads " + utf8(spoken_items(menu)) + "not " + utf8(items));
         };
     };
-    const auto caption = [&] { return text(item(shown, win::response_caption)); };
+    const auto smoothed = [&](const wchar_t* octaves) {
+        return finding(shown).find(std::wstring(octaves) + L"-octave smoothing") !=
+               std::wstring::npos;
+    };
     closed("at first");
 
     // Return, as REAPER offers it: Smoothing's submenu, its last choice.
     {
-        const auto items = reads(L"Smoothing: 1/6 octave, submenu\nShow Cursor\n"
+        const auto items = reads(L"Plot shows: Effective response, submenu\n"
+                                 L"Smoothing: 1/6 octave, submenu\nShow Cursor\n"
                                  L"Show Paths, unavailable\n-\nCopy Data\n");
         OpenMenu menu(
             [&](HWND window) {
@@ -3201,7 +3546,7 @@ void plot_options(const fs::path& picture) {
                     keep_picture(host, file, window);
                 }
             },
-            {VK_DOWN, VK_RIGHT, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
+            {VK_DOWN, VK_DOWN, VK_RIGHT, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
         require(view->onKeyDown(u'\r', KEY_RETURN, 0) == kResultTrue,
                 "options: Return was left to the host");
         require(view->onKeyUp(u'\r', KEY_RETURN, 0) == kResultTrue,
@@ -3209,16 +3554,16 @@ void plot_options(const fs::path& picture) {
         menu.check("Return");
     }
     pump();
-    require(caption().find(L"Smoothing: 1/3 octave.") != std::wstring::npos &&
-                GetFocus() == options,
-            "options: a smoothing chosen with the keys: " + utf8(caption()));
+    require(smoothed(L"1/3") && GetFocus() == options,
+            "options: a smoothing chosen with the keys: " + utf8(finding(shown)));
     closed("after a choice");
 
     // Space, as REAPER offers it: Show Cursor.
     {
-        OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu\nShow Cursor\n"
+        OpenMenu menu(reads(L"Plot shows: Effective response, submenu\n"
+                            L"Smoothing: 1/3 octave, submenu\nShow Cursor\n"
                             L"Show Paths, unavailable\n-\nCopy Data\n"),
-                      {VK_DOWN, VK_DOWN, VK_RETURN});
+                      {VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
         require(view->onKeyDown(u' ', KEY_SPACE, 0) == kResultTrue &&
                     view->onKeyUp(u' ', KEY_SPACE, 0) == kResultTrue,
                 "options: Space was left to the host");
@@ -3229,7 +3574,8 @@ void plot_options(const fs::path& picture) {
 
     // Return sent to the button by the host: Escape closes the menu and
     // changes nothing.
-    const std::wstring ticked = L"Smoothing: 1/3 octave, submenu\nShow Cursor, checked\n"
+    const std::wstring ticked = L"Plot shows: Effective response, submenu\n"
+                                L"Smoothing: 1/3 octave, submenu\nShow Cursor, checked\n"
                                 L"Show Paths, unavailable\n-\nCopy Data\n";
     {
         OpenMenu menu(reads(ticked), {VK_ESCAPE});
@@ -3251,8 +3597,7 @@ void plot_options(const fs::path& picture) {
         pump();
     }
     closed("after a screen reader closed it");
-    require(IsWindowVisible(item(shown, win::response_cursor)) &&
-                caption().find(L"Smoothing: 1/3 octave.") != std::wstring::npos,
+    require(IsWindowVisible(item(shown, win::response_cursor)) && smoothed(L"1/3"),
             "options: a menu closed without a choice changed something");
 
     // Routing greys all but Copy Data, whose answer is spoken; the button
@@ -3273,7 +3618,8 @@ void plot_options(const fs::path& picture) {
                 "options: could not listen for notifications: " + heard->problem());
     }
     {
-        OpenMenu menu(reads(L"Smoothing: 1/3 octave, submenu, unavailable\n"
+        OpenMenu menu(reads(L"Plot shows: Effective response, submenu, unavailable\n"
+                            L"Smoothing: 1/3 octave, submenu, unavailable\n"
                             L"Show Cursor, checked, unavailable\nShow Paths, unavailable\n-\n"
                             L"Copy Data\n"),
                       {VK_UP, VK_RETURN});
@@ -3306,35 +3652,6 @@ void plot_options(const fs::path& picture) {
     require(!IsWindowVisible(response_copied) && text(response_copied).empty(),
             "options: Copy Data's answer stayed");
     choose_view(L"Frequency");
-
-    // PLUG-113: the speaker's level bar shrinks as the level falls, and is
-    // empty after Clear Peaks: only the bar is painted again, over the last.
-    HWND speaker = item(shown, win::response_speaker), level = item(shown, win::response_level);
-    HWND sheet = item(shown, win::workspace_sheet);
-    SetFocus(speaker); // Scrolled into view.
-    const auto filled = [&] {
-        tick(shown, win::refresh_timer);
-        UpdateWindow(sheet);
-        RECT menu = own_rect(speaker), words = own_rect(level);
-        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&menu), 2);
-        MapWindowPoints(nullptr, sheet, reinterpret_cast<POINT*>(&words), 2);
-        const HDC dc = GetDC(sheet);
-        int count = 0;
-        for (LONG x = menu.right; x < words.left; ++x)
-            count += GetPixel(dc, x, (menu.top + menu.bottom) / 2) == GetSysColor(COLOR_HIGHLIGHT);
-        ReleaseDC(sheet, dc);
-        return count;
-    };
-    play(session.p, 0.5f, 100, 6);
-    const int loud = filled();
-    play(session.p, 0.01f, 200, 6);
-    const int quiet = filled();
-    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::clear_peaks, BN_CLICKED), 0);
-    const int cleared = filled();
-    require(loud > quiet && quiet > 0 && cleared == 0,
-            "the level bar's fill, loud " + std::to_string(loud) + ", quiet " +
-                std::to_string(quiet) + ", after Clear Peaks " + std::to_string(cleared) + ": " +
-                utf8(text(level)));
 
     require(view->removed() == kResultOk, "options: remove");
     view->release();
@@ -3379,8 +3696,9 @@ void radio_keys() {
     pump();
     require(GetFocus() == third, "legend: Tab from the chosen speaker");
 
+    // PLUG-119: Plot options ends the row above the legend.
     SetFocus(item(shown, win::response_input));
-    for (HWND next : {first, second, third}) {
+    for (HWND next : {item(shown, win::response_options), first, second, third}) {
         SendMessageW(GetFocus(), WM_KEYDOWN, VK_TAB, 0);
         pump();
         require(GetFocus() == next, "legend: Tab does not reach every speaker");
@@ -3488,13 +3806,14 @@ void window_resizing() {
         }
         SetWindowTextW(note, before.c_str());
     }
-    // PLUG-111: Plot options at the end of Plot shows' line, at every width.
+    // PLUG-111, PLUG-119: Plot options at the end of View's line, at every
+    // width (radio_keys() has the Tab order).
     const auto options_at_end = [&](const char* at) {
         HWND options = item(shown, win::response_options);
-        const RECT o = own_rect(options), shows = own_rect(item(shown, win::response_shows));
-        require(IsWindowVisible(options) && o.left >= shows.right && o.top < shows.bottom &&
-                    std::abs(o.right - own_rect(plot).right) <= 1 &&
-                    GetNextDlgTabItem(shown, item(shown, win::response_shows), FALSE) == options,
+        const RECT o = own_rect(options), views = own_rect(item(shown, win::response_view));
+        require(IsWindowVisible(options) && o.left >= views.right && o.top < views.bottom &&
+                    o.bottom > views.top && o.bottom <= own_rect(plot).top &&
+                    std::abs(o.right - own_rect(plot).right) <= 1,
                 std::string("resizing: Plot options at ") + at);
     };
     options_at_end("560 units");
@@ -3574,13 +3893,10 @@ void window_resizing() {
     require(width_of(own_rect(options)) == width_of(options_then) &&
                 same_rect(own_rect(shown), wide),
             "resizing: Impulse resized Plot options or the window");
-    const auto caption_before = text(item(shown, win::response_caption));
     plot_command(win::plot_smoothing_first);
     select_response_view(shown, views, 1);
-    require(text(item(shown, win::response_caption)).find(L"Smoothing: 1/6 octave.") !=
-                std::wstring::npos,
-            "a greyed Smoothing acted: " + utf8(text(item(shown, win::response_caption))) +
-                " after " + utf8(caption_before));
+    require(finding(shown).find(L"1/6-octave smoothing") != std::wstring::npos,
+            "a greyed Smoothing acted: " + utf8(finding(shown)));
     select_response_view(shown, views, 0);
     // PLUG-110: another view, chosen above the plot, fills the plot's room
     // again: no blank under Response, and nothing to scroll.
@@ -3638,16 +3954,19 @@ void window_resizing() {
         show_workspace(shown, convolver::view::Workspace::response);
     }
 
-    // Shorter than the content: the plot gives up height first, down to
-    // its least, and every control stays inside the window.
+    // Shorter than the content: the plot gives up height first, and the
+    // workspace scrolls only once the plot is at its least; every control
+    // stays inside the window.
     ViewRect shortest(0, 0, units(760), 10);
     require(view->checkSizeConstraint(&shortest) == kResultTrue && shortest.getHeight() <= least,
             "resizing: wider is not shorter at least");
     require(view->onSize(&shortest) == kResultTrue, "resizing: onSize short");
     pump();
     const RECT short_window = own_rect(shown);
-    require(height_of(short_window) == shortest.getHeight() &&
-                std::abs(height_of(own_rect(plot)) - units(convolver::view::least_plot)) <= 1 &&
+    const int plot_short = height_of(own_rect(plot)),
+              plot_least = units(convolver::view::least_plot);
+    require(height_of(short_window) == shortest.getHeight() && plot_short >= plot_least - 1 &&
+                (!scrolls(item(shown, win::workspace_pane)) || plot_short <= plot_least + 1) &&
                 own_rect(setting(shown, 3, win::label)).bottom <= short_window.bottom,
             "resizing: at the least height, window " + std::to_string(height_of(short_window)) +
                 ", plot " + std::to_string(height_of(own_rect(plot))));
@@ -3830,6 +4149,7 @@ int main(int argc, char** argv) {
         convolver::test::isolate_editor_preferences("vst3.editor");
         step("slow_listener", slow_listener);
         step("window", [&] { window(picture); });
+        step("first_view", [&] { first_view(picture); });
         step("mix_note", mix_note);
         step("status_word", status_word);
         step("usable_everywhere", usable_everywhere);

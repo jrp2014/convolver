@@ -628,35 +628,61 @@ void window(const std::filesystem::path& picture) {
                 "VST3 ordinary stereo bypass moved the window or showed a message");
         c.setParamNormalized(bypass_id, 0.0);
         [shown refresh];
-        // Mix and Bypass add a sentence to Response's caption, in the view
-        // the window opens on and in Impulse, whose note is under it too;
-        // back on the first view, the caption is as tall as before.
+        // PLUG-119: Mix and Bypass bring Response's caption, whose room the
+        // plot gives, in the view the window opens on and in Impulse; it
+        // keeps its room while either changes, and goes with them.
         CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
         const auto mix_before = c.getParamNormalized(mix_id);
         const auto first = response.content.view;
         std::optional<CGFloat> first_height;
+        // At the opening size whatever the screen, so that the plot has
+        // height to give.
+        const NSSize had = shown.frame.size;
+        [shown setFrameSize:NSMakeSize(560, convolver::view::opening_height)];
         for (const auto chosen : {first, convolver::view::ResponseView::impulse, first}) {
             [response chooseView:chosen];
             [shown refresh];
             [shown layoutSubtreeIfNeeded];
+            const auto headline = [&] {
+                return NSMinY([shown convertRect:response.headlineField.bounds
+                                        fromView:response.headlineField]);
+            };
+            const CGFloat headline_then = headline(), plot_then = NSHeight(response.plot.frame);
+            require(response.captionField.hidden, "Response has a caption with nothing to say");
+            c.setParamNormalized(mix_id, 0.7);
+            [shown refresh];
+            [shown layoutSubtreeIfNeeded];
             const CGFloat steady = NSHeight(response.captionField.frame);
+            require(!response.captionField.hidden && steady > 0 &&
+                        std::abs(headline() - headline_then) <= 1 &&
+                        NSHeight(response.plot.frame) < plot_then,
+                    "Mix's caption moved the finding from " + std::to_string(headline_then) +
+                        " to " + std::to_string(headline()));
             if (!first_height)
                 first_height = steady;
             else if (chosen == first)
                 require(steady == *first_height,
                         "the caption kept another view's room: " + std::to_string(steady) +
                             " for " + std::to_string(*first_height));
-            for (const auto& [mix, bypassed] : {std::pair{0.5, 0.0}, std::pair{0.5, 1.0},
-                                                std::pair{0.01, 0.0}, std::pair{mix_before, 0.0}}) {
+            for (const auto& [mix, bypassed] :
+                 {std::pair{0.5, 0.0}, std::pair{0.5, 1.0}, std::pair{0.01, 0.0}}) {
                 c.setParamNormalized(mix_id, mix);
                 c.setParamNormalized(bypass_id, bypassed);
                 [shown refresh];
                 [shown layoutSubtreeIfNeeded];
-                require(NSHeight(response.captionField.frame) == steady,
+                require(NSHeight(response.captionField.frame) == steady &&
+                            std::abs(headline() - headline_then) <= 1,
                         "Mix " + std::to_string(mix) + ", Bypass " + std::to_string(bypassed) +
                             " moved Response: " + text(response.captionField.stringValue));
             }
+            c.setParamNormalized(mix_id, mix_before);
+            [shown refresh];
+            [shown layoutSubtreeIfNeeded];
+            require(response.captionField.hidden &&
+                        std::abs(NSHeight(response.plot.frame) - plot_then) <= 1,
+                    "the caption stayed: " + text(response.captionField.stringValue));
         }
+        [shown setFrameSize:had];
     }
     // PLUG-116 (jrp's review of 1.4.70): a change of status moves nothing
     // on the top line. Choose Filter, the filter's name, the status and
@@ -1009,7 +1035,7 @@ void window(const std::filesystem::path& picture) {
     // gives it (onSize): a width of 560 points or more and a height no
     // shorter than the least the controls need (PLUG-110: never the
     // content's); the plot takes the extra height and width; Plot options
-    // stays at the end of Plot shows' line at every width (PLUG-111); the
+    // stays at the end of the first row at every width (PLUG-111); the
     // user's size is remembered for the next window, a host's is not.
     {
         [shown showWorkspace:0];
@@ -1080,18 +1106,21 @@ void window(const std::filesystem::path& picture) {
                     NSHeight(plot_wide) >= NSHeight(plot_opened) + 199,
                 "resizing: at 760, view " + text(NSStringFromRect(shown.frame)) + ", plot " +
                     text(NSStringFromRect(plot_wide)));
-        // PLUG-111: Plot options at the end of Plot shows' line, its four
+        // PLUG-111, PLUG-119: Plot options at the end of View's line, its
         // items in it, as at 560 points.
         const auto on_screen = [&](NSView* v) { return [v convertRect:v.bounds toView:nil]; };
         require(
-            response.optionsMenu.superview == response.plotShowsMenu.superview &&
-                !response.optionsMenu.hidden && response.optionsMenu.pullsDown &&
+            !response.optionsMenu.hidden && response.optionsMenu.pullsDown &&
+                std::abs(NSMidY(on_screen(response.optionsMenu)) -
+                         NSMidY(on_screen(response.viewMenu))) <= 2 &&
+                response.showsItem.menu == response.optionsMenu.menu &&
+                response.showsItem.submenu.numberOfItems == 2 &&
                 NSMaxX(on_screen(response.optionsMenu)) <= NSMaxX(on_screen(response.plot)) + 1 &&
                 NSMaxX(on_screen(response.optionsMenu)) >= NSMaxX(on_screen(response.plot)) - 1 &&
                 response.cursorItem.menu == response.optionsMenu.menu &&
                 response.dataCopyItem.menu == response.optionsMenu.menu &&
                 response.smoothingItem.submenu.numberOfItems == 4,
-            "resizing: Plot options at the end of Plot shows' line, at 760 points: " +
+            "resizing: Plot options at the end of View's line, at 760 points: " +
                 text(NSStringFromRect(on_screen(response.optionsMenu))));
         // PLUG-110: Show Cursor, and the focus on the plot, move neither the
         // plot nor Plot options: the readout's line keeps its room.
@@ -1127,13 +1156,19 @@ void window(const std::filesystem::path& picture) {
                     "resizing: another view is " + std::to_string(NSHeight(response.frame)) +
                         " high in " + std::to_string(NSHeight(response_scroll.contentView.bounds)));
         }
-        // At the least height the plot gives up height first, then the
-        // workspace scrolls; it is the same whatever the workspace shows.
+        // At the least height the plot gives up height first; the workspace
+        // scrolls only once the plot is at its least. It is the same
+        // whatever the workspace shows.
         ViewRect shortest(0, 0, 760, 10);
         require(view->checkSizeConstraint(&shortest) == kResultTrue &&
                     view->onSize(&shortest) == kResultTrue,
                 "resizing: shortest");
-        require(std::abs(NSHeight(response.plot.frame) - convolver::view::least_plot) < 1 &&
+        const CGFloat plot_short = NSHeight(response.plot.frame);
+        const BOOL whole_response = NSHeight(response.frame) <=
+                                    NSHeight(response.enclosingScrollView.contentView.bounds) + 1;
+        require(plot_short > convolver::view::least_plot - 1 &&
+                    plot_short < NSHeight(plot_opened) &&
+                    (whole_response || plot_short < convolver::view::least_plot + 1) &&
                     std::abs(NSHeight(shown.frame) - shortest.getHeight()) < 1,
                 "resizing: at the least height, view " + text(NSStringFromRect(shown.frame)) +
                     ", plot " + text(NSStringFromRect(response.plot.frame)));
@@ -1310,6 +1345,302 @@ void window(const std::filesystem::path& picture) {
     c.terminate();
     p.terminate();
 }
+// The view of the scroll cue at the workspace's top or bottom edge, or nil
+// while it has nothing to say.
+NSView* cue_in(NSView* view, bool above) {
+    for (NSView* v in view.subviews) {
+        if ([v.className containsString:@"EdgeCue"] && !v.hidden &&
+            [[v valueForKey:@"above"] boolValue] == above)
+            return v;
+        if (NSView* found = cue_in(v, above))
+            return found;
+    }
+    return nil;
+}
+// How solid the cue is at its top row and at its bottom one, 0 to 1.
+std::pair<double, double> cue_ends(NSView* cue) {
+    NSBitmapImageRep* drawn = [cue bitmapImageRepForCachingDisplayInRect:cue.bounds];
+    [cue cacheDisplayInRect:cue.bounds toBitmapImageRep:drawn];
+    const auto alpha = [&](NSInteger row) {
+        return static_cast<double>([drawn colorAtX:drawn.pixelsWide / 2 y:row].alphaComponent);
+    };
+    return {alpha(0), alpha(drawn.pixelsHigh - 1)};
+}
+
+// PLUG-119: the window with nothing loaded, then Response's first view of a
+// hall reverb: the words on what is heard only while it differs from the
+// plot, the cues where the workspace has more, a disclosure's first lines
+// scrolled into view, Latency's quiet line at the foot, and the notice of
+// late blocks.
+void first_view(const std::filesystem::path& picture) {
+    std::error_code ignored;
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    HostApplication context;
+    Handler handler;
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "first view: initialize");
+    SpeakerArrangement stereo = SpeakerArr::kStereo;
+    require(p.setBusArrangements(&stereo, 1, &stereo, 1) == kResultOk, "first view: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    // One frame a block at 96 kHz, so that blocks run late on a fast computer
+    // too: each has 10 us, and the hall has twice the taps of its 48 kHz one.
+    ProcessSetup setup{kRealtime, kSample32, 1, 96000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "first view: activate");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    require(view && view->setFrame(&frame) == kResultTrue, "first view: view");
+    NSWindow* host =
+        [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, convolver::view::opening_height)
+                                    styleMask:NSWindowStyleMaskTitled
+                                      backing:NSBackingStoreBuffered
+                                        defer:NO];
+    host.releasedWhenClosed = NO;
+    require(view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "first view: attach");
+    CONVOLVER_DIAGNOSTIC_VIEW* shown = find_view(host.contentView);
+    require(shown != nil, "first view: no view");
+    // Everything that is wrong at once: a run on CI's machines is slow.
+    std::string wrong;
+    const auto expect = [&](bool right, const std::string& what) {
+        if (right)
+            return;
+        std::cerr << what << std::endl; // At once: a check after it may end the test.
+        wrong += "\n  " + what;
+    };
+    // The opening size, on a screen with room for it.
+    [shown setFrameSize:NSMakeSize(560, convolver::view::opening_height)];
+    const auto in_view = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
+    const auto kept = [&](const char* part) {
+        [shown layoutSubtreeIfNeeded];
+        if (picture.empty())
+            return;
+        auto file = picture;
+        file.replace_filename(picture.stem().string() + part + picture.extension().string());
+        keep_picture(shown, file);
+    };
+    CONVOLVER_RESPONSE_WORKSPACE* response = shown.responseWorkspace;
+
+    // Nothing loaded: what to do first, its two buttons in a row under the
+    // words, and nothing to choose in Response.
+    shown.examplesFolder = @(CONVOLVER_TRY_EXAMPLES_DIR);
+    [shown refresh];
+    [shown layoutSubtreeIfNeeded];
+    {
+        const NSRect words = in_view(shown.explanationView.enclosingScrollView);
+        const NSRect first = in_view(shown.problemFixButton), second = in_view(shown.exampleButton);
+        const NSRect box = in_view(shown.problemsArea);
+        expect(
+            [shown.problemHeadlineField.stringValue isEqualToString:@"Choose a filter to start."] &&
+                [shown.problemFixButton.title isEqualToString:@"Choose File…"] &&
+                !shown.exampleButton.hiddenOrHasHiddenAncestor &&
+                response.viewMenu.hiddenOrHasHiddenAncestor &&
+                response.optionsMenu.hiddenOrHasHiddenAncestor && !response.plot.hidden,
+            "nothing loaded: " + text(shown.problemHeadlineField.stringValue) + " | " +
+                text(shown.explanationView.string) + " | " + text(shown.problemFixButton.title));
+        expect(NSMinY(first) >= NSMaxY(words) && NSMaxX(first) < NSMinX(second) &&
+                   std::abs(NSMidY(first) - NSMidY(second)) <= 2 && NSMaxY(second) <= NSMaxY(box) &&
+                   NSWidth(words) > NSWidth(box) - 60,
+               "nothing loaded: the words " + text(NSStringFromRect(words)) + ", the buttons " +
+                   text(NSStringFromRect(first)) + " and " + text(NSStringFromRect(second)));
+        NSMenu* examples = shown.exampleButton.menu;
+        [examples.delegate menuNeedsUpdate:examples];
+        expect(examples.numberOfItems == 10 &&
+                   [examples.itemArray[1].title isEqualToString:@"Echo — three fading repeats"],
+               "Try an Example's button lists " + std::to_string(examples.numberOfItems - 1));
+        kept("-empty");
+
+        // A first file refused: the reason, and both ways to start stay.
+        const BOOL loaded =
+            [shown loadFile:[NSTemporaryDirectory()
+                                stringByAppendingPathComponent:@"convolver-no-such-filter.wav"]];
+        [shown refresh];
+        expect(!loaded && [shown.statusField.stringValue isEqualToString:@"Load failed"] &&
+                   [shown.problemHeadlineField.stringValue
+                       containsString:@"convolver-no-such-filter.wav"] &&
+                   !shown.problemFixButton.hiddenOrHasHiddenAncestor &&
+                   !shown.exampleButton.hiddenOrHasHiddenAncestor,
+               "first view: a first file refused: " + text(shown.statusField.stringValue) + " | " +
+                   text(shown.problemHeadlineField.stringValue));
+        // Without the examples, Try an Example names the folder it checked.
+        shown.examplesFolder = @"/no/such/folder";
+        [examples.delegate menuNeedsUpdate:examples];
+        expect(examples.numberOfItems == 2 && !examples.itemArray[1].enabled &&
+                   [examples.itemArray[1].title
+                       isEqualToString:@"No examples found in /no/such/folder"],
+               "without examples, Try an Example says " + text(examples.itemArray[1].title));
+        shown.examplesFolder = @(CONVOLVER_TRY_EXAMPLES_DIR);
+        // An example chosen from the button's menu.
+        [examples.delegate menuNeedsUpdate:examples];
+        [examples performActionForItemAtIndex:4];
+        [shown refresh];
+        expect([shown.filterNameField.stringValue isEqualToString:@"concert-hall.txt"] &&
+                   shown.problemsArea.hidden,
+               "first view: Concert hall chosen: " + text(shown.filterNameField.stringValue) +
+                   " | " + text(shown.problemHeadlineField.stringValue));
+        // Its first row is there at once, whether or not the answer is.
+        [shown layoutSubtreeIfNeeded];
+        expect(NSHeight(response.frame) <=
+                   NSHeight(response.enclosingScrollView.contentView.bounds) + 1,
+               "first view: Response scrolls as a first filter loads: " +
+                   std::to_string(NSHeight(response.frame)) + " in " +
+                   std::to_string(NSHeight(response.enclosingScrollView.contentView.bounds)));
+    }
+    for (int i = 0; i < 400 && !response.content.message.empty(); ++i) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+        [shown refresh];
+    }
+    [response chooseView:convolver::view::ResponseView::decay];
+    [shown layoutSubtreeIfNeeded];
+    expect([response.headlineField.stringValue containsString:@"ades by 60 dB in "] &&
+               response.captionField.hidden && shown.problemsArea.hidden,
+           "first view: the reverb's finding: " + text(response.headlineField.stringValue) + " | " +
+               text(response.captionField.stringValue));
+    const NSRect more_box = in_view(response.moreButton), decay_box = in_view(response.decayButton);
+    expect(std::abs(NSMidY(more_box) - NSMidY(decay_box)) <= 1 &&
+               NSMaxX(more_box) < NSMinX(decay_box) &&
+               std::abs(NSMidY(in_view(response.viewMenu)) -
+                        NSMidY(in_view(response.optionsMenu))) <= 2,
+           "first view: the disclosures, or the first row, are not in one line");
+    kept("-reverb");
+
+    // Filter only, from Plot options: the plot gives the words their room.
+    const auto places = [&] {
+        NSScrollView* workspace = response.enclosingScrollView;
+        return "headline " + text(NSStringFromRect(in_view(response.headlineField))) + ", plot " +
+               text(NSStringFromRect(in_view(response.plot))) + ", caption " +
+               text(NSStringFromRect(in_view(response.captionField))) + ", Response " +
+               std::to_string(NSHeight(response.frame)) + " in " +
+               std::to_string(NSHeight(workspace.contentView.bounds));
+    };
+    const std::string places_then = places();
+    expect(NSHeight(response.frame) <=
+               NSHeight(response.enclosingScrollView.contentView.bounds) + 1,
+           "first view: Response scrolls once a filter's finding shows: " + places_then);
+    const CGFloat plot_then = NSHeight(response.plot.frame);
+    const CGFloat headline_then = NSMinY(in_view(response.headlineField));
+    [response chooseOption:response.showsItem.submenu.itemArray[1]];
+    [shown layoutSubtreeIfNeeded];
+    expect(!response.captionField.hidden && response.captionField.stringValue.length > 0 &&
+               std::abs(NSMinY(in_view(response.headlineField)) - headline_then) <= 1 &&
+               NSHeight(response.plot.frame) < plot_then &&
+               [response.showsItem.title isEqualToString:@"Plot shows: Filter only"],
+           "first view: Filter only: " + text(response.showsItem.title) + ", " + places() +
+               "; before: " + places_then);
+    [response chooseOption:response.showsItem.submenu.itemArray[0]];
+    [shown layoutSubtreeIfNeeded];
+    expect(response.captionField.hidden && std::abs(NSHeight(response.plot.frame) - plot_then) <= 1,
+           "first view: Effective response again");
+
+    // The cues, in the shortest window.
+    expect(!shown.moreAbove && !shown.moreBelow && cue_in(shown, true) == nil &&
+               cue_in(shown, false) == nil,
+           "first view: a cue with nothing beyond");
+    [shown setFrameSize:[shown sizeWithin:NSMakeSize(560, 100)]];
+    [response.moreButton performClick:nil];
+    [shown layoutSubtreeIfNeeded];
+    NSScrollView* workspace = response.enclosingScrollView;
+    const NSRect room = in_view(workspace), first_line = in_view(response.moreField);
+    expect(!response.moreField.hidden && NSMinY(first_line) >= NSMinY(room) &&
+               NSMinY(first_line) + 12 <= NSMaxY(room),
+           "first view: More's first line is out of view: " + text(NSStringFromRect(first_line)) +
+               " in " + text(NSStringFromRect(room)));
+    const auto scroll_to = [&](CGFloat y) {
+        [workspace.contentView scrollToPoint:NSMakePoint(0, y)];
+        [workspace reflectScrolledClipView:workspace.contentView];
+    };
+    const CGFloat most =
+        NSHeight(workspace.documentView.frame) - NSHeight(workspace.contentView.bounds);
+    expect(most > 4, "first view: nothing to scroll in the shortest window");
+    scroll_to(0);
+    expect(!shown.moreAbove && shown.moreBelow, "first view: the cue at the top");
+    scroll_to(most / 2);
+    expect(shown.moreAbove && shown.moreBelow, "first view: the cues in the middle");
+    kept("-both");
+    NSView* above = cue_in(shown, true);
+    NSView* below = cue_in(shown, false);
+    expect(above && below && std::abs(NSMinY(in_view(above)) - NSMinY(room)) <= 1 &&
+               std::abs(NSMaxY(in_view(below)) - NSMaxY(room)) <= 1,
+           "first view: the cues are not at the workspace's edges");
+    if (!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast) {
+        const auto [above_edge, above_in] = cue_ends(above);
+        const auto [below_in, below_edge] = cue_ends(below);
+        expect(above_edge > 0.7 && above_in < 0.2 && below_edge > 0.7 && below_in < 0.2,
+               "first view: the cues fade " + std::to_string(above_edge) + " to " +
+                   std::to_string(above_in) + " and " + std::to_string(below_in) + " to " +
+                   std::to_string(below_edge));
+    }
+    // A click on a cue is the workspace's own.
+    const NSPoint on_cue =
+        [shown convertPoint:NSMakePoint(NSMidX(in_view(below)), NSMidY(in_view(below)))
+                     toView:shown.superview];
+    expect([shown hitTest:on_cue] != below, "first view: the cue takes the mouse");
+    scroll_to(most);
+    expect(shown.moreAbove && !shown.moreBelow, "first view: the cue at the end");
+    [response.moreButton performClick:nil];
+    [shown setFrameSize:NSMakeSize(560, convolver::view::opening_height)];
+    [shown layoutSubtreeIfNeeded];
+    expect(!shown.moreAbove && !shown.moreBelow, "first view: a cue stayed");
+
+    // Latency: the last row, its menu as tall to click as Gain mode's.
+    NSPopUpButton* latency = shown.settingMenus[1];
+    const NSRect menu = in_view(latency), mode = in_view(shown.settingMenus[0]);
+    expect(NSMinY(menu) >= NSMaxY(in_view(shown.mixNoteField)) - 1 && !latency.bordered &&
+               NSHeight(menu) >= NSHeight(mode) - 1,
+           "first view: Latency's menu is " + text(NSStringFromRect(menu)) + ", Gain mode's " +
+               text(NSStringFromRect(mode)));
+
+    // Late blocks: a notice, which moves no setting and goes with Clear Peaks.
+    std::vector<float> in(1, 0.1F), left(1), right(1);
+    std::array<float*, 2> ins{in.data(), in.data()}, outs{left.data(), right.data()};
+    AudioBusBuffers input{}, output{};
+    input.numChannels = output.numChannels = 2;
+    input.channelBuffers32 = ins.data();
+    output.channelBuffers32 = outs.data();
+    ProcessData data{};
+    data.processMode = kRealtime;
+    data.symbolicSampleSize = kSample32;
+    data.numSamples = 1;
+    data.numInputs = data.numOutputs = 1;
+    data.inputs = &input;
+    data.outputs = &output;
+    for (int i = 0; i < 400 && shown.problemsArea.hidden; ++i) {
+        for (int k = 0; k < 1024; ++k)
+            expect(p.process(data) == kResultOk, "first view: process");
+        [shown refresh];
+    }
+    [shown layoutSubtreeIfNeeded];
+    expect([shown.problemHeadlineField.stringValue
+               isEqualToString:@"Convolver has run late, so the sound may have clicked."] &&
+               !shown.problemsArea.hidden &&
+               [shown.statusField.stringValue isEqualToString:@"Active"] &&
+               NSEqualRects(in_view(latency), menu),
+           "first view: late blocks: " + text(shown.problemHeadlineField.stringValue) + " | " +
+               text(shown.explanationView.string) + " | " + text(shown.statusField.stringValue));
+    kept("-late");
+    [shown clearPeaks:nil];
+    [shown refresh];
+    expect(shown.problemsArea.hidden, "first view: Clear Peaks left the notice of late blocks");
+
+    require(wrong.empty(), "first view:" + wrong);
+    require(view->removed() == kResultOk, "first view: remove");
+    view->setFrame(nullptr);
+    view->release();
+    [host close];
+    std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
+    convolver::forget_recent_files();
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+
 // PLUG-22 with PLUG-23: a 2->6 crossover on a six-channel track has no dry
 // signal, so Mix is dimmed with the report's note under it, and stays
 // disabled across refreshes (reading the settings enables the controls).
@@ -1637,7 +1968,10 @@ int main(int argc, char** argv) {
             [NSApplication sharedApplication];
             audio_rows_follow_report_changes();
             output_section_follows_meters();
-            window(argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path());
+            const auto picture =
+                argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path();
+            window(picture);
+            first_view(picture);
             mix_note();
             host_keys();
             convolver::test::window_freed_with_the_view_in_it();

@@ -24,20 +24,6 @@ inline constexpr std::array<const char*, 8> host_status_names{
     "Audio fault", "Bypassed",  "Mismatch",    "Silent"};
 static_assert(static_cast<std::size_t>(HostStatus::silent) == host_status_names.size() - 1);
 
-// REL-32: where to find filters to try, said with no filter loaded as the
-// window's note, since a window that chooses files shows no fix then (its
-// Choose Filter button is the fix). PLUG-45: the window's own examples,
-// which play at once. PLUG-94: only a window whose menu lists them says it
-// (window_content()); the report, which cannot see the menu, does not.
-// DIAG-39: how to reach it. The window on Windows, the only one there, has a
-// split button whose main part opens the file dialog (choose_help()).
-inline constexpr const char* host_examples_hint =
-#ifdef _WIN32
-    "For filters to try, click the arrow on Choose Filter and choose Try an Example.";
-#else
-    "For filters to try, click Choose Filter and choose Try an Example.";
-#endif
-
 // What the adapter knows besides its HostFilter, under its control lock.
 // PLUG-46: a tail and the rate it counts at (0 for the host's), which the
 // adapters publish as one value in a lock-free std::atomic, so a host

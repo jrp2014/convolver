@@ -118,9 +118,20 @@ bool plain_escape(NSEvent* event) {
                 // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
                 // host next starts the plug-in") wraps beside the menu
                 // rather than losing its end.
-                value = wrapping(body_font(), secondary_text(),
+                // PLUG-119: Latency's line is small and quiet, its menu
+                // without a border but as tall to click as the others.
+                const BOOL quiet = setting.kind == ConvolverSettingKind::latency;
+                if (quiet) {
+                    const CGFloat high = ceil(menu.fittingSize.height);
+                    menu.controlSize = NSControlSizeSmall;
+                    menu.font = small_font();
+                    menu.bordered = NO;
+                    menu.contentTintColor = secondary_text();
+                    [menu.heightAnchor constraintEqualToConstant:high].active = YES;
+                }
+                value = wrapping(quiet ? small_font() : body_font(), secondary_text(),
                                  layout::form_content - 12 - menu.fittingSize.width);
-                if (setting.kind == ConvolverSettingKind::latency)
+                if (quiet)
                     _latencyNoteField = value;
                 stretches(value);
                 NSStackView* row =
