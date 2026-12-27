@@ -73,6 +73,9 @@ typedef void (^ConvolverResponseStop)(void);
               gain:(double)gain
               mode:(double)mode
                mix:(double)mix;
+// The output the user last chose here or in Speakers; set there, the next
+// showAnswer: shows it.
+@property(nonatomic) std::size_t output;
 // Something the user chose changed the workspace's height.
 @property(copy, nonatomic, nullable) void (^heightChanged)(void);
 // EDGE-2: the workspace's width, as the window's changes (the width made at

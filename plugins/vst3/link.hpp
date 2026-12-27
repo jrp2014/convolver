@@ -24,6 +24,7 @@
 #include "convolver/host.hpp"
 #include "host_report.hpp"
 #include "immortal.hpp"
+#include "output_settings.hpp"
 #include "response_worker.hpp"
 #include <atomic>
 #include <condition_variable>
@@ -125,6 +126,8 @@ class ProcessorLink {
     // answer is false.
     virtual bool chosen_manual_gain(const TakenGain&) = 0;
     virtual LoadAnswer load_chosen(const ChosenLoad&) = 0;
+    // EDGE-20: what the user did to the outputs (HostInstance::edit_outputs()).
+    virtual OutputEdited edit_outputs(const OutputEdit&) = 0;
     // PairView::restored_at alone, for a window whose requests arrive
     // later than they were made (PLUG-112): one made before the last
     // restore is not carried out.

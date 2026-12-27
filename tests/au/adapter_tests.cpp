@@ -2201,6 +2201,54 @@ void output_settings_state() {
     reopened.uninitialize();
 }
 
+// EDGE-20: an edit the window makes to the outputs (edit_outputs_property)
+// plays, is in the next report, and tells the host that the project changed; a
+// solo does all but the last, and a refused or damaged edit nothing.
+void window_output_edits() {
+    using Kind = OutputEdit::Kind;
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "output edit formats");
+    check(unit.load(state_of(unfiltered_configuration(HostLayout{48000, 2, 2}, false))),
+          "output edit filter");
+    check(unit.initialize(), "output edit initialization");
+    Notifications seen;
+    check(AudioUnitAddPropertyListener(unit.get(), kAudioUnitProperty_ClassInfo,
+                                       &Notifications::listener, &seen),
+          "property listener");
+    const auto send = [&](const std::string& bytes) {
+        const auto data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
+                                       static_cast<CFIndex>(bytes.size()));
+        const auto status = AudioUnitSetProperty(unit.get(), au::edit_outputs_property,
+                                                 kAudioUnitScope_Global, 0, &data, sizeof data);
+        CFRelease(data);
+        return status == noErr;
+    };
+    const auto edit = [&](const OutputEdit& e) {
+        drain_main();
+        seen.clear();
+        const bool taken = send(encode_output_edit(e));
+        drain_main();
+        return taken;
+    };
+    const auto told = [&] { return seen.of(kAudioUnitProperty_ClassInfo) > 0; };
+    require(edit({Kind::mute, 0, true}) && told(), "a mute");
+    const auto shown = [&] { return report(unit).speaker_settings; };
+    require(shown().settings->front().muted, "a mute is not in the report");
+    require(unit.saved().outputs->front().muted, "a mute is not saved");
+    require(edit({Kind::solo, 1, true}) && !told() && shown().soloed == std::vector<std::size_t>{1},
+            "a solo");
+    Buffers b(2, 2, 512);
+    for (auto& channel : b.in)
+        std::fill(channel.begin(), channel.end(), 1.f);
+    bool silent = false;
+    for (int block = 0; block < 8; ++block)
+        check(render(unit, b, 512, false, silent), "output edit render");
+    require(b.out[0].back() == 0 && std::abs(b.out[1].back() - 1) < 1e-4f, "the edits play");
+    require(!edit({Kind::trim, 1, false, 3}) && !told(), "a trim that raises");
+    require(!send("not an edit"), "a damaged edit");
+    unit.uninitialize();
+}
+
 // PERF-26 (jrp's review of 7bd024f): SaveState encodes outside the lock,
 // from a snapshot taken under it. A restore on another thread between the
 // two must not reach the ClassInfo being saved: its taps, preset name and
@@ -3191,6 +3239,7 @@ int main(int argc, char** argv) {
             {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
             {"output_settings_state", output_settings_state},
+            {"window_output_edits", window_output_edits},
             {"report_count", report_count},
             {"meters_property", meters_property},
             {"save_overlapping_replacement", save_overlapping_replacement},

@@ -14,19 +14,23 @@ let it through, and how to stay safe.
   100%, are the two settings that can play the input without it.
 - For the crossovers it recognises, Convolver plays silence under Bypass and
   only the filtered sound at any Mix.
-- It cannot recognise them all. **With any filter that protects a driver, keep
-  Bypass off and Mix at 100%.** To stop the sound, use the host's mute.
+- It cannot recognise them all. **With any filter that protects a driver, tick
+  [Never play unfiltered sound](#never-play-unfiltered-sound)** in Convolver's
+  window. Without it, keep Bypass off and Mix at 100%. To stop the sound, use
+  the host's mute.
 - A host that switches the effect off can still send the music around
   Convolver, straight to the amplifiers.
 
-**Status:** a tick box for the project, so that Convolver never plays
-unfiltered sound whatever the filter, is planned
+**Status:** the tick box is in the window on macOS (VST® 3 and Audio Unit) and
+Windows (VST3). On Linux, and in LV2, Convolver obeys a box ticked in the
+project or preset but has no control to change it
 ([limitations and open work](../../TODO.md#documented-limitations)).
 
 Contents: [does this affect you](#does-this-affect-you) ·
 [why it is a problem](#why-unfiltered-sound-is-a-problem) ·
 [what plays](#what-bypass-and-mix-play) ·
 [what Convolver cannot recognise](#what-convolver-cannot-recognise) ·
+[the tick box](#never-play-unfiltered-sound) ·
 [check your filter](#check-your-own-filter) · [stay safe](#stay-safe) ·
 [older projects](#projects-saved-with-an-earlier-version) ·
 [questions](#questions)
@@ -120,6 +124,23 @@ If you can, use one `.cfg` for all the drivers, with more outputs than inputs,
 such as [2 in, 6 out](configuration.md#a-crossover-example). Convolver always
 recognises that, as the counts differ.
 
+## Never play unfiltered sound
+
+This box is in Convolver's window, under **Show: Speakers** (named **Outputs**
+while no output has a name). While it is ticked, whatever the filter:
+
+- Bypass plays silence;
+- Mix below 100% adds nothing unfiltered;
+- an instance with no filter plays silence.
+
+It starts unticked, is saved with the project, and stays when you load another
+filter. Unticking it asks first. A preset that does not record it leaves it as
+it is. If a project or preset unticks it, the window says so.
+
+It cannot help when the host takes Convolver out of the signal path, by its own
+bypass or by switching the effect off
+([two kinds of bypass](plugin-settings.md#two-kinds-of-bypass)).
+
 ## Check your own filter
 
 Do this with the amplifiers off. While the host plays, switch Convolver's
@@ -130,7 +151,8 @@ Bypass on (for the Audio Unit, the host's bypass button) and read
 | --- | --- |
 | `Bypassed: silent, as the filter's inputs and outputs differ.` | Recognised: Bypass and Mix play nothing unfiltered |
 | `Bypassed: silent, as not every output is fed by its own input.` | The same |
-| `Bypassed: the input plays unfiltered.` | **Not protected.** If the filter protects a driver, keep Bypass off and Mix at 100% |
+| `Bypassed: silent, as you chose never to play unfiltered sound.` | The box is ticked |
+| `Bypassed: the input plays unfiltered.` | **Not protected.** If the filter protects a driver, tick **Never play unfiltered sound** |
 
 Convolver's window shows it with Bypass off too. For a filter it recognises,
 the Mix slider is dimmed and a note under it says that Mix has no effect and
@@ -144,13 +166,14 @@ on), take it that Convolver does not recognise the filter.
 
 ## Stay safe
 
-- Keep Bypass off and Mix at 100%, and don't automate either or put them on a
-  control surface.
+- Tick **Never play unfiltered sound**. Where you can't, keep Bypass off and
+  Mix at 100%, and don't automate either or put them on a control surface.
 - To silence the speakers, mute the track or turn the amplifiers down. Don't
   switch the effect off or take it offline: some hosts then route the music
   around Convolver ([two kinds of bypass](plugin-settings.md#two-kinds-of-bypass)).
 - Choose the filter before you switch the amplifiers on. Until you do, an
-  instance with as many inputs as outputs passes its input.
+  instance with as many inputs as outputs passes its input, unless the box is
+  ticked.
 - After changing a filter, a route or the host's settings, switch the
   amplifiers on at a low level first.
 - To hear what room correction adds to a crossover, don't compare with Bypass.
@@ -189,8 +212,17 @@ rule above:
 test above, as a crossover does. To hear the track without it, switch the
 effect off in the host, if no driver depends on the filter.
 
-**Can I turn the protection off?** No. For a comparison with the unfiltered
+**Can I turn the protection off?** Not for a crossover Convolver recognises:
+unticking the box leaves the rule above. For a comparison with the unfiltered
 track, use the host's own switch, if no driver depends on the filter.
 
 **Does the command line do this too?** `convolver` has no Bypass or Mix: it
 always plays the filter alone.
+
+<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
+
+<img src="images/VST_Compatible_Logo_Steinberg.png" alt="VST Compatible logo" width="120">
+
+Convolver supports VST® 3. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+<!-- End of the VST trademark notice -->

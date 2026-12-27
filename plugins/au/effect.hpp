@@ -236,6 +236,8 @@ class Effect final : public ausdk::AUBase {
     // read last); and its Clear Peaks, false when busy.
     std::optional<HostMeters> meters(bool& busy);
     bool reset_meters();
+    // EDGE-20: edit_outputs_property; false when it was refused.
+    bool edit_outputs(const OutputEdit&);
     // EDGE-2 step 7, for the window (response_state_property): the playing
     // filter's response, nullopt while the control lock is held.
     std::optional<ResponseAnalysis::Answer> response();

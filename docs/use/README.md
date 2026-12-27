@@ -43,7 +43,7 @@ own filter in place of the example.
 | --- | --- | --- | --- |
 | Stereo room correction from REW, DRC or another design program | Its stereo IR file; or, for one mono file per channel (`left.wav`, `right.wav`), a short `.cfg` naming both | A stereo track or bus at the filter's rate, Gain mode **Clip-safe (Static)** | [One IR file per channel](configuration.md#one-ir-file-per-channel), [which Gain mode](plugin-settings.md#settings) |
 | Convolution reverb on a send | The reverb's IR file: stereo, mono (on each channel) or four-channel true stereo | An aux or send track, Mix at its 100% default, Gain mode **Auto (Estimated)** | [Free impulse responses to try](free-impulse-responses.md), [mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
-| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe (Static)**; keep Bypass off and check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [protect your tweeters](crossovers-and-bypass.md), [channels](plugins.md#channels) |
+| Active crossover, such as 2 inputs to 6 outputs | A `.cfg` from your design program, with its routes and per-driver delays | A track with as many channels as the filter has outputs, Gain mode **Clip-safe (Static)**; keep Bypass off and check what your host's bypass does before playing loud | [Check a crossover in a host](check-a-crossover-in-a-host.md), [protect your tweeters](crossovers-and-bypass.md), [line up the speakers](line-up-speakers.md), [channels](plugins.md#channels) |
 
 ## All pages for users
 
@@ -70,6 +70,7 @@ you need that proof.
 | [Equalizer APO export](equalizer-apo.md) | How-to | System-wide filtering on Windows |
 | [System-wide filtering with PipeWire](pipewire.md) | How-to | System-wide filtering on Linux, through the LV2 plug-in |
 | [Other programs](other-programs.md) | How-to | Configurations for Roon, JRiver, Audiolense and the old Windows Convolver |
+| [Line up speakers while listening](line-up-speakers.md) | How-to | Muting, soloing, trimming, delaying and inverting each output in the window, and naming the speakers |
 | [Configuration examples](configuration-examples.md) | How-to | Recipes for routing, polarity, delays, mixing, mid/side, a subwoofer feed and a 2 × 2 matrix |
 | [Free impulse responses to try](free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Publish filters for Convolver](publish-filters.md) | How-to | Packaging a collection of filters for other people: one list for every rate, presets, and checks before publishing |

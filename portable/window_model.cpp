@@ -15,7 +15,6 @@
 #include <list>
 #include <locale>
 #include <mutex>
-#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
@@ -329,9 +328,10 @@ FrameLayout frame_layout(const FrameNeeds& n) {
     const double wanted = std::max(message_height(n.explanation, layout::most_text), keep);
     // The plot's height for a visible workspace `shown` high, and the
     // workspace's whole height with it.
+    const auto within = [&](double plot) { return n.list ? std::min(plot, n.plot) : plot; };
     const auto fill = [&](double shown) {
         if (n.plot > 0)
-            f.plot = std::max(least_plot, n.plot + shown - n.workspace);
+            f.plot = within(std::max(least_plot, n.plot + shown - n.workspace));
         f.content = n.workspace - n.plot + f.plot;
     };
     if (n.held && !n.held->forced && n.height > 0 && room - keep >= shortest_workspace) {
@@ -343,7 +343,7 @@ FrameLayout frame_layout(const FrameNeeds& n) {
             fill(f.workspace);
         } else {
             if (n.plot > 0)
-                f.plot = std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot);
+                f.plot = within(std::max(least_plot, n.held->plot > 0 ? n.held->plot : n.plot));
             f.content = n.workspace - n.plot + f.plot;
         }
         f.body = n.height - n.top_line;
@@ -452,7 +452,8 @@ FrameChange frame_change(const std::optional<FrameKey>& laid, const FrameKey& no
     if (laid->top != now.top || laid->message != now.message || laid->filter != now.filter ||
         laid->drawn != now.drawn)
         return FrameChange::content;
-    if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption)
+    if (laid->view != now.view || laid->input != now.input || laid->caption != now.caption ||
+        laid->outputs != now.outputs)
         return FrameChange::choice;
     return FrameChange::display;
 }
@@ -967,9 +968,9 @@ std::optional<std::string> FileWatch::reload_due(const std::function<void()>& re
 }
 
 namespace {
-// The outputs past meter_rows, counted in one row.
-std::string more_outputs(std::size_t rest) {
-    return std::to_string(rest) + " more outputs, listed by " + words::copy_diagnostics;
+// Where a level lies on a level bar.
+double bar_fraction(double level) {
+    return level > 0 ? std::clamp(1 - 20 * std::log10(level) / meter_bar_db, 0.0, 1.0) : 0;
 }
 } // namespace
 
@@ -1026,7 +1027,7 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                        (overs ? overs_words(overs) : std::string("no samples over full scale"));
     content.over = overs != 0;
     const auto active = static_cast<float>(std::pow(10.0, meter_active_db / 20));
-    for (std::size_t c = 0; c < m.outputs.size() && c < meter_rows; ++c) {
+    for (std::size_t c = 0; c < m.outputs.size(); ++c) {
         const auto& o = m.outputs[c];
         OutputMeterRow row;
         // Just after Clear Peaks the level can still be high from before
@@ -1040,20 +1041,10 @@ OutputMeterContent OutputMeterReader::read(const std::optional<HostMeters>& mete
                         ", peak " + dbfs_text(o.peak);
             if (o.overs)
                 row.level += ", " + overs_words(o.overs);
+            row.bar = row.active ? bar_fraction(o.level) : 0;
+            row.bar_peak = bar_fraction(o.peak);
         }
         content.rows.push_back(std::move(row));
-    }
-    if (m.outputs.size() > meter_rows) {
-        OutputMeterRow more;
-        const auto rest = m.outputs.size() - meter_rows;
-        for (std::size_t c = meter_rows; c < m.outputs.size(); ++c) {
-            more.active =
-                more.active || (!stopped && m.outputs[c].peak > 0 && m.outputs[c].level >= active);
-        }
-        more.name =
-            "Out " + std::to_string(meter_rows + 1) + " to Out " + std::to_string(m.outputs.size());
-        more.level = more_outputs(rest);
-        content.rows.push_back(std::move(more));
     }
     // EDGE-23: at once when it starts or starts again (Clear Peaks, a new
     // filter or start), otherwise every processing_time_ms at most.
@@ -1144,13 +1135,17 @@ void LateBlocks::read(const std::optional<HostMeters>& meters, double now) {
     }
     const auto count = meters->processing.overruns;
     const bool unknown = !count_ || now - read_at_ >= late_blocks_seconds;
-    const bool restarted = count_ && count < *count_;
+    // The late count may have passed its last reading again by now; the calls
+    // take longer to.
+    const auto calls = meters->processing.calls;
+    const bool restarted = count_ && (count < *count_ || calls < calls_);
     const auto more = unknown ? 0 : restarted ? count : count - *count_;
     if (unknown || restarted) {
         times_.clear();
         noticed_ = false;
     }
     count_ = count;
+    calls_ = calls;
     read_at_ = now;
     std::erase_if(times_, [&](double t) { return now - t >= late_blocks_seconds; });
     times_.insert(times_.end(),
@@ -1199,6 +1194,10 @@ const char* fix_title(WindowAction action) {
         return words::choose_file;
     case WindowAction::copy_diagnostics:
         return words::copy_diagnostics;
+    case WindowAction::clear_solo:
+        return words::clear_solo;
+    case WindowAction::show_speakers:
+        return words::show_speakers;
     case WindowAction::none:
         break;
     }
@@ -1220,79 +1219,6 @@ std::string filter_description(const WindowContent& c) {
     if (!c.filter_speakers.empty())
         text += " · " + c.filter_speakers;
     return text;
-}
-
-bool speakers_named(const std::vector<SpeakerRow>& rows) {
-    return std::ranges::any_of(std::span(rows).first(std::min(rows.size(), meter_rows)),
-                               [](const SpeakerRow& r) { return !r.speaker.empty(); });
-}
-
-namespace {
-// Whether two Speakers have the same rows apart from their levels, so the
-// window keeps its layout.
-bool same_outputs(const SpeakersContent& a, const SpeakersContent& b) {
-    return std::ranges::equal(a.rows, b.rows, [](const SpeakerRow& x, const SpeakerRow& y) {
-        return x.name == y.name && x.speaker == y.speaker && x.feed == y.feed;
-    });
-}
-} // namespace
-
-std::optional<SpeakersUpdate> speakers_update(const std::optional<SpeakersContent>& shown,
-                                              const SpeakersContent& now, bool selecting) {
-    if (shown && *shown == now)
-        return std::nullopt;
-    SpeakersUpdate u;
-    u.lay_out = !shown || !same_outputs(*shown, now);
-    u.rows = u.lay_out || !selecting;
-    u.over_changed = !shown || shown->over != now.over;
-    u.announce = now.over && shown && !shown->over;
-    u.shown = now;
-    if (!u.rows)
-        u.shown.rows = shown->rows;
-    return u;
-}
-
-std::string speakers_tab_help(const SpeakersContent& s) {
-    if (!s.over)
-        return {};
-    return std::string("Samples went over full scale: ") +
-           workspace_name(Workspace::speakers, speakers_named(s.rows)) + " says what to do.";
-}
-
-SpeakersContent speakers_content(const WindowContent& c, const OutputMeterContent& meters) {
-    SpeakersContent s;
-    s.summary = meters.available ? meters.summary : std::string(no_levels_yet);
-    s.over = meters.over;
-    // The meters' row for an output, by its name ("Out 3"), which both
-    // number the same way.
-    const auto level = [&](SpeakerRow& row) {
-        const auto at = std::ranges::find(meters.rows, row.name, &OutputMeterRow::name);
-        if (at != meters.rows.end()) {
-            row.level = at->level;
-            row.active = at->active;
-        }
-    };
-    if (c.outputs.empty()) {
-        for (const auto& m : meters.rows)
-            s.rows.push_back({m.name, {}, {}, m.level, m.active});
-        return s;
-    }
-    for (std::size_t i = 0; i < c.outputs.size() && i < meter_rows; ++i) {
-        const auto& out = c.outputs[i];
-        SpeakerRow row{out.name, out.speaker, out.feed, {}, false};
-        level(row);
-        s.rows.push_back(std::move(row));
-    }
-    if (c.outputs.size() > meter_rows) {
-        // The rest, counted in one row, as the meters count them.
-        SpeakerRow more;
-        more.name = c.outputs[meter_rows].name + " to " + c.outputs.back().name;
-        level(more);
-        if (more.level.empty())
-            more.level = more_outputs(c.outputs.size() - meter_rows);
-        s.rows.push_back(std::move(more));
-    }
-    return s;
 }
 
 } // namespace convolver::view

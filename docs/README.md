@@ -64,6 +64,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Equalizer APO export](use/equalizer-apo.md) | How-to | `convolver-equalizer-apo`: system-wide filtering on Windows, how a filter is chosen, installation and troubleshooting |
 | [System-wide filtering with PipeWire](use/pipewire.md) | How-to | The LV2 plug-in in PipeWire's `filter-chain` on Linux: the PipeWire version it needs, the configuration, a filter per rate, what it adds over PipeWire's own convolver |
 | [Other programs](use/other-programs.md) | How-to | Path portability, what other programs read, configurations from the old Windows Convolver |
+| [Line up speakers while listening](use/line-up-speakers.md) | How-to | Muting, soloing, trimming, delaying and inverting each output in the window, and naming the speakers |
 | [Configuration examples](use/configuration-examples.md) | How-to | A unit filter, swapping, polarity, time alignment, mono and mid/side mixes, gains above 1, a 2.1 subwoofer feed, a 2 × 2 matrix |
 | [Free impulse responses to try](use/free-impulse-responses.md) | How-to | Free reverb collections, what their files hold and how to play each one |
 | [Publish filters for Convolver](use/publish-filters.md) | How-to | Packaging a filter collection for other people: a list for every rate, ASCII relative paths, the size limit, `--validate` with `portable-paths`, presets per rate, a `--compare` check for users |

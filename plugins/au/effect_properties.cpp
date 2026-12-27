@@ -422,6 +422,22 @@ bool Effect::reset_meters() {
     return true;
 }
 
+bool Effect::edit_outputs(const OutputEdit& edit) {
+    OutputEdited done;
+    {
+        const Locked lock(*this);
+        done = core_.edit_outputs(edit);
+        update_status(); // The report's snapshot, and a Bypass that is silent now.
+    }
+    core_.write_log();
+    notify_status();
+    // As load_file() tells the host; GarageBand heeds only the present preset,
+    // which stays the one it is.
+    if (done.project)
+        tell_listeners(notice_class_info | notice_present_preset);
+    return done.refused.empty();
+}
+
 std::optional<ResponseAnalysis::Answer> Effect::response() {
     // As meters(): a load or the Latency work may hold the lock for a while.
     const HostInstance::TryLocked lock(core_);
@@ -595,6 +611,11 @@ OSStatus Effect::GetPropertyInfo(AudioUnitPropertyID id, AudioUnitScope scope,
         id == meters_property || id == response_state_property || id == response_property) {
         size = sizeof(CFTypeRef);
         writable = false;
+        return noErr;
+    }
+    if (id == edit_outputs_property) {
+        size = sizeof(CFDataRef);
+        writable = true;
         return noErr;
     }
     if (id == load_property || id == reload_property) {
@@ -854,6 +875,23 @@ OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
         } catch (...) { // The analysis's own mutex failed: it finishes and is kept.
         }
         return noErr;
+    }
+    if (id == edit_outputs_property) {
+        CFDataRef bytes = nullptr;
+        if (!data || size < sizeof bytes)
+            return kAudioUnitErr_InvalidPropertyValue;
+        std::memcpy(&bytes, data, sizeof bytes);
+        if (!bytes || CFGetTypeID(bytes) != CFDataGetTypeID())
+            return kAudioUnitErr_InvalidPropertyValue;
+        try {
+            const auto edit =
+                decode_output_edit({reinterpret_cast<const char*>(CFDataGetBytePtr(bytes)),
+                                    static_cast<std::size_t>(CFDataGetLength(bytes))});
+            return edit && edit_outputs(*edit) ? noErr
+                                               : OSStatus{kAudioUnitErr_InvalidPropertyValue};
+        } catch (...) { // Out of memory: nothing changed.
+            return kAudioUnitErr_InvalidPropertyValue;
+        }
     }
     if (id == load_property || id == reload_property) {
         CFStringRef path = nullptr;

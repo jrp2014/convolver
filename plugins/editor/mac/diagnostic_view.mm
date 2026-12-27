@@ -96,92 +96,6 @@ NSAttributedString* fact_text(NSString* value, NSString* note, BOOL problem) {
     return text;
 }
 
-// PLUG-102: Speakers' rows: each output's name, the speaker it is
-// labelled for and its level on one line that never wraps (its words are
-// cut at the end where they do not fit: a meter refresh then never changes
-// the field's height), and what feeds it (PLUG-51's route) on the next,
-// under the speaker, which wraps. Digits
-// of one width; an output receiving no audio now in the secondary colour
-// (its words say so too). The name and level in the window's text size,
-// the name semibold, and the route smaller (jrp's review of #675: the
-// levels should not read as diagnostic text).
-NSAttributedString* speaker_rows_text(const std::vector<SpeakerRow>& rows) {
-    NSFont* font = [NSFont monospacedDigitSystemFontOfSize:[NSFont systemFontSize]
-                                                    weight:NSFontWeightRegular];
-    NSFont* name_font = [NSFont monospacedDigitSystemFontOfSize:[NSFont systemFontSize]
-                                                         weight:NSFontWeightSemibold];
-    NSFont* feed_font = [NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
-                                                         weight:NSFontWeightRegular];
-    // The name, the speaker (where any output has one), then the level,
-    // each column as wide as its widest words.
-    // Past meter_rows the last row counts the rest ("Out 17 to Out 24: 8
-    // more outputs…"): a line of its own, outside the columns.
-    const std::size_t listed = std::min(rows.size(), meter_rows);
-    const auto widest = [&](std::string SpeakerRow::* part, NSFont* in) {
-        CGFloat wide = 0;
-        for (const auto& r : std::span(rows).first(listed))
-            wide = std::max(
-                wide, ceil([ns(r.*part) sizeWithAttributes:@{NSFontAttributeName : in}].width));
-        return wide > 0 ? wide + 12 : 0;
-    };
-    const CGFloat name_column = widest(&SpeakerRow::name, name_font);
-    const CGFloat speaker_column = widest(&SpeakerRow::speaker, font);
-    const bool named = speaker_column > 0;
-    const CGFloat level_at = name_column + speaker_column;
-    NSMutableParagraphStyle* line = [[NSMutableParagraphStyle alloc] init];
-    NSMutableArray<NSTextTab*>* tabs = [NSMutableArray array];
-    if (named)
-        [tabs addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
-                                                        location:name_column
-                                                         options:@{}]];
-    [tabs addObject:[[NSTextTab alloc] initWithTextAlignment:NSTextAlignmentLeft
-                                                    location:level_at
-                                                     options:@{}]];
-    line.tabStops = tabs;
-    line.lineBreakMode = NSLineBreakByTruncatingTail;
-    NSMutableParagraphStyle* feed = [[NSMutableParagraphStyle alloc] init];
-    feed.firstLineHeadIndent = name_column;
-    feed.headIndent = name_column;
-    feed.paragraphSpacing = 3;
-    NSMutableAttributedString* text = [[NSMutableAttributedString alloc] init];
-    const auto add = [&](const std::string& part, NSColor* colour, NSParagraphStyle* style,
-                         NSFont* in) { append_text(text, ns(part), in, colour, style); };
-    NSMutableParagraphStyle* rest = [[NSMutableParagraphStyle alloc] init];
-    rest.lineBreakMode = NSLineBreakByTruncatingTail;
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        const auto& r = rows[i];
-        if (text.length)
-            add("\n", [NSColor labelColor], line, font);
-        NSColor* colour = r.active ? [NSColor labelColor] : secondary_text();
-        if (i >= listed) {
-            add(r.name + ": " + r.level, colour, rest, font);
-            continue;
-        }
-        add(r.name, colour, line, name_font);
-        add((named ? "\t" + r.speaker : std::string()) + "\t" + r.level, colour, line, font);
-        if (!r.feed.empty()) {
-            add("\n", [NSColor labelColor], feed, feed_font);
-            add(r.feed, secondary_text(), feed, feed_font);
-        }
-    }
-    return text;
-}
-
-// The height of the longest of `texts` in `field` at its width.
-CGFloat tallest(NSTextField* field, const std::vector<std::string>& texts) {
-    NSString* shown = field.stringValue;
-    CGFloat most = 0;
-    for (const auto& text : texts) {
-        field.stringValue = ns(text);
-        most = std::max(
-            most, ceil([field.cell cellSizeForBounds:NSMakeRect(0, 0, field.preferredMaxLayoutWidth,
-                                                                CGFLOAT_MAX)]
-                           .height));
-    }
-    field.stringValue = shown;
-    return most;
-}
-
 // The file, software and log lines: each "Label: value" as a row, the label
 // before a tab stop, wrapped lines indented under the value.
 NSAttributedString* reference_text(const std::vector<convolver::HostReference>& lines) {
@@ -339,15 +253,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 } // namespace
 
-#ifndef CONVOLVER_FLIPPED_VIEW
-#error                                                                                             \
-    "CONVOLVER_FLIPPED_VIEW names the window's container class; each format's CMakeLists.txt defines it."
-#endif
-// PLUG-110: a container laid out from the top, the document of the window's
-// scroll views, so what they hold starts at their top.
-@interface CONVOLVER_FLIPPED_VIEW : NSView
-@end
-
 @implementation CONVOLVER_FLIPPED_VIEW
 - (BOOL)isFlipped {
     return YES;
@@ -430,7 +335,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
-    LateBlocks lateBlocks_;                           // From the meters, for the notice (PLUG-119).
+    std::optional<convolver::HostMeters> metersRead_; // As read, for Speakers' line.
+    LateBlocks lateBlocks_;                           // From them, for the notice (PLUG-119).
     NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
@@ -443,14 +349,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSEvent* takenRelease_;
     id keyMonitor_;
     // PLUG-102: the problems area's message and the fix its button does,
-    // the description's line, and Speakers as shown.
+    // and the description's line.
     NSImageView* problemSymbol_;
     std::optional<TopMessage> messageShown_;
     __weak NSWindow* followed_; // Whose focus revealFocus follows.
     WindowAction fix_;
     NSBox* problemLine_;
     NSStackView* descriptionRow_;
-    std::optional<SpeakersContent> speakersShown_;
     // EDGE-2: the widths that follow the window's (inner at the smallest).
     // PLUG-110: the size the user last gave this window, remembered when it
     // closes (sized_), never one a host or a screen limited it to; and
@@ -460,7 +365,6 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     BOOL sized_;
     BOOL dragged_; // Between the window's live resize starting and ending.
     BOOL building_;
-    NSLayoutConstraint* slotHeight_; // Speakers' slot under the rows.
     // While show: changes several parts at once, the fit waits for its end.
     BOOL fitHeld_;
     // PLUG-110: the layout fit last gave and what it was laid out for, kept
@@ -942,50 +846,19 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     };
     [workspaces_ addArrangedSubview:_responseWorkspace];
 
-    // Speakers (PLUG-10, PLUG-102): the summary with Clear Peaks at its
-    // end; a row for each output (speaker_rows_text()), all of them, the
-    // workspace scrolling (PLUG-110); then a slot of fixed height that says what the levels
-    // measure, or while samples have gone over full scale what to do.
-    // A meter refresh sets only their text, so nothing moves.
-    _outputSummaryField = label(body_font(), [NSColor labelColor]);
-    _outputSummaryField.usesSingleLineMode = YES;
-    // Its words change with every refresh, which would drop a selection,
-    // so it is not selectable (as on Windows); the rows below are.
-    _outputSummaryField.selectable = NO;
-    _outputSummaryField.accessibilityLabel = @(words::output);
-    stretches(_outputSummaryField);
-    _clearPeaksButton = [NSButton buttonWithTitle:@(words::clear_peaks)
-                                           target:self
-                                           action:@selector(clearPeaks:)];
-    _clearPeaksButton.controlSize = NSControlSizeSmall;
-    _clearPeaksButton.font = small_font();
-    _clearPeaksButton.toolTip = @(clear_peaks_help);
-    [_clearPeaksButton
-        setContentCompressionResistancePriority:NSLayoutPriorityRequired
-                                 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSStackView* summary_row = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 8);
-    [summary_row addView:_outputSummaryField inGravity:NSStackViewGravityLeading];
-    [summary_row addView:_clearPeaksButton inGravity:NSStackViewGravityTrailing];
-    widths_.view(summary_row, inner);
-    _outputRowsField = wrapping(small_font(), [NSColor labelColor], inner);
-    _outputRowsField.allowsEditingTextAttributes = YES; // Keeps the colours when selected.
-    _outputRowsField.accessibilityLabel = @"Output levels";
-    widths_.text(_outputRowsField);
-    _outputAdviceField = wrapping(small_font(), secondary_text(), inner);
-    _outputAdviceField.accessibilityLabel = @"About the levels";
-    widths_.prose_text(_outputAdviceField);
-    // The slot's height: the longer of its two texts at its width
-    // (measureSlot).
-    slotHeight_ = [_outputAdviceField.heightAnchor constraintEqualToConstant:0];
-    slotHeight_.active = YES;
-    [self measureSlot];
-    _outputAdviceField.toolTip = ns(meter_help());
-    NSStackView* speakers = stack(@[ summary_row, _outputRowsField, _outputAdviceField ],
-                                  NSUserInterfaceLayoutOrientationVertical, 6);
-    [speakers setCustomSpacing:8 afterView:_outputRowsField];
-    widths_.view(speakers, inner);
-    _speakersWorkspace = speakers;
-    [workspaces_ addArrangedSubview:speakers];
+    // Speakers (PLUG-10, PLUG-102, EDGE-20): the outputs with their levels
+    // and the settings made here (outputs_workspace.h).
+    _speakersWorkspace = [[CONVOLVER_OUTPUTS_WORKSPACE alloc] initWithWidth:inner];
+    _speakersWorkspace.changed = ^{
+      [weakView refresh];
+    };
+    _speakersWorkspace.chosen = ^(std::size_t output) {
+      [weakView speakerChosen:output];
+    };
+    _speakersWorkspace.clearPeaks = ^{
+      [weakView clearPeaks:nil];
+    };
+    [workspaces_ addArrangedSubview:_speakersWorkspace];
 
     // Details: which instance this is, Host and signal, and the folded
     // Technical details. The problem is in the problems area only.
@@ -1210,8 +1083,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // The workspace whole, its plot at its own height.
     const BOOL plot = !_responseWorkspace.hidden;
     _responseWorkspace.plotHeight = plot_height;
+    // EDGE-20: Speakers' list stands in the plot's place, its rows all in
+    // view where there is room. It keeps its height here, as a list made
+    // taller for a moment would lose the place the reader scrolled it to.
+    const BOOL speakers = !_speakersWorkspace.hidden;
+    const CGFloat rows = speakers ? _speakersWorkspace.naturalListHeight : 0;
     [workspaces_ layoutSubtreeIfNeeded];
-    const CGFloat workspace = ceil(workspaces_.fittingSize.height);
+    const CGFloat workspace = ceil(workspaces_.fittingSize.height) +
+                              (speakers ? rows - _speakersWorkspace.listHeight : 0);
     const CGFloat playback = [self playbackHeight];
     const auto response = _responseWorkspace.content;
     const BOOL drawn = plot && response.message.empty();
@@ -1227,7 +1106,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                        .drawn = drawn == YES,
                        .view = static_cast<int>(response.view),
                        .input = response.input,
-                       .caption = plot ? _responseWorkspace.captionHeight : 0};
+                       .caption = plot ? _responseWorkspace.captionHeight : 0,
+                       .outputs = speakers ? _speakersWorkspace.rows.count : 0};
     const FrameChange change = frame_change(laidKey_, key);
     const BOOL held = laid_ && keeps_layout(change);
     const BOOL refill = held && change == FrameChange::choice;
@@ -1245,13 +1125,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                  .keep = e.keep,
                                  .least_keep = e.least_keep,
                                  .workspace = workspace,
-                                 .plot = plot ? plot_height : 0,
+                                 .plot = plot ? plot_height : rows,
+                                 .list = speakers == YES,
                                  .playback = playback,
                                  .held = held ? &*laid_ : nullptr,
                                  .refill = refill == YES});
     scrollHeight_.constant = explained ? floor(f.explanation) : 0;
     if (plot)
         _responseWorkspace.plotHeight = floor(f.plot);
+    else if (speakers)
+        _speakersWorkspace.listHeight = floor(f.plot);
     // Playback keeps the bottom edge, or below the least the workspace is
     // whole and the body scrolls.
     if (f.forced) {
@@ -1266,12 +1149,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [bodyDocument_ setFrameSize:NSMakeSize(layout_width, f.forced ? ceil(f.body) : below)];
     [self layoutSubtreeIfNeeded];
     // What rounding left between the workspace's height and its content
-    // goes to the plot, while the workspace does not scroll.
-    if (plot && (!held || refill) && !f.forced && !f.workspace_scrolls()) {
+    // goes to the plot, while the workspace does not scroll, or to the list
+    // while it does.
+    if ((plot || rows > 0) && (!held || refill) && !f.forced && !f.workspace_scrolls()) {
         [workspaces_ layoutSubtreeIfNeeded];
         const CGFloat left =
             NSHeight(workspaceScroll_.contentView.bounds) - ceil(workspaces_.fittingSize.height);
-        if (_responseWorkspace.plotHeight + left >= least_plot)
+        if (!plot)
+            _speakersWorkspace.listHeight =
+                std::min(std::max(_speakersWorkspace.listHeight + left, 0.0), rows);
+        else if (_responseWorkspace.plotHeight + left >= least_plot)
             _responseWorkspace.plotHeight = _responseWorkspace.plotHeight + left;
     }
     [self sizeWorkspaceDocument];
@@ -1286,7 +1173,9 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     // workspace changes.
     laid_ = f;
     laid_->explanation = scrollHeight_.constant;
-    laid_->plot = plot ? _responseWorkspace.plotHeight : 0;
+    laid_->plot = plot       ? _responseWorkspace.plotHeight
+                  : speakers ? _speakersWorkspace.listHeight
+                             : 0;
     laidKey_ = key;
 }
 
@@ -1404,21 +1293,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     widths_.set(wide);
     [self measureSlot];
     [_responseWorkspace setWidth:wide];
+    [_speakersWorkspace setWidth:wide];
     if (shown_)
         [self showAudio:shown_->audio];
 }
 
-// The slots of fixed height: Speakers' under the rows, the height of the
-// longer of its two texts at its width, so the one shown never moves what
-// is under it; PLUG-110: the notes under Gain and Mix and beside Latency,
-// the height of their longest notes, so playback never changes height.
+// PLUG-110: the slots of fixed height for the notes under Gain and Mix and
+// beside Latency, the height of their longest notes, so playback never
+// changes height.
 - (void)measureSlot {
-    NSAttributedString* shown = _outputAdviceField.attributedStringValue;
-    slotHeight_.constant = tallest(_outputAdviceField, {meter_note(), "⚠︎ " + clip_note()});
-    if (shown.length)
-        _outputAdviceField.attributedStringValue = shown;
-    else
-        _outputAdviceField.stringValue = ns(meter_note());
     if (gainSlot_)
         gainSlot_.constant = tallest(gainNoteField_, gain_note_texts());
     if (mixSlot_)
@@ -1545,6 +1428,11 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         _responseStop();
     if (!_responseWorkspace.hidden)
         [self showResponse];
+    if (shown_) {
+        [self showSpeakers];
+        // A solo is said there in Speakers itself (EDGE-20).
+        [self showMessage:[self messageNow] announce:NO];
+    }
 }
 
 // The bar's segment, remembered for the library's session.
@@ -1567,6 +1455,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                                                              NSHeight(clip.bounds))]
                             .origin];
     [workspaceScroll_ reflectScrolledClipView:clip];
+    if (workspaces[index] == Workspace::speakers)
+        [_speakersWorkspace revealSelected];
     NSView* focus = focused_[index];
     if (focus && focus.window == self.window && !focus.hiddenOrHasHiddenAncestor &&
         NSApp.currentEvent.type != NSEventTypeKeyDown)
@@ -1597,6 +1487,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         break;
     case WindowAction::copy_diagnostics:
         [self putDiagnosticsOnPasteboard:sender];
+        break;
+    case WindowAction::clear_solo:
+    case WindowAction::show_speakers:
+        if (const auto notice = shown_ ? outputs_notice(*shown_) : std::optional<OutputsNotice>()) {
+            if (notice->shows_outputs)
+                [self showWorkspace:std::ranges::find(workspaces, Workspace::speakers) -
+                                    workspaces.begin()];
+            [_speakersWorkspace send:notice->edit];
+        }
         break;
     case WindowAction::none:
         break;
@@ -1655,6 +1554,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self stopChoosing];
     [settings_ endGesture];
     [settings_ dropAllTyping]; // ROBUST-21, as the Windows view drops it.
+    [_speakersWorkspace dropTyping];
+    [_speakersWorkspace stopAsking];
 }
 
 - (BOOL)takeHostKey:(NSEvent*)event {
@@ -1673,7 +1574,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     if (NSResponder* first = window.firstResponder;
         [first isKindOfClass:[NSTextView class]] && !static_cast<NSTextView*>(first).editable)
         return NO;
-    if ([settings_ leavesEscapeToHost:event focus:focus])
+    if ([settings_ leavesEscapeToHost:event focus:focus] ||
+        [_speakersWorkspace leavesEscapeToHost:event focus:focus])
         return NO;
     // Up the responder chain from the focus, as AppKit sends it: a key no
     // view uses reaches this view's keyDown:, which marks it unused.
@@ -1794,6 +1696,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self stopChoosing];
     [settings_ endGesture];
     [settings_ dropAllTyping];
+    [_speakersWorkspace dropTyping];
+    [_speakersWorkspace stopAsking];
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
@@ -1972,7 +1876,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (std::optional<TopMessage>)messageNow {
     if (!shown_)
         return std::nullopt;
-    if (auto message = top_message(*shown_))
+    if (auto message = outputs_message(top_message(*shown_), *shown_, !_speakersWorkspace.hidden))
         return message;
     BOOL larger = NO;
     for (CONVOLVER_SETTING* s in settingList_)
@@ -2012,14 +1916,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         resetWanted_ = _meterReset && !_meterReset();
     if (_meterSource == nil) {
         metersShown_.reset();
+        metersRead_.reset();
         lateBlocks_ = {};
         [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         [self showSpeakers];
         return;
     }
-    const auto meters = _meterSource();
-    lateBlocks_.read(meters, NSProcessInfo.processInfo.systemUptime);
-    const auto c = meterReader_.read(meters);
+    metersRead_ = _meterSource();
+    lateBlocks_.read(metersRead_, NSProcessInfo.processInfo.systemUptime);
+    const auto c = meterReader_.read(metersRead_);
     // Both asked at every refresh, even with the readings unchanged, so
     // that figures (EDGE-23) and rows held back while text was selected are
     // shown once it is not, even if playback has stopped. Each changes
@@ -2029,60 +1934,44 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showSpeakers];
 }
 
-// PLUG-102: Speakers from the report's outputs and the meters
-// (speakers_content()). The rows are laid out again, and the window
-// fitted, only when the outputs themselves change (a new report, or the
-// host starting or stopping the plug-in); otherwise only the words change,
-// and not while the reader has some of the rows selected.
+// EDGE-20: Speakers from the report and the meters as they are now. The
+// window is fitted only when the outputs themselves change; otherwise only
+// levels, words and settings change, in place.
 - (void)showSpeakers {
-    const auto s = speakers_content(shown_ ? *shown_ : WindowContent{},
-                                    metersShown_ ? *metersShown_ : OutputMeterContent{});
-    NSText* editor = _outputRowsField.currentEditor;
-    const auto u = speakers_update(speakersShown_, s, editor && editor.selectedRange.length > 0);
-    if (!u)
-        return;
-    if (u->rows) {
-        _outputRowsField.attributedStringValue = speaker_rows_text(s.rows);
-        _outputRowsField.hidden = s.rows.empty();
-    }
-    // Samples over full scale: a warning sign before the summary, which
-    // says how many in words too; the slot says what to do; and the bar's
-    // Speakers carries the sign, seen from Details too.
-    NSString* summary = ns(s.summary);
-    _outputSummaryField.stringValue = s.over ? [@"⚠︎ " stringByAppendingString:summary] : summary;
-    _outputSummaryField.toolTip = summary;
-    _outputSummaryField.textColor = s.over ? warning_colour() : [NSColor labelColor];
-    if (u->over_changed) {
-        _outputAdviceField.stringValue = ns(s.over ? "⚠︎ " + clip_note() : meter_note());
-        _outputAdviceField.toolTip = ns(s.over ? clip_advice() : meter_help());
-        _outputAdviceField.textColor = s.over ? warning_colour() : secondary_text();
-    }
+    const auto meters = metersShown_ ? *metersShown_ : OutputMeterContent{};
+    const BOOL changed = [_speakersWorkspace showFacts:shown_ ? *shown_ : WindowContent {}
+                                                meters:meters
+                                                  read:metersRead_
+                                              selected:_responseWorkspace.output
+                                                  open:!_speakersWorkspace.hidden];
     // The bar names the workspace Outputs while no output has a speaker's
-    // name; its segments are as wide as the longer name, so nothing moves.
+    // name, after a sign while samples are over full scale or an output is
+    // muted; its segments are as wide as the longest, so nothing moves.
     const NSInteger at = std::ranges::find(workspaces, Workspace::speakers) - workspaces.begin();
-    NSString* name = @(workspace_name(Workspace::speakers, speakers_named(s.rows)));
+    const auto tab = _speakersWorkspace.tab;
+    NSString* name = [ns(tab.title) stringByReplacingOccurrencesOfString:@"\u26a0"
+                                                              withString:@"\u26a0\ufe0e"];
     if (![[_workspaceBar labelForSegment:at] isEqualToString:name])
         [_workspaceBar setLabel:name forSegment:at];
-    if (u->over_changed) {
-        [_workspaceBar
-              setImage:s.over ? [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill"
-                                          accessibilityDescription:@"Samples over full scale"]
-                              : nil
-            forSegment:at];
-    }
-    // As the name, which can change while samples stay over full scale.
-    const auto help = speakers_tab_help(s);
-    NSString* tip = help.empty() ? nil : ns(help);
-    if (!(tip == [_workspaceBar toolTipForSegment:at] ||
-          [tip isEqualToString:[_workspaceBar toolTipForSegment:at]]))
-        [_workspaceBar setToolTip:tip forSegment:at];
-    _clearPeaksButton.enabled = metersShown_ && metersShown_->available && _meterReset != nil;
-    speakersShown_ = u->shown;
-    if (u->lay_out)
+    NSString* help = tab.help.empty() ? nil : ns(tab.help);
+    if (!(help == [_workspaceBar toolTipForSegment:at] ||
+          [help isEqualToString:[_workspaceBar toolTipForSegment:at]]))
+        [_workspaceBar setToolTip:help forSegment:at];
+    if (changed)
         [self fit];
-    // Said once as it happens, as a new problem is.
-    if (u->announce && self.window)
-        say(_workspaceBar, summary, NSAccessibilityPriorityHigh);
+}
+
+// An output selected in Speakers, for Response's legend too.
+- (void)speakerChosen:(std::size_t)output {
+    _responseWorkspace.output = output;
+    [self showSpeakers];
+}
+
+- (void)setOutputEdit:(ConvolverOutputEdit)edit {
+    _speakersWorkspace.edit = edit;
+}
+- (ConvolverOutputEdit)outputEdit {
+    return _speakersWorkspace.edit;
 }
 
 // EDGE-23: the Processing time lines in Technical details, which the meter
@@ -2227,9 +2116,10 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         for (NSView* view in @[ _problemHeadlineField, scroll_, wordsColumn_ ])
             widths_.change(view, wide);
     }
-    if (!before || before->action != m->action || before->start != m->start) {
+    if (!before || before->action != m->action || before->start != m->start ||
+        before->button != m->button) {
         fix_ = m->action;
-        _problemFixButton.title = @(fix_title(m->action));
+        _problemFixButton.title = m->button.empty() ? @(fix_title(m->action)) : ns(m->button);
         _problemFixButton.hidden = m->action == WindowAction::none;
         problemFixColumn_.hidden = m->action == WindowAction::none || m->start;
         _problemFixCopiedField.stringValue = @"";
@@ -2253,8 +2143,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // room.cfg changes."), with the full text in its tooltip and accessibility
 // label.
 - (void)showWatchNote {
+    // EDGE-20: while Bypass is on, that the alignment made here still applies.
+    const bool bypassed = bypass_ ? bypass_.readValue() >= 0.5
+                                  : shown_ && shown_->status == convolver::HostStatus::bypassed;
+    const auto aligned = shown_ ? bypass_note(*shown_, bypassed) : std::string();
     NSString* shown =
-        ns(watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn));
+        ns(aligned.empty()
+               ? watch_note(watch_.path(), loader_ && _watchItem.state == NSControlStateValueOn)
+               : aligned);
     if ([_watchNoteField.stringValue isEqualToString:shown])
         return;
     _watchNoteField.stringValue = shown;
@@ -2415,6 +2311,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const double value = bypass_.readValue();
     _bypassButton.enabled = !std::isnan(value);
     _bypassButton.state = value >= 0.5 ? NSControlStateValueOn : NSControlStateValueOff;
+    if (shown_)
+        [self showWatchNote]; // What Bypass leaves in place (EDGE-20).
 }
 
 // One click is one edit: begin, set, end, as the VST3 SDK asks of an editor.

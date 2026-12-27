@@ -3,6 +3,7 @@
 #include "convolver/host.hpp"
 #include "host_log.hpp"
 #include "host_settling.hpp"
+#include "output_settings.hpp"
 #include "playing_processor.hpp"
 #include "response_worker.hpp"
 #include <chrono>
@@ -322,6 +323,9 @@ class HostInstance {
     Advice set_outputs(std::vector<HostOutputSettings>);
     void set_soloed(std::vector<std::size_t>);
     Advice set_never_unfiltered(bool);
+    // What the user did to the outputs in a window, applied to the settings
+    // held now and logged as the calls above are.
+    OutputEdited edit_outputs(const OutputEdit&);
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
     // PLUG-119: too_loud_db() of the accepted file, while the Gain mode it

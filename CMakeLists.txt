@@ -324,7 +324,7 @@ if(CONVOLVER_BUILD_NATIVE)
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
         portable/output_settings.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
-        portable/response_view.cpp portable/gain_rules.cpp)
+        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -685,6 +685,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # EDGE-20: what an instance holds for its outputs, saves and says.
         convolver_native_test(native.output_settings convolver_output_settings_tests
             SOURCES tests/native/output_settings_tests.cpp LIBRARIES Convolver::host)
+        # EDGE-20: what every system's window shows of them, and what an action there means.
+        convolver_native_test(native.outputs_view convolver_outputs_view_tests
+            SOURCES tests/native/outputs_view_tests.cpp LIBRARIES Convolver::host)
         # PLUG-9: the editor report and Copy diagnostics.
         convolver_native_test(native.host_report convolver_host_report_tests
             SOURCES tests/native/host_report_tests.cpp LIBRARIES Convolver::host)
@@ -1074,6 +1077,10 @@ if(CONVOLVER_BUILD_TESTS)
         # at once, so each check counted as two had waited for the end of
         # the run and then run alone.
         set_tests_properties(${consumer_builds} PROPERTIES PROCESSORS 2)
+        # This one compiles the whole library: 113 to 119 s on Windows CI, and
+        # more than 180 s on a runner where other tests took up to twice as
+        # long as usual (27 December 2026).
+        set_tests_properties(packaging.consumer.source-core PROPERTIES TIMEOUT 400)
         # The source-tree build is the longest consumer (18 s in a Linux
         # sanitizer build): as a two-CPU test it started only at the end of
         # the run, which then waited for it alone. Counted as one CPU, with a

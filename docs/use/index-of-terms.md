@@ -15,6 +15,7 @@ of their own.
 
 | Entry | Where |
 | --- | --- |
+| Aligning speakers | [Line up speakers while listening](line-up-speakers.md) |
 | `all-configurations` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Audio Unit | [Formats](plugins.md#formats), [install](install.md) |
 | `auto` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
@@ -34,7 +35,7 @@ of their own.
 | `convolver-preset` | [Make a preset](presets.md#make-a-preset) |
 | Cross-talk cancellation | [A two-by-two matrix](configuration-examples.md#a-two-by-two-matrix) |
 | Crossover | [A crossover example](configuration.md#a-crossover-example), [check a crossover in a host](check-a-crossover-in-a-host.md), [Bypass and Mix with one](crossovers-and-bypass.md) |
-| Delays, input and output | [File layout](configuration.md#file-layout), [line up speakers in time](configuration-examples.md#line-up-speakers-in-time) |
+| Delays, input and output | [File layout](configuration.md#file-layout), [line up speakers in time](configuration-examples.md#line-up-speakers-in-time), [in the window](line-up-speakers.md#2-set-level-time-and-polarity) |
 | Diagnostic codes (`syntax`, `missing-asset` and the rest) | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations), [fields](configuration.md#fields-and-their-checks) |
 | `dither`, `dither-seed` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |
 | Dry and wet | [Settings](plugin-settings.md#settings) (Mix), [which filters have a dry signal](plugin-settings.md#bypass) |
@@ -66,7 +67,10 @@ of their own.
 | Mix | [Settings](plugin-settings.md#settings) |
 | Mono IR file | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 | Mono mix | [Mix stereo to mono](configuration-examples.md#mix-stereo-to-mono) |
+| Mute, for one speaker | [Keep a speaker silent](line-up-speakers.md#3-keep-a-speaker-silent) |
 | `name` | [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
+| Names for speakers | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
+| Never play unfiltered sound | [The tick box](crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | `no-clip` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
 | `noise-shaping` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |
 | Old Windows Convolver | [Other programs](other-programs.md#configurations-from-the-old-windows-convolver) |
@@ -77,7 +81,7 @@ of their own.
 | Paths to files | [Paths and configuration lists](configuration.md#paths-and-configuration-lists) |
 | Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [measured load](limits.md#filter-length-channels-and-processor-load), [the window's Processing time](plugin-window.md#what-the-window-shows) |
 | PipeWire, `pipewire-config` | [System-wide filtering with PipeWire](pipewire.md), [PipeWire configuration](command-line.md#pipewire-configuration) |
-| Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity) |
+| Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity), [in the window](line-up-speakers.md#2-set-level-time-and-polarity) |
 | Precision | [Precision](processing.md#precision) |
 | Preset | [Plug-in presets](presets.md), [preset folders](presets.md#preset-folders) |
 | `profile`, `portable-paths` | [Check that a configuration will travel](other-programs.md#check-that-a-configuration-will-travel) |
@@ -90,12 +94,14 @@ of their own.
 | `sample-rate` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Sample rate, another | [A filter for another sample rate](configuration.md#a-filter-for-another-sample-rate) |
 | Silence after the tail | [What costs processor time](processing.md#what-costs-processor-time) |
+| Solo | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
 | Speaker mask, `speaker-map` | [Speaker labels](command-line-formats.md#speaker-labels) |
 | Status | [The Status parameter](plugin-status.md#the-status-parameter) |
 | Subwoofer | [A subwoofer fed from both sides](configuration-examples.md#a-subwoofer-fed-from-both-sides-21) |
 | `syntax-only` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Tail | [Latency and tail](plugin-settings.md#latency-and-tail) |
 | `target` | [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
+| Trim, for one speaker | [Set level, time and polarity](line-up-speakers.md#2-set-level-time-and-polarity) |
 | True stereo | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 | `tune-fft` | [FFTW plan tuning](command-line-fft-tuning.md) |
 | Unit filter | [A unit filter](configuration-examples.md#a-unit-filter) |
