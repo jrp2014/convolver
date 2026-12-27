@@ -1363,9 +1363,9 @@ One filter alone runs one engine, and its output is unchanged.
 `HostFilter` holds the filter that plays and, beside it, its **partner**
 (`partner()`), each with the letter of its slot, its name, its own offset and
 its timing delay (`HostSlotHead`), and what is matched (`HostBankHead`). A
-state from a project, preset or `convolver-preset` brings both; no window
-adds or chooses a second filter yet (EDGE-4). The rules are the same in
-all three formats:
+state from a project, preset or `convolver-preset` brings both, and
+[the window](#comparing-from-the-window) adds, chooses and removes one
+(EDGE-4). The rules are the same in all three formats:
 
 - **Nothing is heard before it is matched.** The load measures the loudness a
   state does not hold, and works the delays out where the state says they are
@@ -1403,6 +1403,46 @@ all three formats:
 `snapshot()` writes a bank only for a pair, or for a filter alone whose slot
 says something. The log and Copy Diagnostics say which slot plays, what it is
 compared with and what is matched (`comparison_words()`).
+
+### Comparing from the window
+
+EDGE-4. What a window shows and what an action there means are shared
+(`portable/comparison_view.*`, `portable/comparison_edit.*`); each window only
+draws it.
+
+- **A window sends what the user did** (`ComparisonEdit`: play, match, rename,
+  mark, remove, compare with No filter, put back), as it does for
+  [the outputs](#output-settings), and `HostInstance::edit_comparison()` works
+  the new state out from the filters held when it arrives (`edited()`). It goes
+  through `Controller::edit_comparison()` in VST3 and
+  `edit_comparison_property` in the Audio Unit. An edit that changes nothing
+  loads nothing; a refusal changes nothing and comes back in words.
+- **A file to compare with is a load of its own** (`HostRequest::beside`,
+  `Controller::load_file()`'s third argument, `compare_property` in the Audio
+  Unit). It takes the place of the filter that does not play. Without a
+  filter it is an ordinary load. Unlike a file that replaces the one that
+  plays, one that does not suit the track is refused, once the host has given its
+  layout.
+- **An edit is a load too,** of a state with the kind
+  `HostRequestKind::edited`, so it reaches the processor, the project, the log
+  and the host's undo as any other does. A switch alone publishes no filter.
+- **The end of a comparison changes no level.** The filter left alone plays as
+  loud as it did: Gain takes over its offset and becomes Manual
+  (`into_gain()`), in the same request, so no block plays with one and not the
+  other. Where Gain cannot go so low, the slot keeps the offset and **Clear
+  Matching** ends it. The window says what Gain was (`ManualGainNote`).
+- **Choosing Manual while two filters play** takes over the Gain at which both
+  play as they do now (`manual_takeover_db()`), as
+  [for one filter](#gain-from-the-window).
+- **Put Back** restores the filters, Gain and Gain mode from before the last
+  removal, until any other filter is accepted. It is never saved.
+- **Response** draws the filter with what matches it, in level and time
+  (`ResponseSource::matched_db`, `matched_ms`).
+
+Tests: `native.comparison_edit` (each edit through `HostInstance`, by the
+sound it leaves), `native.comparison_view` (the words, the menu and when the
+note goes), `native.response_view` (the plot), and `comparison()` in both
+windows' tests.
 
 ### Settings during a wait
 

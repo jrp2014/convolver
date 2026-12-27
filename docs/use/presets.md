@@ -141,9 +141,11 @@ convolver-preset --bank --slot A=reference.cfg --slot B=corrected.cfg --name "Li
 ```
 
 The plug-in plays the first filter given and keeps the second ready beside
-it, so both take processor time. **You cannot switch between them in the
-plug-in yet**: that comes with the comparison in Convolver's window. For now
-make a second preset with the `--slot` options the other way round, which
+it, so both take processor time. In Convolver's window on macOS and Windows you
+switch between them with a click, and you can add the second filter there
+without a preset ([compare two filters by ear](compare-two-filters.md)).
+On Linux and in LV2 there is no control for it: make a second preset with the
+`--slot` options the other way round, which
 plays the other filter. Loading one after the other while the music plays
 switches between them with no gap: at once when the Gain, Mix and output
 settings stay the same, otherwise after up to 3 seconds, as for any new
@@ -163,7 +165,8 @@ long, as it holds no settings to compare.
   channels, except that a mono filter fits beside any with as many inputs as
   outputs. In an LV2 preset both must fit one LV2 plug-in.
 - **Choose Filter** in the window replaces the filter that plays, and the
-  other stays. To go back to one filter alone, load a preset that holds one.
+  other stays. To go back to one filter alone, remove the other in the window,
+  or load a preset that holds one.
 - **Older versions:** Convolver 1.4.99 and earlier refuse such a preset, and
   a project saved with one, as made by a newer version.
 

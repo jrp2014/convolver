@@ -8,6 +8,7 @@
 #include "../plugins/wide_filter.hpp"
 #include "advice.hpp"
 #include "bytes.hpp"
+#include "comparison_edit.hpp"
 #include "component_handler.hpp"
 #include "editor.hpp"
 #include "figure_cache.hpp"
@@ -5381,6 +5382,83 @@ void window_output_edits(bool offers_dirty) {
     disconnect_and_terminate(p, c);
     require(!c.edit_outputs({Kind::mute, 0, false}).empty(), "an edit with no plug-in to reach");
 }
+// EDGE-4: a window's edits to the filters compared reach the processor from
+// the controller, are saved and reported back, and tell the host that the
+// project changed; one that changes nothing, or is refused, does not. The end
+// of a comparison gives the host the new Gain and Gain mode.
+void window_comparison_edits(bool offers_dirty) {
+    using Kind = convolver::ComparisonEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    handler.offers_dirty = offers_dirty;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "comparison edits");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    activate_processing(p, setup, "comparison edits activate");
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-comparison");
+    const auto one = folder / "one.wav", two = folder / "two.wav",
+               other = folder / "other rate.wav";
+    write_impulse_wav(one, 48000, 2, 8);
+    write_impulse_wav(two, 48000, 2, 8, 4);
+    write_impulse_wav(other, 44100, 2, 8);
+    const auto told = [&] { // Since the last call.
+        const bool heard = offers_dirty ? handler.dirty > 0 : !handler.edits.empty();
+        handler.dirty = 0;
+        handler.edits.clear();
+        return heard;
+    };
+    const auto now = [&] { return shown(c.report()).comparison; };
+    // Until audio plays, the host may still change its rate, so a file for
+    // another is kept.
+    std::array<float, 512> in{}, left{}, right{};
+    FloatBlock<2> block({in.data(), in.data()}, {left.data(), right.data()}, 512);
+    require(p.process(block.data) == kResultOk, "comparison edits render");
+    require(!c.edit_comparison({.kind = Kind::remove}).empty(), "an edit without a filter");
+    require(c.load_file(one.string()) && told(), "the first filter");
+    require(!now().active && now().can_compare, "one filter");
+    require(!c.load_file(other.string(), false, true) && !now().active,
+            "one for another rate beside it");
+    told();
+    require(c.load_file(two.string(), false, true) && told() && now().active &&
+                now().sides[0].plays && now().sides[1].title == "two.wav",
+            "the second filter");
+    require(c.edit_comparison({.kind = Kind::play, .letter = 1}).empty() && told() &&
+                now().sides[1].plays,
+            "a switch");
+    require(c.edit_comparison({.kind = Kind::play, .letter = 1}).empty() && !told(),
+            "a switch to the one that plays");
+    require(c.edit_comparison({.kind = Kind::rename, .letter = 1, .name = "Night"}).empty() &&
+                told() && now().sides[1].title == "Night",
+            "a name");
+    require(!c.edit_comparison({.kind = Kind::rename, .letter = 1, .name = "a\nb"}).empty() &&
+                !told() && now().sides[1].title == "Night",
+            "a name on two lines");
+    const auto saved = saved_state(p, "save a comparison");
+    require(saved.bank && saved.bank->slots.size() == 2 && saved.bank->playing == 1 &&
+                saved.bank->slots[1].name == "Night",
+            "the comparison is not saved");
+    // Kept alone, the louder one stays as quiet as it was.
+    const auto lower = now().sides[1].reduction_db;
+    require(lower && *lower < -1, "the louder filter was not matched");
+    handler.edits.clear();
+    require(c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty() && !now().active &&
+                now().put_back == "one.wav",
+            "a removal");
+    const auto gain = [&] { return gain_db(c.getParamNormalized(gain_id)); };
+    require(std::abs(gain() - *lower) < 1e-3 &&
+                std::ranges::any_of(handler.edits,
+                                    [](const Handler::Edit& e) { return e.id == gain_id; }),
+            "Gain did not take the level over: " + std::to_string(gain()));
+    require(c.edit_comparison({.kind = Kind::put_back}).empty() && now().active &&
+                std::abs(gain()) < 1e-3,
+            "Put Back: Gain " + std::to_string(gain()));
+    p.setActive(false);
+    disconnect_and_terminate(p, c);
+    require(!c.edit_comparison({.kind = Kind::remove, .letter = 0}).empty(),
+            "an edit with no plug-in to reach");
+    std::filesystem::remove_all(folder);
+}
 // VST3-17: a host without IComponentHandler2 (Audacity 4.0.2) stores the
 // state only after the plug-in reports an edit, so an accepted file is
 // reported as one edit of Latency that keeps its value: begin, perform with
@@ -7781,6 +7859,8 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"window_output_edits", [] { window_output_edits(true); }},
         {"window_output_edits_without_set_dirty", [] { window_output_edits(false); }},
+        {"window_comparison_edits", [] { window_comparison_edits(true); }},
+        {"window_comparison_edits_without_set_dirty", [] { window_comparison_edits(false); }},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},
         {"load_with_failing_set_dirty", [] { load_without_set_dirty(true); }},
         {"bypass_handoff", bypass_handoff},

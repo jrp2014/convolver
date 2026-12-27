@@ -177,7 +177,8 @@ on), take it that Convolver does not recognise the filter.
 - After changing a filter, a route or the host's settings, switch the
   amplifiers on at a low level first.
 - To hear what room correction adds to a crossover, don't compare with Bypass.
-  Compare two crossover files, one with the correction and one without.
+  Compare two crossover files, one with the correction and one without
+  ([how](compare-two-filters.md#hear-what-a-correction-does)).
 - Ask your speaker's or amplifier's maker about a protection capacitor or a
   limiter for the tweeter. It also covers what no plug-in can, such as a crash
   or a wrong cable.

@@ -2962,7 +2962,6 @@ int Editor::lay_top_line(Pass& p, const Measures& m) {
 // The top of the body, in its sheet: the description, the bar and the
 // problem, to the workspace's top.
 int Editor::lay_body_top(Pass& p, const Measures& m) {
-    const WindowContent& c = content_;
     const int left = m.left;
     const int body_prose = m.body_prose;
     const int line = m.line;

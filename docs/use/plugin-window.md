@@ -203,6 +203,12 @@ otherwise it has the current layout. From the top, the window has:
     is dimmed until a file is chosen again.
   - **Auto-Reload While Window Is Open** (ticked when the window opens) does
     the same by itself while the window is open, as described below.
+  - **Compare With Another Filter…** and **Compare With No Filter** add a
+    second filter to switch to. With two, the menu also names, marks and
+    removes them, **Choose File…** reads **Replace This Filter…**, and after a
+    removal **Put Back** undoes it. An item that does not apply is dimmed and
+    says why: in its tooltip on macOS, in the item itself on Windows
+    ([compare two filters by ear](compare-two-filters.md)).
   - Under **Recent Filters**, the filter files last loaded in a Convolver window, in
     any host or format (up to ten, newest first, each with its folder's
     name, or with as many folders as tell apart files that would otherwise
@@ -260,6 +266,11 @@ otherwise it has the current layout. From the top, the window has:
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.
+- **The filters compared**, only while you compare two: a question, the
+  **Match levels** box, and for each filter a button that plays it, or
+  **✓ Playing** on the one you hear, with a line under each that says how it is
+  matched ([compare two filters by ear](compare-two-filters.md)). The line
+  below it then also says what to do first, or why something could not be done.
 - **The filter in one line**, under the top line (blank with no filter):
   `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
   are labelled for, when the filter names them. Hold the pointer over it
@@ -415,7 +426,7 @@ otherwise it has the current layout. From the top, the window has:
     - **Plot shows**: **Effective response** (the default) is the filter as
       each speaker receives it, at the gain it plays at with the current
       Gain and Gain mode, and with the speaker's own trim, delay and
-      polarity (a muted speaker is drawn faint and marked `(muted)`);
+      polarity, and in a comparison what matches the two filters (a muted speaker is drawn faint and marked `(muted)`);
       **Filter only** is the filter as designed, with its
       routing but nothing after it, the same numbers as
       [`--inspect --response`](command-line-checks.md#what-a-filter-does).

@@ -8,13 +8,14 @@
 // with any input (nonfinite and out-of-range samples included), resets,
 // bypass, Gain, Mix and Gain mode, mutes and collections, as adapters make
 // them, and a second filter beside the first (EDGE-4): filled, chosen,
-// matched and removed, by itself or as a project's pair. Checks: what is
+// matched and removed, by itself, as a project's pair or as a window does it. Checks: what is
 // accepted is saved and reopens the same, process() accepts every callback
 // the processor was built for, every output sample is finite, and from a
 // reset (or the start) until input other than zero arrives the output is
 // exactly silent, whatever was published meanwhile. A load may be refused;
 // nothing may throw from the audio side. Single-threaded: the threads' contract is
 // native.playing_processor's and the adapters' tests'.
+#include "comparison_edit.hpp"
 #include "convolver/host.hpp"
 #include <algorithm>
 #include <cmath>
@@ -130,12 +131,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         if (!processor->keep(p))
             processor->replace(p);
     };
-    const auto load = [&](HostState state, HostRequestKind kind = HostRequestKind::restore) {
+    const auto load = [&](HostState state, HostRequestKind kind = HostRequestKind::restore,
+                          bool beside = false) {
         try {
             auto copy = state;
             HostRequest request;
             request.kind = kind;
             request.reloaded = kind == HostRequestKind::chosen_file && size % 2;
+            request.beside = beside;
+            if (kind == HostRequestKind::edited)
+                request.before = settings;
             accepted.load(std::move(state), host, install, request, &*processor);
             last = std::move(copy);
         } catch (const std::exception&) {
@@ -182,6 +187,30 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         HostState state;
         state.bank = std::make_shared<const HostBank>(std::move(bank));
         load(std::move(state), kind);
+    };
+
+    // EDGE-4: what a window does to the filters held, which is refused, or
+    // changes nothing, or is loaded as a state is.
+    const auto edit = [&] {
+        const auto what = b.next();
+        ComparisonEdit e{static_cast<ComparisonEdit::Kind>(what % 9), 0, (what & 64) != 0,
+                         what & 128 ? "Night" : ""};
+        e.letter = what & 32 ? 7 : accepted.slot().letter;
+        if (const auto* other = accepted.partner(); other && what & 16)
+            e.letter = other->letter;
+        auto done = edited(accepted, e, settings, inputs);
+        check(done.refused.empty() || !done.state);
+        if (!done.state)
+            return;
+        if (done.state->settings) {
+            settings = *done.state->settings;
+            check(settings.gain_db >= min_gain_db && settings.gain_db <= max_gain_db &&
+                  settings.mix >= 0 && settings.mix <= 1);
+        }
+        load(std::move(*done.state), HostRequestKind::edited);
+        processor->set_gain_db(settings.gain_db);
+        processor->set_gain_mode(settings.gain_mode);
+        processor->set_mix(settings.mix);
     };
 
     // EDGE-4: the slot asked for, whatever has a filter. A load is for slot 0.
@@ -232,7 +261,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         switch (choice % 9) {
         case 0: // A new filter, published while audio plays.
             load(HostState{filter(b, inputs, outputs)},
-                 choice >= 128 ? HostRequestKind::chosen_file : HostRequestKind::restore);
+                 choice >= 128 ? HostRequestKind::chosen_file : HostRequestKind::restore,
+                 choice >= 192);
             break;
         case 1: { // A callback.
             const std::size_t n = 1 + b.next() % block;
@@ -261,9 +291,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             break;
         case 4: {
             const auto v = b.next();
-            processor->set_gain_db(min_gain_db + (max_gain_db - min_gain_db) * v / 255.0);
-            processor->set_mix(b.next() / 255.0);
-            processor->set_gain_mode(static_cast<GainMode>(b.next() % gain_mode_count));
+            settings.gain_db = min_gain_db + (max_gain_db - min_gain_db) * v / 255.0;
+            settings.mix = b.next() / 255.0;
+            settings.gain_mode = static_cast<GainMode>(b.next() % gain_mode_count);
+            processor->set_gain_db(settings.gain_db);
+            processor->set_mix(settings.mix);
+            processor->set_gain_mode(settings.gain_mode);
             break;
         }
         case 5:
@@ -292,9 +325,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (last)
                 load(*last);
             break;
-        case 8: // Back to no filter, or to a pair (EDGE-4).
+        case 8: // Back to no filter, or to a pair or what a window does to one (EDGE-4).
             if (choice >= 128)
                 load_pair(choice >= 224 ? HostRequestKind::session : HostRequestKind::restore);
+            else if (choice >= 64)
+                edit();
             else
                 load(HostState{});
             break;

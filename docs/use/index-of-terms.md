@@ -27,7 +27,7 @@ of their own.
 | Clip-safe Gain mode | [Settings](plugin-settings.md#settings) |
 | Clipping | [File rendering](command-line.md#file-rendering), [gain](command-line.md#gain-and-attenuation) |
 | Clocks | [Sample rates and clocks](processing.md#sample-rates-and-clocks) |
-| Compare two filters | [Two filters in one preset](presets.md#two-filters-in-one-preset) |
+| Compare two filters | [Compare two filters by ear](compare-two-filters.md), [two filters in one preset](presets.md#two-filters-in-one-preset) |
 | `compare` | [Comparing two files](command-line-checks.md#comparing-two-files) |
 | Configuration list | [Paths and configuration lists](configuration.md#paths-and-configuration-lists), [in a plug-in](plugin-filters.md#configuration-lists) |
 | Convolver log | [The Convolver log](plugin-status.md#the-convolver-log) |
@@ -64,6 +64,7 @@ of their own.
 | Latency | [Latency and tail](plugin-settings.md#latency-and-tail), [latency and processor time](processing.md#latency-and-processor-time) |
 | Limits | [Limits](command-line.md#limits), [what Convolver does not do](limits.md) |
 | LV2 | [The LV2 plug-in](plugin-lv2.md) |
+| Match levels, Match timing | [Switch between two filters](compare-two-filters.md#2-switch-between-them) |
 | Mid and side | [Mid and side](configuration-examples.md#mid-and-side) |
 | Mix | [Settings](plugin-settings.md#settings) |
 | Mono IR file | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
@@ -72,6 +73,7 @@ of their own.
 | `name` | [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
 | Names for speakers | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
 | Never play unfiltered sound | [The tick box](crossovers-and-bypass.md#never-play-unfiltered-sound) |
+| No filter, comparing with | [Hear what a correction does](compare-two-filters.md#hear-what-a-correction-does) |
 | `no-clip` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
 | `noise-shaping` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |
 | Old Windows Convolver | [Other programs](other-programs.md#configurations-from-the-old-windows-convolver) |
@@ -105,6 +107,7 @@ of their own.
 | Trim, for one speaker | [Set level, time and polarity](line-up-speakers.md#2-set-level-time-and-polarity) |
 | True stereo | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 | `tune-fft` | [FFTW plan tuning](command-line-fft-tuning.md) |
+| Uncorrected reference | [Hear what a correction does](compare-two-filters.md#hear-what-a-correction-does) |
 | Unit filter | [A unit filter](configuration-examples.md#a-unit-filter) |
 | UTF-8 file names | [File layout](configuration.md#file-layout) |
 | `valid-bits` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |

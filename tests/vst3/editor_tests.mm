@@ -777,13 +777,13 @@ void window(const std::filesystem::path& picture) {
     // again.
     [shown updateFilterMenu];
     NSMenu* menu = shown.chooseButton.menu;
-    const NSInteger recent = [menu indexOfItemWithTitle:@"Recent Filters"];
-    require(recent > 5 && menu.numberOfItems > recent + 1 &&
+    const NSInteger heading = [menu indexOfItemWithTitle:@"Recent Filters"];
+    require(heading > 5 && menu.numberOfItems > heading + 1 &&
                 [menu itemWithTitle:@"Compare With Another Filter…"] &&
                 [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
                 menu.itemArray[2] == shown.tryItem &&
-                [[menu itemAtIndex:recent + 1].title hasPrefix:@"room.wav — "] &&
-                [[menu itemAtIndex:recent + 1].toolTip isEqualToString:@(file.c_str())] &&
+                [[menu itemAtIndex:heading + 1].title hasPrefix:@"room.wav — "] &&
+                [[menu itemAtIndex:heading + 1].toolTip isEqualToString:@(file.c_str())] &&
                 [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent Filters"],
             "Choose Filter menu: " + text(menu.itemArray.lastObject.title));
     require(shown.reloadItem.enabled &&
