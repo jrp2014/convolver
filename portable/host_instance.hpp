@@ -299,6 +299,11 @@ class HostInstance {
         lines.add(std::move(change.line), change.problem);
         return change.changed;
     }
+    // EDGE-20: HostFilter's calls of the same names, for the processor that
+    // plays; each change is logged, one line for all its outputs.
+    Advice set_outputs(std::vector<HostOutputSettings>);
+    void set_soloed(std::vector<std::size_t>);
+    Advice set_never_unfiltered(bool);
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
 

@@ -154,8 +154,7 @@ inline constexpr std::size_t max_slot_source_bytes = 255;
 inline constexpr double min_slot_offset_db = -200, max_slot_delay_ms = 2000;
 inline constexpr double min_loudness_db = -100, max_loudness_db = 200;
 inline constexpr std::size_t max_host_outputs = 256, max_output_name_bytes = 64;
-inline constexpr double min_output_trim_db = -24,
-                        max_output_delay_ms = 50; // jrp, 12 December 2026.
+inline constexpr double min_output_trim_db = -24, max_output_delay_ms = 50;
 // A filter's loudness for level matching, as the filter is stored. The writer
 // records one below the range as silent and one above it (or not a number) as
 // not measured, so a figure never makes a filter impossible to save.
@@ -207,6 +206,24 @@ struct HostOutputSettings {
     double delay_ms = 0;
     bool inverted = false, muted = false;
     bool operator==(const HostOutputSettings&) const = default;
+};
+// Why these settings, by output number, cannot be used and what to do, naming
+// the first output at fault; empty when every value is within its range.
+Advice output_settings_error(const std::vector<HostOutputSettings>&);
+// EDGE-20: what one instance does with its outputs, by output number and
+// whatever filter plays, as the settings describe the speaker wired to each.
+struct HostOutputs {
+    // Absent until one is first set, or a state brings them; from then on
+    // saved, even once all are neutral again (HostState::outputs).
+    std::optional<std::vector<HostOutputSettings>> settings = std::nullopt;
+    // The outputs soloed, from 0, in order. Never saved.
+    std::vector<std::size_t> soloed{};
+    // "Never play unfiltered sound": absent, which is off, until it is set or
+    // a state records it (HostState::never_unfiltered).
+    std::optional<bool> never_unfiltered = std::nullopt;
+    // What output `c` plays at `rate`: a delay in whole frames.
+    HostOutputPlay play(std::size_t c, int rate) const noexcept;
+    bool operator==(const HostOutputs&) const = default;
 };
 // `name` as a slot's source: each control character a space, cut at a UTF-8
 // character boundary to max_slot_source_bytes; empty when it is not UTF-8.
@@ -305,12 +322,19 @@ struct HostSnapshot {
     // while `configuration` or `list` still holds it. Weak, so that one put
     // in its place, even at a freed one's address, is validated in full.
     std::weak_ptr<const void> validated{};
+    // EDGE-20: HostState::outputs and HostState::never_unfiltered.
+    std::optional<std::vector<HostOutputSettings>> outputs = std::nullopt;
+    std::optional<bool> never_unfiltered = std::nullopt;
     HostStateView view() const noexcept {
         const void* held = list ? static_cast<const void*>(list.get())
                                 : static_cast<const void*>(configuration.get());
         const auto vouched = validated.lock();
-        return {configuration.get(),          bypass, failed, settings, preset_name, list.get(),
-                held && vouched.get() == held};
+        HostStateView saved{
+            configuration.get(),          bypass, failed, settings, preset_name, list.get(),
+            held && vouched.get() == held};
+        saved.outputs = outputs ? &*outputs : nullptr;
+        saved.never_unfiltered = never_unfiltered;
+        return saved;
     }
 };
 // PLUG-53: at most this many bytes of UTF-8, so the name fits in the room a
@@ -320,10 +344,15 @@ inline constexpr std::size_t max_preset_name_bytes = 200;
 // max_preset_name_bytes, valid UTF-8 and without control characters.
 bool storable_preset_name(std::string_view name) noexcept;
 inline constexpr std::size_t max_host_state_bytes = 64U * 1024 * 1024;
-// The newest version of the state the plug-ins and convolver-preset read, and
-// the newest there is a codec for. A state they cannot yet play as saved is
-// refused as newer, so the first rises to 7 only with what plays a bank.
-inline constexpr std::uint32_t plugin_state_version = 6, newest_state_version = 7;
+// The newest version of the state the plug-ins and convolver-preset read,
+// which is the newest there is a codec for. Nothing plays a bank yet, so a
+// state that holds one is refused as newer (HostBanks).
+inline constexpr std::uint32_t plugin_state_version = 7, newest_state_version = 7;
+// EDGE-12: the newest version a filter alone may need. A filter that fits only
+// with its samples packed needs 7, which waits for what plays a bank.
+inline constexpr std::uint32_t filter_state_version = 6;
+// EDGE-4: whether the caller of a decoder can play a bank as saved.
+enum class HostBanks { refuse, read };
 // PLUG-13: the room a filter's state keeps free for the settings, more than
 // version 3's 20 bytes so that settings added later (such as PLUG-10's gain
 // mode) fit without changing which filters are accepted. PLUG-70 (jrp, 27
@@ -365,8 +394,11 @@ std::size_t encoded_host_state_size(const HostStateView&) noexcept;
 // state holds, so changing a VST3 setting never makes an accepted filter
 // unsaveable.
 // EDGE-12: a filter that fits only with its samples packed is accepted by a
-// caller that reads version 7 (`newest`), which that needs.
-Advice host_state_size_error(const HostState&, std::uint32_t newest = plugin_state_version);
+// caller that takes version 7 for a filter alone (`newest`). For any other a
+// filter must fit without packing beside output settings too, or a project
+// that later held none could not be opened.
+Advice host_state_size_error(const HostState&, std::uint32_t newest = filter_state_version);
+Advice host_state_size_error(HostStateView, std::uint32_t newest = filter_state_version);
 // EDGE-4, EDGE-20: the most bytes this state can grow to in version 7 without
 // another filter: host_settings_room_bytes for the preset name and settings,
 // each slot's name and source at its longest, and settings for every output
@@ -386,16 +418,15 @@ std::size_t largest_host_state_size(const HostStateView&) noexcept;
 bool storable_host_list(const HostList&, bool validated = false);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
-// `newest` is the newest version it reads; a later one is NewerHostState.
-HostState decode_host_state(std::span<const std::byte>,
-                            std::uint32_t newest = plugin_state_version);
+// `banks`: a bank is NewerHostState too, unless the caller plays one.
+HostState decode_host_state(std::span<const std::byte>, HostBanks banks = HostBanks::refuse);
 // PERF-53: a state of `size` bytes read through `read`, which fills each
 // span it is given with the next bytes or throws (a truncated stream), so
 // a stream is decoded without first holding all of it. Refuses what the
 // other overload refuses; it may stop reading at the first fault.
 using HostStateRead = std::function<void(std::span<std::byte>)>;
 HostState decode_host_state(std::size_t size, const HostStateRead& read,
-                            std::uint32_t newest = plugin_state_version);
+                            HostBanks banks = HostBanks::refuse);
 // PLUG-58 (jrp's review of 7bd024f, §2.2): what a saved state says before
 // its filter, for a reader that needs only that (a VST3 controller restored
 // off the UI thread keeps only the settings and bypass). `filter` says
@@ -423,7 +454,7 @@ inline constexpr std::size_t host_state_header_bytes = 4224;
 // decode_host_state() does for the same parts, and for bytes after the
 // header of a state without a filter.
 HostStateHeader decode_host_state_header(std::span<const std::byte> start, std::size_t size,
-                                         std::uint32_t newest = plugin_state_version);
+                                         HostBanks banks = HostBanks::refuse);
 // Host state with a version this build does not read; what() explains.
 class NewerHostState : public std::invalid_argument {
   public:
@@ -502,6 +533,10 @@ struct HostPlayback {
     // `filter` stays the accepted one, shared; a processor lays it out only
     // when it is built or replaced from this, so keep() copies nothing.
     std::size_t each_channel = 0;
+    // EDGE-20: no filter plays, but the input itself through an identity one
+    // (an empty instance), so HostProcessor::set_never_unfiltered() silences
+    // all of it, not only its dry signal.
+    bool unfiltered = false;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -1088,6 +1123,34 @@ class HostFilter {
     const HostLoadTimes& load_times() const noexcept {
         return load_times_;
     }
+    // EDGE-20: what this instance does with its outputs. load(), start() and
+    // the calls below give it to the processor, so no adapter does, but for a
+    // processor it builds itself (give_outputs()).
+    const HostOutputs& outputs() const noexcept {
+        return outputs_;
+    }
+    // What the last accepted load() did to the outputs that the user should
+    // know, in sentences: a mute or "Never play unfiltered sound" it lifted,
+    // or settings kept for a filter that feeds its outputs differently. Empty
+    // for nothing, and after any later change of the settings.
+    const std::string& outputs_note() const noexcept {
+        return outputs_note_;
+    }
+    // The user's change, for every output at once (none past the end: those
+    // become neutral). Returns why it is refused, changing nothing: a value
+    // out of range, or a project that could no longer be saved. `playing`,
+    // the processor that plays, if any, plays it from its next call. May
+    // throw std::bad_alloc, changing nothing.
+    Advice set_outputs(std::vector<HostOutputSettings>, HostProcessor* playing);
+    // The outputs to solo, from 0; none ends the solo. Any number past the
+    // filter's outputs silences all the others too.
+    void set_soloed(std::vector<std::size_t>, HostProcessor* playing);
+    // "Never play unfiltered sound". Returns why it is refused, as
+    // set_outputs().
+    Advice set_never_unfiltered(bool, HostProcessor* playing);
+    // Gives `processor` the settings, for one built outside start(), before
+    // it plays. Allocates nothing.
+    void give_outputs(HostProcessor& processor) const noexcept;
     // Load decoded state: a filter, none to return to an empty instance, or a
     // saved failed load (plays silence). Returns what else the accepted
     // request requires (HostChange: the settings and bypass to apply),
@@ -1212,6 +1275,10 @@ class HostFilter {
 
   private:
     void touch() noexcept;
+    // EDGE-20: makes `next` outputs(), for the processor that plays too, if
+    // the instance could still be saved; otherwise says why not.
+    Advice take_outputs(HostOutputs next, HostProcessor* playing);
+    void commit_outputs(HostOutputs next, HostProcessor* playing) noexcept;
     HostRequest numbered(HostRequest);
     // `list`: the failure is that no entry of a list kept whole fits
     // (HostFailure::list).
@@ -1303,6 +1370,8 @@ class HostFilter {
     // fail_activation().
     std::optional<HostFailure> load_failure_, start_failure_;
     Advice notice_;
+    HostOutputs outputs_;      // EDGE-20: outputs().
+    std::string outputs_note_; // outputs_note().
     HostLoadTimes load_times_; // PERF-16: load_times().
     // faults(); the processor's totals at the last clear (the audio side's
     // baseline too) and at the last observe().
@@ -1413,6 +1482,9 @@ enum class HostDrySignal {
     // after a failed load: Convolver does not check whether a kept filter
     // or list is a crossover, and a mismatch is never mistaken for playing.
     mismatch,
+    // EDGE-20 (jrp, 26 December 2026): there would be one, but "Never play
+    // unfiltered sound" is on (HostOutputs::never_unfiltered).
+    chosen,
 };
 // A dry signal exists only when what plays has as many inputs as outputs:
 // the filter when one plays, which must also feed every output from the input
@@ -1422,7 +1494,8 @@ enum class HostDrySignal {
 // one tweeter's filter with one input and one output, cannot be told from
 // room correction by its routes, so it has one. None for a kept filter that does not suit
 // the host (PLUG-84), and none after a failed load with no filter kept, with
-// one output too (jrp, 7 November 2026). Allocates nothing.
+// one output too (jrp, 7 November 2026). None while "Never play unfiltered
+// sound" is on, with no filter too (EDGE-20). Allocates nothing.
 // Before the host is known (`host` empty), only what holds whatever the
 // host: failed_load when nothing can give a dry signal (no filter kept after
 // a failure), otherwise the filter's own counts and routes (present with no
@@ -1558,18 +1631,27 @@ class HostProcessor {
     // construction or reset the set plays from the first frame. A new
     // processor is neutral: give it the settings before it plays. Does not
     // allocate or block.
-    void set_outputs(std::span<const HostOutputPlay>) noexcept;
+    // `after`: a publications() count, for settings that come with that
+    // filter. Until it plays alone, the one it replaces gone from the
+    // output's delay too, no output gets louder or changes its delay or
+    // polarity; what gets quieter does so at once. The rest starts at the
+    // next frame. Give them before publishing
+    // the filter, which may play from the next call.
+    void set_outputs(std::span<const HostOutputPlay>, std::uint64_t after = 0) noexcept;
+    // The rate it was built for, which is its filter's.
+    int sample_rate() const noexcept;
     // The longest HostOutputPlay::delay at `rate`: max_output_delay_ms.
     static std::size_t max_output_delay_frames(int rate) noexcept;
-    // EDGE-20, any thread: "Never play unfiltered sound". While true every
-    // filter plays as one without a dry signal: bypass is silence and Mix is
+    // EDGE-20: "Never play unfiltered sound". While true every filter plays as
+    // one without a dry signal: bypass is silence and Mix is
     // ignored. Ramps over 1.33 ms from the audio thread's next call, whatever
     // HostPlayback::dry says; an output with a delay (set_outputs()) still
     // plays what its delay holds, so it falls silent that much later, as it
-    // does after mute() and silence(). An instance with no filter plays its
-    // input through an identity filter, not as a dry signal, so its adapter
-    // must give it a silent one instead.
-    void set_never_unfiltered(bool) noexcept;
+    // does after mute() and silence(). An instance with no filter falls
+    // silent whole (HostPlayback::unfiltered). Turned off with `after`, it
+    // stays on until that publication plays alone, as for set_outputs().
+    // Control thread, serialized with set_outputs().
+    void set_never_unfiltered(bool, std::uint64_t after = 0) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
     // `playback` whose `playing` says HostFilter found its filter to be the
     // one this processor already plays, and a processor that has counted no

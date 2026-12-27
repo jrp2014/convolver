@@ -2,6 +2,7 @@
 #include "host_instance.hpp"
 #include "advice.hpp"
 #include "host_log.hpp"
+#include "output_settings.hpp"
 
 namespace convolver {
 namespace {
@@ -185,6 +186,7 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
         // Accepted: nothing from here on can fail. As HostFilter::start()
         // starts a processor, and the fault count starts again for it.
         auto& p = **built;
+        filter.give_outputs(p);
         const auto before = playing_now->latency_frames();
         p.set_bypass(restart->host_bypass ? restart->bypassed
                                           : installed.change.bypass.value_or(restart->bypassed));
@@ -216,6 +218,45 @@ void HostInstance::log_accepted(const Installed& installed, const HostLayout& no
 void HostInstance::refuse(bool bypassed) noexcept {
     filter.fail_request(host()); // Holds the fault signal to match, too.
     lines.add([&] { return rejected_line(filter, host() != nullptr, bypassed); });
+}
+
+namespace {
+// Logs what `change` made of the outputs of `filter`, which `lines` belong to.
+template <class Change>
+auto logged_outputs(HostFilter& filter, const HostProcessor* playing, HostLines& lines,
+                    const Change& change) {
+    const auto before = filter.outputs();
+    const auto log = [&] {
+        lines.add(
+            [&] {
+                return detail::outputs_changed_line(before, filter.outputs(),
+                                                    playing ? playing->sample_rate() : 0);
+            },
+            false);
+    };
+    if constexpr (std::is_void_v<decltype(change())>) {
+        change();
+        log();
+    } else {
+        auto refused = change();
+        log(); // Nothing when it was refused.
+        return refused;
+    }
+}
+} // namespace
+
+Advice HostInstance::set_outputs(std::vector<HostOutputSettings> settings) {
+    return logged_outputs(filter, host(), lines,
+                          [&] { return filter.set_outputs(std::move(settings), host()); });
+}
+
+void HostInstance::set_soloed(std::vector<std::size_t> outputs) {
+    logged_outputs(filter, host(), lines, [&] { filter.set_soloed(std::move(outputs), host()); });
+}
+
+Advice HostInstance::set_never_unfiltered(bool on) {
+    return logged_outputs(filter, host(), lines,
+                          [&] { return filter.set_never_unfiltered(on, host()); });
 }
 
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {

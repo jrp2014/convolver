@@ -691,6 +691,8 @@ void activate_locked(Instance& p) {
             next = std::make_unique<HostProcessor>(unfiltered_playback(p.layout, true, false),
                                                    p.max_block, settings, p.layout.inputs);
             next->set_bypass(p.bypass.load(std::memory_order_relaxed));
+            // EDGE-20: for the filter a later load gives this processor.
+            p.filter.give_outputs(*next);
             next->reset(); // Fully bypassed or silent, without a ramp.
         } catch (...) {
         }
@@ -1430,7 +1432,9 @@ LV2_State_Status save(LV2_Handle handle, LV2_State_Store_Function store, LV2_Sta
             return status;
         }
         embedded = true;
-        if (source.empty())
+        // EDGE-20: nor beside a version 7 state, which an earlier Convolver
+        // refuses and would then play the file instead, without its mutes.
+        if (source.empty() || saved.outputs || saved.never_unfiltered)
             return status;
         // The file the filter came from, mapped so the session can move.
         // Restore prefers the embedded copy above, so the filter is saved

@@ -205,8 +205,10 @@ bool run(const Run& run) {
         std::array<HostOutputPlay, 2> plays;
         for (auto& p : plays)
             p = {static_cast<double>(r.uniform()), r.below(2) ? r.below(2401) : 0};
-        processor.set_outputs(plays);
-        processor.set_never_unfiltered(r.below(4) == 0);
+        // At once, or with the filter that comes next.
+        const auto after = processor.publications() + r.below(2);
+        processor.set_outputs(plays, after);
+        processor.set_never_unfiltered(r.below(4) == 0, after);
         try {
             accepted.load(HostState{filters[pick]}, host, install, {}, &processor);
             ++loads;

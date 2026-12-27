@@ -1978,27 +1978,22 @@ void saved_state_limit() {
     require(upgraded.failure() && upgraded.failure()->kind == Kind::too_large &&
                 encode_host_state(upgraded.snapshot().view()) == playing,
             "refusing a preview's oversized state did not keep the playing filter");
-    // EDGE-4, EDGE-20: nor does one that holds what nothing plays yet, which
-    // is refused as newer rather than played without it.
-    HostState bank, outputs, box;
+    // EDGE-4: nor does one that holds a bank, which nothing plays yet, so it
+    // is refused as newer rather than played as an empty instance.
+    HostState bank;
     HostSlot slot;
     slot.name = "A";
     slot.filter = std::make_shared<const Configuration>(filter(8));
     bank.bank = std::make_shared<const HostBank>(HostBank{{}, {slot}});
-    outputs.configuration = box.configuration = filter(8);
-    outputs.outputs.emplace(1);
-    box.never_unfiltered = true;
-    for (auto* state : {&bank, &outputs, &box}) {
-        bool refused = false;
-        try {
-            upgraded.load(std::move(*state), host, install);
-        } catch (const std::invalid_argument&) {
-            refused = true;
-        }
-        require(refused && upgraded.failure() && upgraded.failure()->kind == Kind::state_newer &&
-                    encode_host_state(upgraded.snapshot().view()) == playing,
-                "a state that holds what nothing plays was not refused");
+    bool refused = false;
+    try {
+        upgraded.load(std::move(bank), host, install);
+    } catch (const std::invalid_argument&) {
+        refused = true;
     }
+    require(refused && upgraded.failure() && upgraded.failure()->kind == Kind::state_newer &&
+                encode_host_state(upgraded.snapshot().view()) == playing,
+            "a state that holds a bank was not refused");
     // The message names earlier versions only for a state they could have
     // saved: one sample beyond, it is simply too large.
     const auto beyond = host_state_size_error(HostState{filter(preview_limit + 1)});

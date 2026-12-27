@@ -680,7 +680,7 @@ void frame_tests() {
                                                      }),
             "the Gain note's texts");
     const auto mixes = mix_note_texts();
-    require(mixes.size() == 5 && mixes.back() == mix_note(convolver::HostDrySignal::mismatch) &&
+    require(mixes.size() == 6 && mixes.back() == mix_note(convolver::HostDrySignal::chosen) &&
                 std::ranges::all_of(mixes,
                                     [](const std::string& t) {
                                         return t.find("so there is no dry signal") !=
