@@ -2343,12 +2343,12 @@ void outputs_panel(const std::filesystem::path& picture) {
 // `argv[1]`, when given, is where to keep the window's picture.
 int main(int argc, char** argv) {
     std::cout << std::unitbuf; // What a run that is stopped had reached.
-    // CTest stops the test at 180 s: shortly before, where every thread is.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_SEC),
+    // CTest stops the test at 300 s: shortly before, where every thread is.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 240 * NSEC_PER_SEC),
                    dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
                      const auto command =
                          "/usr/bin/sample " + std::to_string(getpid()) + " 2 -file /dev/stdout";
-                     std::cout << "Still running after 150 s:\n";
+                     std::cout << "Still running after 240 s:\n";
                      if (std::system(command.c_str()) != 0)
                          std::cout << "sample failed\n";
                    });
@@ -2356,6 +2356,18 @@ int main(int argc, char** argv) {
         try {
             convolver::test::isolate_editor_preferences("vst3.editor");
             [NSApplication sharedApplication];
+            // An alert shows the program's icon, which macOS asks its icon
+            // service for; on GitHub's Intel Macs that never answered, and
+            // the first alert waited without end. One registered under the
+            // name is found first.
+            static NSImage* const icon = [NSImage imageWithSize:NSMakeSize(64, 64)
+                                                        flipped:NO
+                                                 drawingHandler:^BOOL(NSRect all) {
+                                                   [[NSColor grayColor] setFill];
+                                                   NSRectFill(all);
+                                                   return YES;
+                                                 }];
+            require([icon setName:NSImageNameApplicationIcon], "no icon for the alerts");
             step("audio_rows_follow_report_changes");
             audio_rows_follow_report_changes();
             step("output_section_follows_meters");

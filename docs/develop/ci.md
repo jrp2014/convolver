@@ -135,6 +135,11 @@ These still apply to new work:
   projects report too
   ([actions/runner-images#13882](https://github.com/actions/runner-images/issues/13882)),
   not a step of Convolver's. Run the job again.
+- On that image macOS's icon service did not answer (27 December 2026), so
+  the first `NSAlert` of a test program without a bundle waited in
+  `+[ISIconManager sharedInstance]` until CTest stopped it. `vst3.editor`
+  registers an icon of its own under `NSImageNameApplicationIcon`; do the
+  same in any other test that shows an alert.
 - An Ardour job whose `ardour9-new_session` or `ardour9-lua` ends with
   exit code -11 straight after "Falling back to Reasonable Synth for Midi
   Audition" has met Ardour 9.11's crash as it starts, which TEST-13 tracks:

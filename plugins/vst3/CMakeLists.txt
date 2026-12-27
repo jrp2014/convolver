@@ -308,7 +308,10 @@ if(CONVOLVER_BUILD_TESTS)
         add_dependencies(convolver_vst3_editor_tests convolver_try_examples)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests
             "${CMAKE_CURRENT_BINARY_DIR}/${editor_picture}")
-        set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 180)
+        # The Intel macOS candidate needed 132 s for most of it, beside the
+        # lifecycle tests (27 December 2026). On macOS the test says after
+        # 240 s what it is waiting for.
+        set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 300)
     elseif(CONVOLVER_BUILD_LINUX_WINDOW)
         # PLUG-112, a prototype: the view with this test as the host and
         # the scripted window program, which is beside the test, where the
