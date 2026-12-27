@@ -309,6 +309,60 @@ Each text has a limit and is cut with an ellipsis beyond it, and the limits add 
 
 A summary is the whole of what the window shows, so one that is lost or late is replaced by the next. Neither side acknowledges a message for that reason: the design review of 22 December 2026 proposed an acknowledgement, and with whole summaries and numbered requests there is nothing left for one to settle. If the program is not reading, the plug-in keeps only the newest and sends it when there is room; it never waits and never ends a program for being slow. Larger content for later steps (the file list, the response plot, the diagnostics text) is fetched on request, not pushed in the summary, and step 3 decides how.
 
+### The small window's settings
+
+Step 3 adds the playback settings of the macOS and Windows windows under
+the top line, in their order and with their words: **Gain** (slider, box,
+"dB") with **Gain mode** beside it and the mode's note under it, **Mix**
+(slider, box, "% wet", Dry and Wet under its ends) with its note, and
+**Latency** (menu) with what it adds beside it. The window has no
+workspace, so its height is fixed by these rows: every note has a slot
+as tall as its tallest text, and a change of mode, of the dry signal or of
+Latency moves no control. The status word is drawn as plain text, which
+a tester took for a button in the prototype.
+
+The same rules as for the top line hold, with one addition for an edit
+that lasts:
+
+- **The plug-in owns every setting.** The summary carries, for each, what
+  the window shows and nothing it must work out: a slider's position
+  between 0 and 1 (the Gain slider's taper already applied), the text in
+  its box, what a screen reader reads for it, whether it takes changes,
+  its note and its tooltip; a menu's entries and which is chosen. The
+  shared model and the adapter's parameters produce these in the plug-in,
+  as for the other windows. Each has a limit, and the limits still add up
+  to less than one packet.
+- **The program says what the user did,** under the request number of the
+  summary it showed: a slider's edit began, moved to a position, or
+  ended; a slider was put back to its default; a box's text was entered;
+  a menu's entry was chosen. It sends no parameter value and no text of
+  its own making.
+- **One edit at a time, and never left open.** The plug-in passes these
+  to the host as the other windows do (the shared `SettingEdits`: VST3's
+  `beginEdit`, `performEdit`, `endEdit`, one gesture from a drag's start
+  to its end). An edit that the program opened ends when the program
+  says so, and also when the program ends or is stopped, when the view
+  is removed, and when the request number changes (the host hid the
+  window or restored a project): a host is never left holding a gesture
+  for a window that has gone. A change made under an older request
+  number is discarded and logged, as a Bypass change is.
+- **While the user holds a slider,** the program shows its own position
+  for it and takes the box's text from the summaries that arrive; when
+  the edit ends it shows what the plug-in has, whatever that is.
+- **Text that is not a number is refused** by the plug-in, which tells
+  the program so: the box shows the value again and the program sounds
+  the desktop's bell, as the other windows beep.
+- **Gain while a Gain mode sets it** takes no changes: the slider and box
+  show the gain the mode plays, the box's tooltip says to choose Manual,
+  and an edit of it that was open ends.
+
+When a load finishes, the summary carries what to say and a count that
+goes up with each: the program has the desktop's screen reader say it
+once ("Loaded room.cfg", or the problem's headline), since a reader
+otherwise learns of it only by going to look. How each toolkit does
+that with the versions releases are built against is settled by trying
+it with Orca, and recorded.
+
 ## Trial of 22 December 2026
 
 The riskiest part works in a small trial: controls from a second process appear inside a plain X11 window, take clicks and typing, and show a screen reader their full list. The trial ran both faces the window program could have, native GTK 3 controls and a web page in a WebKitGTK view.
