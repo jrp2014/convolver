@@ -1029,12 +1029,17 @@ void shown_can_run() {
     PlugIn slow, quick, later;
     Host host;
     const auto turn = [&] { host.turn(); };
-    Scripted script("hello\ngate show\nshown\nexpect summary\nbypass 1\n");
+    Scripted script("hello\nnote reading\ngate show\nshown\nexpect summary\nbypass 1\n");
     script.second("hello\nshown\nexpect summary\nbypass 1\n");
     IPlugView* a = open(slow, host);
     require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
             "attach the slow one");
-    script.wait_for("start ", 1, turn);
+    // Until it is reading its script, not only started: a program records
+    // its start before it opens the script, and one that opened it after
+    // the next line here took the quick one's script for its own (seen
+    // once, in CI's Ubuntu 22.04 job: the slow one's program ended with
+    // 127 as well).
+    script.wait_for("noted reading", 1, turn);
     script.rewrite("exit 127\n");
     IPlugView* b = open(quick, host);
     require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
