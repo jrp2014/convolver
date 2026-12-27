@@ -211,11 +211,23 @@ pre-commit runs it whenever the file changes.
   Windows package upgraded from the previous release and run beside the other;
   and the Linux window's controls, keyboard and spoken results with Qt 6 and
   GTK 4, and the Linux plug-in scanned and played with no display.
-- Before this release's packages were made, builds of the source with the
-  Linux window were used in REAPER 7.86, Ardour 9.0 and Carla 2.5.10 on an
-  Ubuntu 26.04 desktop (64-bit Arm), and driven by a script in REAPER 7.86 and
-  Ardour 8.4 on an x86-64 test machine with no screen ([Linux
+- <!-- full releases --> On macOS, on this release's own packages, by the
+  host's meters and the Mac's recorded output: **Solo** and a trim in REAPER
+  and GarageBand; in REAPER, Bypass silent with **Never play unfiltered
+  sound** ticked, and the trim, delay and that tick back with a saved project;
+  and Undo after choosing Manual going back to the earlier Gain in REAPER. In
+  Logic Pro that Undo was not tried.
+- The Linux window was used on an Ubuntu 26.04 desktop, in REAPER 7.86 and
+  Ardour 9.0, with Qt 6 and with GTK 4, in a build of this release's source
+  for 64-bit Arm rather than the x86-64 package: the keyboard, Undo in REAPER,
+  125% and 200% scaling, and Orca, which names a refused file but does not go
+  on to read out the cause. Before the packages were made, builds of the
+  source were also used in Carla 2.5.10 there, and driven by a script in
+  REAPER 7.86 and Ardour 8.4 on an x86-64 test machine with no screen ([Linux
   hosts]({base}/blob/{tag}/docs/project/host-compatibility.md#linux-hosts)).
+- To build the Linux window from this release's source with GCC 16, use an
+  earlier GCC, such as 15: GCC 16.2 stops at `::_exit` in its Qt 6 program.
+  The package is not affected.
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64

@@ -57,7 +57,8 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-99**, **PLUG-124**, **AU-25** | Host checks for smaller Mac diagnostic buttons and Windows mixed-DPI opening size, plus REAPER Audio Unit keys | PLUG-99 and PLUG-124 code and tests are in; AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; a host undo check and new guide screenshots remain |
+| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
+| **PLUG-132** | Whole curve names beside the plot on macOS | Small; seen in 1.5.0's smoke test |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -131,6 +132,13 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   so Space on a focused button in the AU window can still start playback.
   **Done when** REAPER on macOS is checked and either the window keeps the
   focused control's keys or the guide documents REAPER's setting.
+- [ ] **PLUG-132 — Whole curve names beside the plot on macOS.** With a named
+  output, Decay's **Show Bands** cuts "Front left, all frequencies" short,
+  seen in a full-screen window on 1.5.0
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)):
+  `plugins/editor/mac/response_workspace.mm` gives the names at most 110
+  points, whatever the window's width. **Done when** each name is whole or
+  ends in an ellipsis, on macOS and Windows, at the smallest and a wide window.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
@@ -141,7 +149,9 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   host undo after Manual is chosen in the window restores Gain and Gain mode,
   together or one after the other. Its layout part (the empty window,
   Response's first view, the scroll cue and Latency) is done, with tests and
-  the guides' words. **Remains:** that undo check, and pictures of the new
+  the guides' words. Undo passed in REAPER on 1.5.0's package
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#host-smoke-test)).
+  **Remains:** the undo check in Logic, and pictures of the new
   window for the guides, taken in real hosts during the Mac smoke test of the
   first release with it. **Done when** both are in.
 
@@ -153,9 +163,11 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
   the small window in the released Linux package, VST3 first, from the
   Qt 6 window program or the GTK 4 one where Qt cannot run. It is built,
-  documented and in the packages CI makes. **Remains:** the release's own
-  x86-64 package in REAPER and Ardour with both programs, and its source on
-  jrp's Ubuntu desktop (Orca, scaling, focus and Undo). **Done when**
+  documented and in the packages CI makes. 1.5.0's source
+  passed on jrp's Ubuntu desktop (Orca, scaling, focus and Undo,
+  [record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#the-linux-window-by-architecture)).
+  **Remains:** the release's own x86-64 package in REAPER and Ardour with
+  both programs. **Done when**
   the package built where releases are built carries both programs, a
   clean Ubuntu desktop opens the window in REAPER and Ardour, scanning and
   rendering work with no display, the guides describe it, and jrp's
