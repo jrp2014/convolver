@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the one place where a face's window goes into the
+// PLUG-112, VST3-13: the one place where a face's window goes into the
 // window the plug-in gives it, for the faces whose toolkits make X11
-// windows (Qt 6, GTK 4, and GTK 3 under the web face). That window is the
+// windows (Qt 6 and GTK 4). That window is the
 // holder, which the plug-in keeps in the host's X11 window and keeps the
 // host's size (holder.hpp): to a face it is "the host's window" below, its
 // one source of size and lifetime. The trial behind the plan found
@@ -134,11 +134,13 @@ class KeyboardWait {
     int more_ = looks;
 };
 // A click in the window gives it the keyboard (take_keyboard()), and a
-// host may take the keyboard back a moment later. A window manager that
-// offers the host's window the keyboard at every click in it (Openbox
-// does, with WM_TAKE_FOCUS) is answered by a host built with JUCE, which
-// gives the keyboard to a window of its own, after this window took it:
-// seen in Carla 2.5.8, where Space after a click on Bypass went to Carla.
+// host may take the keyboard back a moment later. Seen in Carla 2.5.8,
+// where Space after a click on Bypass went to Carla: a window manager
+// that offers the host's window the keyboard at every click in it
+// (Openbox does, with WM_TAKE_FOCUS) is answered by the host, which gives
+// the keyboard to a window of its own, after this window took it. (The
+// JUCE library, which Carla hosts VST3 plug-ins with, answers so as its
+// source reads; a test host that answers so shows the same.)
 // The click was in this window, so the keyboard comes back to it, once
 // for each click. A face tells this of each click and of each time its
 // window loses the keyboard (the X server's FocusOut), and when lost()

@@ -102,7 +102,7 @@ constexpr std::array<std::string_view, 3> stopped_note{
 };
 constexpr std::array<std::string_view, 3> cannot_note{
     "Convolver's window cannot be shown in this host. Audio is not affected.",
-    "Use the host's own controls for the plug-in.",
+    "It needs Qt 6 or GTK 4 on this computer. Until then, use the host's own controls.",
     "The Convolver log says why.",
 };
 } // namespace

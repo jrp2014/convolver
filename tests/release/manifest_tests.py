@@ -173,6 +173,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(self.contract.system_formats(self.policy, 'Linux'), ['vst3', 'lv2'])
         with self.assertRaisesRegex(ValueError, 'no packages'):
             self.contract.system_formats(self.policy, 'FreeBSD')
+        # VST3-13: and on Linux the VST3 plug-in's window programs.
+        self.assertTrue(self.contract.system_window(self.policy, 'Linux'))
+        self.assertFalse(self.contract.system_window(self.policy, 'Darwin'))
+        self.assertFalse(self.contract.system_window(self.policy, 'Windows'))
 
     def test_production_rules(self):
         # REL-1, jrp's decision of 26 November 2026: macOS signed and

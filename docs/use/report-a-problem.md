@@ -14,8 +14,8 @@ where to send it.
   for what worked, what was confusing or what you missed. You
   need a free GitHub account.
 - On macOS and Windows, press **Copy Diagnostics** in Convolver's window
-  and paste it into the report. On Linux, where the plug-in has no
-  window, attach the Convolver log file instead.
+  and paste it into the report. On Linux, where the window has no
+  such button, attach the Convolver log file instead.
 - On Windows, if Convolver will not install, or a host does not find or
   load it, also paste the report from
   [Convolver Doctor](#convolver-doctor).

@@ -2598,6 +2598,46 @@ void edit_ends(int how) {
     require(children().empty(), "a program was left");
 }
 
+// A host that removes the view as it is told an edit has ended, which
+// the view tells it when the program crashes with a slider held and
+// when the project is restored with one held: the view does nothing
+// more with the opening that is gone.
+void edit_end_removes_view(int how) {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "note held\ngate go\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted held", 1, [] {});
+    script.wait([&] { return edits_of(plug, gain_id) == "bp"; }, "the held slider's edit", turn);
+    bool removed = false;
+    plug.handler.on_end = [&] {
+        if (!removed) {
+            removed = true;
+            require(view->removed() == kResultOk, "removed, as the edit ended");
+        }
+    };
+    if (how == 0)
+        script.open("go"); // The program ends by a signal.
+    else
+        restore(plug, project_of(plug));
+    script.wait([&] { return removed && edits_of(plug, gain_id) == "bpe"; },
+                how == 0 ? "the edit's end when the program crashed"
+                         : "the edit's end when the project was restored",
+                turn);
+    for (int more = 0; more < 20; ++more)
+        turn();
+    plug.handler.on_end = nullptr;
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "the view was not released");
+    script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
+}
+
 // A project restored while a slider is held: the edit ends, and what the
 // program then sends under the old request number (the rest of the drag,
 // a menu's choice) changes nothing of the restored project.
@@ -2808,6 +2848,8 @@ const std::map<std::string, void (*)()> cases{
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},
     {"edit-ends-when-hidden", [] { edit_ends(2); }},
+    {"edit-end-removes-view-crash", [] { edit_end_removes_view(0); }},
+    {"edit-end-removes-view-restore", [] { edit_end_removes_view(1); }},
     {"edit-before-restore", edit_before_restore},
     {"gain-held-by-mode", gain_held_by_mode},
     {"gain-mode-from-host", gain_mode_from_host},

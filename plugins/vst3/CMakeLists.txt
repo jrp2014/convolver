@@ -426,7 +426,7 @@ if(CONVOLVER_BUILD_TESTS)
                         LABELS "vst3;window;real-libraries" TIMEOUT 240)
                 endforeach()
             else()
-                message(STATUS "Linux window prototype: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
+                message(STATUS "Linux window: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
             endif()
             # And each face in GNOME's Wayland session, which is what most
             # desktops start: Mutter as the compositor, with the X server it
@@ -446,7 +446,7 @@ if(CONVOLVER_BUILD_TESTS)
                         LABELS "vst3;window;real-libraries" TIMEOUT 240)
                 endforeach()
             else()
-                message(STATUS "Linux window prototype: no test in GNOME's Wayland session (needs mutter and Xwayland)")
+                message(STATUS "Linux window: no test in GNOME's Wayland session (needs mutter and Xwayland)")
             endif()
             # The Qt 6 face once more with GTK's file dialog, which Qt shows
             # on a GNOME desktop: another library's dialog on a connection

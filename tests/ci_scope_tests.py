@@ -1096,6 +1096,9 @@ FORMAT_REFERENCES = {
         'scripts/release/candidate.py': 'sets that option for a platform whose policy ships window programs; '
         "the window's files build the candidates (candidates())",
         'tests/release/candidate_tests.py': 'tests that; release files',
+        'tests/release/source_build.py': 'sets that option for a rebuild of a system whose packages ship window '
+        'programs; a release file',
+        'tests/release/jobs_tests.py': 'tests that; release files',
         'plugins/vst3/CMakeLists.txt': 'links and tests the window with that option; VST3 code',
         'plugins/vst3/editor_linux.cpp': 'the view that starts the window program; VST3 code',
         'tests/vst3/editor_linux_tests.cpp': "tests the view with the window's scripted program; VST3 code",

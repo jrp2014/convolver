@@ -249,8 +249,10 @@ sudo apt install libqt6widgets6
 sudo apt install libgtk-4-1
 ```
 
-Without either, the plug-in still loads, plays and saves, and you set it
-with the host's own controls ([on Linux](first-sound-in-a-host.md#on-linux)).
+Without either, the plug-in still loads, plays and saves. The first
+plug-in window you open says that Convolver's window cannot be shown, and
+after that you set the plug-in with the host's own controls
+([on Linux](first-sound-in-a-host.md#on-linux)).
 
 <a id="where-each-plug-in-goes"></a>
 

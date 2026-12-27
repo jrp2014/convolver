@@ -1156,9 +1156,11 @@ rebuilds dependencies, core, tools and SDK from a fresh extraction without
 fetching, using exactly the releases its manifest records, and runs their tests (the CMake package consumers, which nothing
 shipped uses, run in native CI instead). It builds the plug-ins this system's
 packages hold, so on macOS the Audio Unit too and on Linux the LV2 plug-in,
-whose tests need `pkg-config` and lilv. Its `--backend` defaults to `AUTO`, as above;
+whose tests need `pkg-config` and lilv, and the VST3 plug-in's
+[window programs](#the-linux-window-prototype), which need Qt 6, GTK 4 and
+what their tests use. Its `--backend` defaults to `AUTO`, as above;
 `--sdk`, `--prefix` and `--backend` (and `--au-sdk` for the Audio Unit,
-`--lv2-sdk` for LV2) also
+`--lv2-sdk` for LV2, `--linux-window` for the window programs) also
 check a fresh build against SDKs and dependencies you supply. A failed validator remains a release blocker.
 
 `build_dependencies.py`, `source_build.py` and `scripts/release/candidate.py`

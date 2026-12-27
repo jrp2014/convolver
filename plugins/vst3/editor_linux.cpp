@@ -574,6 +574,9 @@ void Editor::stop(const std::string& fault) {
     const std::string path = o.path, said = o.said;
     const bool cannot_run = o.cannot_run, this_time = o.this_time, host_closed = o.host_closed;
     const Ending ending = end_program();
+    // Ending an open edit calls the host, which may have removed the view.
+    if (!opening_)
+        return;
     state_ = State::stopped;
     // The host closed its window before telling the view: nothing is wrong,
     // and there is no window to show anything in.
@@ -676,6 +679,8 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     if (!opening_ || i >= setting_ids.size())
         return;
     note_restore();
+    if (!opening_)
+        return;
     if (number < opening_->since_restore) {
         edits_.close();
         // One line for a drag, not one for each place it passed.
@@ -687,6 +692,8 @@ void Editor::change(std::uint64_t number, const window::Edit& edit) {
     }
     // The window was told that the setting takes no changes: one made
     // before it showed that is dropped, and an open edit of it ends.
+    if (!opening_)
+        return;
     if ((edit.setting == window::Setting::gain && !opening_->gain_takes) ||
         (edit.setting == window::Setting::mix && !opening_->mix_takes)) {
         edits_.hold(i);
@@ -737,6 +744,8 @@ void Editor::send_summary() {
     if (!opening_ || !opening_->program)
         return;
     note_restore();
+    if (!opening_ || !opening_->program)
+        return;
     Opening& o = *opening_;
     window::Summary summary = window::summary_of(report ? &*report : nullptr, settings_now());
     summary.request = o.request;
@@ -839,6 +848,8 @@ void Editor::handle(const window::Message& message) {
         if (!asked || asked->what.empty())
             return stop("sent a file choice that cannot be read");
         note_restore();
+        if (!opening_)
+            return;
         if (o.nowhere || o.holder->hidden() || asked->number != o.request) {
             controller_.log("A filter chosen in Convolver's window was not loaded, because the "
                             "window closed, the project was restored or another filter was chosen "
@@ -858,6 +869,8 @@ void Editor::handle(const window::Message& message) {
         if (!on)
             return stop("sent a Bypass value that cannot be read");
         note_restore();
+        if (!opening_)
+            return;
         if (asked->number < o.since_restore) {
             controller_.log("A Bypass change made in Convolver's window before the project was "
                             "restored was not applied.");

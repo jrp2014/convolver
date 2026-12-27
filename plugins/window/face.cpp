@@ -43,7 +43,7 @@ std::optional<Arguments> arguments(int argc, const char* const* argv) {
 
 Session::Session(int socket) : socket_(socket) {
     // The plug-in gave the socket as an open descriptor, so it would pass to
-    // every process a toolkit starts (a web view's helpers, a desktop
+    // every process a toolkit starts (a desktop
     // service): while one of those lived, the plug-in would never see this
     // program end.
     ::fcntl(socket_, F_SETFD, FD_CLOEXEC);

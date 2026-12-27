@@ -6,7 +6,8 @@
 1. [Add Convolver to a stereo track](add-to-a-track.md) in REAPER,
    GarageBand or another host that supports VST® 3 or Audio Units.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
-   On [Linux](#on-linux), use a preset or the LV2 file chooser.
+   On [Linux](#on-linux), choose the example's file, or use a preset or
+   the LV2 file chooser.
 3. Play a short sound. Listen for three fading repeats.
 4. Save and reopen the project. The echo should still be there.
 

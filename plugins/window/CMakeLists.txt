@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# PLUG-112: the prototype of the Linux plug-in window (step 1 of
+# PLUG-112, VST3-13: the Linux plug-in window (steps 1 and 3 of
 # docs/project/plans/2026-12-22-linux-plugin-window.md), built only with
 # CONVOLVER_BUILD_LINUX_WINDOW. The plug-in's side (messages.cpp, program.cpp,
 # summary.cpp, holder.cpp) links no desktop library; the face of the window
 # program is a program of its own with its toolkit, built when that toolkit's development
-# files are installed. Qt 6 is the first face and GTK 4 the second; a web
-# page follows them (the plan's Decisions).
+# files are installed. Qt 6 is the first face and GTK 4 the second, started
+# where Qt cannot run (the plan's Decisions).
 
 # The messages, for both sides.
 add_library(convolver_window_messages STATIC messages.cpp)
@@ -100,11 +100,11 @@ if(Qt6_FOUND AND X11_FOUND AND TARGET X11::xcb)
         endforeach()
     endif()
     if(NOT convolver_window_qt6_gtk3_dialog)
-        message(STATUS "Linux window prototype: no test with GTK's file dialog (needs Qt 6's GTK platform theme)")
+        message(STATUS "Linux window: no test with GTK's file dialog (needs Qt 6's GTK platform theme)")
     endif()
     set(convolver_window_qt6_gtk3_dialog "${convolver_window_qt6_gtk3_dialog}" PARENT_SCOPE)
 else()
-    message(STATUS "Linux window prototype: no Qt 6 face (needs Qt 6.2 Widgets, Xlib and libxcb development files)")
+    message(STATUS "Linux window: no Qt 6 face (needs Qt 6.2 Widgets, Xlib and libxcb development files)")
 endif()
 # The GTK 4 face. GTK's X11 calls need its X11 backend (gtk4-x11), and the
 # face reads what GDK's connection to the X server says of itself through
@@ -119,7 +119,7 @@ if(convolver_gtk4_FOUND AND X11_FOUND AND TARGET X11::xcb AND TARGET X11::X11_xc
         convolver_window_embed_x11 X11::X11_xcb X11::xcb)
     convolver_window_face_program(gtk4)
 else()
-    message(STATUS "Linux window prototype: no GTK 4 face (needs GTK 4.6 with its X11 backend, Xlib, libxcb and libX11-xcb development files)")
+    message(STATUS "Linux window: no GTK 4 face (needs GTK 4.6 with its X11 backend, Xlib, libxcb and libX11-xcb development files)")
 endif()
 set(convolver_window_faces "${convolver_window_faces}" PARENT_SCOPE)
 set(convolver_window_face_dir "${convolver_window_face_dir}" PARENT_SCOPE)

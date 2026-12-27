@@ -717,10 +717,12 @@ says what a filter does. The LV2 plug-in has no window.
   shows the window through XWayland.
 - **Without it.** With neither Qt 6 nor GTK 4, or where the window cannot
   be shown for another reason, the plug-in loads, plays and saves as it
-  does with the window, the host shows its own controls
-  ([on Linux](first-sound-in-a-host.md#on-linux)), and the Convolver log
-  says why no window opened. After installing Qt 6 or GTK 4, restart the
-  host: the plug-in does not try again until then.
+  does with the window. The first plug-in window you open then holds a
+  note in place of the controls, which says that the window cannot be
+  shown in this host and that the Convolver log says why. From then on
+  the host shows its own controls
+  ([on Linux](first-sound-in-a-host.md#on-linux)). After installing Qt 6
+  or GTK 4, restart the host: the plug-in does not try again until then.
 - **The top line** has **Choose Filter…**, the filter's name (shortened
   in the middle where it does not fit, and whole in its tooltip), the
   status word and **Bypass**. Under it are the filter's description
@@ -732,7 +734,9 @@ says what a filter does. The LV2 plug-in has no window.
   `.cfg` configuration, a configuration list, an IR file or a Convolver
   `.vstpreset` ([loading a filter](plugin-filters.md#loading-a-filter)).
   Cancel changes nothing. A dialog still open when the host hides the
-  window or restores a project closes, and nothing is loaded.
+  window or restores a project closes, and nothing is loaded. A desktop's
+  own dialog that cannot be closed for it stays, and a file then chosen
+  in it is not loaded.
 - **Gain, Gain mode, Mix and Latency** follow in that order, with the
   notes the other windows show ([settings](plugin-settings.md)). Drag a
   slider or use the arrow keys; Ctrl-click puts it back to its default

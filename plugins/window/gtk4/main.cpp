@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the GTK 4 face of the Linux window program
-// (convolver-window-gtk4): the window's top line and problems area in GTK
+// PLUG-112, VST3-13: the GTK 4 face of the Linux window program
+// (convolver-window-gtk4): the window's top line, problems area and settings in GTK
 // widgets, shown inside the window the plug-in gives it: the holder that
 // the plug-in keeps in the host's X11 window and at its size (holder.hpp),
 // "the host's window" below. What it shows and the conversation with the

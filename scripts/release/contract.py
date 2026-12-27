@@ -328,3 +328,10 @@ def system_formats(policy, system):
     if not formats:
         raise ValueError(f'the release policy ships no packages for {system}')
     return sorted(formats, key=lambda f: (f != 'vst3', f))
+
+
+def system_window(policy, system):
+    """Whether the policy's packages for an operating system hold the VST3
+    plug-in's window programs (VST3-13: Linux), so a rebuild of the
+    corresponding source builds them as the candidate does."""
+    return any(p.get('window_programs') for p in policy['platforms'] if p['os'] == system)

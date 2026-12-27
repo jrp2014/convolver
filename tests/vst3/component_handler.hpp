@@ -25,6 +25,8 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     }
     tresult PLUGIN_API endEdit(ParamID id) override {
         edits.push_back({'e', id, 0});
+        if (on_end)
+            on_end();
         return kResultOk;
     }
     tresult PLUGIN_API restartComponent(int32 flags) override {
@@ -66,6 +68,7 @@ class Handler final : public IComponentHandler, public IComponentHandler2 {
     bool offers_dirty = true;
     tresult edit_result = kResultOk;
     std::function<void()> on_edit;
+    std::function<void()> on_end;     // What a host does when told an edit has ended.
     tresult dirty_result = kResultOk; // What setDirty answers.
     struct Edit {
         char kind;

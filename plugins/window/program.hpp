@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the plug-in's side of its window program on Linux.
+// PLUG-112, VST3-13: the plug-in's side of its window program on Linux.
 // The plug-in starts the program directly (posix_spawn, no shell) from the
 // folder its own library is in, gives it the X11 window to fill (the
 // plug-in's holder in the host's window, holder.hpp) and one end of a
