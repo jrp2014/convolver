@@ -1432,6 +1432,15 @@ void keyboard_waits() {
     {
         ClickKeyboard click;
         require(!click.lost(1000), "the keyboard lost with no click before: nothing to look for");
+        require(!click.next_look(), "a look with no click before");
+        for (int again = 0; again < 2; ++again) {
+            click.clicked(500, 76);
+            int asked = 0, after = 0;
+            for (std::optional<int> next; (next = click.next_look()); after += *next)
+                require(++asked < 10 && (asked > 1 || *next == 60), "the looks after a click");
+            require(asked == 5 && after == 180, "five looks after each click, the last after " +
+                                                    std::to_string(after) + " ms, not 180");
+        }
         click.clicked(1000, 77);
         require(click.lost(1020) == 77UL,
                 "lost 20 ms after a click: looked for at the click's time");
@@ -1456,6 +1465,7 @@ void keyboard_waits() {
         // time to take the keyboard at again.
         ClickKeyboard after_dialog;
         after_dialog.taken(1000);
+        require(after_dialog.next_look() == 60, "no look after the dialog's take");
         require(after_dialog.recent(1060) && !after_dialog.recent(1251),
                 "the look after the dialog's take is allowed for as long as a click's");
         require(!after_dialog.lost(1010), "a take with no click was taken for a click");

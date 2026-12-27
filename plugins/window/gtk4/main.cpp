@@ -109,7 +109,7 @@ struct Face {
     int put_back = 0;    // Times running that the window was put back at the host's top left.
     KeyboardWait wait;   // The looks for the keyboard since the dialog closed.
     ClickKeyboard click; // The last click, for the keyboard a host takes back after it.
-    guint settling = 0;  // One look after activation.
+    guint settling = 0;  // The timer of the next look after a click; 0 for none.
     guint looking = 0;   // The timer of the next look; 0 when none is due.
 };
 
@@ -422,7 +422,7 @@ void take(Face& face, convolver::window::Area size) {
 }
 
 long long clock_now();
-gboolean settled(gpointer data);
+void look_after_click(Face& face);
 
 // By the time the window manager has had its turn after a dialog closed,
 // the user may have gone on: with the dialog open again the keyboard is
@@ -439,10 +439,9 @@ gboolean keyboard_back_here(gpointer data) {
         if (next.then == KeyboardWait::Then::take) {
             convolver::window::take_keyboard(face.x, face.own, 0 /* CurrentTime */);
             // A host may answer this as it answers a click
-            // (ClickKeyboard::taken): one look more.
+            // (ClickKeyboard::taken): look again.
             face.click.taken(clock_now());
-            g_clear_handle_id(&face.settling, g_source_remove);
-            face.settling = g_timeout_add(ClickKeyboard::settle, settled, &face);
+            look_after_click(face);
         } else if (next.then == KeyboardWait::Then::look) {
             face.looking = g_timeout_add(static_cast<guint>(next.after), keyboard_back_here, &face);
         }
@@ -649,9 +648,16 @@ gboolean settled(gpointer data) {
     auto& face = *static_cast<Face*>(data);
     face.settling = 0;
     if (face.click.recent(clock_now()) && !face.dialog && !face.done && face.own &&
-        gtk_widget_get_mapped(face.window))
+        gtk_widget_get_mapped(face.window)) {
         convolver::window::recover_click(face.x, face.parent, face.own, id_mask(face.x));
+        look_after_click(face);
+    }
     return G_SOURCE_REMOVE;
+}
+void look_after_click(Face& face) {
+    g_clear_handle_id(&face.settling, g_source_remove);
+    if (const auto after = face.click.next_look())
+        face.settling = g_timeout_add(static_cast<guint>(*after), settled, &face);
 }
 
 // A click in the window takes the keyboard for it, and takes it again
@@ -665,8 +671,7 @@ void clicked(GtkGestureClick* click, int, double, double, gpointer data) {
         gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click));
     convolver::window::take_keyboard(face.x, face.own, time);
     face.click.clicked(clock_now(), time);
-    g_clear_handle_id(&face.settling, g_source_remove);
-    face.settling = g_timeout_add(ClickKeyboard::settle, settled, &face);
+    look_after_click(face);
 }
 // The window no longer has the keyboard, as GTK says it ("is-active"):
 // GDK reads the X server's own events for that, which come to it through

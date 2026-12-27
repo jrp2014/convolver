@@ -37,7 +37,7 @@
 //   speaker OUT name TEXT
 //              what the project does with an output, counted from 1, which
 //              the window on macOS and Windows sets
-//   keys on|late|off
+//   keys on|late|later|off
 //              from now on, answer the window manager's offer of the
 //              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
 //              in the window) by giving it to a window of the host's own,
@@ -50,6 +50,8 @@
 //              a window outside it (the plug-in's window took it while
 //              another window of the host's had it): REAPER under Openbox
 //              made the same two moves then, after the plug-in's file
+//              later: as late, with 50 ms between the moves and not 10, as
+//              on a busy machine
 //              dialog closed
 //   tool on|off
 //              ask the window manager to leave the host's window out of
@@ -126,8 +128,9 @@ struct HostWindow {
     }
     // "keys": the host's own window for the keyboard, as JUCE keeps one in
     // each of its windows, and the offer of the keyboard asked for.
-    void take_keys(bool on, bool late) {
+    void take_keys(bool on, bool late, std::chrono::milliseconds apart) {
         two_moves = late;
+        between = apart;
         if (!top)
             return;
         Atom offered = XInternAtom(x, "WM_TAKE_FOCUS", False);
@@ -194,8 +197,7 @@ struct HostWindow {
         if (two_moves && due->first) {
             XSetInputFocus(x, top, RevertToParent, CurrentTime);
             XSync(x, False);
-            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(10), CurrentTime,
-                   false};
+            due = {std::chrono::steady_clock::now() + between, CurrentTime, false};
             return false;
         }
         XSetInputFocus(x, keys, RevertToParent, due->time);
@@ -274,7 +276,8 @@ struct HostWindow {
     Display* x;
     Window top = 0, area = 0;
     bool two_moves = false;
-    Window keys = 0; // The host's own window for the keyboard ("keys on").
+    std::chrono::milliseconds between{}; // The two moves.
+    Window keys = 0;                     // The host's own window for the keyboard ("keys on").
     struct Owed {
         std::chrono::steady_clock::time_point at;
         Time time;
@@ -425,7 +428,8 @@ struct Instance {
         } else if (command == "keys") {
             std::string on;
             words >> on;
-            window.take_keys(on != "off", on == "late");
+            window.take_keys(on != "off", on == "late" || on == "later",
+                             std::chrono::milliseconds(on == "later" ? 50 : 10));
             std::cout << prefix << "keys " << on << std::endl;
         } else if (command == "tool") {
             std::string on;

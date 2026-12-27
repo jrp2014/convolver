@@ -1427,6 +1427,8 @@ def check(args, env, scratch, notes, host_libraries):
         if args.window_manager == 'openbox':
             # REAPER takes it twice with newer timestamps on activation.
             host_takes_keyboard('late')
+            # And a host on a busy machine, after the window's first look.
+            host_takes_keyboard('later')
 
         # The playback settings (VST3-13): Gain, Gain mode, Mix and Latency,
         # each by the name a screen reader is told, changed as a user

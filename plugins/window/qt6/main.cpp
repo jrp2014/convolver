@@ -364,6 +364,7 @@ class Window final : public QWidget {
                 return;
             if (auto* x = display())
                 convolver::window::recover_click(x, parent_, winId(), id_mask());
+            look_after_click();
         });
         looking_.setSingleShot(true);
         connect(&looking_, &QTimer::timeout, this, [this] { keyboard_back_here(); });
@@ -507,6 +508,10 @@ class Window final : public QWidget {
     }
 
   private:
+    void look_after_click() {
+        if (const auto after = click_.next_look())
+            settling_.start(*after);
+    }
     // A slider's row: its name, the slider, the box for its value and the
     // unit.
     struct Row {
@@ -730,9 +735,9 @@ class Window final : public QWidget {
         if (next.then == Then::take) {
             convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
             // A host may answer this as it answers a click
-            // (ClickKeyboard::taken): one look more.
+            // (ClickKeyboard::taken): look again.
             click_.taken(clock_now());
-            settling_.start(convolver::window::ClickKeyboard::settle);
+            look_after_click();
         } else if (next.then == Then::look) {
             looking_.start(next.after);
         }
@@ -745,7 +750,7 @@ class Window final : public QWidget {
         if (auto* x = display()) {
             convolver::window::take_keyboard(x, winId(), time);
             click_.clicked(clock_now(), time);
-            settling_.start(convolver::window::ClickKeyboard::settle);
+            look_after_click();
         }
     }
     void keyboard_lost() {

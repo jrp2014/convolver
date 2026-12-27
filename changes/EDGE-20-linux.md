@@ -22,3 +22,11 @@
   plug-in, with late answers, a load, a restored project and a host that
   removes the view as the project changes
   ([the plan](../docs/project/plans/2026-12-22-linux-plugin-window.md#the-speakers-in-the-small-window)).
+- EDGE-20: the Linux window programs look five times, 60 to 180 ms after a
+  click, for a host that took the keyboard back, where they looked once at
+  60 ms. `window.face.qt6.orca` failed once on GitHub at that step
+  (`5f74658`), and a test host that is 50 ms slower failed in both programs
+  every time; the journey now has that step (`keys later`).
+- EDGE-20: with Qt 6.2 the window journey took the entry of a closed menu for
+  the control with the keyboard, because Qt 6.2 says so of it. It now prefers
+  any other control that says so.
