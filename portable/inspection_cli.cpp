@@ -62,18 +62,24 @@ the Convolver LV2 plug-in with FILTER (PipeWire 1.6.2 or later, with LV2).
   --input-channels N, --output-channels N
                            Choose a list's entry, as above
 )";
-struct Usage : std::invalid_argument {
-    using std::invalid_argument::invalid_argument;
-};
+// DIAG-56: a mistake on the command line is reported as rendering reports
+// one (the problem, its cause and a fix, exit status 2), without the usage
+// text, which --help prints.
+using detail::bad_option;
 using detail::utf8_generic_string;
 using detail::utf8_path;
-// An integer from `least` (1 unless stated) to `limit`.
-std::size_t count(std::string_view s, std::size_t limit, const char* what, std::size_t least = 1) {
+// The value `s` of `option`, an integer from `least` (1 unless stated) to
+// `limit`; `example` is the value the fix suggests.
+std::size_t count(std::string_view s, std::size_t limit, std::string_view option,
+                  std::string_view example, std::size_t least = 1) {
     std::size_t n = 0;
     const auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), n);
     if (error != std::errc{} || end != s.data() + s.size() || n < least || n > limit)
-        throw Usage(std::string(what) + " must be an integer from " + std::to_string(least) +
-                    " to " + std::to_string(limit));
+        bad_option(std::string(option) + " " + std::string(s) + " is not a whole number from " +
+                       std::to_string(least) + " to " + std::to_string(limit),
+                   {},
+                   "Write a whole number in that range, such as " + std::string(option) + " " +
+                       std::string(example) + ".");
     return n;
 }
 // Shortest decimal that reads back as the same float, in the C locale.
@@ -1064,18 +1070,39 @@ int run_inspection(int argc, char** argv) {
             return 0;
         }
     try {
+        const auto is_mode = [](std::string_view a) {
+            return a == "--inspect" || a == "--validate" || a == "--pipewire-config";
+        };
+        // The mode's option, and the option that took one as its value.
+        std::string mode_option, taker, taken;
         for (int i = 1; i < argc; ++i) {
             const std::string option = argv[i];
             auto value = [&]() -> std::string {
                 if (++i >= argc)
-                    throw Usage("missing value for " + option);
+                    bad_option(option + " needs a value", "It is the last argument.",
+                               "Write its value after it; convolver --inspect --help lists each "
+                               "option.");
+                if (is_mode(argv[i]) && !is_mode(option)) {
+                    taker = option;
+                    taken = argv[i];
+                }
                 return argv[i];
             };
-            if (option == "--inspect" || option == "--validate" || option == "--pipewire-config") {
+            if (is_mode(option)) {
                 if (mode)
-                    throw Usage("--inspect, --validate and --pipewire-config are mutually "
-                                "exclusive");
+                    bad_option(option == mode_option
+                                   ? option + " is given twice"
+                                   : mode_option + " and " + option + " cannot be used together",
+                               "One command inspects, validates or writes a PipeWire "
+                               "configuration for one filter.",
+                               "Run convolver once for each.");
+                if (i + 1 >= argc)
+                    bad_option(option + " needs a filter", "It is the last argument.",
+                               "Name an IR file, a .cfg or a configuration list after it, such "
+                               "as convolver " +
+                                   option + " room.cfg.");
                 mode = true;
+                mode_option = option;
                 validate = option == "--validate";
                 pipewire = option == "--pipewire-config";
                 path = utf8_path(value());
@@ -1086,13 +1113,13 @@ int run_inspection(int argc, char** argv) {
                 request.target = value();
             else if (option == "--sample-rate")
                 options.expected_rate =
-                    static_cast<int>(count(value(), max_sample_rate, "--sample-rate"));
+                    static_cast<int>(count(value(), max_sample_rate, option, "48000"));
             else if (option == "--input-channels")
-                options.expected_inputs = count(value(), max_channel_count, "--input-channels");
+                options.expected_inputs = count(value(), max_channel_count, option, "2");
             else if (option == "--output-channels")
-                options.expected_outputs = count(value(), max_channel_count, "--output-channels");
+                options.expected_outputs = count(value(), max_channel_count, option, "2");
             else if (option == "--block-size")
-                options.latency_frames = count(value(), max_block_frames, "--block-size", 0);
+                options.latency_frames = count(value(), max_block_frames, option, "512", 0);
             else if (option == "--all-configurations")
                 options.all_configurations = true;
             else if (option == "--syntax-only")
@@ -1107,9 +1134,9 @@ int run_inspection(int argc, char** argv) {
                 const auto name = value();
                 const auto parsed = parse_raw_encoding(name);
                 if (!parsed)
-                    throw Usage("unsupported raw filter format: " + name +
-                                " (use s16le, s24le, s32le, f32le or f64le, or the same with "
-                                "be for big-endian)");
+                    bad_option("unsupported raw filter format: " + name, {},
+                               "Use s16le, s24le, s32le, f32le or f64le, or the same with be for "
+                               "big-endian.");
                 options.raw_filter_encoding = *parsed;
                 raw_format = true;
             } else if (option == "--profile") {
@@ -1119,40 +1146,91 @@ int run_inspection(int argc, char** argv) {
                 else if (name == "portable-paths")
                     options.profile = InspectionProfile::portable_paths;
                 else
-                    throw Usage("--profile must be convolver or portable-paths");
-            } else
-                throw Usage(option + " is not available with --inspect or --validate");
+                    bad_option("--profile " + name + " is not a profile", {},
+                               "Use --profile convolver (the default) or --profile "
+                               "portable-paths.");
+            } else if (option.empty() || option.front() != '-')
+                bad_option("unexpected argument: " + option,
+                           "The filter is named once, after --inspect, --validate or "
+                           "--pipewire-config, and every other argument is an option or an "
+                           "option's value.",
+                           "Leave it out, or put quotes round a name that has spaces.");
+            else
+                bad_option(option + " is not an option of --inspect, --validate or "
+                                    "--pipewire-config",
+                           {},
+                           "Leave it out, or check its spelling; convolver --inspect --help "
+                           "lists the options.");
         }
+        // is_inspection() found a mode's option that the loop did not: an
+        // option before it (--name or --target) took it as its value.
+        if (!mode && !taker.empty())
+            bad_option(taker + " took " + taken + " as its value",
+                       "An option that takes a value uses the argument after it.",
+                       "Write the value of " + taker + " after it, and then " + taken +
+                           " and the filter.");
+        if (!mode)
+            bad_option("--inspect, --validate and --pipewire-config need a filter", {},
+                       "Name an IR file, a .cfg or a configuration list after the one you use.");
         if (options.all_configurations &&
             (options.expected_rate || options.expected_inputs || options.expected_outputs))
-            throw Usage("--all-configurations cannot be combined with --sample-rate, "
-                        "--input-channels or --output-channels");
+            bad_option("--all-configurations cannot be used with --sample-rate, "
+                       "--input-channels or --output-channels",
+                       "Those choose one entry of a configuration list, and "
+                       "--all-configurations checks every entry.",
+                       "Leave out one or the other.");
         if (options.all_configurations && options.syntax_only)
-            throw Usage("--all-configurations and --syntax-only are mutually exclusive");
-        if (path.empty() || path == "-")
-            throw Usage("--inspect, --validate and --pipewire-config need a filter: an IR file, "
-                        "a .cfg or a configuration list");
+            bad_option("--all-configurations and --syntax-only cannot be used together",
+                       "--syntax-only checks the text of one configuration, and "
+                       "--all-configurations checks every entry of a list.",
+                       "Leave out one of them.");
+        if (path.empty())
+            bad_option(mode_option + " needs a filter", "The name given is empty.",
+                       "Name an IR file, a .cfg or a configuration list.");
+        if (path == "-")
+            bad_option(mode_option + " cannot read the filter from standard input ('-')",
+                       "The filter is read by its name, and a configuration more than once.",
+                       "Save the filter to a file and name that file.");
         if (!pipewire && (named || !request.target.empty()))
-            throw Usage("--name and --target are for --pipewire-config");
-        if (pipewire &&
-            (json || options.all_configurations || options.syntax_only || options.latency_frames ||
-             warnings_as_errors || options.profile != InspectionProfile::convolver))
-            throw Usage("--pipewire-config takes only --name, --target, --sample-rate, "
-                        "--input-channels and --output-channels");
+            bad_option(
+                std::string(named ? "--name" : "--target") + " cannot be used with " + mode_option,
+                "It is an option of --pipewire-config.", "Leave it out, or use --pipewire-config.");
+        if (pipewire)
+            if (const char* extra = json                         ? "--json"
+                                    : options.all_configurations ? "--all-configurations"
+                                    : options.syntax_only        ? "--syntax-only"
+                                    : options.latency_frames     ? "--block-size"
+                                    : warnings_as_errors         ? "--warnings-as-errors"
+                                    : options.profile != InspectionProfile::convolver ? "--profile"
+                                                                                      : nullptr)
+                bad_option(std::string(extra) + " cannot be used with --pipewire-config",
+                           "--pipewire-config prints a configuration for PipeWire, not a report "
+                           "on the filter.",
+                           "Use only --name, --target, --sample-rate, --input-channels and "
+                           "--output-channels with it.");
         if (analyse_responses && (validate || pipewire))
-            throw Usage("--response is for --inspect: it reports what the filter does");
+            bad_option("--response cannot be used with " + mode_option,
+                       "It adds what the filter does to the report --inspect prints.",
+                       "Use --inspect, as in convolver --inspect FILTER --response.");
         if (analyse_responses && options.syntax_only)
-            throw Usage("--response needs the IR files, which --syntax-only does not open");
+            bad_option("--response and --syntax-only cannot be used together",
+                       "--response reads the IR files, which --syntax-only does not open.",
+                       "Leave out one of them.");
         if (pipewire && raw_format)
-            throw Usage("--pipewire-config takes no --raw-filter-format: the LV2 plug-in "
-                        "always reads a headerless .pcm or .raw filter as f32le");
+            bad_option("--raw-filter-format cannot be used with --pipewire-config",
+                       "The LV2 plug-in, which PipeWire runs, always reads a headerless .pcm or "
+                       ".raw filter as f32le.",
+                       "Leave it out; save samples of another type as a WAV file.");
         if (pipewire && named && request.description.empty())
-            throw Usage("--name needs a name for the device");
+            bad_option("--name needs a name for the device", "The name given is empty.",
+                       "Write the name after it, such as --name \"Room correction\", or leave "
+                       "--name out for the default name.");
         if (pipewire && is_stream(path))
-            throw Usage("--pipewire-config needs a filter file, not a pipe: PipeWire reads the "
-                        "file each time it starts the device");
-    } catch (const Usage& e) {
-        std::cerr << detail::cli_error("convolver", e.what()) << usage;
+            bad_option("--pipewire-config needs a filter file, not a pipe",
+                       "PipeWire reads the file each time it starts the device.",
+                       "Save the filter to a file and name that file.");
+    } catch (const detail::UsageError& e) {
+        std::cerr << detail::cli_error("convolver", e.what());
         return 2;
     }
     // IO-17: inspection opens a filter more than once (to tell a sound file

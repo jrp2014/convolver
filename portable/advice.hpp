@@ -276,6 +276,12 @@ class UsageError final : public std::invalid_argument, public Advised {
   public:
     explicit UsageError(Advice a) : std::invalid_argument(advice_text(a)), Advised(std::move(a)) {}
 };
+// DIAG-2, DIAG-35: throws that mistake with its cause and fix (either may be
+// empty), for every mode of a command-line tool to report it the same way.
+[[noreturn]] inline void bad_option(std::string problem, std::string cause, std::string fix) {
+    throw UsageError(
+        {.problem = std::move(problem), .cause = std::move(cause), .fix = std::move(fix)});
+}
 // The parts of a caught exception: as thrown when it was advised, otherwise
 // its text as the problem.
 inline Advice advice_of(const std::exception& e) {
