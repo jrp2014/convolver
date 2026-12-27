@@ -330,6 +330,8 @@ if(CONVOLVER_BUILD_TESTS)
             RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
         add_dependencies(convolver_vst3_editor_tests convolver_window_scripted)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
+        # The test ends itself after 170 seconds, saying where it had got
+        # to (TEST-28): keep this limit above that.
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;window;real-libraries" TIMEOUT 180)
         # The plug-in's library names no desktop library: it loads libxcb
         # itself, when a host opens the window. Where any program can load

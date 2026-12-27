@@ -19,6 +19,14 @@
 // case runs in a process of its own: with no argument this program runs
 // itself once for each, a few at a time, and then the cases that need the
 // X server to themselves.
+//
+// A wait that never ends, in a case, in the X server or in this program,
+// would leave the test runner's time limit to stop the test with nothing
+// said (TEST-28: seen once, on an Ubuntu 26.04 Arm desktop, after the
+// cases run together). So the whole run has a limit of its own, just
+// under the runner's: when it passes, the test says what it was doing and
+// what each of its processes was waiting in, and ends. To see that
+// notice, give a limit in seconds in CONVOLVER_TEST_TIME_LIMIT.
 #include "editor.hpp"
 #ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
 #include "embed_x11.hpp"
@@ -40,20 +48,27 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <csignal>
+#include <cstdlib>
 #include <deque>
 #include <fcntl.h>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <poll.h>
 #include <set>
 #include <spawn.h>
+#include <sstream>
 #include <string>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -2417,6 +2432,263 @@ void host_killed(const char* program, std::size_t free_before) {
         while (fs::exists("/proc/" + one))
             require(Clock::now() < until, "a window program outlived its killed host");
 }
+
+// What the whole run is doing, for the notice of a run that did not end.
+class Stage {
+  public:
+    void set(std::string now) {
+        const std::lock_guard lock(mutex_);
+        now_ = std::move(now);
+    }
+    std::string get() {
+        const std::lock_guard lock(mutex_);
+        return now_;
+    }
+
+  private:
+    std::mutex mutex_;
+    std::string now_ = "starting";
+};
+
+// The system calls a process can wait in for good, by name, and whether
+// the first argument is a file. The numbers differ between processors,
+// and some of these calls are not on all of them.
+struct Call {
+    const char* name;
+    bool on_file;
+};
+Call call_numbered(long number) {
+    switch (number) {
+    case SYS_read:
+        return {"read", true};
+    case SYS_readv:
+        return {"readv", true};
+    case SYS_recvfrom:
+        return {"recvfrom", true};
+    case SYS_recvmsg:
+        return {"recvmsg", true};
+    case SYS_write:
+        return {"write", true};
+    case SYS_writev:
+        return {"writev", true};
+    case SYS_sendto:
+        return {"sendto", true};
+    case SYS_sendmsg:
+        return {"sendmsg", true};
+    case SYS_connect:
+        return {"connect", true};
+    case SYS_accept:
+        return {"accept", true};
+#ifdef SYS_poll
+    case SYS_poll:
+        return {"poll", false};
+#endif
+    case SYS_ppoll:
+        return {"ppoll", false};
+#ifdef SYS_select
+    case SYS_select:
+        return {"select", false};
+#endif
+    case SYS_pselect6:
+        return {"pselect6", false};
+#ifdef SYS_epoll_wait
+    case SYS_epoll_wait:
+        return {"epoll_wait", false};
+#endif
+    case SYS_epoll_pwait:
+        return {"epoll_pwait", false};
+    case SYS_wait4:
+        return {"wait4", false};
+    case SYS_waitid:
+        return {"waitid", false};
+    case SYS_futex:
+        return {"futex", false};
+    case SYS_nanosleep:
+        return {"nanosleep", false};
+    case SYS_clock_nanosleep:
+        return {"clock_nanosleep", false};
+#ifdef SYS_pause
+    case SYS_pause:
+        return {"pause", false};
+#endif
+    default:
+        return {nullptr, false};
+    }
+}
+
+// What one thread is waiting in, as the kernel tells this process of its
+// own descendants: the system call, the file it is on, and the kernel's
+// own name for the wait.
+std::string waiting_in(const fs::path& process, const fs::path& thread) {
+    std::string call, where;
+    {
+        std::ifstream in(thread / "syscall");
+        std::getline(in, call);
+    }
+    {
+        std::ifstream in(thread / "wchan");
+        std::getline(in, where);
+    }
+    std::string said;
+    if (call.empty()) {
+        said = "what it waits in cannot be read";
+    } else if (call == "running") {
+        said = "running";
+    } else {
+        std::istringstream words(call);
+        long number = -1;
+        std::string first;
+        words >> number >> first;
+        const Call named = call_numbered(number);
+        if (number < 0) {
+            said = "stopped outside a system call";
+        } else if (!named.name) {
+            said = "in system call " + std::to_string(number);
+        } else {
+            said = std::string("in ") + named.name;
+            if (named.on_file && !first.empty()) {
+                const long file = std::strtol(first.c_str(), nullptr, 16);
+                std::error_code unread;
+                const fs::path target =
+                    fs::read_symlink(process / "fd" / std::to_string(file), unread);
+                said += " on file " + std::to_string(file) +
+                        (unread ? std::string() : " (" + target.string() + ")");
+            }
+        }
+    }
+    if (!where.empty() && where != "0")
+        said += ", which the kernel calls " + where;
+    return said;
+}
+
+// This process and every process that descends from it, each with what
+// its threads are waiting in.
+struct Process {
+    long pid = 0, parent = 0;
+    char state = '?';
+};
+std::vector<Process> family() {
+    std::vector<Process> all;
+    for (const auto& entry : fs::directory_iterator("/proc")) {
+        const std::string name = entry.path().filename();
+        if (name.find_first_not_of("0123456789") != std::string::npos)
+            continue;
+        // "pid (name) state parent ...": the name may hold spaces and brackets.
+        std::ifstream in(entry.path() / "stat");
+        std::string line;
+        std::getline(in, line);
+        const std::size_t after = line.rfind(')');
+        if (after == std::string::npos || after + 2 >= line.size())
+            continue;
+        Process one;
+        one.pid = std::stol(name);
+        one.state = line[after + 2];
+        one.parent = std::strtol(line.c_str() + after + 3, nullptr, 10);
+        all.push_back(one);
+    }
+    std::vector<Process> found;
+    std::set<long> in{static_cast<long>(::getpid())};
+    for (bool more = true; more;) {
+        more = false;
+        for (const auto& one : all)
+            if ((one.pid == ::getpid() || in.contains(one.parent)) && in.insert(one.pid).second)
+                more = true;
+    }
+    for (const auto& one : all)
+        if (in.contains(one.pid))
+            found.push_back(one);
+    // This test first: process numbers start again from the bottom.
+    std::stable_partition(found.begin(), found.end(),
+                          [](const Process& one) { return one.pid == ::getpid(); });
+    return found;
+}
+
+std::string state_named(char state) {
+    switch (state) {
+    case 'R':
+        return "running";
+    case 'S':
+        return "asleep";
+    case 'D':
+        return "waiting in the kernel, deaf to signals";
+    case 'T':
+    case 't':
+        return "stopped";
+    default:
+        return std::string("in state ") + state;
+    }
+}
+
+void say_where_it_stopped(std::chrono::seconds limit, const std::string& doing) {
+    std::ostringstream out;
+    out << "vst3.editor did not finish within " << limit.count()
+        << " seconds and ends itself here. It was " << doing << ".\n"
+        << "Its processes, and what each thread was waiting in:\n";
+    const auto all = family();
+    for (const auto& one : all) {
+        const fs::path process = fs::path("/proc") / std::to_string(one.pid);
+        std::string command;
+        {
+            std::ifstream in(process / "cmdline");
+            std::getline(in, command, '\n');
+            std::replace(command.begin(), command.end(), '\0', ' ');
+        }
+        out << "  process " << one.pid;
+        if (one.pid == ::getpid())
+            out << " (this test)";
+        else
+            out << ", started by " << one.parent;
+        if (one.state == 'Z') {
+            out << ": has ended and was not yet collected\n";
+            continue;
+        }
+        out << ", " << state_named(one.state) << ": " << command << '\n';
+        std::error_code unread;
+        for (const auto& thread : fs::directory_iterator(process / "task", unread)) {
+            const std::string number = thread.path().filename();
+            out << "    thread " << number << ": "
+                << (number == std::to_string(::syscall(SYS_gettid))
+                        ? "writing this notice"
+                        : waiting_in(process, thread.path()))
+                << '\n';
+        }
+    }
+    std::cerr << out.str() << std::flush;
+    // Nothing is left behind: the cases, their window programs and the X server.
+    for (const auto& one : all)
+        if (one.pid != ::getpid())
+            ::kill(static_cast<pid_t>(one.pid), SIGKILL);
+}
+
+// The whole run's time limit: see the top of this file. The test
+// runner's is 180 seconds (plugins/vst3/CMakeLists.txt).
+class Watch {
+  public:
+    Watch(std::chrono::seconds limit, Stage& stage)
+        : thread_([this, limit, &stage] {
+              std::unique_lock lock(mutex_);
+              if (ended_.wait_for(lock, limit, [this] { return done_; }))
+                  return;
+              say_where_it_stopped(limit, stage.get());
+              std::_Exit(1);
+          }) {}
+    ~Watch() {
+        {
+            const std::lock_guard lock(mutex_);
+            done_ = true;
+        }
+        ended_.notify_one();
+        thread_.join();
+    }
+    Watch(const Watch&) = delete;
+    Watch& operator=(const Watch&) = delete;
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable ended_;
+    bool done_ = false;
+    std::thread thread_;
+};
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2461,8 +2733,13 @@ int main(int argc, char** argv) {
     // processes at once on a loaded machine can use up.
     constexpr std::size_t at_once = places_across * places_down;
     int failed = 0;
+    const char* given = std::getenv("CONVOLVER_TEST_TIME_LIMIT");
+    Stage stage;
+    const Watch watch(std::chrono::seconds(given ? std::atol(given) : 170), stage);
     try {
+        stage.set("starting its X server (Xvfb)");
         const Server server;
+        stage.set("counting the X server's free places before the cases");
         const std::size_t free_before = free_clients();
         struct Running {
             std::string name;
@@ -2475,6 +2752,7 @@ int main(int argc, char** argv) {
             const Running one = running.front();
             running.pop_front();
             place = one.place;
+            stage.set("waiting for the case " + one.name + ", one of those run together");
             if (!passed(one.pid)) {
                 std::cerr << "case " << one.name << " failed\n";
                 ++failed;
@@ -2494,17 +2772,22 @@ int main(int argc, char** argv) {
         // (the cases crash programs, refuse them and destroy windows
         // first). A place kept inside a host that lives on is what
         // `slots` counts.
+        stage.set("counting the X server's free places after the cases run together");
         places_back(free_before, "after the cases");
         for (const auto& [name, run] : alone) {
             if (name == "holds-open")
                 continue;
+            stage.set("waiting for the case " + name + ", run by itself");
             if (!passed(start_case(argv[0], name))) {
                 std::cerr << "case " << name << " failed\n";
                 ++failed;
             }
+            stage.set("counting the X server's free places after the case " + name);
             places_back(free_before, "after the case " + name);
         }
+        stage.set("killing a host with two windows open (the case holds-open)");
         host_killed(argv[0], free_before);
+        stage.set("stopping its X server (Xvfb)");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         ++failed;

@@ -219,7 +219,15 @@ an X server that is full.
 Not reproduced: six copies of the test at a time on four processors, 54
 runs of the sanitizer build on Ubuntu 24.04 and 72 runs of a Release
 build on the copy of Ubuntu 26.04 (Xvfb 21.1.22), both x86-64, all
-passed, in 38 to 56 seconds each. TEST-28 watches for it.
+passed, in 38 to 56 seconds each.
+
+What came of it: TEST-28 watches for it, and the test now has a limit of
+its own for the whole run, ten seconds under CTest's. When it passes, the
+test says which case it was waiting for and, for itself, its cases, their
+window programs and its X server, what each thread was waiting in (the
+system call, the file it is on, and the kernel's name for the wait), and
+ends. Tried on the cloud machine with a limit of 20 and of 36 seconds,
+where it named the case then running and left no process behind.
 
 ## The recordings
 

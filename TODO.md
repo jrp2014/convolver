@@ -319,8 +319,9 @@ plus active CI checks and passive flake watches.
 - [ ] **TEST-28 — Watch: Linux `vst3.editor` stopped at its time limit.**
   Seen once in three runs on jrp's Ubuntu 26.04 Arm machine (27 December
   2026), after its main cases, with nothing reported
-  ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known)).
-  Close if not seen again by the end of March 2027.
+  ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known));
+  the test now ends itself first, naming the case and what each of its
+  processes waits in. Close if not seen again by the end of March 2027.
 
 ## Documented limitations
 
