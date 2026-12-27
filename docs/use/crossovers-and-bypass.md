@@ -159,9 +159,18 @@ on), take it that Convolver does not recognise the filter.
   limiter for the tweeter. It also covers what no plug-in can, such as a crash
   or a wrong cable.
 
-A failed load is already safe: Convolver
-[plays silence](plugin-settings.md#when-no-filter-plays), and never the input,
-when a filter cannot load or does not suit the track.
+**When a filter does not load,** what plays depends on what came before:
+
+- With no earlier filter, Convolver
+  [plays silence](plugin-settings.md#when-no-filter-plays), in bypass and at
+  any Mix.
+- With another filter already playing, a file you choose that fails or does
+  not suit the track is refused, and **the earlier filter plays on**. If that
+  one was room correction, full-range sound still reaches every output. Status
+  says so (`Load failed, previous filter kept: …`).
+
+So read Status, and check that the window names your crossover, before you
+switch the amplifiers on.
 
 ## Projects saved with an earlier version
 
