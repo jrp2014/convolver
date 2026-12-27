@@ -91,6 +91,7 @@ PLUG-2's 1e-5.
 | `failed-initial-load` | A first filter that cannot be used (more inputs than the format takes) is rejected, nothing is saved, and the instance plays exact silence, never its input; a valid filter loads afterwards. A wrong-rate first filter is kept instead (PLUG-42, PLUG-84: restored state is always kept), saved as the filter, and plays the same silence |
 | `empty-instance` | Nothing loaded: identity for equal counts, exact silence for unequal counts |
 | `bypass` | A 1.33 ms ramp (64 frames at 48 kHz) to the input delayed by 256 frames (input *c* to output *c*), and back. With unequal counts the ramp goes to silence on every output instead |
+| `bypass-crossed` | The fixture with every output fed from the next one's input (PLUG-130): the same ramp goes to silence. Skipped for the mono and crossover fixtures, whose channels cannot be crossed |
 | `reset` | Exact silence after a reset, then the filter plays as if fresh |
 | `silence-flags` | Input flagged silent does not cut the tail short; outputs flagged silent are silent |
 | `nonfinite-input` | NaN and infinite input samples count as silence; output stays finite |

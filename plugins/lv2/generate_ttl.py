@@ -168,6 +168,7 @@ def plugin(base, layout, vendor, version):
 \t\tlv2:symbol "enabled" ;
 \t\tlv2:name "Enabled" ;
 \t\tlv2:designation lv2:enabled ;
+\t\trdfs:comment "0 bypasses the filter. Keep 1 with a filter that protects a speaker driver, such as a tweeter." ;
 \t\tlv2:portProperty lv2:toggled , lv2:integer ;
 \t\tlv2:default 1 ;
 \t\tlv2:minimum 0 ;
@@ -224,9 +225,12 @@ def plugin(base, layout, vendor, version):
     # PLUG-44: the same names as the other formats' Latency values.
     latency_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{frames} frames" ; rdf:value {frames} ]' for frames in LATENCIES)
     mode_points = ' ,\n'.join(f'\t\t\t[ rdfs:label "{name}" ; rdf:value {value} ]' for value, name in GAIN_MODES)
-    # DIAG-26: with unequal counts there is no dry signal, so Mix does nothing.
+    # DIAG-26: with unequal counts there is no dry signal, so Mix does nothing;
+    # with equal ones the filter's routes decide (PLUG-130).
     mix_comment = (
-        'The share of filtered sound; the rest is the input, delayed by the latency.'
+        'The share of filtered sound; the rest is the input, delayed by the latency. No effect with a filter that '
+        'does not feed every output from its own input, such as most crossovers. Keep 100% '
+        'with any filter that protects a speaker driver, such as a tweeter.'
         if inputs == outputs
         else 'No effect with this layout: its input and output counts differ, so there is no dry signal to mix in.'
     )

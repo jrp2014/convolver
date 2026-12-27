@@ -35,7 +35,8 @@ and are maintained here.
   ([below](#default-routings)), and Convolver says so.
 - Bypass ramps over 1.33 ms (64 samples at 48 kHz) to the input delayed by
   the latency, or to silence when there is no dry signal: the filter's
-  counts differ, or with no filter playing, the host's or a kept filter's
+  counts differ or it does not feed every output from its own input, or with
+  no filter playing, the host's or a kept filter's
   differ, or a load failed and no filter is kept ([bypass](#bypass)).
 - Gain and mix are host parameters whose defaults keep the sound unchanged
   ([settings](#settings)), in every format.
@@ -404,8 +405,8 @@ format changes without being chosen again.
   one.", the List entry line says none is chosen yet, the facts under the
   filter's name give the entries' rates and channels and the longest
   length, and no entry's routing, tail, headroom or gain figure is shown;
-  Mix's note says there is no dry signal only when no entry has as many
-  inputs as outputs (`native.host_report` `kept_list`).
+  Mix's note says there is no dry signal only when no entry can give one (`native.host` `own_input_rule`,
+  `native.host_report` `kept_list`).
   Saving writes the
   whole list, state version 6 ([state format](plugin-state-format.md#host-state)),
   never which entry played. `filter_identity` and name offers use the
@@ -449,7 +450,7 @@ rules it follows.
 | State | What plays (active, Bypass off) | What is saved | Status |
 | --- | --- | --- | --- |
 | **Empty:** nothing accepted, or an empty state accepted | Equal host counts: identity, at the level Gain and Mix give it. Unequal: silence | No filter | No filter |
-| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter's own counts are equal | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
+| **Active:** an accepted filter that suits the host | The filter at Gain, with Mix's dry share when the filter has a [dry signal](#bypass) | The filter (VST3: with the settings and bypass) | Active; Waiting for host while the host's configuration is not known, as the filter is not checked yet; Silent when its outputs are silent and no dry share plays (DIAG-40) |
 | **Kept, unsuited:** an accepted filter that does not suit the host's rate or counts: found at activation, restored into VST3 or the Audio Unit (PLUG-84), chosen in VST3 or the Audio Unit while the host was not playing audio through the plug-in (PLUG-27), or chosen while the host played but with no filter that suits it playing (PLUG-42) | Silence, with no dry share whatever Mix and the counts (PLUG-84, jrp, 6 December 2026: "make Mismatch play pure silence (same as Load failed)") | The filter, so correcting the host brings it back | Mismatch (DIAG-28) with what it waits for: "Silent, waiting for 44100 Hz: the host runs at 48000 Hz.", or "Silent, bypass too, waiting for …" while bypassed (PLUG-44, `HostFilter::waits_for_settings()`); while a refused request is still shown, Load failed with the same reason ("Silent: …") |
 | **Failed:** a first load failed, or a saved failure was restored | Silence, with no dry signal whatever the counts or Mix | The failure (flag 4), no filter | Load failed: "Silent:" with the reason, or "an earlier load failed" |
 
@@ -506,8 +507,8 @@ message, so the status never reads Active with no processor playing
 
 | Event | Empty | Active | Kept | Failed | Tests |
 | --- | --- | --- | --- | --- | --- |
-| Bypass | The untouched input where the host's counts are equal, else silence | The input where the filter's counts are equal, else silence | Silence (PLUG-84) | Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `status_lines`; `native.host_report` `cases` |
-| Mix below 100% | The input at the level Gain and Mix give it, where the counts are equal | The filter with the dry share, where its counts are equal | Silence (PLUG-84) | Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
+| Bypass | The untouched input where the host's counts are equal, else silence | The input where the filter has a dry signal ([bypass](#bypass)), else silence | Silence (PLUG-84) | Silence | Lifecycle `bypass`; harness `bypass`; `native.host` `unequal_bypass`, `own_input_rule`, `equal_count_crossover`, `status_lines`; `native.host_report` `cases` |
+| Mix below 100% | The input at the level Gain and Mix give it, where the counts are equal | The filter with the dry share, where it has a dry signal | Silence (PLUG-84) | Silence | `native.host_settings` `unequal_mix`, `diagnostics_follow_settings`; `native.host_report` `cases` ("wrong rate, Mix 50%", "failed first load, Mix 50%") |
 | Processing fault (rejected input, output overflow, a failed engine call, an invalid call) | The affected samples or call play silence | The same, and an overflow restarts the filter | Silence | Silence | `native.host` `processing_faults`; harness `nonfinite-input` |
 
 Only an accepted filter or empty state moves an instance out of Failed;
@@ -537,9 +538,9 @@ first match wins:
 4. Active, or Waiting for host before the host's configuration is known.
    Active becomes Silent when the filter's outputs are silent and no dry
    signal plays (DIAG-40, jrp, 13 December 2026): every value in its IR
-   files is zero or too small to play (`filter_plays_silence()`), or the
-   Gain mode has no gain for it, and Mix is 100% or the filter's counts
-   differ. With Mix's dry share audible it stays Active, and the report
+   files is zero or too small to play (`filter_plays_silence()`), so it has no
+   dry signal either (PLUG-130), or the Gain mode has no gain for it, and Mix
+   is 100% or the filter has no dry signal. With Mix's dry share audible it stays Active, and the report
    says only the dry signal plays. `host_status_value()` with the settings
    gives it; LV2's port shows running for it, as for Active.
 5. Load failed after a failed load.
@@ -675,11 +676,21 @@ Bypass ramps over 1.33 ms to the dry signal and back, with the dry path
 delayed by the reported latency so wet and dry line up. Wet processing carries
 on during bypass, so switching back does not lose history.
 
-Which counts decide is what plays (`dry_signal_rule()` in `host.hpp`):
+What decides is what plays (`dry_signal_rule()` in `host.hpp`):
 
-- **A filter plays:** its own counts, not the host's. A 2→6 crossover on a
-  6-in, 6-out bus has no dry signal; a 2→2 filter on a 6-in, 2-out bus has
-  one.
+- **A filter plays:** its own counts, not the host's, and its routes
+  (PLUG-130). It has a dry signal only with as many inputs as outputs, and
+  when every output is fed by the input of its own number: that input's
+  combined response, route gains included, holds more than 1/10,000 (−40 dB)
+  of the output's sum of squared taps (`own_input_share`; `own_dry()`, found
+  once per accepted filter with its other figures). 24-bit dither in an unused
+  cell of a crossover's matrix is therefore not a feed; 16-bit dither can add
+  up to one over 65,536 taps or more. A 2→6 crossover on a 6-in, 6-out bus
+  has no dry signal, nor has a stereo two-way with 4 inputs and 4 outputs; a stereo correction on a
+  6-in, 2-out bus has one. The routes cannot tell every crossover from room
+  correction: one that sums its inputs into every output, or one driver's own
+  filter, has a dry signal
+  ([what users are told](../use/plugin-settings.md#what-convolver-cannot-recognise)).
 - **No filter plays, none loaded:** the host's counts.
 - **A kept filter does not suit the host** (another rate, say): no dry
   signal, whatever the counts (PLUG-84, jrp, 6 December 2026, replacing
@@ -700,7 +711,7 @@ Which counts decide is what plays (`dry_signal_rule()` in `host.hpp`):
 Each prepared filter carries the answer: `HostPlayback` holds the
 configuration and whether it has a dry signal, and `HostFilter::activation()`,
 the `HostFilter::load()` install callback and `HostProcessor` take it.
-`filter_playback()` gives a playing filter its own counts' answer and
+`filter_playback()` gives a playing filter its own answer and
 `unfiltered_playback()` the answer for no filter; processing, bypass, Mix and
 the diagnostics all follow that flag, never the shape of the silent
 configuration. A failed first load while the instance plays mutes the
@@ -717,11 +728,13 @@ Bypass here is the plug-in's own bypass parameter. A host that removes the
 effect from its signal path (off, offline, or its own pass-through) routes
 around the plug-in, and no adapter can stop that.
 
-- **Equal input and output counts:** the dry signal is input *c* on output *c*.
+- **With a dry signal:** it is input *c* on output *c*.
 - **Unequal counts:** every output ramps to silence. No output has an unfiltered counterpart: bypassing a 2→6
   crossover must not send full-range audio to a tweeter, and a 1→2 filter that
   forks a mono input to two outputs cannot tell which output the input belongs
   on. This matches the contract for an empty instance with unequal counts.
+- **Equal counts, but some output not fed by its own input:** every output
+  ramps to silence, as with unequal counts (PLUG-130).
 
 `HostProcessor` implements this, so every adapter that drives it through
 `set_bypass` follows the rule; the PLUG-2 `bypass` case checks it. An adapter
@@ -827,7 +840,8 @@ the plan's Gain modes (12 November 2026); its meters follow later
   Not automatable, like Latency.
 - **Mix** is the filtered share, 0 to 1, of the output before bypass; the
   rest is the latency-aligned dry signal that bypass uses. Without a dry
-  signal ([bypass](#bypass): unequal counts, a load failed and no filter
+  signal ([bypass](#bypass): unequal counts, an output its own input does not
+  feed, a load failed and no filter
   is kept, or a kept filter does not suit the host) the mix is always 1, and
   the window report's `mix_note` field says why; the macOS window shows it
   under Mix and dims the Mix slider (PLUG-22).

@@ -790,8 +790,8 @@ OSStatus Effect::GetProperty(AudioUnitPropertyID id, AudioUnitScope scope, Audio
 }
 
 // Bypass is stored for Render to apply with HostProcessor::set_bypass: a 1.33 ms
-// ramp to the input delayed by the latency (equal counts) or to silence
-// (unequal counts), with the filter running on underneath. Never a reset.
+// ramp to the input delayed by the latency, or to silence where the filter has
+// no dry signal, with the filter running on underneath. Never a reset.
 OSStatus Effect::SetProperty(AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element,
                              const void* data, UInt32 size) {
     if (scope != kAudioUnitScope_Global)

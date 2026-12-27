@@ -134,7 +134,8 @@ format.
   an instance with no filter reads "No filter. Bypass is on: audio passes
   unchanged." whatever Gain and Mix are. Where bypass plays silence the
   line says "Silent" as before: a failed load with no filter kept, a kept
-  filter that does not suit the host, a filter or host with unequal counts,
+  filter that does not suit the host, a filter without a dry signal
+  ([bypass](plugin-contract.md#bypass)), a host with unequal counts,
   and an activation whose processor could not be built. The window's report
   says the same ("Bypass is on: the outputs are silent." for a kept filter
   that does not suit; `native.host` `status_lines`, `native.host_report`
