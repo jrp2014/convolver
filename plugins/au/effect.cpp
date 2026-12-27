@@ -465,6 +465,8 @@ void Effect::deliver_notices(std::uintptr_t notices) noexcept {
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
                              AudioUnitElement element) {
+    if (id == reload_property) // PLUG-119: a file was loaded, as below.
+        id = load_property;
     // AU-21: AUBase tells listeners on the calling thread, walking their
     // unlocked vector: DispatchSetProperty of a custom property it has set,
     // and (ROBUST-18) RestoreState of the present preset, which a host may
@@ -552,9 +554,11 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     if (reset_requested_.exchange(false))
         host->reset();
     host->set_bypass(bypass_.load(std::memory_order_relaxed));
-    // AU-7: Gain and Mix, ramped by the processor.
-    host->set_gain_db(Globals()->GetParameterRT(gain_parameter));
+    // AU-7: Gain and Mix, ramped by the processor. PLUG-119: the mode
+    // first: the window sets Gain before Manual, so a render that plays
+    // Manual plays that Gain, never the one before it.
     host->set_gain_mode(gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter)));
+    host->set_gain_db(Globals()->GetParameterRT(gain_parameter));
     host->set_mix(Globals()->GetParameterRT(mix_parameter) / 100.0);
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
     quiet = host->silent_outputs();

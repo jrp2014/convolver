@@ -7,6 +7,7 @@
 // to show and what a user's action means, and keeps only its controls and
 // layout, so every window behaves the same. Control thread only (a window's
 // main thread): never from audio processing.
+#include "gain_rules.hpp"
 #include "host_report.hpp"
 #include <array>
 #include <chrono>

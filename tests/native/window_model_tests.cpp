@@ -672,13 +672,19 @@ void frame_tests() {
 
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
-    require(gains.size() == 4 && std::ranges::any_of(gains,
+    require(gains.size() == 8 && std::ranges::any_of(gains,
                                                      [](const std::string& t) {
                                                          return t.find("Plays far quieter") == 0 &&
                                                                 t.find("199.9 dB.") !=
                                                                     std::string::npos;
                                                      }),
             "the Gain note's texts");
+    // PLUG-119: none of the window's own is longer than the gain note's
+    // longest, "No filtered sound…". On the Mac one more line under Gain, for
+    // a text of 84 characters, left the plot under its least height at 560 by 640.
+    for (const auto& t : gains)
+        require(std::ranges::count_if(t, [](char c) { return (c & 0xc0) != 0x80; }) <= 81,
+                "a note under Gain is too long: " + t);
     const auto mixes = mix_note_texts();
     require(mixes.size() == 5 && mixes.back() == mix_note(convolver::HostDrySignal::mismatch) &&
                 std::ranges::all_of(mixes,
@@ -769,6 +775,75 @@ void shared_text_tests() {
                 gain_display(1, GainMode::estimate) == GainDisplay::automatic &&
                 gain_display(2, GainMode::no_clipping) == GainDisplay::automatic,
             "Gain must wait for a report from the selected automatic mode");
+}
+
+// PLUG-119: Manual chosen in the window.
+void manual_gain_tests() {
+    using convolver::manual_gain;
+    using convolver::ManualGainNote;
+    constexpr auto estimate = GainMode::estimate, safe = GainMode::no_clipping;
+    const auto kept = [](const convolver::ManualGain& m) {
+        return !m.refused && !m.gain_db && m.note.empty();
+    };
+    require(kept(manual_gain(GainMode::set, -6.0, -3)) && kept(manual_gain(safe, std::nullopt, -3)),
+            "nothing to take over");
+    const auto taken = manual_gain(safe, -35.71234567890123, -6);
+    require(taken.gain_db && *taken.gain_db <= -35.71234567890123 && *taken.gain_db > -35.712355 &&
+                taken.note == "Taken from Clip-safe. Your earlier Manual gain was \u22126.0 dB.",
+            "the exact gain, never above it: " + taken.note);
+    require(static_cast<double>(static_cast<float>(*taken.gain_db)) == *taken.gain_db,
+            "a gain a host's float keeps");
+    require(manual_gain(estimate, 3.25, 0).note == "Taken from Auto." &&
+                manual_gain(estimate, 3.25, .04).note == "Taken from Auto." &&
+                manual_gain(estimate, 3.25, 2).note ==
+                    "Taken from Auto. Your earlier Manual gain was 2.0 dB.",
+            "the earlier gain only if it was set");
+    const auto high = manual_gain(estimate, 27.31, -6);
+    require(!high.refused && high.gain_db == 24.0 &&
+                high.note == "Stopped at 24 dB, below Auto's 27.3 dB. Earlier Manual gain: "
+                             "\u22126.0 dB.",
+            "above Gain's range: " + high.note);
+    require(manual_gain(safe, 24.0, 0).gain_db == 24.0 &&
+                manual_gain(safe, 24.0, 0).note == "Taken from Clip-safe." &&
+                manual_gain(safe, 24.01, 0).note == "Stopped at 24 dB, below Clip-safe's 24.01 dB.",
+            "the top of Gain's range");
+    const auto low = manual_gain(safe, -106.0, -6);
+    require(low.refused && !low.gain_db &&
+                low.note == "Still Clip-safe: Manual cannot go as low as \u2212106.0 dB.",
+            "below Gain's range: " + low.note);
+    require(manual_gain(safe, -100.0, 0).gain_db == -100.0 &&
+                manual_gain(safe, -100.001, 0).refused &&
+                manual_gain(safe, -100.001, 0).note ==
+                    "Still Clip-safe: Manual cannot go as low as \u2212100.001 dB.",
+            "the bottom of Gain's range");
+
+    // The note lasts until Gain, the mode or the filter changes.
+    ManualGainNote note;
+    const auto choose = [&](std::optional<double> played) {
+        note = {};
+        note.read(7, safe, played, 2, -6);
+        return note.choose();
+    };
+    require(choose(-35.5).gain_db == -35.5 && !note.text().empty(), "Manual taken");
+    note.read(7, GainMode::set, std::nullopt, 0, -35.4999);
+    require(!note.text().empty(), "the same Gain, as a host hands it back");
+    note.read(7, GainMode::set, std::nullopt, 0, -35.4);
+    require(note.text().empty(), "Gain changed");
+    choose(-35.5);
+    note.read(8, GainMode::set, std::nullopt, 0, -35.5);
+    require(note.text().empty(), "the filter changed");
+    choose(-35.5);
+    note.read(7, safe, -35.5, 2, -35.5);
+    require(note.text().empty(), "the mode changed");
+    require(choose(-106).refused, "Manual refused");
+    note.read(7, safe, -106.0, 2, -6);
+    require(note.text().find("Still Clip-safe") == 0, "the refusal's note stays with the mode");
+    note.read(7, estimate, -30.0, 1, -6);
+    require(note.text().empty(), "the refusal's note goes with the mode");
+    // A report that still gives another mode's figure is not the gain that
+    // plays.
+    note.read(7, safe, -35.5, 1, -6);
+    require(kept(note.choose()) && note.text().empty(), "a figure not of the mode shown");
 }
 
 void choose_tests() {
@@ -1542,6 +1617,8 @@ int main() {
         watch_note_tests();
         shared_text_tests();
         choose_tests();
+        manual_gain_tests();
+        convolver::test::in_comma_locale("Manual gain", manual_gain_tests);
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);

@@ -571,7 +571,11 @@ top, the window has:
     With Estimated or Clip-safe, the slider dims and the box shows the
     calculated gain at full contrast. You can read the value but cannot edit
     it. You may briefly see **…** while the new mode takes effect. Choose
-    Manual to return to the gain you set. A note under the row says what the box cannot: that
+    Manual to set Gain yourself, starting from the gain that was playing
+    ([choosing Manual](plugin-settings.md#choosing-manual-in-the-window)).
+    A note under the row says what the box cannot: the Manual gain you had
+    before; that Convolver chose Auto because the file would play
+    [far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud); that
     each filter gets its own gain when it loads, while none is loaded; that the
     mode cannot work out a gain from the filter's IR values, so there is no
     filtered sound (the problems area says why and what to do while the filter

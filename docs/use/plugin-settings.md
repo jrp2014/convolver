@@ -15,6 +15,8 @@ suits a filter, and what plays when Convolver is bypassed.
   and 0 frames) Convolver plays the filter as it is, with no added delay.
 - Choose Clip-safe for room correction or a crossover, Auto (Estimated) for
   a reverb, and Manual for a filter you have already levelled.
+- In Convolver's window, a file that would play far too loud starts in Auto
+  (Estimated), and choosing Manual keeps the level you were hearing.
 - At Latency 0, the default, Convolver adds no processing delay. A larger
   Latency uses less processor time, and the host's delay compensation lines
   the tracks up.
@@ -56,9 +58,10 @@ defaults Convolver plays the filter as it is, with no added delay.
   than Auto (Estimated), and louder than 0 dB for a filter that can only
   make input quieter.
 
-Each filter gets its own gain when it loads, so loading
-another filter changes the level to suit it, and Gain keeps its value for
-Manual. A filter that plays
+In Auto (Estimated) and Clip-safe (Static), each filter gets its own gain
+when it loads, so loading another filter changes the level to suit it. Gain
+keeps its value for Manual, and the host's own Gain mode control returns to
+it. A filter that plays
 as silence (every tap zero, or below the smallest normal float) has 0 dB
 in both modes. Neither mode is a limiter: input above full scale, such
 as floating-point audio another plug-in makes louder than 0 dBFS, can
@@ -68,6 +71,46 @@ In the window the menu starts the Gain row, whose box then shows the gain
 the mode plays. When Clip-safe (Static) plays a filter far quieter than
 music needs, as it does a long reverb, the note under the Gain row says so
 and suggests Auto (Estimated), as does the log when Clip-safe is chosen.
+
+#### Choosing Manual in the window
+
+Choosing **Manual** in Convolver's window keeps the level you were hearing:
+Gain takes the gain that Auto (Estimated) or Clip-safe (Static) was playing,
+ready to change by ear. The note under the Gain row says so and gives the
+Gain it replaced, in case you want it back: `Taken from Clip-safe. Your
+earlier Manual gain was −6.0 dB.` The note goes when you change Gain or
+Gain mode, load another filter or close the window.
+
+Gain goes from −100 to +24 dB. Where the gain that was playing is above
++24 dB, Gain stops there and the note says so. Where it is below −100 dB,
+Manual would play the filter louder, so nothing changes and the note says
+why: `Still Clip-safe: Manual cannot go as low as −106.0 dB.`
+
+Only the window does this. A Gain mode changed in the host's own controls,
+by a preset or by a project leaves Gain as it is, as does every change in
+LV2, which has no window.
+
+#### A file that would play far too loud
+
+Many reverbs are saved at full scale and play 30 dB or more too loud at the
+default Gain of 0 dB. When you choose a filter file in Convolver's window
+that Auto (Estimated) would turn down by more than 12 dB, while Gain mode is
+Manual and Gain is 0 dB, Convolver changes Gain mode to Auto (Estimated)
+before the filter is heard. The note under the Gain row says so: `Set to
+Auto: this filter would play about 36 dB too loud at 0 dB.` Choose Manual
+to set the level yourself from there.
+
+It happens however you choose the file in the window: **Choose File…**,
+dropping it, **Recent Filters** or **Try an Example**. A preset that holds
+only a filter, as `convolver-preset` makes, counts as a file. It never
+happens for:
+
+- a reopened project, or a preset loaded in the host or holding its own
+  settings, which play as they were saved;
+- **Reload** and **Auto-Reload While Window Is Open**, so once you have
+  chosen Manual at 0 dB for a file, reading it again keeps your choice;
+- a Gain other than 0 dB, or another Gain mode, which are your own choice;
+- LV2, whose files are chosen in the host.
 
 ### Order of the settings
 
@@ -101,7 +144,7 @@ that is.
 | --- | --- | --- |
 | Room correction or a crossover that boosts some frequencies | **Clip-safe (Static)** | No input within full scale can clip, whatever the music |
 | A reverb or another long filter | **Auto (Estimated)** | Clip-safe assumes every tap adds up at once, which music almost never does through a long reverb, so it plays the reverb far too quietly. Estimated suits typical music, though a loud transient can still clip |
-| A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter |
+| A filter you have already levelled, or one you compare with others at the same Gain | **Manual** | Plays the Gain you set, whatever the filter. At a Gain of exactly 0 dB, a file chosen in the window that is [far too loud](#a-file-that-would-play-far-too-loud) starts in Auto (Estimated) instead |
 
 ### Automation
 
@@ -109,7 +152,7 @@ Which settings a host can automate, and how a change sounds:
 
 | Setting | Automation | A change |
 | --- | --- | --- |
-| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play a gain worked out from the filter, so automating Gain moves the control but not the level until you choose Manual |
+| **Gain** | Yes, in every format | Fades over 1.3 ms. Heard only when Gain mode is **Manual**: Auto (Estimated) and Clip-safe (Static) play a gain worked out from the filter, so automating Gain moves the control but not the level until Gain mode is Manual. Choosing Manual in Convolver's window also sets Gain ([choosing Manual](#choosing-manual-in-the-window)), so choose it before you record automation |
 | **Mix** | Yes, in every format | Fades over 1.3 ms. Heard only where there is a dry signal: with none, such as for most crossovers, Mix stays at 100% ([bypass](#bypass)) |
 | **Bypass** | VST3's Bypass and LV2's `enabled` control, yes; in an Audio Unit, the host's own bypass button | Fades over 1.3 ms; in VST3 at the exact point in the block where the host puts it |
 | **Gain mode** | No: choose it from the menu | Fades like Gain |
@@ -154,7 +197,8 @@ block boundaries:
   as it is.
 - The host saves the settings in the project and in presets it saves itself.
   A preset made by `convolver-preset` holds the filter only, so loading it
-  leaves the settings as they are. In VST3 and the Audio Unit, the
+  leaves the settings as they are, unless you choose it in Convolver's window
+  and it would play [far too loud](#a-file-that-would-play-far-too-loud). In VST3 and the Audio Unit, the
   [Convolver log](plugin-status.md#the-convolver-log) lists the settings each
   time the plug-in starts, and again when it restores saved settings (some
   hosts, GarageBand among them, start the plug-in before restoring the

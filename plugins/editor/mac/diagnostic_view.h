@@ -31,8 +31,9 @@ typedef std::optional<convolver::HostReport> (^ConvolverReportSource)(void);
 typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // Loads the filter file at `path` (a .cfg, a configuration list or a sound
 // file); returns whether the plug-in accepted it. Either way the report then
-// says what plays and why.
-typedef BOOL (^ConvolverFileLoader)(NSString* path);
+// says what plays and why. `reloaded`: PLUG-119, Reload or Auto-Reload reads
+// the file again, which never changes Gain mode.
+typedef BOOL (^ConvolverFileLoader)(NSString* path, BOOL reloaded);
 // PLUG-10: the playing processor's output meters (portable/host.hpp), or none
 // while the host has the plug-in stopped; and the Clear Peaks action, which
 // returns whether the plug-in took it (the Audio Unit cannot while a load

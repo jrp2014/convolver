@@ -1134,6 +1134,64 @@ void delayed_gain_report(bool loaded) {
     unit.uninitialize();
 }
 
+// PLUG-119: Manual chosen in the window takes over the gain that plays and
+// names the one it replaces until Gain changes; the host's own Manual, and a
+// file read again, leave Gain and Gain mode.
+void gain_from_the_window() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-window-gain");
+    const auto loud = folder / "loud.wav";
+    write_impulse_wav(loud, 44100, 2, 400, 400); // 46 dB at 0 Hz.
+    Unit unit;
+    check(unit.configure(44100, 2, 2, 512), "window Gain formats");
+    check(unit.initialize(), "window Gain initialization");
+    auto* view = open_view(unit);
+    auto* host = host_window<RetainedHostWindow>(view);
+    host.showing = YES;
+    NSTextField* note = view.settingValues[1];
+    NSPopUpButton* mode = view.settingMenus[0];
+    require([view loadFile:@(loud.c_str())], "window Gain: the loud file was refused");
+    [view refresh];
+    require(mode.indexOfSelectedItem == 1 &&
+                [note.stringValue hasPrefix:@"Set to Auto: this filter would play about "],
+            "window Gain: a loud file: " + text(note.stringValue));
+    set_parameter(unit, au::gain_parameter, -6, "Manual's Gain");
+    const auto take = [&](const char* expected) {
+        const auto played = report(unit).gain_played_db;
+        require(played && *played < -12, "window Gain: no calculated gain");
+        [mode selectItemAtIndex:0];
+        [mode sendAction:mode.action to:mode.target];
+        const auto gain = parameter(unit, au::gain_parameter, "Gain taken over");
+        require(std::abs(gain - *played) < 1e-4 && gain <= *played &&
+                    parameter(unit, au::gain_mode_parameter, "Manual") == 0 &&
+                    text(note.stringValue) == expected && view.settingSliders[0].enabled,
+                "window Gain: Manual took " + std::to_string(gain) + " of " +
+                    std::to_string(*played) + ": " + text(note.stringValue));
+    };
+    take("Taken from Auto. Your earlier Manual gain was \u22126.0 dB.");
+    [mode sendAction:mode.action to:mode.target]; // Manual again: no change.
+    require(text(note.stringValue).starts_with("Taken from Auto."),
+            "window Gain: Manual chosen again: " + text(note.stringValue));
+    set_parameter(unit, au::gain_parameter, 0, "a new Gain");
+    [view refresh];
+    require(note.stringValue.length == 0,
+            "window Gain: the note outlived its Gain: " + text(note.stringValue));
+    // Read again at Manual and 0 dB: the user's choice stands.
+    [NSApp sendAction:view.reloadItem.action to:view.reloadItem.target from:nil];
+    [view refresh];
+    require(mode.indexOfSelectedItem == 0 && note.stringValue.length == 0,
+            "window Gain: Reload: " + text(note.stringValue));
+    // The host's own Gain mode leaves Gain alone.
+    set_parameter(unit, au::gain_mode_parameter, 2, "Clip-safe from the host");
+    set_parameter(unit, au::gain_mode_parameter, 0, "Manual from the host");
+    [view refresh];
+    require(parameter(unit, au::gain_parameter, "Gain kept") == 0 && note.stringValue.length == 0,
+            "window Gain: the host's Manual changed Gain");
+    [host close];
+    [view removeFromSuperview];
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
 // PLUG-110: long Technical details scroll with the workspace, which keeps
 // the reader's place whatever a refresh brings, and each workspace keeps
 // its own place. Opening them near the bottom of the screen, as PLUG-109
@@ -2836,6 +2894,7 @@ int main() {
             window();
             delayed_gain_report(false);
             delayed_gain_report(true);
+            gain_from_the_window();
             details_scroll();
             meters_never_move_the_window();
             files();

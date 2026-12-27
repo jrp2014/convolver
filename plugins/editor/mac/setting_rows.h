@@ -43,11 +43,16 @@ enum class ConvolverSettingKind { gain, gainMode, mix, latency, bypass };
 @property(copy, nonatomic) ConvolverSettingGetter readValue;
 @property(copy, nonatomic) ConvolverSettingSetter writeValue;
 @property(copy, nonatomic) ConvolverSettingGesture beginEdit, endEdit;
+// PLUG-119, Gain mode's alone: Manual with the Gain it takes over, for a
+// format whose Gain and mode reach the audio side separately. Without it the
+// rows set Gain, then the mode, each an edit of its own.
+@property(copy, nonatomic, nullable) ConvolverSettingSetter takeManualGain;
 @end
 
 @interface CONVOLVER_SETTING_ROWS : NSObject
 // `chosen` runs after the user chooses from a menu, so the window can read
-// the report again (it says when a new Latency takes effect).
+// the report again (it says when a new Latency takes effect); and, PLUG-119,
+// before Manual is acted on, so that it takes over the gain that plays now.
 - (instancetype)initWithSettings:(NSArray<CONVOLVER_SETTING*>*)settings
                           chosen:(void (^)(void))chosen NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;

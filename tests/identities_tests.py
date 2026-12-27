@@ -349,9 +349,13 @@ def check_consumers(root, registry, errors):
         errors.append('plugins/vst3/Info.plist.in: CFBundleIdentifier must be ${CONVOLVER_ID_VST3_BUNDLE}')
     state = (root / 'portable/state.cpp').read_text(encoding='utf-8')
     magic = int.from_bytes(registry['host_state']['magic'].encode('ascii'), 'little')
+    if not re.search(rf'magic = 0x{magic:08x}\b', state):
+        errors.append(f'portable/state.cpp: expected magic 0x{magic:08x}')
+    # The versions the plug-ins read; the codec may already know the next one.
     newest = max(registry['host_state']['versions'])
-    if not re.search(rf'magic = 0x{magic:08x}, version = {newest}\b', state):
-        errors.append(f'portable/state.cpp: expected magic 0x{magic:08x} and version {newest}')
+    host = (root / 'include/convolver/host.hpp').read_text(encoding='utf-8')
+    if not re.search(rf'plugin_state_version = {newest}\b', host):
+        errors.append(f'include/convolver/host.hpp: expected plugin_state_version = {newest}')
 
 
 def tracked_files(root):

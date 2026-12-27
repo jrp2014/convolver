@@ -491,8 +491,9 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void scrolled(HWND control, int code);
     SettingEdits::Host host_edits();
     void reset_setting(std::size_t i);
+    bool choose_manual();
     void apply_typed(std::size_t i);
-    bool load(const std::string& path);
+    bool load(const std::string& path, bool reloaded = false);
     void choose_filter();
     void stop_choosing();
     void filter_menu();
@@ -731,6 +732,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
 
     // PLUG-93: the open edit and the typed box, as the macOS window keeps them.
     SettingEdits edits_{host_edits()};
+    ManualGainNote manual_note_; // PLUG-119.
     ChooseRequests choose_requests_;
     win::FileDialog dialog_; // Choose File….
     int modal_ = 0;          // The file dialog or the menu is open (ROBUST-21).
@@ -4125,6 +4127,9 @@ void Editor::read_settings() {
     const auto display = gain_display(choice, content_.reported_gain_mode);
     const bool automatic = display != GainDisplay::manual;
     const bool pending = display == GainDisplay::pending;
+    if (gain_mode_ != SIZE_MAX && gain_mode_ > 0)
+        manual_note_.read(content_.filter_request, content_.reported_gain_mode,
+                          content_.gain_played_db, choice, plain(settings_[gain_mode_ - 1].tag));
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         Setting& s = settings_[i];
         const double value = i == gain_mode_ ? choice : plain(s.tag);
@@ -4166,8 +4171,9 @@ void Editor::read_settings() {
                 SendMessageW(s.control, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
             // Show the Gain note only when the report matches the automatic mode.
             if (i == gain_mode_)
-                set_text(s.value,
-                         display == GainDisplay::automatic ? wide(content_.gain_note) : L"");
+                set_text(s.value, !manual_note_.text().empty()        ? wide(manual_note_.text())
+                                  : display == GainDisplay::automatic ? wide(content_.gain_note)
+                                                                      : L"");
             else
                 set_text(s.value, wide(latency_choice_note(index, content_.sample_rate,
                                                            content_.latency_waits,
@@ -4198,6 +4204,19 @@ void Editor::read_bypass() {
     }
     const bool on = controller->getParamNormalized(bypass_id) >= 0.5;
     SendMessageW(bypass_, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+}
+
+// PLUG-119: Manual chosen in the menu takes over the gain that played, or
+// is refused where Manual cannot go as low. False when there is no gain to
+// take, and Manual is a choice like any other.
+bool Editor::choose_manual() {
+    refresh(); // The gain that plays now; the menu shows the old mode until the edit.
+    const auto chosen = manual_note_.choose();
+    if (chosen.gain_db) {
+        edits_.close();
+        owner().manual_from_window(*chosen.gain_db);
+    }
+    return chosen.refused || chosen.gain_db;
 }
 
 // PLUG-52: Ctrl-click on a slider puts its default back, as Option-click
@@ -4269,7 +4288,7 @@ void Editor::command(int id, int code, HWND control) {
             const auto index = SendMessageW(control, CB_GETCURSEL, 0, 0);
             if (index >= 0 && plain(s.tag) == static_cast<double>(index))
                 return; // The choice it already had.
-            if (index >= 0)
+            if (index >= 0 && !(i == gain_mode_ && index == 0 && choose_manual()))
                 edits_.set(i, static_cast<double>(index));
             refresh(); // The report says when a new Latency takes effect; reads the settings.
             return;
@@ -4345,8 +4364,8 @@ void Editor::command(int id, int code, HWND control) {
     }
 }
 
-bool Editor::load(const std::string& path) {
-    const bool accepted = controller && !path.empty() && owner().load_file(path);
+bool Editor::load(const std::string& path, bool reloaded) {
+    const bool accepted = controller && !path.empty() && owner().load_file(path, reloaded);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && !is_try_example(path, examples_))
         remember_recent_file(path);
@@ -4494,7 +4513,7 @@ void Editor::menu_command(int id) {
 
 void Editor::reload() {
     const std::string path = watch_.path();
-    if (path.empty() || !load(path))
+    if (path.empty() || !load(path, true))
         MessageBeep(MB_OK);
 }
 
@@ -4507,7 +4526,7 @@ void Editor::check_files() {
     // window was not reading the report: reload_due() reads it again and
     // gives only the file that still plays.
     if (const auto path = watch_.reload_due([this] { refresh(); }))
-        load(*path);
+        load(*path, true);
 }
 
 // PLUG-118: Copy Diagnostics, from its own button or the problem's fix

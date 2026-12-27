@@ -886,6 +886,16 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                              "Choose the list again in a plug-in format that takes more channels, "
                              "or remove the entry from the list."},
                         request, nullptr, std::nullopt);
+        // EDGE-4, EDGE-20: nothing plays a bank, output settings or "Never
+        // play unfiltered sound" yet, so a state that holds one is refused
+        // rather than played without it (a lost mute could harm a tweeter).
+        // No reader an adapter calls returns one (plugin_state_version).
+        if (state.bank || state.outputs || state.never_unfiltered)
+            refuse(HostFailureKind::state_newer,
+                   {.problem = "it holds filters to compare, output settings or speaker protection "
+                               "that this version of Convolver cannot apply",
+                    .fix = "Update Convolver to load it."},
+                   request, carried, std::nullopt);
         // PLUG-12: what is accepted is saved, so a filter the saved state
         // cannot hold is refused here, before it plays.
         if (next || list)

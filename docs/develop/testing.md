@@ -742,7 +742,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   unstorable names, nonzero padding, flag 8 before version 5 and cut-short
   names refused), state
   from a newer version told apart from damaged state, embedded configuration round trips, truncation, corrupt headers,
-  invalid coefficients and bounded decoding.
+  invalid coefficients and bounded decoding. [Version 7](plugin-state-format.md#version-7)
+  (EDGE-4, EDGE-20, EDGE-12) has its own cases: a wire fixture written word by
+  word that uses every field, the names read from the start alone, the
+  plug-ins' reader refusing it as newer, every truncation refused and every
+  changed bit refused or read back as itself, each rule of the slots and
+  outputs broken in turn, every field at its ends and figures past them,
+  impulses packed bit for bit (every 16-bit value, random 24-bit ones, and
+  samples no integer holds) and the size limit with every name at its longest.
 - `native.utilities`: little-endian byte order and bounds, exclusive binary file
   creation, Unicode paths, link/overwrite protection and competing creators.
 - `native.presets`: the [preset containers](plugin-state-format.md#preset-files) without any SDK: base64

@@ -569,11 +569,50 @@ void window(const std::filesystem::path& picture) {
             "Auto gain must be readable, read-only and current on selection");
     colours_follow_appearance(shown.settingValues[0]);
     check_delay(convolver::GainMode::no_clipping); // Hide Estimated's number this time.
+    const auto safe = c.report();
+    require(safe && safe->gain_played_db, "Clip-safe reports no gain");
+    handler.edits.clear();
     [mode selectItemAtIndex:0];
     [mode sendAction:mode.action to:mode.target];
+    // PLUG-119: Manual starts from the gain that played, one edit of each
+    // parameter, and says so until Gain changes.
     require(shown.settingValues[0].editable && shown.settingSliders[0].enabled &&
-                [shown.settingValues[0].stringValue isEqualToString:@"0"],
-            "the menu did not restore the editable Manual gain immediately");
+                std::abs(gain_db(c.getParamNormalized(gain_id)) - *safe->gain_played_db) < 1e-4 &&
+                p.settings().gain_mode == convolver::GainMode::set &&
+                handler.kinds(gain_id) == "bpe" && handler.kinds(gain_mode_id) == "bpe" &&
+                [shown.settingValues[1].stringValue isEqualToString:@"Taken from Clip-safe."],
+            "the menu did not make the calculated gain editable immediately: " +
+                text(shown.settingValues[0].stringValue) + ", " +
+                text(shown.settingValues[1].stringValue) + ", " + handler.kinds(gain_id));
+    c.setParamNormalized(gain_id, normalized_gain(0));
+    [shown refresh];
+    require([shown.settingValues[0].stringValue isEqualToString:@"0"] &&
+                shown.settingValues[1].stringValue.length == 0,
+            "a new Gain kept the note: " + text(shown.settingValues[1].stringValue));
+    // A file far too loud for 0 dB plays in Auto, and Reload leaves Manual.
+    {
+        const auto loud = folder / "loud.wav";
+        write_impulse_wav(loud, 48000, 1, 400, 400); // 46 dB at 0 Hz.
+        const int dirty = handler.dirty;
+        require([shown loadFile:@(loud.c_str())], "the loud file was refused");
+        [shown refresh];
+        require(mode.indexOfSelectedItem == 1 &&
+                    p.settings().gain_mode == convolver::GainMode::estimate &&
+                    [shown.settingValues[1].stringValue
+                        hasPrefix:@"Set to Auto: this filter would play about "],
+                "a loud file: " + text(shown.settingValues[1].stringValue));
+        c.setParamNormalized(gain_mode_id, 0.0);
+        [NSApp sendAction:shown.reloadItem.action to:shown.reloadItem.target from:nil];
+        [shown refresh];
+        require(mode.indexOfSelectedItem == 0 &&
+                    p.settings().gain_mode == convolver::GainMode::set &&
+                    c.getParamNormalized(gain_id) == normalized_gain(0),
+                "Reload changed Gain mode: " + text(shown.settingValues[1].stringValue));
+        require([shown loadFile:@(file.c_str())], "room.wav was refused");
+        [shown refresh];
+        std::filesystem::remove(loud); // From Recent Filters too.
+        handler.dirty = dirty;
+    }
     // PLUG-76: ordinary stereo bypass keeps the message collapsed and height
     // steady, Response's caption included, once the analysis has drawn it.
     {

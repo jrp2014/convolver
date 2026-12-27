@@ -1492,7 +1492,7 @@ void window(const fs::path& picture) {
         select_response_view(shown, views, 1);
     }
     show_workspace(shown, convolver::view::Workspace::speakers);
-    const auto manual = text(gain_box);
+    const auto manual = c.getParamNormalized(gain_id);
     choose_gain(1);
     const auto calculated = c.report();
     require(calculated && !calculated->gain_played.empty() &&
@@ -1500,9 +1500,14 @@ void window(const fs::path& picture) {
                 (GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && !IsWindowEnabled(gain),
             "automatic gain must be readable, current and read-only before the timer");
     choose_gain(0);
-    require(!(GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) && text(gain_box) == manual &&
-                IsWindowEnabled(gain),
-            "Manual must restore the editable gain immediately");
+    // PLUG-119: Manual starts from the gain that played.
+    require(!(GetWindowLongPtrW(gain_box, GWL_STYLE) & ES_READONLY) &&
+                std::abs(gain_db(c.getParamNormalized(gain_id)) - *calculated->gain_played_db) <
+                    1e-4 &&
+                IsWindowEnabled(gain) && text(gain_note).starts_with(L"Taken from Auto."),
+            "Manual must make the gain editable at the calculated one immediately: " +
+                utf8(text(gain_box)) + ", " + utf8(text(gain_note)));
+    c.setParamNormalized(gain_id, manual);
 
     // Reconnecting adopts the processor's values. This test host recorded
     // the earlier Gain and Mix edits without sending them in an audio block.
@@ -1510,9 +1515,9 @@ void window(const fs::path& picture) {
     const auto saved_mix = c.getParamNormalized(mix_id);
     choose_gain(1);
     check_delay(convolver::GainMode::no_clipping); // Hide Estimated's number this time.
+    choose_gain(0);
     c.setParamNormalized(gain_id, saved_gain);
     c.setParamNormalized(mix_id, saved_mix);
-    choose_gain(0);
 
     const auto active_tip = tip_text(shown, item(shown, win::status));
     require(!active_tip.empty() && active_tip != no_filter_tip,
@@ -2468,6 +2473,132 @@ void gain_note_in_opening_size() {
     require(view->removed() == kResultOk, "opening size: remove");
     view->release();
     DestroyWindow(host);
+    p.setActive(false);
+    p.disconnect(&c);
+    c.disconnect(&p);
+    c.terminate();
+    p.terminate();
+}
+
+// PLUG-119: a file chosen in the window that would play far too loud at the
+// default 0 dB turns Gain mode to Auto and says so under Gain; Manual chosen
+// there takes over the calculated gain and names the one it replaced; Reload
+// respects the user's Manual at 0 dB. Host changes do neither.
+void gain_from_the_window() {
+    HostApplication context;
+    Handler handler; // Outlive the controller and the view, which hold them.
+    Frame frame;
+    Processor p;
+    Controller c;
+    require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk &&
+                c.setComponentHandler(&handler) == kResultOk && p.connect(&c) == kResultOk &&
+                c.connect(&p) == kResultOk,
+            "window Gain: initialize");
+    SpeakerArrangement mono = SpeakerArr::kMono;
+    require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "window Gain: buses");
+    p.activateBus(kAudio, kInput, 0, true);
+    p.activateBus(kAudio, kOutput, 0, true);
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    require(p.setupProcessing(setup) == kResultOk && p.setActive(true) == kResultOk,
+            "window Gain: activate");
+    IPlugView* view = c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue && view->setFrame(&frame) == kResultTrue,
+            "window Gain: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "window Gain: attach");
+    pump();
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "window Gain: no window");
+    HWND note = setting(shown, 1, win::value), box = setting(shown, 0, win::value),
+         mode = setting(shown, 1, win::control);
+    const auto mix_top = [&] { return own_rect(setting(shown, 2, win::control)).top; };
+    const LONG opened_at = mix_top();
+    const auto expect = [&](convolver::GainMode expected, std::string_view starts,
+                            const std::string& what) {
+        tick(shown, win::refresh_timer);
+        const auto says = utf8(text(note));
+        require(SendMessageW(mode, CB_GETCURSEL, 0, 0) == static_cast<LRESULT>(expected) &&
+                    p.settings().gain_mode == expected &&
+                    (starts.empty() ? says.empty() : says.starts_with(starts)) &&
+                    (says.empty() || (IsWindowVisible(note) && fits(note))) &&
+                    mix_top() == opened_at,
+                "window Gain: " + what + ": mode " +
+                    std::to_string(SendMessageW(mode, CB_GETCURSEL, 0, 0)) + ", Gain " +
+                    utf8(text(box)) + ", note \"" + says + "\"");
+    };
+    const auto choose_mode = [&](WPARAM index) {
+        SendMessageW(mode, CB_SETCURSEL, index, 0);
+        SendMessageW(shown, WM_COMMAND,
+                     MAKEWPARAM(win::settings + win::setting_stride + win::control, CBN_SELCHANGE),
+                     reinterpret_cast<LPARAM>(mode));
+        pump();
+    };
+    const auto folder = fs::temp_directory_path() /
+                        ("convolver-vst3-gain-" + std::to_string(std::random_device{}()));
+    fs::create_directories(folder);
+    const auto loud = folder / "loud.wav", quiet = folder / "quiet.wav";
+    write_impulse_wav(loud, 48000, 1, 400, 400); // 46 dB at 0 Hz.
+    write_impulse_wav(quiet, 48000, 1, 8);
+    constexpr auto manual = convolver::GainMode::set, automatic = convolver::GainMode::estimate,
+                   safe = convolver::GainMode::no_clipping;
+
+    handler.edits.clear();
+    drop(shown, loud);
+    expect(automatic, "Set to Auto: this filter would play about ", "a loud file");
+    require(handler.kinds(gain_mode_id) == "bpe" && handler.kinds(gain_id).empty(),
+            "window Gain: a loud file told the host " + handler.kinds(gain_mode_id));
+
+    // Manual takes over what Auto played, at 0 dB before: no old value named.
+    const auto calculated = c.report()->gain_played_db;
+    require(calculated && *calculated < -12, "window Gain: no calculated gain");
+    handler.edits.clear();
+    choose_mode(0);
+    expect(manual, "Taken from Auto.", "Manual after Auto");
+    const auto gain = [&] { return gain_db(c.getParamNormalized(gain_id)); };
+    require(text(note) == L"Taken from Auto." && std::abs(gain() - *calculated) < 1e-4 &&
+                gain() <= *calculated && handler.kinds(gain_id) == "bpe" &&
+                handler.kinds(gain_mode_id) == "bpe" && IsWindowEnabled(box),
+            "window Gain: Manual after Auto took " + std::to_string(gain()) + ", note \"" +
+                utf8(text(note)) + "\"");
+    // The next change of Gain ends the note.
+    c.setParamNormalized(gain_id, normalized_gain(-6));
+    expect(manual, "", "a new Gain");
+
+    // From Clip-safe with a Manual gain of the user's own.
+    choose_mode(2);
+    choose_mode(0);
+    expect(manual, "Taken from Clip-safe. Your earlier Manual gain was \u22126.0 dB.",
+           "Manual after Clip-safe");
+    require(gain() < -20, "window Gain: Clip-safe's gain was not taken: " + std::to_string(gain()));
+    // Another filter ends the note, and a Gain the user set stays.
+    const double set = gain();
+    drop(shown, quiet);
+    expect(manual, "", "another file");
+    drop(shown, loud);
+    expect(manual, "", "a loud file with a Gain of the user's own");
+    require(gain() == set, "window Gain: a file changed Gain");
+
+    // The host's own menu leaves Gain alone, and Reload the user's 0 dB.
+    c.setParamNormalized(gain_mode_id, 1.0);
+    expect(safe, "Plays far quieter than music needs: ", "Clip-safe from the host");
+    c.setParamNormalized(gain_id, normalized_gain(0));
+    c.setParamNormalized(gain_mode_id, 0.0);
+    expect(manual, "", "Manual from the host");
+    require(gain() == 0, "window Gain: the host's Manual changed Gain");
+    SendMessageW(shown, WM_COMMAND, MAKEWPARAM(win::menu_reload, 0), 0);
+    pump();
+    expect(manual, "", "Reload at 0 dB");
+    // Chosen again, it is a new choice.
+    drop(shown, loud);
+    expect(automatic, "Set to Auto: ", "the loud file chosen again");
+
+    require(view->removed() == kResultOk, "window Gain: remove");
+    view->release();
+    DestroyWindow(host);
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    convolver::forget_recent_files();
     p.setActive(false);
     p.disconnect(&c);
     c.disconnect(&p);
@@ -3707,6 +3838,7 @@ int main(int argc, char** argv) {
         step("plot_options", [&] { plot_options(picture); });
         step("radio_keys", radio_keys);
         step("gain_note_in_opening_size", gain_note_in_opening_size);
+        step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);
         std::cout << "VST3 window checks passed\n";
     } catch (const std::exception& e) {

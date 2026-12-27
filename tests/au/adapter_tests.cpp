@@ -1708,13 +1708,13 @@ void wider_inputs() {
 
 using ::convolver::test::write_impulse_wav;
 
-bool choose(Unit& unit, const std::string& path) {
+bool choose(Unit& unit, const std::string& path, AudioUnitPropertyID property = au::load_property) {
     const auto value =
         CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(path.data()),
                                 static_cast<CFIndex>(path.size()), kCFStringEncodingUTF8, false);
     check(value ? noErr : -1, "file path string");
-    const auto status = AudioUnitSetProperty(unit.get(), au::load_property, kAudioUnitScope_Global,
-                                             0, &value, sizeof value);
+    const auto status =
+        AudioUnitSetProperty(unit.get(), property, kAudioUnitScope_Global, 0, &value, sizeof value);
     CFRelease(value);
     return status == noErr;
 }
@@ -1877,6 +1877,51 @@ void chosen_preset() {
             "a damaged preset");
     refused(write_bytes(folder / "empty.vstpreset", presets::vst3_preset({})), "holds no filter",
             "a preset with no filter");
+    std::filesystem::remove_all(folder);
+}
+
+// PLUG-119: a file chosen in the window that is far too loud for the default
+// 0 dB turns the Gain mode parameter to Auto (Estimated); the same file read
+// again, a Gain or Gain mode of the user's own and a preset with its own
+// settings leave it.
+void chosen_loud_file() {
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-chosen-loud");
+    const auto wav = (folder / "loud.wav").string();
+    write_impulse_wav(wav, 48000, 2, 400, 400); // 46 dB at 0 Hz.
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "formats");
+    check(unit.initialize(), "initialization");
+    static_cast<void>(steady_output(unit, 1));
+    const auto expect = [&](float gain, float mode, const std::string& what) {
+        const auto now = parameter(unit, au::gain_parameter);
+        const auto plays = parameter(unit, au::gain_mode_parameter);
+        require(now == gain && plays == mode,
+                what + ": Gain " + std::to_string(now) + " dB, Gain mode " + std::to_string(plays));
+    };
+    require(choose(unit, wav), "a loud file was refused");
+    expect(0, 1, "a loud file");
+    const auto note = au_test::report(unit).gain_note;
+    require(note.starts_with("Set to Auto: this filter would play about "),
+            "a loud file: the note says \"" + note + "\"");
+    set_parameter(unit, au::gain_mode_parameter, 0);
+    require(choose(unit, wav, au::reload_property), "the loud file read again was refused");
+    expect(0, 0, "the loud file read again");
+    set_parameter(unit, au::gain_parameter, -40);
+    require(choose(unit, wav), "a loud file with a Gain set was refused");
+    expect(-40, 0, "a loud file with a Gain set");
+    set_parameter(unit, au::gain_parameter, 0);
+    set_parameter(unit, au::gain_mode_parameter, 2);
+    require(choose(unit, wav), "a loud file in Clip-safe was refused");
+    expect(0, 2, "a loud file in Clip-safe");
+    auto preset = unit.saved();
+    preset.settings = HostSettings{};
+    require(choose(unit, write_bytes(folder / "loud.vstpreset", presets::vst3_preset(preset))),
+            "a loud preset was refused");
+    expect(0, 0, "a preset with its own settings");
+    preset.settings.reset();
+    require(choose(unit, write_bytes(folder / "plain.vstpreset", presets::vst3_preset(preset))),
+            "a loud preset without settings was refused");
+    expect(0, 1, "a preset without settings");
     std::filesystem::remove_all(folder);
 }
 
@@ -3095,6 +3140,7 @@ int main(int argc, char** argv) {
             {"settings_in_diagnostics", settings_in_diagnostics},
             {"wider_inputs", wider_inputs},
             {"chosen_preset", chosen_preset},
+            {"chosen_loud_file", chosen_loud_file},
             {"preset_name_heading", preset_name_heading},
             {"report_count", report_count},
             {"meters_property", meters_property},
