@@ -86,7 +86,7 @@ Fitted alongside the phases above without resuming cosmetic deduplication
 
 | Item | What remains | Waits for / note |
 | --- | --- | --- |
-| **PLUG-104**, **PLUG-106**, **VST3-41** | Split `host_report.cpp` (assembly, codec, text), reuse idle `FileWatch` worker, make `Bridges::table()` teardown-safe | Genuine lifetime and boundary fixes from the 19 December review |
+| **PLUG-104** | Split `host_report.cpp` (assembly, codec, text) | A genuine boundary fix from the 19 December review |
 | **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
 | **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics |
 
@@ -294,12 +294,6 @@ plus active CI checks and passive flake watches.
 - [ ] **PLUG-104 — Report assembly, codec and text apart.** Separate
   `host_report.cpp`'s report assembly, Audio Unit byte codec and text
   formatting with audio, state and messages unchanged.
-- [ ] **PLUG-106 — Reuse a healthy file-check worker.** Reuse an idle
-  `FileWatch` worker instead of spawning a new thread per selection, keeping
-  the unload join.
-- [ ] **VST3-41 — The bridge table at unload.** Show `Bridges::table()`
-  teardown order safe or make it `Immortal` (and check `fft_setup_cache.hpp`
-  teardown safety alongside it).
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Compare
   macOS runner-minutes and post-merge platform failures after a few weeks
   under CI-84 (from 6 December 2026) so jrp can keep, widen or drop the scope.

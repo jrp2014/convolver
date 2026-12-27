@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -59,6 +60,39 @@ void check_product_order(std::size_t n, const convolver::detail::Kernels& kernel
         throw std::runtime_error("spectrum order changed convolution at length " +
                                  std::to_string(n));
 }
+
+// VST3-41: a host's object built before the first transform and destroyed
+// after static destruction has closed the setup cache (an exit handler that
+// releases its plug-ins late, or prepares a filter): a transform made before
+// still runs, and a new one of a length the cache had held is built again.
+struct LateTransforms {
+    std::unique_ptr<convolver::detail::RealFft> kept;
+    LateTransforms() = default;
+    LateTransforms(const LateTransforms&) = delete;
+    LateTransforms& operator=(const LateTransforms&) = delete;
+    ~LateTransforms() {
+        if (!kept)
+            return;
+        try {
+            round_trip(*kept, kept_length);
+            convolver::detail::RealFft again(cached_length);
+            round_trip(again, cached_length);
+        } catch (const std::exception& e) {
+            std::cerr << "after static destruction: " << e.what() << '\n';
+            std::_Exit(1);
+        }
+    }
+    static constexpr std::size_t kept_length = 256, cached_length = 1024;
+    static void round_trip(convolver::detail::RealFft& fft, std::size_t n) {
+        std::vector<float> input(n);
+        for (std::size_t i = 0; i < n; ++i)
+            input[i] = float(std::sin(double(i) * .13));
+        std::copy(input.begin(), input.end(), fft.time());
+        fft.forward();
+        check_round_trip(fft, input);
+    }
+};
+LateTransforms late_transforms; // NOLINT(cert-err58-cpp): built before main, on purpose.
 
 int main() {
     try {
@@ -251,6 +285,9 @@ int main() {
             if (&convolver::detail::kernels() != &convolver::detail::baseline_kernels())
                 check_product_order(n, convolver::detail::baseline_kernels());
         }
+        late_transforms.kept =
+            std::make_unique<convolver::detail::RealFft>(LateTransforms::kept_length);
+        const convolver::detail::RealFft cached(LateTransforms::cached_length);
         std::cout << "FFT layout, DC/Nyquist, direct DFT and normalization passed\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

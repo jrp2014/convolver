@@ -70,10 +70,7 @@ void entries(const fs::path& folder) {
             // Equal counts, and Logic's Mono -> Stereo (1 in, 2 out).
             for (const auto& [inputs, outputs] :
                  {std::pair<std::size_t, std::size_t>{1, 1}, {2, 2}, {6, 6}, {1, 2}}) {
-                HostLayout host;
-                host.sample_rate = rate;
-                host.inputs = inputs;
-                host.outputs = outputs;
+                const HostLayout host{rate, inputs, outputs};
                 auto start = filter.activation(host);
                 const std::string where = name + " at " + std::to_string(rate) + " Hz, " +
                                           std::to_string(inputs) + " in, " +
@@ -103,9 +100,7 @@ void entries(const fs::path& folder) {
             }
         }
         // A rate the examples leave out says so rather than playing.
-        HostLayout high;
-        high.sample_rate = 192000;
-        high.inputs = high.outputs = 2;
+        const HostLayout high{192000, 2, 2};
         require(filter.activation(high).failure.has_value(), name + " plays at 192000 Hz");
     }
 }
@@ -117,9 +112,7 @@ void exact(const fs::path& folder) {
     for (const auto* file : {"identity.txt", "echo.txt"}) {
         auto filter = load(folder / file);
         for (const int rate : rates) {
-            HostLayout host;
-            host.sample_rate = rate;
-            host.inputs = host.outputs = 1;
+            const HostLayout host{rate, 1, 1};
             const auto start = filter.activation(host);
             require(start.entry.has_value(), std::string(file) + ": nothing plays");
             const auto& taps = (*filter.list())[*start.entry].filter->paths.at(0).impulse;

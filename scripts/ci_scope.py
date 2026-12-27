@@ -1085,10 +1085,12 @@ def carried_from(workflow, event, payload):
     return sorted(paths), base
 
 
-def changed_between(repository, old, new):
+def changed_between(repository, old, new, *, api=None):
     """The files changed from commit old to commit new (both names of a
     rename), or why they cannot be listed."""
-    comparison = github(f'/repos/{repository}/compare/{old}...{new}')
+    if api is None:
+        api = github
+    comparison = api(f'/repos/{repository}/compare/{old}...{new}')
     if comparison.get('status') not in ('ahead', 'identical'):
         return f'{old[:12]} is not an ancestor of {new[:12]}'
     files = comparison.get('files') or []

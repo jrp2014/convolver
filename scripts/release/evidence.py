@@ -259,24 +259,16 @@ def platform_files(candidate):
     return {record['id']: [record['artifact'], *record.get('installers', [])] for record in candidate['platforms']}
 
 
-def latest_jobs(repository, run_id, gh):
-    """The jobs of the run's latest attempt, paged by hand (--paginate can
-    stop after the first page)."""
+def run_jobs(repository, run_id, gh, *, all_attempts_of=None):
+    """The latest jobs, or every attempt of one named job. Page by hand
+    because --paginate can stop after the first page."""
+    attempts = 'latest' if all_attempts_of is None else 'all'
+    endpoint = f'repos/{repository}/actions/runs/{run_id}/jobs?filter={attempts}&per_page=100'
     jobs = []
     for page in range(1, 11):
-        reply = json.loads(gh(f'repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page={page}'))
-        jobs += reply['jobs']
-        if len(reply['jobs']) < 100:
-            break
-    return jobs
-
-
-def all_attempts(repository, run_id, gh, name):
-    jobs = []
-    for page in range(1, 11):
-        reply = json.loads(gh(f'repos/{repository}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}'))
-        jobs += [job for job in reply['jobs'] if job['name'] == name]
-        if len(reply['jobs']) < 100:
+        found = json.loads(gh(f'{endpoint}&page={page}'))['jobs']
+        jobs.extend(job for job in found if all_attempts_of is None or job['name'] == all_attempts_of)
+        if len(found) < 100:
             break
     return jobs
 
@@ -606,7 +598,7 @@ def main(argv=None):
     tag = run['head_branch']
     if run['event'] != 'workflow_dispatch' or not re.fullmatch(r'v\d+\.\d+\.\d+', tag or ''):
         parser.error(f'run {args.run_id} was not started by hand on a vX.Y.Z tag ({run["event"]} on {tag})')
-    jobs = latest_jobs(args.repository, args.run_id, gh_api)
+    jobs = run_jobs(args.repository, args.run_id, gh_api)
     if args.clean_machines_left:
         machines = json.loads(args.clean_machines_left.read_text(encoding='utf-8'))
         ran = (
@@ -633,7 +625,7 @@ def main(argv=None):
     evidence, notes = draft(
         candidate, policy, run=run, jobs=jobs, tag_runs=tag_runs, machines=machines, smoke=smoke, record=record
     )
-    responsiveness = all_attempts(args.repository, args.run_id, gh_api, 'responsiveness')
+    responsiveness = run_jobs(args.repository, args.run_id, gh_api, all_attempts_of='responsiveness')
     text = report(
         candidate,
         notes,

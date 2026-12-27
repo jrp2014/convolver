@@ -233,6 +233,8 @@ def full_scale_dc_tests(exe, d):
     db = float(err.split('no-clip gain ')[1].split(' dB')[0])
     assert abs(db + 20 * math.log10(n)) < 1e-9, ('no-clip attenuates by the filter bound', err)
     *_, y = read_wave(out)
+    normalized = [v / n for v in expected]
+    within(y, normalized, 1e-5, 'no-clip float output follows the scaled running sum')
     peak = max(abs(v) for v in y)
     assert 1 - 1e-5 <= peak <= 1 + 2**-16, ('no-clip keeps full-scale input within full scale', peak)
     assert 'this input goes beyond full scale' not in err and 'The input goes beyond' not in err, (
@@ -244,9 +246,16 @@ def full_scale_dc_tests(exe, d):
             'the overshoot is named as rounding',
             err,
         )
-    for fmt in ('wav-pcm24', 'wav-pcm16'):
+    # Integer no-clip also reserves one step for rounding, another for
+    # default 16-bit dither and 2^-16 for convolution rounding (GAIN-3).
+    for bits, reserve in ((24, 1), (16, 2)):
+        fmt = f'wav-pcm{bits}'
         err = render(exe, ir, source, out, '--gain-db', 'no-clip', '--output-format', fmt)
         assert 'clipped' not in err, (f'no-clip keeps full-scale input from clipping in {fmt}', err)
+        code, width, channels, rate, samples = read_wave(out)
+        assert (code, width, channels, rate) == (1, bits, 1, RATE)
+        limit = (2 ** (bits - 1) - reserve) / (1 + 2**-16)
+        within(samples, [v * limit for v in normalized], 1e-5 + (reserve - 0.5) / limit, fmt)
 
 
 def subnormal_tail_tests(exe, d):

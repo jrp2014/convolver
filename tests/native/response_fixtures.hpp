@@ -37,8 +37,7 @@ inline Configuration mono(int rate, std::vector<float> taps) {
     return c;
 }
 
-// Exponentially decaying noise, ending in exact zeros (no noise floor) or
-// over steady noise `floor_db` below its start (-400: none).
+// Exponentially decaying noise over a steady floor. Even at -400 dB we draw noise scaled by 1e-20.
 inline std::vector<float> decaying_noise(int rate, double seconds, double rt60, double floor_db,
                                          unsigned seed = 11) {
     Noise noise(seed);

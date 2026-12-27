@@ -2,11 +2,23 @@
 #pragma once
 #include "convolver/engine.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace convolver::test {
+inline std::size_t duration_frames(double seconds, int rate) {
+    const double frames = seconds * rate;
+    // Use the exact exclusive bound: converting SIZE_MAX to double can round up.
+    if (rate <= 0 ||
+        !(frames >= 1 && frames < std::ldexp(1.0, std::numeric_limits<std::size_t>::digits)))
+        throw std::invalid_argument("duration must give at least one frame and fit in size_t");
+    return static_cast<std::size_t>(frames);
+}
+
 // Repeat the callback sizes, splitting at the end of the input so that
 // callbacks draining the tail get an empty input span.
 inline std::vector<float> run(Engine& engine, const std::vector<float>& input, std::size_t frames,
