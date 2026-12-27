@@ -10,9 +10,14 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+#include <cstddef>
 #include <cstring>
+#include <cwchar>
+#include <initializer_list>
 #include <iterator>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #ifdef _MSC_VER
 #pragma comment(lib, "shell32.lib")
@@ -73,6 +78,115 @@ void FileDialog::close() {
         dialog_ = nullptr;
         dialog->Close(HRESULT_FROM_WIN32(ERROR_CANCELLED));
     }
+}
+
+namespace {
+// The text dialog's template, in dialog units: its controls, described as the
+// resource compiler would.
+class Template {
+  public:
+    Template(short wide, short high) {
+        DLGTEMPLATE head{};
+        head.style = DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION |
+                     WS_SYSMENU;
+        head.cx = wide;
+        head.cy = high;
+        add(&head, sizeof head);
+        words({0, 0, 0}); // No menu, the dialog's own class, no title yet.
+        words({9});
+        text(L"Segoe UI");
+    }
+    // `type`: 0x80 a button, 0x81 an edit box, 0x82 a label.
+    void control(WORD type, WORD id, DWORD style, short x, short y, short wide, short high) {
+        bytes_.resize((bytes_.size() + 3) / 4 * 4);
+        DLGITEMTEMPLATE item{};
+        item.style = WS_CHILD | WS_VISIBLE | style;
+        item.x = x;
+        item.y = y;
+        item.cx = wide;
+        item.cy = high;
+        item.id = id;
+        add(&item, sizeof item);
+        words({0xFFFF, type, 0, 0}); // No text yet, no more data.
+        ++controls_;
+    }
+    const DLGTEMPLATE* get() {
+        std::memcpy(bytes_.data() + offsetof(DLGTEMPLATE, cdit), &controls_, sizeof controls_);
+        return reinterpret_cast<const DLGTEMPLATE*>(bytes_.data());
+    }
+
+  private:
+    void add(const void* from, std::size_t size) {
+        const auto* bytes = static_cast<const BYTE*>(from);
+        bytes_.insert(bytes_.end(), bytes, bytes + size);
+    }
+    void words(std::initializer_list<WORD> values) {
+        for (const WORD value : values)
+            add(&value, sizeof value);
+    }
+    void text(const wchar_t* value) {
+        add(value, (std::wcslen(value) + 1) * sizeof(wchar_t));
+    }
+    std::vector<BYTE> bytes_;
+    WORD controls_ = 0;
+};
+enum TextDialogPart : WORD { question = 10, box, help };
+} // namespace
+
+INT_PTR CALLBACK TextDialog::proc(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (message == WM_INITDIALOG) {
+        SetWindowLongPtrW(window, DWLP_USER, l);
+        auto& dialog = *reinterpret_cast<TextDialog*>(l);
+        dialog.window_ = window;
+        const Words& words = *dialog.words_;
+        SetWindowTextW(window, words.title.c_str());
+        SetDlgItemTextW(window, question, words.question.c_str());
+        SetDlgItemTextW(window, box, words.text.c_str());
+        SetDlgItemTextW(window, help, words.help.c_str());
+        SetDlgItemTextW(window, IDOK, words.button.c_str());
+        SetDlgItemTextW(window, IDCANCEL, L"Cancel");
+        SendDlgItemMessageW(window, box, EM_SETSEL, 0, -1);
+        return TRUE; // The focus to the first control that takes it, the box.
+    }
+    if (message != WM_COMMAND || (LOWORD(w) != IDOK && LOWORD(w) != IDCANCEL))
+        return FALSE;
+    if (LOWORD(w) == IDOK) {
+        auto& dialog = *reinterpret_cast<TextDialog*>(GetWindowLongPtrW(window, DWLP_USER));
+        const HWND edit = GetDlgItem(window, box);
+        std::wstring typed(static_cast<std::size_t>(GetWindowTextLengthW(edit)) + 1, L'\0');
+        typed.resize(static_cast<std::size_t>(
+            GetWindowTextW(edit, typed.data(), static_cast<int>(typed.size()))));
+        dialog.typed_ = std::move(typed);
+    }
+    EndDialog(window, LOWORD(w));
+    return TRUE;
+}
+
+TextDialog::Answer TextDialog::show(HWND owner, const Words& words) {
+    if (words_)
+        return {.opened = true, .text = {}}; // One at a time.
+    Template made(220, 74);
+    made.control(0x82, question, SS_LEFT | SS_NOPREFIX, 7, 7, 206, 9);
+    made.control(0x81, box, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 7, 19, 206, 13);
+    made.control(0x82, help, SS_LEFT | SS_NOPREFIX, 7, 35, 206, 9);
+    made.control(0x80, IDOK, BS_DEFPUSHBUTTON | WS_TABSTOP, 109, 53, 50, 14);
+    made.control(0x80, IDCANCEL, BS_PUSHBUTTON | WS_TABSTOP, 163, 53, 50, 14);
+    words_ = &words;
+    const INT_PTR chosen =
+        DialogBoxIndirectParamW(resources::own_module(), made.get(), GetAncestor(owner, GA_ROOT),
+                                &TextDialog::proc, reinterpret_cast<LPARAM>(this));
+    window_ = nullptr;
+    words_ = nullptr;
+    Answer answer;
+    answer.opened = chosen > 0;
+    if (chosen == IDOK)
+        answer.text = std::exchange(typed_, {});
+    return answer;
+}
+
+void TextDialog::close() {
+    if (window_)
+        PostMessageW(window_, WM_COMMAND, IDCANCEL, 0);
 }
 
 bool copy_text(HWND owner, const std::wstring& text) {

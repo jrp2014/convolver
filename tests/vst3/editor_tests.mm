@@ -773,15 +773,17 @@ void window(const std::filesystem::path& picture) {
 
     // PLUG-50: the file is now first under Recent in the Choose Filter menu
     // (after its title, Choose File…, Try an Example (PLUG-45), Reload, the
-    // automatic reload and a separator), and Reload, named for it, reads it
+    // automatic reload and what can be compared), and Reload, named for it, reads it
     // again.
     [shown updateFilterMenu];
     NSMenu* menu = shown.chooseButton.menu;
-    require(menu.numberOfItems >= 8 && [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
+    const NSInteger recent = [menu indexOfItemWithTitle:@"Recent Filters"];
+    require(recent > 5 && menu.numberOfItems > recent + 1 &&
+                [menu itemWithTitle:@"Compare With Another Filter…"] &&
+                [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
                 menu.itemArray[2] == shown.tryItem &&
-                [menu.itemArray[6].title isEqualToString:@"Recent Filters"] &&
-                [menu.itemArray[7].title hasPrefix:@"room.wav — "] &&
-                [menu.itemArray[7].toolTip isEqualToString:@(file.c_str())] &&
+                [[menu itemAtIndex:recent + 1].title hasPrefix:@"room.wav — "] &&
+                [[menu itemAtIndex:recent + 1].toolTip isEqualToString:@(file.c_str())] &&
                 [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent Filters"],
             "Choose Filter menu: " + text(menu.itemArray.lastObject.title));
     require(shown.reloadItem.enabled &&
@@ -904,8 +906,8 @@ void window(const std::filesystem::path& picture) {
     std::filesystem::remove(folder / "list.txt");
 
     [shown updateFilterMenu];
-    require([menu.itemArray[6].title isEqualToString:@"No Recent Filters"] &&
-                !menu.itemArray[6].enabled && menu.numberOfItems == 7,
+    require([menu.itemArray.lastObject.title isEqualToString:@"No Recent Filters"] &&
+                !menu.itemArray.lastObject.enabled,
             "a missing file in the Choose Filter menu");
 
     // This test runs outside a bundle, so the view has no folder to name.

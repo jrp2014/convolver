@@ -190,13 +190,14 @@ struct ResponseSource {
     ResponseAnalysis::State state = ResponseAnalysis::State::none;
     const FilterResponse* response = nullptr; // When ready.
     std::string failure;
-    std::string filter_name;         // As the window's heading gives it.
-    std::vector<HostOutput> outputs; // The report's, for speakers' names.
-    HostOutputs speakers;            // What the instance does with each output (EDGE-20).
-    double gain_db = 0;              // The gain the filter plays at.
-    bool gain_known = true;          // False while a Gain mode's figure is pending.
-    double mix = 1;                  // 0 to 1.
-    bool mix_applies = true;         // False without a dry signal (mix_note).
+    std::string filter_name;               // As the window's heading gives it.
+    std::vector<HostOutput> outputs;       // The report's, for speakers' names.
+    HostOutputs speakers;                  // What the instance does with each output (EDGE-20).
+    double gain_db = 0;                    // The gain the filter plays at.
+    bool gain_known = true;                // False while a Gain mode's figure is pending.
+    double matched_db = 0, matched_ms = 0; // EDGE-4: what a comparison adds to both.
+    double mix = 1;                        // 0 to 1.
+    bool mix_applies = true;               // False without a dry signal (mix_note).
     bool bypass = false;
 };
 // What both windows pass: the analysis's answer, the report (null without
