@@ -576,6 +576,11 @@ struct HostPlayback {
     // the moment it is chosen; it has no partner of its own. Null for one
     // filter alone.
     std::shared_ptr<const HostPlayback> partner{};
+    // EDGE-4: a filter left alone by the one it was compared with, with new
+    // `settings` in place of its offset and matching. Until the adapter gives
+    // them, it plays at the old settings and these decibels, so its level never
+    // jumps. Only for one of the filters held (HostProcessor::keep()).
+    std::optional<double> until_settings_db{};
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -701,6 +706,10 @@ enum class HostRequestKind {
     // playing plays on, and the settings apply only when the preset holds
     // them; bypass stays.
     chosen_file,
+    // EDGE-4: what the user did to the comparison in Convolver's window
+    // (edited_state()): filters this instance holds, or held, in other slots.
+    // Bypass stays, and each filter still came from where it came.
+    edited,
 };
 // A transient observation for the editor, never part of saved project state.
 // The times are tick counts used only for equality on the same host.
@@ -776,6 +785,11 @@ struct HostRequest {
     bool reloaded = false;
     // In files order, before the first read of each source.
     std::vector<HostFileStamp> stamps{};
+    // EDGE-4: a chosen_file for the slot compared with, which it fills or
+    // takes over; what plays plays on.
+    bool beside = false;
+    // EDGE-4: for `edited`, the settings before it, which Put Back restores.
+    std::optional<HostSettings> before{};
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved
@@ -941,6 +955,32 @@ struct HostChange {
     std::optional<bool> bypass;
 };
 
+// EDGE-4: how much later the filter compared arrives than the one that plays,
+// and what was compared, so that nothing is worked out twice.
+struct HostLag {
+    std::shared_ptr<const Configuration> first{}, other{};
+    HostLayout host{};
+    std::optional<double> ms{}; // None when they share no route.
+};
+// EDGE-4: what one side of a comparison plays at under the settings: the sum
+// of its gain, its own offset and what Match levels takes off.
+struct HostSideLevel {
+    std::optional<double> gain_db{}; // applied_gain_db(); 0 for No filter.
+    double offset_db = 0, match_db = 0;
+    std::optional<double> level_db{}; // Its loudness; none for a silent filter.
+    std::optional<double> total_db() const {
+        return gain_db ? std::optional(*gain_db + offset_db + match_db) : std::nullopt;
+    }
+};
+// EDGE-4: the comparison the user last removed a filter from.
+struct HostPutBack {
+    std::shared_ptr<const HostBank> bank;
+    std::string preset;                 // Its own name.
+    HostSettings settings;              // From before.
+    std::array<HostRequest, 2> sources; // Of the filter that played, and its partner's.
+    std::uint32_t removed = 0;          // Its letter.
+};
+
 // ROBUST-8: what HostFilter::activation() found for the host, which
 // HostFilter::activate() records once the processor built from `playback`
 // will play.
@@ -967,6 +1007,7 @@ struct HostActivation {
     };
     std::vector<Side> compared{};
     bool delays_known = false;
+    HostLag lag{};
 };
 
 // PERF-16: how long HostFilter::load() spent in each stage on the thread
@@ -1050,6 +1091,28 @@ class HostFilter {
     const HostBankHead& comparison() const noexcept {
         return comparison_;
     }
+    // Where partner() came from, as accepted() says of filter().
+    const HostRequest& partner_accepted() const noexcept {
+        return partner_ ? partner_->from : held_.from; // Only a partner's is set.
+    }
+    // How much later partner() arrives than filter(), in milliseconds, without
+    // Match timing; none without a partner, before the host's configuration is
+    // known, or when the two share no route or cannot play there.
+    std::optional<double> partner_lag_ms() const noexcept;
+    // What filter() and partner() play at under `settings`, as the processor
+    // works it out; the second is empty without a partner.
+    std::array<HostSideLevel, 2> levels(const HostSettings& settings,
+                                        std::size_t inputs) const noexcept;
+    // Why No filter cannot be compared with filter(), or empty.
+    Advice no_filter_refusal() const;
+    // What Put Back restores; null when there is nothing. An accepted load
+    // of anything else forgets it.
+    const HostPutBack* put_back() const noexcept {
+        return put_back_ ? &*put_back_ : nullptr;
+    }
+    // What this instance holds as a bank, whether or not saving needs one.
+    // Only with a filter. May throw std::bad_alloc.
+    std::shared_ptr<const HostBank> bank() const;
     // PERF-26: what a host saves now: filter(), the accepted preset name
     // with it, and failed(), without copying the filter.
     HostSnapshot snapshot() const;
@@ -1425,12 +1488,19 @@ class HostFilter {
         HostSlotHead slot;
         // Of the filter, or of each entry; empty without a filter.
         std::vector<HostLoudness> loudness;
-        Advice unsuited; // partner_unsuited().
+        Advice unsuited;  // partner_unsuited().
+        HostRequest from; // partner_accepted().
         void take(std::size_t entry_, bool true_stereo_) noexcept;
+        // No filter: `chosen` is the input unchanged, for the host's channels.
+        bool none() const noexcept {
+            return slot.kind == HostSlotHead::Kind::no_filter;
+        }
     };
     HeldFilter held_;
     std::optional<HeldFilter> partner_;
     HostBankHead comparison_;
+    HostLag lag_; // Empty for one filter alone.
+    std::optional<HostPutBack> put_back_;
     HostRequest accepted_; // The request that supplied held_.chosen.filter (or the saved failure).
     // offer_name(): the name offered last, and the identity of its filter.
     struct OfferedName {
@@ -1466,20 +1536,23 @@ class HostFilter {
     // EDGE-4: a filter chosen from a file as the bank it is saved in, when it
     // joins a comparison or keeps what its slot says; null when neither.
     std::shared_ptr<const HostBank> in_its_slot(HostState&, const HostRequest&) const;
-    // What a bank is saved from: this instance's slots.
-    std::shared_ptr<const HostBank> saved_bank() const;
     // Whether what is held needs a bank to be saved.
     bool in_a_bank() const noexcept;
-    // Chooses what the partner plays on `host`, or says why nothing.
-    static void fit_partner(HeldFilter& other, const HostLayout& host);
+    // Chooses what `other` plays on `host` beside `one`, or says why nothing,
+    // and of which kind that is.
+    static HostFailureKind fit_partner(HeldFilter& other, const HeldFilter& one,
+                                       const HostLayout& host, const char* name);
     // Says which filters of a playback() for `one` and `other` play already
     // (HostPlayback::playing, compared).
     void mark_held(HostPlayback&, const HeldFilter& one, const HeldFilter* other,
                    const HostLayout&) const;
     // Measures what comparing the two needs and no state gave: the loudness of
-    // each and, for Match timing, their delays. `timed`: both suit the host.
-    static void compare(HeldFilter& one, HeldFilter& other, HostBankHead&, const HostLayout&,
-                        bool timed);
+    // each, their lag and, for Match timing, their delays. `timed`: both suit
+    // the host.
+    static void compare(HeldFilter& one, HeldFilter& other, HostBankHead&, HostLag&,
+                        const HostLayout&, bool timed);
+    // The loudness of a held filter on `inputs` channels, or none.
+    static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
     // What a held filter plays: silence, at the filter's gain, unless it
     // `suits` the host.
     static HostPlayback side(const HeldFilter&, const HostBankHead&, const HostLayout&, bool suits);

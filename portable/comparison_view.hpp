@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+// EDGE-4: what a window shows of two filters compared and what a user's action
+// there means, apart from how a system draws it, so that every window says and
+// does the same. Control thread only (a window's main thread).
+#include "comparison_edit.hpp"
+#include "window_model.hpp"
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace convolver::view {
+
+// One side of the comparison. A filter keeps its side, whichever plays: the
+// one that does shows as a status, the other as the button that plays it.
+struct ComparisonSide {
+    std::uint32_t letter = 0;
+    bool plays = false;
+    bool enabled = false; // The button can be pressed.
+    std::string title;    // "✓ Playing B · two.wav", "Play A · one.wav"
+    std::string detail;   // "matched −1.6 dB · arrives 25.1 ms later"
+    std::string help;     // The tooltip: the name whole, and what the detail means.
+    std::string spoken;   // For screen readers.
+    bool operator==(const ComparisonSide&) const = default;
+};
+struct ComparisonContent {
+    bool shown = false; // Two filters are held; nothing below applies otherwise.
+    std::string question;
+    std::array<ComparisonSide, 2> sides;
+    bool match_levels = false;
+    // Shown only for filters 1 ms or more apart, or while it is on.
+    bool timing_shown = false, timing_enabled = false, match_timing = false;
+    std::string timing_help;
+    bool operator==(const ComparisonContent&) const = default;
+};
+// `waiting`: HostMeters::waiting at `sample_rate`, while a filter asked for is
+// still to be heard.
+ComparisonContent comparison_content(const HostWindowFacts&,
+                                     const std::optional<std::size_t>& waiting, int sample_rate);
+std::string match_levels_help();
+
+// What the line under it says once a second filter has come, until the user
+// does something with the comparison or closes the window.
+class ComparisonNote {
+  public:
+    // What the window has just read. The first reading never brings a note: a
+    // project opened with two filters needs none.
+    void read(const HostWindowFacts&);
+    // The user pressed something in the comparison.
+    void acted() {
+        note_.clear();
+    }
+    const std::string& text() const noexcept {
+        return note_;
+    }
+
+  private:
+    std::optional<bool> active_;
+    std::string note_;
+};
+
+// An item of the Choose Filter menu, after the one that chooses a file.
+struct ComparisonItem {
+    std::string title, help;
+    bool enabled = true, checked = false;
+    bool separated = false; // A line before it.
+    // What choosing it does: opens the file dialog for a filter to compare
+    // with; asks for a name, `edit.name` being the present one; asks
+    // clear_question(); or, with none of those, sends `edit`.
+    enum class Does : std::uint8_t { edit, choose_file, ask_name, ask_first } does = Does::edit;
+    ComparisonEdit edit{};
+    bool operator==(const ComparisonItem&) const = default;
+};
+// None without a filter, but for Put Back.
+std::vector<ComparisonItem> comparison_items(const HostWindowFacts&);
+// "Choose File…", or with two filters "Replace This Filter…".
+const char* choose_file_title(const HostWindowFacts&);
+
+// Before Clear Matching where Gain cannot take the offset.
+struct ClearQuestion {
+    std::string title, text, button;
+};
+ClearQuestion clear_question(const HostWindowFacts&);
+// What the window calls the dialog that asks for a slot's name.
+std::string name_question(const ComparisonItem&);
+// A name typed there: without spaces at either end; empty for the file's.
+std::string typed_slot_name(std::string_view text);
+
+// The note under Gain once a filter was kept at the level it was compared at:
+// "Gain is −1.1 dB, the level you compared at. It was 0.0 dB."
+std::string kept_gain_note(double gain_db, const HostSettings& before);
+} // namespace convolver::view

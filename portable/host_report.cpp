@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_report.hpp"
 #include "advice.hpp"
+#include "comparison_edit.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
 #include "gain_rules.hpp"
@@ -965,6 +966,78 @@ std::string mix_note(HostDrySignal dry) {
     return note;
 }
 
+namespace {
+bool no_filter(const HostSlotHead& s) noexcept {
+    return s.kind == HostSlotHead::Kind::no_filter;
+}
+// EDGE-4: why No filter cannot play, short enough for the button that would.
+std::string no_filter_reason(const HostFilter& filter, const Advice& refused) {
+    if (refused.empty())
+        return {};
+    return filter.outputs().never_unfiltered.value_or(false)
+               ? "Never play unfiltered sound is on."
+               : "Not for a crossover: unfiltered sound could reach a tweeter.";
+}
+// EDGE-4: HostWindowFacts::comparison.
+void fill_comparison(HostComparison& to, const HostFilter& filter, const HostReportFacts& facts) {
+    if (const auto* last = filter.put_back()) {
+        const auto& slots = last->bank->slots;
+        const auto gone = std::ranges::find(slots, last->removed, &HostSlot::letter);
+        if (gone != slots.end())
+            to.put_back = slot_title(*gone);
+    }
+    if (!filter.filter())
+        return;
+    to.can_compare = true;
+    const auto& plays = filter.slot();
+    const auto* other = filter.partner();
+    const auto levels = filter.levels(facts.settings, facts.host ? facts.host->inputs
+                                                                 : filter.filter()->input_channels);
+    if (!other) {
+        to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
+        if (plays.offset_db != 0) {
+            to.own_offset_db = plays.offset_db;
+            const auto total = levels[0].total_db();
+            to.clearing_is_louder = !total || *total < min_gain_db || *total > max_gain_db;
+        }
+        return;
+    }
+    to.active = true;
+    if (!no_filter(plays) && !no_filter(*other))
+        to.no_filter_refused = no_filter_reason(filter, filter.no_filter_refusal());
+    to.match_levels = filter.comparison().match_levels;
+    to.match_timing = filter.comparison().match_timing;
+    const auto lag = filter.partner_lag_ms();
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto& slot = i ? *other : plays;
+        auto& side = to.sides[(plays.letter < other->letter) == (i == 0) ? 0 : 1];
+        side.letter = slot.letter;
+        side.none = no_filter(slot);
+        side.title = slot_title(slot);
+        // A filter that came from a preset, or a project without its name.
+        if (!i && !side.none && slot.name.empty() && slot.source.empty())
+            if (auto name = filter_file_name(filter.accepted()); !name.empty())
+                side.title = std::move(name);
+        side.plays = i == 0;
+        side.reference = slot.reference;
+        side.silent = !levels[i].level_db;
+        side.reduction_db = levels[i].offset_db + levels[i].match_db;
+        side.total_db = levels[i].total_db();
+        if (lag && (i ? *lag > 0 : *lag < 0))
+            side.later_ms = std::abs(*lag);
+        if (to.match_timing && slot.delay_ms > 0)
+            side.delay_ms = slot.delay_ms;
+        if (i) {
+            const auto& unsuited = filter.partner_unsuited();
+            side.unavailable =
+                side.none ? no_filter_reason(filter, unsuited.empty() ? filter.no_filter_refusal()
+                                                                      : unsuited)
+                          : detail::as_sentence(unsuited.problem);
+        }
+    }
+}
+} // namespace
+
 HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     reports_built.fetch_add(1, std::memory_order_relaxed);
     // PLUG-27: a chosen filter awaiting validation is not judged against a
@@ -993,7 +1066,9 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     const auto& c = filter.filter();
     const auto& accepted = filter.accepted();
     if (c)
-        r.filter_name = heading_name(accepted, "Saved filter (no name)"); // DIAG-28
+        r.filter_name = accepted.preset.empty() && !filter.slot().name.empty()
+                            ? filter.slot().name
+                            : heading_name(accepted, "Saved filter (no name)"); // DIAG-28
     else
         r.filter_name = "No filter loaded";
     // EDGE-1, DIAG-54: before the host's settings are known, or while a kept
@@ -1030,7 +1105,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         r.filter_length = length.empty() ? r.filter_taps : "up to " + length;
         r.filter_identity = filter_identity_text(filter.saved_identity());
         r.filter_saved_name = filter_file_name(accepted);
-    } else if (c) {
+    } else if (c && !no_filter(filter.slot())) {
         r.filter_rate = std::to_string(c->sample_rate) + " Hz";
         r.filter_channels = arrow_ports(c->input_channels, c->output_channels);
         const auto taps = longest_taps(*c);
@@ -1137,6 +1212,12 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     r.gain_played = gain_played(facts.settings, filter.gains(), gains != nullptr);
     if (!r.gain_played.empty())
         r.gain_played_db = applied_gain_db(facts.settings, filter.gains());
+    // EDGE-4
+    fill_comparison(r.comparison, filter, facts);
+    r.manual_gain_db =
+        gains && filter.partner()
+            ? manual_takeover_db(filter, facts.settings, host ? host->inputs : c->input_channels)
+            : r.gain_played_db;
     r.mix_note = mix_note(dry); // PLUG-23 (dry_signal_rule()).
     r.sample_rate = host ? host->sample_rate : 0;
     r.latency_waits = latency_waits(facts);
@@ -1247,7 +1328,7 @@ std::string fact_text(const HostFact& f) {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 10; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 11; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -1493,6 +1574,21 @@ class ReportReader {
     std::string_view rest_;
 };
 
+template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) {
+    return io.flag(c.active) &&
+           std::ranges::all_of(c.sides,
+                               [&](auto& s) {
+                                   return io.number(s.letter) && s.letter < max_bank_slots &&
+                                          io.text(s.title) && io.flag(s.none) && io.flag(s.plays) &&
+                                          io.flag(s.reference) && io.flag(s.silent) &&
+                                          io.decibels(s.reduction_db) && io.decibels(s.total_db) &&
+                                          io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
+                                          io.text(s.unavailable);
+                               }) &&
+           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.can_compare) &&
+           io.text(c.no_filter_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
+           io.flag(c.clearing_is_louder);
+}
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.
 template <class Io, class Report> bool report_io(Io& io, Report& r) {
@@ -1510,6 +1606,7 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
            io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
            io.outputs(r.outputs) && io.speakers(r.speaker_settings) && io.text(r.outputs_note) &&
+           comparison_io(io, r.comparison) && io.decibels(r.manual_gain_db) &&
            io.text(r.log_path) && io.flag(r.log_written) && io.status(r.playback_status) &&
            io.text(r.refusal_advice);
 }

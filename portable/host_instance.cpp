@@ -319,6 +319,33 @@ OutputEdited HostInstance::edit_outputs(const OutputEdit& edit) {
     return {std::move(refused), changed};
 }
 
+HostInstance::Compared HostInstance::edit_comparison(const ComparisonEdit& edit,
+                                                     const HostSettings& chosen, bool bypassed,
+                                                     const HostLayout& now) {
+    const auto known = settling.known(now);
+    const auto channels = known             ? known->inputs
+                          : filter.filter() ? filter.filter()->input_channels
+                                            : now.inputs;
+    auto next = edited(filter, edit, chosen, channels);
+    Compared done;
+    done.refused = std::move(next.refused);
+    if (!next.state)
+        return done;
+    HostRequest request;
+    request.kind = HostRequestKind::edited;
+    request.before = chosen;
+    try {
+        done.installed = install(std::move(*next.state), request, now);
+    } catch (const std::exception& e) {
+        refuse(bypassed);
+        done.refused = detail::advice_of(e);
+        return done;
+    }
+    auto settings = done.installed->change.settings.value_or(chosen);
+    log_accepted(*done.installed, now, HostRequestKind::edited, settings, bypassed);
+    return done;
+}
+
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
     turned_down_db_.reset();
     if (auto* p = host())

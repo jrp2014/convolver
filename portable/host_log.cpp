@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "host_log.hpp"
 #include "bounded_read.hpp"
+#include "comparison_edit.hpp"
 #include "convolver_version.hpp"
 #include "decimal_text.hpp"
 #include "host_common.hpp"
@@ -339,9 +340,7 @@ std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout
 }
 
 std::string comparison_words(const HostFilter& filter) {
-    const auto name = [](const HostSlotHead& s) {
-        return std::string("slot ") + static_cast<char>('A' + s.letter);
-    };
+    const auto name = [](const HostSlotHead& s) { return "slot " + slot_letter(s.letter); };
     const auto named = [&](const HostSlotHead& s) {
         auto text = name(s);
         if (!s.name.empty())
@@ -382,6 +381,21 @@ std::string comparison_words(const HostFilter& filter) {
 std::string accepted_line(const HostFilter& filter, const std::optional<HostLayout>& known,
                           const HostLayout& current, HostRequestKind kind, HostLoadCheck check,
                           bool settings_applied, const HostSettings& settings, bool bypassed) {
+    // EDGE-4: what plays, and the request it came with, may be the same.
+    if (kind == HostRequestKind::edited)
+        return "The filters compared were changed in Convolver's window." +
+               (settings_applied
+                    ? " Settings now: " +
+                          settings_words(settings, dry_signal_rule(filter, known.value_or(current)),
+                                         filter.filter() ? &filter.gains() : nullptr) +
+                          "."
+                    : std::string()) +
+               (filter.filter() ? comparison_sentence(filter)
+                                : std::string(" No filter was kept, so the input plays.")) +
+               (filter.filter() && !filter.partner()
+                    ? " One filter plays alone: " + filter_words(*filter.filter()) + "."
+                    : std::string()) +
+               load_time_sentence(filter);
     auto line = loaded_line(filter, known);
     // Hosts may restore a project after starting the plug-in, so its
     // "Started at" line shows the settings from before (PLUG-26).

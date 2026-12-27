@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "comparison_edit.hpp"
 #include "convolver/host.hpp"
 #include "host_log.hpp"
 #include "host_settling.hpp"
@@ -326,6 +327,16 @@ class HostInstance {
     // What the user did to the outputs in a window, applied to the settings
     // held now and logged as the calls above are.
     OutputEdited edit_outputs(const OutputEdit&);
+    // EDGE-4: what the user did to the filters compared in a window, under the
+    // settings `chosen` in use, through install() and logged. Why it was
+    // refused, and what was installed, when it changed anything: the adapter
+    // then gives Installed::change to the processor and the host.
+    struct Compared {
+        Advice refused{};
+        std::optional<Installed> installed{};
+    };
+    Compared edit_comparison(const ComparisonEdit&, const HostSettings& chosen, bool bypassed,
+                             const HostLayout& now);
     // PLUG-64: a new Gain mode, logged (change_gain_mode()).
     void change_gain_mode(const HostSettings& chosen) noexcept;
     // PLUG-119: too_loud_db() of the accepted file, while the Gain mode it

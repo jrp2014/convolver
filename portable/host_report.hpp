@@ -91,6 +91,39 @@ struct HostOutput {
     bool operator==(const HostOutput&) const = default;
 };
 
+// EDGE-4: one of the two filters compared.
+struct HostCompared {
+    std::uint64_t letter = 0; // HostSlotHead::letter.
+    std::string title;        // slot_title()
+    bool none = false;        // No filter.
+    bool plays = false, reference = false;
+    bool silent = false; // It has no level to match.
+    // What its own offset and Match levels take off, and with its gain what it
+    // plays at; none for a gain it does not have.
+    std::optional<double> reduction_db, total_db;
+    // How much later its sound arrives than the other's, on that side alone,
+    // and what Match timing delays it by.
+    std::optional<double> later_ms, delay_ms;
+    std::string unavailable; // Why it cannot be played, or empty.
+    bool operator==(const HostCompared&) const = default;
+};
+// EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
+struct HostComparison {
+    bool active = false; // Two filters are held, in letter order:
+    std::array<HostCompared, 2> sides{};
+    bool match_levels = false, match_timing = false;
+    // Whether a filter is held that another can be compared with, and why not
+    // with No filter.
+    bool can_compare = false;
+    std::string no_filter_refused;
+    std::string put_back; // What Put Back restores; empty for nothing.
+    // Of one filter alone with an offset of its own, and whether it cannot go
+    // into Gain, so that clearing it makes the filter that much louder.
+    std::optional<double> own_offset_db;
+    bool clearing_is_louder = false;
+    bool operator==(const HostComparison&) const = default;
+};
+
 struct HostWindowFacts {
     // "Convolver 0.6.0, Audio Unit #2 in REAPER": which instance this is, in the
     // program that runs it (a host's separate plug-in process where it has one).
@@ -147,6 +180,9 @@ struct HostWindowFacts {
     // PLUG-55: the same gain as a number, for the dimmed Gain slider, so no
     // window parses gain_played back (jrp's review of 7bd024f).
     std::optional<double> gain_played_db;
+    // EDGE-4: the Gain that choosing Manual takes over: gain_played_db, or the
+    // one at which every filter compared stays as loud as it is.
+    std::optional<double> manual_gain_db;
     // Reference material for problem reports, smaller and folded away in
     // the window: the filter file and request, each output's routes
     // ("Out 1", PLUG-51), software, log.
@@ -157,6 +193,7 @@ struct HostWindowFacts {
     // load did to that which the user should know (HostFilter::outputs_note()).
     HostOutputs speaker_settings;
     std::string outputs_note;
+    HostComparison comparison;
     std::string log_path; // UTF-8; empty when there is none.
     // The two as one note, as the text report gives it ("Filter note").
     std::string filter_note() const {

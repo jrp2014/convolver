@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "comparison_view.hpp"
+#include "decimal_text.hpp"
+#include "host_common.hpp"
+#include "host_log.hpp"
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace convolver::view {
+namespace {
+using Kind = ComparisonEdit::Kind;
+constexpr double least_lag_ms = 1; // A smaller one is not heard as a skip.
+
+std::string decibels(double db) {
+    if (std::abs(db) < .05)
+        return "0.0 dB";
+    return detail::signed_text(detail::fixed_text(db, 1) + " dB");
+}
+std::string milliseconds(double ms) {
+    return detail::fixed_text(ms, 1) + " ms";
+}
+std::string called(const HostCompared& side) {
+    return slot_letter(static_cast<std::uint32_t>(side.letter)) + " · " + side.title;
+}
+bool apart(const HostCompared& side) {
+    return side.later_ms && *side.later_ms >= least_lag_ms;
+}
+const HostCompared& playing(const HostComparison& c) {
+    return c.sides[c.sides[0].plays ? 0 : 1];
+}
+} // namespace
+
+ComparisonContent comparison_content(const HostWindowFacts& facts,
+                                     const std::optional<std::size_t>& waiting, int sample_rate) {
+    ComparisonContent to;
+    const auto& c = facts.comparison;
+    if (!c.active)
+        return to;
+    to.shown = true;
+    to.question = c.sides[0].reference || c.sides[1].reference ? "Which correction do you prefer?"
+                                                               : "Which do you prefer?";
+    to.match_levels = c.match_levels;
+    to.match_timing = c.match_timing;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const auto& side = c.sides[i];
+        auto& s = to.sides[i];
+        s.letter = static_cast<std::uint32_t>(side.letter);
+        s.plays = side.plays;
+        s.enabled = !side.plays && side.unavailable.empty();
+        const auto name = called(side);
+        const auto when = side.plays ? plays_in_words(waiting, sample_rate) : std::string();
+        s.title = !side.plays    ? "Play " + name
+                  : when.empty() ? "✓ Playing " + name
+                                 : name + " " + when;
+        std::vector<std::string> words;
+        s.help = side.title;
+        if (side.reference) {
+            words.emplace_back("Uncorrected reference");
+            s.help += "\nThe reference: no room correction, crossover kept, as you marked it.";
+        }
+        if (!side.unavailable.empty()) {
+            words.push_back(side.unavailable);
+            s.help += "\n" + side.unavailable;
+        } else {
+            if (side.silent) {
+                words.emplace_back(c.match_levels ? "silent: not matched" : "silent");
+            } else if (c.match_levels && !c.sides[1 - i].silent && side.reduction_db) {
+                words.push_back("matched " + decibels(*side.reduction_db));
+                s.help += "\nMatch levels turns the louder filter down to the quieter one.";
+            } else if (side.total_db) {
+                words.push_back("plays at " + decibels(*side.total_db));
+            }
+            if (side.delay_ms)
+                words.push_back("delayed " + milliseconds(*side.delay_ms));
+            if (apart(side) && !c.match_timing)
+                words.push_back("arrives " + milliseconds(*side.later_ms) + " later");
+        }
+        s.detail = detail::joined(words, " · ");
+        s.spoken =
+            (side.plays ? when.empty() ? "Playing " + name : name + " " + when : "Play " + name) +
+            (words.empty() ? std::string() : ", " + detail::joined(words, ", "));
+        if (apart(side)) {
+            to.timing_shown = true;
+            to.timing_enabled = *side.later_ms <= max_slot_delay_ms;
+            to.timing_help =
+                slot_letter(s.letter) + " arrives " + milliseconds(*side.later_ms) + " later. " +
+                (to.timing_enabled
+                     ? "Match timing delays the other by as much, so that a switch skips and "
+                       "repeats nothing. A reverb's pre-delay is part of its sound: leave this off "
+                       "to judge it."
+                     : "Match timing delays a filter by 2 seconds at most.");
+        }
+    }
+    if (c.match_timing)
+        to.timing_shown = to.timing_enabled = true;
+    return to;
+}
+
+std::string match_levels_help() {
+    return "Turns the louder filter down to the quieter one, so that neither wins for being "
+           "louder. Only the filtered signal is matched: with Mix below 100% the two differ by "
+           "less.";
+}
+
+void ComparisonNote::read(const HostWindowFacts& facts) {
+    const auto& c = facts.comparison;
+    const bool came = active_ && !*active_ && c.active;
+    active_ = c.active;
+    if (!c.active)
+        note_.clear();
+    if (!came)
+        return;
+    note_ =
+        "Two filters are loaded: " + slot_letter(static_cast<std::uint32_t>(c.sides[0].letter)) +
+        " and " + slot_letter(static_cast<std::uint32_t>(c.sides[1].letter)) +
+        ". Click either to hear it.";
+    const auto& plays = playing(c);
+    const auto& other = c.sides[c.sides[0].plays ? 1 : 0];
+    if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05)
+        note_ += " " + slot_letter(static_cast<std::uint32_t>(plays.letter)) + " now plays " +
+                 detail::fixed_text(-lower, 1) + " dB lower, to match " +
+                 slot_letter(static_cast<std::uint32_t>(other.letter)) + ".";
+}
+
+const char* choose_file_title(const HostWindowFacts& facts) {
+    return facts.comparison.active ? "Replace This Filter…" : words::choose_file;
+}
+
+std::vector<ComparisonItem> comparison_items(const HostWindowFacts& facts) {
+    std::vector<ComparisonItem> items;
+    const auto& c = facts.comparison;
+    const auto add = [&](std::string title, std::string help, ComparisonEdit edit = {}) -> auto& {
+        ComparisonItem item;
+        item.title = std::move(title);
+        item.help = std::move(help);
+        item.edit = std::move(edit);
+        items.push_back(std::move(item));
+        return items.back();
+    };
+    if (c.can_compare) {
+        auto& file = add("Compare With Another Filter…",
+                         c.active ? "Replaces the filter that does not play, so you can compare "
+                                    "with another."
+                                  : "Adds a second filter, so you can switch between them.");
+        file.does = ComparisonItem::Does::choose_file;
+        file.separated = true;
+        if (!c.active || (!c.sides[0].none && !c.sides[1].none))
+            add("Compare With No Filter",
+                c.no_filter_refused.empty()
+                    ? "Lets you switch between the filter and your sound without it, at the same "
+                      "level."
+                    : c.no_filter_refused,
+                {.kind = Kind::no_filter})
+                .enabled = c.no_filter_refused.empty();
+    }
+    if (c.active) {
+        const auto& plays = playing(c);
+        const auto letter = static_cast<std::uint32_t>(plays.letter);
+        bool first = true;
+        if (!plays.none) {
+            auto& name = add("Rename " + slot_letter(letter) + "…",
+                             "Gives the filter that plays a name of your own.",
+                             {.kind = Kind::rename, .letter = letter, .name = plays.title});
+            name.does = ComparisonItem::Does::ask_name;
+            name.separated = std::exchange(first, false);
+            add("Mark " + slot_letter(letter) + " as Uncorrected Reference",
+                "For a filter that keeps the crossover and the speaker alignment and has no room "
+                "correction, which only you can know.",
+                {.kind = Kind::reference, .letter = letter, .on = !plays.reference})
+                .checked = plays.reference;
+        }
+        for (const auto& side : c.sides)
+            add("Remove " + called(side),
+                "Ends the comparison. The other filter plays on, as loud as it is now.",
+                {.kind = Kind::remove, .letter = static_cast<std::uint32_t>(side.letter)})
+                .separated = std::exchange(first, false);
+    }
+    if (c.own_offset_db) {
+        auto& clear = add("Clear Matching",
+                          "The filter still plays " + detail::fixed_text(-*c.own_offset_db, 1) +
+                              " dB below its Gain, from an earlier comparison. " +
+                              (c.clearing_is_louder ? "This ends that, so it plays louder."
+                                                    : "This moves that into Gain."),
+                          {.kind = Kind::clear_matching});
+        if (c.clearing_is_louder)
+            clear.does = ComparisonItem::Does::ask_first;
+    }
+    if (!c.put_back.empty())
+        add("Put Back " + c.put_back, "Restores the filter you removed, with Gain and Gain mode.",
+            {.kind = Kind::put_back});
+    return items;
+}
+
+ClearQuestion clear_question(const HostWindowFacts& facts) {
+    const auto louder = -facts.comparison.own_offset_db.value_or(0);
+    return {"Clear matching?",
+            "The filter will play " + detail::fixed_text(louder, 1) +
+                " dB louder. Gain cannot be set low enough to keep its level.",
+            "Clear Matching"};
+}
+
+std::string name_question(const ComparisonItem& item) {
+    return "Name for " + slot_letter(item.edit.letter) + ":";
+}
+
+std::string typed_slot_name(std::string_view text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos)
+        return {};
+    return std::string(text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1));
+}
+
+std::string kept_gain_note(double gain_db, const HostSettings& before) {
+    auto note = "Gain is " + decibels(gain_db) + ", the level you compared at. It was ";
+    note += before.gain_mode == GainMode::set        ? decibels(before.gain_db)
+            : before.gain_mode == GainMode::estimate ? "set to Auto"
+                                                     : "set to Clip-safe";
+    return note + ".";
+}
+} // namespace convolver::view

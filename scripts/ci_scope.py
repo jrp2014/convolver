@@ -532,6 +532,8 @@ FUZZED = (
     'portable/host_processor.cpp',
     'portable/host_report.cpp',
     'portable/host_report.hpp',
+    'portable/comparison_edit.cpp',  # The comparison's edits and names (EDGE-4).
+    'portable/comparison_edit.hpp',
     'portable/output_settings.cpp',
     'portable/output_settings.hpp',
     'portable/output_stage.hpp',

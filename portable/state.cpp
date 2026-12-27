@@ -919,9 +919,7 @@ template <class Slot> bool plain(const HostBankHead& bank, const std::vector<Slo
 }
 // EDGE-4: what a processor holds: one filter, or two to compare.
 template <class Slots> bool played(const Slots& slots) noexcept {
-    return std::size(slots) <= 2 && std::ranges::none_of(slots, [](const HostSlotHead& s) {
-               return s.kind == HostSlotHead::Kind::no_filter;
-           });
+    return std::size(slots) <= 2;
 }
 // Everything before the filter, or version 7's output settings, for both
 // decoders.

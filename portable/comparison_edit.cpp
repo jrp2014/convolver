@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "comparison_edit.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace convolver {
+namespace {
+using Kind = ComparisonEdit::Kind;
+constexpr char edit_encoding = 1; // The first byte; bump on any change.
+constexpr std::size_t edit_head = 4;
+
+ComparisonEdited refused(std::string problem, std::string fix) {
+    ComparisonEdited r;
+    r.refused.problem = std::move(problem);
+    r.refused.fix = std::move(fix);
+    return r;
+}
+ComparisonEdited gone() {
+    return refused("the filters Convolver compares have changed", "Look at the window again.");
+}
+// The channels of a slot's outputs, of the first entry of a list.
+const Configuration* configuration(const HostSlot& slot) {
+    return slot.list ? slot.list->front().filter.get() : slot.filter.get();
+}
+// `bank` as it is held after an edit, without what only two filters have once
+// one is alone.
+ComparisonEdited holding(HostBank bank, std::string preset) {
+    HostState state;
+    state.preset_name = std::move(preset);
+    if (bank.slots.size() == 1) {
+        auto& last = bank.slots.front();
+        if (!last.name.empty() && storable_preset_name(last.name))
+            state.preset_name = std::exchange(last.name, {});
+        last.name.clear();
+        last.preset_name = last.reference = false;
+        const auto letter = last.letter;
+        static_cast<HostBankHead&>(bank) = {};
+        bank.playing = letter;
+    }
+    if (!bank.delays_known)
+        for (auto& slot : bank.slots) {
+            slot.delay_ms = 0;
+            slot.entry = 0;
+        }
+    // Of filters accepted before, unchanged.
+    state.bank = std::make_shared<const HostBank>(std::move(bank));
+    state.validated_bank = state.bank;
+    ComparisonEdited r;
+    r.state = std::move(state);
+    return r;
+}
+// Puts the level of a filter that stays alone, `offset_db` below what Gain or
+// its Gain mode plays, into Gain, or leaves it as its own offset where Gain
+// cannot go. The settings to use, if they change.
+std::optional<HostSettings> into_gain(HostSlot& slot, const HostSideLevel& level, double offset_db,
+                                      HostSettings now) {
+    slot.offset_db = 0;
+    if (offset_db == 0)
+        return std::nullopt;
+    const auto total = level.gain_db ? std::optional(*level.gain_db + offset_db) : std::nullopt;
+    if (!total || *total < min_gain_db || *total > max_gain_db) {
+        slot.offset_db = offset_db;
+        return std::nullopt;
+    }
+    now.gain_db = *total;
+    now.gain_mode = GainMode::set;
+    return now;
+}
+
+ComparisonEdited without(const HostFilter& filter, std::uint32_t letter, const HostSettings& now,
+                         std::size_t inputs) {
+    auto bank = *filter.bank();
+    const auto levels = filter.levels(now, inputs);
+    std::erase_if(bank.slots, [&](const HostSlot& s) { return s.letter == letter; });
+    auto& kept = bank.slots.front();
+    const auto& level = levels[kept.letter == filter.slot().letter ? 0 : 1];
+    if (kept.kind == HostSlotHead::Kind::no_filter) {
+        // An empty instance, which plays its input as loud as it was.
+        ComparisonEdited r;
+        r.state.emplace();
+        r.state->settings = now;
+        r.state->settings->gain_db = std::max(min_gain_db, level.offset_db + level.match_db);
+        r.state->settings->gain_mode = GainMode::set;
+        r.state->settings->mix = 1;
+        return r;
+    }
+    auto settings = into_gain(kept, level, level.offset_db + level.match_db, now);
+    auto r = holding(std::move(bank), {});
+    r.state->settings = settings;
+    return r;
+}
+
+ComparisonEdited beside_no_filter(const HostFilter& filter) {
+    if (auto why = filter.no_filter_refusal(); !why.empty()) {
+        ComparisonEdited r;
+        r.refused = std::move(why);
+        return r;
+    }
+    auto bank = *filter.bank();
+    HostSlot none;
+    none.kind = HostSlotHead::Kind::no_filter;
+    auto preset = filter.accepted().preset;
+    if (const auto* other = filter.partner()) {
+        none.letter = other->letter;
+        std::erase_if(bank.slots, [&](const HostSlot& s) { return s.letter == none.letter; });
+    } else {
+        none.letter = bank.playing == 0 ? 1 : 0;
+        bank.partner = none.letter;
+        bank.match_levels = true;
+        if (auto& first = bank.slots.front(); first.name.empty() && !preset.empty()) {
+            first.name = std::exchange(preset, {});
+            first.preset_name = true;
+        }
+    }
+    bank.delays_known = false;
+    bank.slots.push_back(none);
+    std::ranges::sort(bank.slots, {}, &HostSlot::letter);
+    return holding(std::move(bank), std::move(preset));
+}
+
+ComparisonEdited reference(HostBank bank, std::size_t at, bool on, std::string preset) {
+    auto& slot = bank.slots[at];
+    if (slot.reference == on)
+        return {};
+    if (on) {
+        if (slot.kind == HostSlotHead::Kind::no_filter)
+            return refused("No filter cannot be the uncorrected reference",
+                           "Mark a filter that keeps the crossover and has no room correction.");
+        const auto* c = configuration(slot);
+        for (const auto& other : bank.slots)
+            if (const auto* o = configuration(other);
+                o && (o->output_channels != c->output_channels ||
+                      (o->channel_mask && c->channel_mask && o->channel_mask != c->channel_mask)))
+                return refused("the two filters are for different speakers, so one cannot be the "
+                               "other without correction",
+                               "Mark a filter with the same outputs.");
+        for (auto& other : bank.slots)
+            other.reference = false;
+    }
+    slot.reference = on;
+    return holding(std::move(bank), std::move(preset));
+}
+} // namespace
+
+std::string encode_comparison_edit(const ComparisonEdit& edit) {
+    return std::string{edit_encoding, static_cast<char>(edit.kind),
+                       static_cast<char>(std::min(edit.letter, 0xffU)), edit.on ? '\1' : '\0'} +
+           edit.name;
+}
+
+std::optional<ComparisonEdit> decode_comparison_edit(std::string_view bytes) {
+    if (bytes.size() < edit_head || bytes.size() > edit_head + max_preset_name_bytes ||
+        bytes[0] != edit_encoding || static_cast<unsigned char>(bytes[3]) > 1)
+        return std::nullopt;
+    const auto kind = static_cast<unsigned char>(bytes[1]),
+               letter = static_cast<unsigned char>(bytes[2]);
+    if (kind > static_cast<unsigned char>(Kind::put_back) || letter >= max_bank_slots)
+        return std::nullopt;
+    return ComparisonEdit{static_cast<Kind>(kind), letter, bytes[3] != 0,
+                          std::string(bytes.substr(edit_head))};
+}
+
+ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
+                        const HostSettings& now, std::size_t inputs) {
+    if (edit.kind == Kind::put_back) {
+        const auto* last = filter.put_back();
+        if (!last)
+            return refused("there is no filter to put back", "Choose it with Choose File.");
+        ComparisonEdited r;
+        r.state.emplace();
+        r.state->bank = last->bank;
+        r.state->validated_bank = last->bank;
+        r.state->preset_name = last->preset;
+        // Mix changed only where No filter was kept.
+        auto settings = now;
+        settings.gain_db = last->settings.gain_db;
+        settings.gain_mode = last->settings.gain_mode;
+        if (!filter.filter())
+            settings.mix = last->settings.mix;
+        r.state->settings = settings;
+        return r;
+    }
+    if (!filter.filter())
+        return gone();
+    if (edit.kind == Kind::no_filter) {
+        const auto none = [](const HostSlotHead& s) {
+            return s.kind == HostSlotHead::Kind::no_filter;
+        };
+        if (none(filter.slot()) || (filter.partner() && none(*filter.partner())))
+            return {};
+        return beside_no_filter(filter);
+    }
+    const auto preset = filter.accepted().preset;
+    if (edit.kind == Kind::clear_matching) {
+        if (filter.partner())
+            return gone();
+        if (filter.slot().offset_db == 0)
+            return {};
+        auto bank = *filter.bank();
+        auto& alone = bank.slots.front();
+        const auto level = filter.levels(now, inputs)[0];
+        auto settings = into_gain(alone, level, level.offset_db, now);
+        alone.offset_db = 0; // Out of Gain's range: the window said how much louder.
+        auto r = holding(std::move(bank), preset);
+        r.state->settings = settings;
+        return r;
+    }
+    if (!filter.partner())
+        return gone();
+    auto bank = *filter.bank();
+    if (edit.kind == Kind::match_levels || edit.kind == Kind::match_timing) {
+        auto& on = edit.kind == Kind::match_levels ? bank.match_levels : bank.match_timing;
+        if (on == edit.on)
+            return {};
+        on = edit.on;
+        if (edit.kind == Kind::match_timing) {
+            bank.delays_known = false;
+            if (edit.on && std::abs(filter.partner_lag_ms().value_or(0)) > max_slot_delay_ms)
+                return refused("the filters are more than 2 seconds apart",
+                               "Match timing delays a filter by 2 seconds at most.");
+        }
+        return holding(std::move(bank), preset);
+    }
+    const auto found = std::ranges::find(bank.slots, edit.letter, &HostSlot::letter);
+    if (found == bank.slots.end())
+        return gone();
+    switch (edit.kind) {
+    case Kind::play:
+        if (edit.letter == bank.playing)
+            return {};
+        if (auto why = filter.partner_unsuited(); !why.empty()) {
+            ComparisonEdited r;
+            r.refused = std::move(why);
+            return r;
+        }
+        if (found->kind == HostSlotHead::Kind::no_filter &&
+            filter.outputs().never_unfiltered.value_or(false)) {
+            ComparisonEdited r;
+            r.refused = filter.no_filter_refusal();
+            return r;
+        }
+        bank.partner = std::exchange(bank.playing, edit.letter);
+        return holding(std::move(bank), preset);
+    case Kind::rename: {
+        if (found->kind == HostSlotHead::Kind::no_filter)
+            return gone();
+        if (!edit.name.empty() && !storable_preset_name(edit.name))
+            return refused("the name cannot be used", "Use at most " +
+                                                          std::to_string(max_preset_name_bytes) +
+                                                          " bytes, without line breaks.");
+        if (found->name == edit.name)
+            return {};
+        found->name = edit.name;
+        found->preset_name = false;
+        return holding(std::move(bank), preset);
+    }
+    case Kind::reference: {
+        const auto at = static_cast<std::size_t>(found - bank.slots.begin());
+        return reference(std::move(bank), at, edit.on, preset);
+    }
+    case Kind::remove:
+        if (edit.letter == bank.playing)
+            if (auto why = filter.partner_unsuited(); !why.empty()) {
+                ComparisonEdited r;
+                r.refused = std::move(why);
+                return r;
+            }
+        return without(filter, edit.letter, now, inputs);
+    default:
+        return {};
+    }
+}
+
+std::string slot_letter(std::uint32_t letter) {
+    return std::string(1, static_cast<char>('A' + std::min<std::uint32_t>(letter, 25)));
+}
+
+std::string slot_title(const HostSlotHead& slot) {
+    if (slot.kind == HostSlotHead::Kind::no_filter)
+        return "No filter";
+    if (!slot.name.empty())
+        return slot.name;
+    return slot.source.empty() ? "Saved filter" : slot.source;
+}
+
+std::optional<double> manual_takeover_db(const HostFilter& filter, const HostSettings& now,
+                                         std::size_t inputs) noexcept {
+    const auto levels = filter.levels(now, inputs);
+    const auto* other = filter.partner();
+    const std::array none{filter.slot().kind == HostSlotHead::Kind::no_filter,
+                          other && other->kind == HostSlotHead::Kind::no_filter};
+    if (filter.comparison().match_levels && levels[0].level_db && levels[1].level_db &&
+        levels[0].gain_db && levels[1].gain_db) {
+        // Both are heard at the same level.
+        const auto heard = *levels[0].level_db + *levels[0].total_db();
+        std::optional<double> quietest;
+        for (std::size_t i = 0; i < 2; ++i)
+            if (const auto own = *levels[i].level_db + levels[i].offset_db;
+                !none[i] && (!quietest || own < *quietest))
+                quietest = own;
+        if (quietest)
+            return heard - *quietest;
+    }
+    return none[0] ? levels[1].gain_db : levels[0].gain_db;
+}
+} // namespace convolver
