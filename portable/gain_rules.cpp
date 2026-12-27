@@ -77,7 +77,11 @@ ManualGain manual_gain(GainMode from, const std::optional<double>& played_db, do
     }
     // As the box shows it: a Gain it writes as 0 was never set.
     if (std::isfinite(stored_db) && std::abs(stored_db) >= 0.05)
-        m.note += " Your earlier Manual gain was " + decibels(stored_db, 0) + ".";
+        // Shorter where the note has more to say: the longest note sets the
+        // room under Gain, which the window takes from the plot.
+        m.note += (*played_db > max_gain_db ? " Earlier Manual gain: "
+                                            : " Your earlier Manual gain was ") +
+                  decibels(stored_db, 0) + ".";
     return m;
 }
 

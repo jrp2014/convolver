@@ -679,6 +679,12 @@ void frame_tests() {
                                                                     std::string::npos;
                                                      }),
             "the Gain note's texts");
+    // PLUG-119: none of the window's own is longer than the gain note's
+    // longest, "No filtered sound…". On the Mac one more line under Gain, for
+    // a text of 84 characters, left the plot under its least height at 560 by 640.
+    for (const auto& t : gains)
+        require(std::ranges::count_if(t, [](char c) { return (c & 0xc0) != 0x80; }) <= 81,
+                "a note under Gain is too long: " + t);
     const auto mixes = mix_note_texts();
     require(mixes.size() == 5 && mixes.back() == mix_note(convolver::HostDrySignal::mismatch) &&
                 std::ranges::all_of(mixes,
@@ -794,8 +800,8 @@ void manual_gain_tests() {
             "the earlier gain only if it was set");
     const auto high = manual_gain(estimate, 27.31, -6);
     require(!high.refused && high.gain_db == 24.0 &&
-                high.note == "Stopped at 24 dB, below Auto's 27.3 dB. Your earlier Manual gain "
-                             "was \u22126.0 dB.",
+                high.note == "Stopped at 24 dB, below Auto's 27.3 dB. Earlier Manual gain: "
+                             "\u22126.0 dB.",
             "above Gain's range: " + high.note);
     require(manual_gain(safe, 24.0, 0).gain_db == 24.0 &&
                 manual_gain(safe, 24.0, 0).note == "Taken from Clip-safe." &&
