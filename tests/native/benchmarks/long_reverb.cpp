@@ -792,12 +792,11 @@ int check(const Options& o) {
                     std::this_thread::sleep_for(std::chrono::microseconds(20 * n));
                 pos += n;
             }
+            if (!std::all_of(out.begin(), out.end(), [](float v) { return std::isfinite(v); }))
+                throw std::runtime_error(c.name + ": non-finite output");
             double worst = 0;
-            for (std::size_t t = 0; t + latency < total && t < expected.size(); ++t) {
-                if (!std::isfinite(out[t + latency]))
-                    throw std::runtime_error(c.name + ": non-finite output");
+            for (std::size_t t = 0; t + latency < total && t < expected.size(); ++t)
                 worst = std::max(worst, std::abs(out[t + latency] - expected[t]));
-            }
             const double relative = worst / peak;
             const bool ok = relative < 1e-5;
             failures += ok ? 0 : 1;

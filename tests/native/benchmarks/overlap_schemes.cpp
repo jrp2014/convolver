@@ -168,6 +168,8 @@ bool check(std::mt19937& g) {
     }
     double ea = 0, es = 0;
     for (std::size_t n = 0; n < x.size(); ++n) {
+        if (!std::isfinite(ya[n]) || !std::isfinite(yb[n]))
+            return false;
         double ref = 0;
         for (std::size_t m = 0; m < ir.size() && m <= n; ++m)
             ref += static_cast<double>(ir[m]) * x[n - m];
