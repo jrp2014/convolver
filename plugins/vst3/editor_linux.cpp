@@ -806,6 +806,7 @@ void Editor::send_summary() {
     if (!o.manual_note.text().empty())
         summary.gain_mode.note = o.manual_note.text();
     summary.request = o.request;
+    summary.since = o.since_restore;
     summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
     summary.refused = o.refused;
     // What a screen reader is to say of this report, and of a load asked
@@ -815,9 +816,15 @@ void Editor::send_summary() {
     summary.said_count = o.reader.count();
     o.gain_takes = summary.gain.takes;
     o.mix_takes = summary.mix.takes;
-    // Gain, once a Gain mode sets it, takes no more of an edit that was open.
+    // A setting that takes no changes takes no more of an edit that was
+    // open: Gain once a Gain mode sets it, Mix once there is no dry
+    // signal. The window program lets go of the slider when it reads this
+    // and sends no end of its own. (Ending an edit tells the host, which
+    // may close the window.)
     if (!o.gain_takes)
         edits_.hold(static_cast<std::size_t>(window::Setting::gain));
+    if (opening_ && opening_->program && !opening_->mix_takes)
+        edits_.hold(static_cast<std::size_t>(window::Setting::mix));
     if (!opening_ || !opening_->program)
         return;
     std::string bytes = window::summary(summary);

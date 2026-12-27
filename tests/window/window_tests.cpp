@@ -494,6 +494,7 @@ void summaries() {
     s.said = "Loaded room “one”.wav";
     s.said_count = 7;
     s.refused = 3;
+    s.since = 0x0807060504030201u;
     require(read_summary(summary(s)) == s, "a summary does not come back as it went");
     require(!read_summary(summary(s).substr(0, 20)) && !read_summary(summary(s) + "x") &&
                 !read_summary(""),
@@ -863,6 +864,65 @@ void session_settings() {
     require(update.content, "the answer to entered text was not to be shown");
     update = tell();
     require(!update.content, "an unchanged summary was to be shown again");
+    // A new request number with a slider held, for a reason other than a
+    // restore (the plug-in has dealt with a file choice): the plug-in
+    // still takes the drag, so the slider stays under the user's hand.
+    // The drag keeps the number it began under.
+    session.slider_held(Setting::mix);
+    session.slider_moved(Setting::mix, 300'000);
+    require(sent({Setting::mix, Action::begin, 0, 0, {}}) &&
+                sent({Setting::mix, Action::move, 300'000, 0, {}}),
+            "a held slider's begin and move, before a restore");
+    const std::uint64_t began = s.request;
+    const auto sent_under = [&](std::uint64_t number, const Edit& e) {
+        return receive(ends[0], got) == Received::message &&
+               got == Message{Kind::edit, request(number, edit(e))};
+    };
+    ++s.request;
+    s.mix.position = 310'000;
+    update = tell();
+    require(session.shown().mix.position == 300'000,
+            "a held slider left the user's hand at a new request number that was no restore");
+    // A project restored with the slider held, which the plug-in says by
+    // the number it takes changes from: the slider shows what the
+    // restored project has, and what is left of the drag goes under the
+    // number it began with, which the plug-in drops.
+    ++s.request;
+    s.since = s.request;
+    s.mix.position = 700'000;
+    update = tell();
+    require(update.content && session.shown().mix.position == 700'000,
+            "a slider held across a restore did not show the restored project's position");
+    session.slider_moved(Setting::mix, 350'000);
+    session.slider_released(Setting::mix);
+    require(sent_under(began, {Setting::mix, Action::move, 350'000, 0, {}}) &&
+                sent_under(began, {Setting::mix, Action::end, 0, 0, {}}),
+            "the rest of a drag begun before a restore went under the restored project's "
+            "request number");
+    // A move made after that drag is a change to the restored project.
+    session.slider_moved(Setting::mix, 360'000);
+    require(sent({Setting::mix, Action::move, 360'000, 0, {}}),
+            "a move after the drag did not go under the newest request number");
+    update = tell();
+    // A hold whose release never came (the host took the window away
+    // under the pointer) is over at the next press under a newer number,
+    // which begins a change of its own; a second press under the same
+    // number is the same hold.
+    session.slider_held(Setting::mix);
+    session.slider_held(Setting::mix);
+    require(sent({Setting::mix, Action::begin, 0, 0, {}}), "held, for a release that never comes");
+    const std::uint64_t lost = s.request;
+    ++s.request;
+    update = tell();
+    session.slider_held(Setting::mix);
+    require(sent_under(lost, {Setting::mix, Action::end, 0, 0, {}}) &&
+                sent({Setting::mix, Action::begin, 0, 0, {}}),
+            "a press after a lost release did not begin a change under the newest number");
+    session.slider_released(Setting::mix);
+    require(sent({Setting::mix, Action::end, 0, 0, {}}) &&
+                receive(ends[0], got) == Received::nothing,
+            "the release of the hold that followed a lost one");
+    update = tell();
     // A setting that takes no changes sends none, and a hold of it ends.
     session.slider_held(Setting::gain);
     require(sent({Setting::gain, Action::begin, 0, 0, {}}), "held again");

@@ -368,11 +368,18 @@ that lasts:
   says so, and also when the program ends or is stopped, when the view
   is removed, and when the request number changes (the host hid the
   window or restored a project): a host is never left holding a gesture
-  for a window that has gone. A change made under an older request
-  number is discarded and logged, as a Bypass change is.
+  for a window that has gone. A change made under a request number
+  from before the last restore is discarded and logged, as a Bypass
+  change is.
 - **While the user holds a slider,** the program shows its own position
   for it and takes the box's text from the summaries that arrive; when
-  the edit ends it shows what the plug-in has, whatever that is.
+  the edit ends it shows what the plug-in has, whatever that is. A drag
+  keeps the request number it began under, and each summary says from
+  which number the plug-in takes changes (the last restore's): once
+  that is past the drag's, the slider shows what the plug-in has under
+  the user's hand, and what is left of the drag is discarded by the
+  plug-in as any change made before the restore is. A held slider
+  whose setting stops taking changes is let go by both sides at once.
 - **Text that is not a number is refused** by the plug-in, which tells
   the program so: the box shows the value again and the program sounds
   the desktop's bell, as the other windows beep. The answer to entered

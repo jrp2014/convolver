@@ -194,6 +194,7 @@ std::string summary(const Summary& s) {
     put_text(out, s.said, most_name);
     put(out, s.said_count);
     put(out, s.refused);
+    put_wide(out, s.since);
     return out;
 }
 
@@ -210,10 +211,11 @@ std::optional<Summary> read_summary(std::string_view payload) {
     if (!texts(s,
                [&](std::string& text, std::size_t most) { return get_text(rest, text, most); }) ||
         !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_menu(rest, s.gain_mode) ||
-        !get_menu(rest, s.latency) || !get_text(rest, s.said, most_name) || rest.size() != 8)
+        !get_menu(rest, s.latency) || !get_text(rest, s.said, most_name) || rest.size() != 16)
         return std::nullopt;
     s.said_count = get(rest);
     s.refused = get(rest.substr(4));
+    s.since = get_wide(rest.substr(8));
     return s;
 }
 

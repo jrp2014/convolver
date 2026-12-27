@@ -408,6 +408,14 @@ class Screen:
         except Exception:  # noqa: BLE001
             return ''
 
+    def along(self, node):
+        """How far along a slider is, as its own number (0 to 1000 in both window programs)."""
+        try:
+            node.clear_cache()
+            return self.atspi.Value.get_current_value(node)
+        except Exception:  # noqa: BLE001
+            return None
+
     def put(self, node, words):
         """Puts `words` into a box for text in one piece, as a paste does."""
         try:
@@ -631,8 +639,9 @@ def told(program, env, screen):
         ):
             payload += text(said.get(part, b''))
         # Its settings: two sliders (position in millionths, whether it
-        # takes changes, ten texts), two menus, then what to say and the
-        # counts of things said and of entries refused.
+        # takes changes, ten texts), two menus, then what to say, the
+        # counts of things said and of entries refused, and the request
+        # number the plug-in takes changes from.
         for name, unit, shown in ((b'Gain', b' dB', b'0.0'), (b'Mix', b'% wet', b'100')):
             payload += put(500000) + bytes([1])
             for part in (name, unit, b'', b'', shown, shown + unit, b'Drag.', b'Type.', b'', b''):
@@ -640,7 +649,7 @@ def told(program, env, screen):
         for name, entries in ((b'Gain mode', (b'Manual', b'Auto')), (b'Latency', (b'Zero', b'Low'))):
             payload += text(name) + text(b'Choose.') + text(b'') + text(b'')
             payload += put(len(entries)) + b''.join(text(entry) for entry in entries) + put(0)
-        payload += text(b'') + put(0) + put(0)
+        payload += text(b'') + put(0) + put(0) + put(0, 8)
         return put(2) + payload
 
     x11, display = xlib(env)
@@ -660,7 +669,7 @@ def told(program, env, screen):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(4))  # hello, and the messages' version.
+        ours.send(put(1) + put(5))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
@@ -2056,6 +2065,52 @@ def check(args, env, scratch, notes, host_libraries):
                 'after the plug-in did not take a change made before a restore',
             )
             require(one.state('bypass') == plays, 'a Bypass change made before a restore was applied')
+
+        # The host restores the project while the user drags Mix. The drag
+        # is over: the slider shows the restored project's Mix under the
+        # user's hand, and the rest of the drag and its release change
+        # nothing. A Ctrl-click after it is a change like any other, and
+        # the only one the host is told of after the restore.
+        one.done('set mix 50', 'host-set ')
+        wait_for(lambda: screen.along(mix) == 500, lambda: f"Mix's slider at 50: {screen.along(mix)}")
+        one.done('save', 'saved')
+        left, upper, width, height = pixels(mix)
+        middle = upper + height // 2
+        before = changes()
+        xdo('mousemove', str(left + width // 2), str(middle), 'mousedown', '1')
+        for step in range(1, 6):
+            xdo('mousemove', str(left + width // 2 + step * width // 20), str(middle))
+        wait_for(lambda: 60 < float(one.state('mix')) < 90, lambda: f'a drag to raise Mix: {one.last("state ")}')
+        wait_for(lambda: screen.along(mix) > 600, lambda: f"Mix's slider under the drag: {screen.along(mix)}")
+        one.done('restore', 'restored')
+        wait_for(lambda: one.state('mix') == '50.0', lambda: f'the restored Mix: {one.last("state ")}')
+        wait_for(
+            lambda: changes() == (before[0] + 1, before[1] + 1),
+            lambda: f'the restore to end the open change: {one.last("state ")}',
+        )
+        wait_for(
+            lambda: screen.along(mix) == 500,
+            lambda: f"Mix's slider to show the restored Mix under the user's hand, not {screen.along(mix)}",
+        )
+        for step in range(6, 9):
+            xdo('mousemove', str(left + width // 2 + step * width // 20), str(middle))
+        xdo('mouseup', '1')
+        # What the window sends next is answered after the rest of the
+        # drag: the slider then shows that change, wherever the hand left it.
+        enter(mix_box, '60')
+        wait_for(lambda: one.state('mix') == '60.0', lambda: f'Mix typed after the drag: {one.last("state ")}')
+        require(
+            changes() == (before[0] + 2, before[1] + 2),
+            f'the rest of a drag that a restore overtook changed the restored project: {one.last("state ")}',
+        )
+        wait_for(
+            lambda: screen.along(mix) == 600,
+            lambda: f"Mix's slider to follow its box after the drag's release, not {screen.along(mix)}",
+        )
+        xdo('mousemove', str(left + width // 4), str(middle), 'keydown', 'ctrl', 'click', '1', 'keyup', 'ctrl')
+        wait_for(lambda: one.state('mix') == '100.0', lambda: f'Ctrl-click to put Mix back: {one.last("state ")}')
+        wait_for(lambda: screen.along(mix) == 1000, lambda: f"Mix's slider at 100: {screen.along(mix)}")
+        xdo('mousemove', '5', '5')
 
         # The user drags the host's window larger, then smaller than the
         # window's least size, which the view corrects.

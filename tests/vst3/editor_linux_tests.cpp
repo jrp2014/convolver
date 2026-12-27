@@ -2865,6 +2865,31 @@ void gain_mode_from_host() {
     shut(view, host);
 }
 
+// Mix stops taking changes while the window's Mix slider is held (a load
+// fails with no filter kept, so there is no dry signal): the edit ends
+// then, since the window program lets go of the slider when it is told
+// and sends no end of its own, and the window is told so.
+void mix_held_without_dry() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit mix begin\nedit mix move 300000\n"
+                    "expect summary\nexpect summary\nnote held\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted held", 1, turn);
+    require(edits_of(plug, mix_id) == "bp", "the held slider's edit: " + edits_of(plug, mix_id));
+    require(script.last("settings ").find("! latency=") == std::string::npos,
+            "Mix took no changes before the load: " + script.last("settings "));
+    require(!plug.c.load_file(files.bad.string()), "the bad file was accepted");
+    script.wait([&] { return edits_of(plug, mix_id) == "bpe"; },
+                "the edit's end when Mix stopped taking changes", turn);
+    script.wait([&] { return script.last("settings ").find("! latency=") != std::string::npos; },
+                "the window told that Mix takes no changes", turn);
+    shut(view, host);
+}
+
 // What the window has a screen reader say (window::Said): the result of a
 // load asked for in the window, each time; a problem that arrives while
 // the window is open, once; and nothing for what the window opens with.
@@ -2992,6 +3017,7 @@ const std::map<std::string, void (*)()> cases{
     {"gain-held-by-mode", gain_held_by_mode},
     {"manual-from-window", manual_from_window},
     {"gain-mode-from-host", gain_mode_from_host},
+    {"mix-held-without-dry", mix_held_without_dry},
     {"bad-edit",
      [] {
          // An edit packet whose setting and action are neither's.

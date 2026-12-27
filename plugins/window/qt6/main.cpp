@@ -514,9 +514,11 @@ class Window final : public QWidget {
         // What a screen reader reads for the value, not the slider's steps.
         row.slider->setAccessibleDescription(text(shown.spoken));
         row.slider->setToolTip(text(shown.slider_help));
-        if (!row.slider->isSliderDown())
-            row.slider->setValue(static_cast<int>(
-                std::lround(shown.position / (convolver::window::whole / double(Slide::steps)))));
+        // Also under the user's hand: the session keeps a held slider
+        // where the user has it, and gives the plug-in's position once the
+        // drag is over for the plug-in (a restored project).
+        row.slider->setValue(static_cast<int>(
+            std::lround(shown.position / (convolver::window::whole / double(Slide::steps)))));
         row.slider->setEnabled(shown.takes);
         row.box->setAccessibleName(text(shown.name) + QStringLiteral(" value"));
         tell(row.box, text(shown.box_help));

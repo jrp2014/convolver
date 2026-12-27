@@ -24,7 +24,7 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 4;
+inline constexpr std::uint32_t protocol_version = 5;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
 inline constexpr std::size_t most_payload = 64 * 1024;
@@ -140,6 +140,11 @@ struct Summary {
     // Changes on opening, hiding the editor, restoring the project or
     // handling a file choice. Each request carries the number it saw.
     std::uint64_t request = 0;
+    // The oldest request number whose changes the plug-in still takes:
+    // the project was restored at that number, and a change made under
+    // an older one is dropped. The window lets go of a drag begun under
+    // an older number, and of no other.
+    std::uint64_t since = 0;
     bool bypass = false;
     std::string filter;      // The heading: the filter's name, or "No filter loaded".
     std::string description; // "2 in → 2 out · 48000 Hz · 1.37 s long"; empty without a filter.

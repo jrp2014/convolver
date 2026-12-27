@@ -98,13 +98,19 @@ Session::Update Session::read() {
         shown_.latency = summary->latency;
         shown_.said = summary->said;
         // A slider the user holds stays where the user has it, unless it
-        // no longer takes changes: then the hold is over.
+        // no longer takes changes: then the hold is over. Nor does it stay
+        // once the project has been restored since the drag began (the
+        // plug-in says from which request number it takes changes): the
+        // slider shows what the plug-in has, and what is left of the drag
+        // goes under the number it began with, which the plug-in drops.
+        // Another reason for a new number (a file choice dealt with)
+        // leaves the drag as it is, as the plug-in does.
         if (held_) {
             Slider* held = slider(*held_);
-            if (held && held->takes)
-                held->position = held_at_;
-            else
+            if (!held || !held->takes)
                 held_.reset();
+            else if (held_request_ >= summary->since)
+                held->position = held_at_;
         }
         // The answer to text entered in a box is shown even when it is
         // what the window showed before: the box then holds the user's
@@ -153,21 +159,25 @@ Slider* Session::slider(Setting setting) noexcept {
            : setting == Setting::mix ? &shown_.mix
                                      : nullptr;
 }
-void Session::send_edit(const Edit& edit) {
-    send(socket_, Kind::edit, request(request_, window::edit(edit)), Wait::for_room);
+void Session::send_edit(const Edit& edit, std::uint64_t number) {
+    send(socket_, Kind::edit, request(number, window::edit(edit)), Wait::for_room);
 }
 void Session::slider_held(Setting setting) {
     Slider* held = slider(setting);
     if (!held || !held->takes)
         return;
-    // Another slider's hold ends first: one change is open at a time.
-    if (held_ && *held_ != setting)
+    // Another slider's hold ends first: one change is open at a time. So
+    // does a hold of this one whose release never came (the host took
+    // the window away under the pointer) once the request number has
+    // moved on: this press begins a change under the number of now.
+    if (held_ && (*held_ != setting || held_request_ != request_))
         slider_released(*held_);
     if (held_)
         return;
     held_ = setting;
     held_at_ = held->position;
-    send_edit({setting, Edit::Action::begin, 0, 0, {}});
+    held_request_ = request_;
+    send_edit({setting, Edit::Action::begin, 0, 0, {}}, request_);
 }
 void Session::slider_moved(Setting setting, std::uint32_t position) {
     Slider* moved = slider(setting);
@@ -177,13 +187,14 @@ void Session::slider_moved(Setting setting, std::uint32_t position) {
     moved->position = position;
     if (held_ == setting)
         held_at_ = position;
-    send_edit({setting, Edit::Action::move, position, 0, {}});
+    send_edit({setting, Edit::Action::move, position, 0, {}},
+              held_ == setting ? held_request_ : request_);
 }
 void Session::slider_released(Setting setting) {
     if (held_ != setting)
         return;
     held_.reset();
-    send_edit({setting, Edit::Action::end, 0, 0, {}});
+    send_edit({setting, Edit::Action::end, 0, 0, {}}, held_request_);
 }
 void Session::slider_reset(Setting setting) {
     const Slider* one = slider(setting);
@@ -191,7 +202,7 @@ void Session::slider_reset(Setting setting) {
         return;
     if (held_ == setting)
         slider_released(setting);
-    send_edit({setting, Edit::Action::reset, 0, 0, {}});
+    send_edit({setting, Edit::Action::reset, 0, 0, {}}, request_);
 }
 void Session::entered(Setting setting, const std::string& text) {
     const Slider* one = slider(setting);
@@ -199,7 +210,7 @@ void Session::entered(Setting setting, const std::string& text) {
         return;
     // A text too long for a number is sent as far as a message takes it:
     // the plug-in refuses it as it would the whole.
-    send_edit({setting, Edit::Action::typed, 0, 0, text.substr(0, most_short)});
+    send_edit({setting, Edit::Action::typed, 0, 0, text.substr(0, most_short)}, request_);
     entered_ = true;
 }
 void Session::chosen(Setting setting, std::uint32_t entry) {
@@ -209,7 +220,7 @@ void Session::chosen(Setting setting, std::uint32_t entry) {
     if (!menu || entry >= menu->entries.size())
         return;
     menu->chosen = entry; // Until the plug-in says what it has, as for Bypass.
-    send_edit({setting, Edit::Action::choose, 0, entry, {}});
+    send_edit({setting, Edit::Action::choose, 0, entry, {}}, request_);
 }
 void Session::missed(const std::string& why) {
     send(socket_, Kind::missed, why.substr(0, most_payload), Wait::for_room);

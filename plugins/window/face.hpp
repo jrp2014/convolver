@@ -121,13 +121,18 @@ class Session {
     // The slider the user holds, with where the user has it.
     std::optional<Setting> held_;
     std::uint32_t held_at_ = 0;
+    // The request number the held slider's drag began under. The rest of
+    // the drag is sent under it, so that the plug-in drops a drag that a
+    // restored project has overtaken, as it drops every change made
+    // before the restore.
+    std::uint64_t held_request_ = 0;
     // The newest summary's counts; none before the first, which says
     // and sounds nothing for what happened before the window opened.
     std::optional<std::uint32_t> said_count_, refused_;
     // Text was entered in a box since the newest summary: the next one is
     // its answer, to be shown whatever it says.
     bool entered_ = false;
-    void send_edit(const Edit& edit);
+    void send_edit(const Edit& edit, std::uint64_t number);
     Slider* slider(Setting setting) noexcept;
 };
 } // namespace convolver::window
