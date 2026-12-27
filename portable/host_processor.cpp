@@ -299,12 +299,10 @@ struct HostProcessor::Impl {
     // is published, so this one is alive for update_gains().
     Prepared* latest = nullptr;
     std::atomic<Prepared*> pending{nullptr}, retired{nullptr};
-    // PLUG-119: the publication that brings a new Gain mode, and that mode
+    // PLUG-119: the publication that brings a new Gain mode, `brought_mode`
     // (bring_gain_mode()). One that replaces it while it waits has a higher
-    // number, and brings the mode instead. Manual is none: the mode has been
-    // chosen since (drop_brought_gain_mode()).
+    // number, and brings the mode instead.
     std::atomic<std::uint64_t> mode_waits_for{0};
-    std::atomic<GainMode> brought_mode{GainMode::set};
     // PERF-50: publications publish() replaced while still pending (the
     // control side writes), and filters retired (whoever retires them).
     // Every other publication is adopted, which retires the filter it
@@ -458,6 +456,9 @@ struct HostProcessor::Impl {
     // PLUG-10: the gain mode that plays, and the adapter's latest (audio
     // thread); they differ only while settle_mode() holds one back.
     GainMode mode = GainMode::set, latest_mode = GainMode::set;
+    // PLUG-119: the mode a publication brings (`mode_waits_for`). Manual is
+    // none: the mode has been chosen since (drop_brought_gain_mode()).
+    std::atomic<GainMode> brought_mode{GainMode::set};
     // PLUG-119: whether a publication after `p` brings a new mode
     // (bring_gain_mode()); it may still wait for a crossfade to end.
     bool mode_waits(const Prepared& p) const noexcept {
