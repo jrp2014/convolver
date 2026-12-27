@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype, step 1 of docs/project/plans/
+// PLUG-112 and VST3-13 (docs/project/plans/
 // 2026-12-22-linux-plugin-window.md): the messages between a Convolver
 // plug-in on Linux and its window program, the process of its own that shows
 // the window's controls inside the host's plug-in window. The plug-in makes
@@ -21,9 +21,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 3;
+inline constexpr std::uint32_t protocol_version = 5;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
 inline constexpr std::size_t most_payload = 64 * 1024;
@@ -62,6 +63,9 @@ enum class Kind : std::uint32_t {
     // has one free again later). Payload: text for the log. Unlike
     // `failed`, nothing is held against the next opening.
     missed = 21,
+    // From the program: what the user did to a playback setting. Payload:
+    // request(), the newest request number the program has and edit().
+    edit = 22,
 };
 
 struct Message {
@@ -88,10 +92,59 @@ std::optional<Size> read_size(std::string_view payload);
 // limit, and the limits together are less than one packet holds, so what
 // plays, what was refused, why and how to recover always arrive, however
 // long the filter list behind them.
+// The limits, in bytes of UTF-8: `most_name` for the filter, the
+// description, the status word and a setting's note and tooltips,
+// `most_text` for each other text of the top line, `most_short` for a
+// setting's name, unit, box and menu entries.
+inline constexpr std::size_t most_name = 1024;
+inline constexpr std::size_t most_text = 4096;
+inline constexpr std::size_t most_short = 128;
+inline constexpr std::size_t most_entries = 32;
+
+// The playback settings, in the order the window lists them.
+enum class Setting : std::uint8_t { gain = 0, gain_mode = 1, mix = 2, latency = 3 };
+// A slider's position: millionths along it, 0 to `whole`, so that what is
+// sent is what arrives.
+inline constexpr std::uint32_t whole = 1'000'000;
+// Gain or Mix as the window shows it.
+struct Slider {
+    std::string name;      // "Gain"
+    std::string unit;      // " dB", "% wet"
+    std::string low, high; // Under the slider's ends ("Dry", "Wet"); empty for none.
+    std::uint32_t position = 0;
+    // False while the setting takes no changes (Gain, while a Gain mode
+    // sets it): the slider and box show a value the user cannot change.
+    bool takes = true;
+    std::string text;        // The box's text; "…" while a mode's gain is awaited.
+    std::string spoken;      // What a screen reader reads for the value: "-6 dB".
+    std::string slider_help; // The slider's tooltip.
+    std::string box_help;    // The box's tooltip.
+    std::string note;        // Under the row; empty for none.
+    // The longest text the note can show: the window gives the note that
+    // much room, so that a change of note moves no control.
+    std::string note_room;
+    bool operator==(const Slider&) const = default;
+};
+// Gain mode or Latency as the window shows it.
+struct Menu {
+    std::string name; // "Latency"
+    std::string help; // The menu's tooltip.
+    std::vector<std::string> entries;
+    std::uint32_t chosen = 0; // An index into `entries`.
+    std::string note;         // Beside or under the menu; empty for none.
+    std::string note_room;    // As a slider's.
+    bool operator==(const Menu&) const = default;
+};
+
 struct Summary {
     // Changes on opening, hiding the editor, restoring the project or
     // handling a file choice. Each request carries the number it saw.
     std::uint64_t request = 0;
+    // The oldest request number whose changes the plug-in still takes:
+    // the project was restored at that number, and a change made under
+    // an older one is dropped. The window lets go of a drag begun under
+    // an older number, and of no other.
+    std::uint64_t since = 0;
     bool bypass = false;
     std::string filter;      // The heading: the filter's name, or "No filter loaded".
     std::string description; // "2 in → 2 out · 48000 Hz · 1.37 s long"; empty without a filter.
@@ -103,13 +156,27 @@ struct Summary {
     // when there is nothing to say.
     std::string headline, plays, reason, fix, cause, note;
     std::string bypass_help; // Bypass's tooltip: what bypass plays.
+    // The playback settings (the plan's "The small window's settings"),
+    // each as the window shows it: the plug-in works out every text.
+    Slider gain, mix;
+    Menu gain_mode, latency;
+    // What a screen reader is to say once, a finished load's outcome, and
+    // how many there have been: the program says it when the count goes up.
+    std::string said;
+    std::uint32_t said_count = 0;
+    // How many of the user's changes were refused (a text typed in a
+    // setting's box that is not a number, Manual chosen where it cannot go
+    // as low as the gain that plays): the program sounds the desktop's
+    // bell when it goes up.
+    std::uint32_t refused = 0;
     bool operator==(const Summary&) const = default;
 };
-// The limits, in bytes of UTF-8: `most_name` for the filter, the
-// description and the status word, `most_text` for each other text.
-inline constexpr std::size_t most_name = 1024;
-inline constexpr std::size_t most_text = 4096;
-static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9 <= most_payload,
+static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The top line.
+                      + 2 * (6 * most_short + 4 * most_name + 10 * 4 + 5) // The sliders.
+                      + 2 * ((1 + most_entries) * most_short + 3 * most_name +
+                             (4 + most_entries) * 4 + 8) // The menus.
+                      + most_name + 4 + 8                // What is said.
+                  <= most_payload,
               "a summary must fit one packet whatever its texts");
 // `text` if it is within `most` bytes, else its start, cut between
 // characters, with an ellipsis: `most` bytes or fewer.
@@ -128,6 +195,30 @@ struct Request {
 };
 std::string request(std::uint64_t number, std::string_view what);
 std::optional<Request> read_request(std::string_view payload);
+
+// What the user did to a playback setting, as a request's `what`. The
+// program sends no value of its own making: a slider's position, a menu's
+// entry or the text of a box, which the plug-in reads.
+struct Edit {
+    enum class Action : std::uint8_t {
+        begin = 1,  // A slider is held: the start of one change, as a host records it.
+        move = 2,   // The slider is at `position`.
+        end = 3,    // The slider was let go.
+        reset = 4,  // The slider is to have its default again.
+        choose = 5, // The menu's entry `entry` was chosen.
+        typed = 6,  // `text` was entered in the slider's box.
+    };
+    Setting setting = Setting::gain;
+    Action action = Action::begin;
+    std::uint32_t position = 0; // For move: 0 to `whole`.
+    std::uint32_t entry = 0;    // For choose.
+    std::string text;           // For typed: `most_short` bytes or fewer.
+    bool operator==(const Edit&) const = default;
+};
+// Nothing for bytes that are not an edit: an action a slider or a menu
+// does not have, a position past the slider's end, or a text too long.
+std::string edit(const Edit&);
+std::optional<Edit> read_edit(std::string_view what);
 
 // A message as its packet, and back: nothing for a packet shorter than a
 // kind, with a kind this version does not know, or longer than most_payload

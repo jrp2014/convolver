@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): linked into a face of the window program in a
+// PLUG-112, VST3-13: linked into a face of the window program in a
 // sanitizer build only. The toolkits, their font and display libraries keep
 // what they allocate once until the program ends, which LeakSanitizer
 // reports as leaks: a face would then end slowly and with a failing status

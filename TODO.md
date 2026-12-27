@@ -17,10 +17,12 @@ before it. On 26 December 2026 jrp reset priorities (DOC-107): freeze
 cosmetic deduplication after the current wave (#857 to #866), finish editor
 stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
 and a quieter Latency row), get a real independent newcomer walkthrough
-(REL-3), merge the Linux window prototype (#777) after his trial of it on an
-Ubuntu desktop, hold the rest of the Linux window (VST3-13) and CLAP (#766)
+(REL-3), hold CLAP (#766)
 until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
-`main` CI (#818) parked for now.
+`main` CI (#818) parked for now. On 27 December 2026 he agreed the next full
+release: simpler first use (PLUG-119), the Outputs panel (EDGE-20) and the
+Linux window (VST3-13), all on `main`; comparing a pair
+of filters (EDGE-4, #909) follows it.
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -77,7 +79,8 @@ platforms and formats until the window and feature set settle.
 | 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
-| 8 | **PLUG-112**, **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window beyond its prototype (PLUG-112, #777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
+| 8 | **HOST-2**, **LV2-12** | Held platform work: CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model |
+| Alongside | **VST3-13** | The Linux window in released packages: a small window (file choice, the main controls, status) from the Qt 6 or GTK 4 window program, VST3 first | Ends "no window on Linux" as a limitation (jrp, 26 December 2026); the window programs only show the shared model, so the steps above do not wait for it |
 
 ### Engineering hygiene and passive watches
 
@@ -88,7 +91,7 @@ Fitted alongside the phases above without resuming cosmetic deduplication
 | --- | --- | --- |
 | **PLUG-104** | Split `host_report.cpp` (assembly, codec, text) | A genuine boundary fix from the 19 December review |
 | **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
-| **TEST-7**, **TEST-9**, **TEST-13** | Passive CI flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults) | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31** | Passive flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`) | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -146,6 +149,17 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 
 <a id="user-experience-and-distribution"></a>
 
+- [ ] **VST3-13 — Editor window on Linux.** Step 3 of the
+  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps):
+  the small window in the released Linux package, VST3 first, from the
+  Qt 6 window program or the GTK 4 one where Qt cannot run. It is built,
+  documented and in the packages CI makes. **Remains:** the release's own
+  x86-64 package in REAPER and Ardour with both programs, and its source on
+  jrp's Ubuntu desktop (Orca, scaling, focus and Undo). **Done when**
+  the package built where releases are built carries both programs, a
+  clean Ubuntu desktop opens the window in REAPER and Ardour, scanning and
+  rendering work with no display, the guides describe it, and jrp's
+  Ubuntu desktop trial passes against the release candidate.
 - [ ] **REL-3 — Independent walkthrough of an exact preview.** Runs on the
   first release with PLUG-119 so the newcomer meets the simpler first use
   (includes PLUG-102's newcomer walkthrough). Someone who wrote neither the
@@ -261,22 +275,6 @@ and the loading-responsiveness history remain
 [archived](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding)
 and in [load timing](docs/develop/load-timing.md).
 
-- [ ] **PLUG-112 — Prototype the Linux window as a separate window
-  program.** Step 1 of the
-  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps),
-  in #777: an opt-in build, which no release ships, of a window program
-  that the VST3 plug-in starts and the host shows inside its plug-in
-  window, with a Qt 6 and a GTK 4 face. CI opens, uses, closes and reopens
-  each; both were tried in Ardour 9 on jrp's Ubuntu desktop on 26 December
-  2026. **Remains:** REAPER, a Plasma session and the web face
-  ([the checks](docs/project/plans/2026-12-22-linux-plugin-window.md#what-step-1-checks-in-real-hosts)),
-  then jrp's choice of face, or the fallback, for VST3-13.
-- [ ] **VST3-13 — Editor window on Linux.** The prototype (PLUG-112, #777),
-  which no release builds, merges after jrp's trial on an Ubuntu desktop. The rest
-  waits until PLUG-119, EDGE-4 and EDGE-20 settle; weigh a lean file-chooser,
-  status and controls window against mirroring the full plotting UI in a
-  third toolkit
-  ([windows plan](docs/project/plans/2026-11-10-windows-linux-plugin-windows.md)).
 - [ ] **HOST-2 — CLAP plug-in adapter.** Held in draft (#766) until EDGE-4
   and EDGE-20 land, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
@@ -323,6 +321,21 @@ plus active CI checks and passive flake watches.
   fixed it since 9.11 but for one narrow case; the page above says when the
   test's way round it can go. Close if no Ardour tool has ended with signal
   11 by the end of March 2027.
+- [ ] **TEST-28 — Watch: Linux `vst3.editor` stopped at its time limit.**
+  Seen once in three runs on jrp's Ubuntu 26.04 Arm machine (27 December
+  2026), after its main cases, with nothing reported
+  ([the record](docs/archive/test-results/2026-12-26-linux-window-ubuntu-vm/README.md#the-stopped-test-what-is-known));
+  the test now ends itself first, naming the case and what each of its
+  processes waits in. Close if not seen again by the end of March 2027.
+- [ ] **TEST-31 — Watch: a slow call in macOS `vst3.load_timing`.** Once on
+  GitHub's Apple silicon runner (27 December 2026, "1 s setState"): callback
+  40 of 124 of the first load took 12.33 ms, 12.31 ms of it counted as CPU
+  time, in a 10.67 ms period. The test's bare probe had been late once with
+  no plug-in loaded. The one retry passed (0.21 ms), as did two runs on jrp's
+  Mac; the cause is not shown
+  ([evidence](https://github.com/jrp2014/convolver/pull/892#issuecomment-8128552371)).
+  jrp keeps the limits. Look further if the slow call comes back at the same
+  point; close if not seen again by the end of March 2027.
 
 ## Documented limitations
 
@@ -342,7 +355,8 @@ detail; change one only for an explicit need, with compatibility tests.
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |
 | No IR resampling or automatic channel adaptation | IO-2 | [Configuration](docs/use/configuration.md) |
 | Convolver Doctor checks that the libraries the plug-in needs are present, not that the Visual C++ runtime is new enough for it | None | [Convolver Doctor](docs/use/report-a-problem.md#convolver-doctor) |
-| One VST3 input and output bus of 1–16 channels; no window on Linux | VST3-13, VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
+| One VST3 input and output bus of 1–16 channels | VST3-2 | [Loading a filter](docs/use/plugin-filters.md#loading-a-filter) |
+| The VST3 window on Linux is a smaller one (no Response, Speakers or Details), needs Qt 6 or GTK 4 on the computer, and the LV2 plug-in has no window | VST3-13, then steps 4 and 5 of the [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps) | [On Linux](docs/use/plugin-window.md#on-linux) |
 | No migration of old VST2 project state | VST3-6 | [Identities](docs/use/plugins.md#identities) |
 | No device playback or clock management | None | [Concepts](docs/use/concepts.md#files-and-continuous-streams) |
 | One FFT backend per binary; only FFTW has measured plans and wisdom | None | [FFT guide](docs/develop/fft-backends.md#selection-and-contract) |
@@ -382,6 +396,192 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **PLUG-131 — A new instance's Gain can read 0.000001 dB.**
+  27 December 2026, PR #892
+  ([the record](docs/archive/test-results/2026-12-27-linux-window-ubuntu-desktop/README.md#the-gain-box)).
+- [x] **PLUG-112 — Prototype the Linux window as a separate window
+  program.** 27 December 2026, PR #777
+  ([Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)).
+- [x] **DOC-111 — Document the FFTW timer option for Ubuntu on 64-bit Arm.**
+  27 December 2026 ([build dependencies](docs/develop/build.md#dependencies)).
+- [x] **TEST-30 — End `stream_player.py` on every Ctrl-C.** 27 December 2026
+  ([intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- [x] **TEST-29 — Let `versioning` outlast a stalled Windows runner.** 27
+  December 2026
+  ([intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- [x] **VST3-39 — VST3 text without the SDK's shared converter.** 27 December 2026 ([implementation map](docs/develop/architecture.md)).
+- [x] **ROBUST-64 — Fix the faults found by the audit of v1.4.123.** 27 December
+  2026, PR #905 ([implementation map](docs/develop/architecture.md)).
+- [x] **DOC-110 — Move the dated measurement records and the changelog
+  before 1.0.0 to the archive, and make the comment rule say what the code
+  does.** 27 December 2026, from the audit of v1.4.116
+  ([measurements](docs/develop/fft-measurements.md),
+  [changelog before 1.0.0](docs/archive/releases/2026-12-06-changelog-before-1.0.md)).
+- [x] **DIAG-56 — Report a command-line mistake the same way in every mode
+  of `convolver`.** 27 December 2026, from the audit of v1.4.116
+  ([exit status](docs/use/command-line.md#exit-status)).
+- [x] **PLUG-118 — Buttons keep their names.** 26 December 2026
+  ([plug-in window](docs/use/plugin-window.md)).
+- [x] **DIAG-54 — Describe all entries of a mismatched configuration list.**
+  26 December 2026 ([troubleshooting](docs/use/troubleshooting.md)).
+- [x] **ROBUST-63 — Run the defect-finding clang-tidy checks, not three of
+  them.** 27 December 2026, from the audit of v1.4.116
+  ([formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).
+- [x] **DIAG-55 — Give a wisdom file that cannot be used its cause and a
+  fix.** 27 December 2026, from the audit of v1.4.116
+  ([FFT tuning](docs/use/command-line-fft-tuning.md)).
+- [x] **ROBUST-58 — Keep empty measurements and non-finite output out of
+  benchmark results.** 27 December 2026, #891, from the codebase audit of v1.4.82
+  ([native tests](docs/develop/testing.md#native-production-tests)).
+- [x] **ROBUST-61 — Catch missing or incorrect command-line results.**
+  27 December 2026, #890, from the codebase audit of v1.4.82
+  ([native tests](docs/develop/testing.md)).
+- [x] **ROBUST-59 — Detect ignored delays and wrong partition selection in
+  the historical tests.** 27 December 2026
+  ([historical coverage](docs/develop/testing.md#historical-coverage)).
+- [x] **ROBUST-62 — Check CI and packaging outcomes directly.**
+  27 December 2026, #888, from the codebase audit of v1.4.82
+  ([CI](docs/develop/ci.md)).
+- [x] **ROBUST-60 — Catch false passes in the Carla host checks.**
+  27 December 2026, from the codebase audit of v1.4.82
+  ([Carla, headless](docs/develop/plugin-testing.md#carla-headless)).
+- [x] **ROBUST-53 — Share the first-use and Windows file checks in the
+  release tests.** 26 December 2026, from the codebase audit of v1.4.82
+  ([candidate checks](docs/develop/releasing.md#candidates)).
+- [x] **ROBUST-55 — Share GitHub response handling in CI and release
+  scripts.** 26 December 2026, from the codebase audit of v1.4.82
+  ([overnight CI](docs/develop/ci.md#overnight-full-ci),
+  [release evidence](docs/develop/releasing.md#drafting-the-release-evidence)).
+- [x] **ROBUST-56 — Simplify the native host and Response tests.**
+  26 December 2026 ([native tests](docs/develop/testing.md#native-production-tests)).
+- [x] **ROBUST-57 — Consolidate file fixtures and refusal checks.**
+  26 December 2026 ([reader tests](tests/native/audio_toolbox_tests.cpp),
+  [nesting cases](tests/native/limits_tests.cpp)).
+- [x] **ROBUST-54 — Keep each example's generator and description together.**
+  26 December 2026 ([generator](examples/try/generate.py),
+  [test](tests/native/try_examples_tests.cpp)).
+- [x] **VST3-41 — The bridge table at unload.** 27 December 2026
+  ([process-wide objects](docs/develop/architecture.md#components-and-source-of-truth)).
+  Both faults were shown with AddressSanitizer in tests; no host was seen to
+  meet either.
+- [x] **PLUG-106 — Reuse a healthy file-check worker.** 27 December 2026
+  ([adapter contract](docs/develop/plugin-contract.md)). Unloading still
+  waits for the worker outside Windows' Microsoft runtime.
+- [x] **DOC-109 — Explain the tweeter protection in full.** 27 December 2026
+  ([crossovers, Bypass and Mix](docs/use/crossovers-and-bypass.md)).
+- [x] **PLUG-130 — No unfiltered sound from an equal-count crossover.** 26
+  December 2026, PR #883 ([bypass](docs/use/plugin-settings.md#bypass)).
+- [x] **DOC-108 — Reduce the number of files in the repository.** 26 December
+  2026 ([clearing processed records](docs/develop/workflow.md#clearing-processed-records)).
+- [x] **CI-141 — Build the Linux candidate's tests with GCC 12.3 again.**
+  26 December 2026 ([compilers and CI machines](docs/develop/build.md#compilers-and-ci-machines)).
+- [x] **TEST-27 — Add content-addressed object store for `tests/upgrade/` and deduplicate the first 11 retained releases** (26 December 2026): [files from released builds](tests/upgrade/README.md#what-each-folder-holds).
+- [x] **ROBUST-48 — Consolidate CMake target and test settings.**
+  26 December 2026 ([build](CMakeLists.txt),
+  [VST3](plugins/vst3/CMakeLists.txt), [AU](plugins/au/CMakeLists.txt)).
+- [x] **ROBUST-44 — Simplify the Windows editor and its window tests.**
+  26 December 2026 ([editor](plugins/vst3/editor_win.cpp),
+  [window tests](tests/vst3/editor_win_tests.cpp)).
+- [x] **ROBUST-45 — Share host operations in the VST3 adapter tests.**
+  26 December 2026 ([adapter tests](tests/vst3/adapter_tests.cpp)).
+- [x] **ROBUST-46 — Share playback and setup in the native tests.**
+  26 December 2026 ([native tests](docs/develop/testing.md#native-production-tests)).
+- [x] **ROBUST-47 — Check the stored component and inspected header directly.**
+  26 December 2026 ([sound files](portable/sound_files.cpp),
+  [preset tests](tests/native/preset_tests.cpp)).
+- [x] **DOC-107 — Rationalise TODO, move deferred items out and record
+  26 December 2026 priorities.** 26 December 2026
+  ([TODO](TODO.md), [deferred items](docs/project/deferred.md)).
+- [x] **AU-4 — User guide and host matrix.** 26 December 2026: consolidated
+  into HOST-1 and [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **AU-6 — Editor window.** 26 December 2026: built; remaining GarageBand
+  host checks consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **VST3-11 — Editor window on macOS.** 26 December 2026: built; remaining
+  REAPER and Audacity checks consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **VST3-12 — Editor window on Windows.** 26 December 2026: built; remaining
+  Windows host and screen-reader checks consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **VST3-33 — The Windows window level with macOS.** 26 December 2026:
+  UI Automation slider elements built; remaining Narrator and NVDA checks
+  consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **VST3-46 — The gain reduction meter in Studio One.** 26 December 2026:
+  `IGainReductionInfo` built and tested in `vst3.adapter`; Studio One check
+  consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **VST3-47 — Keep keys with the focused control in REAPER.** 26 December
+  2026: code and `vst3.editor` checks landed; REAPER recheck consolidated into
+  HOST-1 and [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **VST3-48 — Announce a new refusal once with Narrator.** 26 December 2026:
+  UI Automation notification and `vst3.editor` checks landed; Windows recheck
+  consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **PLUG-76 — Choose Filter under the filter's facts, messages only when
+  there is something to say.** 26 December 2026: built in #421 and superseded
+  by PLUG-110; remaining keyboard recovery check consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **PLUG-102 — Today's window in the Option E layout.** 26 December 2026:
+  built in #675; host checks consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication), and the
+  newcomer's walkthrough into REL-3.
+- [x] **PLUG-110 — Keep the plug-in window's frame stable.** 26 December 2026:
+  built in #772; remaining host pass consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **PERF-2 — Inverse-transform sharing or nonuniform partitions.**
+  26 December 2026: non-uniform engine shipped in 0.13.2; check 9 listening
+  consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication), and
+  Latency CPU context into PLUG-119.
+- [x] **HOST-4 — System-wide filtering through Equalizer APO.** 26 December
+  2026: export and Windows CI checks shipped; real-device check consolidated
+  into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **HOST-17 — Host checks from what reverb users report.** 26 December
+  2026: automated checks and Mac callback timings passed; host exported-tail
+  check consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **EDGE-8 — Immersive layouts beyond 8 channels.** 26 December 2026:
+  16 × 16 layouts shipped in VST3, AU and LV2; 7.1.4 and 9.1.6 host checks
+  consolidated into HOST-1 and
+  [Status](docs/project/status.md#checks-left-before-publication).
+- [x] **ROBUST-52 — Remove dead and repeated code in the Audio Unit and the
+  macOS window.** 26 December 2026, from the codebase audit of v1.4.82
+  ([adapter contract](docs/develop/plugin-contract.md)).
+- [x] **ROBUST-51 — Remove dead and repeated code in the VST3 and LV2
+  adapters.** 26 December 2026, from the codebase audit of v1.4.82
+  ([adapter contract](docs/develop/plugin-contract.md)).
+- [x] **ROBUST-50 — Remove dead and repeated code in the command-line tools.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([components](docs/develop/architecture.md)).
+- [x] **ROBUST-49 — Remove dead and repeated code in the portable library.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([components](docs/develop/architecture.md)).
+- [x] **TEST-26 — Remove the repeated steps in the Audio Unit tests.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([Audio Unit tests](docs/develop/plugin-testing.md#audio-unit-tests)).
+- [x] **TEST-25 — Remove the LV2 tests' second lifecycle runner and repeated
+  steps.** 26 December 2026, from the codebase audit of v1.4.82
+  ([LV2 tests](docs/develop/plugin-testing.md#lv2-tests)).
+- [x] **REL-65 — Stop an upgrade over a folder that cannot be listed.**
+  26 December 2026, from an outside audit of v1.4.98
+  ([installing](docs/use/install.md)).
+- [x] **PLUG-129 — Save Recent Filters and Response choices held for a
+  moment.** 26 December 2026, from an outside audit of v1.4.98
+  ([Response](docs/use/plugin-window.md)).
+- [x] **CI-140 — Correct five faults in the scripts.** 26 December 2026,
+  from an outside audit of v1.4.98
+  ([CI](docs/develop/ci.md)).
+- [x] **TEST-24 — Share the Python tests' repeated helpers.** 26 December
+  2026, from the codebase audit of v1.4.82
+  ([change and test map](docs/develop/architecture.md#change-and-test-map)).
+- [x] **TEST-23 — Remove unused benchmark programs and test options.**
+  26 December 2026, from the codebase audit of v1.4.82
+  ([historical regressions](docs/develop/testing.md#historical-tests-run-with-cmakectest)).
+- [x] **ROBUST-38 — Consolidate repeated host and saved-state test code.**
+  26 December 2026 ([host tests](tests/native/host_tests.cpp),
+  [state tests](tests/native/state_tests.cpp)).
 - [x] **REL-64 — Stop an upgrade that cannot examine an installed file.**
   26 December 2026, from the codebase audit of v1.4.82
   ([installing](docs/use/install.md)).

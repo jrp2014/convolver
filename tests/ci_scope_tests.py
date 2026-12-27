@@ -290,14 +290,17 @@ class Classification(unittest.TestCase):
         self.assertEqual(
             runs(['plugins/editor/mac/setting_rows.mm', 'tests/au/editor_tests.mm']), {'vst3', 'au', 'release'}
         )
-        # The prototype of the Linux window (PLUG-112): the VST3 workflow
-        # alone builds it, and no package carries it.
-        self.assertEqual(runs(['plugins/window/program.cpp', 'tests/window/window_tests.cpp']), {'vst3'})
-        self.assertEqual(runs(['plugins/window/CMakeLists.txt', 'plugins/window/qt6/main.cpp']), {'vst3'})
-        self.assertEqual(runs(['plugins/window/holder.cpp', 'plugins/vst3/editor_linux.cpp']), {'vst3'})
-        self.assertEqual(runs(['plugins/window/holder.cpp', 'plugins/lv2/plugin.cpp']), {'vst3', 'lv2'})
-        self.assertEqual(runs(['plugins/window/holder.cpp', 'portable/host.cpp']), runs(['portable/host.cpp']))
-        self.assertNotIn('release', runs(['plugins/window/holder.cpp', 'portable/host.cpp']))
+        # The Linux window (VST3-13): the VST3 workflow builds it, and the
+        # candidates, whose Linux package carries its programs and tests
+        # them with Ubuntu 22.04's Qt 6 and GTK 4.
+        self.assertEqual(runs(['plugins/window/program.cpp', 'tests/window/window_tests.cpp']), {'vst3', 'release'})
+        self.assertEqual(runs(['plugins/window/CMakeLists.txt', 'plugins/window/qt6/main.cpp']), {'vst3', 'release'})
+        self.assertEqual(runs(['tests/window/faces_test.py']), {'vst3', 'release'})
+        self.assertEqual(runs(['plugins/vst3/editor_linux.cpp']), {'vst3'})
+        self.assertEqual(runs(['plugins/window/holder.cpp', 'plugins/lv2/plugin.cpp']), {'vst3', 'lv2', 'release'})
+        self.assertEqual(
+            runs(['plugins/window/holder.cpp', 'portable/host.cpp']), runs(['portable/host.cpp']) | {'release'}
+        )
         # ROBUST-18: the preset reader's target is built from the identities
         # and the host code, so those run the fuzz targets too.
         self.assertEqual(runs(['plugins/editor/mac/setting_rows.mm', 'plugins/identities.json']), everything)
@@ -625,6 +628,11 @@ class Classification(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertFalse(ci_scope.light(paths))
         self.assertFalse(ci_scope.light([]))  # Nothing listed: everything runs.
+        # The Linux window's files build the candidates, of which the Linux
+        # one alone packages them (VST3-13): still the Linux jobs alone.
+        window = ['plugins/window/qt6/main.cpp', 'tests/window/faces_test.py']
+        self.assertTrue(ci_scope.candidates(window) and ci_scope.light(window))
+        self.assertFalse(ci_scope.light([*window, 'tests/plugins/fixtures.py']))
 
     def test_files_one_platform_builds_are_listed(self):
         """A file in PORTABLE named for one platform, or for code only one
@@ -1082,12 +1090,22 @@ FORMAT_REFERENCES = {
         'tests/repository_checks_tests.py': 'made-up paths in its own test repository',
     },
     'window': {
-        'CMakeLists.txt': 'adds plugins/window only with CONVOLVER_BUILD_LINUX_WINDOW, which only vst3.yml sets',
-        '.github/workflows/vst3.yml': "builds and tests it in its Linux window job: the window's one workflow",
+        'CMakeLists.txt': 'adds plugins/window only with CONVOLVER_BUILD_LINUX_WINDOW, which vst3.yml and the '
+        'Linux candidate set',
+        '.github/workflows/vst3.yml': "builds and tests it in its Linux window job: the window's own workflow",
+        'scripts/release/candidate.py': 'sets that option for a platform whose policy ships window programs; '
+        "the window's files build the candidates (candidates())",
+        'tests/release/candidate_tests.py': 'tests that; release files',
+        'tests/release/source_build.py': 'sets that option for a rebuild of a system whose packages ship window '
+        'programs; a release file',
+        'tests/release/jobs_tests.py': 'tests that; release files',
         'plugins/vst3/CMakeLists.txt': 'links and tests the window with that option; VST3 code',
         'plugins/vst3/editor_linux.cpp': 'the view that starts the window program; VST3 code',
         'tests/vst3/editor_linux_tests.cpp': "tests the view with the window's scripted program; VST3 code",
         'tests/vst3/x11_host.cpp': 'a comment; VST3 code',
+        'tests/release/package_smoke.py': "runs the window's headless test on the packaged plug-in, in the "
+        "candidates, which the window's files build (candidates()); a release file",
+        'tests/vst3/package_probe.cpp': 'a comment; built only in the candidates',
         'scripts/check_repository.py': 'a comment',
     },
     'lv2': {
@@ -1194,6 +1212,8 @@ RELEASE_REFERENCES = {
     'cmake/ConvolverPluginPackaging.cmake': 'used only with CONVOLVER_PACKAGE_PLUGINS, in the candidates',
     'cmake/ConvolverVersionText.cmake': 'a comment; included only by the packaging, in the candidates',
     'tests/vst3/package_probe.cpp': 'a comment',
+    'tests/window/headless_module.py': "a comment; package_smoke.py runs it in the candidates, which the window's "
+    'files build (candidates())',
     'tests/versioning_tests.py': 'writes those paths in a scratch repository; reads no release file',
     'scripts/version_source.py': 'names them only as the version scope; reads no release file',
     'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",

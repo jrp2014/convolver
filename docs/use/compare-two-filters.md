@@ -125,7 +125,7 @@ Gain mode, until you next load or change a filter.
   takes that into account. If you choose **Manual** during a comparison, Gain
   starts at the level both play at.
 - The project saves both filters, the one that plays, their names, the mark and
-  the two boxes. Convolver 1.4.99 and earlier cannot open such a project's
+  the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
   filters. The two together must fit in the
   [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit).
 - To make such a pair without a window, use

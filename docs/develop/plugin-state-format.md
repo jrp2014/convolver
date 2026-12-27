@@ -226,8 +226,9 @@ rename or a trim never makes an accepted state impossible to save
 to this one, so `HostFilter` asks again when one is added, and refuses it when
 the project could no longer be saved.
 
-Convolver 1.4.99 and earlier refuse a version 7 state. A project that opens
-with one plays silence there, and saving it there loses the filter and the
+Convolver 1.4.99 and earlier refuse a version 7 state. Convolver 1.5.0 reads
+one with settings for the speakers, but refuses one with filters to compare. A
+project that opens with a refused state plays silence there, and saving it there loses the filter and the
 settings; a filter already playing goes on
 ([observed with the released VST3 and LV2 plug-ins](../archive/test-results/2026-12-27-state-7-in-1.4.99/README.md)).
 An older LV2 plug-in would go on to load the file named beside the state,

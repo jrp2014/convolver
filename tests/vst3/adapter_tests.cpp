@@ -2364,6 +2364,26 @@ void settings_parameters() {
                 text(gain_mode_id, normalized_gain_mode(convolver::GainMode::no_clipping)) ==
                     "Clip-safe (Static)",
             "settings value text");
+    // PLUG-131: a host that keeps normalized values as float gives 0 dB back
+    // a rounding away (Ardour: 7.15e-07 dB). The windows read Gain through
+    // its parameter, which counts that as 0 dB, as the processor does.
+    {
+        Parameter* gain = c.getParameterObject(gain_id);
+        require(gain != nullptr, "the Gain parameter");
+        const auto as_float = [](double db) {
+            return static_cast<ParamValue>(static_cast<float>(normalized_gain(db)));
+        };
+        require(as_float(0) != normalized_gain(0) && gain->toPlain(as_float(0)) == 0 &&
+                    c.normalizedParamToPlain(gain_id, as_float(0)) == 0 &&
+                    gain->toPlain(normalized_gain(0)) == 0,
+                "0 dB from a host that keeps float: " + std::to_string(gain->toPlain(as_float(0))));
+        require(std::abs(gain->toPlain(as_float(-6)) + 6) < 1e-5 &&
+                    std::abs(gain->toPlain(normalized_gain(-6.5)) + 6.5) < 1e-12 &&
+                    gain->toPlain(0) == convolver::min_gain_db &&
+                    gain->toPlain(1) == convolver::max_gain_db &&
+                    gain->toPlain(normalized_gain(.001)) != 0,
+                "Gain's other values in decibels");
+    }
     // VST3-34: a value that is not a number is each parameter's default, and
     // the controller refuses to hold one; std::lround of NaN gave Latency's
     // text an index far past its eight entries.
@@ -7701,6 +7721,16 @@ void string128_text() {
     to_string128(echo, out);
     require(Steinberg::Vst::StringConvert::convert(out) == echo,
             "UTF-16 text does not convert back");
+    // Convolver's own way back, for a parameter's value text in the Linux
+    // window: the same, with half a pair on its own shown as U+FFFD.
+    require(from_string128(out) == echo, "UTF-16 text does not come back as UTF-8");
+    String128 halves{u'a', static_cast<TChar>(0xD83C), u'b', static_cast<TChar>(0xDFB5), 0};
+    require(from_string128(halves) == "a\xEF\xBF\xBD"
+                                      "b\xEF\xBF\xBD",
+            "half a surrogate pair");
+    String128 full;
+    std::fill(std::begin(full), std::end(full), TChar{u'a'}); // No terminator.
+    require(from_string128(full) == std::string(128, 'a'), "text without a terminator");
     // The host's state type counts as a project's only when it is exactly
     // "Project" (project_state() in processor.cpp).
     const std::string_view project = StateType::kProject;

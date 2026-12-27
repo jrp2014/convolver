@@ -204,8 +204,10 @@ def check_build_flags(build):
         raise ValueError('nonportable compile options on ' + '; on '.join(refused))
 
 
-def check_dependencies(system, dependencies, policy):
-    allowed = {name.lower() for name in policy['system_libraries'].get(system, [])}
+def check_dependencies(system, dependencies, policy, also=()):
+    """`also`: what this binary may need besides the system's libraries (a
+    Linux window program's toolkit, VST3-13)."""
+    allowed = {name.lower() for name in (*policy['system_libraries'].get(system, []), *also)}
     for dependency in dependencies:
         if system == 'Darwin':
             accepted = dependency.startswith(('/usr/lib/', '/System/Library/Frameworks/'))
@@ -295,7 +297,14 @@ def output(command):
     return subprocess.check_output(command, text=True, errors='replace')
 
 
-def inspect_binary(path, candidate, policy):
+def window_programs(candidate):
+    """VST3-13: where a Linux package's window programs are, beside its VST3
+    library, each with the desktop libraries it may need."""
+    folder = f'VST3/Convolver.vst3/Contents/{candidate["architecture"]}-linux/'
+    return {folder + program: libraries for program, libraries in candidate.get('window_programs', {}).items()}
+
+
+def inspect_binary(path, candidate, policy, also=()):
     system = candidate['os']
     arch = candidate['architecture']
     record = {}
@@ -341,7 +350,7 @@ def inspect_binary(path, candidate, policy):
         )
     else:
         raise ValueError('unsupported binary platform')
-    check_dependencies(system, libraries, policy)
+    check_dependencies(system, libraries, policy, also)
     record.update(architecture=arch, dependencies=libraries)
     return record
 
@@ -350,6 +359,7 @@ def inspect(root, candidate, policy):
     if platform.system() != candidate['os']:
         raise ValueError('binary inspection must run on the target OS')
     records = {}
+    programs = window_programs(candidate)
     magics = (b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xca\xfe\xba\xbe')
     for path in sorted(root.rglob('*')):
         if not path.is_file():
@@ -357,9 +367,20 @@ def inspect(root, candidate, policy):
         with path.open('rb') as stream:
             magic = stream.read(4)
         if magic in magics or magic[:2] == b'MZ':
-            records[path.relative_to(root).as_posix()] = inspect_binary(path, candidate, policy)
-    if not any(name.startswith('VST3/Convolver.vst3/') for name in records):
+            name = path.relative_to(root).as_posix()
+            # Only a window program may need its toolkit: the plug-in and the
+            # tools load on a machine with no desktop.
+            records[name] = inspect_binary(path, candidate, policy, programs.get(name, ()))
+    plugin = [name for name in records if name.startswith('VST3/Convolver.vst3/') and name not in programs]
+    if not plugin:
         raise ValueError('missing native plug-in binary')
+    # VST3-13: the window programs are in the packages whose platform ships
+    # them, each beside the VST3 library, and nothing else is.
+    shipped = {name for name in records if name.rsplit('/', 1)[-1].startswith('convolver-window-')}
+    if shipped != set(programs):
+        raise ValueError(
+            f'expected the window programs {sorted(programs)} beside the VST3 library, found {sorted(shipped)}'
+        )
     # AU-5: the Audio Unit is in macOS packages, and only there.
     component = 'Components/Convolver.component/Contents/MacOS/Convolver'
     if 'au' in candidate['formats'] and component not in records:

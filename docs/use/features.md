@@ -7,7 +7,8 @@
 
 The examples below cover project recall, filter updates, reverb and
 crossovers. Examples 2 and 4 use the plug-in window on macOS or Windows.
-On Linux, use the host's controls.
+On Linux, use the [smaller window](plugin-window.md#on-linux) or the
+host's controls.
 
 1. **Reopen a project without the original files.** Choose a
    [configuration list](plugin-filters.md#configuration-lists)
@@ -205,7 +206,8 @@ playing for hours with the window closed. Convolver is built for that:
   8 channels, a correction or crossover with a 1.4-second filter per output
   took at most 2% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
   ([processor load](limits.md#filter-length-channels-and-processor-load)).
-  The window (in the Audio Unit, and in VST3 on macOS and Windows) shows
+  The window (in the Audio Unit, and in VST3 on macOS and Windows; the
+  VST3 window on Linux is a [smaller one](plugin-window.md#on-linux)) shows
   the filter that plays, its rate and channels, and which
   input feeds which output. It shows the first four paths and gives
   [details for every output](plugin-window.md), summarising

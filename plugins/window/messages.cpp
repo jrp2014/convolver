@@ -28,6 +28,7 @@ bool known(std::uint32_t kind) {
     case Kind::failed:
     case Kind::closed:
     case Kind::missed:
+    case Kind::edit:
         return true;
     }
     return false;
@@ -109,6 +110,65 @@ template <class S, class Each> bool texts(S& s, Each&& each) {
            each(s.fix, most_text) && each(s.cause, most_text) && each(s.note, most_text) &&
            each(s.bypass_help, most_text);
 }
+// A slider and a menu, each text with its limit, in the order sent.
+template <class S, class Each> bool slider_texts(S& s, Each&& each) {
+    return each(s.name, most_short) && each(s.unit, most_short) && each(s.low, most_short) &&
+           each(s.high, most_short) && each(s.text, most_short) && each(s.spoken, most_short) &&
+           each(s.slider_help, most_name) && each(s.box_help, most_name) &&
+           each(s.note, most_name) && each(s.note_room, most_name);
+}
+void put_slider(std::string& out, const Slider& s) {
+    put(out, s.position > whole ? whole : s.position);
+    out += flag(s.takes);
+    slider_texts(s, [&](const std::string& text, std::size_t most) {
+        put_text(out, text, most);
+        return true;
+    });
+}
+bool get_slider(std::string_view& rest, Slider& s) {
+    if (rest.size() < 5)
+        return false;
+    s.position = get(rest);
+    const auto takes = read_flag(rest.substr(4, 1));
+    if (s.position > whole || !takes)
+        return false;
+    s.takes = *takes;
+    rest.remove_prefix(5);
+    return slider_texts(
+        s, [&](std::string& text, std::size_t most) { return get_text(rest, text, most); });
+}
+// More entries than the limit are not sent, and the chosen one is then
+// the last sent at most: a menu that long is not one of Convolver's.
+void put_menu(std::string& out, const Menu& m) {
+    const std::size_t count = m.entries.size() < most_entries ? m.entries.size() : most_entries;
+    put_text(out, m.name, most_short);
+    put_text(out, m.help, most_name);
+    put_text(out, m.note, most_name);
+    put_text(out, m.note_room, most_name);
+    put(out, static_cast<std::uint32_t>(count));
+    for (std::size_t i = 0; i < count; ++i)
+        put_text(out, m.entries[i], most_short);
+    put(out, count == 0 ? 0 : m.chosen < count ? m.chosen : static_cast<std::uint32_t>(count - 1));
+}
+bool get_menu(std::string_view& rest, Menu& m) {
+    if (!get_text(rest, m.name, most_short) || !get_text(rest, m.help, most_name) ||
+        !get_text(rest, m.note, most_name) || !get_text(rest, m.note_room, most_name) ||
+        rest.size() < 4)
+        return false;
+    const std::size_t count = get(rest);
+    rest.remove_prefix(4);
+    if (count > most_entries)
+        return false;
+    m.entries.assign(count, {});
+    for (auto& entry : m.entries)
+        if (!get_text(rest, entry, most_short))
+            return false;
+    if (rest.size() < 4)
+        return false;
+    m.chosen = get(rest);
+    rest.remove_prefix(4);
+    return count == 0 ? m.chosen == 0 : m.chosen < count;
+}
 // Whether a send or a read that does not wait had nothing to do. POSIX
 // lets the two numbers be one, as they are on Linux, or two.
 bool would_wait(int error) noexcept {
@@ -128,6 +188,14 @@ std::string summary(const Summary& s) {
         put_text(out, text, most);
         return true;
     });
+    put_slider(out, s.gain);
+    put_slider(out, s.mix);
+    put_menu(out, s.gain_mode);
+    put_menu(out, s.latency);
+    put_text(out, s.said, most_name);
+    put(out, s.said_count);
+    put(out, s.refused);
+    put_wide(out, s.since);
     return out;
 }
 
@@ -143,8 +211,12 @@ std::optional<Summary> read_summary(std::string_view payload) {
     std::string_view rest = payload.substr(9);
     if (!texts(s,
                [&](std::string& text, std::size_t most) { return get_text(rest, text, most); }) ||
-        !rest.empty())
+        !get_slider(rest, s.gain) || !get_slider(rest, s.mix) || !get_menu(rest, s.gain_mode) ||
+        !get_menu(rest, s.latency) || !get_text(rest, s.said, most_name) || rest.size() != 16)
         return std::nullopt;
+    s.said_count = get(rest);
+    s.refused = get(rest.substr(4));
+    s.since = get_wide(rest.substr(8));
     return s;
 }
 
@@ -159,6 +231,55 @@ std::optional<Request> read_request(std::string_view payload) {
     if (payload.size() < 8)
         return std::nullopt;
     return Request{get_wide(payload), std::string(payload.substr(8))};
+}
+
+std::string edit(const Edit& e) {
+    std::string out;
+    out.push_back(static_cast<char>(e.setting));
+    out.push_back(static_cast<char>(e.action));
+    if (e.action == Edit::Action::move)
+        put(out, e.position);
+    else if (e.action == Edit::Action::choose)
+        put(out, e.entry);
+    else if (e.action == Edit::Action::typed)
+        out += e.text;
+    return out;
+}
+
+std::optional<Edit> read_edit(std::string_view what) {
+    if (what.size() < 2)
+        return std::nullopt;
+    Edit e;
+    const auto setting = static_cast<unsigned char>(what[0]);
+    const auto action = static_cast<unsigned char>(what[1]);
+    if (setting > static_cast<unsigned char>(Setting::latency))
+        return std::nullopt;
+    e.setting = static_cast<Setting>(setting);
+    e.action = static_cast<Edit::Action>(action);
+    const bool menu = e.setting == Setting::gain_mode || e.setting == Setting::latency;
+    const std::string_view rest = what.substr(2);
+    switch (e.action) {
+    case Edit::Action::begin:
+    case Edit::Action::end:
+    case Edit::Action::reset:
+        return !menu && rest.empty() ? std::optional(e) : std::nullopt;
+    case Edit::Action::move:
+        if (menu || rest.size() != 4 || get(rest) > whole)
+            return std::nullopt;
+        e.position = get(rest);
+        return e;
+    case Edit::Action::choose:
+        if (!menu || rest.size() != 4)
+            return std::nullopt;
+        e.entry = get(rest);
+        return e;
+    case Edit::Action::typed:
+        if (menu || rest.size() > most_short)
+            return std::nullopt;
+        e.text = rest;
+        return e;
+    }
+    return std::nullopt;
 }
 
 std::string packet(Kind kind, std::string_view payload) {

@@ -209,7 +209,27 @@
       "artifact": "Convolver-{version}-linux-x86_64.zip",
       "max_glibc": "2.35",
       "max_glibcxx": "3.4.30",
-      "max_cxxabi": "1.3.13"
+      "max_cxxabi": "1.3.13",
+      "window_programs": {
+        "convolver-window-qt6": [
+          "libQt6Widgets.so.6",
+          "libQt6Gui.so.6",
+          "libQt6Core.so.6",
+          "libQt6DBus.so.6",
+          "libxcb.so.1",
+          "libX11.so.6"
+        ],
+        "convolver-window-gtk4": [
+          "libgtk-4.so.1",
+          "libpango-1.0.so.0",
+          "libgio-2.0.so.0",
+          "libgobject-2.0.so.0",
+          "libglib-2.0.so.0",
+          "libX11-xcb.so.1",
+          "libxcb.so.1",
+          "libX11.so.6"
+        ]
+      }
     },
     {
       "id": "windows-x86",

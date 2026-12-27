@@ -4,6 +4,7 @@
 #include "pluginterfaces/vst/vsttypes.h"
 #include "utf8.hpp"
 #include <cstddef>
+#include <string>
 #include <string_view>
 
 namespace convolver::vst3 {
@@ -52,6 +53,41 @@ inline void to_string128(std::string_view text, Steinberg::Vst::String128 out) n
         }
     }
     out[units] = 0;
+}
+// A terminated UTF-16 `text` as UTF-8, likewise without shared state, for a
+// parameter's own value text shown by the Linux window. Half of a surrogate
+// pair on its own becomes U+FFFD.
+inline std::string from_string128(const Steinberg::Vst::TChar* text) {
+    std::string out;
+    const auto unit = [&](std::size_t i) noexcept {
+        return static_cast<unsigned>(static_cast<char16_t>(text[i]));
+    };
+    for (std::size_t i = 0; i < string128_units + 1 && text[i]; ++i) {
+        unsigned cp = unit(i);
+        if (cp >= 0xD800U && cp < 0xDC00U && i < string128_units && unit(i + 1) >= 0xDC00U &&
+            unit(i + 1) < 0xE000U) {
+            cp = 0x10000U + ((cp - 0xD800U) << 10) + (unit(i + 1) - 0xDC00U);
+            ++i;
+        } else if (cp >= 0xD800U && cp < 0xE000U) {
+            cp = 0xFFFDU;
+        }
+        if (cp < 0x80U) {
+            out += static_cast<char>(cp);
+        } else if (cp < 0x800U) {
+            out += static_cast<char>(0xC0U | (cp >> 6));
+            out += static_cast<char>(0x80U | (cp & 0x3FU));
+        } else if (cp < 0x10000U) {
+            out += static_cast<char>(0xE0U | (cp >> 12));
+            out += static_cast<char>(0x80U | ((cp >> 6) & 0x3FU));
+            out += static_cast<char>(0x80U | (cp & 0x3FU));
+        } else {
+            out += static_cast<char>(0xF0U | (cp >> 18));
+            out += static_cast<char>(0x80U | ((cp >> 12) & 0x3FU));
+            out += static_cast<char>(0x80U | ((cp >> 6) & 0x3FU));
+            out += static_cast<char>(0x80U | (cp & 0x3FU));
+        }
+    }
+    return out;
 }
 // Whether the host's terminated UTF-16 `text` is exactly the ASCII `token`,
 // unit for unit: for fixed SDK words such as StateType::kProject, which

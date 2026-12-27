@@ -1091,8 +1091,8 @@ and words its notes alike.
   - The report's `gain_note` says so until another request is accepted or
     the mode changes (`HostInstance::turned_down_db()`), and one line goes to
     the log. The host is told of the mode as of any other edit. The Linux
-    window program (PLUG-112, not in any release) loads files the same way
-    but does not show the note yet.
+    window loads files the same way and shows the note beside Gain mode
+    (VST3-13).
 - **Choosing Manual.** The window sets Gain to the gain that plays
   (`gain_played_db`), then the mode (`manual_gain()`). The value is the
   nearest float not above the figure, so that Clip-safe's bound still holds.
@@ -1119,7 +1119,9 @@ and words its notes alike.
   `loud_file_turned_down`, which plays the replacement), `vst3.sync`
   (`manual_from_window`, sample by sample with a host that delays its queue,
   and `loud_file_from_window`), `au.adapter` (`chosen_loud_file`) and both
-  systems' window tests.
+  systems' window tests. The Linux view:
+  `manual-from-window` in `vst3.editor`, and a step of the window journey in
+  both window programs (`tests/window/faces_test.py`).
 
 ## Output settings
 
