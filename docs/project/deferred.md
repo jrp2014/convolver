@@ -133,6 +133,11 @@ Contents: [parked platform and format work](#parked-platform-and-format-work) ·
 
 - [ ] **EDGE-7 — Decay and damping.** Per-band decay reshaping. Deferred until
   EDGE-6 is in use and jrp decides.
+- [ ] **EDGE-9 — Delays finer than a sample.** Whole samples are at most 0.04 dB
+  out at a 3 kHz crossover at 48 kHz, by calculation
+  ([figures](plans/2026-12-26-outputs-panel.md#delays-finer-than-a-sample)).
+  Deferred by jrp on 26 December 2026. **Worth doing when** a user's
+  measurement shows that the rounding matters.
 - [ ] **EDGE-15 — Optional output safety ceiling.** Opt-in output ceiling with
   bit-identical passthrough below it and no audio-thread allocation or locks.
   Waits for REL-3 and jrp's decisions.
