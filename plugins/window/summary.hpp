@@ -61,8 +61,10 @@ class Asking {
 // new while the window is open, by the rule the other windows announce
 // theirs by (view::message_announced), and the result of a load asked for
 // in this window, which a reader otherwise learns only by going to look
-// ("Loaded room.wav.", or the problem and its headline, also when it is
-// the problem already shown: the user asked again). What a load did to the
+// ("Loaded room.wav.", or the problem, also when it is the problem
+// already shown: the user asked again). A problem is said as the window
+// shows it: its kind and headline, then what plays, why, the fix and the
+// cause, as far as they fit `most_name` bytes. What a load did to the
 // speakers is said after it, also where another message has the headline.
 // What a window opens with is not said.
 class Said {

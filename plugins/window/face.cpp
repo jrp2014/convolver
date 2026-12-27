@@ -89,8 +89,8 @@ Session::Update Session::read() {
         // As the Windows window orders them: the fix before the cause.
         add_line(shown_.message, "", summary->plays);
         add_line(shown_.message, "", summary->reason);
-        add_line(shown_.message, "Fix: ", summary->fix);
-        add_line(shown_.message, "Cause: ", summary->cause);
+        add_line(shown_.message, fix_label, summary->fix);
+        add_line(shown_.message, cause_label, summary->cause);
         add_line(shown_.message, "", summary->note);
         shown_.gain = summary->gain;
         shown_.mix = summary->mix;

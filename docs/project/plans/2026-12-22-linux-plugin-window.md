@@ -319,6 +319,7 @@ Nothing: the window is the host's size whatever it has to say. A second review o
 - **The filter's name** is on one line and is shortened in its middle when it does not fit, since the end of a file name says what kind of file it is. The whole name is the tooltip and what a screen reader is told.
 - **The description, a problem's headline and its explanation** are one text under the top line. It wraps to the window's width, breaking a long word or path where it must, scrolls when it is longer than the room, can be selected and copied, and is reached with Tab. A screen reader finds it as one text named "Details".
 - **The opening size** is what the controls need at the desktop's scale and text size, and no longer what the texts would like.
+- **Less room than the controls need.** A host can give the window less than it asked for: a single pixel during a resize, a window opened on a desktop at 125% or 200% (in the first second of REAPER 7.86 opening it on jrp's GNOME desktop, 27 December 2026; suspected, and not shown there: until the host had granted the size asked for), or a host that does not grant the size. The Qt 6 program draws its controls closer together. The GTK 4 program keeps their least size and shows what fits of them: its controls sit in a scrolling area that has no scroll bars. Laid out in less they overlapped, and GTK 4.22 wrote "Trying to measure GtkGrid … for width of 258, but it needs at least 286" at every pass (GTK 4.14 wrote nothing). `window.face.gtk4.*` gives the program a third of its least width and requires that GTK wrote nothing about sizes, which tells with GTK 4.22. What does not fit is out of sight until the host gives the room; by hand, Tab brought a setting's box into view, and no test covers that.
 - **Text is shown as it is.** A file may be named `<b>room.wav`: the name, the texts and the tooltips are never read as HTML.
 - **What is tested** (`window.face.qt6.*`): a filter with a ninety-letter name loaded, another refused, and the first short name back, each time with the window still filling the host's exactly, Bypass inside it and answering a click, and the host asked for no more room; and a name with angle brackets offered to a screen reader letter for letter. The first fails with the earlier window.
 - **Known limits.** Copying a shortened name from the top line copies it shortened; the whole name can be copied from the explanation when a problem names it.
@@ -408,9 +409,16 @@ that lasts:
 
 When a load asked for in the window finishes, the summary carries what
 to say and a count that goes up with each: the program has the
-desktop's screen reader say it once ("Loaded room.cfg.", or "Problem:"
-and the headline, again when the same file fails again), since a reader
-otherwise learns of it only by going to look. A problem that comes
+desktop's screen reader say it once ("Loaded room.cfg.", or the
+problem, again when the same file fails again), since a reader
+otherwise learns of it only by going to look. A problem is said as the
+window shows it: "Problem:" and the headline, then what still plays,
+why, the fix and the cause, each as a sentence. (Until jrp's desktop
+trial of 1.5.0 on 27 December 2026 only the headline was said: Orca
+named the refused file and the listener had to go to Details for the
+rest.) The summary gives what is said 1024 bytes, and a line that
+does not fit is left out with those after it, so that nothing stops
+in the middle of a path. A problem that comes
 while the window is open without being asked for there (the host
 restores a project whose filter is missing) is said once too; what the
 window opens with is not. The plug-in chooses the words

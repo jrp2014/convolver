@@ -3175,20 +3175,42 @@ void says() {
                     "note without\nexpect summary\nnote host\n");
     IPlugView* view = open(plug, host);
     require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
-    const auto told = [&](const char* noted, const std::string& count, const std::string& words) {
+    // `words`, then each of `more` in its order, to the end of what is
+    // said.
+    const auto told = [&](const char* noted, const std::string& count, const std::string& words,
+                          std::initializer_list<const char*> more = {}) {
         script.wait_for(std::string("noted ") + noted, 1, turn);
         const std::string last = script.last("settings ");
-        require(last.find(" said=" + count + " ") != std::string::npos && last.ends_with(words),
+        std::size_t at = last.find(words);
+        bool found =
+            last.find(" said=" + count + " ") != std::string::npos && at != std::string::npos;
+        if (found)
+            at += words.size();
+        for (const char* part : more) {
+            const std::size_t next = found ? last.find(part, at) : std::string::npos;
+            found = next != std::string::npos;
+            if (found)
+                at = next + std::string_view(part).size();
+        }
+        require(found && at == last.size(),
                 std::string("what is said at \"") + noted + "\": " + last);
     };
+    // A refusal is said as the window shows it: what was refused, what
+    // still plays, why, the fix and the cause. (A reader that heard the
+    // first alone had to go and look for the rest.)
+    const std::string refusal =
+        " says=Problem: Could not load “notes.wav”. Still playing “room one.wav”. ";
+    const std::initializer_list<const char*> why = {
+        "not a sound file: cannot read this file; included from notes.wav:1. Fix: Check the name ",
+        ". Cause: There is no file at ", "not a sound file."};
     told("open", "0", " says=");
     script.open("good");
     told("good", "1", " says=Loaded room one.wav.");
     script.open("bad");
-    told("bad", "2", " says=Problem: Could not load “notes.wav”.");
+    told("bad", "2", refusal, why);
     // The same problem again is said again when the user asked again.
     script.open("again");
-    told("again", "3", " says=Problem: Could not load “notes.wav”.");
+    told("again", "3", refusal, why);
     // A load that is not the window's: its problem is said once, as it is
     // new, and not again while it stays.
     // (The program reads each summary when its script says so; the
@@ -3211,7 +3233,7 @@ void says() {
     require(script.last("summary ").starts_with("summary Active|room one.wav||") &&
                 script.last("settings ").find(" said=3 ") != std::string::npos,
             "a load that was not the window's was said: " + script.last("settings "));
-    told("host", "4", " says=Problem: Could not load “notes.wav”.");
+    told("host", "4", refusal, why);
     require(!plug.c.load_file(files.bad.string()), "the host's refused load, again");
     turns();
     require(script.last("settings ").find(" said=4 ") != std::string::npos,
@@ -3230,9 +3252,23 @@ void says() {
             "a notice under a problem: " + said.words());
     report->outputs_note = "Out 3 is no longer muted.";
     said.next(&*report, false);
-    require(said.words() ==
-                "Problem: Could not load “notes.wav”. Warning: Out 3 is no longer muted.",
+    require(said.words().starts_with(
+                "Problem: Could not load “notes.wav”. Still playing “room one.wav”. ") &&
+                said.words().ends_with("not a sound file. Warning: Out 3 is no longer muted."),
             "a load's problem and what it did: " + said.words());
+    // A text of several lines is said as sentences. A line that does not
+    // fit the room that is left is left out, with all that follow it: no
+    // text is cut off in its middle.
+    report->cause = std::string(convolver::window::most_name, 'x');
+    said.next(&*report, false);
+    require(said.words().find(" Fix: ") != std::string::npos &&
+                said.words().find(" Cause: ") == std::string::npos &&
+                said.words().size() <= convolver::window::most_name,
+            "a cause too long to say: " + said.words().substr(0, 600));
+    report->cause = "It is not sound\nor not a file";
+    said.next(&*report, false);
+    require(said.words().ends_with(" Cause: It is not sound. or not a file."),
+            "a problem's lines as sentences: " + said.words());
 }
 
 // Run one at a time, after the others.

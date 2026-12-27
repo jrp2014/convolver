@@ -31,8 +31,8 @@ be given. With --passed-over qt6 the plug-in tries the Qt 6 program first,
 which is made unable to start as on a desktop without Qt, and the journey
 is the GTK 4 program's, started in its place. With --screen-reader the Orca screen reader is at work in the
 session, the journey waits for it as a listener does (listened()), and
-Orca must have said the result of a load and of a refused file; that one
-step is left out here too.
+Orca must have said the result of a load and the whole of a refused file's
+problem; that one step is left out here too.
 
 It keeps a picture of the window and the list a screen reader is offered in
 --keep, for CI to upload.
@@ -124,6 +124,13 @@ class Host:
 
     def count(self, prefix):
         return sum(line.startswith(prefix) for line in self.read())
+
+    def complaints(self):
+        """What GTK has written of a size it could not lay a widget out in, among the errors of the host and its
+        window programs: "Trying to measure GtkGrid … for width of 258, but it needs at least 286" (GTK 4.22),
+        "attempt to allocate GtkBox … with width -23"."""
+        text = errors_of(self.out.name).read_text(encoding='utf-8', errors='replace')
+        return [line for line in text.splitlines() if re.search(r'Trying to measure|attempt to allocate', line)]
 
     def say(self, command):
         self.process.stdin.write(command + '\n')
@@ -2460,6 +2467,30 @@ def check(args, env, scratch, notes, host_libraries):
         # A host that resizes its window and tells the view nothing: the
         # program takes its size from the host's window all the same.
         if args.face == 'gtk4':
+            # Less room than the controls need, as REAPER 7.86 gave in the
+            # first second of opening the window on a desktop at 200%: the
+            # controls keep their least size and the window shows what
+            # fits of them. Laid out in less they overlap, and GTK 4.22
+            # writes a warning at every pass (complaints(), below).
+            def places():
+                found = [screen.find(face, BUTTONS, CHOOSE), screen.find(face, CHECKS, 'Bypass')]
+                return tuple(screen.box(node, in_window=True) for node in found) if all(found) else None
+
+            roomy = settled(places, 'Choose Filter and Bypass to come to rest at the least size')
+            narrow = (least[0] // 3, least[1])
+            one.done(f'area {narrow[0]} {narrow[1]}', 'sized ')
+            wait_for(lambda: fills(area) == narrow, f"the GTK window to follow the host's to {narrow}")
+            cramped = settled(places, 'Choose Filter and Bypass to come to rest in a third of the width')
+            require(
+                roomy
+                and cramped
+                and cramped[0] == roomy[0]
+                and cramped[1][2:] == roomy[1][2:]
+                and cramped[1][0] >= cramped[0][0] + cramped[0][2],
+                f'in a third of its least width the GTK window has Choose Filter at {cramped and cramped[0]} and '
+                f'Bypass at {cramped and cramped[1]}; with room they are at {roomy and roomy[0]} and '
+                f'{roomy and roomy[1]}',
+            )
             # During a resize the host can briefly give the window less
             # space than the margins on the column of controls.
             one.done('area 1 1', 'sized ')
@@ -2470,7 +2501,7 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(lambda: fills(area) == bare, f"the face's window to follow the host's to {bare}")
         require(screen.find(face, CHECKS, 'Bypass') is not None, 'the controls went with the resize')
         tooltip('after the host resized its window')
-        require(not any('attempt to allocate GtkBox' in line for line in host.read()), 'negative GTK box size')
+        require(not host.complaints(), 'GTK complained of the sizes it was given:\n' + '\n'.join(host.complaints()))
 
         # The user moves the host's window: nothing tells the plug-in's
         # window, and its tooltips must still follow it.
@@ -3005,10 +3036,23 @@ def main():
                     reader.kill()
                     reader.wait()
                 said = spoken(env)
-                for words in ('Loaded room.wav.', 'Problem: Could not load “notes.wav”.'):
+                # A refusal is said whole, in one go: what was refused,
+                # which filter is kept, why, the fix and the cause. (With
+                # the headline alone a listener had to go and look for
+                # the rest.)
+                for words in (
+                    ('Loaded room.wav.',),
+                    (
+                        'Problem: Could not load “notes.wav”.',
+                        'The filter “room.wav” is still selected.',
+                        'cannot read this file',
+                        'Fix: ',
+                        'Cause: ',
+                    ),
+                ):
                     require(
-                        any(words in line for line in said),
-                        f'the screen reader did not say "{words}"; of loads and problems it said:\n'
+                        any(all(part in line for part in words) for line in said),
+                        f'the screen reader did not say {" … ".join(words)} in one go; of loads and problems it said:\n'
                         + '\n'.join(line for line in said if 'Loaded' in line or 'Problem' in line),
                     )
                 notes.append(

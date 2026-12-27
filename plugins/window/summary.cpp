@@ -4,6 +4,7 @@
 #include "window_model.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace convolver::window {
@@ -212,6 +213,28 @@ void Asking::show(const HostReport* report, Summary& s) {
     s.speakers.asks = count_;
 }
 
+namespace {
+// `text` as one line for a screen reader: each of its lines ends as a
+// sentence does, so that the next is not run into it ("Still playing
+// “a.cfg”" and "From “list.txt”." are two lines of one text).
+std::string as_sentences(const std::string& text) {
+    std::string said;
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        if (end > at) {
+            if (!said.empty())
+                said += ' ';
+            said.append(text, at, end - at);
+            if (std::string_view(".!?:").find(said.back()) == std::string_view::npos)
+                said += '.';
+        }
+        at = end + 1;
+    }
+    return said;
+}
+} // namespace
+
 void Said::next(const HostReport* report, std::optional<bool> load) {
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     const auto top = message_of(content);
@@ -236,8 +259,30 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
         words += text;
     };
     if (top && !notice && top->kind != view::TopKind::notice &&
-        (load || view::message_announced(before, *top, opened)))
+        (load || view::message_announced(before, *top, opened))) {
         add(top->kind, top->headline);
+        // Then all that the window shows under the headline, in its order
+        // (Session::read()): a reader that hears only that a file was
+        // refused has to go and find out what plays now, why, and what to
+        // do. A line too long for what is left of the text's room
+        // (`most_name`) is left out with all that follow it: a text cut
+        // off in the middle of a path says less than none. What a load
+        // did to the speakers is said by itself, below.
+        const std::pair<const char*, const std::string*> lines[] = {{"", &top->plays},
+                                                                    {"", &top->reason},
+                                                                    {fix_label, &top->fix},
+                                                                    {cause_label, &top->cause},
+                                                                    {"", &top->note}};
+        for (const auto& [label, line] : lines) {
+            if (line->empty() || *line == note)
+                continue;
+            const std::string sentence = as_sentences(label + *line);
+            if (words.size() + 1 + sentence.size() > most_name)
+                break;
+            words += ' ';
+            words += sentence;
+        }
+    }
     if (noted)
         add(view::TopKind::warning, note);
     if (words.empty())

@@ -827,12 +827,15 @@ says what a filter does. The LV2 plug-in has no window.
 - **Keyboard and screen readers.** Tab and Shift+Tab reach every control,
   unless the host takes those keys for itself first. Each control has a
   name for a screen reader. When a load you asked for in the window
-  finishes, Orca says the result once ("Loaded room.cfg.", or "Problem:"
-  and the headline); that needs Orca 44 or later, and in the GTK 4
-  program GTK 4.14 or later.
+  finishes, Orca says the result once: "Loaded room.cfg.", or the problem
+  as the window shows it ("Problem:" and what was refused, then what still
+  plays, why, the fix and the cause). That needs Orca 44 or later, and in
+  the GTK 4 program GTK 4.14 or later.
 - **Size.** The window opens 560 by 500 at a desktop scale of 100%, and
   then takes the size the host gives it. Nothing it shows makes it grow
-  or shrink.
+  or shrink. Where a host gives it less room than its controls need, the
+  Qt 6 program draws them closer together, and the GTK 4 program keeps
+  their size and shows what fits of them.
 - **If the window closes by itself,** close the plug-in's window in the
   host and open it again: the window program is started again only then.
   The sound and the host's own controls go on without it, and the

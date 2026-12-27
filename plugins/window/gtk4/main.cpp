@@ -86,6 +86,7 @@ struct Face {
     GtkWidget* bypass = nullptr;
     GtkWidget* details = nullptr;        // The description, a problem and its explanation.
     GtkWidget* details_scroll = nullptr; // Around details.
+    GtkWidget* controls = nullptr;       // Everything in the window, with its margins.
     std::string parts[3];                // What details shows.
     Row gain, mix;
     Choice gain_mode, latency;
@@ -386,12 +387,14 @@ convolver::window::Size needs(const Face& face) {
         shown[i] = gtk_widget_get_visible(parts[i]);
         gtk_widget_set_visible(parts[i], TRUE);
     }
+    // The controls' own need: the window's is next to nothing (a smaller
+    // window shows what fits of them, build()).
     int width = 0, height = 0;
-    gtk_widget_measure(face.window, GTK_ORIENTATION_HORIZONTAL, -1, &width, nullptr, nullptr,
+    gtk_widget_measure(face.controls, GTK_ORIENTATION_HORIZONTAL, -1, &width, nullptr, nullptr,
                        nullptr);
     const double text = text_scale();
     width = std::max(width, static_cast<int>(std::lround(least_width * text)));
-    gtk_widget_measure(face.window, GTK_ORIENTATION_VERTICAL, width, &height, nullptr, nullptr,
+    gtk_widget_measure(face.controls, GTK_ORIENTATION_VERTICAL, width, &height, nullptr, nullptr,
                        nullptr);
     for (std::size_t i = 0; i < std::size(parts); ++i)
         gtk_widget_set_visible(parts[i], shown[i]);
@@ -404,12 +407,6 @@ convolver::window::Size needs(const Face& face) {
 // it.
 void take(Face& face, convolver::window::Area size) {
     const int scale = whole_scale(face);
-    // A host may briefly give us a single pixel. GTK subtracts the
-    // margins before allocating the box, which would leave a negative
-    // size. Keep the X11 window in place until its contents fit again.
-    const auto border = static_cast<unsigned>(2 * margin * scale);
-    gtk_widget_set_visible(gtk_window_get_child(GTK_WINDOW(face.window)),
-                           size.width > border && size.height > border);
     // At least 1: to GTK, 0 asks for the size it would choose itself.
     gtk_window_set_default_size(GTK_WINDOW(face.window),
                                 std::max(1, static_cast<int>(size.width) / scale),
@@ -964,7 +961,19 @@ void build(Face& face) {
     gtk_box_append(GTK_BOX(safety), face.reset);
     gtk_grid_attach(GTK_GRID(rows), safety, 0, 7, 4, 1);
     gtk_box_append(GTK_BOX(column), rows);
-    gtk_window_set_child(GTK_WINDOW(face.window), column);
+    // A host can give the window less room than its controls need: a
+    // single pixel during a resize, half the width at 200% as REAPER 7.86
+    // opens the window (seen in its first second), or a host that does not
+    // grant the size asked for. The controls then keep their least size
+    // and the window shows what fits of them; laid out in less, they
+    // overlap and GTK writes a warning for every pass ("Trying to measure
+    // GtkGrid … for width of 258, but it needs at least 286", GTK 4.22).
+    face.controls = column;
+    GtkWidget* shows = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(shows), GTK_POLICY_EXTERNAL,
+                                   GTK_POLICY_EXTERNAL);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(shows), column);
+    gtk_window_set_child(GTK_WINDOW(face.window), shows);
     // The text has the window's own background, not a text box's.
     GtkCssProvider* look = gtk_css_provider_new();
     gtk_css_provider_load_from_data(
