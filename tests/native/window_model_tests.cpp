@@ -1024,9 +1024,9 @@ void watch_tests(const fs::path& dir) {
     require(!check_now() && check_now() && !check_now(),
             "an edit of the .cfg after its old IR had gone was never reloaded");
     fs::remove(replacement);
-    // Each new baseline starts a worker; a burst of them (more than the
-    // cancelled workers left waiting may number) still ends in a working
-    // check once they have ended.
+    // A new baseline starts a worker while the last one is busy; a burst of
+    // them (more than the cancelled workers left waiting may number) still
+    // ends in a working check once they have ended.
     for (int i = 0; i < 64; ++i)
         watch.settle();
     wait_for_baseline();
@@ -1174,6 +1174,58 @@ void watch_tests(const fs::path& dir) {
             "a bundled example is not watched: " + watch.path());
     watch.follow(echo.string(), {echo.string()}, 0, {}, dir / "other");
     require(watch.path() == echo.string(), "an echo.txt outside the examples folder");
+}
+
+// PLUG-106: one worker checks each filter chosen in turn, unless it is in a
+// filesystem call, which may never return: a new one then takes over.
+void watch_worker_tests(const fs::path& dir) {
+    const auto start = fs::file_time_type::clock::now() - std::chrono::hours(1);
+    const std::vector<std::string> names{(dir / "one.cfg").string(), (dir / "two.cfg").string()};
+    for (const auto& name : names)
+        touch(name, "a", start);
+    FileWatch watch;
+    std::uint64_t request = 0;
+    const auto choose = [&](const std::string& name) { watch.follow(name, {name}, ++request); };
+    const auto wait_until_idle = [&] {
+        for (int i = 0; i < 2000 && !watch.settled(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        require(watch.settled(), "a chosen filter's baseline timed out");
+    };
+    const auto changed = [&] {
+        for (int i = 0; i < 2000; ++i) {
+            if (const auto due = watch.due())
+                return *due;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        throw std::runtime_error("a chosen filter's check timed out");
+    };
+    auto expected = FileWatch::workers_started() + 1;
+    for (int i = 0; i < 20; ++i) {
+        const auto& name = names[static_cast<std::size_t>(i) % 2];
+        choose(name);
+        wait_until_idle();
+        touch(name, "edited", start + std::chrono::minutes(i + 1));
+        require(!changed() && changed() && !changed(), "an edit of the filter chosen last");
+    }
+    require(FileWatch::workers_started() == expected, "an idle worker was not used again");
+
+    // A list long enough that its scan is still running a little later
+    // stands in for a call that never returns.
+    const std::vector<std::string> many(50000, names[0]);
+    for (int i = 0; i < 200 && FileWatch::workers_started() == expected; ++i) {
+        watch.follow(names[0], many, ++request);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        choose(names[1]);
+    }
+    require(FileWatch::workers_started() == ++expected, "a busy worker was waited for");
+    wait_until_idle();
+    touch(names[1], "after a busy worker", start + std::chrono::minutes(30));
+    require(!changed() && changed() && !changed(), "the worker that took over");
+
+    watch.enable(false); // A closed window keeps no worker.
+    watch.enable(true);
+    wait_until_idle();
+    require(FileWatch::workers_started() == ++expected, "a worker kept while checks were off");
 }
 
 // PLUG-10: the Output section from the meters, and a host that stops
@@ -1545,6 +1597,7 @@ int main() {
         setting_edit_tests();
         recent_tests(dir);
         watch_tests(dir);
+        watch_worker_tests(dir);
         top_tests();
         refresh_tests();
         std::cout << "window model checks passed\n";
