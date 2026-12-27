@@ -346,7 +346,7 @@ int main() {
         // and PLUG-13 keeps room for the settings free.
         HostState oversized = routed(1, 1);
         oversized.configuration->paths.front().impulse.assign(
-            (max_host_state_bytes - host_settings_room_bytes) / 4 - 18, 0.0F);
+            (max_host_state_bytes - host_settings_room_bytes) / 4 - 18, 0.1F);
         require(encoded_host_state_size(oversized) ==
                     max_host_state_bytes - host_settings_room_bytes + 4,
                 "oversized state is not one word into the settings' room");

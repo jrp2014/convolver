@@ -404,6 +404,9 @@ struct HostProcessor::Impl {
                output_overflow.load(std::memory_order_relaxed) +
                invalid_call.load(std::memory_order_relaxed);
     }
+    bool faults_since_clear() const noexcept {
+        return fault_total() > faults_cleared.load(std::memory_order_acquire);
+    }
     static void count(std::atomic<std::uint64_t>& n) noexcept {
         // One writer (the audio thread), so a load and a store suffice.
         n.store(n.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
@@ -876,6 +879,24 @@ struct HostProcessor::Impl {
         prepared->slot = slot;
         return prepared;
     }
+    // Control side: the slot whose filter is the one to be heard.
+    std::size_t to_play() const noexcept {
+        const auto last = static_cast<std::size_t>(choice.load(std::memory_order_relaxed) & 1);
+        return latest[last] ? last : last ^ 1;
+    }
+    // Control side: the slot that holds the filter of `p`, if HostFilter found
+    // it to be one of those held and it may play on.
+    std::optional<std::size_t> held(const HostPlayback& p) const noexcept {
+        const auto slot = to_play() ^ (p.playing ? 0U : 1U);
+        return (p.playing || p.compared) && !faults_since_clear() && latest[slot]
+                   ? std::optional(slot)
+                   : std::nullopt;
+    }
+    // Control side: the figures of the filter `slot` holds.
+    void update(const HostPlayback& p, std::size_t slot, bool match_levels = true) noexcept {
+        latest[slot]->set_gains(p.gains);
+        latest[slot]->set_level(match_levels ? p.level_db : std::nullopt, p.offset_db);
+    }
     // The next request for `slot`.
     std::uint64_t request(std::size_t slot, std::uint64_t flag) noexcept {
         auto last = choice.load(std::memory_order_relaxed);
@@ -954,8 +975,7 @@ struct HostProcessor::Impl {
             opened = number;
             prepared->wait = 0;
         }
-        const auto last = static_cast<std::size_t>(choice.load(std::memory_order_relaxed) & 1);
-        const bool plays = prepared->slot == (latest[last] ? last : last ^ 1);
+        const bool plays = prepared->slot == to_play();
         if (plays)
             published_wait.store(chooses ? prepared->wait : wait_beside(*prepared),
                                  std::memory_order_relaxed);
@@ -1653,14 +1673,30 @@ std::uint64_t next_serial() noexcept {
     return last.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 } // namespace
+namespace {
+// EDGE-4: `p` as one side of a comparison: without a level when levels are not
+// matched, so that what plays until it is heard keeps its own matching.
+HostPlayback side(const HostPlayback& p, bool match_levels) {
+    auto one = p;
+    one.partner.reset();
+    if (!match_levels)
+        one.level_db.reset();
+    return one;
+}
+} // namespace
 HostProcessor::HostProcessor(const HostPlayback& p, std::size_t maximum,
                              const HostSettings& settings, std::size_t inputs)
     : impl_(with_played(p,
                         [&](const Configuration& c) {
                             return std::make_unique<Impl>(
-                                c, p, maximum, offered_latency(settings.latency), settings, inputs);
+                                c, side(p, p.match_levels || !p.partner), maximum,
+                                offered_latency(settings.latency), settings, inputs);
                         })),
-      serial_(next_serial()) {}
+      serial_(next_serial()) {
+    if (p.partner)
+        publish(prepare(side(*p.partner, p.match_levels), 1));
+    set_match_levels(p.match_levels);
+}
 HostProcessor::HostProcessor(const HostPlayback& p, std::size_t maximum, AnyLatency block)
     : impl_(with_played(p,
                         [&](const Configuration& c) {
@@ -1669,12 +1705,20 @@ HostProcessor::HostProcessor(const HostPlayback& p, std::size_t maximum, AnyLate
                         })),
       serial_(next_serial()) {}
 HostProcessor::~HostProcessor() = default;
+void HostProcessor::replace(const HostPlayback& p) {
+    publish(prepare(p));
+}
 void HostProcessor::replace(const HostPlayback& p, std::size_t slot) {
     publish(prepare(p, slot));
 }
 struct HostProcessor::Replacement::Data {
     const Impl* owner = nullptr;
     std::unique_ptr<Impl::Prepared> prepared;
+    // EDGE-4, of a whole playback (prepare() without a slot).
+    std::unique_ptr<Impl::Prepared> beside; // The other filter, when both are new.
+    std::optional<HostPlayback> held{};     // The one that plays on in `held_slot`.
+    std::size_t held_slot = 0;
+    bool alone = false, match_levels = false;
 };
 HostProcessor::Replacement::Replacement(std::unique_ptr<Data> data) noexcept
     : data_(std::move(data)) {}
@@ -1690,6 +1734,27 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p, std::si
     data->prepared = std::move(prepared);
     return Replacement(std::move(data));
 }
+HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
+    // What keep() refused: a filter held where it is wanted plays on beside the
+    // new one. A held one on the other side is prepared again with it, as for
+    // a comparison restored whole.
+    const auto plays = impl_->to_play(), other = plays ^ 1;
+    const auto one = side(p, p.match_levels);
+    const auto beside = p.partner ? std::optional(side(*p.partner, p.match_levels)) : std::nullopt;
+    const bool keeps_other = beside && impl_->held(*beside) == other;
+    const bool keeps_one = beside && !keeps_other && impl_->held(one) == plays;
+    auto r = keeps_one ? prepare(*beside, other) : prepare(one, plays);
+    auto& data = *r.data_;
+    if (keeps_one || keeps_other) {
+        data.held = keeps_one ? one : *beside;
+        data.held_slot = keeps_one ? plays : other;
+    } else if (beside) {
+        data.beside = std::move(prepare(*beside, other).data_->prepared);
+    }
+    data.alone = !beside;
+    data.match_levels = p.match_levels;
+    return r;
+}
 void HostProcessor::bring_gain_mode(GainMode mode) noexcept {
     impl_->bring_gain_mode(mode);
 }
@@ -1698,8 +1763,20 @@ void HostProcessor::drop_brought_gain_mode() noexcept {
 }
 void HostProcessor::publish(Replacement&& r) noexcept {
     // A Replacement from another processor, or one already published, is ignored.
-    if (r.data_ && r.data_->owner == impl_.get() && r.data_->prepared)
-        impl_->publish(std::move(r.data_->prepared));
+    if (r.data_ && r.data_->owner == impl_.get() && r.data_->prepared) {
+        auto& data = *r.data_;
+        const auto slot = data.prepared->slot;
+        const bool pair = data.beside != nullptr;
+        // Never turned off for a filter to come: side() leaves out its level,
+        // and what plays until then stays matched.
+        if (data.match_levels)
+            set_match_levels(true);
+        if (data.held)
+            impl_->update(*data.held, data.held_slot);
+        impl_->publish(std::move(data.prepared), std::move(data.beside), pair);
+        if (data.alone)
+            impl_->remove(slot ^ 1);
+    }
     r.data_.reset();
 }
 bool HostProcessor::publish(Replacement&& r, Replacement&& other, std::size_t plays) noexcept {
@@ -1789,14 +1866,29 @@ bool HostProcessor::keep(const HostPlayback& playback, std::size_t slot) noexcep
     // a fault the audio thread counts between this check and that commit is
     // logged by the next observe() but not shown as Fault, a window of a few
     // instructions on the control side.
-    if (!playback.playing || faults_since_clear() || slot >= 2 || !impl_->latest[slot])
+    if (!playback.playing || impl_->faults_since_clear() || slot >= 2 || !impl_->latest[slot])
         return false;
     // EDGE-4: while that filter waits, settings that come with it again must
     // not reach the one before, so it starts its wait again with them.
     if (waiting_frames() && (playback.settings || playback.unknown_settings))
         return false;
-    update_gains(playback.gains, slot);
-    update_level(playback.level_db, playback.offset_db, slot);
+    impl_->update(playback, slot);
+    return true;
+}
+bool HostProcessor::keep(const HostPlayback& p) noexcept {
+    const auto slot = impl_->held(p);
+    if (!slot || (p.partner && impl_->held(*p.partner) != (*slot ^ 1)) ||
+        (waiting_frames() && (p.settings || p.unknown_settings)))
+        return false;
+    impl_->update(p, *slot, p.match_levels);
+    if (p.partner) {
+        impl_->update(*p.partner, *slot ^ 1, p.match_levels);
+        set_match_levels(p.match_levels);
+        if (*slot != impl_->to_play())
+            select(*slot);
+    } else {
+        impl_->remove(*slot ^ 1); // The filter left takes over if it did not play.
+    }
     return true;
 }
 void HostProcessor::play(const HostPlayback& playback) {
@@ -1826,6 +1918,9 @@ std::size_t HostProcessor::playing_slot() const noexcept {
 }
 std::uint64_t HostProcessor::publications() const noexcept {
     return impl_->published.load(std::memory_order_acquire);
+}
+std::uint64_t HostProcessor::playing_publication() const noexcept {
+    return impl_->latest[impl_->to_play()]->number;
 }
 void HostProcessor::mute() noexcept {
     mute(publications());
@@ -1862,7 +1957,7 @@ void HostProcessor::hold_fault_signal(bool held) noexcept {
     impl_->signal_held.store(held, std::memory_order_release);
 }
 bool HostProcessor::faults_since_clear() const noexcept {
-    return impl_->fault_total() > impl_->faults_cleared.load(std::memory_order_acquire);
+    return impl_->faults_since_clear();
 }
 bool HostProcessor::fault_to_signal() const noexcept {
     const auto cleared = impl_->faults_cleared.load(std::memory_order_acquire);

@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
@@ -563,6 +563,15 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
   6 channels; and random orders of changes against a small model. A number
   after its name sets how many random rounds it plays.
+- `native.saved_pair`: a pair of filters through `HostInstance`, as the
+  plug-ins use it ([rules](plugin-contract.md#restoring-and-saving-a-pair),
+  EDGE-4): every field back byte for byte; the two within 0.1 dB of each other
+  from the first block in each Gain mode, by a project, a preset during
+  playback and a start of the host; a restore of the running pair publishing
+  nothing; a file chosen, reloaded and refused beside another; a filter left
+  alone with its offset of −106 dB and its delay; one or both not suiting the
+  track; lists at another rate; Match timing; the size limit for the two
+  together; figures past what is measured; and the words in the log and report.
 - `native.replacement`: a filter replaced during playback (EDGE-4), against
   processors that were never interrupted, one for each filter, joined by the
   crossfade where the design puts it; it prints the worst error. The wait's
@@ -769,7 +778,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   invalid coefficients and bounded decoding. [Version 7](plugin-state-format.md#version-7)
   (EDGE-4, EDGE-20, EDGE-12) has its own cases: a wire fixture written word by
   word that uses every field, the names read from the start alone, the
-  plug-ins' reader refusing its bank as newer, every truncation refused and every
+  plug-ins' reader refusing a bank it cannot play as newer, every truncation refused and every
   changed bit refused or read back as itself, each rule of the slots and
   outputs broken in turn, every field at its ends and figures past them,
   impulses packed bit for bit (every 16-bit value, random 24-bit ones, and

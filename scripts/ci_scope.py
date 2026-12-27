@@ -533,6 +533,10 @@ FUZZED = (
     'portable/output_settings.cpp',
     'portable/output_settings.hpp',
     'portable/output_stage.hpp',
+    'portable/comparison.cpp',  # A pair's loudness and time difference (EDGE-4).
+    'portable/comparison.hpp',
+    'portable/third_party/ooura/fftsg_double.cpp',
+    'portable/third_party/ooura/fftsg_double.hpp',
 )
 # Files the build writes that may be compiled into the fuzz targets, by name,
 # once the files each is made from are in FUZZED; the check fails on any

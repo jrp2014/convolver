@@ -759,15 +759,12 @@ void version_7_packed_alone() {
     bank.slots[0].name.clear();
     const auto bytes = encode_host_state(bank_state(bank));
     const auto read = decode_host_state(bytes, HostBanks::read);
-    require(read.configuration && host_state_size_error(read, newest_state_version).empty() &&
+    require(read.configuration && host_state_size_error(read).empty() &&
                 encoded_host_state_size(read) == bytes.size() && encode_host_state(read) == bytes,
             "still saved, and opened again");
-    require(!host_state_size_error(read).empty(),
-            "a plug-in, which does not take it packed yet, refuses it");
     HostState floats; // Sized as version 1 would write it.
     floats.configuration = *one_path(std::vector<float>(20U * 1024 * 1024, .1f));
-    require(!host_state_size_error(floats, newest_state_version).empty(),
-            "a filter that fits neither way");
+    require(!host_state_size_error(floats).empty(), "a filter that fits neither way");
     rejects([&] { (void)encode_host_state(floats); });
 }
 int main() {

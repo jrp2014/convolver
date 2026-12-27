@@ -283,6 +283,12 @@ std::string request_words(const HostRequest& r) {
     return "Request " + std::to_string(r.number) + ": ";
 }
 
+// EDGE-4: comparison_words() after another sentence.
+std::string comparison_sentence(const HostFilter& filter) {
+    const auto words = comparison_words(filter);
+    return words.empty() ? words : " Comparison: " + detail::as_sentence(words);
+}
+
 // PLUG-23: the inputs a filter ignores, as a sentence after "Playing ...".
 std::string ignored_sentence(const Configuration& c, const HostLayout& host) {
     auto ignored = ignored_inputs(c, host);
@@ -332,6 +338,47 @@ std::string loaded_line(const HostFilter& filter, const std::optional<HostLayout
     return line;
 }
 
+std::string comparison_words(const HostFilter& filter) {
+    const auto name = [](const HostSlotHead& s) {
+        return std::string("slot ") + static_cast<char>('A' + s.letter);
+    };
+    const auto named = [&](const HostSlotHead& s) {
+        auto text = name(s);
+        if (!s.name.empty())
+            text += " “" + s.name + "”";
+        else if (!s.source.empty())
+            text += " (" + s.source + ")";
+        return text;
+    };
+    const auto& plays = filter.slot();
+    const auto* other = filter.partner();
+    const auto& head = filter.comparison();
+    std::string text;
+    const auto figures = [&](const HostSlotHead& s) {
+        if (s.offset_db != 0)
+            text += "; " + name(s) + "'s own level is " +
+                    detail::signed_text(detail::fixed_text(s.offset_db, 1) + " dB");
+        if (s.delay_ms != 0 && (!other || head.match_timing))
+            text += "; " + name(s) + " is delayed by " + detail::fixed_text(s.delay_ms, 2) + " ms";
+    };
+    if (!filter.filter())
+        return {};
+    if (!other) {
+        figures(plays);
+        return text.empty() && !plays.letter && plays.name.empty() && !plays.reference
+                   ? text
+                   : named(plays) + " plays" + text;
+    }
+    text = named(plays) + " plays, compared with " + named(*other) + "; Match levels " +
+           (head.match_levels ? "on" : "off") + ", Match timing " +
+           (head.match_timing ? "on" : "off");
+    figures(plays);
+    figures(*other);
+    if (const auto& why = filter.partner_unsuited(); !why.empty())
+        text += "; " + name(*other) + " would be silent: " + detail::advice_line(why);
+    return text;
+}
+
 std::string accepted_line(const HostFilter& filter, const std::optional<HostLayout>& known,
                           const HostLayout& current, HostRequestKind kind, HostLoadCheck check,
                           bool settings_applied, const HostSettings& settings, bool bypassed) {
@@ -344,6 +391,7 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                 settings_words(settings, dry_signal_rule(filter, known.value_or(current)),
                                filter.filter() ? &filter.gains() : nullptr) +
                 ".";
+    line += comparison_sentence(filter);
     // EDGE-20: what the load did to the output settings, then what they are.
     if (const auto& note = filter.outputs_note(); !note.empty())
         line += " " + note;
@@ -667,7 +715,8 @@ std::string started_line(const HostFilter& filter, const HostLayout& host, std::
                 settings_words(*settings, dry_signal_rule(filter, host),
                                filter.filter() ? &filter.gains() : nullptr) +
                 ".";
-    return line + detail::outputs_sentences(filter.outputs(), host.sample_rate);
+    return line + comparison_sentence(filter) +
+           detail::outputs_sentences(filter.outputs(), host.sample_rate);
 }
 
 std::filesystem::path host_log_path() {

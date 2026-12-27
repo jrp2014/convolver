@@ -190,19 +190,18 @@ and preserves its
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). A filter replaced
   during playback already waits until it can play without a gap, and the
-  engine can hold two filters, matched in level and time, for the plug-ins
-  to use.
+  engine holds two filters, matched in level and time. Projects and presets
+  keep both, and `convolver-preset --bank` makes such a preset.
   **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
-  window, host switching, saving a bank (the CNVS 7 codec is built, and no
-  plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
+  window with **No filter**, banks of three or more, host switching, automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
 - [ ] **EDGE-12 — Filters larger than the saved-state limit and compact
   packing.** Compact lossless or narrow-width sample encoding in CNVS 7 so
   multi-rate lists and filter banks fit comfortably under 64 MiB, plus
-  storage for filters above the limit if needed. **Remains:** the packing is
-  built in the CNVS 7 codec, for the plug-ins to use with EDGE-4; storage
+  storage for filters above the limit if needed. The packing is built, and
+  the plug-ins use it for what would not fit otherwise. **Remains:** storage
   above the limit needs jrp's decision.
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,

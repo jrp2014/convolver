@@ -1144,6 +1144,8 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
 
     if (c)
         r.reference.emplace_back("Filter source", filter_reference(accepted));
+    if (auto words = comparison_words(filter); !words.empty()) // EDGE-4.
+        r.reference.emplace_back("Comparison", std::move(words));
     // EDGE-1: which of a list's entries this start chose, and how many the
     // list keeps, so names that repeat can be told apart.
     if (unchosen)

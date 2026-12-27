@@ -172,7 +172,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
             // PERF-26: the filter shared, not copied; the preset's own name
             // (PLUG-53) and the filter file's from the same moment.
             state = core_.filter.snapshot();
-            if (state.configuration || state.list)
+            if (state.configuration || state.list || state.bank)
                 filter_name = filter_file_name(core_.filter.accepted());
             if (host())
                 host()->collect();
@@ -479,7 +479,7 @@ OSStatus Effect::RestoreState(CFPropertyListRef plist) {
     try {
         const auto dict = static_cast<CFDictionaryRef>(plist);
         request.name = utf8_text(CFDictionaryGetValue(dict, filter_name_key()));
-        if (request.name.empty() && next.preset_name.empty()) {
+        if (request.name.empty() && next.preset_name.empty() && !next.bank) {
             request.name = utf8_text(CFDictionaryGetValue(dict, CFSTR(kAUPresetNameKey)));
             if (request.name == "Untitled")
                 request.name.clear();

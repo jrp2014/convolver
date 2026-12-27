@@ -2,6 +2,7 @@
 #include "convolver/host.hpp"
 #include "advice.hpp"
 #include "attenuation.hpp"
+#include "comparison.hpp"
 #include "convolver_identities.hpp"
 #include "decimal_text.hpp"
 #include "figure_cache.hpp"
@@ -640,6 +641,31 @@ std::string ignored_inputs(const Configuration& c, const HostLayout& host, const
     return "inputs " + first + dash + std::to_string(host.inputs);
 }
 
+void HostFilter::mark_held(HostPlayback& p, const HeldFilter& one, bool one_suits,
+                           const HeldFilter* other, const HostLayout& host) const {
+    // Equal in full (figures_for() shares it), and as late as before.
+    const auto runs = [&](const HeldFilter& next, const HostPlayback& at, const HeldFilter& now) {
+        return next.chosen.filter == now.chosen.filter &&
+               at.delay_frames == side(now, comparison_, host, true).delay_frames;
+    };
+    const auto mark = [&](HostPlayback& at, const HeldFilter& next, bool suits) {
+        at.playing = suits && plays_suiting() && runs(next, at, held_);
+        at.compared = suits && partner_ && partner_->unsuited.empty() && runs(next, at, *partner_);
+    };
+    mark(p, one, one_suits);
+    if (p.playing && p.compared) // The same filter in both slots.
+        (one.slot.letter == held_.slot.letter ? p.compared : p.playing) = false;
+    if (!other)
+        return;
+    auto beside = *p.partner;
+    mark(beside, *other, other->unsuited.empty());
+    beside.playing = beside.playing && !p.playing;
+    beside.compared = beside.compared && !p.compared;
+    if (beside.playing)
+        beside.compared = false;
+    p.partner = std::make_shared<const HostPlayback>(std::move(beside));
+}
+
 std::string HostFilter::error() const {
     const auto& f = failure();
     return f ? advice_text(f->message) : std::string();
@@ -657,7 +683,7 @@ void HostFilter::offer_name(std::string name, std::uint64_t identity) {
     OfferedName next{std::move(name), identity};
     // State of this filter is playing without a name: it takes this one.
     std::string shown;
-    const bool names_playing = current_.filter && identity == saved_identity() &&
+    const bool names_playing = held_.chosen.filter && identity == saved_identity() &&
                                accepted_.source == HostFilterSource::state;
     if (names_playing)
         shown = next.name;
@@ -671,16 +697,99 @@ HostSnapshot HostFilter::snapshot() const {
     // carries a preset name. A failed first load reopens silent.
     HostSnapshot saved;
     saved.failed = failed();
-    if (current_.filter)
+    if (held_.chosen.filter)
         saved.preset_name = accepted_.preset;
     saved.outputs = outputs_.settings;
     saved.never_unfiltered = outputs_.never_unfiltered;
     // PERF-84: what HostFilter holds was validated when it was accepted.
-    if (list_)
-        saved.validated = saved.list = list_;
+    if (in_a_bank())
+        saved.validated = saved.bank = saved_bank();
+    else if (held_.list)
+        saved.validated = saved.list = held_.list;
     else
-        saved.validated = saved.configuration = current_.filter;
+        saved.validated = saved.configuration = held_.chosen.filter;
     return saved;
+}
+
+namespace {
+// EDGE-4: whether a slot alone says something only a bank can hold. Not its
+// file's name, which each format saves beside the state.
+bool says_something(const HostSlotHead& s) noexcept {
+    return s.letter != 0 || s.reference || !s.name.empty() || s.offset_db != 0 || s.delay_ms != 0;
+}
+} // namespace
+
+bool HostFilter::in_a_bank() const noexcept {
+    return held_.chosen.filter && (partner_ || says_something(held_.slot));
+}
+
+std::shared_ptr<const HostBank> HostFilter::saved_bank() const {
+    auto bank = std::make_shared<HostBank>();
+    static_cast<HostBankHead&>(*bank) = comparison_;
+    const auto add = [&](const HeldFilter& held, std::string source) {
+        HostSlot s;
+        static_cast<HostSlotHead&>(s) = held.slot;
+        s.kind = held.list ? HostSlotHead::Kind::list : HostSlotHead::Kind::filter;
+        s.source = std::move(source);
+        s.list = held.list;
+        if (!held.list)
+            s.filter = held.chosen.filter;
+        s.loudness = held.loudness;
+        bank->slots.push_back(std::move(s));
+    };
+    add(held_, !held_.slot.source.empty() ? held_.slot.source
+                                          : slot_source_name(filter_file_name(accepted_)));
+    if (partner_)
+        add(*partner_, partner_->slot.source);
+    std::ranges::sort(bank->slots, {}, &HostSlot::letter);
+    return bank;
+}
+
+std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
+                                                        const HostRequest& request) const {
+    if (request.kind != HostRequestKind::chosen_file || state.bank ||
+        !(state.configuration || state.list) || !in_a_bank())
+        return {};
+    // A file loaded again is the same filter, corrected: it keeps what the
+    // user or a comparison said of it. Another takes only the slot.
+    HostSlot s;
+    if (request.reloaded)
+        static_cast<HostSlotHead&>(s) = held_.slot;
+    s.letter = held_.slot.letter;
+    auto file = request;
+    file.preset = storable_preset_name(state.preset_name) ? state.preset_name : std::string();
+    s.source = slot_source_name(filter_file_name(file));
+    auto head = comparison_;
+    if (partner_) {
+        // Worked out again for the new filter.
+        head.delays_known = false;
+        s.delay_ms = 0;
+        if (storable_preset_name(state.preset_name)) {
+            s.name = std::move(state.preset_name);
+            s.preset_name = true;
+        }
+        state.preset_name = accepted_.preset; // The comparison's own.
+    } else if (!says_something(s)) {
+        return {};
+    }
+    s.entry = 0;
+    s.kind = state.list ? HostSlotHead::Kind::list : HostSlotHead::Kind::filter;
+    s.list = std::move(state.list);
+    if (state.configuration)
+        s.filter = std::make_shared<const Configuration>(std::move(*state.configuration));
+    state.configuration.reset();
+    auto bank = std::make_shared<HostBank>();
+    if (partner_)
+        bank->slots = saved_bank()->slots;
+    std::erase_if(bank->slots, [&](const HostSlot& held) { return held.letter == s.letter; });
+    for (auto& held : bank->slots) {
+        held.delay_ms = 0;
+        held.entry = 0;
+    }
+    bank->slots.push_back(std::move(s));
+    std::ranges::sort(bank->slots, {}, &HostSlot::letter);
+    static_cast<HostBankHead&>(*bank) = head;
+    return bank;
 }
 
 HostFilter::AcceptedFilter
@@ -691,19 +800,129 @@ HostFilter::figures_for(std::shared_ptr<const Configuration> filter) const {
         return held.filter && held.identity == key.identity &&
                (held.filter == filter || same_configuration(*held.filter, *filter));
     };
-    const AcceptedFilter* held = same(current_) ? &current_ : nullptr;
-    for (const auto& e : entries_)
-        for (const auto* f : {&e.as_read, &e.true_stereo})
-            if (!held && same(*f))
-                held = f;
-    if (held)
-        return *held;
+    const AcceptedFilter* found = nullptr;
+    for (const auto* held : {&held_, partner_ ? &*partner_ : nullptr}) {
+        if (!held)
+            continue;
+        if (!found && same(held->chosen))
+            found = &held->chosen;
+        for (const auto& e : held->entries)
+            for (const auto* f : {&e.as_read, &e.true_stereo})
+                if (!found && same(*f))
+                    found = f;
+    }
+    if (found)
+        return *found;
     AcceptedFilter accepted;
     accepted.filter = std::move(filter);
     accepted.identity = key.identity;
     accepted.keyed = key.keyed;
     accepted.find_figures(nonfinite_path);
     return accepted;
+}
+
+HostFilter::HeldFilter HostFilter::hold(std::shared_ptr<const Configuration> filter,
+                                        std::shared_ptr<const HostList> list, std::size_t entry,
+                                        bool true_stereo) const {
+    HeldFilter held;
+    if (list) {
+        held.entries.reserve(list->size());
+        for (const auto& e : *list) {
+            ListFilters f;
+            f.as_read = figures_for(e.filter);
+            const auto& c = *e.filter;
+            if (e.sound_file && !e.ambisonic && c.input_channels == 4 && detail::read_as_is(c))
+                f.true_stereo =
+                    figures_for(std::make_shared<const Configuration>(detail::as_true_stereo(c)));
+            held.entries.push_back(std::move(f));
+        }
+        // figures_for already hashed every tap. The list names the
+        // original filter even when a track plays its true-stereo form.
+        held.list_identity = list_identity_with(
+            *list, [&](std::size_t i) { return held.entries[i].as_read.identity; });
+        held.loudness.resize(list->size());
+        held.list = std::move(list);
+        held.take(entry, true_stereo);
+    } else if (filter) {
+        held.chosen = figures_for(std::move(filter));
+        held.loudness.resize(1);
+    }
+    return held;
+}
+
+void HostFilter::fit_partner(HeldFilter& other, const HostLayout& host) {
+    auto found = fit(other.chosen.filter.get(), other.list.get(), host, "the other filter");
+    if (other.list)
+        other.take(found.pick ? found.pick->entry : found.suggested,
+                   found.pick && found.pick->true_stereo);
+    other.unsuited = found.unsuited ? std::move(found.unsuited->why) : Advice{};
+}
+
+void HostFilter::compare(HeldFilter& one, HeldFilter& other, HostBankHead& head,
+                         const HostLayout& host, bool timed) {
+    for (auto* held : {&one, &other}) {
+        auto& loudness = held->loudness[held->entry];
+        if (loudness.state != HostLoudness::State::not_measured)
+            continue;
+        // A filter as true stereo is as loud as it is as read.
+        const auto db = pink_level_db(*held->chosen.filter);
+        loudness = {db ? HostLoudness::State::measured : HostLoudness::State::silent,
+                    db.value_or(0)};
+    }
+    const auto entry = [](const HeldFilter& held) {
+        return held.list ? static_cast<std::uint32_t>(held.entry) : 0U;
+    };
+    if (!timed ||
+        (head.delays_known && one.slot.entry == entry(one) && other.slot.entry == entry(other)))
+        return;
+    // Worked out for other entries of a list, or not at all.
+    head.delays_known = head.match_timing;
+    one.slot.delay_ms = other.slot.delay_ms = 0;
+    one.slot.entry = head.match_timing ? entry(one) : 0;
+    other.slot.entry = head.match_timing ? entry(other) : 0;
+    if (!head.match_timing)
+        return;
+    const auto laid_out = [&](const HeldFilter& held) {
+        const auto& c = *held.chosen.filter;
+        return plays_on_each_channel(c, host) ? on_each_channel(c, host.inputs) : c;
+    };
+    // The earlier one is delayed to meet the later.
+    const auto lag = lag_frames(laid_out(one), laid_out(other)).value_or(0);
+    const double ms = static_cast<double>(std::abs(lag)) * 1000 / host.sample_rate;
+    if (ms <= max_slot_delay_ms)
+        (lag > 0 ? one : other).slot.delay_ms = ms;
+}
+
+HostPlayback HostFilter::side(const HeldFilter& held, const HostBankHead& head,
+                              const HostLayout& host, bool suits) {
+    // One that does not suit the host is silence at its own gain, so that the
+    // other stays matched to it.
+    auto p = suits ? held.chosen.playback(host) : unfiltered_playback(host, true, false);
+    p.gains = held.chosen.gains;
+    p.offset_db = held.slot.offset_db;
+    if (const auto& loudness = held.loudness[held.entry];
+        loudness.state == HostLoudness::State::measured)
+        p.level_db =
+            loudness.db +
+            (plays_on_each_channel(*held.chosen.filter, host) ? channels_level_db(host.inputs) : 0);
+    // Alone, a filter keeps the delay it was compared with.
+    if (suits && (head.match_timing || !head.partner))
+        p.delay_frames =
+            static_cast<std::size_t>(std::llround(held.slot.delay_ms * host.sample_rate / 1000));
+    return p;
+}
+
+HostPlayback HostFilter::playback(const HeldFilter& one, bool one_suits, const HeldFilter* other,
+                                  const HostBankHead& head, const HostLayout& host) {
+    if (!other && !one_suits)
+        return unfiltered_playback(host, true, false);
+    auto p = side(one, head, host, one_suits);
+    if (other) {
+        p.partner =
+            std::make_shared<const HostPlayback>(side(*other, head, host, other->unsuited.empty()));
+        p.match_levels = head.match_levels;
+    }
+    return p;
 }
 
 HostRequest HostFilter::numbered(HostRequest request) {
@@ -714,7 +933,7 @@ HostRequest HostFilter::numbered(HostRequest request) {
 
 void HostFilter::fail_request(HostProcessor* playing) noexcept {
     touch();
-    if (!current_.filter) {
+    if (!held_.chosen.filter) {
         failed_load_ = true;
         // Silencing again, after an earlier failed request, changes nothing.
         if (playing)
@@ -763,7 +982,7 @@ HostFailure& HostFilter::record_unexplained(HostFailureKind kind, const HostRequ
         f.inputs = carried->input_channels;
         f.outputs = carried->output_channels;
     }
-    f.silent = !current_.filter;
+    f.silent = !held_.chosen.filter;
     f.host = host;
     return f;
 }
@@ -824,8 +1043,6 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     const bool keep_mismatch = check == HostLoadCheck::keep_until_suited ||
                                (check == HostLoadCheck::keep_unless_one_plays && !plays_suiting());
     request = numbered(std::move(request));
-    auto& next = state.configuration;
-    const auto* list = state.list.get(); // EDGE-1: never with `next`.
     // PLUG-39: what the request changes besides the filter, decided here once
     // for every format (the scope table). Its own settings apply; restored
     // state brings its bypass, a chosen file none.
@@ -833,7 +1050,16 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     change.settings = state.settings;
     if (request.kind != HostRequestKind::chosen_file)
         change.bypass = state.bypass;
-    const Configuration* carried = next ? &*next : nullptr;
+    // The filter, or the one that plays of a bank.
+    const auto playing_slot = [&]() -> const HostSlot* {
+        const auto* slots = state.bank ? &state.bank->slots : nullptr;
+        const auto found = slots ? std::ranges::find(*slots, state.bank->playing, &HostSlot::letter)
+                                 : std::vector<HostSlot>::const_iterator{};
+        return slots && found != slots->end() ? &*found : nullptr;
+    };
+    const Configuration* carried = state.configuration ? &*state.configuration : nullptr;
+    if (const auto* slot = playing_slot())
+        carried = slot->filter.get();
     // Everything that is kept is built before `install` publishes anything, so
     // that running out of memory rejects the request with the previous state
     // whole, and nothing after publication can throw: what plays and what is
@@ -842,19 +1068,17 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
     Advice notice;
     bool suits = false; // A filter that suits the host, which gets a notice.
     std::optional<HostFailure> saved_failure, kept_failure;
-    std::uint64_t identity = 0;
-    detail::FilterKey key;
-    std::size_t nonfinite_path = 0; // PERF-61: from filter_key(), for find_figures().
     std::optional<OfferedName> offered;
-    AcceptedFilter accepted;          // What the commit keeps: empty for no filter.
-    std::vector<ListFilters> entries; // EDGE-1: for each entry of `list`.
-    std::optional<ListPick> picked;   // The entry for `host`, when one fits.
-    std::size_t entry = 0;            // The entry `accepted` is.
-    std::uint64_t listed = 0;         // list_identity() of `list`.
-    HostOutputs speakers;             // EDGE-20: outputs(), once accepted.
+    std::shared_ptr<const Configuration> next; // What `carried` points to.
+    HeldFilter accepted;                       // What the commit keeps: empty for no filter.
+    std::optional<HeldFilter> partner;         // EDGE-4: and the one it is compared with.
+    HostBankHead comparison;
+    HostOutputs speakers; // EDGE-20: outputs(), once accepted.
     std::string speakers_note;
     try {
-        if ((state.failed && (next || list)) || (next && list))
+        const int filters = (state.configuration ? 1 : 0) + (state.list ? 1 : 0) +
+                            (state.bank ? 1 : 0) + (state.failed ? 1 : 0);
+        if (filters > 1)
             refuse(HostFailureKind::state_unreadable,
                    {.problem =
                         "the saved project or preset is inconsistent: it records a failed load and "
@@ -862,30 +1086,34 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     .cause = "The project or preset is damaged, or was not saved by Convolver.",
                     .fix = "Load the filter again, then save the project."},
                    request, carried, std::nullopt);
-        if (next && (!next->input_channels || !next->output_channels ||
-                     next->input_channels > max_channels_ || next->output_channels > max_channels_))
-            refuse(HostFailureKind::channels,
-                   {.problem = "the filter has " +
-                               counts(next->input_channels, next->output_channels) +
-                               ", which this plug-in cannot take",
-                    .cause = "This plug-in takes 1 to " + std::to_string(max_channels_) +
-                             " channels on each side.",
-                    .fix = "Load a filter with 1 to " + std::to_string(max_channels_) +
-                           " inputs and outputs, or render with the command-line tool, convolver, "
-                           "which takes more."},
-                   request, carried, std::nullopt);
-        // ROBUST-18: a list a saved state could not hold (an adapter's own
-        // mistake, as decoding and importing check the same) is refused
-        // before any entry is read.
-        if (list && !storable_host_list(*list, state.validated_list.lock() == state.list))
+        // EDGE-4: a bank an adapter's own mistake made, as for a list below.
+        if (state.bank &&
+            !storable_host_bank(*state.bank, state.validated_bank.lock() == state.bank))
             refuse(HostFailureKind::state_unreadable,
-                   {.problem =
-                        "the list of filters is damaged: it has too few or too many entries, an "
-                        "entry without a filter, or one that cannot be saved",
+                   {.problem = "the filters to compare are damaged: one is missing, or cannot be "
+                               "saved",
                     .cause = "The project or preset is damaged, or was not saved by Convolver.",
-                    .fix = "Choose the list again, then save the project."},
+                    .fix = "Choose the filters again, then save the project."},
                    request, nullptr, std::nullopt);
-        if (list)
+        if (state.bank && !plays_bank(*state.bank))
+            refuse(HostFailureKind::state_newer, detail::newer_bank(), request, nullptr,
+                   std::nullopt);
+        const auto check_channels = [&](const Configuration* one, const HostList* list) {
+            if (one &&
+                (!one->input_channels || !one->output_channels ||
+                 one->input_channels > max_channels_ || one->output_channels > max_channels_))
+                refuse(HostFailureKind::channels,
+                       {.problem = "the filter has " +
+                                   counts(one->input_channels, one->output_channels) +
+                                   ", which this plug-in cannot take",
+                        .cause = "This plug-in takes 1 to " + std::to_string(max_channels_) +
+                                 " channels on each side.",
+                        .fix = "Load a filter with 1 to " + std::to_string(max_channels_) +
+                               " inputs and outputs, or render with the command-line tool, "
+                               "convolver, which takes more."},
+                       request, one, std::nullopt);
+            if (!list)
+                return;
             for (const auto& e : *list)
                 if (!e.filter->input_channels || !e.filter->output_channels ||
                     e.filter->input_channels > max_channels_ ||
@@ -900,15 +1128,27 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                              "Choose the list again in a plug-in format that takes more channels, "
                              "or remove the entry from the list."},
                         request, nullptr, std::nullopt);
-        // EDGE-4: nothing plays a bank yet, so a state that holds one is
-        // refused rather than played as an empty instance. No reader an
-        // adapter calls returns one (HostBanks).
+        };
+        // ROBUST-18: a list a saved state could not hold (an adapter's own
+        // mistake, as decoding and importing check the same) is refused
+        // before any entry is read.
+        if (state.list &&
+            !storable_host_list(*state.list, state.validated_list.lock() == state.list))
+            refuse(HostFailureKind::state_unreadable,
+                   {.problem =
+                        "the list of filters is damaged: it has too few or too many entries, an "
+                        "entry without a filter, or one that cannot be saved",
+                    .cause = "The project or preset is damaged, or was not saved by Convolver.",
+                    .fix = "Choose the list again, then save the project."},
+                   request, nullptr, std::nullopt);
+        check_channels(state.configuration ? &*state.configuration : nullptr, state.list.get());
         if (state.bank)
-            refuse(HostFailureKind::state_newer,
-                   {.problem = "it holds filters to compare, which this version of Convolver "
-                               "cannot play",
-                    .fix = "Update Convolver to load it."},
-                   request, carried, std::nullopt);
+            for (const auto& slot : state.bank->slots)
+                check_channels(slot.filter.get(), slot.list.get());
+        if (auto bank = in_its_slot(state, request)) {
+            state.bank = std::move(bank);
+            carried = playing_slot()->filter.get();
+        }
         if (state.outputs)
             if (auto why = output_settings_error(*state.outputs); !why.empty())
                 refuse(HostFailureKind::state_unreadable, std::move(why), request, carried,
@@ -929,15 +1169,35 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // settings that would be saved with it.
         state.outputs = speakers.settings;
         state.never_unfiltered = speakers.never_unfiltered;
-        if (next || list)
+        if (state.configuration || state.list || state.bank)
             if (auto why = host_state_size_error(state); !why.empty())
                 refuse(HostFailureKind::too_large, std::move(why), request, carried, std::nullopt);
+        // Shared from here on, immutable (PLUG-39 step 4a).
+        if (state.configuration)
+            next = std::make_shared<const Configuration>(std::move(*state.configuration));
+        auto list = std::move(state.list); // EDGE-1: never with `next`.
+        const HostSlot* compared = nullptr;
+        if (const auto* slot = playing_slot()) {
+            next = slot->filter;
+            list = slot->list;
+            accepted.slot = *slot;
+            comparison = *state.bank;
+            for (const auto& other : state.bank->slots)
+                compared = &other == slot ? compared : &other;
+        }
+        const auto loudness =
+            playing_slot() ? playing_slot()->loudness : std::vector<HostLoudness>{};
+        carried = next.get();
         // PLUG-53: the preset's own name comes with its state, so a state
         // without one (a filter file chosen directly) clears the last name.
         // Only a name the state can save again is kept, so a name could
         // never make a later save fail.
         request.preset =
             storable_preset_name(state.preset_name) ? std::move(state.preset_name) : std::string();
+        // EDGE-4: a comparison's own name is not its file's.
+        if (request.source == HostFilterSource::file && !request.preset.empty() &&
+            request.name.empty())
+            request.name = accepted.slot.source;
         // Whether the filter, or a list's entry chosen as a start chooses
         // it (EDGE-1, jrp, 6 December 2026), suits the host, checked once for
         // both, as a start checks it (fit()) and before any figures are
@@ -945,8 +1205,10 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // no entry for the host is kept or refused as a single filter that
         // does not suit is. DIAG-26: a file chosen now is not a saved
         // filter, whatever the check.
+        std::optional<ListPick> picked; // The entry for `host`, when one fits.
+        std::size_t entry = 0;
         if (host && (next || list)) {
-            auto found = fit(carried, list, *host,
+            auto found = fit(carried, list.get(), *host,
                              check == HostLoadCheck::keep_until_suited &&
                                      request.kind != HostRequestKind::chosen_file
                                  ? "the saved filter"
@@ -980,73 +1242,21 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 suits = true; // Its notice follows its figures, below.
             }
         }
-        // EDGE-1: a list kept whole. Every entry's figures are found now, for
-        // each way a start may play it, so that a start only chooses.
-        if (list) {
-            const auto figures_begun = Clock::now();
-            entries.reserve(list->size());
-            for (const auto& e : *list) {
-                ListFilters f;
-                f.as_read = figures_for(e.filter);
-                const auto& c = *e.filter;
-                if (e.sound_file && !e.ambisonic && c.input_channels == 4 && detail::read_as_is(c))
-                    f.true_stereo = figures_for(
-                        std::make_shared<const Configuration>(detail::as_true_stereo(c)));
-                entries.push_back(std::move(f));
-            }
-            // figures_for already hashed every tap. The list names the
-            // original filter even when a track plays its true-stereo form.
-            listed = list_identity_with(*list,
-                                        [&](std::size_t i) { return entries[i].as_read.identity; });
-            accepted = entries[entry].played(picked && picked->true_stereo);
-            identity = listed;
-            times.figures = seconds_since(figures_begun);
-        }
-        // PLUG-39: whether the request holds the accepted filter, equal in
-        // every stored value, not by name or identity alone (PLUG-38). Decided
-        // once, before any analysis: the peak and gains depend on the filter
-        // alone, so the accepted filter's figures stand. A restore that
-        // changes only the settings finds none again.
-        bool same = list && current_.filter && accepted.filter == current_.filter;
-        if (next) {
-            key = detail::filter_key(*next, &nonfinite_path);
-            identity = key.identity;
-            same = current_.filter && identity == current_.identity &&
-                   same_configuration(*current_.filter, *next);
-        }
-        // PLUG-39 step 4a (jrp, 20 November 2026): the accepted filter is
-        // shared, immutable, by HostFilter, what it gives the processor and
-        // any copy an adapter keeps for its diagnostics, so none of them
-        // copies it. Built whole here, before anything is published; the
-        // same filter keeps the one already shared.
-        if (same) {
-            accepted = current_;
-        } else if (next) {
-            accepted.filter = std::make_shared<const Configuration>(std::move(*next));
-            accepted.identity = identity;
-            accepted.keyed = key.keyed;
-            carried = accepted.filter.get();
-        }
-        // PLUG-22, PLUG-39 step 4: a name shows only while its filter plays.
-        // State that names nothing takes the name offered for its filter
-        // (offer_name()), or keeps the one the same filter shows now; an
-        // accepted file's own name is offered for the state saved from it.
-        // EDGE-1: a list's name goes with the list, whichever entry plays.
-        const bool same_saved = list ? list_ && listed == list_identity_ : same;
-        if ((next || list) && request.source == HostFilterSource::state && request.name.empty()) {
-            if (offered_name_ && offered_name_->identity == identity)
-                request.name = offered_name_->name;
-            else if (same_saved)
-                request.name = filter_file_name(accepted_);
-        }
-        if ((next || list) && request.source == HostFilterSource::file)
-            offered = OfferedName{filter_file_name(request), identity};
-        // For the window's Worst-case peak; on the control side with the rest of
-        // the preparation, so a report never has to compute it.
-        if (!same && accepted.filter && !list) {
-            const auto figures_begun = Clock::now();
+        // Every figure is found now, on the control side, so that no report has
+        // to; EDGE-1: for each way a start may play each entry of a list, so
+        // that a start only chooses. PLUG-39: the accepted filter, equal in
+        // every stored value and not by name or identity alone (PLUG-38), is
+        // the one already shared, with its figures, so a restore that changes
+        // only the settings finds none again and nothing copies a filter.
+        const auto figures_begun = Clock::now();
+        const auto held = [&](std::shared_ptr<const Configuration> one,
+                              std::shared_ptr<const HostList> many, std::size_t which, bool stereo,
+                              const std::vector<HostLoudness>& measured) {
             try {
-                accepted.find_figures(nonfinite_path);
+                auto h = hold(std::move(one), std::move(many), which, stereo);
+                if (measured.size() == h.loudness.size())
+                    h.loudness = measured;
+                return h;
             } catch (const std::logic_error& e) {
                 // Validation includes the engine's length limits. Keep its reason,
                 // leaving allocation failures to the fallback below.
@@ -1055,10 +1265,46 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                         .fix = "Check the filter and its routing, or choose another filter."},
                        request, carried, std::nullopt);
             }
-            times.figures = seconds_since(figures_begun);
+        };
+        {
+            auto slot = std::move(accepted.slot);
+            accepted = held(next, list, entry, picked && picked->true_stereo, loudness);
+            accepted.slot = std::move(slot);
         }
+        const auto& filter = accepted.chosen.filter;
+        carried = filter.get();
+        const bool same = filter && filter == held_.chosen.filter;
+        if (compared) {
+            partner = held(compared->filter, compared->list, 0, false, compared->loudness);
+            partner->slot = *compared;
+            if (host)
+                fit_partner(*partner, *host);
+        }
+        if (host && partner)
+            compare(accepted, *partner, comparison, *host,
+                    !kept_failure && partner->unsuited.empty());
+        if (list || partner || !same)
+            times.figures = seconds_since(figures_begun);
+        const auto identity = list ? accepted.list_identity : accepted.chosen.identity;
+        // PLUG-22, PLUG-39 step 4: a name shows only while its filter plays.
+        // State that names nothing takes the name its slot has, the name
+        // offered for its filter (offer_name()), or keeps the one the same
+        // filter shows now; an accepted file's own name is offered for the
+        // state saved from it. EDGE-1: a list's name goes with the list,
+        // whichever entry plays.
+        const bool same_saved = list ? held_.list && identity == held_.list_identity : same;
+        if (filter && request.source == HostFilterSource::state && request.name.empty()) {
+            if (!accepted.slot.source.empty())
+                request.name = accepted.slot.source;
+            else if (offered_name_ && offered_name_->identity == identity)
+                request.name = offered_name_->name;
+            else if (same_saved)
+                request.name = filter_file_name(accepted_);
+        }
+        if (filter && request.source == HostFilterSource::file)
+            offered = OfferedName{filter_file_name(request), identity};
         if (suits)
-            notice = filter_notice(*accepted.filter, *host, accepted.silent);
+            notice = filter_notice(*filter, *host, accepted.chosen.silent);
         if (state.failed) {
             HostFailure f;
             f.kind = HostFailureKind::saved_failure;
@@ -1074,24 +1320,23 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                        "the project or preset again."};
             saved_failure = std::move(f);
         }
-        speakers_note = detail::outputs_load_note(outputs_, speakers, current_.filter.get(),
-                                                  accepted.filter.get(),
-                                                  request.kind != HostRequestKind::session);
+        speakers_note =
+            detail::outputs_load_note(outputs_, speakers, held_.chosen.filter.get(), filter.get(),
+                                      request.kind != HostRequestKind::session);
         if (host && install) {
             // PLUG-84 (jrp, 6 December 2026): a kept filter that does not
             // suit plays silence, with no dry share and no bypass, as a
             // failed first load does.
             auto unfiltered = kept_failure ? unfiltered_playback(*host, true, false)
-                              : accepted.filter
-                                  ? HostPlayback{}
-                                  : unfiltered_playback(*host, state.failed, !state.failed);
+                              : filter ? HostPlayback{}
+                                       : unfiltered_playback(*host, state.failed, !state.failed);
             // PLUG-42: what plays before a kept filter that does not suit
             // mutes at once, as for a failed first load, rather than for
             // the new playback's warm-up (the Latency); the silent playback
             // then takes over. Only a filter that suits the host, or an
             // empty instance's input, is heard there: a filter kept before,
             // or a failure, already plays silence.
-            const bool heard_before = plays_suiting() || (!current_.filter && !failed_load_);
+            const bool heard_before = plays_suiting() || (!held_.chosen.filter && !failed_load_);
             const auto before = counting ? counting->publications() : 0;
             const auto install_begun = Clock::now();
             times.installed = true;
@@ -1116,28 +1361,31 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                     request.kind == HostRequestKind::restore && !state.settings;
             };
             try {
-                if (accepted.filter && !kept_failure) {
+                if (filter && (!kept_failure || partner)) {
                     // Shared, not copied: a filter can be large.
-                    auto playback = accepted.playback(*host);
+                    auto playback = HostFilter::playback(
+                        accepted, !kept_failure, partner ? &*partner : nullptr, comparison, *host);
                     // PLUG-38: the filter that plays now, unchanged, may play
                     // on with its history: one accepted, suiting the host
                     // (no failure found at activation keeps it silent), and
                     // equal in full, not by name or identity alone. A
                     // session the host is opening keeps nothing from before.
-                    playback.playing =
-                        same && plays_suiting() && request.kind != HostRequestKind::session;
+                    if (!opening)
+                        mark_held(playback, accepted, !kept_failure, partner ? &*partner : nullptr,
+                                  *host);
                     arrives(playback);
                     install(playback);
-                    // Kept: nothing is published, so nothing to wait for but
-                    // a filter that came before.
-                    if (counting && playback.playing && counting->publications() == before)
+                    // Kept: nothing is published for it, so nothing to wait
+                    // for but a filter that came before.
+                    if (counting && (playback.playing || playback.compared) &&
+                        counting->playing_publication() <= before)
                         detail::give_outputs(*counting, speakers, outputs_, before);
                 } else {
                     arrives(unfiltered);
                     install(unfiltered);
-                    if (kept_failure && heard_before && counting)
-                        counting->silence(before);
                 }
+                if (kept_failure && heard_before && counting)
+                    counting->silence(before);
             } catch (const SupersededRequest&) {
                 undo();
                 throw; // Abandoned: nothing recorded or changed.
@@ -1169,24 +1417,21 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                std::nullopt);
     }
     // The commit, which cannot throw.
-    static_assert(std::is_nothrow_move_assignable_v<AcceptedFilter> &&
+    static_assert(std::is_nothrow_move_assignable_v<HeldFilter> &&
+                  std::is_nothrow_move_assignable_v<std::optional<HeldFilter>> &&
                   std::is_nothrow_move_assignable_v<HostRequest> &&
                   std::is_nothrow_move_assignable_v<std::optional<OfferedName>> &&
                   std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
-                  std::is_nothrow_move_assignable_v<Advice> &&
-                  std::is_nothrow_move_assignable_v<std::vector<ListFilters>>);
+                  std::is_nothrow_move_assignable_v<Advice>);
     // PLUG-72: what is kept and how it plays (kept_failure, below, is built
     // only from a filter). load() refuses state that records a failed load
     // and holds a filter, so failed_load_ is never set with one.
-    failed_load_ = !accepted.filter && state.failed;
-    awaiting_ = accepted.filter && request.kind == HostRequestKind::chosen_file &&
+    failed_load_ = !accepted.chosen.filter && state.failed;
+    awaiting_ = accepted.chosen.filter && request.kind == HostRequestKind::chosen_file &&
                 check == HostLoadCheck::keep_until_suited;
-    current_ = std::move(accepted);
-    list_ = std::move(state.list);
-    entries_ = std::move(entries);
-    entry_ = entry;
-    entry_stereo_ = picked && picked->true_stereo;
-    list_identity_ = listed;
+    held_ = std::move(accepted);
+    partner_ = std::move(partner);
+    comparison_ = comparison;
     accepted_ = std::move(request);
     if (offered)
         offered_name_ = std::move(offered);
@@ -1230,28 +1475,38 @@ void HostFilter::reject(HostFailureKind kind, Advice why, HostRequest request,
 
 HostActivation HostFilter::activation(const HostLayout& host) const {
     HostActivation a;
-    if (!current_.filter) {
+    if (!held_.chosen.filter) {
         a.playback = unfiltered_playback(host, failed(), !failed());
         return a;
     }
     // EDGE-1: a list kept whole plays the entry chosen for this start, with
     // its own figures; a single filter plays itself. Checked as a load
     // checks it (fit()).
-    auto found = fit(current_.filter.get(), list_.get(), host, "the saved filter");
-    if (found.unsuited) {
+    auto one = held_;
+    auto found = fit(one.chosen.filter.get(), one.list.get(), host, "the saved filter");
+    if (found.pick) {
+        a.entry = found.pick->entry;
+        a.true_stereo = found.pick->true_stereo;
+        one.take(*a.entry, a.true_stereo);
+    }
+    // PLUG-84: otherwise silence, with no dry share or bypass (dry_signal_rule()).
+    const bool suits = !found.unsuited;
+    if (suits)
+        a.notice = filter_notice(*one.chosen.filter, host, one.chosen.silent);
+    else
         a.failure = unsuited_failure(std::move(found), accepted_);
-        // PLUG-84: silence, with no dry share or bypass (dry_signal_rule()).
-        a.playback = unfiltered_playback(host, true, false);
-        return a;
+    auto head = comparison_;
+    auto other = partner_;
+    if (other) {
+        fit_partner(*other, host);
+        compare(one, *other, head, host, suits && other->unsuited.empty());
+        for (const auto* held : {&one, &*other})
+            a.compared.push_back({held->list ? std::optional(held->entry) : std::nullopt,
+                                  held->true_stereo, held->loudness[held->entry], held->slot.entry,
+                                  held->slot.delay_ms, held->unsuited});
+        a.delays_known = head.delays_known;
     }
-    const AcceptedFilter* chosen = &current_;
-    if (const auto& pick = found.pick) {
-        chosen = &entries_[pick->entry].played(pick->true_stereo);
-        a.entry = pick->entry;
-        a.true_stereo = pick->true_stereo;
-    }
-    a.notice = filter_notice(*chosen->filter, host, chosen->silent);
-    a.playback = chosen->playback(host); // Shared, not copied.
+    a.playback = playback(one, suits, other ? &*other : nullptr, head, host); // Shared, not copied.
     return a;
 }
 
@@ -1259,16 +1514,13 @@ static_assert(std::is_nothrow_move_assignable_v<std::optional<HostFailure>> &&
                   std::is_nothrow_move_assignable_v<Advice>,
               "HostFilter::activate() must not throw");
 
-void HostFilter::take_entry(std::size_t entry, bool true_stereo) noexcept {
+void HostFilter::HeldFilter::take(std::size_t entry_, bool true_stereo_) noexcept {
     static_assert(std::is_nothrow_copy_assignable_v<AcceptedFilter>);
-    if (!list_ || entry >= entries_.size())
+    if (entry_ >= entries.size() || !entries[entry_].played(true_stereo_).filter)
         return;
-    const auto& chosen = entries_[entry].played(true_stereo);
-    if (!chosen.filter)
-        return;
-    current_ = chosen;
-    entry_ = entry;
-    entry_stereo_ = true_stereo;
+    chosen = entries[entry_].played(true_stereo_);
+    entry = entry_;
+    true_stereo = true_stereo_;
 }
 
 void HostFilter::activate(HostActivation&& a) noexcept {
@@ -1276,10 +1528,23 @@ void HostFilter::activate(HostActivation&& a) noexcept {
     // EDGE-1: the entry chosen for this start becomes filter(); a failure
     // leaves the one chosen before (or the suggested one, from load()).
     if (a.entry)
-        take_entry(*a.entry, a.true_stereo);
+        held_.take(*a.entry, a.true_stereo);
+    // EDGE-4: and what comparing the two needed.
+    if (partner_ && a.compared.size() == 2) {
+        for (auto* held : {&held_, &*partner_}) {
+            auto& found = a.compared[held == &held_ ? 0 : 1];
+            if (found.entry)
+                held->take(*found.entry, found.true_stereo);
+            held->loudness[held->entry] = found.loudness;
+            held->slot.entry = found.timed_entry;
+            held->slot.delay_ms = found.delay_ms;
+            held->unsuited = std::move(found.unsuited);
+        }
+        comparison_.delays_known = a.delays_known;
+    }
     // PLUG-103: only a filter can be kept unsuited (kept_unsuited()), so a
     // failure without one, which activation() never finds, is not kept.
-    if (current_.filter)
+    if (held_.chosen.filter)
         start_failure_ = std::move(a.failure);
     else
         start_failure_.reset();
@@ -1295,11 +1560,11 @@ void HostFilter::restarted() noexcept {
 }
 
 void HostFilter::choose_entry(const HostLayout& host) {
-    if (!list_)
+    if (!held_.list)
         return;
-    if (const auto pick = pick_list(*list_, host)) {
+    if (const auto pick = pick_list(*held_.list, host)) {
         touch();
-        take_entry(pick->entry, pick->true_stereo);
+        held_.take(pick->entry, pick->true_stereo);
     }
 }
 
@@ -1361,7 +1626,7 @@ void HostFilter::fail_activation_unexplained() noexcept {
     f.kind = HostFailureKind::activation;
     f.request.source = accepted_.source;
     f.request.number = accepted_.number;
-    if (const auto& filter = current_.filter) {
+    if (const auto& filter = held_.chosen.filter) {
         f.sample_rate = filter->sample_rate;
         f.inputs = filter->input_channels;
         f.outputs = filter->output_channels;

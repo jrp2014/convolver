@@ -154,11 +154,39 @@ vst3::ControllerState filter_name(std::string identity, std::string_view file_na
         return {};
     return {std::string(file_name), std::move(identity)};
 }
+// What `state` holds: its filter, its list or, EDGE-4, the filter or list that
+// plays of a bank; neither for an empty one.
+struct Held {
+    const Configuration* filter;
+    const HostList* list;
+};
+Held held(const HostState& state) {
+    if (state.bank)
+        for (const auto& s : state.bank->slots)
+            if (s.letter == state.bank->playing)
+                return {s.filter.get(), s.list.get()};
+    return {state.configuration ? &*state.configuration : nullptr, state.list.get()};
+}
+// The filter whose channels the LV2 plug-in for `state` has, which never
+// change: one that every other plays beside, as a mono one does on each.
+const Configuration* lv2_filter(const HostState& state) {
+    if (!state.bank)
+        return held(state).filter;
+    const auto& slots = state.bank->slots;
+    for (const auto& s : slots)
+        if (s.filter && std::ranges::all_of(slots, [&](const HostSlot& other) {
+                return other.filter &&
+                       suits_host(*other.filter, {s.filter->sample_rate, s.filter->input_channels,
+                                                  s.filter->output_channels});
+            }))
+            return s.filter.get();
+    return nullptr;
+}
 std::string filter_identity(const HostState& state) {
-    if (state.list) // EDGE-1: the name belongs to the list, whichever entry plays.
-        return filter_identity_text(list_identity(*state.list));
-    return state.configuration ? filter_identity_text(configuration_identity(*state.configuration))
-                               : std::string();
+    const auto [filter, list] = held(state);
+    if (list) // EDGE-1: the name belongs to the list, whichever entry plays.
+        return filter_identity_text(list_identity(*list));
+    return filter ? filter_identity_text(configuration_identity(*filter)) : std::string();
 }
 } // namespace
 
@@ -552,7 +580,7 @@ Lv2Preset lv2_text(const identity::Layout& layout, std::span<const std::byte> en
 
 Lv2Preset lv2_preset(const HostState& state, std::string_view name) {
     check_writable(Format::lv2, state, name);
-    const auto& c = *state.configuration;
+    const auto& c = *lv2_filter(state);
     return lv2_text(*lv2_layout(c.input_channels, c.output_channels), encode_host_state(state),
                     name);
 }
@@ -589,47 +617,24 @@ void check_listed_name(Format format, std::string_view name) {
     }
 }
 
-void check_writable(Format format, const HostState& state, std::string_view name) {
-    check_listed_name(format, name);
-    if (state.failed)
-        throw detail::AdvisedError<std::invalid_argument>(
-            {.problem = "this preset holds no filter to convert",
-             .cause = "It was saved after a filter failed to load, so a plug-in loading it plays "
-                      "silence.",
-             .fix = "Make the preset from the IR, .cfg or configuration list instead."});
+namespace {
+// Whether presets in this format can hold a filter, or a list kept whole.
+void check_filter(Format format, const Configuration* filter, const HostList* list) {
     // EDGE-1: a list kept whole (a .vstpreset or AU preset a plug-in saved
     // from a list). Each LV2 plug-in has fixed channel counts and the
     // entries' differ, so which plug-in it is for would be a guess.
-    if (state.list) {
-        if (format == Format::lv2)
-            throw detail::AdvisedError<std::invalid_argument>(
-                {.problem =
-                     "this preset holds a configuration list, so it cannot become an LV2 preset",
-                 .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, "
-                          "which never change, and the list's entries have different counts, so "
-                          "the plug-in it is for cannot be known.",
-                 .fix =
-                     "Make the LV2 preset from the configuration list itself, with --sample-rate, "
-                     "--input-channels and --output-channels choosing its entry, or from one of "
-                     "its filters."});
-        if (auto why = host_state_size_error(state); !why.empty())
-            throw detail::AdvisedError<std::invalid_argument>(why);
+    if (list && format == Format::lv2)
+        throw detail::AdvisedError<std::invalid_argument>(
+            {.problem = "this preset holds a configuration list, so it cannot become an LV2 preset",
+             .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, "
+                      "which never change, and the list's entries have different counts, so "
+                      "the plug-in it is for cannot be known.",
+             .fix = "Make the LV2 preset from the configuration list itself, with --sample-rate, "
+                    "--input-channels and --output-channels choosing its entry, or from one of "
+                    "its filters."});
+    if (!filter)
         return;
-    }
-    if (!state.configuration) {
-        if (format == Format::lv2)
-            throw detail::AdvisedError<std::invalid_argument>(
-                {.problem = "this preset holds no filter, so it cannot become an LV2 preset",
-                 .cause =
-                     "Each LV2 preset belongs to the LV2 plug-in for its channel counts, and an "
-                     "empty plug-in has none.",
-                 .fix = "Make the LV2 preset from the IR, .cfg or configuration list instead."});
-        return;
-    }
-    // PLUG-12: the plug-ins refuse what they could not save, so no preset holds it.
-    if (auto why = host_state_size_error(state); !why.empty())
-        throw detail::AdvisedError<std::invalid_argument>(why);
-    const auto& c = *state.configuration;
+    const auto& c = *filter;
     const auto low = static_cast<std::size_t>(identity::min_channels);
     const auto high = static_cast<std::size_t>(identity::max_channels);
     if (c.input_channels < low || c.input_channels > high || c.output_channels < low ||
@@ -647,6 +652,43 @@ void check_writable(Format format, const HostState& state, std::string_view name
              .fix = "Use the VST3 or AU plug-in for this filter, or ask for the layout to be added "
                     "(docs/develop/plugin-identities.md)."});
 }
+} // namespace
+
+void check_writable(Format format, const HostState& state, std::string_view name) {
+    check_listed_name(format, name);
+    if (state.failed)
+        throw detail::AdvisedError<std::invalid_argument>(
+            {.problem = "this preset holds no filter to convert",
+             .cause = "It was saved after a filter failed to load, so a plug-in loading it plays "
+                      "silence.",
+             .fix = "Make the preset from the IR, .cfg or configuration list instead."});
+    // PLUG-12: the plug-ins refuse what they could not save, so no preset holds it.
+    if (auto why = host_state_size_error(state); !why.empty())
+        throw detail::AdvisedError<std::invalid_argument>(why);
+    const auto playing = held(state);
+    if (!playing.filter && !playing.list) {
+        if (format == Format::lv2)
+            throw detail::AdvisedError<std::invalid_argument>(
+                {.problem = "this preset holds no filter, so it cannot become an LV2 preset",
+                 .cause =
+                     "Each LV2 preset belongs to the LV2 plug-in for its channel counts, and an "
+                     "empty plug-in has none.",
+                 .fix = "Make the LV2 preset from the IR, .cfg or configuration list instead."});
+        return;
+    }
+    check_filter(format, playing.filter, playing.list);
+    if (!state.bank)
+        return;
+    for (const auto& s : state.bank->slots)
+        check_filter(format, s.filter.get(), s.list.get());
+    if (format == Format::lv2 && !lv2_filter(state))
+        throw detail::AdvisedError<std::invalid_argument>(
+            {.problem = "the filters to compare are not for the same sample rate and channels, so "
+                        "they cannot become one LV2 preset",
+             .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, which "
+                      "never change.",
+             .fix = "Choose two filters for the same rate and channels."});
+}
 
 PresetData::PresetData(const HostState& state, std::span<const Format> formats,
                        std::string_view name)
@@ -656,7 +698,7 @@ PresetData::PresetData(const HostState& state, std::span<const Format> formats,
             check_writable(format, state, name);
             formats_.push_back(format);
             if (format == Format::lv2) {
-                const auto& c = *state.configuration;
+                const auto& c = *lv2_filter(state);
                 lv2_layout_ = presets::lv2_layout(c.input_channels, c.output_channels);
             } else if (format == Format::vst3) {
                 filter_identity_ = filter_identity(state);
