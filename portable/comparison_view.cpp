@@ -116,10 +116,12 @@ void ComparisonNote::read(const HostWindowFacts& facts) {
             slot_letter(static_cast<std::uint32_t>(c.sides[1].letter)) + " to hear it.";
     const auto& plays = playing(c);
     const auto& other = c.sides[c.sides[0].plays ? 1 : 0];
-    if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05)
-        note_ += " " + slot_letter(static_cast<std::uint32_t>(plays.letter)) + " now plays " +
+    if (const auto lower = plays.reduction_db.value_or(0); c.match_levels && lower <= -.05) {
+        note_ += ' '; // Appended: GCC 12 warns wrongly of " " + a temporary.
+        note_ += slot_letter(static_cast<std::uint32_t>(plays.letter)) + " now plays " +
                  detail::fixed_text(-lower, 1) + " dB lower, to match " +
                  slot_letter(static_cast<std::uint32_t>(other.letter)) + ".";
+    }
 }
 
 void ComparisonNote::acted(const Advice& refused) {
