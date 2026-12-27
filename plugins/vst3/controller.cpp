@@ -524,6 +524,7 @@ void Controller::apply_view(PairView view, bool adopt_all, Announce announce) {
     // by the user, so performEdit does not apply). Hosts may ignore this.
     // A read (Announce::nothing) leaves it to the next refresh on the UI
     // thread, which then asks the host whatever changed (VST3-31).
+    // NOLINTNEXTLINE(bugprone-branch-clone): two reasons to tell, with other cases between.
     if (announce == Announce::status && status_changed && on_ui_thread()) {
         // VST3-42: the reload tells the other values too.
         paired_.values_untold = false;

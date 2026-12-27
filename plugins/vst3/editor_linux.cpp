@@ -180,6 +180,7 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // each time, so nothing of an earlier opening (what its controls
     // needed, whether the host was asked for room, a request's number) can
     // reach a later one.
+    // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): one for each open window.
     struct Opening {
         IPtr<Linux::IRunLoop> loop;
         bool timed = false;   // The host's loop took the timer.

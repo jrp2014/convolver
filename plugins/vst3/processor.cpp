@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -99,7 +100,7 @@ bool write_state(IBStream* stream, const HostStateView& state) {
     // copied first. The length goes ahead of the first piece: the encoder
     // writes nothing until it has checked the state, so a state it refuses
     // leaves the stream untouched, as before.
-    struct WriteFailed {};
+    struct WriteFailed : std::exception {};
     bool started = false;
     try {
         encode_host_state(state, [&](std::span<const std::byte> part) {

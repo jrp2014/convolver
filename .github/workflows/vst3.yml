@@ -605,6 +605,7 @@ jobs:
             tests: -L vst3
             cache: vst3-asan-ubuntu-latest
             tsan: false
+            tidy: plugins/vst3/[^/]+
           # The processor replaced while process() holds it, and the
           # controller calling its processor (VST3-26): the adapter tests again under
           # ThreadSanitizer, with the shipped backend. Everything, the SDK
@@ -637,6 +638,7 @@ jobs:
             cache: vst3-window-ubuntu-latest
             tsan: false
             window: true
+            tidy: plugins/(window/.+|vst3/editor_linux)
             packages: >-
               qt6-base-dev qt6-gtk-platformtheme libgtk-4-dev libx11-dev libx11-xcb-dev xvfb
               openbox xdotool x11-utils x11-xserver-utils dbus at-spi2-core python3-gi
@@ -683,7 +685,7 @@ jobs:
           cmake -S . -B build-vst3 -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_BUILD_VST3=ON
           "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF
-          ${{ matrix.configure }}
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ${{ matrix.configure }}
       - name: Build
         run: cmake --build build-vst3 --target ${{ matrix.targets }}
       # A run without instrumentation would pass without checking anything:
@@ -754,6 +756,23 @@ jobs:
         run: >-
           ctest --test-dir build-vst3 --output-on-failure --output-junit junit.xml
           --no-tests=error ${{ matrix.tests }}
+      # CI-143: the checks in .clang-tidy on the adapter's sources that this
+      # build compiles, as the LV2 workflow runs them on its adapter; the
+      # window's entry takes the window programs and the adapter's side of
+      # them, which only it compiles. Chosen from compile_commands.json, so
+      # a new file is analysed without editing a list. Each source once: the
+      # build compiles the adapter a second time for its tests, from the
+      # same code, and clang-tidy would analyse it for each, at about twice
+      # the time. After the tests, so that a report does not keep their
+      # result back. The same commands are in CONTRIBUTING.md.
+      - name: Static analysis of the adapter or the window
+        if: matrix.tidy && !cancelled()
+        run: |
+          python -m pip install --upgrade clang-tidy
+          clang-tidy --version
+          mkdir build-vst3/once
+          jq 'unique_by(.file)' build-vst3/compile_commands.json > build-vst3/once/compile_commands.json
+          run-clang-tidy.py -quiet -p build-vst3/once "^$PWD/${{ matrix.tidy }}\.cpp$"
       # PLUG-112: a picture of each face at each scale and the list a screen
       # reader is offered, kept from passing runs too: they are the record
       # the faces are judged from.

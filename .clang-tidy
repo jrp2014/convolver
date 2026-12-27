@@ -122,7 +122,7 @@ Checks: >-
   misc-unused-using-decls,
   performance-move-const-arg
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|/)(include/convolver|portable)/'
+HeaderFilterRegex: '(^|/)(include/convolver|portable|plugins)/'
 FormatStyle: file
 # A compile database from a GCC build names GCC-only warnings (CI-107).
 ExtraArgs: ['-Wno-unknown-warning-option']
