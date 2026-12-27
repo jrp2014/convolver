@@ -687,6 +687,7 @@ jobs:
           "-DCONVOLVER_VST3_SDK=${{ steps.sdk.outputs.vst3sdk }}" -DCONVOLVER_LEGACY_TESTS=OFF
           -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ${{ matrix.configure }}
       - name: Build
+        id: build
         run: cmake --build build-vst3 --target ${{ matrix.targets }}
       # A run without instrumentation would pass without checking anything:
       # the program must link the runtime (Clang links it statically, so that
@@ -764,9 +765,10 @@ jobs:
       # build compiles the adapter a second time for its tests, from the
       # same code, and clang-tidy would analyse it for each, at about twice
       # the time. After the tests, so that a report does not keep their
-      # result back. The same commands are in CONTRIBUTING.md.
+      # result back, and only of a build that succeeded. The same commands
+      # are in CONTRIBUTING.md.
       - name: Static analysis of the adapter or the window
-        if: matrix.tidy && !cancelled()
+        if: matrix.tidy && steps.build.outcome == 'success' && !cancelled()
         run: |
           python -m pip install --upgrade clang-tidy
           clang-tidy --version

@@ -139,7 +139,10 @@ window, which is `plugins/window/` and the adapter's `editor_linux.cpp`
 (`-DCONVOLVER_BUILD_LINUX_WINDOW=ON` as well; without it the build compiles
 `editor_none.cpp` in its place). The
 [VST3 workflow](.github/workflows/vst3.yml) checks those two in its
-sanitizer jobs (CI-143):
+address-sanitizer jobs (CI-143). The command reads the build's
+`compile_commands.json`, which a build with the VST3 SDK always writes;
+add `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` to one without it, and it needs
+`jq`:
 
 ```sh
 mkdir -p build/once

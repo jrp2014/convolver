@@ -845,7 +845,7 @@ macOS and finished last (CI-74). Static
 analysis runs LLVM's `run-clang-tidy.py` on every portable source the build
 compiles, one file per CPU, and fails if any file did
 ([lint checks](../../CONTRIBUTING.md#formatting-and-analysis)). The LV2
-workflow analyses its adapter, and the VST3 workflow's sanitizer jobs the
+workflow analyses its adapter, and the VST3 workflow's address-sanitizer jobs the
 VST3 adapter and the Linux window, after their tests (CI-143).
 
 ### Compiler cache
