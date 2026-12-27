@@ -70,6 +70,13 @@ pre-commit runs it whenever the file changes.
   running late, so that the sound may click, a notice says so and suggests a
   larger Latency ([Convolver's
   window]({docs}/plugin-window.md#what-the-window-shows)).
+- **The VST3 plug-in has a window on Linux.** **Choose Filter…** opens the
+  desktop's file dialog, and the window names the filter, says what is wrong
+  with one that will not load and what still plays, and holds **Bypass**,
+  Gain, Gain mode, Mix and Latency. Orca says the result of a load. It is
+  smaller than the window on macOS and Windows, and uses the Qt 6 or GTK 4
+  already on the computer ([the window on
+  Linux]({docs}/plugin-window.md#on-linux)).
 - **Choosing Manual keeps the level you hear.** In Convolver's window, Gain
   now takes over the gain that Auto (Estimated) or Clip-safe (Static) worked
   out, and a note gives your earlier Manual gain. Before, the level jumped to
@@ -192,7 +199,14 @@ pre-commit runs it whenever the file changes.
   replies in each order; the empty window, the plot's height and the late
   notice at 560 × 640; the plug-in unloaded, and its log written, as a
   process ends; the installer stopping at a folder it cannot list; and each
-  Windows package upgraded from the previous release and run beside the other.
+  Windows package upgraded from the previous release and run beside the other;
+  and the Linux window's controls, keyboard and spoken results with Qt 6 and
+  GTK 4, and the Linux plug-in scanned and played with no display.
+- Before this release's packages were made, builds of the source with the
+  Linux window were used in REAPER 7.86, Ardour 9.0 and Carla 2.5.10 on an
+  Ubuntu 26.04 desktop (64-bit Arm), and driven by a script in REAPER 7.86 and
+  Ardour 8.4 on an x86-64 test machine with no screen ([Linux
+  hosts]({base}/blob/{tag}/docs/project/host-compatibility.md#linux-hosts)).
 - <!-- previews --> The packages also ran on test machines that had never
   built Convolver. The Windows and macOS ones were installed, run and
   removed on Windows Server 2025, on Windows 11 on Arm, where the x64
