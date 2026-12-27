@@ -576,10 +576,10 @@ struct HostPlayback {
     // the moment it is chosen; it has no partner of its own. Null for one
     // filter alone.
     std::shared_ptr<const HostPlayback> partner{};
-    // EDGE-4: what a filter left alone by the one it was compared with plays at
-    // from its first frame, before the adapter gives these settings, so its
-    // level never jumps; the one that goes keeps its own.
-    std::optional<HostSettings> alone_at{};
+    // EDGE-4: what the user left of a comparison. It plays at `settings`, if any
+    // come with it, from its first frame and before the adapter gives them, so
+    // its level never jumps; the filter that goes keeps its own.
+    bool left_alone = false;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and

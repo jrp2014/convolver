@@ -544,8 +544,12 @@ struct HostProcessor::Impl {
     std::atomic<std::size_t> playing_slot{0};
     // Whether the last publication is for the slot that plays or is to play.
     std::atomic<bool> published_plays{true};
-    // Beside `held_gain`; here to keep the padding low.
+    // Beside `held_gain`; here to keep the padding low. Whether the filter left
+    // alone brings settings, which are `held_gain` and the others.
     std::atomic<GainMode> held_mode{GainMode::set};
+    std::atomic<bool> held_brings{false};
+    // The outgoing filter plays as it did until it has gone (retarget()).
+    bool previous_keeps = false;
     // The publication that brings settings: until it is adopted, what plays
     // keeps its own (take_settings()).
     std::atomic<std::uint64_t> settings_wait_for{0};
@@ -629,15 +633,18 @@ struct HostProcessor::Impl {
         const float own = level(p), other = level(*slots[p.slot ^ 1]);
         return own > 0 && other > 0 && other < own ? other / own : 1.f;
     }
-    // EDGE-4, HostPlayback::alone_at: hold_settings() counts here, and the audio
-    // thread the last one that ended and for how many frames of the newest the
+    // EDGE-4, HostPlayback::left_alone: hold() counts here, and the audio thread
+    // the last one that ended and for how many frames of the newest the
     // adapter's settings were others.
     std::atomic<std::uint64_t> hold_asked{0}, hold_dropped{0};
     std::uint64_t hold_ended = 0, hold_seen = 0;
     std::size_t held_frames = 0;
     std::atomic<std::uint64_t> held_number{0}; // Prepared::number
     std::atomic<float> held_level{1}, held_gain{1}, held_mix{1};
+    // What the filter left alone plays at.
     Played held_settings() const noexcept {
+        if (!held_brings.load(std::memory_order_relaxed))
+            return applied;
         return {held_gain.load(std::memory_order_relaxed),
                 held_mode.load(std::memory_order_relaxed),
                 held_mix.load(std::memory_order_relaxed)};
@@ -650,25 +657,31 @@ struct HostProcessor::Impl {
         return holding() && p.number == held_number.load(std::memory_order_relaxed);
     }
     // Audio thread: whether a filter left alone plays at the settings that go
-    // with it, and the one it was compared with goes at what it had. That is
-    // until it is heard alone and the adapter has given them, in one call or,
-    // from a host that divides them, in a few. The user may also have changed
-    // them since, so others are taken after a second.
+    // with it, and those of before (`applied`) are the other's, which goes. That
+    // is until it is alone and the adapter has given them, in one call or, from
+    // a host that divides them, in a few: for a second at most, and for a
+    // twentieth once one is neither what it was nor what goes with the filter,
+    // as then the user or automation changed it. Without any to wait for, all
+    // it holds is the level the filter was matched to, until the other has gone.
     bool settings_held() noexcept {
         const auto asked = hold_asked.load(std::memory_order_acquire);
         if (asked == hold_ended)
             return false;
         if (asked != std::exchange(hold_seen, asked))
             held_frames = 0;
-        // Not before the other has gone, as what this one is matched to is its
-        // level until then.
-        const bool heard_alone_now = is_held(*current) && !previous && !slots[current->slot ^ 1];
+        const bool brings = held_brings.load(std::memory_order_relaxed);
+        const auto with = held_settings();
+        const bool alone_now = is_held(*current) && !slots[current->slot ^ 1];
+        const auto old = same_fields(given, applied), come = same_fields(given, with);
+        const bool others = !std::ranges::all_of(std::array{0U, 1U, 2U},
+                                                 [&](std::size_t i) { return old[i] || come[i]; });
+        const auto longest = static_cast<std::size_t>(others ? rate / 20 : rate);
         const bool ends = asked <= hold_dropped.load(std::memory_order_acquire) ||
-                          (heard_alone_now && same_settings(given, held_settings())) ||
-                          held_frames >= static_cast<std::size_t>(rate);
+                          (alone_now && same_settings(given, with)) ||
+                          (brings && held_frames >= longest);
         if (ends)
             hold_ended = asked;
-        return !ends;
+        return !ends && brings;
     }
     // The adapter's settings play from here on, unless they may have come with
     // a filter that is still to be adopted (after a crossfade).
@@ -870,23 +883,32 @@ struct HostProcessor::Impl {
     // Audio thread, at the start of a call: a new gain or mix starts a ramp.
     // `before` is what the last call played.
     void retarget(const Played& before) noexcept {
-        // One going from beside a filter left alone keeps its gain, as what it
-        // is matched to changes first.
+        // One going from beside a filter left alone keeps its matching, as what
+        // it is matched to changes first.
         const auto aim = [this] {
-            return !holding() || is_held(*current) ? target_gain(*current) : gain_target;
+            return !holding() || is_held(*current)
+                       ? target_gain(*current)
+                       : target_gain(*current, applied.mode, applied.gain) * match;
         };
         auto wanted = aim();
         // A filter left alone since this call began has its new offset already.
-        if (hold_asked.load(std::memory_order_acquire) != hold_seen && settings_held())
+        if (hold_asked.load(std::memory_order_acquire) != hold_seen) {
+            settings_held();
             wanted = aim();
+        }
         if (!holding())
             match = matched(*current);
+        else if (is_held(*current))
+            match = 1;
         if (wanted != gain_target) {
             gain_target = wanted;
             gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
-        if (previous) {
+        // One whose settings are now another's plays as it did until it has gone.
+        if (previous && is_held(*current) && held_brings.load(std::memory_order_relaxed))
+            previous_keeps = true;
+        if (previous && !previous_keeps) {
             settle_previous(before);
             const auto& p = previous_played;
             // One on its way out, or with settings of its own, is matched as
@@ -897,8 +919,8 @@ struct HostProcessor::Impl {
                 else if (!matching.load(std::memory_order_relaxed))
                     previous_match = 1;
             }
-            const auto t = holding()
-                               ? previous_gain_target
+            const auto t = is_held(*previous)
+                               ? target_gain(*previous)
                                : std::min(previous_ceiling,
                                           target_gain(*previous, p.mode, p.gain) * previous_match);
             if (t != previous_gain_target) {
@@ -984,10 +1006,13 @@ struct HostProcessor::Impl {
                (as_loud(p, slot, p.match_levels) && as_loud(*p.partner, slot ^ 1, p.match_levels));
     }
     // Control side, before the other goes and before anything of the filter
-    // published as `number` changes: it is to be alone, `offset_db` from
-    // what it plays at with the settings `with`.
-    void hold_settings(std::uint64_t number, double offset_db, const Played& with) noexcept {
+    // published as `number` changes: it is to be alone, `offset_db` from what it
+    // plays at with `settings`, or without any with those in use.
+    void hold(std::uint64_t number, double offset_db,
+              const std::optional<HostSettings>& settings) noexcept {
+        const auto with = settings ? played(*settings) : Played{};
         held_number.store(number, std::memory_order_relaxed);
+        held_brings.store(settings.has_value(), std::memory_order_relaxed);
         held_level.store(gain_from_db(offset_db), std::memory_order_relaxed);
         held_gain.store(with.gain, std::memory_order_relaxed);
         held_mode.store(with.mode, std::memory_order_relaxed);
@@ -1279,7 +1304,7 @@ struct HostProcessor::Impl {
             previous_played = was;
             previous_match = match;
             previous_ceiling = std::numeric_limits<float>::infinity();
-            previous_holds = previous_mix_holds = false;
+            previous_holds = previous_mix_holds = previous_keeps = false;
         }
         // Otherwise nobody has heard `current`: it still waits, or no audio
         // has played (initial restoration), when the new one plays directly,
@@ -1435,7 +1460,7 @@ struct HostProcessor::Impl {
             playing.store(true, std::memory_order_relaxed);
         // What plays keeps its gain until the filter that brings a new mode
         // takes over, although the adapter has given the mode already.
-        const auto last_applied = applied;
+        const auto last_applied = is_held(*current) ? held_settings() : applied;
         take_settings();
         // EDGE-4: the newest request wins, also over one that still waits,
         // which was never heard; the filter that plays goes on.
@@ -1848,9 +1873,9 @@ struct HostProcessor::Replacement::Data {
     std::unique_ptr<Impl::Prepared> beside; // The other filter, when both are new.
     std::optional<HostPlayback> held{};     // The one that plays on in `held_slot`.
     std::size_t held_slot = 0;
-    std::optional<HostSettings> alone_at{};
+    std::optional<HostSettings> settings{};
     double offset_db = 0;
-    bool alone = false, match_levels = false;
+    bool alone = false, left_alone = false, match_levels = false;
 };
 HostProcessor::Replacement::Replacement(std::unique_ptr<Data> data) noexcept
     : data_(std::move(data)) {}
@@ -1888,7 +1913,8 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
         data.beside = std::move(prepare(*beside, other).data_->prepared);
     }
     data.alone = !beside;
-    data.alone_at = p.alone_at;
+    data.left_alone = p.left_alone;
+    data.settings = p.settings;
     data.offset_db = p.offset_db;
     data.match_levels = p.match_levels;
     return r;
@@ -1912,9 +1938,9 @@ void HostProcessor::publish(Replacement&& r) noexcept {
             set_match_levels(true);
         if (data.held)
             impl_->update(*data.held, data.held_slot);
-        if (data.alone && data.alone_at)
-            impl_->hold_settings(impl_->published.load(std::memory_order_relaxed) + 1,
-                                 data.offset_db, Impl::played(*data.alone_at));
+        if (data.alone && data.left_alone)
+            impl_->hold(impl_->published.load(std::memory_order_relaxed) + 1, data.offset_db,
+                        data.settings);
         impl_->publish(std::move(data.prepared), std::move(data.beside), pair);
         if (data.alone)
             impl_->remove(slot ^ 1);
@@ -2025,8 +2051,8 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     if (!slot || (p.partner && impl_->held(*p.partner) != (*slot ^ 1)))
         return false;
     const bool switches = *slot != impl_->to_play();
-    if (!p.partner && p.alone_at) {
-        impl_->hold_settings(impl_->latest[*slot]->number, p.offset_db, Impl::played(*p.alone_at));
+    if (!p.partner && p.left_alone) {
+        impl_->hold(impl_->latest[*slot]->number, p.offset_db, p.settings);
     } else if (waiting_frames()) {
         // What plays keeps its settings and level until the filter that waits
         // is heard, and those of that filter would be lost if the other took
@@ -2037,7 +2063,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     } else if (switches && !impl_->only_switches(p, *slot)) {
         return false;
     }
-    if (p.partner || !p.alone_at)
+    if (p.partner || !p.left_alone)
         impl_->drop_hold();
     impl_->update(p, *slot, p.match_levels);
     if (p.partner) {

@@ -1574,8 +1574,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 playback.settings = state.settings;
                 playback.unknown_settings =
                     request.kind == HostRequestKind::restore && !state.settings;
-                if (edited && !partner && request.before)
-                    playback.alone_at = state.settings.value_or(*request.before);
+                playback.left_alone = edited && !partner;
             };
             try {
                 if (filter && (!kept_failure || partner)) {

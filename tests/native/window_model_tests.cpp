@@ -800,12 +800,13 @@ void frame_tests() {
         require(std::ranges::count_if(t, [](char c) { return (c & 0xc0) != 0x80; }) <= 81,
                 "a note under Gain is too long: " + t);
     const auto mixes = mix_note_texts();
-    require(mixes.size() == 6 && mixes.back() == mix_note(convolver::HostDrySignal::chosen) &&
-                std::ranges::all_of(mixes,
-                                    [](const std::string& t) {
-                                        return t.find("so there is no dry signal") !=
-                                               std::string::npos;
-                                    }),
+    require(mixes.size() == 7 && mixes[5] == mix_note(convolver::HostDrySignal::chosen) &&
+                mixes.back() == convolver::no_filter_note() &&
+                std::ranges::count_if(mixes,
+                                      [](const std::string& t) {
+                                          return t.find("so there is no dry signal") !=
+                                                 std::string::npos;
+                                      }) == 6,
             "the Mix note's texts");
     const auto latencies = latency_note_texts();
     require(latencies.size() == 9 &&

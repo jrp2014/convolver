@@ -277,6 +277,98 @@ void its_settings_are_there() {
     }
 }
 
+// Gain moved by automation goes on through a removal that changes no setting.
+void gain_moves_on() {
+    for (const auto gone : {A, B})
+        for (const std::size_t late : {std::size_t{0}, std::size_t{30000}}) {
+            const std::string what = slot_letter(gone) + " goes, " + std::to_string(late) + " late";
+            Window w;
+            w.choose(state(level(.5f)), "/music/one.wav");
+            w.settled();
+            w.beside(state(level(.5f, 48000, late)), "/music/two.wav");
+            for (int i = 0; i < 200; ++i) {
+                if (i == 20)
+                    require(!w.does(Do::remove, gone), what + ": settings");
+                w.give(with_gain(-.1 * i));
+                is(w.heard(), .5 * gain_from(-.1 * i), what + ", call " + std::to_string(i));
+            }
+        }
+    // With settings of its own, one the user moves is followed soon.
+    const auto w = two();
+    auto with = w->does(Do::remove, B).value();
+    with.gain_db -= 6;
+    w->give(with);
+    for (int i = 0; i < 7; ++i)
+        w->heard();
+    is(w->heard(), .25 * gain_from(-6), "Gain moved as the filter goes");
+}
+
+// A file chosen just as the settings come: what plays goes on as it was.
+void replaced_as_its_settings_come() {
+    for (const bool come : {true, false}) {
+        // A preset that brings its own.
+        const auto v = two();
+        const auto own = v->does(Do::remove, B).value();
+        steady(*v, .25, "before its settings", 2);
+        if (come)
+            v->give(own);
+        auto preset = state(level(.5f, 48000, 30000));
+        preset.settings = with_gain(-1);
+        const auto brought = v->choose(std::move(preset), "/music/three.vstpreset").settings;
+        v->give(brought.value());
+        steady(*v, .25, "a preset takes its place", 400);
+        const auto w = two();
+        const auto with = w->does(Do::remove, B).value();
+        steady(*w, .25, "before its settings", 2);
+        if (come)
+            w->give(with);
+        w->choose(state(level(.5f, 48000, 30000)), "/music/three.wav");
+        if (!come)
+            w->give(with);
+        steady(*w, .25, "a file takes its place", 400);
+    }
+}
+
+// Whatever comes next, one on its way out plays as it did until the filter
+// left alone has caught up.
+void what_goes_keeps_its_level() {
+    for (const std::string next :
+         {"nothing", "put back", "no filter", "another file", "restored", "Gain up", "Gain down"}) {
+        Window w;
+        w.choose(state(level(.25f)), "/music/one.wav");
+        w.settled();
+        w.beside(state(level(2, 48000, 90000)), "/music/two.wav");
+        w.heard();
+        auto with = w.does(Do::remove, A).value();
+        w.give(with);
+        const auto stays = [&](int calls) {
+            for (int i = 0; i < calls; ++i)
+                is(w.heard(), .25, next + ", call " + std::to_string(i));
+        };
+        stays(19);
+        if (next == "put back")
+            w.give(w.does(Do::put_back).value_or(w.settings));
+        else if (next == "no filter")
+            w.does(Do::no_filter);
+        else if (next == "another file")
+            w.beside(state(level(2)), "/music/three.wav");
+        else if (next == "restored")
+            w.load(decode_host_state(w.saved()));
+        else if (next.starts_with("Gain"))
+            with.gain_db += next == "Gain up" ? 1 : -6;
+        if (next.starts_with("Gain"))
+            w.give(with);
+        stays(150);
+        for (int i = 0; i < 200; ++i)
+            w.heard();
+        is(w.heard(),
+           next == "Gain up"     ? .25 * gain_from(1)
+           : next == "Gain down" ? .25 * gain_from(-6)
+                                 : .25,
+           next + ", in the end");
+    }
+}
+
 // Two actions before the filter that waits is heard, and No filter kept.
 void what_waits_is_removed() {
     for (const bool now : {true, false})
@@ -355,7 +447,9 @@ void its_settings_are_late() {
     u->does(Do::remove, B);
     u->load(state(alone(slot(A, level(.5f), "one.wav"))));
     u->give(with_gain(-20));
-    is(u->settled(), .05, "another project's settings");
+    for (int i = 0; i < 6; ++i)
+        u->heard(64);
+    is(u->heard(64), .05, "another project's settings");
     // Another change of the comparison before they came decides instead.
     const auto v = two();
     v->does(Do::remove, B);
@@ -533,7 +627,8 @@ void no_filter_has_no_gain() {
     w.does(Do::no_filter);
     const auto details = [&] {
         std::string all;
-        for (const auto& line : w.report().audio)
+        const auto now = w.report();
+        for (const auto& line : now.audio)
             all += line.label + ": " + line.value + " " + line.note + "\n";
         return all;
     };
@@ -760,6 +855,9 @@ int main(int argc, char** argv) {
             {"switching", switching},
             {"one_is_kept", one_is_kept},
             {"its_settings_are_there", its_settings_are_there},
+            {"gain_moves_on", gain_moves_on},
+            {"what_goes_keeps_its_level", what_goes_keeps_its_level},
+            {"replaced_as_its_settings_come", replaced_as_its_settings_come},
             {"what_waits_is_removed", what_waits_is_removed},
             {"no_filter_left", no_filter_left},
             {"no_filter_has_no_gain", no_filter_has_no_gain},
