@@ -48,7 +48,7 @@ of their own.
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |
 | Gain above 1 in a route | [A gain above 1](configuration-examples.md#a-gain-above-1) |
-| Gain mode | [Settings](plugin-settings.md#settings) |
+| Gain mode | [Gain mode](plugin-settings.md#gain-mode), [choosing Manual](plugin-settings.md#choosing-manual-in-the-window) |
 | `help`, `version` | [Options](command-line.md#options) |
 | Header line | [File layout](configuration.md#file-layout) |
 | `input`, input files | [Input files](command-line.md#input-files) |

@@ -140,7 +140,10 @@ Also:
   noise-based estimate, or the gain at which no input within full scale can
   clip, worked out from the filter's taps ([settings](plugin-settings.md#settings));
   the command-line tool has `--gain-db auto` and `no-clip`
-  ([gain](command-line.md#gain-and-attenuation)).
+  ([gain](command-line.md#gain-and-attenuation)). A file chosen in the
+  plug-in's window that would play
+  [far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud) is
+  turned down before you hear it.
 - **Dither defaults informed by measurement** for the command-line tool's
   integer output ([dither](command-line-formats.md#integer-formats-dither-and-noise-shaping)).
 - **Free, on macOS, Windows and Linux:** GPL source, no copy protection or

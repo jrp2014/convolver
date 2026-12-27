@@ -300,6 +300,10 @@ struct HostProcessor::Impl {
     // is published, so this one is alive for update_gains().
     Prepared* latest = nullptr;
     std::atomic<Prepared*> pending{nullptr}, retired{nullptr};
+    // PLUG-119: the publication that brings a new Gain mode, `brought_mode`
+    // (bring_gain_mode()). One that replaces it while it waits has a higher
+    // number, and brings the mode instead.
+    std::atomic<std::uint64_t> mode_waits_for{0};
     // PERF-50: publications publish() replaced while still pending (the
     // control side writes), and filters retired (whoever retires them).
     // Every other publication is adopted, which retires the filter it
@@ -450,7 +454,18 @@ struct HostProcessor::Impl {
     std::size_t gain_ramp = 0, mix_ramp = 0, previous_gain_ramp = 0;
     float set_gain = 1, gain = 1, gain_target = 1, gain_step = 0;
     float previous_gain = 1, previous_gain_target = 1, previous_gain_step = 0;
-    GainMode mode = GainMode::set; // PLUG-10: the gain mode (audio thread).
+    bool previous_keeps_gain = false; // PLUG-119: whatever its target in the current mode.
+    // PLUG-10: the gain mode that plays, and the adapter's latest (audio
+    // thread); they differ only while settle_mode() holds one back.
+    GainMode mode = GainMode::set, latest_mode = GainMode::set;
+    // PLUG-119: the mode a publication brings (`mode_waits_for`). Manual is
+    // none: the mode has been chosen since (drop_brought_gain_mode()).
+    std::atomic<GainMode> brought_mode{GainMode::set};
+    // PLUG-119: whether a publication after `p` brings a new mode
+    // (bring_gain_mode()); it may still wait for a crossfade to end.
+    bool mode_waits(const Prepared& p) const noexcept {
+        return p.number < mode_waits_for.load(std::memory_order_acquire);
+    }
     // The gain `p` plays at in the current mode: the Gain setting, or the
     // filter's own figure (0, silence, when there is none).
     float target_gain(const Prepared& p) const noexcept {
@@ -556,10 +571,16 @@ struct HostProcessor::Impl {
         current = latest = prepared.release();
         set_db = clamp_gain_db(settings.gain_db);
         set_gain = gain_from_db(set_db);
-        mode = settings.gain_mode;
+        mode = latest_mode = settings.gain_mode;
         gain = gain_target = target_gain(*current);
         mix_setting = static_cast<float>(clamp_mix(settings.mix));
         mix = mix_target = mix_setting;
+    }
+    // Control thread, just before publish(): HostProcessor::bring_gain_mode().
+    void bring_gain_mode(GainMode brought) noexcept {
+        brought_mode.store(brought, std::memory_order_relaxed);
+        mode_waits_for.store(published.load(std::memory_order_relaxed) + 1,
+                             std::memory_order_release);
     }
     // Audio thread, at the start of a call: a new gain or mix starts a ramp.
     void retarget() noexcept {
@@ -568,7 +589,7 @@ struct HostProcessor::Impl {
             gain_step = (gain_target - gain) / static_cast<float>(setting_ramp);
             gain_ramp = setting_ramp;
         }
-        if (previous) {
+        if (previous && !previous_keeps_gain) {
             if (const auto t = target_gain(*previous); t != previous_gain_target) {
                 previous_gain_target = t;
                 previous_gain_step =
@@ -661,6 +682,8 @@ struct HostProcessor::Impl {
         dry_frames = bypass ? setting_ramp : 0;
         stage->reset();
         // The stream starts again: the settings apply at once, without ramps.
+        if (!mode_waits(*current))
+            mode = latest_mode;
         gain = gain_target = target_gain(*current);
         mix = mix_target = mix_setting;
         gain_ramp = mix_ramp = 0;
@@ -712,8 +735,24 @@ struct HostProcessor::Impl {
         // publication that follows, so that one sees audio playing.
         if (!started)
             playing.store(true, std::memory_order_relaxed);
+        // What plays keeps its gain until the filter that brings a new mode
+        // takes over, although the adapter has given the mode already.
+        if (!mode_waits(*current))
+            mode = latest_mode;
         if (!previous) {
             if (auto next = pending.exchange(nullptr, std::memory_order_acq_rel)) {
+                // PLUG-119: the first filter from the one that brings a mode
+                // on plays in it at once: the adapter may have read its
+                // setting just before the change. The next call plays what
+                // the adapter gives then. The filter that played keeps its
+                // gain while it fades: its own in that mode may be louder.
+                const auto waits_for = mode_waits_for.load(std::memory_order_acquire);
+                const bool brings_mode = current->number < waits_for && next->number >= waits_for;
+                previous_keeps_gain = brings_mode;
+                if (brings_mode) {
+                    const auto brought = brought_mode.load(std::memory_order_relaxed);
+                    mode = brought == GainMode::set ? latest_mode : brought;
+                }
                 if (started) {
                     previous = current;
                     previous_level_frames = level_frames;
@@ -1095,6 +1134,12 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
     data->prepared = std::move(prepared);
     return Replacement(std::move(data));
 }
+void HostProcessor::bring_gain_mode(GainMode mode) noexcept {
+    impl_->bring_gain_mode(mode);
+}
+void HostProcessor::drop_brought_gain_mode() noexcept {
+    impl_->brought_mode.store(GainMode::set, std::memory_order_relaxed);
+}
 void HostProcessor::publish(Replacement&& r) noexcept {
     // A Replacement from another processor, or one already published, is ignored.
     if (r.data_ && r.data_->owner == impl_.get() && r.data_->prepared)
@@ -1124,7 +1169,7 @@ void HostProcessor::set_mix(double mix) noexcept {
     impl_->mix_setting = static_cast<float>(clamp_mix(mix));
 }
 void HostProcessor::set_gain_mode(GainMode mode) noexcept {
-    impl_->mode = mode;
+    impl_->latest_mode = mode;
 }
 std::size_t HostProcessor::max_output_delay_frames(int rate) noexcept {
     return rate > 0 ? static_cast<std::size_t>(std::llround(rate * max_output_delay_ms / 1000)) : 0;

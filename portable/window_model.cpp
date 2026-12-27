@@ -3,6 +3,7 @@
 #include "convolver/host.hpp"
 #include "decimal_text.hpp"
 #include "file_stamp.hpp"
+#include "gain_rules.hpp"
 #include "host_log.hpp"
 #include "utf8.hpp"
 #include <algorithm>
@@ -381,6 +382,9 @@ std::vector<std::string> gain_note_texts() {
     add(GainMode::no_clipping,
         {.estimate_db = std::nullopt, .no_clipping_db = -199.9, .bound_far_above_music = true},
         true);
+    // PLUG-119: a file turned down, and Manual chosen in the window.
+    for (auto& text : gain_rule_texts())
+        texts.push_back(std::move(text));
     return texts;
 }
 

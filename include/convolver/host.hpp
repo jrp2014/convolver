@@ -697,6 +697,9 @@ struct HostRequest {
     // PLUG-39: what the request is, which decides what an accepted one
     // changes (HostChange).
     HostRequestKind kind = HostRequestKind::restore;
+    // PLUG-119: a chosen_file read again by the window's Reload or
+    // Auto-Reload, not chosen anew: it never changes Gain mode.
+    bool reloaded = false;
     // In files order, before the first read of each source.
     std::vector<HostFileStamp> stamps{};
 };
@@ -1521,6 +1524,17 @@ class HostProcessor {
     };
     Replacement prepare(const HostPlayback&) const;
     void publish(Replacement&&) noexcept;
+    // PLUG-119: the next publish() brings `mode` with it, which the adapter
+    // stores between the two calls as the setting it gives set_gain_mode().
+    // The filter published plays in that mode from its first frame, also in
+    // a block whose set_gain_mode() came before the change; what plays until
+    // then keeps its gain to the end of its fade, rather than ramping to its
+    // own gain in that mode, which may be louder.
+    // `mode` is not Manual.
+    void bring_gain_mode(GainMode mode) noexcept;
+    // Gain mode was chosen or restored since: the filter that takes over
+    // plays in the mode set_gain_mode() gives, not the one brought.
+    void drop_brought_gain_mode() noexcept;
     // Frees the filters the audio thread has retired, off it. PERF-50: a
     // thread shared by the processors of the loaded library does this
     // shortly after each replacement's crossfade too, so a replaced filter
