@@ -2730,8 +2730,10 @@ void first_view(const fs::path& picture) {
     // Everything that is wrong at once: a run on CI's machines is slow.
     std::string wrong;
     const auto expect = [&](bool right, const std::string& what) {
-        if (!right)
-            wrong += "\n  " + what;
+        if (right)
+            return;
+        std::cerr << what << std::endl; // At once: a check after it may end the test.
+        wrong += "\n  " + what;
     };
     // A first file refused: the reason, and both ways to start stay.
     HWND start_file = item(shown, win::problem_fix), start = item(shown, win::problem_example);

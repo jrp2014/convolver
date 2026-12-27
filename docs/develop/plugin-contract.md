@@ -1502,11 +1502,13 @@ How each adapter meets the contract where its format differs:
   the three lines, so content never forces the window), then the plot down to its least, then the workspace scrolls as
   one, with no scroll view inside it and its scroller in sight (PLUG-109);
   the height is shared out so when the size, the problem or the workspace
-  shown changes, or Response first draws an analysis, and any other change
+  shown changes, or Response gets its first filter or first draws an
+  analysis, and any other change
   inside the workspace keeps those heights and scrolls it
   (`FrameNeeds::held`; `frame_change()` names the kind of change,
   PLUG-117), so a disclosure never moves, except that another
-  View or Input, chosen above the plot, lets the plot fill its room again;
+  View or Input, chosen above the plot, or the words under the plot coming
+  or going (PLUG-119), lets the plot fill its room again;
   the cursor's readout keeps its line under the plot while it is hidden, so
   neither Show Cursor nor the focus on the plot moves anything;
   below the least height the body under the top line scrolls, and

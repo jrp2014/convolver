@@ -295,14 +295,16 @@ std::vector<std::string> status_slot_words();
 // touch. A host or user resize, or a new scale, recalculates the space;
 // a workspace chosen shares the height out again, and that workspace gets
 // its own scroll position and focus back; the content (a new problem, a
-// change in the rest of the top's height, Response's first answer or its
-// going; a filter or status counts only through these) shares the height
-// out again within the same frame; and a display update
+// change in the rest of the top's height, Response's first filter or first
+// answer, or its going; another filter or a status counts only through
+// these) shares the height out again within the same frame; and a display
+// update
 // (meters, an analysis redrawn, a disclosure or rows inside the workspace)
 // keeps the layout as it is (FrameNeeds::held), the workspace scrolling or
 // leaving room at its foot. A choice above the plot (Response's View or
-// Input) is a display update in which the plot takes the room left again
-// (FrameNeeds::refill). No kind ever changes the window's size.
+// Input), or the words under it coming or going (PLUG-119), is a display
+// update in which the plot takes the room left again (FrameNeeds::refill).
+// No kind ever changes the window's size.
 enum class FrameChange { display, choice, content, workspace, resize };
 // What a window lays out for: its size, its scale, the rest of the top's
 // height, which problem it shows (a number the window changes with each
