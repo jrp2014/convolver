@@ -749,11 +749,13 @@ std::shared_ptr<const HostBank> HostFilter::bank() const {
 
 std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
                                                         const HostRequest& request) const {
-    // A preset saved from what a comparison left holds a bank of one. It comes
-    // in as its filter, with its name and mark. Its offset stays behind, as
-    // its Gain does.
+    // A preset saved from what a comparison left holds a bank of one, which
+    // comes into a pair, or again into its slot, as its filter.
     const bool chosen = request.kind == HostRequestKind::chosen_file;
-    const auto left = chosen && request.beside ? std::move(state.bank) : nullptr;
+    const bool joins = request.beside || partner_ || (request.reloaded && in_a_bank());
+    const auto left = chosen && joins && state.bank && state.bank->slots.size() == 1
+                          ? std::move(state.bank)
+                          : nullptr;
     const auto* alone = left ? &left->slots.front() : nullptr;
     if (!chosen || state.bank || !(alone || state.configuration || state.list) ||
         !(in_a_bank() || request.beside))
@@ -780,8 +782,14 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
             s.preset_name = true;
         }
         state.preset_name = partner_ ? accepted_.preset : std::string(); // The comparison's own.
-        if (alone && s.name.empty())
-            s.name = alone->name;
+        if (alone && !request.reloaded) {
+            if (s.name.empty())
+                s.name = alone->name;
+            s.reference = alone->reference;
+            // It goes with the preset's Gain, which one to compare does not bring.
+            if (!request.beside)
+                s.offset_db = alone->offset_db;
+        }
     } else if (!says_something(s)) {
         return {};
     }
@@ -817,8 +825,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
         held.delay_ms = 0;
         held.entry = 0;
     }
-    s.reference = s.reference || (alone && alone->reference &&
-                                  std::ranges::none_of(bank->slots, &HostSlot::reference));
+    // The mark of one held stays where it is.
+    s.reference = s.reference && std::ranges::none_of(bank->slots, &HostSlot::reference);
     bank->slots.push_back(std::move(s));
     std::ranges::sort(bank->slots, {}, &HostSlot::letter);
     static_cast<HostBankHead&>(*bank) = head;

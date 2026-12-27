@@ -1541,7 +1541,7 @@ class HostFilter {
                     bool true_stereo) const;
     // EDGE-4: a filter chosen from a file as the bank it is saved in, when it
     // joins a comparison or keeps what its slot says; null when neither. A
-    // preset to compare may hold a bank of one, which it takes from the state.
+    // preset may hold a bank of one, which it takes from the state.
     std::shared_ptr<const HostBank> in_its_slot(HostState&, const HostRequest&) const;
     // Whether what is held needs a bank to be saved.
     bool in_a_bank() const noexcept;

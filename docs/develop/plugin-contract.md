@@ -1394,7 +1394,9 @@ state from a project, preset or `convolver-preset` brings both, and
   plays, in its slot; its partner stays, and what is matched is worked out
   again. The same file reloaded also keeps the slot's name, offset and
   reference mark. A preset of one filter gives that slot its name, and the
-  preset name the instance shows stays the comparison's. A preset of two
+  preset name the instance shows stays the comparison's; one saved after a
+  comparison ended (a bank of one) gives its offset and mark too, unless the
+  other filter is the marked one. A preset of two
   replaces both, as any state restored by the host replaces everything.
 - **A state of one filter that was compared** keeps its letter, offset and
   delay, and plays with them. Removing the other in the window leaves less:
@@ -1434,8 +1436,9 @@ draws it.
   plays, one that does not suit the track is refused, once the host has given its
   layout. A preset brings its filter and name, and what it records of the
   outputs, but none of its settings, Latency included, and no offset. One saved
-  after a comparison ended holds a bank of one, which is taken as its filter; one
-  of two filters is refused.
+  after a comparison ended holds a bank of one, which
+  [is taken as its filter](#restoring-and-saving-a-pair); one of two filters is
+  refused.
 - **An edit is a load too,** of a state with the kind
   `HostRequestKind::edited`, so it reaches the processor, the project, the log
   and the host's undo as any other does. A switch alone publishes no filter.

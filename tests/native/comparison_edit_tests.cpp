@@ -144,8 +144,18 @@ void a_file_beside() {
         refused = true;
     }
     require(refused && w.saved() == before, "a preset of two filters");
-    // One saved from what a comparison left holds a bank of one: its filter
-    // comes in, with its name and mark, and without what goes with its Gain.
+    // Settings of a preset chosen beside do not reach what plays.
+    auto preset = state(level(.5f), "Warm");
+    preset.settings = with_gain(12);
+    require(!w.beside(std::move(preset), "/music/warm.vstpreset").settings, "its settings");
+    require(w.compared().sides[1].title == "Warm", "its name");
+}
+
+// A preset saved from what a comparison left holds a bank of one: its filter
+// comes in, with its name and mark, and without what goes with its Gain.
+void a_preset_of_one() {
+    Window w;
+    w.choose(state(level(.5f)), "/music/one.wav");
     auto left = slot(B, level(.25f), "four.wav");
     left.name = "Fourth";
     left.reference = true;
@@ -166,11 +176,25 @@ void a_file_beside() {
     }
     w.beside(state(alone, "Kept"), "/music/kept.vstpreset");
     require(in(w.bank(), B).name == "Kept" && in(w.bank(), B).preset_name, "its preset's name");
-    // Settings of a preset chosen beside do not reach what plays.
-    auto preset = state(level(.5f), "Warm");
-    preset.settings = with_gain(12);
-    require(!w.beside(std::move(preset), "/music/warm.vstpreset").settings, "its settings");
-    require(w.compared().sides[1].title == "Warm", "its name");
+    // Read again, or chosen in place of the filter that plays, it stays in the
+    // comparison: read again with what its slot says now, chosen with what the
+    // preset does.
+    w.does(Do::play, B);
+    w.does(Do::rename, B, false, "Mine");
+    for (const bool again : {true, false}) {
+        w.choose(state(alone), "/music/kept.vstpreset", again);
+        const auto now = in(w.bank(), B);
+        require(w.bank().slots.size() == 2 && w.filter().slot().letter == B &&
+                    now.name == (again ? "Mine" : "Fourth") && now.offset_db == (again ? 0 : -9) &&
+                    !now.reference && in(w.bank(), A).reference && w.bank().match_levels,
+                again ? "read again" : "chosen for the one that plays");
+    }
+    w.does(Do::remove, A);
+    const auto kept = w.filter().slot();
+    w.choose(state(alone), "/music/kept.vstpreset", true);
+    require(w.filter().slot().name == kept.name && w.filter().slot().offset_db == kept.offset_db &&
+                w.filter().slot().reference == kept.reference,
+            "read again on its own");
 }
 
 void switching() {
@@ -875,6 +899,7 @@ int main(int argc, char** argv) {
     const auto failed = convolver::test::run_selected(
         {
             {"a_file_beside", a_file_beside},
+            {"a_preset_of_one", a_preset_of_one},
             {"switching", switching},
             {"one_is_kept", one_is_kept},
             {"its_settings_are_there", its_settings_are_there},
