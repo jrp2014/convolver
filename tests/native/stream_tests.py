@@ -302,25 +302,28 @@ class Stream(unittest.TestCase):
             self.assertEqual(proc.wait(timeout=10), 130)
             self.assertNotIn(b'Traceback', proc.stderr.read())
 
-    @unittest.skipUnless(Path('/proc/self/task').is_dir(), "reads each thread's signal mask from /proc")
-    def test_only_the_main_thread_takes_ctrl_c(self):
-        # TEST-12: a SIGINT that the system gave to the controller's thread
-        # left the main thread waiting for convolver-stream, and the test
-        # above timed out (macOS CI, 26 December 2026). Which thread takes a signal
-        # is the system's choice, so check the masks that decide it.
-        cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
+    def test_ctrl_c_that_does_not_wake_the_wait(self):
+        # TEST-12, TEST-30: a SIGINT that another thread takes, or that comes
+        # just before the main thread's wait begins, is noted but wakes
+        # nothing, and the test above timed out (macOS CI, 26 and 27 December
+        # 2026). Here a thread sends it to itself once the main thread waits.
+        code = (
+            'import runpy, signal, sys, threading, time\n'
+            'def interrupt():\n'
+            '    signal.sigwait({signal.SIGUSR1})\n'
+            '    time.sleep(0.5)\n'
+            '    signal.pthread_kill(threading.get_ident(), signal.SIGINT)\n'
+            'signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})\n'
+            'threading.Thread(target=interrupt, daemon=True).start()\n'
+            'del sys.argv[0]\n'
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+        )
+        cmd = [sys.executable, '-c', code, SCRIPT, '--engine', ENGINE, *self.args]
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
             self.assertTrue(proc.stderr.readline().startswith(b'http://127.0.0.1:'))
-            masks = {}
-            for task in Path(f'/proc/{proc.pid}/task').iterdir():
-                status = (task / 'status').read_text(encoding='ascii').splitlines()
-                blocked = int(next(line for line in status if line.startswith('SigBlk:')).split()[1], 16)
-                masks[int(task.name)] = bool(blocked >> (signal.SIGINT - 1) & 1)
-            proc.send_signal(signal.SIGINT)
+            proc.send_signal(signal.SIGUSR1)
             self.assertEqual(proc.wait(timeout=10), 130)
-        self.assertFalse(masks.pop(proc.pid), 'the main thread blocks Ctrl-C')
-        self.assertTrue(masks, 'no controller thread found')
-        self.assertTrue(all(masks.values()), f'a thread other than the main one can take Ctrl-C: {masks}')
+            self.assertNotIn(b'Traceback', proc.stderr.read())
 
     def test_browser_bridge(self):
         self.start(web=True)

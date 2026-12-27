@@ -129,6 +129,12 @@ These still apply to new work:
 - A check that joins several conditions in one message cannot say which
   failed when it fails once on a busy runner: check each apart, and name
   the record that broke it (TEST-12, `native.load_timing_harness`).
+- A Python script that must end on a signal cannot rely on it to wake a wait
+  without a limit: Python acts on a signal only when its main thread runs
+  again, and the signal can go to another thread or come just before the
+  wait begins. Wait with a time limit, in a loop, as `wait_for()` in
+  [`stream_player.py`](../../scripts/stream_player.py) does (TEST-12,
+  TEST-30).
 - The Intel Mac candidate's runner dies now and then with "The hosted
   runner lost communication with the server", leaving no log, in whichever
   step runs then: a stall of GitHub's `macos-26-intel` image that other
