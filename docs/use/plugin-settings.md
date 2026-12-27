@@ -23,7 +23,7 @@ suits a filter, and what plays when Convolver is bypassed.
   suits the track, bypass plays silence instead.
 - **Convolver cannot recognise every filter that protects a speaker driver.**
   Don't use Bypass, or Mix below 100%, with one
-  ([what Convolver cannot recognise](#what-convolver-cannot-recognise)).
+  ([crossovers, Bypass and Mix](crossovers-and-bypass.md)).
 
 Contents: [settings](#settings) · [latency and tail](#latency-and-tail) ·
 [bypass](#bypass)
@@ -250,51 +250,25 @@ The host's bypass switch fades over 1.3 ms to the input, delayed by the
 latency so nothing jumps in time, and back. The filter keeps running
 underneath, so switching back loses nothing.
 
-Bypass fades every output to silence instead, and Mix has no effect, so the
-sound stays fully filtered at any Mix, unless both of these hold:
+Some filters have no dry signal. Bypass then fades every output to silence
+instead, and Mix has no effect, so the sound stays fully filtered at any Mix.
+A filter has a dry signal only when both of these hold:
 
-- The filter has as many inputs as outputs.
-- The filter feeds every output from the input of the same number: output 1
-  from input 1, output 2 from input 2 and so on, whatever else it adds.
+- It has as many inputs as outputs.
+- It feeds every output from the input of the same number: output 1 from
+  input 1, output 2 from input 2 and so on, whatever else it adds. An input at
+  least 40 dB weaker than everything that output plays does not count.
 
-Bypassing a crossover must not send full-range audio to a tweeter. A stereo
-two-way crossover laid out as 4 in, 4 out feeds outputs 3 and 4 from inputs 1
-and 2, so it is bypassed to silence, and so is a 2→6 crossover. Stereo
-correction and true-stereo reverb feed every output from its own input, so
-they bypass to the input. A filter that swaps channels, copies one input to
-several outputs or leaves an output unfed is bypassed to silence too, although
-it may protect nothing. An input that reaches an output at least 40 dB
-weaker than everything that output plays does not count as feeding it, so
-noise in an unused channel of a 24-bit or float IR file changes nothing. In a
-long 16-bit file (65,536 samples or more) the noise can add up to more than
-that, and Bypass then plays the input: export a crossover at 24 bits or in
-float, or leave the unused routes out of its `.cfg`.
+Stereo correction and true-stereo reverb have one. Most crossovers have none,
+because full-range sound can damage a tweeter; nor has a filter that swaps
+channels, copies one input to several outputs or leaves an output unfed. What
+counts is the filter, not the track.
 
-What counts is the filter, not the track: a 2→6 crossover on a six-channel
-REAPER track is bypassed to silence, and a 2-in, 2-out stereo correction given
-six inputs and two outputs bypasses to inputs 1 and 2.
-
-### What Convolver cannot recognise
-
-Convolver reads the filter, not your wiring. These filters feed every output
-from its own input, as room correction does, so **Bypass and Mix below 100%
-send their outputs unfiltered, full-range sound**:
-
-- A crossover that sums several inputs into every output, such as a mono
-  two-way with 2 inputs and 2 outputs.
-- One driver's filter by itself: a tweeter's filter with one input and one
-  output, or a pair's with 2 inputs and 2 outputs in its own Convolver.
-- A filter for several drivers that feeds each output from its own input, on a
-  track whose channels already carry a copy of the music for each driver, such
-  as 4 inputs and 4 outputs with left and right copied to channels 3 and 4.
-  An IR file with several channels, chosen without a `.cfg`, plays this way.
-
-With any filter that protects a driver, leave Bypass off and Mix at 100%. If a
-control surface or automation could change them, use a `.cfg` that
-Convolver bypasses to silence, such as one crossover for all the drivers with
-more outputs than inputs. An instance also passes its input, unfiltered,
-before you first choose a filter, so choose the filter before you connect or
-turn up the amplifiers.
+**Convolver cannot recognise every filter that protects a driver.** With one,
+keep Bypass off and Mix at 100%. [Crossovers, Bypass and
+Mix](crossovers-and-bypass.md) explains the danger, the filters Convolver
+misses, how to check yours, and what changed for projects saved with releases
+up to 1.4.99.
 
 ### When no filter plays
 
@@ -321,7 +295,9 @@ signal)`. In the window, the tooltips of the status word and (VST3) the
 Bypass checkbox say the same as Status: they say the input passes only where
 bypass passes it, and otherwise that the outputs are silent, and why.
 
-There are two kinds of bypass, and only the first follows these rules:
+### Two kinds of bypass
+
+Only the first of these follows the rules above:
 
 - **Convolver's own Bypass**: its Bypass parameter, the Bypass checkbox
   in the VST3 plug-in's window, and the host's bypass button in hosts that pass it on to the
@@ -333,12 +309,6 @@ There are two kinds of bypass, and only the first follows these rules:
 
 With a crossover, check in the host which kind of bypass its button uses
 before relying on it.
-
-In releases up to 1.4.99, only the counts decided, so Bypass and Mix sent
-unfiltered sound through a crossover with as many inputs as outputs. A
-project saved with one keeps its settings when it reopens in a later version,
-but plays silence where Bypass is on, and only the filtered sound where Mix is
-below 100%.
 
 VST3 saves bypass with the filter. Audio Unit and LV2 hosts save and restore
 the bypass switch themselves (in LV2 it is the `enabled` control), so loading

@@ -46,6 +46,7 @@ nav:
   - Features and performance: features.md
   - Concepts: concepts.md
   - How Convolver processes audio: processing.md
+  - Crossovers, Bypass and Mix: crossovers-and-bypass.md
   - Get started:
       - Install: install.md
       - Your first sound in a host: first-sound-in-a-host.md
