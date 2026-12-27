@@ -40,6 +40,23 @@ class Scripted {
     Scripted(const Scripted&) = delete;
     Scripted& operator=(const Scripted&) = delete;
 
+    // The script of the second window program (convolver-window-second),
+    // for a process whose CONVOLVER_WINDOW_FACE lists it after the first.
+    void second(const std::string& commands) const {
+        std::ofstream(folder_ / "script-second") << commands;
+        std::ofstream(folder_ / "record-second", std::ios::app);
+        ::setenv("CONVOLVER_WINDOW_SCRIPT_SECOND", (folder_ / "script-second").c_str(), 1);
+        ::setenv("CONVOLVER_WINDOW_RECORD_SECOND", (folder_ / "record-second").c_str(), 1);
+    }
+    // How many of the second program's record's lines start with `prefix`.
+    std::size_t second_count(const std::string& prefix) const {
+        std::ifstream in(folder_ / "record-second");
+        std::size_t found = 0;
+        for (std::string line; std::getline(in, line);)
+            found += line.starts_with(prefix) ? 1U : 0U;
+        return found;
+    }
+
     std::vector<std::string> lines() const {
         std::ifstream in(folder_ / "record");
         std::vector<std::string> out;

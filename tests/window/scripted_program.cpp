@@ -5,19 +5,27 @@
 // in the file CONVOLVER_WINDOW_SCRIPT names, one a line, and appends what
 // it was started with and each message it receives to the file
 // CONVOLVER_WINDOW_RECORD names, a line each, so a test can wait for a
-// line. Commands:
+// line. A summary is two lines: "summary ..." with the top line and
+// "settings ..." with the playback settings. Commands:
 //   hello [version]   say hello (this build's version, or another)
-//   shown [W H]       say the window is shown and the size it needs (560 220)
+//   shown [W H]       say the window is shown and the size it needs (560 420)
 //   closed            say the host closed its window
 //   load PATH         ask for a filter file, under the request number of the
 //                     last summary this program has read (0 before any)
 //   bypass 0|1        set Bypass, under that number
+//   edit SETTING ACTION [VALUE]
+//                     what the user did to a playback setting, under that
+//                     number: SETTING is gain, gain_mode, mix or latency,
+//                     ACTION is begin, move POSITION (millionths), end,
+//                     reset, choose ENTRY or typed TEXT
 //   gate NAME         wait until the test opens the gate (Scripted::open())
 //   note TEXT         record "noted TEXT"
 //   failed TEXT       say why no window can be shown
 //   missed TEXT       say why the window could not be shown this time
 //   raw HEX           send these bytes as one packet
 //   expect KIND       read until a message of this kind has arrived
+//   until TEXT        read until the newest summary's "settings" line holds
+//                     this text (at once, if it does already)
 //   sleep MS
 //   exit STATUS       exit at once
 //   die               end by a signal (SIGTERM), as a crash would
@@ -43,6 +51,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <poll.h>
 #include <sstream>
 #include <string>
@@ -81,12 +90,16 @@ const char* name(Kind kind) {
         return "closed";
     case Kind::missed:
         return "missed";
+    case Kind::edit:
+        return "edit";
     }
     return "unknown";
 }
 
 // The request number of the last summary read.
 std::uint64_t latest = 0;
+// The "settings" line of the last summary read.
+std::string settings_line;
 
 // "summary Active|room.wav|Problem: ...|Still playing ...|FIX bypass=0 request=2".
 void describe(const Message& message) {
@@ -105,6 +118,67 @@ void describe(const Message& message) {
         }
     }
     note(line.str());
+    if (message.kind != Kind::summary)
+        return;
+    // "settings gain=-6@437500 mode=Manual mix=100@1000000 latency=Lowest
+    // refused=0 said=0 notes=|| says=": a slider's box and position, with
+    // "!" where it takes no changes; a menu's chosen entry; the two
+    // counts; the notes, where there are any; and what a screen reader
+    // was last to say.
+    if (const auto s = read_summary(message.payload)) {
+        const auto slider = [](const Slider& one) {
+            return one.text + '@' + std::to_string(one.position) + (one.takes ? "" : "!");
+        };
+        const auto menu = [](const Menu& one) {
+            return one.chosen < one.entries.size() ? one.entries[one.chosen] : std::string("none");
+        };
+        std::ostringstream settings;
+        settings << "settings gain=" << slider(s->gain) << " mode=" << menu(s->gain_mode)
+                 << " mix=" << slider(s->mix) << " latency=" << menu(s->latency)
+                 << " refused=" << s->refused << " said=" << s->said_count
+                 << " notes=" << s->gain_mode.note << '|' << s->mix.note << '|' << s->latency.note
+                 << " says=" << s->said;
+        settings_line = settings.str();
+        note(settings_line);
+    }
+}
+
+// "gain move 500000" as an edit: nothing for words that are not one.
+std::optional<Edit> edit_of(const std::string& words) {
+    std::istringstream in(words);
+    std::string setting, action, value;
+    in >> setting >> action;
+    std::getline(in >> std::ws, value);
+    Edit e;
+    if (setting == "gain")
+        e.setting = Setting::gain;
+    else if (setting == "gain_mode")
+        e.setting = Setting::gain_mode;
+    else if (setting == "mix")
+        e.setting = Setting::mix;
+    else if (setting == "latency")
+        e.setting = Setting::latency;
+    else
+        return std::nullopt;
+    if (action == "begin") {
+        e.action = Edit::Action::begin;
+    } else if (action == "move") {
+        e.action = Edit::Action::move;
+        e.position = static_cast<std::uint32_t>(std::stoul(value));
+    } else if (action == "end") {
+        e.action = Edit::Action::end;
+    } else if (action == "reset") {
+        e.action = Edit::Action::reset;
+    } else if (action == "choose") {
+        e.action = Edit::Action::choose;
+        e.entry = static_cast<std::uint32_t>(std::stoul(value));
+    } else if (action == "typed") {
+        e.action = Edit::Action::typed;
+        e.text = value;
+    } else {
+        return std::nullopt;
+    }
+    return e;
 }
 
 // Reads one message, waiting for it; false when the plug-in has gone.
@@ -134,8 +208,14 @@ std::string bytes_of(const std::string& hex) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const char* script_path = std::getenv("CONVOLVER_WINDOW_SCRIPT");
-    const char* record_path = std::getenv("CONVOLVER_WINDOW_RECORD");
+    // Under its second name (convolver-window-second, a copy) the program
+    // follows a script and keeps a record of its own, so that a test has
+    // two window programs that do different things.
+    const bool second = argc > 0 && std::string_view(argv[0]).ends_with("-second");
+    const char* script_path =
+        std::getenv(second ? "CONVOLVER_WINDOW_SCRIPT_SECOND" : "CONVOLVER_WINDOW_SCRIPT");
+    const char* record_path =
+        std::getenv(second ? "CONVOLVER_WINDOW_RECORD_SECOND" : "CONVOLVER_WINDOW_RECORD");
     if (!script_path || !record_path)
         return 64;
     // The descriptors this process was given, before it opens any, to show
@@ -176,7 +256,7 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            Size needs{560, 220};
+            Size needs{560, 420};
             if (!rest.empty())
                 std::istringstream(rest) >> needs.width >> needs.height;
             send(fd, Kind::shown, size(needs), Wait::for_room);
@@ -186,6 +266,11 @@ int main(int argc, char** argv) {
             send(fd, Kind::load, request(latest, rest), Wait::for_room);
         } else if (command == "bypass") {
             send(fd, Kind::set_bypass, request(latest, flag(rest == "1")), Wait::for_room);
+        } else if (command == "edit") {
+            if (const auto e = edit_of(rest))
+                send(fd, Kind::edit, request(latest, edit(*e)), Wait::for_room);
+            else
+                note("not an edit: " + rest);
         } else if (command == "gate") {
             // Until the test opens it, or the plug-in has gone.
             const auto gate = std::filesystem::path(record_path).parent_path() / rest;
@@ -214,6 +299,10 @@ int main(int argc, char** argv) {
                 if (!read_one(message))
                     return 0;
             } while (rest != name(message.kind));
+        } else if (command == "until") {
+            while (settings_line.find(rest) == std::string::npos)
+                if (!read_one(message))
+                    return 0;
         } else if (command == "sleep") {
             std::this_thread::sleep_for(std::chrono::milliseconds(std::stol(rest)));
         } else if (command == "exit") {

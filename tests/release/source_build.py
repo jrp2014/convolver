@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/release'))
 from build_dependencies import add_jobs_option, parallel
 from build_dependencies import build as build_dependencies
-from contract import load_policy, sha256, system_formats, used_dependencies, with_records
+from contract import load_policy, sha256, system_formats, system_window, used_dependencies, with_records
 from sources import extract
 
 
@@ -28,6 +28,7 @@ def run(
     pffft_source=None,
     au_sdk=None,
     lv2_sdk=None,
+    window=False,
     jobs=None,
 ):
     with tempfile.TemporaryDirectory(prefix='convolver-source-build-') as temporary:
@@ -55,6 +56,10 @@ def run(
         if lv2_sdk:
             # LV2-5: the Linux packages hold the LV2 plug-in too; its tests need lilv.
             configure += ['-DCONVOLVER_BUILD_LV2=ON', '-DCONVOLVER_LV2_SDK=' + str(lv2_sdk)]
+        if window:
+            # VST3-13: the Linux packages hold the VST3 plug-in's window
+            # programs too, built against this machine's Qt 6 and GTK 4.
+            configure.append('-DCONVOLVER_BUILD_LINUX_WINDOW=ON')
         if license_dir:
             configure += ['-DCONVOLVER_PACKAGE_PLUGINS=ON', '-DCONVOLVER_DISTRIBUTION_LICENSE_DIR=' + str(license_dir)]
         if exclude_validator:
@@ -95,6 +100,11 @@ if __name__ == '__main__':
     parser.add_argument('--pffft-source', type=Path, help='Stamped PFFFT source directory for a local build')
     parser.add_argument('--au-sdk', type=Path, help='AudioUnitSDK, to build the Audio Unit too (macOS)')
     parser.add_argument('--lv2-sdk', type=Path, help='lv2 source release, to build the LV2 plug-in too (Linux)')
+    parser.add_argument(
+        '--linux-window',
+        action='store_true',
+        help="build the VST3 plug-in's window programs too (Linux; needs Qt 6 and GTK 4)",
+    )
     parser.add_argument('--cmake', default='cmake')
     parser.add_argument('--exclude-validator', action='store_true')
     add_jobs_option(parser)
@@ -146,6 +156,7 @@ if __name__ == '__main__':
                 pffft_source=pffft_source,
                 au_sdk=au_sdk,
                 lv2_sdk=lv2_sdk,
+                window=system_window(policy, platform.system()),
                 jobs=args.jobs,
             )
     else:
@@ -161,5 +172,6 @@ if __name__ == '__main__':
             pffft_source=args.pffft_source,
             au_sdk=args.au_sdk,
             lv2_sdk=args.lv2_sdk,
+            window=args.linux_window,
             jobs=args.jobs,
         )

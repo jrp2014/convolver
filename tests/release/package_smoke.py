@@ -6,6 +6,7 @@ import array
 import hashlib
 import json
 import math
+import os
 import platform
 import re
 import shutil
@@ -104,6 +105,17 @@ def check_audio_unit(root, version=None):
 
 def check_vst3(validator, bundle, **kwargs):
     subprocess.run([sys.executable, ROOT / 'tests/vst3/validate_bundle.py', validator, bundle], check=True, **kwargs)
+
+
+def check_headless(validator, bundle):
+    """VST3-13: the packaged plug-in is scanned and played with no display and with one named, and each time
+    the dynamic linker loads no desktop library and one process does it all (tests/window/headless_module.py).
+    """
+    (module,) = (bundle / 'Contents').glob('*-linux/Convolver.so')
+    subprocess.run(
+        [sys.executable, ROOT / 'tests/window/headless_module.py', module, validator, bundle],
+        check=True,
+    )
 
 
 def check_lv2(root):
@@ -358,8 +370,13 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
                 source.unlink()
             (folder / 'filter.cfg').unlink()
             if probe:
+                # VST3-13: on Linux the probe plays through the packaged plug-in itself, with a display named
+                # as on a desktop, and fails if that brings a desktop library or another program into it.
+                on_linux = platform.system() == 'Linux'
                 subprocess.run(
-                    [str(probe), str(output), str(example['rate']), str(example['channels']), example['kind']],
+                    [str(probe), str(output), str(example['rate']), str(example['channels']), example['kind']]
+                    + ([str(relocated / 'VST3/Convolver.vst3')] if on_linux else []),
+                    env={**os.environ, 'DISPLAY': ':0', 'WAYLAND_DISPLAY': 'wayland-0'} if on_linux else None,
                     check=True,
                 )
         bad = relocated / 'malformed.cfg'
@@ -382,6 +399,8 @@ def check(root, validator=None, probe=None, version=None, *, current=False):
             subprocess.run(['codesign', '--verify', '--deep', '--strict', str(relocated / COMPONENT)], check=True)
         if validator:
             check_vst3(validator, relocated / 'VST3/Convolver.vst3')
+            if platform.system() == 'Linux':
+                check_headless(validator, relocated / 'VST3/Convolver.vst3')
     print('Relocated tools, embedded examples and requested SDK checks passed')
 
 

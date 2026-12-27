@@ -203,6 +203,17 @@ jobs:
         run: |
           scripts/apt_install.sh --no-install-recommends pkg-config liblilv-dev
           python scripts/release/resolve.py packages liblilv-dev liblilv-0-0
+      # VST3-13: the Linux window's two programs are built against this
+      # machine's Qt 6 and GTK 4, which the package does not hold. The rest
+      # is for their tests: a display without a screen, a window manager,
+      # the accessibility bus and the desktop's font.
+      - name: Qt 6, GTK 4 and what the window's tests need
+        if: runner.os == 'Linux'
+        run: |
+          scripts/apt_install.sh qt6-base-dev libgtk-4-dev libx11-dev libx11-xcb-dev \
+            xvfb openbox xdotool x11-utils x11-xserver-utils dbus at-spi2-core python3-gi \
+            gir1.2-atspi-2.0 imagemagick fonts-noto-core
+          python scripts/release/resolve.py packages qt6-base-dev libqt6widgets6 libgtk-4-dev libgtk-4-1
       - name: Fetch the newest installer compiler
         id: nsis
         if: runner.os == 'Windows'

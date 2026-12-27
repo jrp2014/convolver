@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Tries the Linux plug-in window prototype (PLUG-112) on a person's own
-# Ubuntu desktop, for what a machine without a screen, sound or input
-# devices cannot show: something heard, a real pointer and keyboard
-# through the desktop's compositor, the desktop's own scaling, and a
-# screen reader that speaks. The record of 26 December 2026
-# (docs/archive/test-results/2026-12-26-linux-window-desktops/) says what
-# was already tried without them.
+# Tries the Linux plug-in window (VST3-13) on a person's own Ubuntu
+# desktop, for what a machine without a screen, sound or input devices
+# cannot show: something heard, a real pointer and keyboard through the
+# desktop's compositor, the desktop's own scaling, and a screen reader
+# that speaks. The records of 26 and 27 December 2026
+# (docs/archive/test-results/2026-12-26-linux-window-desktops/ and
+# 2026-12-27-linux-window-hosts/) say what was already tried without them.
 #
 # Usage, from a clone of the repository:
 #   tests/window/desktop_try.sh prepare
@@ -18,7 +18,8 @@
 #       prints the steps to do by hand.
 #   tests/window/desktop_try.sh run FACE HOST [ARGUMENT...]
 #       Starts a host (ardour, reaper, ...) with the window program FACE
-#       (qt6 or gtk4) and the Convolver log in the work folder.
+#       (qt6 or gtk4; "any" leaves the choice to the plug-in, as a
+#       released package does) and the Convolver log in the work folder.
 #   tests/window/desktop_try.sh steps
 #       Prints the steps again.
 #   tests/window/desktop_try.sh report
@@ -118,18 +119,23 @@ prepare() {
 run() {
   local face=${1:-}
   case $face in
-    qt6 | gtk4) shift ;;
+    qt6 | gtk4 | any) shift ;;
     *)
-      echo "usage: $0 run qt6|gtk4 HOST [ARGUMENT...]" >&2
+      echo "usage: $0 run qt6|gtk4|any HOST [ARGUMENT...]" >&2
       return 2
       ;;
   esac
   if [ $# -eq 0 ]; then
-    echo "usage: $0 run qt6|gtk4 HOST [ARGUMENT...]" >&2
+    echo "usage: $0 run qt6|gtk4|any HOST [ARGUMENT...]" >&2
     return 2
   fi
   mkdir -p "$work"
   printf '%s  desktop_try.sh: starting %s with the %s window program\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$face" >>"$log"
+  if [ "$face" = any ]; then
+    # The plug-in's own choice: Qt 6, or GTK 4 where Qt cannot run.
+    unset CONVOLVER_WINDOW_FACE
+    CONVOLVER_LOG=$log exec "$@"
+  fi
   CONVOLVER_LOG=$log CONVOLVER_WINDOW_FACE=$face exec "$@"
 }
 
@@ -137,7 +143,7 @@ steps() {
   local script=$repository/tests/window/desktop_try.sh
   cat <<EOF
 
-== Steps by hand (about twenty minutes). Note each answer by its number.
+== Steps by hand (about thirty minutes). Note each answer by its number.
 
 Files: $examples
   transients-48000-stereo.wav   the audio to play: clicks, then tones
@@ -154,7 +160,8 @@ loop playback, add the plug-in Convolver to that track and double-click it
 to open its window. Start with the volume low.
 
  1. The window. Is Convolver's window inside Ardour's plug-in window, with
-    Choose Filter..., "No filter loaded" and Bypass, sharp and nothing cut off?
+    Choose Filter..., "No filter loaded" and Bypass on its top line and
+    Gain, Gain mode, Mix and Latency under it, sharp and nothing cut off?
  2. Sound. Click Choose Filter... and open echo.txt. Did the dialog open in
     front of Ardour? Does the window name echo.txt, and do you HEAR each
     click come back three times?
@@ -180,22 +187,57 @@ to open its window. Start with the volume low.
     scale such as 125% if it is offered. Close and reopen Convolver's
     window at each. Are the controls and text the right size and sharp?
     Put the scale back afterwards.
-10. Orca. Press Super+Alt+S, click in Convolver's window and press Tab a
-    few times. What does Orca say for Bypass, Details and Choose Filter?
-    Load small-room.txt. Does Orca say anything when the new filter loads?
-    Press Super+Alt+S to turn Orca off. Load echo.txt again and listen for
-    the three repeats before saving.
-11. A saved session. Save, quit Ardour, start it the same way and open the
-    session. Does echo.txt still play, and does the window open again?
+10. Orca. Press Super+Alt+S, click in Convolver's window and press Tab
+    through it. Does Orca name every control (Choose Filter, Bypass, Gain,
+    Gain value, Gain mode, Mix, Mix value, Latency)? Load small-room.txt:
+    does Orca say "Loaded small-room.txt."? Open not-a-filter.wav: does it
+    say "Problem:" and why? Press Super+Alt+S to turn Orca off. Load
+    echo.txt again and listen for the three repeats.
+11. Gain. With echo.txt playing, set Gain mode to Manual and drag Gain
+    down: does the sound get quieter as you drag, and does the box follow?
+    Type -6 in the box and press Return: does it show -6 and play at that
+    level? Type "loud" and press Return: is it refused with the desktop's
+    bell or flash, the box showing -6 again? Ctrl-click the slider: is it
+    back at 0, the box showing 0? Ardour's Undo is for edits on its
+    timeline and takes no plug-in's settings, so leave Ctrl+Z alone here
+    (step 18 asks about REAPER's).
+12. Mix and Latency. Drag Mix to Dry: do the echoes go and the clicks
+    stay? Ctrl-click it: are they back? Choose another Latency: does the
+    sound go on, and does the note beside the menu say what it adds?
+13. Two at once. Add a second Convolver on another track and open both
+    windows. Does each show its own filter and settings, and does a
+    change in one leave the other alone?
+14. A saved session. Set Gain to -6 and Latency to 1024, save, quit
+    Ardour, start it the same way and open the session. Does echo.txt
+    still play, does the window open again, and does it show -6 and 1024?
+15. Going back. Change the filter to small-room.txt and, without saving,
+    reopen the session with the window still open (Session > Recent, and
+    do not save). Does the window show echo.txt, -6 and 1024 again?
 
 Then the GTK window program: quit Ardour and start it with
   $script run gtk4 ardour
-12. Repeat steps 2, 4 and 6 and note any difference from the Qt window.
+16. Repeat steps 2, 4, 6, 11 and 12 and note any difference from the Qt
+    window.
+
+Then the plug-in's own choice, as a released package starts it:
+  $script run any ardour
+17. Which window opens: the Qt one, as in steps 1 to 15, or the GTK one,
+    as in step 16? With it open, this names its program in a terminal:
+      pgrep -a convolver-window
 
 If REAPER is installed, the same in REAPER (its own program path in place
 of "reaper" if it is not on the PATH):
-  $script run qt6 reaper
-13. Repeat steps 2, 4, 6 and 7 there.
+  $script run any reaper
+18. Leave "Send all keyboard input to plug-in" off. Repeat steps 1, 2,
+    4, 6, 7, 11, 13 and 14 there. Bring REAPER's main window to the
+    front before clicking Bypass in the FX window. Does Space change
+    Bypass without starting playback? Try Space on Choose Filter too.
+    Set Gain to -6 with Return. Click in the box and replace it with -3.
+    With -3 still showing, does Escape restore -6 and leave the FX
+    window open? After step 11's
+    Ctrl-click, one press of Ctrl+Z with REAPER's main window in front:
+    does Gain go back to -6, in the box and on the slider, and nothing
+    else change?
 
 Afterwards:
   $script report
@@ -221,7 +263,7 @@ report() {
   mkdir -p "$work"
   built=$(bundle)
   {
-    echo "Linux window prototype (PLUG-112) on a desktop: report of $(date '+%Y-%m-%d %H:%M:%S %Z')"
+    echo "Linux window (VST3-13) on a desktop: report of $(date '+%Y-%m-%d %H:%M:%S %Z')"
     echo
     echo "Source: $(git -C "$repository" rev-parse HEAD 2>/dev/null || echo unknown)" \
       "$(git -C "$repository" status --porcelain 2>/dev/null | grep -q . && echo '(with local changes)' || true)"

@@ -12,18 +12,20 @@ playing** before adjusting the filter. **Fix** tells you what to try next.
 **Show: Details** has the host's values; expand **Technical details** there
 for paths and routing.
 
-On Linux, use the [host's controls](first-sound-in-a-host.md#on-linux).
+On Linux the VST3 plug-in has a smaller window ([on Linux](#on-linux)):
+the filter, any problem with it and the settings. The LV2 plug-in has
+none: use the [host's controls](first-sound-in-a-host.md#on-linux).
 On Windows, the [REAPER and Audacity checks](../project/host-compatibility.md#windows-hosts)
 covered the rearranged window in 1.4.53. With 1.4.53 and earlier, see the
 [REAPER notes](plugin-hosts.md#reaper) before using Escape to cancel an edit.
 
 Contents: [opening it](#opening-the-window) · [what it shows](#what-the-window-shows) ·
-[in VST3](#in-vst3) · [on Windows](#on-windows)
+[in VST3](#in-vst3) · [on Windows](#on-windows) · [on Linux](#on-linux)
 
 ## Opening the window
 
-The Audio Unit, and the VST3 plug-in on macOS and Windows, offer hosts a
-window of their own. Hosts that show plug-in
+The Audio Unit and the VST3 plug-in offer hosts a window of their own
+(the VST3 plug-in's [on Linux](#on-linux) is a smaller one). Hosts that show plug-in
 views open it from the plug-in's slot; if a host shows its generic sliders
 instead, choose the plug-in's own view in the plug-in window, where the host
 offers the choice. GarageBand opens it from the plug-in's button in the
@@ -748,6 +750,75 @@ as the VST3 window above, except:
   libsndfile as the reader of sound files: WAV, RF64, W64, AIFF, CAF and
   headerless files named in a `.cfg`; the packages' reader does not
   read FLAC.
+
+## On Linux
+
+The VST3 plug-in's window on Linux is a smaller one: the top line, the
+filter's description, any problem and the four settings. It has no
+**Show** bar, so Response, Speakers and Details are not in it, nor are
+Recent Filters, Reload, Try an Example and Copy Diagnostics. The
+[Convolver log](plugin-status.md#the-convolver-log) has what Details
+shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
+says what a filter does. The LV2 plug-in has no window.
+
+- **What it needs.** Qt 6 (6.2 or later) or GTK 4 (4.6 or later) on the
+  computer ([install](install.md#linux) names the packages). A small
+  program inside the plug-in's bundle draws the window with the desktop's
+  own copy; Convolver's package holds neither. The plug-in starts the
+  Qt 6 program, and the GTK 4 one where Qt cannot run. A Wayland session
+  shows the window through XWayland.
+- **Without it.** With neither Qt 6 nor GTK 4, or where the window cannot
+  be shown for another reason, the plug-in loads, plays and saves as it
+  does with the window. The first plug-in window you open then holds a
+  note in place of the controls, which says that the window cannot be
+  shown, that it needs Qt 6 or GTK 4 and that the Convolver log says what
+  failed. From then on
+  the host shows its own controls
+  ([on Linux](first-sound-in-a-host.md#on-linux)). After installing Qt 6
+  or GTK 4, restart the host: the plug-in does not try again until then.
+  Where no display is named at all (`DISPLAY` is not set, as for a
+  render on a machine with no screen), the plug-in offers the host no
+  window and the Convolver log says so; a project saved with the window
+  open loads and plays there.
+- **The top line** has **Choose Filter…**, the filter's name (shortened
+  in the middle where it does not fit, and whole in its tooltip), the
+  status word and **Bypass**. Under it are the filter's description
+  (`2 in → 2 out · 48000 Hz · 1.37 s long`) and, when there is a
+  problem, its headline in bold with what still plays, the reason and the
+  fix, as in the problems area above. A long explanation scrolls, and the
+  text can be selected and copied.
+- **Choose Filter…** opens the desktop's file dialog for one file: a
+  `.cfg` configuration, a configuration list, an IR file or a Convolver
+  `.vstpreset` ([loading a filter](plugin-filters.md#loading-a-filter)).
+  Cancel changes nothing. A dialog still open when the host hides the
+  window or restores a project closes, and nothing is loaded. A desktop's
+  own dialog that cannot be closed for it stays, and a file then chosen
+  in it is not loaded.
+- **Gain, Gain mode, Mix and Latency** follow in that order, with the
+  notes the other windows show ([settings](plugin-settings.md)). Drag a
+  slider or use the arrow keys; Ctrl-click puts it back to its default
+  (0 dB, 100% wet). In a box, Return or leaving the box enters the
+  number, and Escape drops what you typed; text that is not a number is
+  refused with the desktop's bell. Gain takes no changes while a Gain
+  mode other than Manual sets it. Choosing **Manual** takes over the
+  gain that was playing, and a file that would play far too loud is
+  played in Auto (Estimated), as in the other windows
+  ([Gain mode](plugin-settings.md#choosing-manual-in-the-window)); the
+  note beside Gain mode says which, and a Manual that is refused rings
+  the bell too.
+- **Keyboard and screen readers.** Tab and Shift+Tab reach every control,
+  unless the host takes those keys for itself first. Each control has a
+  name for a screen reader. When a load you asked for in the window
+  finishes, Orca says the result once ("Loaded room.cfg.", or "Problem:"
+  and the headline); that needs Orca 44 or later, and in the GTK 4
+  program GTK 4.14 or later.
+- **Size.** The window opens 560 by 420 at a desktop scale of 100%, and
+  then takes the size the host gives it. Nothing it shows makes it grow
+  or shrink.
+- **If the window closes by itself,** close the plug-in's window in the
+  host and open it again: the window program is started again only then.
+  The sound and the host's own controls go on without it, and the
+  Convolver log says what happened.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 

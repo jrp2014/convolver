@@ -118,14 +118,24 @@ void sockets() {
 void faces() {
     const std::string here = folder();
     require(!here.empty(), "the test's own folder");
+    const std::string scripted = here + "/convolver-window-scripted";
+    const std::string second = here + "/convolver-window-second";
+    using Found = std::vector<std::string>;
     ::setenv("CONVOLVER_WINDOW_FACE", "scripted", 1);
-    require(face_program(here) == here + "/convolver-window-scripted", "the named face");
-    for (const char* name : {"../scripted", "Scripted", "scripted ", "nosuchface", "/bin/sh"}) {
+    require(face_programs(here) == Found{scripted}, "the named face");
+    for (const char* name :
+         {"../scripted", "Scripted", "scripted ", "nosuchface", "/bin/sh", ","}) {
         ::setenv("CONVOLVER_WINDOW_FACE", name, 1);
-        require(face_program(here).empty(), std::string("a face was found for ") + name);
+        require(face_programs(here).empty(), std::string("a face was found for ") + name);
     }
+    // Several, in the order named; one that is not there, not plain or
+    // named twice is left out.
+    ::setenv("CONVOLVER_WINDOW_FACE", "second,scripted", 1);
+    require(face_programs(here) == Found({second, scripted}), "the named faces, in their order");
+    ::setenv("CONVOLVER_WINDOW_FACE", "scripted,nosuchface,../second,,second,scripted", 1);
+    require(face_programs(here) == Found({scripted, second}), "only the faces that are there");
     ::setenv("CONVOLVER_WINDOW_FACE", "scripted", 1);
-    require(face_program("").empty() && face_program("/nonexistent").empty(),
+    require(face_programs("").empty() && face_programs("/nonexistent").empty(),
             "a program was found in no folder");
 }
 
@@ -159,7 +169,7 @@ void starts_and_stops() {
         require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
                 "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got == Message{Kind::shown, size({560, 220})}, "shown");
+        require(got == Message{Kind::shown, size({560, 420})}, "shown");
         Summary shown;
         shown.request = 7;
         shown.bypass = true;
@@ -475,6 +485,16 @@ void summaries() {
     s.cause = "because";
     s.note = "note";
     s.bypass_help = "bypass";
+    s.gain = {"Gain", " dB",   "",      "",     437'500, false,
+              "-6",   "-6 dB", "slide", "type", "why",   "room for a note"};
+    s.mix = {"Mix", "% wet",    "Dry",   "Wet",  whole, true,
+             "100", "100% wet", "slide", "type", "",    "room"};
+    s.gain_mode = {"Gain mode", "modes", {"Manual", "Estimated", "Clip-safe"}, 2, "a note", "room"};
+    s.latency = {"Latency", "latencies", {"Lowest", "Balanced"}, 1, "Adds 5.3 ms", "room"};
+    s.said = "Loaded room “one”.wav";
+    s.said_count = 7;
+    s.refused = 3;
+    s.since = 0x0807060504030201u;
     require(read_summary(summary(s)) == s, "a summary does not come back as it went");
     require(!read_summary(summary(s).substr(0, 20)) && !read_summary(summary(s) + "x") &&
                 !read_summary(""),
@@ -486,12 +506,52 @@ void summaries() {
     Summary big = s;
     for (std::string* text :
          {&big.filter, &big.description, &big.status, &big.status_help, &big.headline, &big.plays,
-          &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help})
+          &big.reason, &big.fix, &big.cause, &big.note, &big.bypass_help, &big.said})
         *text = *text + huge;
+    for (Slider* slider : {&big.gain, &big.mix})
+        for (std::string* text : {&slider->name, &slider->unit, &slider->low, &slider->high,
+                                  &slider->text, &slider->spoken, &slider->slider_help,
+                                  &slider->box_help, &slider->note, &slider->note_room})
+            *text = *text + huge;
+    for (Menu* menu : {&big.gain_mode, &big.latency}) {
+        for (std::string* text : {&menu->name, &menu->help, &menu->note, &menu->note_room})
+            *text = *text + huge;
+        // More entries than a menu may have, each too long, with the last chosen.
+        menu->entries.assign(most_entries + 5, "entry " + huge);
+        menu->chosen = most_entries + 4;
+    }
+    big.gain.position = whole + 1;
     const std::string bytes = summary(big);
     require(bytes.size() <= most_payload, "a summary can be longer than one message holds");
     const auto back = read_summary(bytes);
     require(back && back->request == s.request && back->bypass, "a clipped summary cannot be read");
+    require(back->gain.position == whole && back->gain.text.starts_with("-6") &&
+                back->gain.text.size() <= most_short && back->gain.note.starts_with("why") &&
+                back->gain.note.size() <= most_name && back->mix.high.starts_with("Wet"),
+            "a slider's clipped texts or its position");
+    require(back->latency.entries.size() == most_entries &&
+                back->latency.chosen == most_entries - 1 &&
+                back->latency.entries[0].starts_with("entry ") &&
+                back->latency.entries[0].size() <= most_short &&
+                back->gain_mode.note.starts_with("a note") && back->said.starts_with("Loaded") &&
+                back->said.size() <= most_name && back->said_count == 7 && back->refused == 3,
+            "a menu's entries, or what is said and counted");
+    // A chosen entry the menu does not have, and a position past the end.
+    {
+        Summary odd = s;
+        odd.latency.chosen = 2;
+        const auto sent = read_summary(summary(odd));
+        require(sent && sent->latency.chosen == 1, "a chosen entry past the menu's last was sent");
+        std::string beyond = summary(s);
+        const std::string sound = summary(s);
+        // The first slider's position follows the eleven texts of the top line.
+        std::size_t at = 9;
+        for (int text = 0; text < 11; ++text)
+            at += 4 + (static_cast<std::size_t>(static_cast<unsigned char>(sound[at])) |
+                       (static_cast<std::size_t>(static_cast<unsigned char>(sound[at + 1])) << 8));
+        beyond[at + 3] = '\x7f';
+        require(!read_summary(beyond), "a slider's position past its end was read");
+    }
     require(back->plays.starts_with("Still playing “b.wav”.") && back->fix.starts_with("Fix it") &&
                 back->headline.starts_with(s.headline) && back->filter.starts_with(s.filter),
             "a clipped text lost its start");
@@ -505,6 +565,35 @@ void summaries() {
     const auto asked = read_request(request(9, "/a/b.wav"));
     require(asked && asked->number == 9 && asked->what == "/a/b.wav" && !read_request("short"),
             "a request's number and what it asks");
+    // What the user did to a setting: each action comes back, and a
+    // slider's action on a menu, a menu's on a slider, a position past the
+    // end, a setting or action there is not, and a text too long do not.
+    using Action = Edit::Action;
+    for (const Edit& e :
+         {Edit{Setting::gain, Action::begin, 0, 0, ""},
+          Edit{Setting::gain, Action::move, whole, 0, ""},
+          Edit{Setting::mix, Action::move, 1, 0, ""}, Edit{Setting::mix, Action::end, 0, 0, ""},
+          Edit{Setting::gain, Action::reset, 0, 0, ""},
+          Edit{Setting::latency, Action::choose, 0, 3, ""},
+          Edit{Setting::gain_mode, Action::choose, 0, 0, ""},
+          Edit{Setting::mix, Action::typed, 0, 0, "-6,5 dB"},
+          Edit{Setting::gain, Action::typed, 0, 0, ""}})
+        require(read_edit(edit(e)) == e, "an edit does not come back as it went");
+    for (const Edit& e : {Edit{Setting::latency, Action::begin, 0, 0, ""},
+                          Edit{Setting::gain_mode, Action::move, 5, 0, ""},
+                          Edit{Setting::latency, Action::typed, 0, 0, "1"},
+                          Edit{Setting::gain, Action::choose, 0, 1, ""},
+                          Edit{Setting::gain, Action::move, whole + 1, 0, ""},
+                          Edit{Setting::mix, Action::typed, 0, 0, std::string(most_short + 1, '1')},
+                          Edit{static_cast<Setting>(4), Action::begin, 0, 0, ""},
+                          Edit{Setting::gain, static_cast<Action>(0), 0, 0, ""},
+                          Edit{Setting::gain, static_cast<Action>(7), 0, 0, ""}})
+        require(!read_edit(edit(e)), "bytes that are not an edit were read as one");
+    require(!read_edit("") && !read_edit("\1") &&
+                !read_edit(edit({Setting::gain, Action::begin, 0, 0, ""}) + "x") &&
+                !read_edit(edit({Setting::gain, Action::move, 1, 0, ""}) + "x") &&
+                !read_edit(edit({Setting::latency, Action::choose, 0, 1, ""}).substr(0, 4)),
+            "an edit of the wrong length was read");
 }
 
 // The program's side: a file choice carries the request number its dialog
@@ -692,6 +781,173 @@ void session_requests() {
 }
 
 // Nothing started above is left, running or waiting to be collected.
+// VST3-13, the program's side of the playback settings: each thing the
+// user does is one message under the newest request number; a slider the
+// user holds keeps the user's position whatever the plug-in says of it,
+// until it is let go or takes no more changes; a menu shows the user's
+// choice until the plug-in answers; and a load's outcome and a refused
+// text are passed to the face once each, not for what happened before
+// the window opened.
+void session_settings() {
+    std::array<int, 2> ends{-1, -1};
+    require(::socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends.data()) == 0, "socket pair");
+    Session session(ends[1]);
+    Message got;
+    require(receive(ends[0], got) == Received::message && got.kind == Kind::hello, "hello");
+    require(send(ends[0], Kind::hello, number(protocol_version), Wait::never) == Sent::sent,
+            "hello");
+    Summary s;
+    s.request = 5;
+    s.gain.position = 400'000;
+    s.mix.position = whole;
+    s.gain_mode.entries = {"Manual", "Estimated"};
+    s.latency.entries = {"Lowest", "Balanced", "Highest"};
+    s.said = "Loaded a.wav";
+    s.said_count = 2;
+    s.refused = 1;
+    const auto tell = [&] {
+        require(send(ends[0], Kind::summary, summary(s), Wait::never) == Sent::sent, "summary");
+        return session.read();
+    };
+    const auto sent = [&](const Edit& e) {
+        return receive(ends[0], got) == Received::message &&
+               got == Message{Kind::edit, request(s.request, edit(e))};
+    };
+    using Action = Edit::Action;
+    auto update = tell();
+    require(update.content && !update.say && !update.refused &&
+                session.shown().gain.position == 400'000,
+            "the first summary was said, or sounded the bell");
+    // A drag: held, moved, and the plug-in's own figure for it does not
+    // move the slider under the user's hand.
+    session.slider_held(Setting::gain);
+    session.slider_moved(Setting::gain, 600'000);
+    require(sent({Setting::gain, Action::begin, 0, 0, {}}) &&
+                sent({Setting::gain, Action::move, 600'000, 0, {}}),
+            "a held slider's begin and move");
+    s.gain.position = 599'000;
+    s.gain.text = "-1";
+    update = tell();
+    require(session.shown().gain.position == 600'000 && session.shown().gain.text == "-1",
+            "a held slider left the user's position, or its box did not follow the plug-in");
+    // Holding another slider lets go of the first: one edit at a time.
+    session.slider_held(Setting::mix);
+    require(sent({Setting::gain, Action::end, 0, 0, {}}) &&
+                sent({Setting::mix, Action::begin, 0, 0, {}}),
+            "a second hold did not end the first");
+    update = tell();
+    require(session.shown().gain.position == 599'000, "a slider let go kept the user's position");
+    session.slider_released(Setting::mix);
+    session.slider_released(Setting::mix);
+    require(sent({Setting::mix, Action::end, 0, 0, {}}) &&
+                receive(ends[0], got) == Received::nothing,
+            "a release, once");
+    // A menu shows the user's choice until the plug-in answers; an entry
+    // it does not have is not sent.
+    session.chosen(Setting::latency, 2);
+    session.chosen(Setting::latency, 3);
+    session.chosen(Setting::gain, 0);
+    require(sent({Setting::latency, Action::choose, 0, 2, {}}) &&
+                receive(ends[0], got) == Received::nothing && session.shown().latency.chosen == 2,
+            "a menu's choice");
+    update = tell();
+    require(update.content && session.shown().latency.chosen == 0,
+            "the plug-in's answer did not replace the user's choice");
+    session.entered(Setting::mix, "25");
+    session.slider_reset(Setting::gain);
+    require(sent({Setting::mix, Action::typed, 0, 0, "25"}) &&
+                sent({Setting::gain, Action::reset, 0, 0, {}}),
+            "a typed value and a reset");
+    // The answer to entered text is to be shown even when it says what
+    // the window showed before (the box holds the user's text), once.
+    update = tell();
+    require(update.content, "the answer to entered text was not to be shown");
+    update = tell();
+    require(!update.content, "an unchanged summary was to be shown again");
+    // A new request number with a slider held, for a reason other than a
+    // restore (the plug-in has dealt with a file choice): the plug-in
+    // still takes the drag, so the slider stays under the user's hand.
+    // The drag keeps the number it began under.
+    session.slider_held(Setting::mix);
+    session.slider_moved(Setting::mix, 300'000);
+    require(sent({Setting::mix, Action::begin, 0, 0, {}}) &&
+                sent({Setting::mix, Action::move, 300'000, 0, {}}),
+            "a held slider's begin and move, before a restore");
+    const std::uint64_t began = s.request;
+    const auto sent_under = [&](std::uint64_t number, const Edit& e) {
+        return receive(ends[0], got) == Received::message &&
+               got == Message{Kind::edit, request(number, edit(e))};
+    };
+    ++s.request;
+    s.mix.position = 310'000;
+    update = tell();
+    require(session.shown().mix.position == 300'000,
+            "a held slider left the user's hand at a new request number that was no restore");
+    // A project restored with the slider held, which the plug-in says by
+    // the number it takes changes from: the slider shows what the
+    // restored project has, and what is left of the drag goes under the
+    // number it began with, which the plug-in drops.
+    ++s.request;
+    s.since = s.request;
+    s.mix.position = 700'000;
+    update = tell();
+    require(update.content && session.shown().mix.position == 700'000,
+            "a slider held across a restore did not show the restored project's position");
+    session.slider_moved(Setting::mix, 350'000);
+    session.slider_released(Setting::mix);
+    require(sent_under(began, {Setting::mix, Action::move, 350'000, 0, {}}) &&
+                sent_under(began, {Setting::mix, Action::end, 0, 0, {}}),
+            "the rest of a drag begun before a restore went under the restored project's "
+            "request number");
+    // A move made after that drag is a change to the restored project.
+    session.slider_moved(Setting::mix, 360'000);
+    require(sent({Setting::mix, Action::move, 360'000, 0, {}}),
+            "a move after the drag did not go under the newest request number");
+    update = tell();
+    // A hold whose release never came (the host took the window away
+    // under the pointer) is over at the next press under a newer number,
+    // which begins a change of its own; a second press under the same
+    // number is the same hold.
+    session.slider_held(Setting::mix);
+    session.slider_held(Setting::mix);
+    require(sent({Setting::mix, Action::begin, 0, 0, {}}), "held, for a release that never comes");
+    const std::uint64_t lost = s.request;
+    ++s.request;
+    update = tell();
+    session.slider_held(Setting::mix);
+    require(sent_under(lost, {Setting::mix, Action::end, 0, 0, {}}) &&
+                sent({Setting::mix, Action::begin, 0, 0, {}}),
+            "a press after a lost release did not begin a change under the newest number");
+    session.slider_released(Setting::mix);
+    require(sent({Setting::mix, Action::end, 0, 0, {}}) &&
+                receive(ends[0], got) == Received::nothing,
+            "the release of the hold that followed a lost one");
+    update = tell();
+    // A setting that takes no changes sends none, and a hold of it ends.
+    session.slider_held(Setting::gain);
+    require(sent({Setting::gain, Action::begin, 0, 0, {}}), "held again");
+    s.gain.takes = false;
+    s.gain.position = 100'000;
+    update = tell();
+    require(session.shown().gain.position == 100'000, "a slider that takes no changes was held");
+    session.slider_moved(Setting::gain, 900'000);
+    session.slider_released(Setting::gain);
+    session.entered(Setting::gain, "3");
+    session.slider_reset(Setting::gain);
+    session.slider_held(Setting::gain);
+    require(receive(ends[0], got) == Received::nothing, "a setting that takes no changes sent one");
+    // What is said and the bell: once, when each count goes up.
+    update = tell();
+    require(!update.say && !update.refused, "an unchanged summary was said again");
+    ++s.said_count;
+    ++s.refused;
+    update = tell();
+    require(update.say && update.refused && session.shown().said == "Loaded a.wav",
+            "a finished load or a refused text was not passed on");
+    ::close(ends[0]);
+    ::close(ends[1]);
+}
+
 void none_left() {
     const auto left = children();
     require(left.empty(),
@@ -716,6 +972,7 @@ int main() {
         reads_past_a_reset();
         holder_without_x11();
         session_requests();
+        session_settings();
         none_left();
     } catch (const std::exception& error) {
         std::cerr << "window tests failed: " << error.what() << '\n';

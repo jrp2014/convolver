@@ -364,7 +364,7 @@ x64:
 | `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
-| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the Qt 6 and GTK 4 window programs where those toolkits are installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
+| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the plug-in window (VST3-13): the VST3 view that starts a window program, and the Qt 6 and GTK 4 window programs where those toolkits are installed; see [the Linux window](#the-linux-window-prototype). The Linux package is built with it |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
 | `CONVOLVER_PLUGINVAL`, `CONVOLVER_PLUGINVAL_ARGS` | empty | Optional pluginval executable and extra options for the host-compatibility tests |
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
@@ -646,11 +646,15 @@ same host.
 
 ### The Linux window prototype
 
-`CONVOLVER_BUILD_LINUX_WINDOW` builds the prototype of the Linux plug-in
-window (PLUG-112, step 1 of the
+`CONVOLVER_BUILD_LINUX_WINDOW` builds the Linux plug-in window (VST3-13,
+which began as the prototype PLUG-112; the
 [Linux window plan](../project/plans/2026-12-22-linux-plugin-window.md)).
-It is off in every preset and release build, so the published plug-in still
-has no window on Linux. With it, on Linux:
+It is off in every preset. The Linux package's build turns it on
+(`window_programs` in
+[`packaging/release-policy.json`](../../packaging/release-policy.json)
+names the two programs the package must hold and the desktop libraries
+each may need; the plug-in and the tools may need none). With it, on
+Linux:
 
 - the VST3 plug-in offers a view (`plugins/vst3/editor_linux.cpp`) that
   puts one plain window of its own in the host's X11 window (the holder,
@@ -668,8 +672,11 @@ has no window on Linux. With it, on Linux:
 - where GTK 4 with its X11 backend (`libgtk-4-dev`) and libX11-xcb
   (`libx11-xcb-dev`) are installed, the window program
   `convolver-window-gtk4` is built and copied the same way. The plug-in
-  starts the Qt 6 program when both are there; the environment's
-  `CONVOLVER_WINDOW_FACE=gtk4` names the other;
+  starts the Qt 6 program when both are there, and the GTK 4 one in its
+  place when the Qt 6 program shows that it cannot run
+  ([which program is started](../project/plans/2026-12-22-linux-plugin-window.md#which-program-is-started));
+  the environment's `CONVOLVER_WINDOW_FACE=gtk4` names the other, and
+  `gtk4,qt6` both in that order;
 - CTest gains `window.program` (the messages, starting, stopping and
   collecting a program, and the holder's refusals without a display), which
   needs no display, and `vst3.editor` (the view with a test as the host and
@@ -677,14 +684,21 @@ has no window on Linux. With it, on Linux:
   real X11 windows: it starts an X server without a screen for itself
   (`xvfb`), limited to 64 clients, and fails if any of the server's places
   for clients has not come back after its cases, after 80 openings, or
-  after a host is killed with windows open. The test itself is an Xlib
+  after a host is killed with windows open. A run that has not finished
+  after 170 seconds ends itself, saying which case it was waiting for and
+  what each of its processes was waiting in, before CTest's limit of 180
+  stops it with nothing said (`CONVOLVER_TEST_TIME_LIMIT`, in seconds,
+  shows that notice sooner). The test itself is an Xlib
   program, so with the option on, a build with the VST3 tests needs
   `libx11-dev` and stops at configuration without it;
 - CTest gains `window.headless`
   ([`tests/window/headless_module.py`](../../tests/window/headless_module.py)):
   the plug-in's library names no desktop library, and in a build without
-  sanitizers the VST3 SDK's validator scans and plays it with no display
-  while the dynamic linker loads none;
+  sanitizers the VST3 SDK's validator scans and plays it, with no display
+  and again with one named, while the dynamic linker loads none and one
+  process does it all (so no window program was started). The release
+  build runs the same test on the
+  [packaged plug-in](releasing.md#what-a-package-holds);
 - CTest gains `window.face.qt6.100`, `.150` and `.200`, and the same for
   `gtk4`: each window program in a real X11 window at those desktop scales,
   used through the accessibility interface, the pointer and the keyboard
@@ -722,7 +736,20 @@ has no window on Linux. With it, on Linux:
   CTest gains `window.face.qt6.gtk-dialog`: the same journey at 100% with
   GTK's file dialog, which Qt shows in place of its own on a GNOME
   desktop. That dialog is another library's, on a connection of its own
-  to the X server in the window program's process.
+  to the X server in the window program's process;
+- where both programs are built, CTest gains
+  `window.face.gtk4.after-qt6`: the Qt 6 program is tried first and
+  cannot start (it is told that Qt's own plug-ins are in a folder that is
+  not there, so Qt has nothing for an X11 display), and the journey is
+  the GTK 4 window's that the plug-in opens in its place;
+- where the Orca screen reader is installed (`orca`; CI installs it for
+  its window job), CTest gains `window.face.qt6.orca` and
+  `window.face.gtk4.orca`: the same journey at 100% with Orca at work in
+  the session, its speech thrown away and what it says written down. It
+  must say the result of a load and of a refused file. The two never run
+  together, since a second Orca for the same user ends at once, and
+  each takes about three times as long as the plain journey, which
+  waits for Orca to finish reading after every file dialog.
 
 Who owns each piece of the window's state, the states of one opening and
 what the two processes send each other are in the plan's
@@ -781,6 +808,7 @@ releases, and where its archive is downloaded.
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
 | pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
+| Qt 6 and GTK 4 (the Linux window's programs use the desktop's own; neither is shipped) | The Linux candidate's build machine's packages, with updates: Ubuntu 22.04's (Qt 6.2 and GTK 4.6), the oldest system the package runs on, so that the programs start with its toolkits and with every later Qt 6 and GTK 4. The VST3 window job builds and tests with the newest Ubuntu runner image's | The Linux package's window programs and their tests | Job summary |
 | `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
 | Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
 | Ardour (test host) | The release ardour.org's release page announces (9.11 on 22 December 2026), built from its tag in Ardour's repository and cached, as Ubuntu packages only 9.0 | The [headless Ardour jobs](plugin-testing.md#ardour-headless) | Job summary |
@@ -1150,9 +1178,11 @@ rebuilds dependencies, core, tools and SDK from a fresh extraction without
 fetching, using exactly the releases its manifest records, and runs their tests (the CMake package consumers, which nothing
 shipped uses, run in native CI instead). It builds the plug-ins this system's
 packages hold, so on macOS the Audio Unit too and on Linux the LV2 plug-in,
-whose tests need `pkg-config` and lilv. Its `--backend` defaults to `AUTO`, as above;
+whose tests need `pkg-config` and lilv, and the VST3 plug-in's
+[window programs](#the-linux-window-prototype), which need Qt 6, GTK 4 and
+what their tests use. Its `--backend` defaults to `AUTO`, as above;
 `--sdk`, `--prefix` and `--backend` (and `--au-sdk` for the Audio Unit,
-`--lv2-sdk` for LV2) also
+`--lv2-sdk` for LV2, `--linux-window` for the window programs) also
 check a fresh build against SDKs and dependencies you supply. A failed validator remains a release blocker.
 
 `build_dependencies.py`, `source_build.py` and `scripts/release/candidate.py`

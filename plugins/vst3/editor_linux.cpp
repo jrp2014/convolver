@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype, built only with CONVOLVER_BUILD_LINUX_WINDOW; step
-// 1 of docs/project/plans/2026-12-22-linux-plugin-window.md, towards
-// VST3-13): Convolver's window on Linux. The view has no controls itself.
+// PLUG-112 and VST3-13 (built only with CONVOLVER_BUILD_LINUX_WINDOW;
+// docs/project/plans/2026-12-22-linux-plugin-window.md): Convolver's window
+// on Linux. The view has no controls itself.
 // It puts one plain window, the holder, in the host's X11 window
 // (plugins/window/holder.hpp), starts the window program that ships beside
 // the plug-in's library (program.hpp) with the holder to put its controls
@@ -24,6 +24,7 @@
 // they are readable, and a timer that sends the summary when it has
 // changed. Nothing waits for the program.
 #include "editor.hpp"
+#include "gain_rules.hpp"
 #include "holder.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
@@ -31,15 +32,21 @@
 #include "program.hpp"
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "summary.hpp"
+#include "text.hpp"
 #include "window_model.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace convolver::vst3 {
 namespace {
@@ -47,10 +54,11 @@ using namespace Steinberg;
 using namespace Steinberg::Vst;
 using Clock = std::chrono::steady_clock;
 
-// The prototype's window is the top line and the message under it; the
-// stable frame's sizes (PLUG-110) come with the full window.
+// The small window is the top line, the message under it and the playback
+// settings: the window programs' least size at a desktop scale of 100%
+// (a program that needs more says so, and the host is asked once).
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
-constexpr int32 opening_height = 220;
+constexpr int32 opening_height = 420;
 // A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
 // A program that has not read for this long is said so in the log, once.
@@ -58,16 +66,46 @@ constexpr auto slow_reader = std::chrono::seconds(10);
 // The most messages from the program that one call from the host's run loop
 // handles.
 constexpr int most_messages = 16;
+// The playback settings' parameters, in window::Setting's order.
+constexpr std::array<ParamID, 4> setting_ids{gain_id, gain_mode_id, mix_id, latency_id};
+constexpr std::array<const char*, 4> setting_names{view::words::gain, view::words::gain_mode,
+                                                   view::words::mix, view::words::latency};
 
 // The host process's facts.
 void anchor() {}
-// The window program beside this library, looked for once: the view, its
-// offer (create_editor()) and Status (has_editor()) then always agree, and
-// Status, which asks often, reads no folder. Empty when there is none.
-const std::string& program_path() {
-    static const std::string found =
-        window::face_program(window::module_folder(reinterpret_cast<const void*>(&anchor)));
+// The window programs beside this library in the order to try them (Qt 6's,
+// then GTK 4's), looked for once: the view, its offer (create_editor()) and
+// Status (has_editor()) then always agree, and Status, which asks often,
+// reads no folder. Empty when there is none.
+const std::vector<std::string>& programs() {
+    static const std::vector<std::string> found =
+        window::face_programs(window::module_folder(reinterpret_cast<const void*>(&anchor)));
     return found;
+}
+std::size_t place_of(const std::string& path) {
+    const auto& all = programs();
+    return static_cast<std::size_t>(std::find(all.begin(), all.end(), path) - all.begin());
+}
+// The first of them not shown unable to run in this host's run (its toolkit
+// is not installed, say), which is the one a window starts; past the last
+// when none can. Moved on only by the evidence that sets `unavailable` for
+// a lone program (stop()), and back by a program that shows a window.
+std::atomic<std::size_t> able{0};
+// Why each program before `able` cannot run, for the log when none can.
+std::mutex unable_lock;
+std::vector<std::string>& unable() {
+    static std::vector<std::string> why(programs().size());
+    return why;
+}
+// What the system's loader ends a program with when a library is missing.
+constexpr const char* no_library = "exited with status 127";
+// The desktop library a window program is built on, where that is known.
+std::string toolkit_of(const std::string& path) {
+    if (path.ends_with("-qt6"))
+        return "Qt 6";
+    if (path.ends_with("-gtk4"))
+        return "GTK 4";
+    return {};
 }
 // No window can be shown in this host's run. Set only by evidence about the
 // whole process (cannot_here()), cleared by any window that shows.
@@ -178,6 +216,17 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         bool gone = false;
         std::optional<Clock::time_point> no_room_since;
         bool slow_logged = false;
+        // Whether the program was last told that Gain and Mix take
+        // changes, and how many texts typed in a box were refused.
+        bool gain_takes = true, mix_takes = true;
+        std::uint32_t refused = 0;
+        // What the window has a screen reader say, and the outcome of a
+        // load asked for in the window that the next summary is to say.
+        window::Said reader;
+        std::optional<bool> loaded;
+        // PLUG-119: the note beside Gain mode after Manual was chosen in
+        // this window, until Gain, Gain mode or the filter changes.
+        ManualGainNote manual_note;
     };
 
     // Ends the opening: stops the program, leaves the host's run loop.
@@ -207,6 +256,12 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // for none): the opening is Stopped, the log says why, and the failure
     // goes no further than its evidence.
     void stop(const std::string& fault);
+    // Evidence, before any window, that the opening's program cannot run in
+    // this host's run (`why`): the next program in programs() is started in
+    // its place, in this opening and in every later one, and where there is
+    // none left, no window can be shown here (cannot_here()). Each program
+    // is tried once: nothing is started again that has shown it cannot run.
+    void passed_over(const std::string& path, const std::string& why);
     // Evidence that no window can be shown in this host's run: says so in
     // the log, and has the view not offered again and Status stop naming
     // the window's chooser (has_editor()), unless a window has been shown
@@ -225,6 +280,17 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // send_summary() and then, if it found the program gone, read().
     void tell();
     void handle(const window::Message& message);
+    // The settings as the controller has them, and the host's side of
+    // their edits (the plan's "The small window's settings").
+    window::SettingsNow settings_now();
+    view::SettingEdits::Host host_edits();
+    // What the user did to a setting in the window.
+    void change(std::uint64_t number, const window::Edit& edit);
+    // PLUG-119: Manual chosen in the window's Gain mode menu
+    // (gain_rules.hpp). False when there is no gain to take over, and
+    // Manual is a choice like any other.
+    bool choose_manual();
+    void read_manual(const HostReport* report, const window::SettingsNow& now);
 
     // The X11 connection's place in the host's run loop. A handler of its
     // own: leaving the loop names only the handler, and the program's
@@ -255,6 +321,9 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     };
 
     Controller& controller_;
+    // At most one edit is open with the host, and none outlives the
+    // program, the opening or a restore (end_program(), note_restore()).
+    view::SettingEdits edits_{host_edits()};
     Display display_{*this};
     State state_ = State::detached;
     std::optional<Opening> opening_;
@@ -309,6 +378,8 @@ tresult PLUGIN_API Editor::attached(void* parent, FIDString type) {
 }
 
 Editor::Ending Editor::end_program() {
+    // The host is not left holding an edit for a window that has gone.
+    edits_.close();
     if (!opening_)
         return {};
     Opening& o = *opening_;
@@ -326,6 +397,9 @@ Editor::Ending Editor::halt() {
     if (!opening_)
         return {};
     const Ending ending = end_program();
+    // Ending an open edit calls the host, which may remove the view again.
+    if (!opening_)
+        return ending;
     Opening& o = *opening_;
     if (o.loop && o.timed)
         o.loop->unregisterTimer(this);
@@ -344,8 +418,11 @@ std::string Editor::launch() {
     o.said.clear();
     o.sent.reset();
     o.no_room_since.reset();
-    o.path = program_path();
-    std::string error = "no window program is installed beside the plug-in";
+    const auto& all = programs();
+    const std::size_t first = able.load();
+    o.path = first < all.size() ? all[first] : std::string();
+    std::string error = all.empty() ? "no window program is installed beside the plug-in"
+                                    : "none of the window programs beside the plug-in can run here";
     if (!o.path.empty())
         o.program = window::Program::start(o.path, o.holder->window(), error);
     if (!o.program)
@@ -394,8 +471,12 @@ void Editor::look() {
         o.nowhere = true;
     // The view stays attached in a host that only hides its window.
     // The next summary closes any dialog opened before the hide.
-    if (seen.closed)
+    if (seen.closed) {
         ++o.request;
+        edits_.close();
+        if (!opening_)
+            return;
+    }
     if (!seen.shown || state_ != State::stopped || o.nowhere)
         return;
     // Not where no window can be shown in this host's run at all.
@@ -440,17 +521,59 @@ void Editor::detach() {
                             : ". Convolver cannot collect it: it is left to the host."));
 }
 
+void Editor::passed_over(const std::string& path, const std::string& why) {
+    // A window has been shown in this host: this one's fault is its own.
+    if (shown_once) {
+        not_now(why);
+        return;
+    }
+    const auto& all = programs();
+    const std::size_t place = place_of(path);
+    std::string every;
+    {
+        const std::lock_guard<std::mutex> lock(unable_lock);
+        if (place < unable().size())
+            unable()[place] = why;
+        for (const std::string& one : unable())
+            if (!one.empty())
+                every += (every.empty() ? "" : "; ") + one;
+    }
+    const std::size_t next = std::min(std::max(able.load(), place + 1), all.size());
+    able = next;
+    if (next >= all.size()) {
+        cannot_here(all.size() > 1 ? "none of its window programs can run here: " + every : why);
+        return;
+    }
+    controller_.log("Convolver's window: " + why +
+                    ", so it is not started again until the host is restarted. The window "
+                    "program " +
+                    all[next] + " is started in its place.");
+    if (!opening_ || opening_->program || opening_->nowhere)
+        return;
+    if (const std::string failed = launch(); !failed.empty()) {
+        not_now(failed);
+        return;
+    }
+    state_ = State::starting;
+    tell();
+}
+
+// No window can be shown in this host's run: the log says why, once.
+void give_up(Controller& controller, const std::string& why) {
+    unavailable = true;
+    controller.log("Convolver's window cannot be shown: " + why +
+                   ". The host's own controls still work; the window is not offered again "
+                   "until the host is restarted.");
+    // Status and the report then say how to load a filter without the
+    // window, and the host is told that they changed.
+    static_cast<void>(controller.report());
+}
+
 tresult Editor::cannot_here(const std::string& why) {
     // A window has been shown in this host: this one's fault is its own.
     if (shown_once)
         return not_now(why);
-    unavailable = true;
-    controller_.log("Convolver's window cannot be shown: " + why +
-                    ". The host's own controls still work; the window is not offered again "
-                    "until the host is restarted.");
-    // Status and the report then say how to load a filter without the
-    // window, and the host is told that they changed.
-    static_cast<void>(controller_.report());
+    give_up(controller_, why);
     return kResultFalse;
 }
 
@@ -469,6 +592,9 @@ void Editor::stop(const std::string& fault) {
     const std::string path = o.path, said = o.said;
     const bool cannot_run = o.cannot_run, this_time = o.this_time, host_closed = o.host_closed;
     const Ending ending = end_program();
+    // Ending an open edit calls the host, which may have removed the view.
+    if (!opening_)
+        return;
     state_ = State::stopped;
     // The host closed its window before telling the view: nothing is wrong,
     // and there is no window to show anything in.
@@ -495,10 +621,16 @@ void Editor::stop(const std::string& fault) {
         // is this opening's.
         const bool by_itself = fault.empty() && ending.how.starts_with("exited with status");
         const bool other_version = fault == "is from another version of Convolver";
-        if (!this_time && (cannot_run || by_itself || other_version))
-            cannot_here(text);
-        else
+        if (!this_time && (cannot_run || by_itself || other_version)) {
+            if (by_itself && ending.how == no_library)
+                if (const std::string toolkit = toolkit_of(path); !toolkit.empty())
+                    text += ", as a program does when a library it needs is not installed (it "
+                            "needs " +
+                            toolkit + ")";
+            passed_over(path, text);
+        } else {
             not_now(text);
+        }
     }
     // The holder says so, in the host's window itself. The user reopening
     // the window is the retry (look()).
@@ -513,6 +645,151 @@ void Editor::note_restore() {
         return;
     opening_->restored_at = at;
     opening_->since_restore = ++opening_->request;
+    // An edit begun on the project that was replaced is over.
+    edits_.close();
+}
+
+window::SettingsNow Editor::settings_now() {
+    window::SettingsNow now;
+    const std::array<window::SettingNow*, 4> each{&now.gain, &now.gain_mode, &now.mix,
+                                                  &now.latency};
+    for (std::size_t i = 0; i < each.size(); ++i) {
+        Parameter* p = controller_.getParameterObject(setting_ids[i]);
+        if (!p)
+            continue;
+        window::SettingNow& one = *each[i];
+        one.value = p->toPlain(controller_.getParamNormalized(setting_ids[i]));
+        one.minimum = p->toPlain(0);
+        one.maximum = p->toPlain(1);
+        const int32 steps = p->getInfo().stepCount;
+        if ((p->getInfo().flags & ParameterInfo::kIsList) == 0 || steps < 1)
+            continue;
+        for (int32 entry = 0; entry <= steps; ++entry) {
+            String128 name{};
+            p->toString(p->toNormalized(entry), name);
+            one.entries.push_back(from_string128(name));
+        }
+    }
+    return now;
+}
+
+view::SettingEdits::Host Editor::host_edits() {
+    return {[this](std::size_t i) {
+                if (i < setting_ids.size())
+                    controller_.beginEdit(setting_ids[i]);
+            },
+            [this](std::size_t i) {
+                if (i < setting_ids.size())
+                    controller_.endEdit(setting_ids[i]);
+            },
+            [this](std::size_t i, double value) {
+                Parameter* p = i < setting_ids.size()
+                                   ? controller_.getParameterObject(setting_ids[i])
+                                   : nullptr;
+                if (p)
+                    controller_.edit_from_window(setting_ids[i], p->toNormalized(value));
+            }};
+}
+
+void Editor::change(std::uint64_t number, const window::Edit& edit) {
+    using Action = window::Edit::Action;
+    const auto i = static_cast<std::size_t>(edit.setting);
+    if (!opening_ || i >= setting_ids.size())
+        return;
+    note_restore();
+    if (!opening_)
+        return;
+    if (number < opening_->since_restore) {
+        edits_.close();
+        // One line for a drag, not one for each place it passed.
+        if (edit.action != Action::move && edit.action != Action::end)
+            controller_.log(std::string("A change to ") + setting_names[i] +
+                            " made in Convolver's window before the project was restored was "
+                            "not applied.");
+        return;
+    }
+    // The window was told that the setting takes no changes: one made
+    // before it showed that is dropped, and an open edit of it ends.
+    if (!opening_)
+        return;
+    if ((edit.setting == window::Setting::gain && !opening_->gain_takes) ||
+        (edit.setting == window::Setting::mix && !opening_->mix_takes)) {
+        edits_.hold(i);
+        return;
+    }
+    const window::SettingsNow now = settings_now();
+    const window::SettingNow& setting = i == 0   ? now.gain
+                                        : i == 1 ? now.gain_mode
+                                        : i == 2 ? now.mix
+                                                 : now.latency;
+    switch (edit.action) {
+    case Action::begin:
+        return edits_.begin(i);
+    case Action::move:
+        return edits_.set(i, window::value_at(edit.setting, edit.position, setting));
+    case Action::end:
+        if (edits_.open(i))
+            edits_.close();
+        return;
+    case Action::reset: {
+        Parameter* p = controller_.getParameterObject(setting_ids[i]);
+        if (p)
+            edits_.reset(i, p->toPlain(p->getInfo().defaultNormalizedValue));
+        return;
+    }
+    case Action::choose:
+        // The menus' entries never change: an entry past the last is not a
+        // late choice, and is not passed on.
+        if (edit.entry >= setting.entries.size())
+            return;
+        // Manual, from a mode that sets the gain itself: the gain that
+        // plays is taken over with it, or the choice is refused.
+        if (edit.setting == window::Setting::gain_mode && edit.entry == 0 &&
+            std::lround(setting.value) != 0 && choose_manual())
+            return;
+        edits_.set(i, edit.entry);
+        return;
+    case Action::typed: {
+        edits_.typing(i);
+        const auto typed = edits_.commit(i, edit.text, setting.minimum, setting.maximum);
+        // Passing the value on calls the host, which may close the window.
+        if (opening_ && typed.outcome == view::SettingEdits::Typed::Outcome::refused)
+            ++opening_->refused;
+        return;
+    }
+    }
+}
+
+void Editor::read_manual(const HostReport* report, const window::SettingsNow& now) {
+    opening_->manual_note.read(
+        report ? report->filter_request : 0, report ? report->reported_gain_mode : GainMode::set,
+        report ? report->gain_played_db : std::nullopt, now.gain_mode.value, now.gain.value);
+}
+
+bool Editor::choose_manual() {
+    // The gain that plays now, not the one the last summary was made from.
+    const auto report = controller_.report();
+    // The report's own callbacks may have closed the window: nothing to
+    // choose in.
+    if (!opening_)
+        return true;
+    read_manual(report ? &*report : nullptr, settings_now());
+    const ManualGain chosen = opening_->manual_note.choose();
+    if (chosen.gain_db) {
+        edits_.close(); // Ends an open edit, which tells the host.
+        if (!opening_)
+            return true;
+        // It may change nothing (the host refused the Gain, or restored a
+        // project meanwhile): the summary that follows reads the settings
+        // again, and the note goes if they are not what it is about.
+        controller_.manual_from_window(*chosen.gain_db);
+    }
+    // Refused: the window rings the bell, as for a text that is not a
+    // number. (Its menu is put back by the summary that follows every
+    // change, sent even when it says what the last one said.)
+    if (chosen.refused && opening_)
+        ++opening_->refused;
+    return chosen.refused || chosen.gain_db.has_value();
 }
 
 void Editor::send_summary() {
@@ -523,10 +800,38 @@ void Editor::send_summary() {
     if (!opening_ || !opening_->program)
         return;
     note_restore();
+    if (!opening_ || !opening_->program)
+        return;
     Opening& o = *opening_;
-    window::Summary summary = window::summary_of(report ? &*report : nullptr);
+    const window::SettingsNow now = settings_now();
+    window::Summary summary = window::summary_of(report ? &*report : nullptr, now);
+    // PLUG-119: the note of a Manual chosen here, in the mode's note's
+    // place, as the other windows show it.
+    read_manual(report ? &*report : nullptr, now);
+    if (!o.manual_note.text().empty())
+        summary.gain_mode.note = o.manual_note.text();
     summary.request = o.request;
+    summary.since = o.since_restore;
     summary.bypass = controller_.getParamNormalized(bypass_id) >= 0.5;
+    summary.refused = o.refused;
+    // What a screen reader is to say of this report, and of a load asked
+    // for in the window that has just finished.
+    o.reader.next(report ? &*report : nullptr, std::exchange(o.loaded, std::nullopt));
+    summary.said = o.reader.words();
+    summary.said_count = o.reader.count();
+    o.gain_takes = summary.gain.takes;
+    o.mix_takes = summary.mix.takes;
+    // A setting that takes no changes takes no more of an edit that was
+    // open: Gain once a Gain mode sets it, Mix once there is no dry
+    // signal. The window program lets go of the slider when it reads this
+    // and sends no end of its own. (Ending an edit tells the host, which
+    // may close the window.)
+    if (!o.gain_takes)
+        edits_.hold(static_cast<std::size_t>(window::Setting::gain));
+    if (opening_ && opening_->program && !opening_->mix_takes)
+        edits_.hold(static_cast<std::size_t>(window::Setting::mix));
+    if (!opening_ || !opening_->program)
+        return;
     std::string bytes = window::summary(summary);
     if (o.sent == bytes)
         return;
@@ -575,6 +880,9 @@ void Editor::handle(const window::Message& message) {
             ViewRect(0, 0, static_cast<int32>(needs->width), static_cast<int32>(needs->height));
         state_ = State::active;
         shown_once = true;
+        // It can run here, whatever another opening's program showed.
+        if (const std::size_t place = place_of(o.path); place < able.load())
+            able = place;
         const bool asked = o.asked;
         o.asked = true;
         // Another instance's window was given up while this one was
@@ -611,6 +919,8 @@ void Editor::handle(const window::Message& message) {
         if (!asked || asked->what.empty())
             return stop("sent a file choice that cannot be read");
         note_restore();
+        if (!opening_)
+            return;
         if (o.nowhere || o.holder->hidden() || asked->number != o.request) {
             controller_.log("A filter chosen in Convolver's window was not loaded, because the "
                             "window closed, the project was restored or another filter was chosen "
@@ -621,7 +931,12 @@ void Editor::handle(const window::Message& message) {
         ++o.request; // Dealt with: a later answer to the same summary is old.
         // The summary then says what happened: the new filter, or the
         // refusal and what still plays.
-        controller_.load_file(asked->what);
+        // Loading tells the host of each setting a chosen preset changes,
+        // and the host may remove the view while it is told.
+        const auto loaded = controller_.load_file(asked->what);
+        if (!opening_)
+            return;
+        o.loaded = loaded;
         return send_summary();
     }
     case Kind::set_bypass: {
@@ -630,6 +945,8 @@ void Editor::handle(const window::Message& message) {
         if (!on)
             return stop("sent a Bypass value that cannot be read");
         note_restore();
+        if (!opening_)
+            return;
         if (asked->number < o.since_restore) {
             controller_.log("A Bypass change made in Convolver's window before the project was "
                             "restored was not applied.");
@@ -641,6 +958,25 @@ void Editor::handle(const window::Message& message) {
                 return;
         }
         opening_->sent.reset(); // The program shows what the plug-in then has, even if unchanged.
+        return send_summary();
+    }
+    case Kind::edit: {
+        const auto asked = window::read_request(message.payload);
+        const auto edit = asked ? window::read_edit(asked->what) : std::nullopt;
+        if (!edit)
+            return stop("sent a change to a setting that cannot be read");
+        if (edit->action == window::Edit::Action::choose) {
+            const auto now = settings_now();
+            const auto& menu =
+                edit->setting == window::Setting::latency ? now.latency : now.gain_mode;
+            if (edit->entry >= menu.entries.size())
+                return stop("chose an entry that a setting's menu does not have");
+        }
+        change(asked->number, *edit);
+        // The host may have closed the window in answer.
+        if (!opening_ || !opening_->program)
+            return;
+        opening_->sent.reset(); // The program shows what the plug-in then has.
         return send_summary();
     }
     case Kind::failed:
@@ -707,18 +1043,28 @@ void PLUGIN_API Editor::onTimer() {
 } // namespace
 
 IPlugView* create_editor(Controller& controller) {
-    if (!has_editor())
-        return nullptr;
-    return new Editor(controller);
+    if (has_editor())
+        return new Editor(controller);
+    // A window program is here and no display is named: the log says so
+    // the first time a host asks for the view, as it does of a window
+    // that could not be shown. (Not once a window has been shown in this
+    // run, which outranks any later evidence: cannot_here().)
+    if (!programs().empty() && !unavailable && !shown_once && !window::display_named())
+        give_up(controller, window::no_display);
+    return nullptr;
 }
 
 bool has_editor() noexcept {
-    // Whether this build came with a window program, and nothing has shown
-    // that no window can be shown in this host's run: Status and the
-    // report stop naming the window's chooser as the view stops being
-    // offered.
+    // Whether this build came with a window program, a display is named,
+    // and nothing has shown that no window can be shown in this host's
+    // run: Status and the report stop naming the window's chooser as the
+    // view stops being offered. With no display named no view is offered
+    // at all, since a host may make an X11 window of its own for a view
+    // before it attaches it: REAPER 7.86 does, and ended with a
+    // segmentation fault in XCreateWindow when it rendered, with no
+    // display, a project that was saved with Convolver's window open.
     try {
-        return !program_path().empty() && !unavailable;
+        return !programs().empty() && !unavailable && window::display_named();
     } catch (...) { // No memory to look: no window.
         return false;
     }

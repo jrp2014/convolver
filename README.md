@@ -53,7 +53,7 @@ introduce [delay](docs/use/plugin-settings.md#latency-and-tail).
 1. [Install the plug-in](https://github.com/jrp2014/convolver/blob/v1.4.99/docs/use/install.md) and add Convolver to a stereo
    track in your audio application.
 2. On macOS or Windows, select **Choose Filter → Try an Example → Echo**.
-   On Linux, [load a preset or use the LV2 file chooser](docs/use/first-sound-in-a-host.md#on-linux).
+   On Linux, [choose the example's file, load a preset or use the LV2 file chooser](docs/use/first-sound-in-a-host.md#on-linux).
 3. Play a short sound. You should hear three progressively quieter repeats.
 
 <a id="filters-and-where-they-come-from"></a>

@@ -73,9 +73,10 @@ endif()
 # Convolver builds or formats in one host keep their own windows. VST3-12:
 # on Windows a Win32 view (editor_win.cpp) with its Common Controls 6
 # manifest, which MSVC merges into the DLL's own (resource 2) and MinGW
-# builds take from a resource script. No window on Linux yet (VST3-13),
-# but for the prototype of one that CONVOLVER_BUILD_LINUX_WINDOW builds
-# (PLUG-112, editor_linux.cpp).
+# builds take from a resource script. VST3-13: on Linux a view that starts
+# a window program (editor_linux.cpp, plugins/window/) where
+# CONVOLVER_BUILD_LINUX_WINDOW is on, as in the Linux package, and no
+# window otherwise.
 # The bundle and convolver_vst3_test_adapter (below) compile these sources.
 # The .mm files compile as CXX, as the SDK's own .mm files do: enabling
 # OBJCXX here would turn the SDK's .mm files, in a directory added before,
@@ -104,7 +105,7 @@ elseif(WIN32)
     endif()
     set(vst3_editor_libraries comctl32 oleacc oleaut32 shell32 ole32 uuid uiautomationcore shcore)
 elseif(CONVOLVER_BUILD_LINUX_WINDOW)
-    # PLUG-112, a prototype: the view starts a window program (plugins/window).
+    # VST3-13: the view starts a window program (plugins/window).
     set(vst3_editor_sources "${CMAKE_CURRENT_SOURCE_DIR}/editor_linux.cpp")
     set(vst3_editor_libraries convolver_window_program)
 else()
@@ -136,7 +137,7 @@ endif()
 target_link_libraries(convolver_vst3 PRIVATE Convolver::host sdk ${vst3_file_libraries}
     ${vst3_editor_libraries})
 add_dependencies(convolver_vst3 convolver_build_version)
-# PLUG-112, a prototype: the window programs beside the plug-in's library,
+# PLUG-112, VST3-13: the window programs beside the plug-in's library,
 # where the view looks for them. The copy in the bundle is the rule's own
 # output and follows its program, so the build makes it again when the
 # program changes and when the copy has been deleted, and the plug-in
@@ -313,7 +314,7 @@ if(CONVOLVER_BUILD_TESTS)
         # 240 s what it is waiting for.
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;real-libraries" TIMEOUT 300)
     elseif(CONVOLVER_BUILD_LINUX_WINDOW)
-        # PLUG-112, a prototype: the view with this test as the host and
+        # PLUG-112, VST3-13: the view with this test as the host and
         # the scripted window program, which is beside the test, where the
         # view looks for its program. The host's window is a real X11
         # window: the test starts an X server without a screen (Xvfb) for
@@ -338,6 +339,8 @@ if(CONVOLVER_BUILD_TESTS)
             RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
         add_dependencies(convolver_vst3_editor_tests convolver_window_scripted)
         add_test(NAME vst3.editor COMMAND convolver_vst3_editor_tests)
+        # The test ends itself after 170 seconds, saying where it had got
+        # to (TEST-28): keep this limit above that.
         set_tests_properties(vst3.editor PROPERTIES LABELS "vst3;window;real-libraries" TIMEOUT 180)
         # The plug-in's library names no desktop library: it loads libxcb
         # itself, when a host opens the window. Where any program can load
@@ -428,7 +431,7 @@ if(CONVOLVER_BUILD_TESTS)
                     LABELS "vst3;window;real-libraries" TIMEOUT 240)
             endforeach()
         else()
-            message(STATUS "Linux window prototype: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
+            message(STATUS "Linux window: no test under GNOME's window manager (needs a mutter before 50, which manages X11)")
         endif()
         # And each face in GNOME's Wayland session, which is what most
         # desktops start: Mutter as the compositor, with the X server it
@@ -448,7 +451,7 @@ if(CONVOLVER_BUILD_TESTS)
                     LABELS "vst3;window;real-libraries" TIMEOUT 240)
             endforeach()
         else()
-            message(STATUS "Linux window prototype: no test in GNOME's Wayland session (needs mutter and Xwayland)")
+            message(STATUS "Linux window: no test in GNOME's Wayland session (needs mutter and Xwayland)")
         endif()
         # The Qt 6 face once more with GTK's file dialog, which Qt shows
         # on a GNOME desktop: another library's dialog on a connection
@@ -460,6 +463,37 @@ if(CONVOLVER_BUILD_TESTS)
                     --keep "${Convolver_BINARY_DIR}/window/faces")
             set_tests_properties(window.face.qt6.gtk-dialog PROPERTIES
                 LABELS "vst3;window;real-libraries" TIMEOUT 240)
+        endif()
+        # The GTK 4 face once more as the one started in the Qt 6
+        # face's place: the plug-in tries the Qt 6 program first, which
+        # cannot start (the journey says how), as on a desktop without Qt.
+        if("convolver_window_qt6" IN_LIST convolver_window_faces
+                AND "convolver_window_gtk4" IN_LIST convolver_window_faces)
+            add_test(NAME window.face.gtk4.after-qt6
+                COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                    --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face gtk4 --passed-over qt6
+                    --keep "${Convolver_BINARY_DIR}/window/faces")
+            set_tests_properties(window.face.gtk4.after-qt6 PROPERTIES
+                LABELS "vst3;window;real-libraries" TIMEOUT 240)
+        endif()
+        # And each face with a screen reader at work, where Orca is
+        # installed: a finished load's result has to be heard, and a
+        # reader changes how a toolkit handles keys. One at a time,
+        # as a second Orca for the same user ends at once.
+        find_program(convolver_orca orca)
+        if(convolver_orca)
+            foreach(face IN LISTS convolver_window_faces)
+                string(REPLACE "convolver_window_" "" face_name "${face}")
+                add_test(NAME window.face.${face_name}.orca
+                    COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face "${face_name}"
+                        --screen-reader
+                        --keep "${Convolver_BINARY_DIR}/window/faces")
+                set_tests_properties(window.face.${face_name}.orca PROPERTIES
+                    LABELS "vst3;window;real-libraries" TIMEOUT 480 RESOURCE_LOCK orca)
+            endforeach()
+        else()
+            message(STATUS "Linux window: no test with a screen reader (needs orca)")
         endif()
     endif()
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
@@ -657,7 +691,7 @@ if(CONVOLVER_BUILD_TESTS)
     endforeach()
 endif()
 
-# PLUG-112, a prototype: everything the tests labelled "window" run, for the
+# PLUG-112, VST3-13: everything the tests labelled "window" run, for the
 # CI job that builds the opt-in Linux window.
 if(CONVOLVER_BUILD_TESTS AND CONVOLVER_BUILD_LINUX_WINDOW AND TARGET convolver_window_tests)
     add_custom_target(convolver_window_suite)
@@ -675,6 +709,17 @@ if(CONVOLVER_BUILD_TESTS AND CONVOLVER_PACKAGE_PLUGINS)
     convolver_vst3_test_program(convolver_vst3_package_probe
         "${PROJECT_SOURCE_DIR}/tests/vst3/package_probe.cpp")
     target_link_libraries(convolver_vst3_package_probe PRIVATE sdk_hosting)
+    # VST3-13: on Linux the probe loads the packaged bundle as a host does,
+    # with the SDK's own loader (as the SDK builds its validator), and checks
+    # that playing a saved project needs nothing of a desktop.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(convolver_vst3_package_probe PRIVATE
+            "${SDK_ROOT}/public.sdk/source/vst/hosting/module_linux.cpp")
+        # CI-107: the SDK's sources compile as published, without our warnings.
+        set_source_files_properties("${SDK_ROOT}/public.sdk/source/vst/hosting/module_linux.cpp"
+            PROPERTIES COMPILE_OPTIONS "-w")
+        target_compile_definitions(convolver_vst3_package_probe PRIVATE CONVOLVER_PROBE_LOADS_BUNDLE)
+    endif()
 endif()
 
 # The plug-in's credits (PLUG-5): NOTICE.txt in the bundle's resources, with
@@ -707,6 +752,18 @@ libsndfile.txt, Apache-2.0.txt and Convolver-libsndfile.txt). The
 corresponding source is at the address above, including the exact VST 3 SDK
 and libsndfile releases this plug-in was built with
 (packaging/release-policy.json).]=])
+    if(CONVOLVER_BUILD_LINUX_WINDOW)
+        # VST3-13: the window programs are in the bundle and contain none
+        # of the above; the toolkits they use are the computer's own.
+        string(APPEND CONVOLVER_VST_LICENCE [=[
+
+
+The window programs beside this plug-in's library (convolver-window-qt6 and
+convolver-window-gtk4) are Convolver's own code, under GPL-2.0-or-later, and
+contain none of the libraries above. Each uses the Qt 6 or GTK 4 installed on
+the computer, under that library's own licence; neither is part of this
+package.]=])
+    endif()
 endif()
 configure_file(NOTICE.txt.in "${CMAKE_CURRENT_BINARY_DIR}/NOTICE.txt" @ONLY)
 # PLUG-45: the Try an Example filters, where the window has the menu that

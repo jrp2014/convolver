@@ -1,0 +1,139 @@
+Convolver #892 | GNOME desktop retest | 27 December 2026
+4ecf7c50f70d535bdeaf1acf19503012843e7151
+
+Ardour Undo affected the loop range with both Qt and GTK. Orca spoke
+the completed load and named the refused file with both. All controls
+fitted at 100%, 125% and 200%. The small residual Gain value clipped
+inside GTK's field at 100%.
+
+What ran
+
+The visible, unlocked Ubuntu 26.04.1 ARM64 desktop in Parallels, GNOME
+50.1 on Wayland with Xwayland. I used temporary virtual keyboard and
+pointer input, Parallels screen captures and the VM's normal stereo
+output monitor. I listened to the captured speech. This checks audio
+reaching the output, without testing the speakers. The screenshots are
+full desktop captures or crops at native pixels.
+
+I used the installed Release build from the first #892 run. The hashes
+of Convolver.so and the Qt and GTK programs match that run. report.txt
+is the new desktop report. Its 15/15 CTest summary and ctest.txt are
+from the earlier run of this same build. I did not rerun CTest. This
+was a host retest, without rebuilding or installing a release package.
+
+Ardour 9.0.0, PulseAudio, 48 kHz stereo, 1024-frame blocks, PFFFT 1.3.2
+NEON. A separate copy of the earlier two-track session and configuration
+kept the original intact. Track 1 used transients-48000-stereo.wav with
+echo.txt, -6 dB, 100% wet and 1024 frames. Audio 1 had small-room.txt,
+-9 dB and 0 frames.
+
+Answers by desktop_try.sh step
+
+ 1. Both editors opened inside Ardour with the expected controls. I used
+    the saved instances. The first run covered the empty instance.
+
+ 2–4. The chooser came to the front and the selected file appeared.
+    The first Qt click at -6 dB and its three repeats measured 1026, 513,
+    257 and 128 on the left channel at 300 ms intervals. GTK at nominal
+    zero gave 2048, 1024, 512 and 256. With Bypass on, dry clicks measured
+    4096. The click and two Space presses changed the output during
+    playback. Both recordings show dry and wet sections. See peaks.txt
+    for times in seconds and signed 16-bit absolute peaks in 10 ms bins.
+
+ 5. Both displayed a Problem for not-a-filter.wav and identified the
+    previous small-room response as still playing. This time I checked
+    that failure with playback stopped for speech recording. The earlier
+    test captured audio continuity after refusal.
+
+ 6. Escape followed by Space reopened Choose Filter 5/5 with each program.
+    qt-dialogs.txt starts at the first reopened chooser. The first cycle
+    was observed separately, followed by four more pairs. gtk-dialogs.txt
+    records all five pairs. Each line counts consecutive focus samples.
+
+ 7. With Qt chosen automatically, the host was resized through Xwayland
+    to 1250 x 700 and 700 x 454. The editor followed at 1250 x 667 and
+    700 x 421. The rows and top line fitted at both sizes. See large.png,
+    small.png and the resize logs.
+
+ 8. I moved the chooser clear of the parent. Clicking the parent close
+    button while the chooser was open left both on screen. I could not
+    check their simultaneous dismissal. See close-attempt.png.
+
+ 9. I used temporary GNOME display settings and restarted Ardour at each
+    scale. At 200% on 1672 x 1046 the controls were large and sharp.
+    The front window reached the bottom edge. Its Latency row was intact.
+    The two windows overlapped and Ardour's own strip stayed small.
+    At 125% on 2560 x 1600 both front editors were legible, with slightly
+    softer edges than at 200%. The controls and notes fitted. GNOME
+    reported 1.25 and Xwayland used a 4096 x 2560 coordinate space.
+    The 1920 x 1200 attempt reverted to 100% and was excluded.
+    See qt-200.png, gtk-200.png, qt-125.png and gtk-reopen125.png, and
+    the corresponding gdctl records. Both programs returned to normal
+    size at 100%. See the GTK value exception in step 11.
+
+10. Orca 50.3 was switched on and off with Super+Alt+S. Both window
+    programs audibly named Choose Filter, Bypass, Gain, Gain value, Gain
+    mode, Mix, Mix value and Latency. I also heard Details. Both spoke
+    “Loaded small-room.txt” and “Problem. Could not load not-a-filter.wav”.
+    Neither read the detailed file-system cause automatically. They went
+    on to the window and button announcements. This resolves the question
+    of audible file results on this desktop. The previous isolated
+    display's silent recordings do not describe the live desktop.
+
+    Listen to audio/qt-loaded.wav, qt-refused.wav, gtk-load.wav and
+    gtk-problem.wav. The first GTK refusal fell outside the recording
+    interval. I chose the same file again to capture it. The two tab
+    recordings contain the control names. Speech copies are mono, 24 kHz
+    and 9 dB quieter. The two playback files retain stereo and levels.
+
+11. Both programs reproduced the Undo issue. With Manual Gain at -6,
+    Ctrl-click reset the slider. The main Ardour Edit menu then offered
+    “Undo (set loop range from region)”. One Ctrl+Z with the main window
+    in front left the reset Gain in place and changed the menu to
+    “Redo (set loop range from region)”. I redid that operation. This
+    establishes what was undone. It does not identify why the gain edit
+    was missing from the host's undo history. See qt-before-undo.png,
+    qt-after-undo.png, gtk-edit-before.png and gtk-edit-after.png.
+
+    Both accepted -6. After entering loud the field returned to -6.
+    Qt showed a red border. GTK's reset text was clipped at the right
+    edge at 100%. AT-SPI reported the full 0.000001 (gtk-atspi.txt).
+    Qt displayed the full 0.000001. This adds a reset case to PLUG-131.
+    The earlier test measured the ongoing gain drag.
+
+12. Qt showed 0% at Dry. Ctrl-click restored 100%. Choosing 256 frames
+    showed “Adds 5.3 ms”. The log reports the brief restart pause. I
+    restored 1024. GTK's separate latency change was in the earlier run.
+
+13–14. Both instances kept separate settings. I saved from GTK with the
+    first window open and second closed. After quit and restart with no
+    toolkit forced, the first reopened at echo.txt, -6, 100% and 1024.
+    The second instance restored at -9 and zero frames.
+
+15. With the first editor open, I changed its filter to small-room.txt,
+    selected the same session in Recent Sessions and chose Just close.
+    Ardour closed the editor. Reopening both inserts manually showed
+    echo.txt at -6 and 1024 on the first, small-room.txt at -9 and 0 on
+    the second. See recent-prompt.png and both-restored.png.
+
+16–17. GTK findings are listed with Qt above. Automatic selection used
+    convolver-window-qt6, confirmed by the executable path in
+    auto-program.txt. The UI is in auto.png.
+
+18. Skipped. Linux REAPER was absent on the VM in the earlier check.
+
+Carla 2.5.10
+
+The installed VST3 ran with Carla's Python engine interface and JACK's
+dummy driver at 48 kHz stereo, 1024 frames. After choosing echo.txt I
+clicked Bypass 20 times on each program. All 20 focus readings for each
+identified its embedded Convolver window. Space then changed Active to
+Bypassed on each. See carla-focus-*.txt, carla.log and the four Carla
+screenshots. The separate carla-single launch error from the earlier run
+was not retested.
+
+Restoration
+
+Ardour and the temporary Carla and JACK processes were closed. The idle
+inhibitor ended. The original 1672 x 1046 mode, 100% scale, Orca off and
+40% output volume were verified. initial.txt and final.txt match.

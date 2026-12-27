@@ -1,16 +1,64 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): what the Linux window shows of the plug-in's
+// PLUG-112, VST3-13: what the Linux window shows of the plug-in's
 // report, worked out in the plug-in by the shared window model
 // (portable/window_model.hpp), as for the macOS and Windows windows, and
 // sent to the window program as a Summary (messages.hpp). The program gets
 // what it shows and nothing of the report behind it, so a long filter list
 // cannot keep what plays, what was refused, why and the fix from arriving.
+//
+// VST3-13: the playback settings too, each as the window shows it, by the
+// rules the macOS and Windows windows follow for their rows.
 #pragma once
 #include "host_report.hpp"
 #include "messages.hpp"
+#include "window_model.hpp"
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace convolver::window {
+// A playback setting as the adapter has it now: its value and range in the
+// parameter's own units (decibels, per cent, an entry's index), and a
+// list's entries.
+struct SettingNow {
+    double value = 0, minimum = 0, maximum = 1;
+    std::vector<std::string> entries;
+};
+struct SettingsNow {
+    SettingNow gain, gain_mode, mix, latency;
+};
 // The summary's texts for `report` (none: the plug-in has no report to
-// give). The caller sets `request` and `bypass`.
-Summary summary_of(const HostReport* report);
+// give) and `settings`. The caller sets `request`, `bypass` and what is
+// said and counted.
+Summary summary_of(const HostReport* report, const SettingsNow& settings);
+// What the window has a screen reader say, and how often it has had
+// something to say (Summary's `said` and `said_count`): a problem that is
+// new while the window is open, by the rule the other windows announce
+// theirs by (view::message_announced), and the result of a load asked for
+// in this window, which a reader otherwise learns only by going to look
+// ("Loaded room.wav.", or the problem and its headline, also when it is
+// the problem already shown: the user asked again). What a window opens
+// with is not said.
+class Said {
+  public:
+    // `report` as the window is told of it now. `load`: a load asked for
+    // in this window has just finished, accepted or not; none otherwise.
+    void next(const HostReport* report, std::optional<bool> load);
+    const std::string& words() const noexcept {
+        return words_;
+    }
+    std::uint32_t count() const noexcept {
+        return count_;
+    }
+
+  private:
+    std::optional<view::TopMessage> shown_;
+    bool opened_ = true; // Nothing has been shown yet.
+    std::string words_;
+    std::uint32_t count_ = 0;
+};
+// The value a slider's position (0 to `whole`) stands for: Gain along the
+// window's taper, Mix evenly between its ends.
+double value_at(Setting setting, std::uint32_t position, const SettingNow& now);
 } // namespace convolver::window

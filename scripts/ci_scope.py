@@ -18,9 +18,9 @@ changed file is one of these kinds:
 - one plug-in format's own files (CI-13): its adapter and its tests. These
   need that format's workflow. The macOS window that VST3 and the Audio Unit
   share (plugins/editor/mac/) counts as a format of its own here, needing
-  both formats' workflows (CI-26). So does the prototype of the Linux window
-  (plugins/window/, tests/window/; PLUG-112), which only the VST3 workflow's
-  Linux jobs build.
+  both formats' workflows (CI-26). So does the Linux window
+  (plugins/window/, tests/window/; VST3-13), which only the VST3 workflow's
+  Linux jobs and the Linux candidate build.
 - release files (CI-34): scripts/release/, tests/release/ and packaging/,
   apart from the few that other workflows use. Only the candidate workflow
   uses them.
@@ -231,10 +231,11 @@ FORMATS = {
     # The macOS window: only the VST3 and Audio Unit builds compile it, and
     # their tests (tests/vst3/editor_tests.mm, tests/au/editor_tests.mm) test it.
     'editor': ('plugins/editor/mac/',),
-    # The prototype of the Linux window (PLUG-112): a window program and the
-    # plug-in's side of it, which only the VST3 build with
-    # CONVOLVER_BUILD_LINUX_WINDOW compiles, in the VST3 workflow's Linux
-    # window job. No package carries it.
+    # The Linux window (VST3-13): the window programs and the plug-in's
+    # side of them, which only the VST3 build with
+    # CONVOLVER_BUILD_LINUX_WINDOW compiles: the VST3 workflow's Linux
+    # window job, with the newest Qt 6 and GTK 4, and the Linux candidate,
+    # whose package carries the programs, with Ubuntu 22.04's (candidates()).
     'window': ('plugins/window/', 'tests/window/'),
 }
 # Files in a format's folders that other builds use too: they count as code.
@@ -372,7 +373,7 @@ PUBLISH_ONLY = (
 # Code for which a pull request still builds the candidates (CI-34): how the
 # packages are configured and built, what they hold besides the packaged
 # pages, and the shipped dependencies. All the release files (RELEASE),
-# packaged pages, the macOS window and release.yml count too (candidates()). Other code
+# packaged pages, the macOS and Linux windows and release.yml count too (candidates()). Other code
 # builds the candidates on main, each week and when started by hand.
 CANDIDATES = (
     'CMakeLists.txt',
@@ -784,8 +785,10 @@ def portable(path, kind):
 def light(paths, kind_of=page_kind):
     """Whether a ready pull request changing these paths runs the Linux jobs
     and the matrix entries marked "ready" alone (CI-84): every path is
-    portable, and none builds the candidates."""
-    return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(paths, kind_of)
+    portable, and none builds the candidates, but for the Linux window's
+    files, which the Linux candidate alone packages (VST3-13)."""
+    elsewhere = [path for path in paths if kind_of(path) != 'format:window']
+    return bool(paths) and all(portable(path, kind_of(path)) for path in paths) and not candidates(elsewhere, kind_of)
 
 
 def carried_kind(path, commits=()):
@@ -832,7 +835,9 @@ def candidates(paths, kind_of=page_kind, commits=None):
             if guide_needs_candidates(path, commits):
                 return True
             continue
-        if what in ('packaged', 'format:editor', 'workflow:release') or matches(path, RELEASE + CANDIDATES):
+        if what in ('packaged', 'format:editor', 'format:window', 'workflow:release') or matches(
+            path, RELEASE + CANDIDATES
+        ):
             return True
     return False
 

@@ -62,6 +62,7 @@ of their own.
 | `keep-latency` | [File rendering](command-line.md#file-rendering) |
 | Latency | [Latency and tail](plugin-settings.md#latency-and-tail), [latency and processor time](processing.md#latency-and-processor-time) |
 | Limits | [Limits](command-line.md#limits), [what Convolver does not do](limits.md) |
+| Linux, the plug-in window on | [On Linux](plugin-window.md#on-linux), [what it needs](install.md#linux) |
 | LV2 | [The LV2 plug-in](plugin-lv2.md) |
 | Mid and side | [Mid and side](configuration-examples.md#mid-and-side) |
 | Mix | [Settings](plugin-settings.md#settings) |

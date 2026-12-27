@@ -111,13 +111,22 @@ Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
   channels, and offers every instance 64 channels each way first; the log
   lists that offer as declined, not as a problem
   ([status and the Convolver log](plugin-status.md)).
-- REAPER offers each key to the VST3 plug-in's window before using it as
-  a shortcut. Convolver keeps a key that the control with the focus uses:
-  Space presses a focused button. On Mac and Windows Return sets and Escape
+- On Mac and Windows, REAPER offers each key to the VST3 plug-in's
+  window before using it as a shortcut. Convolver keeps a key that the control with the focus uses:
+  Space presses a focused button. Return sets and Escape
   cancels what you typed in the Gain or Mix box. Other keys still reach
   REAPER: Space on a slider starts playback, and Escape in a box with
   nothing typed in it closes the window. The Audio Unit's window is not offered keys this way, so there
   Space can still start playback with a button focused.
+- On Linux, click the control in Convolver's window first. Space toggles
+  **Bypass** or opens **Choose Filter…** when that button has the focus.
+  In the Gain box, Return applies what you typed and Escape discards it.
+  Both [Linux windows](../project/host-compatibility.md#linux-hosts)
+  worked with **Send all keyboard input to plug-in** off.
+- On Linux, to render a project on a machine with no screen
+  (`reaper -renderproject`), leave `DISPLAY` unset. REAPER 7.86 ends with
+  a segmentation fault there when `DISPLAY` names a display that is not
+  running and the project was saved with Convolver's window open.
 - With Convolver 1.4.53 and earlier, in
   [REAPER 7.86 on Windows](../project/host-compatibility.md#windows-hosts),
   Return can leave a typed Gain value pending, and Escape can close the
@@ -166,12 +175,14 @@ names the channels Ardour gave it
   `Started at` line names the channels that play.
 - **Settings.** Ardour leaves Gain mode and Latency out of its own controls
   for the VST3 plug-in, because they cannot be automated; Gain and Mix are
-  there. On macOS and Windows, Convolver's window has all four. On Linux the VST3 plug-in has no window, so Ardour's
+  there. Convolver's window has all four, [on Linux](plugin-window.md#on-linux) too. Where no window opens, Ardour's
   controls cannot change those two: they keep what the saved project
   or preset gives them, or their defaults. Ardour shows all four of
-  the LV2 plug-in's settings by name.
-- **Which to use.** On Linux, use the LV2 plug-in for a crossover or to
-  reach every setting. Convolver's macOS and Windows packages have no LV2
+  the LV2 plug-in's settings by name. Ardour's **Undo** is for edits on
+  its timeline: it does not take back a change to Gain or to another of
+  Convolver's settings.
+- **Which to use.** On Linux, use the LV2 plug-in for a crossover, or to
+  reach every setting where the VST3 plug-in's window does not open. Convolver's macOS and Windows packages have no LV2
   plug-in, and its VST3 plug-in cannot play a crossover in Ardour.
 
 ## Carla
@@ -197,10 +208,12 @@ edit, leave the slot on and use **Bypass** in **Parameters** if available.
 - **Latency.** Carla tells JACK no latency for the plug-in, so programs
   connected after it are not delayed to match: keep Latency at 0 when
   Carla's outputs meet other JACK programs.
-- **VST3 controls.** On Linux, Convolver has no VST3 window. Look for
+- **VST3 controls.** Where Convolver's window does not open
+  ([on Linux](plugin-window.md#on-linux)), look for
   **Gain** and **Mix** in Carla's plug-in parameters. Carla 2.5.10 shows
   **Bypass** when it hosts VST3 through JUCE. Its native VST3 host leaves
-  **Bypass** out of that list. We have not tested
+  **Bypass** out of that list. On Linux the window opened in Carla
+  2.5.8, chose a filter and changed every setting. We have not tested
   Convolver's window in Carla on Windows or macOS.
 
 ## VSTHost
@@ -238,12 +251,13 @@ with the mouse. It can also host LV2 and VST3 plug-ins, each as a box of its
 own in the same graph. The project has not tried it; these notes are from
 ZestBay 1.5.2 (December 2026).
 
-- **It cannot give Convolver a filter.** Its plug-in controls show the LV2
+- **Its own controls cannot give Convolver a filter.** Its plug-in controls show the LV2
   plug-in's Gain, Mix, Latency and Gain mode, but not file parameters such
   as **Filter** ([LV2 filter files](plugin-lv2.md#lv2-filter-files)). Its
   preset menu holds only presets saved in ZestBay, not the LV2 presets
-  `convolver-preset` makes. On Linux the VST3 plug-in has no window. So
-  Convolver in ZestBay has no filter: audio passes unfiltered, or is silent
+  `convolver-preset` makes. Whether it opens the VST3 plug-in's
+  [window](plugin-window.md#on-linux), where a filter can be chosen, has
+  not been tried. Without a filter, audio passes unfiltered, or is silent
   for a layout with more outputs than inputs.
 - **Use it as a patchbay instead.** Set up the Room correction device
   ([system-wide filtering with PipeWire](pipewire.md)), which plays your
@@ -289,6 +303,9 @@ build of Convolver 1.4.14, on 19 December 2026.
   [headless startup check](../project/host-compatibility.md#ardour-and-qtractor).
   Ubuntu 26.04 still packages Qtractor 1.5.11. For VST3 in that version,
   use Convolver 1.4.31 or later.
+- **The VST3 plug-in's window** opened in Qtractor 1.7.1 on Linux, chose
+  a filter and changed every setting
+  ([27 December 2026](../project/host-compatibility.md#ardour-and-qtractor)).
 
 ## Pedalboard
 

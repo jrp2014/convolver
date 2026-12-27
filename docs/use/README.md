@@ -85,7 +85,7 @@ you need that proof.
 | [Loading a filter in the plug-ins](plugin-filters.md) | Reference | What each way of loading reads, configuration lists, and what plays when a filter does not fit |
 | [Plug-in settings, latency and bypass](plugin-settings.md) | Reference | Gain, Gain mode, Mix and Latency, which Gain mode to choose, and what bypass plays |
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
-| [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows |
+| [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |

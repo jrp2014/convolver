@@ -77,6 +77,20 @@ Parallels, using x64 and x86 emulation respectively.
 | Qtractor 1.5.11 · VST3 | [1.4.14 source](../archive/reviews/2026-12-19-qtractor-vst3-crash.md), same machine, manual insertion | **Failed.** Qtractor crashed during setup even without a filter. | [PR #724](https://github.com/jrp2014/convolver/pull/724) passed insertion, reopening both sessions and the audio comparison. |
 | Qtractor 1.5.11 and 1.7.1 · VST3 | [Ubuntu 24.04 x86-64, headless](../archive/reviews/2026-12-19-qtractor-vst3-crash.md#qtractor-171-20-december-2026), session startup | **1.4.14** crashed in 1.5.11 and loaded in 1.7.1. **`ed86b83` and `f1cfa89`** loaded in both. | The test builds bypassed the ALSA sequencer requirement. This checked startup and the log only, without manual insertion or audio measurement. |
 
+The Linux window (VST3, from the Qt 6 or the GTK 4 window program) in
+three hosts on a virtual display, with nothing listened to, and in three
+on an Ubuntu desktop:
+
+| Host and format | Convolver and check | Observed result | Workaround or retest |
+| --- | --- | --- | --- |
+| Ardour 8.4.0 · VST3 window | [Source build of 27 December 2026, Ubuntu 24.04 x86-64](../archive/test-results/2026-12-27-linux-window-hosts/README.md), scripted input, both window programs | **Passed for these steps.** The file dialog, Bypass by a click and by Space, the four settings, two instances, a saved session reopened with both windows, and no window program left when Ardour was killed. A new instance's Gain read 0.000001 dB. | The Gain text was changed for it (PLUG-131) and not tried in Ardour since. Sound and Ardour 9 are in the Ardour 9.0.0 row. |
+| Qtractor 1.7.1 · VST3 window | [Same record](../archive/test-results/2026-12-27-linux-window-hosts/README.md), built from its tag, JACK's dummy driver | **Passed for these steps.** The file dialog, Bypass by a click and by Space, and the four settings, with both window programs. | None. |
+| Ardour 9.0.0 · VST3 window | [Source build of 27 December 2026 at `4ecf7c5`, Ubuntu 26.04 64-bit Arm, GNOME on Wayland](../archive/test-results/2026-12-27-linux-window-ubuntu-desktop/README.md), jrp's desktop, input driven by a program, the output recorded and Orca listened to, both window programs | **Passed but for the Gain box.** The file dialog, the filter measured in the recorded output, Bypass by a click and by Space, a refused file, the keyboard after the dialog (5 of 5), Orca naming the controls and saying each load's result, 100%, 125% and 200%, two instances and a saved session reopened. Gain read 0.000001 after a reset, and the GTK program's box cut its last digit off. Ardour's Undo does not take back a plug-in's settings. | Both Gain faults were changed for (PLUG-131 and the boxes' width) and not yet tried there. A release package was not tried. REAPER, which takes back a change to Gain with its Undo, has its own row. |
+| Carla 2.5.10 · VST3 window | [Same record](../archive/test-results/2026-12-27-linux-window-ubuntu-desktop/README.md), JACK's dummy driver, under GNOME on Wayland | **Passed for these steps.** The keyboard stayed with the window after each of 20 clicks on Bypass with each program, and Space then changed Bypass. | None. |
+| Carla 2.5.8 · VST3 window | [Same record](../archive/test-results/2026-12-27-linux-window-hosts/README.md#the-keyboard-after-a-click-in-carla), `carla-single` on its dummy driver | **Failed before the fix.** After a click in Convolver's window Carla took the keyboard back, so Space on Bypass went to Carla. **Passed after it** for the same steps as Qtractor: the keyboard stayed with the window after each of 20 clicks with each program. | Tried under Openbox only. |
+| REAPER 7.86 · VST3 window | [27 December source build on Ubuntu 26.04 ARM64](../archive/test-results/2026-12-27-linux-window-keys/README.md), both window programs under GNOME on Wayland | **Passed.** With keyboard forwarding off, Space toggled Bypass and reopened the chooser, Escape cancelled typed Gain and Return applied it. Undo, resize, two instances, playback and reopening also worked. | Keyboard checks also passed in Ardour 9.0.0 and Carla 2.5.10. The Qt program was changed afterwards for a menu opened with the pointer, and that was tried there at `d540a26` (Latency by the pointer, then Down), where Gain's box also read 0 after a reset. The release package remains to be checked. |
+| REAPER 7.86 · VST3 window | [27 December source build on Ubuntu 24.04 x86-64](../archive/test-results/2026-12-27-linux-window-keys/README.md#after-the-file-dialog-and-with-no-display), both window programs under Openbox on a cloud machine, input sent by a program | **Passed after two changes.** At `e1c2cf1` Space did nothing after **Choose Filter…** closed, and a render with no display ended with a segmentation fault when the project was saved with the window open. With both changed for, 19 of 19 steps passed with each program and six renders with `DISPLAY` unset matched `convolver`'s to 6.9e-8. | With `DISPLAY` naming a display that is not running REAPER still ends so ([leave it unset](../use/plugin-hosts.md#reaper)). A build made there, not the release package. |
+
 ### Carla
 
 The [headless Linux runs](../develop/host-testing.md#jalv-and-carla) used
@@ -146,7 +160,7 @@ skipped check or an advisory warning.
   Nuendo](../use/add-to-a-track.md#in-some-common-hosts) come from their
   manuals. There is no recorded pass for them here. The [ZestBay 1.5.2 notes](../use/plugin-hosts.md#zestbay)
   come from inspection only. It offers no way to supply a filter.
-- [Linux desktop checks](../../TODO.md) remain for REAPER, the Jalv and
+- [Linux desktop checks](../../TODO.md) remain for REAPER with a release package, the Jalv and
   Carla windows and real sound hardware. Qtractor's virtual machine run
   used no physical sound card.
 - [Outstanding checks](status.md#what-the-tests-do-not-establish) include
