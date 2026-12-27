@@ -140,12 +140,43 @@ class PolicyTests(unittest.TestCase):
             ):
                 self.contract.validate_policy(policy, ROOT)
 
+    def test_window_programs(self):
+        # VST3-13: only a Linux package, each program by its name with the
+        # desktop libraries it may need.
+        linux = next(i for i, p in enumerate(self.policy['platforms']) if p['os'] == 'Linux')
+        other = next(i for i, p in enumerate(self.policy['platforms']) if p['os'] != 'Linux')
+        good = {'convolver-window-qt6': ['libQt6Widgets.so.6']}
+        for platform, programs in (
+            (other, good),
+            (linux, ['convolver-window-qt6']),
+            (linux, {'convolver-window-qt6': []}),
+            (linux, {'convolver-window-qt6': 'libQt6Widgets.so.6'}),
+            (linux, {'convolver-window-qt6': ['']}),
+            (linux, {'../convolver-window-qt6': ['libQt6Widgets.so.6']}),
+            (linux, {'window-qt6': ['libQt6Widgets.so.6']}),
+        ):
+            policy = copy.deepcopy(self.policy)
+            policy['platforms'][platform]['window_programs'] = programs
+            with self.subTest(platform=platform, programs=programs), self.assertRaisesRegex(
+                ValueError, 'window_programs'
+            ):
+                self.contract.validate_policy(policy, ROOT)
+        policy = copy.deepcopy(self.policy)
+        policy['platforms'][linux]['window_programs'] = good
+        self.contract.validate_policy(policy, ROOT)
+        del policy['platforms'][linux]['window_programs']
+        self.contract.validate_policy(policy, ROOT)
+
     def test_system_formats(self):
         # A corresponding-source rebuild makes what the candidates ship.
         self.assertEqual(self.contract.system_formats(self.policy, 'Darwin'), ['vst3', 'au'])
         self.assertEqual(self.contract.system_formats(self.policy, 'Linux'), ['vst3', 'lv2'])
         with self.assertRaisesRegex(ValueError, 'no packages'):
             self.contract.system_formats(self.policy, 'FreeBSD')
+        # VST3-13: and on Linux the VST3 plug-in's window programs.
+        self.assertTrue(self.contract.system_window(self.policy, 'Linux'))
+        self.assertFalse(self.contract.system_window(self.policy, 'Darwin'))
+        self.assertFalse(self.contract.system_window(self.policy, 'Windows'))
 
     def test_production_rules(self):
         # REL-1, jrp's decision of 26 November 2026: macOS signed and

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the GTK 4 face of the Linux window program
-// (convolver-window-gtk4): the window's top line and problems area in GTK
+// PLUG-112, VST3-13: the GTK 4 face of the Linux window program
+// (convolver-window-gtk4): the window's top line, problems area and settings in GTK
 // widgets, shown inside the window the plug-in gives it: the holder that
 // the plug-in keeps in the host's X11 window and at its size (holder.hpp),
 // "the host's window" below. What it shows and the conversation with the
@@ -12,10 +12,12 @@
 #include "../face.hpp"
 #include <X11/Xlib-xcb.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <gdk/x11/gdkx.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
@@ -30,17 +32,46 @@
 G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 
 namespace {
+using convolver::window::ClickKeyboard;
 using convolver::window::KeyboardWait;
 using convolver::window::Session;
+using convolver::window::Setting;
 using convolver::window::Shown;
 
-// The prototype's least size before the desktop's scale, as the other
-// windows' least width and a height for the top line and a short message.
+// The window's least size before the desktop's scale: the other windows'
+// least width, and a height for the top line, a short message and the
+// playback settings (the plug-in opens the host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 220;
+constexpr int least_height = 420;
 constexpr int margin = 12;
+constexpr int spacing = 8; // Between a row's controls.
 // How often running the window is put back where it belongs (x_event()).
 constexpr int most_put_back = 8;
+
+// A slider's row: its name, the slider, the box for its value and the unit.
+struct Row {
+    Setting setting{};
+    GtkWidget* label = nullptr;
+    GtkWidget* slider = nullptr;
+    GtkWidget* box = nullptr;
+    GtkWidget* unit = nullptr;
+    bool typed = false; // The user changed the box's text and has not entered it.
+};
+// A note under or beside a setting, in a slot as tall as the longest text
+// it can show needs at the window's least width, so that a note coming,
+// going or changing moves no control.
+struct Note {
+    GtkWidget* label = nullptr;
+    std::string room;
+    int width = -1;
+};
+
+// A menu's row: its name, the menu and the note beside it.
+struct Choice {
+    GtkWidget* label = nullptr;
+    GtkWidget* menu = nullptr;
+    Note note;
+};
 
 struct Face {
     Session* session = nullptr;
@@ -55,13 +86,20 @@ struct Face {
     GtkWidget* details = nullptr;        // The description, a problem and its explanation.
     GtkWidget* details_scroll = nullptr; // Around details.
     std::string parts[3];                // What details shows.
+    Row gain, mix;
+    Choice gain_mode, latency;
+    GtkWidget* mix_low = nullptr;
+    GtkWidget* mix_high = nullptr;
+    Note mix_note;
     GtkWidget* dialog = nullptr;
     bool closed_for_user = false; // end_choice() closed the dialog, not the user.
-    bool showing = false;         // refresh() is setting Bypass: not the user's change.
+    bool showing = false;         // refresh() is setting a control: not the user's change.
     bool done = false;
-    int put_back = 0;  // Times running that the window was put back at the host's top left.
-    KeyboardWait wait; // The looks for the keyboard since the dialog closed.
-    guint looking = 0; // The timer of the next look; 0 when none is due.
+    int put_back = 0;    // Times running that the window was put back at the host's top left.
+    KeyboardWait wait;   // The looks for the keyboard since the dialog closed.
+    ClickKeyboard click; // The last click, for the keyboard a host takes back after it.
+    guint settling = 0;  // One look after activation.
+    guint looking = 0;   // The timer of the next look; 0 when none is due.
 };
 
 Window window_of(GtkWidget* widget) {
@@ -147,6 +185,98 @@ void show_parts(Face& face, const std::string& description, const std::string& h
     gtk_widget_set_visible(face.details_scroll, any);
 }
 
+// The slider's travel, in its own steps.
+constexpr int steps = 1000;
+
+int natural_width(GtkWidget* widget) {
+    int natural = 0;
+    gtk_widget_measure(widget, GTK_ORIENTATION_HORIZONTAL, -1, nullptr, &natural, nullptr, nullptr);
+    return natural;
+}
+// The height of one line of the widget's text, and of `text` wrapped at
+// `width`, in the widget's font.
+int text_height(GtkWidget* widget, const std::string& text, int width) {
+    PangoLayout* layout = gtk_widget_create_pango_layout(widget, text.c_str());
+    if (GTK_IS_LABEL(widget))
+        pango_layout_set_attributes(layout, gtk_label_get_attributes(GTK_LABEL(widget)));
+    if (width > 0) {
+        pango_layout_set_width(layout, width * PANGO_SCALE);
+        pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    }
+    int height = 0;
+    pango_layout_get_pixel_size(layout, nullptr, &height);
+    g_object_unref(layout);
+    return height;
+}
+
+void show_note(Note& note, const std::string& text, const std::string& room, int width) {
+    gtk_label_set_text(GTK_LABEL(note.label), text.c_str());
+    // The whole note, should a larger text than the desktop's cut it.
+    tell(note.label, text);
+    if (room == note.room && width == note.width)
+        return;
+    note.room = room;
+    note.width = width;
+    const int line = text_height(note.label, "X", 0);
+    const int height = room.empty() ? 0 : text_height(note.label, room, width);
+    gtk_label_set_lines(GTK_LABEL(note.label), line > 0 ? std::max(1, height / line) : 1);
+    gtk_widget_set_size_request(note.label, -1, height);
+    gtk_widget_set_visible(note.label, !room.empty());
+}
+
+void show_slider(Face& face, Row& row, const convolver::window::Slider& shown) {
+    const std::string name = valid(shown.name);
+    gtk_label_set_text(GTK_LABEL(row.label), name.c_str());
+    std::string unit = valid(shown.unit);
+    unit.erase(0, unit.find_first_not_of(' '));
+    gtk_label_set_text(GTK_LABEL(row.unit), unit.c_str());
+    gtk_range_set_value(GTK_RANGE(row.slider),
+                        shown.position / (convolver::window::whole / double(steps)));
+    // What a screen reader reads for the value, not the slider's steps.
+    gtk_accessible_update_property(GTK_ACCESSIBLE(row.slider), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   name.c_str(), GTK_ACCESSIBLE_PROPERTY_VALUE_TEXT,
+                                   valid(shown.spoken).c_str(), -1);
+    tell(row.slider, valid(shown.slider_help));
+    gtk_widget_set_sensitive(row.slider, shown.takes);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(row.box), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   (name + " value").c_str(), -1);
+    tell(row.box, valid(shown.box_help));
+    // Not editable, not insensitive: the number stays as readable as the rest.
+    gtk_editable_set_editable(GTK_EDITABLE(row.box), shown.takes);
+    // Text the user is typing stays until it is entered or left.
+    if (!row.typed || !shown.takes) {
+        face.showing = true;
+        gtk_editable_set_text(GTK_EDITABLE(row.box), valid(shown.text).c_str());
+        face.showing = false;
+        row.typed = false;
+    }
+}
+
+void show_menu(Face& face, Choice& choice, const convolver::window::Menu& shown, int room) {
+    GtkWidget* menu = choice.menu;
+    gtk_label_set_text(GTK_LABEL(choice.label), valid(shown.name).c_str());
+    GListModel* has = gtk_drop_down_get_model(GTK_DROP_DOWN(menu));
+    bool same = has && g_list_model_get_n_items(has) == shown.entries.size();
+    for (guint i = 0; same && i < shown.entries.size(); ++i)
+        same = valid(shown.entries[i]) == gtk_string_list_get_string(GTK_STRING_LIST(has), i);
+    face.showing = true;
+    if (!same) {
+        GtkStringList* entries = gtk_string_list_new(nullptr);
+        for (const auto& entry : shown.entries)
+            gtk_string_list_append(entries, valid(entry).c_str());
+        gtk_drop_down_set_model(GTK_DROP_DOWN(menu), G_LIST_MODEL(entries));
+        g_object_unref(entries);
+    }
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(menu),
+                               shown.entries.empty() ? GTK_INVALID_LIST_POSITION : shown.chosen);
+    face.showing = false;
+    gtk_accessible_update_property(GTK_ACCESSIBLE(menu), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   valid(shown.name).c_str(), -1);
+    tell(menu, valid(shown.help));
+    show_note(choice.note, valid(shown.note), valid(shown.note_room),
+              room - natural_width(menu) - spacing);
+}
+
 void refresh(Face& face) {
     const Shown& shown = face.session->shown();
     // The filter's name on one line, as it is. One that does not fit is
@@ -163,6 +293,21 @@ void refresh(Face& face) {
     face.showing = false;
     tell(face.bypass, valid(shown.bypass_help));
     show_parts(face, shown.description, shown.headline, shown.message);
+    show_slider(face, face.gain, shown.gain);
+    show_slider(face, face.mix, shown.mix);
+    gtk_label_set_text(GTK_LABEL(face.mix_low), valid(shown.mix.low).c_str());
+    gtk_label_set_text(GTK_LABEL(face.mix_high), valid(shown.mix.high).c_str());
+    // The notes' slots are for the window's least width, where each note's
+    // longest text is tallest.
+    gtk_label_set_text(GTK_LABEL(face.gain_mode.label), valid(shown.gain_mode.name).c_str());
+    gtk_label_set_text(GTK_LABEL(face.latency.label), valid(shown.latency.name).c_str());
+    const int names = std::max({natural_width(face.gain.label), natural_width(face.gain_mode.label),
+                                natural_width(face.mix.label), natural_width(face.latency.label)});
+    const int room =
+        static_cast<int>(std::lround(least_width * text_scale())) - 2 * margin - names - spacing;
+    show_menu(face, face.gain_mode, shown.gain_mode, room);
+    show_menu(face, face.latency, shown.latency, room);
+    show_note(face.mix_note, valid(shown.mix.note), valid(shown.mix.note_room), room);
 }
 
 // The size the window needs, in the screen's pixels: what its controls
@@ -175,6 +320,10 @@ convolver::window::Size needs(const Face& face) {
     width = std::max(width, static_cast<int>(std::lround(least_width * text)));
     gtk_widget_measure(face.window, GTK_ORIENTATION_VERTICAL, width, &height, nullptr, nullptr,
                        nullptr);
+    // The explanation's room is kept while there is nothing to explain, so
+    // that a problem appearing does not change the window's size.
+    if (!gtk_widget_get_visible(face.details_scroll))
+        height += 3 * text_height(face.details, "X", 0) + 6;
     height = std::max(height, static_cast<int>(std::lround(least_height * text)));
     const int scale = whole_scale(face);
     return {static_cast<std::uint32_t>(width * scale), static_cast<std::uint32_t>(height * scale)};
@@ -201,6 +350,9 @@ void take(Face& face, convolver::window::Area size) {
         convolver::window::resize_in_host(face.x, own, size.width, size.height);
 }
 
+long long clock_now();
+gboolean settled(gpointer data);
+
 // By the time the window manager has had its turn after a dialog closed,
 // the user may have gone on: with the dialog open again the keyboard is
 // the dialog's, and with a window of another program's it stays there.
@@ -213,10 +365,16 @@ gboolean keyboard_back_here(gpointer data) {
         const auto next = face.wait.found(convolver::window::keyboard_holder(
             face.x, convolver::window::host_window(face.x, face.parent), face.own,
             id_mask(face.x)));
-        if (next.then == KeyboardWait::Then::take)
+        if (next.then == KeyboardWait::Then::take) {
             convolver::window::take_keyboard(face.x, face.own, 0 /* CurrentTime */);
-        else if (next.then == KeyboardWait::Then::look)
+            // A host may answer this as it answers a click
+            // (ClickKeyboard::taken): one look more.
+            face.click.taken(clock_now());
+            g_clear_handle_id(&face.settling, g_source_remove);
+            face.settling = g_timeout_add(ClickKeyboard::settle, settled, &face);
+        } else if (next.then == KeyboardWait::Then::look) {
             face.looking = g_timeout_add(static_cast<guint>(next.after), keyboard_back_here, &face);
+        }
     }
     return G_SOURCE_REMOVE;
 }
@@ -252,6 +410,7 @@ void chosen(GtkDialog* dialog, int response, gpointer data) {
 
 void choose(GtkButton*, gpointer data) {
     auto& face = *static_cast<Face*>(data);
+    g_clear_handle_id(&face.settling, g_source_remove);
     if (face.dialog) {
         gtk_window_present(GTK_WINDOW(face.dialog));
         return;
@@ -290,13 +449,146 @@ void bypass_toggled(GtkCheckButton* button, gpointer data) {
         face.session->set_bypass(gtk_check_button_get_active(button));
 }
 
-// A click in the window takes the keyboard for it (embed_x11.hpp).
+// What the user does to a slider. A press holds it and the release lets it
+// go, which a host records as one change; Ctrl-click puts the setting's
+// default back and does not move the handle to the pointer. GTK's range
+// has no signal for either, so the presses are read as they arrive.
+gboolean slider_event(GtkEventControllerLegacy* controller, GdkEvent* event, gpointer data) {
+    auto& row = *static_cast<Row*>(data);
+    auto& face = *static_cast<Face*>(g_object_get_data(
+        G_OBJECT(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller))), "face"));
+    switch (gdk_event_get_event_type(event)) {
+    case GDK_BUTTON_PRESS:
+        if (gdk_button_event_get_button(event) != GDK_BUTTON_PRIMARY)
+            break;
+        if (gdk_event_get_modifier_state(event) & GDK_CONTROL_MASK) {
+            face.session->slider_reset(row.setting);
+            return TRUE;
+        }
+        face.session->slider_held(row.setting);
+        break;
+    case GDK_TOUCH_BEGIN:
+        face.session->slider_held(row.setting);
+        break;
+    case GDK_BUTTON_RELEASE:
+        if (gdk_button_event_get_button(event) != GDK_BUTTON_PRIMARY)
+            break;
+        [[fallthrough]];
+    case GDK_TOUCH_END:
+    case GDK_TOUCH_CANCEL:
+        face.session->slider_released(row.setting);
+        break;
+    default:
+        break;
+    }
+    return FALSE;
+}
+// The user moved a slider, by the pointer, a key or the wheel: never
+// refresh() showing the plug-in's value.
+gboolean slider_moved(GtkRange*, GtkScrollType, double value, gpointer data) {
+    auto& row = *static_cast<Row*>(data);
+    auto& face = *static_cast<Face*>(g_object_get_data(G_OBJECT(row.slider), "face"));
+    const double within = std::clamp(value, 0.0, double(steps));
+    face.session->slider_moved(
+        row.setting, static_cast<std::uint32_t>(
+                         std::lround(within * (convolver::window::whole / double(steps)))));
+    return FALSE;
+}
+// Return in a setting's box, or leaving it: text the user changed is sent,
+// and the plug-in answers with the value it then has.
+void enter(Row& row) {
+    if (!row.typed)
+        return;
+    row.typed = false;
+    auto& face = *static_cast<Face*>(g_object_get_data(G_OBJECT(row.slider), "face"));
+    face.session->entered(row.setting, gtk_editable_get_text(GTK_EDITABLE(row.box)));
+}
+void box_changed(GtkEditable* box, gpointer data) {
+    auto& row = *static_cast<Row*>(data);
+    const auto& face = *static_cast<Face*>(g_object_get_data(G_OBJECT(row.slider), "face"));
+    if (!face.showing && gtk_editable_get_editable(box))
+        row.typed = true;
+}
+void box_entered(GtkEntry*, gpointer data) {
+    enter(*static_cast<Row*>(data));
+}
+void box_left(GtkEventControllerFocus*, gpointer data) {
+    enter(*static_cast<Row*>(data));
+}
+// Escape in a setting's box drops text the user has not entered.
+gboolean box_key(GtkEventControllerKey*, guint key, guint, GdkModifierType, gpointer data) {
+    auto& row = *static_cast<Row*>(data);
+    if (key != GDK_KEY_Escape || !row.typed)
+        return FALSE;
+    row.typed = false;
+    refresh(*static_cast<Face*>(g_object_get_data(G_OBJECT(row.slider), "face")));
+    return TRUE;
+}
+void menu_chosen(GtkDropDown* menu, GParamSpec*, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    const guint entry = gtk_drop_down_get_selected(menu);
+    if (face.showing || entry == GTK_INVALID_LIST_POSITION)
+        return;
+    face.session->chosen(
+        menu == GTK_DROP_DOWN(face.gain_mode.menu) ? Setting::gain_mode : Setting::latency, entry);
+}
+
+// A load finished: its result, for a screen reader. GTK has a call for
+// that from 4.14, and releases are built with an older GTK, so the call
+// is looked up in the GTK the program runs with; with an older one nothing
+// is said.
+void say(Face& face, const std::string& words) {
+    using Announce = void (*)(GtkAccessible*, const char*, int);
+    static const auto announce =
+        reinterpret_cast<Announce>(dlsym(RTLD_DEFAULT, "gtk_accessible_announce"));
+    constexpr int medium = 1; // GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM.
+    if (announce && !words.empty())
+        announce(GTK_ACCESSIBLE(face.window), words.c_str(), medium);
+}
+
+long long clock_now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+gboolean settled(gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    face.settling = 0;
+    if (face.click.recent(clock_now()) && !face.dialog && !face.done && face.own &&
+        gtk_widget_get_mapped(face.window))
+        convolver::window::recover_click(face.x, face.parent, face.own, id_mask(face.x));
+    return G_SOURCE_REMOVE;
+}
+
+// A click in the window takes the keyboard for it, and takes it again
+// from a host that took it back at once: ClickKeyboard's rule
+// (embed_x11.hpp).
 void clicked(GtkGestureClick* click, int, double, double, gpointer data) {
     auto& face = *static_cast<Face*>(data);
-    if (face.own)
-        convolver::window::take_keyboard(
-            face.x, face.own,
-            gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click)));
+    if (!face.own)
+        return;
+    const unsigned long time =
+        gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(click));
+    convolver::window::take_keyboard(face.x, face.own, time);
+    face.click.clicked(clock_now(), time);
+    g_clear_handle_id(&face.settling, g_source_remove);
+    face.settling = g_timeout_add(ClickKeyboard::settle, settled, &face);
+}
+// The window no longer has the keyboard, as GTK says it ("is-active"):
+// GDK reads the X server's own events for that, which come to it through
+// the input extension and not as the plain FocusOut.
+void keyboard_lost(GtkWindow* window, GParamSpec*, gpointer data) {
+    auto& face = *static_cast<Face*>(data);
+    if (gtk_window_is_active(window))
+        return;
+    const auto time = face.click.lost(clock_now());
+    if (!time || face.dialog || face.done || !face.own || !gtk_widget_get_mapped(face.window))
+        return;
+    if (convolver::window::keyboard_holder(
+            face.x, convolver::window::host_window(face.x, face.parent), face.own,
+            id_mask(face.x)) == convolver::window::Keyboard::free)
+        convolver::window::take_keyboard(face.x, face.own, *time);
 }
 gboolean readable(int, GIOCondition, gpointer data) {
     auto& face = *static_cast<Face*>(data);
@@ -309,6 +601,11 @@ gboolean readable(int, GIOCondition, gpointer data) {
         refresh(face);
     if (update.choice_over)
         end_choice(face);
+    // Text entered in a setting's box was not a number.
+    if (update.refused)
+        gdk_display_beep(gtk_widget_get_display(face.window));
+    if (update.say)
+        say(face, valid(face.session->shown().said));
     return G_SOURCE_CONTINUE;
 }
 
@@ -389,6 +686,75 @@ GtkWidget* line(bool bold) {
     return label;
 }
 
+void add_slider(Face& face, GtkWidget* rows, int at, Setting setting, Row& row) {
+    row.setting = setting;
+    row.label = line(false);
+    row.slider = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, steps, steps / 200.0);
+    gtk_range_set_increments(GTK_RANGE(row.slider), steps / 200.0, steps / 20.0);
+    gtk_scale_set_draw_value(GTK_SCALE(row.slider), FALSE);
+    gtk_widget_set_hexpand(row.slider, TRUE);
+    g_object_set_data(G_OBJECT(row.slider), "face", &face);
+    row.box = gtk_entry_new();
+    // Room for the longest value text, a value just inside an end of its
+    // range (-99.999999): a narrower box cut the last digit off (jrp's
+    // desktop run of 27 December 2026).
+    gtk_editable_set_width_chars(GTK_EDITABLE(row.box), 10);
+    gtk_editable_set_max_width_chars(GTK_EDITABLE(row.box), 10);
+    gtk_editable_set_alignment(GTK_EDITABLE(row.box), 1);
+    row.unit = line(false);
+    gtk_grid_attach(GTK_GRID(rows), row.label, 0, at, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), row.slider, 1, at, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), row.box, 2, at, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), row.unit, 3, at, 1, 1);
+    GtkEventController* presses = gtk_event_controller_legacy_new();
+    gtk_event_controller_set_propagation_phase(presses, GTK_PHASE_CAPTURE);
+    g_signal_connect(presses, "event", G_CALLBACK(slider_event), &row);
+    gtk_widget_add_controller(row.slider, presses);
+    g_signal_connect(row.slider, "change-value", G_CALLBACK(slider_moved), &row);
+    g_signal_connect(row.box, "changed", G_CALLBACK(box_changed), &row);
+    g_signal_connect(row.box, "activate", G_CALLBACK(box_entered), &row);
+    GtkEventController* focus = gtk_event_controller_focus_new();
+    g_signal_connect(focus, "leave", G_CALLBACK(box_left), &row);
+    gtk_widget_add_controller(row.box, focus);
+    GtkEventController* keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(keys, "key-pressed", G_CALLBACK(box_key), &row);
+    gtk_widget_add_controller(row.box, keys);
+}
+GtkWidget* add_note(Note& note);
+void add_menu(Face& face, GtkWidget* rows, int at, Choice& choice) {
+    choice.label = line(false);
+    choice.menu = gtk_drop_down_new(nullptr, nullptr);
+    // What a screen reader calls the menu.
+    gtk_accessible_update_relation(GTK_ACCESSIBLE(choice.menu), GTK_ACCESSIBLE_RELATION_LABELLED_BY,
+                                   choice.label, nullptr, -1);
+    g_signal_connect(choice.menu, "notify::selected", G_CALLBACK(menu_chosen), &face);
+    GtkWidget* beside = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
+    gtk_box_append(GTK_BOX(beside), choice.menu);
+    gtk_box_append(GTK_BOX(beside), add_note(choice.note));
+    // Beside its menu, not under a control.
+    gtk_label_set_yalign(GTK_LABEL(choice.note.label), 0.5);
+    gtk_widget_set_valign(choice.note.label, GTK_ALIGN_CENTER);
+    gtk_grid_attach(GTK_GRID(rows), choice.label, 0, at, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), beside, 1, at, 3, 1);
+}
+GtkWidget* add_note(Note& note) {
+    note.label = gtk_label_new(nullptr);
+    gtk_label_set_xalign(GTK_LABEL(note.label), 0);
+    gtk_label_set_yalign(GTK_LABEL(note.label), 0);
+    gtk_label_set_wrap(GTK_LABEL(note.label), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(note.label), PANGO_WRAP_WORD_CHAR);
+    gtk_label_set_ellipsize(GTK_LABEL(note.label), PANGO_ELLIPSIZE_END);
+    PangoAttrList* small = pango_attr_list_new();
+    pango_attr_list_insert(small, pango_attr_scale_new(0.9));
+    gtk_label_set_attributes(GTK_LABEL(note.label), small);
+    pango_attr_list_unref(small);
+    gtk_widget_set_hexpand(note.label, TRUE);
+    gtk_widget_set_valign(note.label, GTK_ALIGN_START);
+    gtk_widget_set_visible(note.label, FALSE); // Until the plug-in says what it can show.
+    return note.label;
+}
+
 void build(Face& face) {
     face.window = gtk_window_new();
     gtk_window_set_title(GTK_WINDOW(face.window), "Convolver");
@@ -437,9 +803,33 @@ void build(Face& face) {
                                    GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(face.details_scroll), face.details);
     gtk_widget_set_vexpand(face.details_scroll, TRUE);
+    // Room for a short explanation; a longer one scrolls.
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(face.details_scroll),
+                                               3 * text_height(face.details, "X", 0));
     gtk_widget_set_visible(face.details_scroll, FALSE); // Until there is something to say.
     gtk_box_append(GTK_BOX(column), top);
     gtk_box_append(GTK_BOX(column), face.details_scroll);
+    // The playback settings, in the other windows' order: Gain, Gain mode,
+    // Mix, Latency. The plug-in gives every text. A menu's note is beside
+    // it, Mix's under its slider.
+    GtkWidget* rows = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(rows), spacing);
+    gtk_grid_set_row_spacing(GTK_GRID(rows), 4);
+    gtk_widget_set_valign(rows, GTK_ALIGN_END);
+    gtk_widget_set_vexpand(rows, TRUE); // The room, when there is nothing to explain.
+    add_slider(face, rows, 0, Setting::gain, face.gain);
+    add_menu(face, rows, 1, face.gain_mode);
+    add_slider(face, rows, 2, Setting::mix, face.mix);
+    GtkWidget* ends = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    face.mix_low = line(false);
+    face.mix_high = line(false);
+    gtk_widget_set_hexpand(face.mix_low, TRUE);
+    gtk_box_append(GTK_BOX(ends), face.mix_low);
+    gtk_box_append(GTK_BOX(ends), face.mix_high);
+    gtk_grid_attach(GTK_GRID(rows), ends, 1, 3, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), add_note(face.mix_note), 1, 4, 3, 1);
+    add_menu(face, rows, 5, face.latency);
+    gtk_box_append(GTK_BOX(column), rows);
     gtk_window_set_child(GTK_WINDOW(face.window), column);
     // The text has the window's own background, not a text box's.
     GtkCssProvider* look = gtk_css_provider_new();
@@ -457,6 +847,7 @@ void build(Face& face) {
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 0); // Any button.
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
     g_signal_connect(click, "pressed", G_CALLBACK(clicked), &face);
+    g_signal_connect(face.window, "notify::is-active", G_CALLBACK(keyboard_lost), &face);
     gtk_widget_add_controller(face.window, GTK_EVENT_CONTROLLER(click));
 }
 } // namespace
@@ -488,18 +879,24 @@ int main(int argc, char** argv) {
     // (with Mesa's driver for no graphics card: two thirds of the
     // program's memory, nine threads and half its time to start), so with
     // the plain renderer GDK is told to leave OpenGL alone: `GDK_DISABLE`
-    // since GTK 4.16, a word in `GDK_DEBUG` before it.
+    // since GTK 4.16, a word in `GDK_DEBUG` before it. GTK takes that word
+    // outside its own debug builds from 4.8: GTK 4.6, which releases are
+    // built with, would only complain of it on the host's standard error,
+    // so there OpenGL is readied.
     ::setenv("GDK_BACKEND", "x11", 1);
     ::setenv("GSK_RENDERER", "cairo", 0);
     if (const char* renderer = std::getenv("GSK_RENDERER");
         renderer && std::string_view(renderer) == "cairo") {
-        // Added to what the variable holds already, which stands.
-        const bool newer = gtk_get_major_version() > 4 || gtk_get_minor_version() >= 16;
-        const char* name = newer ? "GDK_DISABLE" : "GDK_DEBUG";
-        const char* held = std::getenv(name);
-        const std::string word = newer ? "gl" : "gl-disable";
-        const std::string words = held && *held ? std::string(held) + "," + word : word;
-        ::setenv(name, words.c_str(), 1);
+        const unsigned minor = gtk_get_major_version() > 4 ? 99 : gtk_get_minor_version();
+        if (minor >= 8) {
+            // Added to what the variable holds already, which stands.
+            const bool newer = minor >= 16;
+            const char* name = newer ? "GDK_DISABLE" : "GDK_DEBUG";
+            const char* held = std::getenv(name);
+            const std::string word = newer ? "gl" : "gl-disable";
+            const std::string words = held && *held ? std::string(held) + "," + word : word;
+            ::setenv(name, words.c_str(), 1);
+        }
         // The plain renderer redraws only where it finds a change, and it
         // can leave a pixel or two of a line's earlier words beside the
         // new ones (GTK 4.22 with Noto Sans at 10 points, which is what
@@ -521,8 +918,7 @@ int main(int argc, char** argv) {
             }
             return false;
         };
-        const bool taken = gtk_get_major_version() > 4 || gtk_get_minor_version() >= 14;
-        if (taken && !holds("all") && !holds("full-redraw")) {
+        if (minor >= 14 && !holds("all") && !holds("full-redraw")) {
             const std::string whole = "full-redraw";
             ::setenv("GSK_DEBUG",
                      (drawing.empty() ? whole : std::string(drawing) + "," + whole).c_str(), 1);
@@ -585,6 +981,7 @@ int main(int argc, char** argv) {
     session.shown_in_host(needs(face));
     while (!face.done)
         g_main_context_iteration(nullptr, TRUE);
+    g_clear_handle_id(&face.settling, g_source_remove);
     return 0;
 }
 

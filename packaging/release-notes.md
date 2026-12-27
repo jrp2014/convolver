@@ -111,10 +111,13 @@ pre-commit runs it whenever the file changes.
 
 ## Known limitations
 
-- On Linux the VST3 plug-in has no window yet. Load a filter from the host's
-  preset menu (each example comes with a `.vstpreset`, and
-  `convolver-preset` makes one from your own filter) and set Gain, Mix and
-  Latency in the host's own controls ([load a
+- On Linux the VST3 plug-in's window is a smaller one: Choose Filter…,
+  the status and any problem, Bypass, and Gain, Gain mode, Mix and
+  Latency, without Response, Speakers and Details. It needs Qt 6 or GTK 4
+  on the computer, which the package does not hold
+  ([the window on Linux]({docs}/plugin-window.md#on-linux)); without them,
+  load a filter from the host's preset menu and use the host's own
+  controls ([load a
   preset]({docs}/first-sound-in-a-host.md#optional-load-a-preset)).
 - The LV2 plug-in (Linux) has no window: choose a filter
   with the host's file chooser for its Filter parameter, where the host

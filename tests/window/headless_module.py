@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""PLUG-112: the plug-in's library needs no desktop library and no display.
+"""PLUG-112, VST3-13: the plug-in's library needs no desktop library and no display.
 
 Usage: headless_module.py MODULE [VALIDATOR BUNDLE]
 
@@ -12,8 +12,12 @@ import none of their functions.
 
 With VALIDATOR and BUNDLE (a build without sanitizers, whose library any
 program can load), the VST3 SDK's validator also scans the plug-in and
-plays through it with no display named, and the dynamic linker's own list
-of what it loaded (LD_DEBUG=libs) must hold no desktop library either.
+plays through it, once with no display named and once with one named, as
+on a desktop. Each time the dynamic linker's own list of what it loaded
+(LD_DEBUG=libs) must hold no desktop library, so nothing connected to a
+display, and must come from one process, so no window program was started.
+The release build runs this on the packaged plug-in too
+(tests/release/package_smoke.py).
 
 Exit code 77 means readelf or nm was not found (skipped).
 """
@@ -25,6 +29,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The package probe holds the same list, for the libraries in its own process.
 DESKTOP = re.compile(
     r'^lib(xcb|X11|Xext|Xau|Xdmcp|Xrender|Xi|Xcursor|Xrandr|xkb|Qt|gtk|gdk|wayland|glib|gobject|gio|cairo|pango'
     r'|atk|atspi|dbus|GL|EGL)',
@@ -57,19 +62,30 @@ def main():
         return 0
 
     validator, bundle = sys.argv[2], sys.argv[3]
-    env = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')}
-    env['LD_DEBUG'] = 'libs'
-    result = run([validator, bundle], env=env)
-    loaded = sorted(set(re.findall(r'calling init: (\S+)', result.stdout)))
-    if result.returncode or not re.search(r'\b[1-9]\d* tests passed, 0 tests failed', result.stdout):
-        print(result.stdout[-4000:])
-        raise SystemExit('the SDK validator did not pass with no display')
-    if not any(Path(path).name == Path(module).name for path in loaded):
-        raise SystemExit(f'the dynamic linker did not list the plug-in library among what it loaded: {loaded}')
-    desktop = [path for path in loaded if DESKTOP.match(Path(path).name)]
-    if desktop:
-        raise SystemExit(f'scanning and playing with no display loaded desktop libraries: {desktop}')
-    print(f'The SDK validator passed with no display; {len(loaded)} libraries loaded, none of the desktop.')
+    plain = {key: value for key, value in os.environ.items() if key not in ('DISPLAY', 'WAYLAND_DISPLAY')}
+    # A display's name is enough: connecting to it would take libxcb.
+    for display, env in (
+        ('no display', plain),
+        ('a display named', {**plain, 'DISPLAY': ':0', 'WAYLAND_DISPLAY': 'wayland-0'}),
+    ):
+        result = run([validator, bundle], env={**env, 'LD_DEBUG': 'libs'})
+        lines = re.findall(r'^\s*(\d+):\s+calling init: (.+)$', result.stdout, flags=re.MULTILINE)
+        loaded = sorted({path for _, path in lines})
+        if result.returncode or not re.search(r'\b[1-9]\d* tests passed, 0 tests failed', result.stdout):
+            print(result.stdout[-4000:])
+            raise SystemExit(f'the SDK validator did not pass with {display}')
+        if not any(Path(path).name == Path(module).name for path in loaded):
+            raise SystemExit(f'the dynamic linker did not list the plug-in library among what it loaded: {loaded}')
+        desktop = [path for path in loaded if DESKTOP.match(Path(path).name)]
+        if desktop:
+            raise SystemExit(f'scanning and playing with {display} loaded desktop libraries: {desktop}')
+        processes = sorted({process for process, _ in lines})
+        if len(processes) != 1:
+            raise SystemExit(f'scanning and playing with {display} started other programs: processes {processes}')
+        print(
+            f'The SDK validator passed with {display}; one process, {len(loaded)} libraries loaded, '
+            'none of the desktop.'
+        )
     return 0
 
 

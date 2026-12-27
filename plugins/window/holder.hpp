@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the holder, the one thing the plug-in itself puts
+// PLUG-112, VST3-13: the holder, the one thing the plug-in itself puts
 // in the host's X11 window (the plan's "The holder"). It is a plain window
 // that fills the host's, made at each opening of the view on an X11
 // connection of that opening's own, and gone with it. The window program is
@@ -29,6 +29,11 @@ namespace convolver::window {
 // when it can. What make() says of the real one ("libxcb.so.1"), which it
 // loads once for the host's run.
 std::string xcb_problem(const char* library);
+
+// Whether this process is told of a display (DISPLAY), and what is said
+// where it is not. Reads the environment only: nothing is connected to.
+bool display_named() noexcept;
+inline constexpr const char* no_display = "no X11 display: DISPLAY is not set";
 
 class Holder {
   public:

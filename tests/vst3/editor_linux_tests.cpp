@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the VST3 view on Linux (plugins/vst3/
+// PLUG-112, VST3-13: the VST3 view on Linux (plugins/vst3/
 // editor_linux.cpp) with this test as the host: a frame that offers the
 // run loop VST3 hosts give plug-ins on Linux, and in place of a real
 // window program the scripted one (tests/window/scripted_program.cpp),
@@ -19,20 +19,32 @@
 // case runs in a process of its own: with no argument this program runs
 // itself once for each, a few at a time, and then the cases that need the
 // X server to themselves.
+//
+// A wait that never ends, in a case, in the X server or in this program,
+// would leave the test runner's time limit to stop the test with nothing
+// said (TEST-28: seen once, on an Ubuntu 26.04 Arm desktop, after the
+// cases run together). So the whole run has a limit of its own, just
+// under the runner's: when it passes, the test says what it was doing and
+// what each of its processes was waiting in, and ends. To see that
+// notice, give a limit in seconds in CONVOLVER_TEST_TIME_LIMIT.
 #include "editor.hpp"
 #ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
 #include "embed_x11.hpp"
 #include <xcb/xcb.h>
 #endif
+#include "host_log.hpp"
 #include "host_report.hpp"
 #include "kernel_faults.hpp"
 #include "linux_host.hpp"
 #include "messages.hpp"
 #include "pluginterfaces/gui/iplugview.h"
+#include "presets.hpp"
 #include "program.hpp"
 #include "recent_files.hpp"
 #include "scripted.hpp"
+#include "summary.hpp"
 #include "view_host.hpp"
+#include "window_model.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -40,20 +52,28 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
 #include <csignal>
+#include <cstdlib>
 #include <deque>
 #include <fcntl.h>
 #include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <poll.h>
 #include <set>
 #include <spawn.h>
+#include <sstream>
 #include <string>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -70,7 +90,7 @@ namespace fs = std::filesystem;
 // plug-in (the area) in it, on a connection of the test's own. The cases
 // that run at once share a screen, so each has a place of its own on it
 // (main() says which), and no case's window covers another's.
-constexpr int place_width = 720, place_height = 360, places_across = 4, places_down = 2;
+constexpr int place_width = 720, place_height = 500, places_across = 4, places_down = 2;
 class HostWindow {
   public:
     // `shown`: false for a host that has not shown its window yet.
@@ -82,8 +102,8 @@ class HostWindow {
         const int place = named ? std::atoi(named) : 0;
         top_ =
             XCreateSimpleWindow(x_, RootWindow(x_, screen), (place % places_across) * place_width,
-                                (place / places_across) * place_height, 560, 260, 0, 0, grey);
-        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 220, 0, 0, grey);
+                                (place / places_across) * place_height, 560, 460, 0, 0, grey);
+        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 420, 0, 0, grey);
         XMapWindow(x_, area_);
         if (shown)
             XMapWindow(x_, top_);
@@ -424,7 +444,7 @@ void use() {
         IPlugView* view = open(plug, host);
         ViewRect size;
         require(view->getSize(&size) == kResultOk && size.getWidth() == 560 &&
-                    size.getHeight() == 220,
+                    size.getHeight() == 420,
                 "the opening size");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         require(host.events.size() == 2 && host.timers.size() == 1,
@@ -435,14 +455,15 @@ void use() {
         // size from the window.
         HostWindow& window = host_window();
         const auto holders = window.inside();
-        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 220U} &&
+        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 420U} &&
                     !window.says(),
                 "the view's holder in the host's window");
         require(script.last("start ") == start_line(holders[0]), script.last("start "));
         // What the program is told first: no filter, Bypass off.
         script.wait_for("summary ", 1, turn);
         const auto first = script.lines();
-        require(first.size() >= 3 && first[1] == "hello 3" &&
+        require(first.size() >= 3 &&
+                    first[1] == "hello " + std::to_string(convolver::window::protocol_version) &&
                     first[2].starts_with("summary No filter|No filter loaded|") &&
                     first[2].ends_with(" bypass=0 request=1"),
                 "what the program was sent first: " + (first.size() > 2 ? first[2] : ""));
@@ -474,24 +495,24 @@ void use() {
         // The host resizes the window: the view keeps the host's size for
         // the host, corrects one under the least, and sends the program
         // nothing (it follows the host's window itself).
-        ViewRect wanted(0, 0, 700, 300);
+        ViewRect wanted(0, 0, 700, 500);
         require(view->canResize() == kResultTrue &&
                     view->checkSizeConstraint(&wanted) == kResultOk && wanted.getWidth() == 700 &&
-                    wanted.getHeight() == 300,
+                    wanted.getHeight() == 500,
                 "a larger size was changed");
         require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
-                    size.getWidth() == 700 && size.getHeight() == 300,
+                    size.getWidth() == 700 && size.getHeight() == 500,
                 "the view does not keep the host's size");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 560 &&
-                    small.getHeight() == 220,
+                    small.getHeight() == 420,
                 "a size under the least was kept");
         // The holder follows the host's X11 window, whatever the host
         // tells the view.
-        window.resize(700, 300);
-        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 300U}; },
+        window.resize(700, 500);
+        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 500U}; },
                     "the holder to take the size of the host's window", turn);
-        window.resize(560, 220);
+        window.resize(560, 420);
         // Nothing changed: the timer sends nothing more.
         const auto summaries = script.count("summary ");
         const auto until = Clock::now() + std::chrono::milliseconds(1200);
@@ -582,7 +603,7 @@ void scaled() {
         require(view->getSize(&size) == kResultOk, "getSize");
         // Told by the host or not, the view's size is the host's answer.
         if (host.refuses)
-            require(size.getWidth() == 560 && size.getHeight() == 220,
+            require(size.getWidth() == 560 && size.getHeight() == 420,
                     "the view took a size the host refused");
         else
             require(size.getWidth() == 1120 && size.getHeight() == 440, "the view's size");
@@ -619,17 +640,17 @@ void reopens_scaled() {
     }
     {
         // At 200% now.
-        Scripted script("hello\nshown 1120 440\n");
+        Scripted script("hello\nshown 1120 840\n");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
                 "attached again");
         script.wait([&] { return host.asked.size() == 1; }, "a request for room", turn);
-        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 440 &&
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 840 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120 &&
-                    size.getHeight() == 440,
+                    size.getHeight() == 840,
                 "the view did not get the room its controls need at the new scale");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1120 &&
-                    small.getHeight() == 440,
+                    small.getHeight() == 840,
                 "the least size is not the new scale's");
         require(view->removed() == kResultOk, "removed");
     }
@@ -641,7 +662,7 @@ void reopens_scaled() {
         script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 0.0; }, "Bypass", turn);
         ViewRect small(0, 0, 100, 50);
         require(host.asked.size() == 1 && view->checkSizeConstraint(&small) == kResultOk &&
-                    small.getWidth() == 560 && small.getHeight() == 220 &&
+                    small.getWidth() == 560 && small.getHeight() == 420 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120,
                 "the least size is still the larger scale's, or the host's size was changed");
     }
@@ -894,6 +915,159 @@ void ends_early(bool says, bool gone_first = false) {
     given_up(plug, "the window program ");
 }
 
+// The first window program cannot run here (`says`: it says so and ends;
+// otherwise it ends as a program does whose library is missing): the second
+// is started in its place at once, in the same opening, and shows the
+// window. The log says which was passed over and why; the window is still
+// offered; and the next opening, of this instance or another, starts the
+// second alone.
+void falls_to_next(bool says) {
+    PlugIn plug, other;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script(says ? "hello\nfailed its toolkit could not start\nexit 1\n" : "exit 127\n");
+    script.second("hello\nshown\nexpect summary\nbypass 1\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 1.0; },
+                "the second program's window to work", turn);
+    const std::string how =
+        says ? "exited with status 1 (its toolkit could not start)" : "exited with status 127";
+    require(logged(plug, "Convolver's window: the window program ") &&
+                logged(plug, "convolver-window-scripted " + how +
+                                 ", so it is not started again until the host is restarted. The "
+                                 "window program ") &&
+                logged(plug, "convolver-window-second is started in its place."),
+            plug.c.diagnostics());
+    require(script.count("start ") == 1 && script.second_count("start ") == 1 &&
+                children().size() == 1,
+            "each program once, and the second alone left running");
+    still_offered(plug, "the first window program could not run");
+    require(!host_window().says(), "a window that is shown says it has stopped");
+    // Another instance, and this one again: the second program alone.
+    IPlugView* more = open(other, host);
+    require(more->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach another");
+    script.wait([&] { return other.c.getParamNormalized(bypass_id) == 1.0; },
+                "another instance's window to work", turn);
+    shut(more, host, 1);
+    require(view->removed() == kResultOk, "removed");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait([&] { return script.second_count("start ") >= 3; }, "the window again", turn);
+    require(script.count("start ") == 1 && script.second_count("start ") == 3,
+            "a program that cannot run here was started again: " +
+                std::to_string(script.count("start ")) + " and " +
+                std::to_string(script.second_count("start ")));
+    require(!logged(other, "Convolver's window"), other.c.diagnostics());
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// Neither window program can run here: each is tried once, the log names
+// both with what each did, the window says in the host's that it cannot be
+// shown, and it is not offered again.
+void none_can_run() {
+    PlugIn plug;
+    Host host;
+    Scripted script("exit 127\n");
+    script.second("hello\nfailed its toolkit could not start\nexit 1\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const std::string last = "exited with status 1 (its toolkit could not start). The host's";
+    script.wait([&] { return logged(plug, last); }, "the log line", [&] { host.turn(); });
+    require(logged(plug, "Convolver's window cannot be shown: none of its window programs can "
+                         "run here: the window program ") &&
+                logged(plug, "convolver-window-scripted exited with status 127; the window "
+                             "program ") &&
+                logged(plug, "convolver-window-second " + last),
+            plug.c.diagnostics());
+    stopped_says_so(host);
+    host_window().hide();
+    host_window().show();
+    const auto until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 1 && script.second_count("start ") == 1,
+            "a program was started again where none can run");
+    shut(view, host);
+    given_up(plug, "none of its window programs can run here: ");
+}
+
+// A first program that crashes, or says the host's window had gone, is not
+// passed over: that is one opening's fault, the second program is not
+// started, and the next opening starts the first again.
+void fault_does_not_fall(bool crashes) {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script(crashes ? "hello\ndie\n"
+                            : "hello\nmissed the host's window is not there\nexit 1\n");
+    script.second("hello\nshown\nexpect summary\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const std::string expected = "Convolver's window could not be shown this time: the window "
+                                 "program ";
+    script.wait([&] { return logged(plug, expected); }, expected, turn);
+    stopped_says_so(host);
+    require(script.second_count("start ") == 0 && !logged(plug, "in its place"),
+            "another window program was started after a fault of one opening");
+    require(view->removed() == kResultOk, "removed");
+    script.rewrite("hello\nshown\nexpect summary\nbypass 1\n");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 1.0; },
+                "the first program's window at the next opening", turn);
+    require(script.count("start ") == 2 && script.second_count("start ") == 0,
+            "the next opening did not start the first program");
+    shut(view, host);
+    still_offered(plug, "a window program failed for one opening");
+}
+
+// One instance's first program is slow to show its window, and meanwhile
+// another instance's first program ends as one that cannot run: the second
+// program is started for that instance. Then the slow one shows its window
+// after all: it can run here, so the next opening starts it again.
+void shown_can_run() {
+    PlugIn slow, quick, later;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nnote reading\ngate show\nshown\nexpect summary\nbypass 1\n");
+    script.second("hello\nshown\nexpect summary\nbypass 1\n");
+    IPlugView* a = open(slow, host);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach the slow one");
+    // Until it is reading its script, not only started: a program records
+    // its start before it opens the script, and one that opened it after
+    // the next line here took the quick one's script for its own (seen
+    // once, in CI's Ubuntu 22.04 job: the slow one's program ended with
+    // 127 as well).
+    script.wait_for("noted reading", 1, turn);
+    script.rewrite("exit 127\n");
+    IPlugView* b = open(quick, host);
+    require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach the quick one");
+    script.wait([&] { return quick.c.getParamNormalized(bypass_id) == 1.0; },
+                "the second program's window for the quick one", turn);
+    require(logged(quick, "is started in its place") && !logged(slow, "Convolver's window"),
+            quick.c.diagnostics() + slow.c.diagnostics());
+    script.rewrite("hello\nshown\nexpect summary\nbypass 1\n");
+    script.open("show");
+    // Read in order: once its Bypass has arrived, its window has been seen.
+    script.wait([&] { return slow.c.getParamNormalized(bypass_id) == 1.0; },
+                "the slow one's window to work", turn);
+    IPlugView* c = open(later, host);
+    require(c->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach a later one");
+    script.wait([&] { return later.c.getParamNormalized(bypass_id) == 1.0; },
+                "the first program's window for a later one", turn);
+    require(script.count("start ") == 3 && script.second_count("start ") == 1,
+            "a program that showed a window was not started for the next opening: " +
+                std::to_string(script.count("start ")) + " and " +
+                std::to_string(script.second_count("start ")));
+    shut(c, host, 2);
+    shut(b, host, 1);
+    shut(a, host);
+    require(children().empty(), "a program was left");
+}
+
 // A program that crashes before any window: this opening's fault. The log
 // says so and the window is still offered.
 void crashes_early() {
@@ -1111,6 +1285,26 @@ void keyboard_holders() {
     made_by(third, dialog, static_cast<long>(::getpid()) + 1);
     require(found(third, dialog_inner) == Keyboard::another,
             "with another process's window, it stays");
+    // A late focus change on activation goes to a tiny keyboard proxy.
+    // Another FX window can have an identical proxy on the same connection.
+    const auto proxy = [&](Window parent) {
+        const Window child = XCreateSimpleWindow(host, parent, -1, -1, 1, 1, 0, 0, 0);
+        XMapWindow(host, child);
+        XSync(host, False);
+        return child;
+    };
+    const auto after_click = [&](Window target, Window expected) {
+        found(host, target);
+        convolver::window::recover_click(face, hosts_inner, own, mask);
+        Window has = 0;
+        int revert = 0;
+        XGetInputFocus(host, &has, &revert);
+        require(has == expected, "recover only from the clicked host window's keyboard proxy");
+    };
+    const Window other = proxy(shown(host, DefaultRootWindow(host), 320));
+    after_click(other, other);
+    after_click(hosts_inner, hosts_inner);
+    after_click(proxy(hosts), own);
     // Where the X server leaves the keyboard when the window that had it is
     // destroyed and the window manager has not had its turn. (A window
     // destroyed between the question and the look at its process cannot be
@@ -1230,6 +1424,47 @@ void keyboard_waits() {
     require(never.then == Then::leave && never.asked == 42 && never.after == 2420,
             "a dialog that stays is looked at " + std::to_string(never.asked) + " times over " +
                 std::to_string(never.after) + " ms, not 42 times over 2420 ms");
+
+    // The keyboard gone from the window soon after a click in it
+    // (ClickKeyboard): the face looks where it went, with the click's own
+    // time, once for each click, and not when the click was a while ago.
+    using convolver::window::ClickKeyboard;
+    {
+        ClickKeyboard click;
+        require(!click.lost(1000), "the keyboard lost with no click before: nothing to look for");
+        click.clicked(1000, 77);
+        require(click.lost(1020) == 77UL,
+                "lost 20 ms after a click: looked for at the click's time");
+        require(!click.lost(1030), "lost again after the same click: once for each click");
+        require(click.recent(1060), "the host can still move the keyboard to its proxy");
+        require(!click.recent(1251), "a delayed timer must leave the keyboard alone");
+        click.clicked(2000, 78);
+        require(click.lost(2250) == 78UL, "lost 250 ms after a click: still the host's answer");
+        click.clicked(3000, 79);
+        require(!click.lost(3251), "lost 251 ms after a click: the user went elsewhere");
+        require(!click.lost(3010), "a click that was too old once is not looked at again");
+        click.clicked(4000, 80);
+        click.clicked(4100, 81);
+        require(click.lost(4200) == 81UL, "two clicks: the later one's time");
+        click.clicked(5000, 82);
+        require(!click.lost(4990), "a clock that went back: nothing");
+    }
+    {
+        // The keyboard taken with no click, after the dialog closed: a
+        // host may answer that as it answers a click, so the look that
+        // follows is allowed as after a click, and there is no click's
+        // time to take the keyboard at again.
+        ClickKeyboard after_dialog;
+        after_dialog.taken(1000);
+        require(after_dialog.recent(1060) && !after_dialog.recent(1251),
+                "the look after the dialog's take is allowed for as long as a click's");
+        require(!after_dialog.lost(1010), "a take with no click was taken for a click");
+        // After a click, the take leaves the click's own time as it was.
+        after_dialog.clicked(2000, 90);
+        after_dialog.taken(2100);
+        require(after_dialog.recent(2340) && after_dialog.lost(2200) == 90UL,
+                "a take after a click changed the time the click is answered at");
+    }
 }
 #endif
 
@@ -1853,14 +2088,33 @@ void together() {
     convolver::forget_recent_files();
 }
 
-// No X11 display is named: no window can be shown in this host's run,
-// which the log says, nothing is started, and the plug-in plays on.
+// No X11 display is named: no view is offered, since a host may make a
+// window of its own for a view before it attaches it (REAPER does, and
+// crashed in it when rendering with no display). The log says why the
+// first time a host asks, nothing is started, and the plug-in plays on.
 void no_display() {
     ::unsetenv("DISPLAY");
+    PlugIn plug;
+    Scripted script("hello\nshown\n");
+    require(!has_editor() && !names_chooser(plug),
+            "a view or its chooser was offered with no display named, before any was asked for");
+    require(plug.view() == nullptr, "a view was offered with no display named");
+    require(script.count("start ") == 0 && children().empty(),
+            "asking for a view with no display named started a program");
+    given_up(plug, "no X11 display: DISPLAY is not set");
+    // Said once, however often a host asks.
+    const std::string log = plug.c.diagnostics(), said = "Convolver's window cannot be shown";
+    require(log.find(said) == log.rfind(said), "the log says twice that no window can be shown");
+}
+
+// The display's name goes after the view was made (a host that changes
+// its own environment): the view refuses its window, with the same words.
+void display_gone() {
     PlugIn plug;
     Host host;
     Scripted script("hello\nshown\n");
     IPlugView* view = open(plug, host);
+    ::unsetenv("DISPLAY");
     require(view->attached(reinterpret_cast<void*>(std::uintptr_t{0x2a00007}),
                            kPlatformTypeX11EmbedWindowID) == kResultFalse,
             "attached without a display");
@@ -2273,6 +2527,521 @@ void holds_open() {
         ::pause();
 }
 
+// VST3-13, the plan's "The small window's settings". What the host
+// recorded for one setting, a letter each: b for the edit's beginning, p
+// for a value and e for its end.
+std::string edits_of(PlugIn& plug, ParamID id) {
+    std::string kinds;
+    for (const auto& e : plug.handler.edits)
+        if (e.id == id)
+            kinds += e.kind;
+    return kinds;
+}
+double plain(PlugIn& plug, ParamID id) {
+    Parameter* p = plug.c.getParameterObject(id);
+    require(p != nullptr, "the parameter");
+    return p->toPlain(plug.c.getParamNormalized(id));
+}
+// A slider as the scripted program records it: " gain=-6@437500 ".
+std::string slider_says(const char* name, double value, double low, double high, double position) {
+    return std::string(" ") + name + "=" + convolver::setting_text(value, low, high) + "@" +
+           std::to_string(std::lround(position * convolver::window::whole)) + " ";
+}
+
+// The window is sent each setting as it shows it, and what the user does
+// to one reaches the host as the other windows' changes do: a drag is one
+// begin, its values and one end; a menu's choice, a typed value and a
+// reset are each a whole edit; text that is not a number changes nothing
+// and is counted for the window's bell.
+void settings() {
+    using convolver::view::gain_at_position;
+    using convolver::view::gain_position;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    // Each edit is answered with a summary, which the program reads before
+    // it goes on (it reads only when a command says so).
+    const std::string answer = "expect summary\n";
+    Scripted script("hello\nshown\nexpect summary\n"
+                    "edit gain begin\nedit gain move 250000\nedit gain move 500000\n"
+                    "edit gain end\n" +
+                    answer + answer + answer + answer +
+                    "note dragged\n"
+                    "gate menus\nedit latency choose 1\nedit mix typed 25\n" +
+                    answer + answer +
+                    "note set\n"
+                    "gate words\nedit mix typed loud\n" +
+                    answer +
+                    "note refused\n"
+                    "gate back\nedit gain reset\nedit mix move 1000000\n" +
+                    answer + answer + "note back\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("settings ", 1, turn);
+    const double low = plug.c.getParameterObject(gain_id)->toPlain(0);
+    const double high = plug.c.getParameterObject(gain_id)->toPlain(1);
+    {
+        const std::string first = script.lines()[3];
+        require(first.starts_with("settings ") &&
+                    first.find(slider_says("gain", 0, low, high, gain_position(0))) !=
+                        std::string::npos &&
+                    first.find(" mode=Manual ") != std::string::npos &&
+                    first.find(slider_says("mix", 100, 0, 100, 1)) != std::string::npos &&
+                    first.find(" refused=0 said=0 ") != std::string::npos,
+                "the settings the program was sent first: " + first);
+    }
+    script.wait_for("noted dragged", 1, turn);
+    script.wait([&] { return edits_of(plug, gain_id) == "bppe"; },
+                "a drag as one begin, two values and one end, not " + edits_of(plug, gain_id),
+                turn);
+    const double halfway = gain_at_position(0.5);
+    require(std::abs(plain(plug, gain_id) - halfway) < 1e-6,
+            "Gain is " + std::to_string(plain(plug, gain_id)) + " dB after a drag to the middle");
+    script.wait(
+        [&] { return script.last_has("settings ", slider_says("gain", halfway, low, high, 0.5)); },
+        "the window told Gain's new value", turn);
+
+    script.open("menus");
+    script.wait_for("noted set", 1, turn);
+    script.wait([&] { return script.last_has("settings ", " mix=25@250000 "); },
+                "the typed Mix shown", turn);
+    require(edits_of(plug, latency_id) == "bpe" && plain(plug, latency_id) == 1.0,
+            "a Latency chosen in the menu was not one edit to the second entry");
+    require(edits_of(plug, mix_id) == "bpe" && plain(plug, mix_id) == 25.0,
+            "a typed Mix was not one edit to 25");
+    require(!script.last_has("settings ", " latency=none "), "the Latency menu has no entries");
+
+    script.open("words");
+    script.wait_for("noted refused", 1, turn);
+    script.wait([&] { return script.last_has("settings ", " refused=1 "); },
+                "text that is not a number counted as refused", turn);
+    require(edits_of(plug, mix_id) == "bpe" && plain(plug, mix_id) == 25.0,
+            "text that is not a number changed Mix");
+
+    script.open("back");
+    script.wait_for("noted back", 1, turn);
+    script.wait([&] { return script.last_has("settings ", " mix=100@1000000 "); },
+                "Mix moved without a hold", turn);
+    require(edits_of(plug, gain_id) == "bppebpe" && plain(plug, gain_id) == 0.0,
+            "a reset was not one edit back to 0 dB: " + edits_of(plug, gain_id));
+    require(edits_of(plug, mix_id) == "bpebpe" && plain(plug, mix_id) == 100.0,
+            "a move with no hold was not an edit of its own");
+    shut(view, host);
+}
+
+// An edit the program opened never outlives it: the host gets its end
+// when the program crashes, when the view is removed and when the host
+// hides its window, each with the slider still held.
+void edit_ends(int how) {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "note held\ngate go\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted held", 1, [] {});
+    script.wait([&] { return edits_of(plug, gain_id) == "bp"; }, "the held slider's edit", turn);
+    if (how == 0) {
+        script.open("go"); // The program ends by a signal.
+        script.wait([&] { return edits_of(plug, gain_id) == "bpe"; },
+                    "the edit's end when the program crashed", turn);
+        shut(view, host);
+    } else if (how == 1) {
+        shut(view, host);
+        require(edits_of(plug, gain_id) == "bpe", "the edit's end when the view was removed");
+    } else {
+        window.hide();
+        script.wait([&] { return edits_of(plug, gain_id) == "bpe"; },
+                    "the edit's end when the host hid its window", turn);
+        shut(view, host);
+    }
+    require(children().empty(), "a program was left");
+}
+
+// A host that removes the view as it is told an edit has ended, which
+// the view tells it when the program crashes with a slider held and
+// when the project is restored with one held: the view does nothing
+// more with the opening that is gone.
+void edit_end_removes_view(int how) {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "note held\ngate go\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted held", 1, [] {});
+    script.wait([&] { return edits_of(plug, gain_id) == "bp"; }, "the held slider's edit", turn);
+    bool removed = false;
+    plug.handler.on_end = [&] {
+        if (!removed) {
+            removed = true;
+            require(view->removed() == kResultOk, "removed, as the edit ended");
+        }
+    };
+    if (how == 0)
+        script.open("go"); // The program ends by a signal.
+    else
+        restore(plug, project_of(plug));
+    script.wait([&] { return removed && edits_of(plug, gain_id) == "bpe"; },
+                how == 0 ? "the edit's end when the program crashed"
+                         : "the edit's end when the project was restored",
+                turn);
+    for (int more = 0; more < 20; ++more)
+        turn();
+    plug.handler.on_end = nullptr;
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "the view was not released");
+    script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
+}
+
+// The same host as a chosen preset loads: the view tells it of each
+// setting the preset changes, and is removed as it is told of Gain's.
+// (What the view then keeps of the load goes into storage of its own,
+// which no sanitizer watches: this case shows that nothing is sent,
+// left in the run loop or left running afterwards.)
+void load_removes_view() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    Files files;
+    const auto turn = [&] { host.turn(); };
+    const fs::path preset = files.folder / "quieter.vstpreset";
+    {
+        convolver::HostState state;
+        state.configuration = convolver::Configuration{48000, 1, 1, 0, {}, {}, {}};
+        state.configuration->paths.push_back({{.5f}, {{0, 1}}, {{0, 1}}});
+        state.settings = convolver::HostSettings{};
+        state.settings->gain_db = -6.0;
+        const auto bytes = convolver::presets::vst3_preset(state);
+        std::ofstream out(preset, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+    }
+    Scripted script("hello\nshown\nexpect summary\ngate go\nload " + preset.string() + "\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    bool removed = false;
+    plug.handler.on_end = [&] {
+        if (!removed) {
+            removed = true;
+            require(view->removed() == kResultOk, "removed, as a loaded preset's edit ended");
+        }
+    };
+    script.open("go");
+    script.wait([&] { return removed; }, "the end of the edit a chosen preset makes", turn);
+    for (int more = 0; more < 20; ++more)
+        turn();
+    plug.handler.on_end = nullptr;
+    // The normalized round trip can miss -6 dB by one double ULP on Arm.
+    require(edits_of(plug, gain_id) == "bpe" && std::abs(plain(plug, gain_id) + 6.0) < 1e-12,
+            "the preset's Gain reached the host as one edit");
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "the view was not released");
+    script.wait([&] { return children().empty(); }, "the program to be collected", [] {});
+}
+
+// A project restored while a slider is held: the edit ends, and what the
+// program then sends under the old request number (the rest of the drag,
+// a menu's choice) changes nothing of the restored project.
+void edit_before_restore() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nnote begun\ngate late\n"
+                    "edit gain move 900000\nedit gain end\nedit latency choose 1\nnote late\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted begun", 1, [] {});
+    script.wait([&] { return edits_of(plug, gain_id) == "b"; }, "the held slider's edit", turn);
+    const Project project = project_of(plug);
+    restore(plug, project);
+    script.wait([&] { return edits_of(plug, gain_id) == "be"; },
+                "the edit's end when the project was restored", turn);
+    script.open("late");
+    script.wait_for("noted late", 1, [] {});
+    script.wait(
+        [&] {
+            return logged(plug, "A change to Latency made in Convolver's window before the "
+                                "project was restored was not applied.");
+        },
+        "the late choice refused", turn);
+    require(edits_of(plug, gain_id) == "be" && edits_of(plug, latency_id).empty() &&
+                plain(plug, gain_id) == 0.0 && plain(plug, latency_id) == 0.0 &&
+                saved(plug) == project.processor,
+            "a change made before the restore changed the restored project");
+    require(!logged(plug, "A change to Gain made"), "a drag's later places were each logged");
+    shut(view, host);
+}
+
+// Gain while a Gain mode sets it: an edit of Gain that was open ends when
+// the mode is chosen, the window is told that Gain takes no changes, and
+// what it sends for Gain after that changes nothing.
+void gain_held_by_mode() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "edit gain_mode choose 1\nexpect summary\nexpect summary\nexpect summary\n"
+                    "note chosen\ngate after\nedit gain move 800000\n"
+                    "edit gain end\nedit gain typed 3\nedit gain reset\nnote after\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted chosen", 1, turn);
+    script.wait([&] { return edits_of(plug, gain_mode_id) == "bpe"; }, "the mode chosen", turn);
+    script.wait(
+        [&] {
+            const std::string last = script.last("settings ");
+            return last.find("! mode=") != std::string::npos &&
+                   last.find(" mode=Manual ") == std::string::npos;
+        },
+        "the window told that Gain takes no changes", turn);
+    require(edits_of(plug, gain_id) == "bpe",
+            "Gain's open edit did not end with the mode: " + edits_of(plug, gain_id));
+    const double before = plain(plug, gain_id);
+    script.open("after");
+    script.wait_for("noted after", 1, [] {});
+    for (int i = 0; i < 20; ++i)
+        host.turn();
+    require(edits_of(plug, gain_id) == "bpe" && plain(plug, gain_id) == before,
+            "Gain was changed while a Gain mode sets it");
+    shut(view, host);
+}
+
+// PLUG-119 in this window. A chosen file far too loud for 0 dB plays in
+// the automatic mode, and the note beside Gain mode says so. Manual chosen
+// in the menu is refused where Manual cannot go as low as the gain that
+// plays, and otherwise takes that gain over as Gain, with a note either
+// way; chosen by the host, Manual is a choice like any other.
+void manual_from_window() {
+    PlugIn plug;
+    Host host;
+    Files files;
+    const auto turn = [&] { host.turn(); };
+    const auto preset = [&](const char* name, float tap) {
+        convolver::HostState state;
+        state.configuration = convolver::Configuration{48000, 1, 1, 0, {}, {}, {}};
+        state.configuration->paths.push_back({{tap}, {{0, 1}}, {{0, 1}}});
+        const auto bytes = convolver::presets::vst3_preset(state);
+        const fs::path path = files.folder / name;
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+        return path.string();
+    };
+    // 120 dB too loud at 0 dB, and 12 dB too quiet.
+    const std::string loud = preset("loud.vstpreset", 1.0e6F);
+    const std::string quiet = preset("quiet.vstpreset", 0.25F);
+    Scripted script("hello\nshown\nexpect summary\nload " + loud +
+                    "\nuntil too loud\nnote turned down\ngate manual\n"
+                    "edit gain_mode choose 0\nuntil Manual cannot go as low\nnote refused\n"
+                    "gate twice\nedit gain_mode choose 0\nuntil refused=2\n"
+                    "note refused twice\ngate quiet\nload " +
+                    quiet +
+                    "\nuntil gain=12\nnote quiet\ngate again\n"
+                    "edit gain_mode choose 0\nuntil Taken from\nnote taken\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto settings = [&] { return script.last("settings "); };
+
+    script.wait_for("noted turned down", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 && edits_of(plug, gain_mode_id) == "bpe" &&
+                settings().find(" mode=Manual ") == std::string::npos,
+            "a file far too loud did not change Gain mode: " + settings());
+    require(settings().find("notes=Set to Auto: this filter would play about 120 dB too loud") !=
+                std::string::npos,
+            "the note beside Gain mode: " + settings());
+
+    script.open("manual");
+    script.wait_for("noted refused", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 && edits_of(plug, gain_mode_id) == "bpe" &&
+                edits_of(plug, gain_id).empty() && plain(plug, gain_id) == 0.0,
+            "Manual, which cannot go as low, was not refused: " + settings());
+    require(settings().find(" mode=Manual ") == std::string::npos &&
+                settings().find("notes=Still ") != std::string::npos &&
+                settings().find(" refused=1 ") != std::string::npos,
+            "the refusal's note: " + settings());
+    // Refused again: the window is told again, since its menu shows the
+    // user's choice until then.
+    script.open("twice");
+    script.wait_for("noted refused twice", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 && edits_of(plug, gain_id).empty() &&
+                settings().find("notes=Still ") != std::string::npos,
+            "Manual refused a second time: " + settings());
+
+    script.open("quiet");
+    script.wait_for("noted quiet", 1, turn);
+    require(plain(plug, gain_mode_id) == 1.0 &&
+                settings().find("Manual cannot go as low") == std::string::npos,
+            "the refusal's note stayed with another filter: " + settings());
+
+    script.open("again");
+    script.wait_for("noted taken", 1, turn);
+    script.wait([&] { return settings().find(" mode=Manual ") != std::string::npos; },
+                "Manual in the window's menu", turn);
+    const double taken = plain(plug, gain_id);
+    require(plain(plug, gain_mode_id) == 0.0 && taken > 12.0 && taken < 12.1 &&
+                edits_of(plug, gain_id) == "bpe" && edits_of(plug, gain_mode_id) == "bpebpe",
+            "Manual did not take over the gain that played: Gain " + std::to_string(taken) +
+                ", edits " + edits_of(plug, gain_id) + " and " + edits_of(plug, gain_mode_id));
+    require(settings().find("settings gain=12") != std::string::npos &&
+                settings().find("!") == std::string::npos,
+            "the window after Manual took the gain over: " + settings());
+
+    // The note goes when Gain changes.
+    Parameter* gain = plug.c.getParameterObject(gain_id);
+    require(gain && plug.c.setParamNormalized(gain_id, gain->toNormalized(3.0)) == kResultOk,
+            "the host's change of Gain");
+    script.wait([&] { return settings().find("Taken from") == std::string::npos; },
+                "the note to go when Gain changed", turn);
+    shut(view, host);
+}
+
+// PLUG-131: a host that keeps normalized values as float gives 0 dB back a
+// rounding away (Ardour: 7.15e-07 dB, and the box read "0.000001"). The
+// window is sent the Gain that plays, which counts that as 0 dB.
+void gain_as_float() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nuntil gain=-6@\nnote minus six\n"
+                    "gate zero\nuntil gain=0@\nnote zero\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    Parameter* gain = plug.c.getParameterObject(gain_id);
+    require(gain != nullptr, "the Gain parameter");
+    const auto as_float = [&](double db) {
+        return static_cast<ParamValue>(static_cast<float>(gain->toNormalized(db)));
+    };
+    require(as_float(0) != gain->toNormalized(0), "0 dB is the same as float and as double");
+    require(plug.c.setParamNormalized(gain_id, as_float(-6)) == kResultOk, "the host's -6 dB");
+    script.wait_for("noted minus six", 1, turn);
+    script.open("zero");
+    require(plug.c.setParamNormalized(gain_id, as_float(0)) == kResultOk, "the host's 0 dB");
+    script.wait_for("noted zero", 1, turn);
+    require(plain(plug, gain_id) == 0,
+            "Gain as the window reads it: " + std::to_string(plain(plug, gain_id)));
+    shut(view, host);
+}
+
+// The host itself chooses a Gain mode (its own control, automation) while
+// the window's Gain slider is held: the edit ends, since Gain no longer
+// takes changes, and the window is told so.
+void gain_mode_from_host() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit gain begin\nedit gain move 300000\n"
+                    "expect summary\nexpect summary\nnote held\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted held", 1, turn);
+    require(edits_of(plug, gain_id) == "bp", "the held slider's edit: " + edits_of(plug, gain_id));
+    Parameter* mode = plug.c.getParameterObject(gain_mode_id);
+    require(mode && plug.c.setParamNormalized(gain_mode_id, mode->toNormalized(1)) == kResultOk,
+            "the host's change of Gain mode");
+    script.wait([&] { return edits_of(plug, gain_id) == "bpe"; },
+                "the edit's end when the host chose a Gain mode", turn);
+    script.wait([&] { return script.last("settings ").find("! mode=") != std::string::npos; },
+                "the window told that Gain takes no changes", turn);
+    shut(view, host);
+}
+
+// Mix stops taking changes while the window's Mix slider is held (a load
+// fails with no filter kept, so there is no dry signal): the edit ends
+// then, since the window program lets go of the slider when it is told
+// and sends no end of its own, and the window is told so.
+void mix_held_without_dry() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nedit mix begin\nedit mix move 300000\n"
+                    "expect summary\nexpect summary\nnote held\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted held", 1, turn);
+    require(edits_of(plug, mix_id) == "bp", "the held slider's edit: " + edits_of(plug, mix_id));
+    require(script.last("settings ").find("! latency=") == std::string::npos,
+            "Mix took no changes before the load: " + script.last("settings "));
+    require(!plug.c.load_file(files.bad.string()), "the bad file was accepted");
+    script.wait([&] { return edits_of(plug, mix_id) == "bpe"; },
+                "the edit's end when Mix stopped taking changes", turn);
+    script.wait([&] { return script.last("settings ").find("! latency=") != std::string::npos; },
+                "the window told that Mix takes no changes", turn);
+    shut(view, host);
+}
+
+// What the window has a screen reader say (window::Said): the result of a
+// load asked for in the window, each time; a problem that arrives while
+// the window is open, once; and nothing for what the window opens with.
+void says() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    // The window opens on a problem: a file that the host's side refused.
+    require(!plug.c.load_file(files.bad.string()), "the bad file was accepted");
+    const std::string answer = "\nexpect summary\n";
+    Scripted script("hello\nshown\nexpect summary\nnote open\ngate good\nload " +
+                    files.good.string() + answer + "note good\ngate bad\nload " +
+                    files.bad.string() + answer + "note bad\ngate again\nload " +
+                    files.bad.string() + answer + "note again\ngate host" + answer +
+                    "note without\nexpect summary\nnote host\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto told = [&](const char* noted, const std::string& count, const std::string& words) {
+        script.wait_for(std::string("noted ") + noted, 1, turn);
+        const std::string last = script.last("settings ");
+        require(last.find(" said=" + count + " ") != std::string::npos && last.ends_with(words),
+                std::string("what is said at \"") + noted + "\": " + last);
+    };
+    told("open", "0", " says=");
+    script.open("good");
+    told("good", "1", " says=Loaded room one.wav.");
+    script.open("bad");
+    told("bad", "2", " says=Problem: Could not load “notes.wav”.");
+    // The same problem again is said again when the user asked again.
+    script.open("again");
+    told("again", "3", " says=Problem: Could not load “notes.wav”.");
+    // A load that is not the window's: its problem is said once, as it is
+    // new, and not again while it stays.
+    // (The program reads each summary when its script says so; the
+    // plug-in sends them as the host's loop turns.)
+    require(plug.c.load_file(files.good.string()), "the host's load");
+    // Longer than the window's timer (view::refresh_ms), by which it
+    // follows what was not its own doing.
+    const auto turns = [&] {
+        const auto until =
+            Clock::now() + std::chrono::milliseconds(convolver::view::refresh_ms + 200);
+        while (Clock::now() < until) {
+            turn();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    };
+    turns();
+    require(!plug.c.load_file(files.bad.string()), "the host's refused load");
+    script.open("host");
+    script.wait_for("noted without", 1, turn);
+    require(script.last("summary ").starts_with("summary Active|room one.wav||") &&
+                script.last("settings ").find(" said=3 ") != std::string::npos,
+            "a load that was not the window's was said: " + script.last("settings "));
+    told("host", "4", " says=Problem: Could not load “notes.wav”.");
+    require(!plug.c.load_file(files.bad.string()), "the host's refused load, again");
+    turns();
+    require(script.last("settings ").find(" said=4 ") != std::string::npos,
+            "a problem that stayed was said again: " + script.last("settings "));
+    shut(view, host);
+}
+
 // Run one at a time, after the others.
 const std::map<std::string, void (*)()> alone{
     {"slots", slots},
@@ -2307,6 +3076,12 @@ const std::map<std::string, void (*)()> cases{
     {"ends-before-hello", [] { ends_early(false, true); }},
     {"ends-early-before-hello", [] { ends_early(true, true); }},
     {"crashes-early", crashes_early},
+    {"falls-to-next", [] { falls_to_next(false); }},
+    {"falls-to-next-told", [] { falls_to_next(true); }},
+    {"falls-none-can-run", none_can_run},
+    {"falls-not-for-a-crash", [] { fault_does_not_fall(true); }},
+    {"falls-not-for-a-missed-window", [] { fault_does_not_fall(false); }},
+    {"falls-shown-can-run", shown_can_run},
     {"refuses-timer", [] { loop_refuses(0); }},
     {"refuses-display", [] { loop_refuses(1); }},
     {"refuses-socket", [] { loop_refuses(2); }},
@@ -2320,6 +3095,31 @@ const std::map<std::string, void (*)()> cases{
     {"hidden-choice", [] { hidden_choice(false); }},
     {"reopened-choice", [] { hidden_choice(true); }},
     {"late-bypass", late_bypass},
+    {"settings", settings},
+    {"says", says},
+    {"edit-ends-with-program", [] { edit_ends(0); }},
+    {"edit-ends-with-view", [] { edit_ends(1); }},
+    {"edit-ends-when-hidden", [] { edit_ends(2); }},
+    {"edit-end-removes-view-crash", [] { edit_end_removes_view(0); }},
+    {"edit-end-removes-view-restore", [] { edit_end_removes_view(1); }},
+    {"edit-end-removes-view-load", load_removes_view},
+    {"edit-before-restore", edit_before_restore},
+    {"gain-held-by-mode", gain_held_by_mode},
+    {"manual-from-window", manual_from_window},
+    {"gain-as-float", gain_as_float},
+    {"gain-mode-from-host", gain_mode_from_host},
+    {"mix-held-without-dry", mix_held_without_dry},
+    {"bad-edit",
+     [] {
+         // An edit packet whose setting and action are neither's.
+         broken("hello\nshown\nexpect summary\nraw 1600000001000000000000000909\n",
+                "sent a change to a setting that cannot be read", true);
+     }},
+    {"bad-entry",
+     [] {
+         broken("hello\nshown\nexpect summary\nedit latency choose 99\n",
+                "chose an entry that a setting's menu does not have", true);
+     }},
     {"second-answer", second_answer},
     {"together", together},
     {"held", held},
@@ -2332,6 +3132,7 @@ const std::map<std::string, void (*)()> cases{
     {"closes-in-callback", closes_in_callback},
     {"no-program", no_program},
     {"no-display", no_display},
+    {"display-gone", display_gone},
     {"no-such-window", no_such_window},
     {"unsupported", unsupported},
     {"other-version",
@@ -2417,6 +3218,263 @@ void host_killed(const char* program, std::size_t free_before) {
         while (fs::exists("/proc/" + one))
             require(Clock::now() < until, "a window program outlived its killed host");
 }
+
+// What the whole run is doing, for the notice of a run that did not end.
+class Stage {
+  public:
+    void set(std::string now) {
+        const std::lock_guard lock(mutex_);
+        now_ = std::move(now);
+    }
+    std::string get() {
+        const std::lock_guard lock(mutex_);
+        return now_;
+    }
+
+  private:
+    std::mutex mutex_;
+    std::string now_ = "starting";
+};
+
+// The system calls a process can wait in for good, by name, and whether
+// the first argument is a file. The numbers differ between processors,
+// and some of these calls are not on all of them.
+struct Call {
+    const char* name;
+    bool on_file;
+};
+Call call_numbered(long number) {
+    switch (number) {
+    case SYS_read:
+        return {"read", true};
+    case SYS_readv:
+        return {"readv", true};
+    case SYS_recvfrom:
+        return {"recvfrom", true};
+    case SYS_recvmsg:
+        return {"recvmsg", true};
+    case SYS_write:
+        return {"write", true};
+    case SYS_writev:
+        return {"writev", true};
+    case SYS_sendto:
+        return {"sendto", true};
+    case SYS_sendmsg:
+        return {"sendmsg", true};
+    case SYS_connect:
+        return {"connect", true};
+    case SYS_accept:
+        return {"accept", true};
+#ifdef SYS_poll
+    case SYS_poll:
+        return {"poll", false};
+#endif
+    case SYS_ppoll:
+        return {"ppoll", false};
+#ifdef SYS_select
+    case SYS_select:
+        return {"select", false};
+#endif
+    case SYS_pselect6:
+        return {"pselect6", false};
+#ifdef SYS_epoll_wait
+    case SYS_epoll_wait:
+        return {"epoll_wait", false};
+#endif
+    case SYS_epoll_pwait:
+        return {"epoll_pwait", false};
+    case SYS_wait4:
+        return {"wait4", false};
+    case SYS_waitid:
+        return {"waitid", false};
+    case SYS_futex:
+        return {"futex", false};
+    case SYS_nanosleep:
+        return {"nanosleep", false};
+    case SYS_clock_nanosleep:
+        return {"clock_nanosleep", false};
+#ifdef SYS_pause
+    case SYS_pause:
+        return {"pause", false};
+#endif
+    default:
+        return {nullptr, false};
+    }
+}
+
+// What one thread is waiting in, as the kernel tells this process of its
+// own descendants: the system call, the file it is on, and the kernel's
+// own name for the wait.
+std::string waiting_in(const fs::path& process, const fs::path& thread) {
+    std::string call, where;
+    {
+        std::ifstream in(thread / "syscall");
+        std::getline(in, call);
+    }
+    {
+        std::ifstream in(thread / "wchan");
+        std::getline(in, where);
+    }
+    std::string said;
+    if (call.empty()) {
+        said = "what it waits in cannot be read";
+    } else if (call == "running") {
+        said = "running";
+    } else {
+        std::istringstream words(call);
+        long number = -1;
+        std::string first;
+        words >> number >> first;
+        const Call named = call_numbered(number);
+        if (number < 0) {
+            said = "stopped outside a system call";
+        } else if (!named.name) {
+            said = "in system call " + std::to_string(number);
+        } else {
+            said = std::string("in ") + named.name;
+            if (named.on_file && !first.empty()) {
+                const long file = std::strtol(first.c_str(), nullptr, 16);
+                std::error_code unread;
+                const fs::path target =
+                    fs::read_symlink(process / "fd" / std::to_string(file), unread);
+                said += " on file " + std::to_string(file) +
+                        (unread ? std::string() : " (" + target.string() + ")");
+            }
+        }
+    }
+    if (!where.empty() && where != "0")
+        said += ", which the kernel calls " + where;
+    return said;
+}
+
+// This process and every process that descends from it, each with what
+// its threads are waiting in.
+struct Process {
+    long pid = 0, parent = 0;
+    char state = '?';
+};
+std::vector<Process> family() {
+    std::vector<Process> all;
+    for (const auto& entry : fs::directory_iterator("/proc")) {
+        const std::string name = entry.path().filename();
+        if (name.find_first_not_of("0123456789") != std::string::npos)
+            continue;
+        // "pid (name) state parent ...": the name may hold spaces and brackets.
+        std::ifstream in(entry.path() / "stat");
+        std::string line;
+        std::getline(in, line);
+        const std::size_t after = line.rfind(')');
+        if (after == std::string::npos || after + 2 >= line.size())
+            continue;
+        Process one;
+        one.pid = std::stol(name);
+        one.state = line[after + 2];
+        one.parent = std::strtol(line.c_str() + after + 3, nullptr, 10);
+        all.push_back(one);
+    }
+    std::vector<Process> found;
+    std::set<long> in{static_cast<long>(::getpid())};
+    for (bool more = true; more;) {
+        more = false;
+        for (const auto& one : all)
+            if ((one.pid == ::getpid() || in.contains(one.parent)) && in.insert(one.pid).second)
+                more = true;
+    }
+    for (const auto& one : all)
+        if (in.contains(one.pid))
+            found.push_back(one);
+    // This test first: process numbers start again from the bottom.
+    std::stable_partition(found.begin(), found.end(),
+                          [](const Process& one) { return one.pid == ::getpid(); });
+    return found;
+}
+
+std::string state_named(char state) {
+    switch (state) {
+    case 'R':
+        return "running";
+    case 'S':
+        return "asleep";
+    case 'D':
+        return "waiting in the kernel, deaf to signals";
+    case 'T':
+    case 't':
+        return "stopped";
+    default:
+        return std::string("in state ") + state;
+    }
+}
+
+void say_where_it_stopped(std::chrono::seconds limit, const std::string& doing) {
+    std::ostringstream out;
+    out << "vst3.editor did not finish within " << limit.count()
+        << " seconds and ends itself here. It was " << doing << ".\n"
+        << "Its processes, and what each thread was waiting in:\n";
+    const auto all = family();
+    for (const auto& one : all) {
+        const fs::path process = fs::path("/proc") / std::to_string(one.pid);
+        std::string command;
+        {
+            std::ifstream in(process / "cmdline");
+            std::getline(in, command, '\n');
+            std::replace(command.begin(), command.end(), '\0', ' ');
+        }
+        out << "  process " << one.pid;
+        if (one.pid == ::getpid())
+            out << " (this test)";
+        else
+            out << ", started by " << one.parent;
+        if (one.state == 'Z') {
+            out << ": has ended and was not yet collected\n";
+            continue;
+        }
+        out << ", " << state_named(one.state) << ": " << command << '\n';
+        std::error_code unread;
+        for (const auto& thread : fs::directory_iterator(process / "task", unread)) {
+            const std::string number = thread.path().filename();
+            out << "    thread " << number << ": "
+                << (number == std::to_string(::syscall(SYS_gettid))
+                        ? "writing this notice"
+                        : waiting_in(process, thread.path()))
+                << '\n';
+        }
+    }
+    std::cerr << out.str() << std::flush;
+    // Nothing is left behind: the cases, their window programs and the X server.
+    for (const auto& one : all)
+        if (one.pid != ::getpid())
+            ::kill(static_cast<pid_t>(one.pid), SIGKILL);
+}
+
+// The whole run's time limit: see the top of this file. The test
+// runner's is 180 seconds (plugins/vst3/CMakeLists.txt).
+class Watch {
+  public:
+    Watch(std::chrono::seconds limit, Stage& stage)
+        : thread_([this, limit, &stage] {
+              std::unique_lock lock(mutex_);
+              if (ended_.wait_for(lock, limit, [this] { return done_; }))
+                  return;
+              say_where_it_stopped(limit, stage.get());
+              std::_Exit(1);
+          }) {}
+    ~Watch() {
+        {
+            const std::lock_guard lock(mutex_);
+            done_ = true;
+        }
+        ended_.notify_one();
+        thread_.join();
+    }
+    Watch(const Watch&) = delete;
+    Watch& operator=(const Watch&) = delete;
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable ended_;
+    bool done_ = false;
+    std::thread thread_;
+};
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2446,7 +3504,14 @@ int main(int argc, char** argv) {
             // Before the adapter first asks whether this build has a window
             // program: it looks once. One case is of a build without.
             const bool without = std::string(argv[1]) == "no-program";
-            ::setenv("CONVOLVER_WINDOW_FACE", without ? "nosuchface" : "scripted", 1);
+            // The cases of one window program started in another's place
+            // have two.
+            const bool two = std::string(argv[1]).starts_with("falls-");
+            ::setenv("CONVOLVER_WINDOW_FACE",
+                     without ? "nosuchface"
+                     : two   ? "scripted,second"
+                             : "scripted",
+                     1);
             require(has_editor() == !without,
                     "the build has no scripted window program beside this test");
             found->second();
@@ -2461,8 +3526,13 @@ int main(int argc, char** argv) {
     // processes at once on a loaded machine can use up.
     constexpr std::size_t at_once = places_across * places_down;
     int failed = 0;
+    const char* given = std::getenv("CONVOLVER_TEST_TIME_LIMIT");
+    Stage stage;
+    const Watch watch(std::chrono::seconds(given ? std::atol(given) : 170), stage);
     try {
+        stage.set("starting its X server (Xvfb)");
         const Server server;
+        stage.set("counting the X server's free places before the cases");
         const std::size_t free_before = free_clients();
         struct Running {
             std::string name;
@@ -2475,6 +3545,7 @@ int main(int argc, char** argv) {
             const Running one = running.front();
             running.pop_front();
             place = one.place;
+            stage.set("waiting for the case " + one.name + ", one of those run together");
             if (!passed(one.pid)) {
                 std::cerr << "case " << one.name << " failed\n";
                 ++failed;
@@ -2494,17 +3565,22 @@ int main(int argc, char** argv) {
         // (the cases crash programs, refuse them and destroy windows
         // first). A place kept inside a host that lives on is what
         // `slots` counts.
+        stage.set("counting the X server's free places after the cases run together");
         places_back(free_before, "after the cases");
         for (const auto& [name, run] : alone) {
             if (name == "holds-open")
                 continue;
+            stage.set("waiting for the case " + name + ", run by itself");
             if (!passed(start_case(argv[0], name))) {
                 std::cerr << "case " << name << " failed\n";
                 ++failed;
             }
+            stage.set("counting the X server's free places after the case " + name);
             places_back(free_before, "after the case " + name);
         }
+        stage.set("killing a host with two windows open (the case holds-open)");
         host_killed(argv[0], free_before);
+        stage.set("stopping its X server (Xvfb)");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         ++failed;

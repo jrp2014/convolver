@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the one place where a face's window goes into the
+// PLUG-112, VST3-13: the one place where a face's window goes into the
 // window the plug-in gives it, for the faces whose toolkits make X11
-// windows (Qt 6, GTK 4, and GTK 3 under the web face). That window is the
+// windows (Qt 6 and GTK 4). That window is the
 // holder, which the plug-in keeps in the host's X11 window and keeps the
 // host's size (holder.hpp): to a face it is "the host's window" below, its
 // one source of size and lifetime. The trial behind the plan found
@@ -133,6 +133,70 @@ class KeyboardWait {
     std::optional<Keyboard> before_; // The first of a look's two.
     int more_ = looks;
 };
+// A click in the window gives it the keyboard (take_keyboard()), and a
+// host may take the keyboard back a moment later. Seen in Carla 2.5.8,
+// where Space after a click on Bypass went to Carla: a window manager
+// that offers the host's window the keyboard at every click in it
+// (Openbox does, with WM_TAKE_FOCUS) is answered by the host, which gives
+// the keyboard to a window of its own, after this window took it. (The
+// JUCE library, which Carla hosts VST3 plug-ins with, answers so as its
+// source reads; a test host that answers so shows the same.)
+// The click was in this window, so the keyboard comes back to it, once
+// for each click. A face tells this of each click and of each time its
+// window loses the keyboard (the X server's FocusOut), and when lost()
+// gives a time it asks keyboard_holder() and, found free, takes the
+// keyboard at that time: the click's own, for take_keyboard()'s reason.
+// The host's answer to the window manager carries the same time, which
+// the X server accepts from both; a host that takes the keyboard at a
+// later time can still move it again (recover_click below).
+class ClickKeyboard {
+  public:
+    // Check once after activation. REAPER on GNOME moved the keyboard
+    // first to the FX window, then to its proxy, within 20 ms of the press.
+    static constexpr int settle = 60; // ms
+    // How long after a click a loss is taken for the host's answer to it.
+    // Carla's came within 20 ms. After that the user has gone elsewhere.
+    static constexpr long long within = 250; // ms
+    // `now`: a clock's milliseconds. `time`: the click's, from the X
+    // server.
+    constexpr void clicked(long long now, unsigned long time) {
+        click_ = Click{now, time};
+        pressed_ = now;
+    }
+    // The keyboard was taken with no click, after the dialog closed: a
+    // host may answer that as it answers a click, so the face looks once
+    // more `settle` ms later (recover_click below). Seen in REAPER 7.86
+    // under Openbox, where the keyboard was with REAPER's main window
+    // when the dialog had gone: as this window took it, REAPER moved it
+    // to its window for the plug-in and then to that window's proxy.
+    constexpr void taken(long long now) {
+        pressed_ = now;
+    }
+    constexpr bool recent(long long now) const {
+        return pressed_ && now >= *pressed_ && now - *pressed_ <= within;
+    }
+    constexpr std::optional<unsigned long> lost(long long now) {
+        if (!click_)
+            return std::nullopt;
+        const Click click = *click_;
+        click_.reset();
+        if (now < click.at || now - click.at > within)
+            return std::nullopt;
+        return click.time;
+    }
+
+  private:
+    struct Click {
+        long long at;
+        unsigned long time;
+    };
+    std::optional<Click> click_;
+    std::optional<long long> pressed_;
+};
+// After a click, or after the keyboard was taken when the dialog had
+// closed, recover from a host that moved focus again with a newer
+// timestamp. Only the keyboard proxy of this very host window qualifies.
+void recover_click(XDisplay* display, XWindow parent, XWindow own, unsigned long id_mask);
 // Gives `own`, placed in the host's window, the size the host gave. The
 // window manager has no say, so the size is set on the window itself.
 void resize_in_host(XDisplay* display, XWindow own, unsigned width, unsigned height);

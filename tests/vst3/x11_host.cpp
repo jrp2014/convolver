@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): a small host with a real X11 window, for trying
+// PLUG-112 and VST3-13: a small host with a real X11 window, for trying
 // a face of the Linux window program with the real VST3 view, controller
 // and processor (tests/window/faces_test.py drives it under a virtual
 // display, and a person can run it on a desktop). It knows nothing of
@@ -29,6 +29,28 @@
 //   attach     make the window again and attach the view
 //   save       keep the plug-in's state, as a host saves a project
 //   restore    give the kept state back, as a host reopens the project
+//   set NAME PLAIN
+//              set gain, mode, mix or latency to this value, as a host's
+//              own control or its automation does
+//   keys on|late|off
+//              from now on, answer the window manager's offer of the
+//              keyboard (WM_TAKE_FOCUS, which Openbox sends at every click
+//              in the window) by giving it to a window of the host's own,
+//              at the offer's time and a moment after it came: what a
+//              host built with JUCE does, which takes the keyboard from a
+//              plug-in's window that took it at the same click
+//              late: move it first to the top level and then to the host's
+//              keyboard window at newer times, as seen in REAPER; and
+//              answer so too when the keyboard comes into the window from
+//              a window outside it (the plug-in's window took it while
+//              another window of the host's had it): REAPER under Openbox
+//              made the same two moves then, after the plug-in's file
+//              dialog closed
+//   tool on|off
+//              ask the window manager to leave the host's window out of
+//              the taskbar, as a host's window for a plug-in may be: a
+//              window manager may then pass it over when it looks for a
+//              window to give the keyboard (Openbox does)
 //   setenv NAME VALUE
 //              for the window programs started from here on (a desktop
 //              whose scale has changed)
@@ -38,16 +60,30 @@
 //   window TOP AREA        the X11 window IDs, after attaching and after
 //                          "dock"
 //   asked W H              the view asked for this size (and got it)
-//   state bypass=0 status=Active filter=room.wav refused=...
-//                          whenever the plug-in's own state changes
+//   state bypass=0 status=Active filter=room.wav gain=0.0 mode=0 mix=100.0
+//         latency=0 changes=0/0 refused=...
+//                          whenever the plug-in's own state changes: the
+//                          settings' values, and how many changes the
+//                          view began and ended
+//   keys-taken             after "keys on": the host answered an offer of
+//                          the keyboard by taking it; after "keys late"
+//                          also when it answered the keyboard coming in
+//   keys-entered           after "keys late": the keyboard came into the
+//                          window from another, with no offer
+//   host-key CODE          a key press reached a window of the host's
 #include "linux_host.hpp"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -75,6 +111,87 @@ struct HostWindow {
         XMapWindow(x, area);
         XMapWindow(x, top);
         XSync(x, False);
+        keys = 0;
+        due.reset();
+    }
+    // "keys": the host's own window for the keyboard, as JUCE keeps one in
+    // each of its windows, and the offer of the keyboard asked for.
+    void take_keys(bool on, bool late) {
+        two_moves = late;
+        if (!top)
+            return;
+        Atom offered = XInternAtom(x, "WM_TAKE_FOCUS", False);
+        XSetWMProtocols(x, top, &offered, on ? 1 : 0);
+        XSelectInput(x, top, StructureNotifyMask | KeyPressMask | (late ? FocusChangeMask : 0));
+        if (on && !keys) {
+            XSetWindowAttributes with{};
+            with.event_mask = KeyPressMask;
+            keys =
+                XCreateWindow(x, top, -1, -1, 1, 1, 0, 0, InputOnly, nullptr, CWEventMask, &with);
+            XMapWindow(x, keys);
+        } else if (!on && keys) {
+            XDestroyWindow(x, keys);
+            keys = 0;
+            due.reset();
+        }
+        XSync(x, False);
+    }
+    void tool(bool on) {
+        if (!top)
+            return;
+        XEvent ask{};
+        ask.xclient.type = ClientMessage;
+        ask.xclient.window = top;
+        ask.xclient.message_type = XInternAtom(x, "_NET_WM_STATE", False);
+        ask.xclient.format = 32;
+        ask.xclient.data.l[0] = on ? 1 : 0; // _NET_WM_STATE_ADD or _NET_WM_STATE_REMOVE.
+        ask.xclient.data.l[1] =
+            static_cast<long>(XInternAtom(x, "_NET_WM_STATE_SKIP_TASKBAR", False));
+        ask.xclient.data.l[3] = 1; // From an application.
+        XSendEvent(x, DefaultRootWindow(x), False,
+                   SubstructureRedirectMask | SubstructureNotifyMask, &ask);
+        XSync(x, False);
+    }
+    // True when `event` is the window manager's offer of the keyboard to
+    // this window: answered by answer(), a moment later.
+    bool offered(const XEvent& event) {
+        if (!keys || event.type != ClientMessage || event.xclient.window != top ||
+            event.xclient.message_type != XInternAtom(x, "WM_PROTOCOLS", False) ||
+            static_cast<Atom>(event.xclient.data.l[0]) != XInternAtom(x, "WM_TAKE_FOCUS", False))
+            return false;
+        due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(15),
+               static_cast<Time>(event.xclient.data.l[1]), true};
+        return true;
+    }
+    // "keys late": true when `event` says that the keyboard came to a
+    // window inside this one from a window outside it, which no offer
+    // came before: answered as an offer is. (A move between two windows
+    // inside this one, as the host's own to its keyboard window and the
+    // plug-in's back from there, tells the top level nothing.)
+    bool entered(const XEvent& event) {
+        if (!keys || !two_moves || event.type != FocusIn || event.xfocus.window != top ||
+            (event.xfocus.mode != NotifyNormal && event.xfocus.mode != NotifyWhileGrabbed) ||
+            (event.xfocus.detail != NotifyVirtual && event.xfocus.detail != NotifyNonlinearVirtual))
+            return false;
+        if (!due)
+            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(15), CurrentTime,
+                   true};
+        return true;
+    }
+    bool answer() {
+        if (!due || !keys || std::chrono::steady_clock::now() < due->at)
+            return false;
+        if (two_moves && due->first) {
+            XSetInputFocus(x, top, RevertToParent, CurrentTime);
+            XSync(x, False);
+            due = {std::chrono::steady_clock::now() + std::chrono::milliseconds(10), CurrentTime,
+                   false};
+            return false;
+        }
+        XSetInputFocus(x, keys, RevertToParent, due->time);
+        XSync(x, False);
+        due.reset();
+        return true;
     }
     void resize(int width, int height) {
         if (!top)
@@ -114,7 +231,9 @@ struct HostWindow {
         XSelectInput(x, top, StructureNotifyMask | KeyPressMask);
         XReparentWindow(x, area, top, 0, strip);
         XMapWindow(x, top);
-        XDestroyWindow(x, old);
+        XDestroyWindow(x, old); // And the host's window for the keyboard with it.
+        keys = 0;
+        due.reset();
         XSync(x, False);
     }
     // As a GTK socket does (Ardour's plug-in window): from now on the area
@@ -138,20 +257,41 @@ struct HostWindow {
     void destroy() {
         if (top)
             XDestroyWindow(x, top);
-        top = area = 0;
+        top = area = keys = 0;
+        due.reset();
         XSync(x, False);
     }
     Display* x;
     Window top = 0, area = 0;
+    bool two_moves = false;
+    Window keys = 0; // The host's own window for the keyboard ("keys on").
+    struct Owed {
+        std::chrono::steady_clock::time_point at;
+        Time time;
+        bool first; // "keys late": the move to the top level is still to come.
+    };
+    std::optional<Owed> due; // An answer owed.
     bool adopting = false;
 };
 
 std::string state(PlugIn& plug) {
     const auto report = plug.c.report();
     std::ostringstream line;
+    const auto plain = [&](ParamID id) {
+        Parameter* setting = plug.c.getParameterObject(id);
+        return setting ? setting->toPlain(plug.c.getParamNormalized(id)) : 0.0;
+    };
+    std::size_t begun = 0, ended = 0;
+    for (const auto& edit : plug.handler.edits) {
+        begun += edit.kind == 'b';
+        ended += edit.kind == 'e';
+    }
     line << "state bypass=" << (plug.c.getParamNormalized(bypass_id) >= 0.5 ? 1 : 0)
          << " status=" << (report ? report->status_name : "none")
-         << " filter=" << (report ? report->filter_name : "")
+         << " filter=" << (report ? report->filter_name : "") << std::fixed << std::setprecision(1)
+         << " gain=" << plain(gain_id) << " mode=" << std::lround(plain(gain_mode_id))
+         << " mix=" << plain(mix_id) << " latency=" << std::lround(plain(latency_id))
+         << " changes=" << begun << '/' << ended
          << " refused=" << (report ? report->filter_refused : "");
     return line.str();
 }
@@ -260,6 +400,38 @@ struct Instance {
             // until it goes on.
             held = command == "hold";
             std::cout << prefix << (held ? "held" : "going") << std::endl;
+        } else if (command == "keys") {
+            std::string on;
+            words >> on;
+            window.take_keys(on != "off", on == "late");
+            std::cout << prefix << "keys " << on << std::endl;
+        } else if (command == "tool") {
+            std::string on;
+            words >> on;
+            window.tool(on == "on");
+            std::cout << prefix << "tool " << on << std::endl;
+        } else if (command == "set") {
+            // As a host's own control does: the controller is told, and
+            // the processor with the next process() call.
+            std::string name;
+            double value = 0;
+            words >> name >> value;
+            const ParamID id = name == "gain"   ? gain_id
+                               : name == "mode" ? gain_mode_id
+                               : name == "mix"  ? mix_id
+                                                : latency_id;
+            Parameter* setting = plug.c.getParameterObject(id);
+            require(setting != nullptr, "the setting to set");
+            const ParamValue normalized = setting->toNormalized(value);
+            require(plug.c.setParamNormalized(id, normalized) == kResultOk, "set");
+            ParameterChanges changes;
+            int32 index = 0;
+            if (auto* queue = changes.addParameterData(id, index))
+                queue->addPoint(0, normalized, index);
+            ProcessData data{};
+            data.inputParameterChanges = &changes;
+            require(plug.p.process(data) == kResultOk, "passing the host's change on");
+            std::cout << prefix << "host-set " << name << std::endl;
         } else if (command == "save") {
             project = project_of(plug);
             std::cout << prefix << "saved" << std::endl;
@@ -301,15 +473,25 @@ int main() {
         std::string input;
         for (bool running = true; running;) {
             pollfd waiting[2] = {{STDIN_FILENO, POLLIN, 0}, {ConnectionNumber(x), POLLIN, 0}};
-            ::poll(waiting, 2, 20);
+            const bool owing = std::any_of(instances.begin(), instances.end(), [](const auto& one) {
+                return one.second->window.due.has_value();
+            });
+            ::poll(waiting, 2, owing ? 5 : 20);
+            for (auto& [number, each] : instances)
+                if (each->window.answer())
+                    std::cout << each->prefix << "keys-taken" << std::endl;
             while (XPending(x)) {
                 XEvent event;
                 XNextEvent(x, &event);
                 if (event.type == KeyPress)
                     std::cout << "host-key " << event.xkey.keycode << std::endl;
-                for (auto& [number, each] : instances)
+                for (auto& [number, each] : instances) {
                     if (each->window.lost(event))
                         std::cout << each->prefix << "area-destroyed" << std::endl;
+                    each->window.offered(event);
+                    if (each->window.entered(event))
+                        std::cout << each->prefix << "keys-entered" << std::endl;
+                }
             }
             for (auto& [number, each] : instances)
                 if (!each->held)

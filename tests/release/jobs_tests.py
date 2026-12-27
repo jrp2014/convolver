@@ -90,12 +90,17 @@ class JobsTests(unittest.TestCase):
                 )
                 commands = [call.args[0] for call in run.call_args_list]
                 self.assertIn('-DCONVOLVER_PFFFT_SOURCE_DIR=fft', commands[0])
+                # VST3-13: the window programs only when asked for.
+                self.assertNotIn('-DCONVOLVER_BUILD_LINUX_WINDOW=ON', commands[0])
                 builds = [command for command in commands if '--build' in command]
                 tests = [command for command in commands if '--test-dir' in command]
                 self.assertEqual((len(builds), len(tests)), (1, 1))
                 for command in builds + tests:
                     index = command.index('--parallel')
                     self.assertEqual(command[index + 1], expected)
+        with mock.patch.object(source_build.subprocess, 'run') as run:
+            source_build.run(ROOT, Path('sdk'), Path('prefix'), 'PFFFT', 'cmake', window=True)
+            self.assertIn('-DCONVOLVER_BUILD_LINUX_WINDOW=ON', run.call_args_list[0].args[0])
 
 
 if __name__ == '__main__':

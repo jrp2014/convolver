@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the Qt 6 face of the Linux window program
-// (convolver-window-qt6): the window's top line and problems area in Qt
-// Widgets, shown inside the window the plug-in gives it: the holder that
+// PLUG-112 and VST3-13: the Qt 6 face of the Linux window program
+// (convolver-window-qt6): the window's top line, problems area and
+// playback settings in Qt Widgets, shown inside the window the plug-in gives it: the holder that
 // the plug-in keeps in the host's X11 window and at its size (holder.hpp),
 // "the host's window" below. What it shows and the
 // conversation with the plug-in are face.hpp's; putting the window in the
@@ -10,17 +10,26 @@
 #include "../embed_x11.hpp"
 #include "../face.hpp"
 #include <QAbstractNativeEventFilter>
+#include <QAccessible>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
 #include <QFileDialog>
 #include <QFont>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSlider>
 #include <QSocketNotifier>
 #include <QTextBlockFormat>
 #include <QTextCursor>
@@ -29,13 +38,17 @@
 #include <QVBoxLayout>
 #include <QWindow>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <functional>
+#include <utility>
 #include <vector>
 #include <xcb/xcb.h>
 
 namespace {
 using convolver::window::Session;
+using convolver::window::Setting;
 using convolver::window::Shown;
 
 convolver::window::XDisplay* display() {
@@ -49,10 +62,11 @@ unsigned long id_mask() {
     return x11 && x11->connection() ? xcb_get_setup(x11->connection())->resource_id_mask : 0;
 }
 
-// The prototype's least size before the desktop's scale, as the other
-// windows' least width and a height for the top line and a short message.
+// The window's least size before the desktop's scale: the other windows'
+// least width, and a height for the top line, a short message and the
+// playback settings (the plug-in opens the host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 220;
+constexpr int least_height = 420;
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
@@ -155,8 +169,9 @@ class Explanation final : public QTextEdit {
         moveCursor(QTextCursor::Start);
         setVisible(any);
     }
+    // Room for a short explanation; a longer one scrolls.
     QSize minimumSizeHint() const override {
-        return {0, fontMetrics().lineSpacing()};
+        return {0, 3 * fontMetrics().lineSpacing()};
     }
     QSize sizeHint() const override {
         return minimumSizeHint();
@@ -164,6 +179,102 @@ class Explanation final : public QTextEdit {
 
   private:
     QStringList parts_{QString(), QString(), QString()};
+};
+
+// Has a screen reader say `words` now (a finished load's result), as the
+// window's own announcement. Qt has a call for that only from 6.8, and
+// releases are built with an older one, so this sends the accessibility
+// bus's Announcement signal itself, on the connection Qt keeps to that bus
+// (Qt names it "a11y") and from the object Qt gave the window there. With
+// no screen reader Qt has no such connection and nothing is sent; a reader
+// too old to know announcements ignores the signal.
+void announce(QWidget& window, const QString& words) {
+    const QDBusConnection bus(QStringLiteral("a11y"));
+    QAccessibleInterface* object = QAccessible::queryAccessibleInterface(&window);
+    if (!bus.isConnected() || !object || words.isEmpty())
+        return;
+    const QString path = QStringLiteral("/org/a11y/atspi/accessible/") +
+                         QString::number(QAccessible::uniqueId(object));
+    constexpr int polite = 1; // Said when the reader has finished what it is saying.
+    QDBusMessage signal = QDBusMessage::createSignal(
+        path, QStringLiteral("org.a11y.atspi.Event.Object"), QStringLiteral("Announcement"));
+    signal << QString() << polite << 0 << QVariant::fromValue(QDBusVariant(words)) << QVariantMap();
+    bus.send(signal);
+}
+
+// Qt ends the program at once, as a crash, when it cannot start at all (no
+// plug-in of its own for X11 displays, say). Until the window is shown the
+// plug-in is told so in Qt's words instead and the program ends in order:
+// the plug-in then starts the other window program in this one's place.
+Session* starting = nullptr;
+QtMessageHandler qt_says = nullptr;
+void said_by_qt(QtMsgType type, const QMessageLogContext& context, const QString& message) {
+    if (type == QtFatalMsg && starting) {
+        starting->fail("Qt could not start: " + message.simplified().toStdString());
+        ::_exit(1);
+    }
+    if (qt_says)
+        qt_says(type, context, message);
+}
+
+// A note under or beside a setting: small plain text in a slot as tall as
+// the longest text it can show needs at the window's least width, so that
+// a note coming, going or changing moves no control.
+class Note final : public QLabel {
+  public:
+    Note() {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+        setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        QFont small = font();
+        small.setPointSizeF(small.pointSizeF() * 0.9);
+        setFont(small);
+    }
+    void show_note(const QString& text, const QString& room, int width) {
+        setText(text);
+        if (room == room_ && width == width_)
+            return;
+        room_ = room;
+        width_ = width;
+        // As numbers: Qt 6.2, which releases are built with, has no `|` for
+        // these two enumerations, and C++20 deprecates the built-in one.
+        const int wrapped = static_cast<int>(Qt::TextWordWrap) | static_cast<int>(Qt::AlignLeft);
+        setFixedHeight(
+            room.isEmpty()
+                ? 0
+                : fontMetrics().boundingRect(QRect(0, 0, width, 0), wrapped, room).height());
+    }
+
+  private:
+    QString room_;
+    int width_ = -1;
+};
+
+// A slider that tells Ctrl-click apart: it puts the setting's default back
+// and does not move the handle to the pointer.
+class Slide final : public QSlider {
+  public:
+    explicit Slide(std::function<void()> reset)
+        : QSlider(Qt::Horizontal), reset_(std::move(reset)) {
+        setRange(0, steps);
+        setPageStep(steps / 20);
+        setSingleStep(steps / 200);
+    }
+    // The slider's travel, in its own steps.
+    static constexpr int steps = 1000;
+
+  protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
+            event->accept();
+            reset_();
+            return;
+        }
+        QSlider::mousePressEvent(event);
+    }
+
+  private:
+    std::function<void()> reset_;
 };
 
 class Window final : public QWidget {
@@ -191,6 +302,36 @@ class Window final : public QWidget {
         column->addLayout(top);
         column->addWidget(explanation_, 1);
         column->addStretch(0); // Takes the room when there is nothing to explain.
+        // The playback settings, in the other windows' order: Gain, Gain
+        // mode, Mix, Latency. The plug-in gives every text. A menu's note
+        // is beside it, Mix's under its slider.
+        auto* rows = new QGridLayout;
+        rows->setColumnStretch(1, 1);
+        add_slider(rows, 0, Setting::gain, gain_);
+        add_menu(rows, 1, Setting::gain_mode, gain_mode_);
+        add_slider(rows, 2, Setting::mix, mix_);
+        auto* ends = new QHBoxLayout;
+        mix_low_ = new QLabel;
+        mix_high_ = new QLabel;
+        ends->addWidget(mix_low_);
+        ends->addStretch(1);
+        ends->addWidget(mix_high_);
+        rows->addLayout(ends, 3, 1);
+        mix_note_ = new Note;
+        rows->addWidget(mix_note_, 4, 1, 1, 3);
+        add_menu(rows, 5, Setting::latency, latency_);
+        column->addLayout(rows);
+        settling_.setSingleShot(true);
+        connect(&settling_, &QTimer::timeout, this, [this] {
+            // With a menu's list open too: the click that opened it gave
+            // the host the keyboard like any other, the list's own keys
+            // come to it either way, and once it has gone the keys are
+            // the menu's (Up, Down, Space), not the host's.
+            if (dialog_ || !isVisible() || !click_.recent(clock_now()))
+                return;
+            if (auto* x = display())
+                convolver::window::recover_click(x, parent_, winId(), id_mask());
+        });
         looking_.setSingleShot(true);
         connect(&looking_, &QTimer::timeout, this, [this] { keyboard_back_here(); });
         connect(choose_, &QPushButton::clicked, this, [this] { choose(); });
@@ -216,16 +357,48 @@ class Window final : public QWidget {
         tell(bypass_, text(shown.bypass_help));
         explanation_->show_parts(text(shown.description), text(shown.headline),
                                  text(shown.message));
+        showing_ = true;
+        show_slider(gain_, shown.gain);
+        show_slider(mix_, shown.mix);
+        mix_low_->setText(text(shown.mix.low));
+        mix_high_->setText(text(shown.mix.high));
+        // The notes' slots are for the window's least width, where each
+        // note's longest text is tallest.
+        gain_mode_.label->setText(text(shown.gain_mode.name));
+        latency_.label->setText(text(shown.latency.name));
+        const int names =
+            std::max({gain_.label->sizeHint().width(), gain_mode_.label->sizeHint().width(),
+                      mix_.label->sizeHint().width(), latency_.label->sizeHint().width()});
+        const int room =
+            least_width - 2 * layout()->contentsMargins().left() - names - layout()->spacing();
+        show_menu(gain_mode_, shown.gain_mode, room);
+        show_menu(latency_, shown.latency, room);
+        showing_ = false;
+        mix_note_->show_note(text(shown.mix.note), text(shown.mix.note_room), room);
+    }
+    // Text entered in a setting's box was not a number.
+    void refused() {
+        QApplication::beep();
+    }
+    // A load finished: its result, for a screen reader.
+    void say() {
+        announce(*this, QString::fromStdString(session_.shown().said));
     }
 
     // The size the window needs, in the screen's pixels: what its controls
     // need at the desktop's scale and text size, whatever the texts say.
     convolver::window::Size needs() const {
         const QSize hint = minimumSizeHint();
+        // The explanation's room is kept while there is nothing to explain,
+        // so that a problem appearing does not change the window's size.
+        const int height =
+            hint.height() + (explanation_->isHidden()
+                                 ? explanation_->minimumSizeHint().height() + layout()->spacing()
+                                 : 0);
         const qreal scale = devicePixelRatioF();
         return {
             static_cast<std::uint32_t>(std::lround(std::max(least_width, hint.width()) * scale)),
-            static_cast<std::uint32_t>(std::lround(std::max(least_height, hint.height()) * scale))};
+            static_cast<std::uint32_t>(std::lround(std::max(least_height, height) * scale))};
     }
     // The size of the host's window, in the screen's pixels: this window
     // fills it.
@@ -253,8 +426,144 @@ class Window final : public QWidget {
         QApplication::quit();
     }
 
+  protected:
+    // In a setting's box, Return enters its text and Escape drops text not
+    // yet entered; neither is left for anything else (Qt's box passes
+    // Return on, for a dialog's default button).
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        auto* box = qobject_cast<QLineEdit*>(watched);
+        if (box && event->type() == QEvent::KeyPress) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if (key == Qt::Key_Escape && box->isModified()) {
+                box->setModified(false);
+                refresh();
+                return true;
+            }
+            if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+                emit box->editingFinished();
+                return true;
+            }
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
   private:
+    // A slider's row: its name, the slider, the box for its value and the
+    // unit.
+    struct Row {
+        QLabel* label = nullptr;
+        Slide* slider = nullptr;
+        QLineEdit* box = nullptr;
+        QLabel* unit = nullptr;
+    };
+    // A menu's row: its name, the menu and the note beside it.
+    struct Choice {
+        QLabel* label = nullptr;
+        QComboBox* menu = nullptr;
+        Note* note = nullptr;
+    };
+    void add_slider(QGridLayout* rows, int row, Setting setting, Row& made) {
+        made.label = new QLabel;
+        made.slider = new Slide([this, setting] { session_.slider_reset(setting); });
+        made.box = new QLineEdit;
+        made.box->setAlignment(Qt::AlignRight);
+        // Room for the longest value text, a value just inside an end of its
+        // range, with the box's own margins.
+        made.box->setFixedWidth(
+            made.box->fontMetrics().horizontalAdvance(QStringLiteral("-99.999999")) +
+            2 * made.box->fontMetrics().averageCharWidth());
+        made.unit = new QLabel;
+        rows->addWidget(made.label, row, 0);
+        rows->addWidget(made.slider, row, 1);
+        rows->addWidget(made.box, row, 2);
+        rows->addWidget(made.unit, row, 3);
+        // One change, as a host records it, from the press to the release;
+        // a key or the wheel moves the slider without a press, and is a
+        // change of its own.
+        connect(made.slider, &QSlider::sliderPressed, this,
+                [this, setting] { session_.slider_held(setting); });
+        connect(made.slider, &QSlider::valueChanged, this, [this, setting](int value) {
+            if (!showing_)
+                session_.slider_moved(setting, static_cast<std::uint32_t>(value) *
+                                                   (convolver::window::whole / Slide::steps));
+        });
+        connect(made.slider, &QSlider::sliderReleased, this,
+                [this, setting] { session_.slider_released(setting); });
+        // Escape in the box drops text the user has not entered.
+        made.box->installEventFilter(this);
+        // Return, or leaving the box: text the user changed is sent, and the
+        // plug-in answers with the value it then has.
+        connect(made.box, &QLineEdit::editingFinished, this, [this, setting, box = made.box] {
+            if (!box->isModified())
+                return;
+            box->setModified(false);
+            session_.entered(setting, box->text().toStdString());
+        });
+    }
+    void add_menu(QGridLayout* rows, int row, Setting setting, Choice& made) {
+        made.label = new QLabel;
+        made.menu = new QComboBox;
+        // What a screen reader calls the menu: on Linux Qt names a menu by
+        // its choice, and by the label that goes with it.
+        made.label->setBuddy(made.menu);
+        made.note = new Note;
+        made.note->setAlignment(Qt::AlignLeft | Qt::AlignVCenter); // Beside its menu.
+        auto* beside = new QHBoxLayout;
+        beside->addWidget(made.menu);
+        beside->addWidget(made.note, 1);
+        rows->addWidget(made.label, row, 0);
+        rows->addLayout(beside, row, 1, 1, 3);
+        // activated(): the user's choice only, not refresh() showing the plug-in's.
+        connect(made.menu, &QComboBox::activated, this, [this, setting](int entry) {
+            if (!showing_ && entry >= 0)
+                session_.chosen(setting, static_cast<std::uint32_t>(entry));
+        });
+    }
+    void show_slider(Row& row, const convolver::window::Slider& shown) {
+        const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
+        row.label->setText(text(shown.name));
+        row.unit->setText(text(shown.unit).trimmed());
+        row.slider->setAccessibleName(text(shown.name));
+        // What a screen reader reads for the value, not the slider's steps.
+        row.slider->setAccessibleDescription(text(shown.spoken));
+        row.slider->setToolTip(text(shown.slider_help));
+        // Also under the user's hand: the session keeps a held slider
+        // where the user has it, and gives the plug-in's position once the
+        // drag is over for the plug-in (a restored project).
+        row.slider->setValue(static_cast<int>(
+            std::lround(shown.position / (convolver::window::whole / double(Slide::steps)))));
+        row.slider->setEnabled(shown.takes);
+        row.box->setAccessibleName(text(shown.name) + QStringLiteral(" value"));
+        tell(row.box, text(shown.box_help));
+        // Read-only, not disabled: the number stays as readable as the rest.
+        row.box->setReadOnly(!shown.takes);
+        // Text the user is typing stays until it is entered or left.
+        if (!(row.box->hasFocus() && row.box->isModified()) || !shown.takes) {
+            row.box->setText(text(shown.text));
+            row.box->setModified(false);
+        }
+    }
+    void show_menu(Choice& choice, const convolver::window::Menu& shown, int room) {
+        const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
+        QComboBox* menu = choice.menu;
+        QStringList entries;
+        for (const auto& entry : shown.entries)
+            entries.push_back(text(entry));
+        QStringList has;
+        for (int i = 0; i < menu->count(); ++i)
+            has.push_back(menu->itemText(i));
+        if (has != entries) {
+            menu->clear();
+            menu->addItems(entries);
+        }
+        menu->setCurrentIndex(entries.isEmpty() ? -1 : static_cast<int>(shown.chosen));
+        menu->setAccessibleName(text(shown.name));
+        tell(menu, text(shown.help));
+        choice.note->show_note(text(shown.note), text(shown.note_room),
+                               room - menu->sizeHint().width() - layout()->spacing());
+    }
     void choose() {
+        settling_.stop();
         if (dialog_) {
             dialog_->raise();
             dialog_->activateWindow();
@@ -312,13 +621,37 @@ class Window final : public QWidget {
             return;
         const auto next = wait_.found(convolver::window::keyboard_holder(
             x, convolver::window::host_window(x, parent_), winId(), id_mask()));
-        if (next.then == Then::take)
+        if (next.then == Then::take) {
             convolver::window::take_keyboard(x, winId(), 0 /* CurrentTime */);
-        else if (next.then == Then::look)
+            // A host may answer this as it answers a click
+            // (ClickKeyboard::taken): one look more.
+            click_.taken(clock_now());
+            settling_.start(convolver::window::ClickKeyboard::settle);
+        } else if (next.then == Then::look) {
             looking_.start(next.after);
+        }
     }
 
   public:
+    // A click in the window, at the X server's `time`, and the keyboard
+    // gone from the window: ClickKeyboard's rule (embed_x11.hpp).
+    void clicked(unsigned long time) {
+        if (auto* x = display()) {
+            convolver::window::take_keyboard(x, winId(), time);
+            click_.clicked(clock_now(), time);
+            settling_.start(convolver::window::ClickKeyboard::settle);
+        }
+    }
+    void keyboard_lost() {
+        const auto time = click_.lost(clock_now());
+        auto* x = display();
+        if (!time || !x || dialog_ || !isVisible())
+            return;
+        if (convolver::window::keyboard_holder(x, convolver::window::host_window(x, parent_),
+                                               winId(),
+                                               id_mask()) == convolver::window::Keyboard::free)
+            convolver::window::take_keyboard(x, winId(), *time);
+    }
     // The host closed the editor or replaced the project. The old
     // dialog's answer would be discarded.
     void end_choice() {
@@ -336,8 +669,21 @@ class Window final : public QWidget {
     QLabel* status_ = nullptr;
     QCheckBox* bypass_ = nullptr;
     Explanation* explanation_ = nullptr; // The description, a problem and its explanation.
-    bool showing_ = false;               // refresh() is setting Bypass: not the user's change.
+    Row gain_, mix_;
+    Choice gain_mode_, latency_;
+    QLabel* mix_low_ = nullptr;
+    QLabel* mix_high_ = nullptr;
+    Note* mix_note_ = nullptr;
+    bool showing_ = false; // refresh() is setting a control: not the user's change.
+    static long long clock_now() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
     convolver::window::KeyboardWait wait_;
+    convolver::window::ClickKeyboard click_;
+    QTimer settling_;
     QTimer looking_;
     QPointer<QFileDialog> dialog_;
     bool closed_for_user_ = false; // end_choice() closed the dialog, not the user.
@@ -352,12 +698,13 @@ class Clicks final : public QObject {
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (event->type() == QEvent::MouseButtonPress) {
+        // The second press of a double click too: the window manager gives
+        // the host's window the keyboard at every press.
+        if (event->type() == QEvent::MouseButtonPress ||
+            event->type() == QEvent::MouseButtonDblClick) {
             const auto* widget = qobject_cast<QWidget*>(watched);
             if (widget && widget->window() == &window_)
-                if (auto* x = display())
-                    convolver::window::take_keyboard(
-                        x, window_.winId(), static_cast<const QMouseEvent*>(event)->timestamp());
+                window_.clicked(static_cast<const QMouseEvent*>(event)->timestamp());
         } else if (watched == &window_ &&
                    (event->type() == QEvent::Enter || event->type() == QEvent::WindowActivate)) {
             if (auto* x = display())
@@ -409,6 +756,18 @@ class Notices final : public QAbstractNativeEventFilter {
             // Moved by a resize of the window it is in.
             if (is_above(reinterpret_cast<const xcb_gravity_notify_event_t*>(event)->window))
                 tell_place();
+        } else if (kind == XCB_FOCUS_OUT) {
+            // This window had the keyboard and another has it now: one it
+            // is in (Ancestor) or one elsewhere (Nonlinear). Not a grab (a
+            // menu's list), and not the other things X11 says with this
+            // event: as the window takes the keyboard from one it is in,
+            // with the pointer in it, it is told that the pointer no
+            // longer brings it the keys (Pointer).
+            const auto* lost = reinterpret_cast<const xcb_focus_out_event_t*>(event);
+            if (own_ && lost->event == own_ && lost->mode == XCB_NOTIFY_MODE_NORMAL &&
+                (lost->detail == XCB_NOTIFY_DETAIL_ANCESTOR ||
+                 lost->detail == XCB_NOTIFY_DETAIL_NONLINEAR))
+                window_.keyboard_lost();
         } else if (kind == XCB_REPARENT_NOTIFY) {
             // A window manager put a frame around the host's window, or
             // took it away; or the host moved its window into another.
@@ -488,6 +847,8 @@ int main(int argc, char** argv) {
     }
     // The host's window is an X11 window, on a Wayland desktop too (XWayland).
     qputenv("QT_QPA_PLATFORM", "xcb");
+    starting = &session;
+    qt_says = qInstallMessageHandler(said_by_qt);
     QApplication application(argc, argv);
     // What a screen reader calls the program.
     QApplication::setApplicationName(QStringLiteral("Convolver"));
@@ -524,6 +885,7 @@ int main(int argc, char** argv) {
     // waits for before it shows a tooltip.
     window.setAttribute(Qt::WA_AlwaysShowToolTips);
     window.show();
+    starting = nullptr;
     convolver::window::tell_place(x, window.winId());
     notices.placed(window.winId());
     Clicks clicks(window);
@@ -540,6 +902,10 @@ int main(int argc, char** argv) {
             window.refresh();
         if (update.choice_over)
             window.end_choice();
+        if (update.refused)
+            window.refused();
+        if (update.say)
+            window.say();
     });
     session.shown_in_host(window.needs());
     return QApplication::exec();

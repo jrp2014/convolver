@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// PLUG-112 (a prototype): the plug-in's side of its window program on Linux.
+// PLUG-112, VST3-13: the plug-in's side of its window program on Linux.
 // The plug-in starts the program directly (posix_spawn, no shell) from the
 // folder its own library is in, gives it the X11 window to fill (the
 // plug-in's holder in the host's window, holder.hpp) and one end of a
@@ -16,18 +16,21 @@
 #include <string>
 #include <string_view>
 #include <sys/types.h>
+#include <vector>
 
 namespace convolver::window {
 // The folder of the library or program that holds `address` (a function or
 // an object of it), as the dynamic linker names it; empty when it cannot say.
 std::string module_folder(const void* address);
-// The window program to start from `folder`: "convolver-window-" and a
-// face's name. The prototype has three faces and no chosen one, so the
-// environment's CONVOLVER_WINDOW_FACE names the face to use (lower-case
-// letters and digits only, so it can name no other folder's program);
-// without it, the first of qt6, gtk4 and web that is there. Empty when the
-// folder has no such program.
-std::string face_program(const std::string& folder);
+// The window programs in `folder`, in the order to try them: each is
+// "convolver-window-" and a face's name. Qt 6's first, then GTK 4's: the
+// plug-in starts the next when one shows that it cannot run here (its
+// toolkit is not installed, say). The environment's CONVOLVER_WINDOW_FACE
+// names the faces to use in their place, in its order and with commas
+// between (lower-case letters and digits only, so it can name no other
+// folder's program): one name means that face or none. Only programs that
+// are there are listed; empty when the folder has none.
+std::vector<std::string> face_programs(const std::string& folder);
 
 // The longest stop() keeps the host's UI thread: a killed process ends in
 // well under a millisecond, unless something holds it (a debugger attached

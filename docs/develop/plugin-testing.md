@@ -684,7 +684,7 @@ checking the new release, record its digest in that file
 ([caches](ci.md#action-versions-and-dependency-caches)). The
 workflow's `sanitizers` job (CI-36) runs three Debug builds with Clang on
 Linux side by side (the third is the
-[Linux window prototype](build.md#the-linux-window-prototype) with its
+[Linux window](build.md#the-linux-window-prototype) with its
 `window` tests, under ASan and UBSan): every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an
 instrumented bundle, so they do not run there, and `vst3.load_timing` skips

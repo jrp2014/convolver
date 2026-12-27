@@ -152,13 +152,14 @@ from the filter.
    very start of the project. Make sure the clip has no fade in or out; some
    hosts add a short one to new clips (REAPER: select it, *Item properties*,
    set both fades to 0).
-3. Add Convolver to the track as an effect. On macOS and Windows its window
-   opens and shows the status; on Linux the host shows its generic controls,
-   with a read-only **Status**.
-4. In Convolver's window, choose **Choose Filter** > **Choose File…** and pick
+3. Add Convolver to the track as an effect. Its window opens and shows
+   the status; where it has none (on Linux without Qt 6 or GTK 4) the
+   host shows its generic controls, with a read-only **Status**.
+4. In Convolver's window, choose **Choose Filter** > **Choose File…**
+   (on Linux, **Choose Filter…**) and pick
    `examples/first-use/stereo/filter.cfg`. The window shows 48000 Hz,
    `2 in → 2 out` and Active, and Status reads
-   `Filter loaded: 48000 Hz, 2 in, 2 out.` Without the window (Linux), load `examples/first-use/stereo/first-use-stereo.vstpreset` from
+   `Filter loaded: 48000 Hz, 2 in, 2 out.` Without the window, load `examples/first-use/stereo/first-use-stereo.vstpreset` from
    the host's preset menu instead (REAPER: the **+** button beside the
    preset menu, then the item that imports a VST preset file); the Status
    is the same.
@@ -209,7 +210,7 @@ refused (some hosts keep it running after the transport stops, and then
 refuse it as above): it is kept and plays silence until the host's
 settings suit it. So is a preset from the
 host's preset menu, whether the host plays or not, the only way without the
-window (Linux): loading
+window: loading
 `examples/echo-44100-stereo/echo-44100-stereo.vstpreset` replaces the stereo
 filter, Status reads Mismatch (`Silent, waiting for 44100 Hz: the host
 runs at 48000 Hz.`), and a render is silent, so `--compare` prints

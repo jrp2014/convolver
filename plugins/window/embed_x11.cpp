@@ -110,6 +110,41 @@ Keyboard keyboard_holder(Display* display, Window host, Window own, unsigned lon
     return made_by_this_process(display, with) ? Keyboard::leaving : Keyboard::another;
 }
 
+void recover_click(Display* display, Window parent, Window own, unsigned long id_mask) {
+    Window focus = 0;
+    int revert = 0;
+    if (!accepted(display, [&] { XGetInputFocus(display, &focus, &revert); }) || focus <= 1 ||
+        focus == own)
+        return;
+
+    // REAPER's proxy is a 1x1 child of the FX window. Checking just the
+    // connection would also match the main window and every other chain.
+    const Window host = host_window(display, parent);
+    if ((focus & ~id_mask) != (host & ~id_mask))
+        return;
+    Window root = 0, above = 0, *children = nullptr;
+    unsigned int count = 0;
+    XWindowAttributes attributes{};
+    if (!accepted(display,
+                  [&] {
+                      XGetWindowAttributes(display, focus, &attributes);
+                      XQueryTree(display, focus, &root, &above, &children, &count);
+                      if (children)
+                          XFree(children);
+                  }) ||
+        above != host || attributes.width != 1 || attributes.height != 1)
+        return;
+
+    // The original press predates the host's last move. X ignores that
+    // time without reporting an error. Recheck before using CurrentTime.
+    accepted(display, [&] {
+        Window still = 0;
+        XGetInputFocus(display, &still, &revert);
+        if (still == focus)
+            XSetInputFocus(display, own, RevertToParent, CurrentTime);
+    });
+}
+
 void resize_in_host(Display* display, Window own, unsigned width, unsigned height) {
     if (width && height)
         accepted(display, [&] { XMoveResizeWindow(display, own, 0, 0, width, height); });

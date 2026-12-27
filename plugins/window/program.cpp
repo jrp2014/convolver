@@ -200,20 +200,26 @@ std::string module_folder(const void* address) {
     return slash == std::string::npos ? std::string() : path.substr(0, slash);
 }
 
-std::string face_program(const std::string& folder) {
+std::vector<std::string> face_programs(const std::string& folder) {
+    std::vector<std::string> found;
     if (folder.empty())
-        return {};
+        return found;
     const std::string stem = folder + "/convolver-window-";
-    if (const char* named = std::getenv("CONVOLVER_WINDOW_FACE"); named && *named) {
-        const std::string face = named;
+    std::string faces = "qt6,gtk4";
+    if (const char* named = std::getenv("CONVOLVER_WINDOW_FACE"); named && *named)
+        faces = named;
+    for (std::size_t from = 0; from <= faces.size();) {
+        const std::size_t comma = std::min(faces.find(',', from), faces.size());
+        const std::string face = faces.substr(from, comma - from);
+        from = comma + 1;
         const bool plain =
+            !face.empty() &&
             face.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789") == std::string::npos;
-        return plain && is_program(stem + face) ? stem + face : std::string();
+        if (plain && is_program(stem + face) &&
+            std::find(found.begin(), found.end(), stem + face) == found.end())
+            found.push_back(stem + face);
     }
-    for (const char* face : {"qt6", "gtk4", "web"})
-        if (is_program(stem + face))
-            return stem + face;
-    return {};
+    return found;
 }
 
 std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent,

@@ -27,6 +27,19 @@ using namespace Steinberg::Vst;
 namespace {
 constexpr std::size_t max_controller_state = 4096; // Name, identity and headers fit easily.
 
+// PLUG-131: Gain in decibels as the processor reads it (gain_db()): a host
+// that keeps normalized values as float gives 0 dB back as 7e-7 dB, and
+// that is 0 dB in every window's box as it is in what plays.
+class GainParameter final : public RangeParameter {
+  public:
+    GainParameter()
+        : RangeParameter(STR16("Gain"), gain_id, STR16("dB"), min_gain_db, max_gain_db, 0, 0,
+                         ParameterInfo::kCanAutomate, kRootUnitId, STR16("Gain")) {}
+    ParamValue toPlain(ParamValue normalized) const override {
+        return gain_db(normalized);
+    }
+};
+
 // A one-step SDK parameter keeps the published normalized/plain conversion
 // and Off/On display. Hosts can also enter those words or the digits 0 and 1.
 class BypassParameter final : public Parameter {
@@ -137,9 +150,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown* context) try {
         // VST3-4: the settings first, as generic host views list them in
         // this order (the Audio Unit lists the same).
         // PLUG-44: short titles for control surfaces and narrow host displays.
-        auto* gain =
-            new RangeParameter(STR16("Gain"), gain_id, STR16("dB"), min_gain_db, max_gain_db, 0, 0,
-                               ParameterInfo::kCanAutomate, kRootUnitId, STR16("Gain"));
+        auto* gain = new GainParameter;
         gain->setPrecision(1);
         parameters.addParameter(gain);
         // PLUG-10: not automatable, as Latency; Estimated may need time to
