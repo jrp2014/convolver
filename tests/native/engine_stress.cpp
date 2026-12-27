@@ -630,9 +630,8 @@ void soak(double seconds, std::uint32_t seed) {
         }
         // The comparison starts once a whole filter's length has played.
         if (!checked)
-            throw std::runtime_error("soak: ended before any output was compared with the "
-                                     "reference; give --soak more than " +
-                                     std::to_string(span / rate) + " seconds");
+            throw std::runtime_error("soak: no callback compared with the reference at latency " +
+                                     std::to_string(latency) + " frames. Increase --soak.");
         std::sort(times.begin(), times.end());
         const auto at = [&](double q) {
             return times[std::min(times.size() - 1,
