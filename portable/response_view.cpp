@@ -552,12 +552,14 @@ std::string decay_finding(const PairResponse& p, int sample_rate) {
         const auto& db = p.decay_db[0];
         const auto below = std::ranges::find_if(db, [](float v) { return !(v > -60); });
         if (curve.range_db.value_or(0) >= 60 && below != db.begin() && below != db.end()) {
-            const auto n = static_cast<double>(below - db.begin());
+            const auto n = static_cast<std::size_t>(below - db.begin());
+            const auto frame_of = [&](std::size_t k) {
+                return static_cast<double>(decay_curve_frame(k, curve.limit_frames, db.size()));
+            };
             const double before = *(below - 1);
             // To -inf from one point to the next, it crosses at the last.
             const double part = std::isfinite(*below) ? (before + 60) / (before - *below) : 0;
-            const double frame = (n - 1 + part) * static_cast<double>(curve.limit_frames - 1) /
-                                 static_cast<double>(db.size() - 1);
+            const double frame = frame_of(n - 1) + part * (frame_of(n) - frame_of(n - 1));
             const double fall = frame - static_cast<double>(p.first_arrival_frame);
             if (fall > 0)
                 return "Fades by 60 dB in " + words(fall / sample_rate) + ".";
