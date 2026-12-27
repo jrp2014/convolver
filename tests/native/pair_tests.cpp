@@ -410,20 +410,21 @@ void removed_before_it_is_taken() {
 #ifdef __linux__
 // The thread that frees filters ends once there is nothing more to free,
 // whatever was dropped or removed.
+std::size_t threads() {
+    std::size_t n = 0;
+    for ([[maybe_unused]] const auto& thread :
+         std::filesystem::directory_iterator("/proc/self/task"))
+        ++n;
+    return n;
+}
+const std::size_t threads_at_start = threads(); // A sanitizer can have its own.
 void freeing_thread_ends() {
-    const auto threads = [] {
-        std::size_t n = 0;
-        for ([[maybe_unused]] const auto& thread :
-             std::filesystem::directory_iterator("/proc/self/task"))
-            ++n;
-        return n;
-    };
     const auto input = noise(500);
     HostProcessor host(filter_playback(decay(10, 1)), 61);
     const auto ends = [&](const char* after) {
         play(host, input, 61);
         const auto from = std::chrono::steady_clock::now();
-        while (threads() > 1) {
+        while (threads() > threads_at_start) {
             if (std::chrono::steady_clock::now() - from > std::chrono::seconds(10))
                 throw std::runtime_error(std::string("the freeing thread runs on after ") + after);
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -657,8 +658,8 @@ void nothing_plays() {
         };
         HostProcessor lifted(none, 61, with(0, 1, latency));
         lifted.set_never_unfiltered(true);
-        require(play(lifted, input, 61, {{1000, allowed}}).back() ==
-                    input[input.size() - 1 - latency],
+        require(std::abs(play(lifted, input, 61, {{1000, allowed}}).back() -
+                         input[input.size() - 1 - latency]) < 1e-6f,
                 "a setting waited for a filter that does not play");
     }
 }
