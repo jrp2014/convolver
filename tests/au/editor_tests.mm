@@ -2388,8 +2388,7 @@ void response_workspace() {
     require(!response.plot.hidden && response.routingTable.enclosingScrollView.hidden &&
                 [response.plot.accessibilityLabel hasPrefix:@"Frequency response, In 1 to"] &&
                 [response.headlineField.stringValue hasPrefix:@"Out 1: "] &&
-                response.captionField.stringValue.length > 0 &&
-                !response.speakerMenu.superview.hidden,
+                response.captionField.hidden && response.moreButton.superview.window != nil,
             "the plot and its words: " + text(response.plot.accessibilityLabel) + " / " +
                 text(response.headlineField.stringValue));
     // VoiceOver's audio graph: one series a drawn curve.
@@ -2540,7 +2539,6 @@ void response_workspace() {
         require(NSWidth(view.frame) == 760 && NSHeight(view.frame) == NSHeight(opened) + 200 &&
                     std::abs(NSWidth(response.plot.frame) - NSWidth(plot_opened) - 200) < 1 &&
                     NSHeight(response.plot.frame) > NSHeight(plot_opened) + 150 &&
-                    response.optionsMenu.superview == response.plotShowsMenu.superview &&
                     !response.optionsMenu.hidden,
                 "resizing: at 760, view " + text(NSStringFromRect(view.frame)) + ", plot " +
                     text(NSStringFromRect(response.plot.frame)));
@@ -2569,8 +2567,7 @@ void response_workspace() {
         // Narrower than the least: laid out at 560 points; the frame stays
         // the host's.
         [view takeSize:NSMakeSize(300, NSHeight(view.frame)) user:NO];
-        require(NSWidth(view.frame) == 300 &&
-                    response.optionsMenu.superview == response.plotShowsMenu.superview,
+        require(NSWidth(view.frame) == 300 && NSWidth(response.optionsMenu.frame) > 0,
                 "resizing: at 300 points, view " + text(NSStringFromRect(view.frame)) +
                     ", held by " +
                     text([view constraintsAffectingLayoutForOrientation:

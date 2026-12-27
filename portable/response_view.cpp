@@ -365,6 +365,10 @@ std::string smoothing_title(Smoothing s) {
     return std::string(words::smoothing) + " " + smoothing_name(s);
 }
 
+std::string plot_shows_title(bool only) {
+    return std::string(words::plot_shows) + " " + (only ? filter_only : effective_response);
+}
+
 std::vector<double> dash_pattern(LineDash d) {
     switch (d) {
     case LineDash::solid:
@@ -533,6 +537,55 @@ ResponseSource response_source(const ResponseAnalysis::Answer& answer, const Hos
     return s;
 }
 
+std::string decay_finding(const PairResponse& p, int sample_rate) {
+    const auto& curve = p.decay[0];
+    const std::size_t t20 = 1, t30 = 2;
+    // A decay in words: "1.9 s", "0.38 s", "45.0 ms".
+    const auto words = [](double s) {
+        return s < 0.0995 ? seconds(s) : number(s, s < 0.995 ? 2 : 1) + " s";
+    };
+    const auto given = curve.times[t30].seconds ? t30 : t20;
+    if (const auto& time = curve.times[given].seconds) {
+        // The curve's points as the Decay view plots them. It always falls
+        // away at its own end, so it counts only where the filter itself
+        // falls by 60 dB before that end or its noise floor (range_db).
+        const auto& db = p.decay_db[0];
+        const auto below = std::ranges::find_if(db, [](float v) { return !(v > -60); });
+        if (curve.range_db.value_or(0) >= 60 && below != db.begin() && below != db.end()) {
+            const auto n = static_cast<double>(below - db.begin());
+            const double before = *(below - 1);
+            // To -inf from one point to the next, it crosses at the last.
+            const double part = std::isfinite(*below) ? (before + 60) / (before - *below) : 0;
+            const double frame = (n - 1 + part) * static_cast<double>(curve.limit_frames - 1) /
+                                 static_cast<double>(db.size() - 1);
+            const double fall = frame - static_cast<double>(p.first_arrival_frame);
+            if (fall > 0)
+                return "Fades by 60 dB in " + words(fall / sample_rate) + ".";
+        }
+        return "Estimated decay time " + words(*time) + ", from the first " +
+               number(-decay_intervals[given].lower_db, 0) + " dB of the fade.";
+    }
+    const std::string none = "No reliable decay time: ";
+    switch (curve.times[t20].issue) {
+    case DecayIssue::coverage:
+        return none + "the level falls in steps, as separate echoes do.";
+    case DecayIssue::linearity:
+        return none + "the fade is not steady.";
+    case DecayIssue::end:
+        return none + "noise or a cut-off near the end may shape the fade.";
+    case DecayIssue::none:
+    case DecayIssue::silent:
+    case DecayIssue::range:
+    case DecayIssue::incomplete:
+    case DecayIssue::band:
+        break;
+    }
+    // Too short a fade. The end of the filter stopped it, unless noise did.
+    if (curve.noise_floor == NoiseFloor::found)
+        return none + "the fade meets the filter's noise before it has faded far enough.";
+    return none + "the filter ends before it has faded far enough.";
+}
+
 ResponseContent response_content(const ResponseSource& source, const ResponseChoices& choices) {
     ResponseContent c;
     c.view = choices.view;
@@ -540,7 +593,8 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     using State = ResponseAnalysis::State;
     switch (source.state) {
     case State::none:
-        c.message = "The filter's response appears here once a filter plays.";
+        c.message = "The filter's response appears here once one is loaded.";
+        c.nothing = true;
         return c;
     case State::analysing:
         c.message = "Analysing " +
@@ -569,25 +623,43 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
     else
         c.caption =
             "As each speaker receives it, at the gain it plays at (" + level(source.gain_db) + ").";
-    // The room the caption keeps: its words with the longest sentence Mix
-    // or Bypass can add, with figures wider than any it shows, so neither
-    // moves what is under it.
-    const std::string caption_without_mix = c.caption;
+    // What is heard, where it is not what the plot shows. A Gain mode's
+    // figure is pending for a moment only and the Gain row says so, so it
+    // brings no words into the first view.
+    std::string differs;
     if (source.bypass)
-        c.caption += " Bypass is on: this is what plays when Bypass is off.";
+        differs = "Bypass is on: this is what plays when Bypass is off.";
     else if (source.mix_applies && source.mix < 1) {
         const auto percent = number(source.mix * 100, 0) + "%";
-        c.caption += source.mix <= 0
-                         ? " At Mix 0%, you hear only the dry signal."
-                         : " At Mix " + percent + ", you hear this at " +
-                               level(20 * std::log10(source.mix)) + " plus the dry signal at " +
-                               level(20 * std::log10(1 - source.mix)) + ".";
+        differs = source.mix <= 0
+                      ? "At Mix 0%, you hear only the dry signal."
+                      : "At Mix " + percent + ", you hear this at " +
+                            level(20 * std::log10(source.mix)) + " plus the dry signal at " +
+                            level(20 * std::log10(1 - source.mix)) + ".";
+    }
+    // Routing is the routes as designed whichever Plot shows.
+    if (prefs.filter_only && c.view != ResponseView::routing)
+        c.heard = c.caption;
+    if (!differs.empty()) {
+        c.caption += " " + differs;
+        // With figures wider than any it shows, so that moving Mix moves
+        // nothing.
+        c.heard_room = c.heard + (c.heard.empty() ? "" : " ") +
+                       "At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
+                       "\u221240.0 dB.";
+        c.heard += (c.heard.empty() ? "" : " ") + differs;
+    } else {
+        c.heard_room = c.heard;
     }
     if (shown.pairs_left_out)
         c.left_out = std::to_string(shown.pairs_left_out) +
                      " more input and output pairs are not analysed: the window shows the "
                      "first " +
                      std::to_string(shown.pairs.size()) + ".";
+    // What is missing from the plot is said beside it.
+    if (!c.left_out.empty())
+        for (auto* words : {&c.heard, &c.heard_room})
+            *words += (words->empty() ? "" : "\n") + c.left_out;
 
     // The inputs that reach an output, and the chosen one.
     std::vector<std::size_t> inputs;
@@ -982,6 +1054,18 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             c.finding.headline =
                 headed(view_summary(summary_of(selected), c.view), selected, label(c.output));
             interpret(c.finding, c.view, selected, levels[c.output], cells, rate);
+            if (c.view == ResponseView::decay) {
+                // PLUG-119: the figures move behind More, whole. Headed by
+                // the speaker only where there is another to tell it from.
+                c.finding.more.push_back(std::move(c.finding.headline));
+                auto words = decay_finding(selected, shown.sample_rate);
+                if (c.legend.size() > 1) {
+                    words[0] =
+                        static_cast<char>(std::tolower(static_cast<unsigned char>(words[0])));
+                    words.insert(0, label(c.output) + ": ");
+                }
+                c.finding.headline = std::move(words);
+            }
         }
         // At another smoothing than the standard 1/6 octave, the standard
         // reading first, behind More, as the command line gives it.
@@ -1026,13 +1110,10 @@ ResponseContent response_content(const ResponseSource& source, const ResponseCho
             }
         }
     }
-    {
-        auto room = c;
-        room.caption = caption_without_mix +
-                       " At Mix 100%, you hear this at \u221240.0 dB plus the dry signal at "
-                       "\u221240.0 dB.";
-        c.caption_room = caption_text(room);
-    }
+    // What the view leaves out, last behind More. Frequency's is its
+    // smoothing, which the finding names.
+    if (!c.note.empty() && c.view != ResponseView::frequency)
+        c.finding.more.push_back(c.note);
     return c;
 }
 
@@ -1178,24 +1259,6 @@ std::optional<std::size_t> curve_at(const PlotPanel& panel, double x, double y_f
     return nearest;
 }
 
-double level_fraction(float magnitude) {
-    if (!(magnitude > 0))
-        return 0;
-    const double db = 20 * std::log10(static_cast<double>(magnitude));
-    return std::clamp(1 - db / level_floor_db, 0.0, 1.0);
-}
-
-double level_fraction(const HostOutputMeter& meter) {
-    return meter.peak > 0 ? level_fraction(meter.level) : 0;
-}
-
-std::string speaker_level(const OutputMeterContent& meters, std::size_t output) {
-    if (output >= meters.rows.size() ||
-        meters.rows[output].name != "Out " + std::to_string(output + 1))
-        return "";
-    return meters.rows[output].level;
-}
-
 std::string copy_data(const ResponseContent& c) {
     std::string out = c.caption + "\n";
     if (c.view == ResponseView::routing) {
@@ -1240,6 +1303,8 @@ std::string copy_data(const ResponseContent& c) {
         }
     }
     if (c.view == ResponseView::decay && !c.decay_times.empty()) {
+        if (!c.summary.empty()) // PLUG-119: each speaker's figures, whole.
+            out += "\nDecay\n" + c.summary + "\n";
         out += "\nDecay times by band\n";
         for (const auto& line : c.decay_times)
             out += line + "\n";
@@ -1255,6 +1320,8 @@ std::vector<PlotMenuItem> plot_menu(const ResponseContent& c, const ResponsePref
     const bool plot = c.message.empty();
     const bool frequency = plot && c.view == ResponseView::frequency;
     return {
+        {PlotOption::shows, plot_shows_title(p.filter_only), false,
+         plot && c.view != ResponseView::routing},
         {PlotOption::smoothing, smoothing_title(p.smoothing), false, frequency},
         {PlotOption::cursor, words::show_cursor, p.cursor, plot && c.view != ResponseView::routing},
         {PlotOption::paths, words::show_paths, p.paths, frequency && c.paths_available},

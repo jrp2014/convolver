@@ -44,6 +44,7 @@ enum Control : int {
     message,
     problem_fix,
     problem_fix_copied,
+    problem_example,   // PLUG-119: Try an Example, beside Choose File… with nothing loaded.
     description = 120, // The filter in one line.
     watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
     show_label = 130,  // "Show:" before the bar.
@@ -57,13 +58,14 @@ enum Control : int {
     // Details: which instance this is; then Host and signal (audio_heading,
     // audio_rows) and Technical details (reference_toggle on).
     title = 150,
-    // EDGE-2 step 7: Response (portable/response_view.hpp): View and Input,
-    // Scale (Impulse) and Show Bands (Decay); the plot, or the Routing
-    // table in its place, and the cursor's line; Plot shows and the Plot
-    // options menu's button (PLUG-111: its items are PlotCommand); the caption;
-    // the finding (its headline, Try, the advisory, More about this filter);
-    // Decay times by band; the selected speaker with its level. The legend's
-    // radio buttons are response_legend_first + i, in the legend's order.
+    // EDGE-2 step 7, PLUG-119: Response (portable/response_view.hpp): View
+    // and Input, Scale (Impulse) and Show Bands (Decay), and the Plot
+    // options menu's button (PLUG-111: its items are PlotCommand); the plot,
+    // or the Routing table in its place, and the cursor's line; the caption,
+    // while what is heard differs from the plot; the finding (its headline,
+    // Try, the advisory); More about this filter and Decay times by band.
+    // The legend's radio buttons, which select the speaker, are
+    // response_legend_first + i, in the legend's order.
     response_view_label = 160,
     response_view,
     response_input_label,
@@ -74,8 +76,6 @@ enum Control : int {
     response_plot,
     response_routing,
     response_cursor,
-    response_shows_label,
-    response_shows,
     response_options,
     response_copied,
     response_caption,
@@ -86,17 +86,18 @@ enum Control : int {
     response_more,
     response_decay_toggle,
     response_decay,
-    response_speaker_label,
-    response_speaker,
-    response_level,
     // PLUG-110: the panes (pane_class): the body, holding everything under
     // the top line, and the workspace in it, holding Response, Speakers
     // and Details; each holds a sheet with its controls, which scrolling
     // moves.
-    body_pane = 195,
+    body_pane = 193,
     workspace_pane,
     body_sheet,
     workspace_sheet,
+    // PLUG-119: the cues over the workspace's top and bottom edges, each
+    // shown while it has more beyond that edge.
+    more_above,
+    more_below,
     // The settings: Gain, Gain mode, Mix and Latency, each with
     // setting_stride identifiers from settings + setting_stride * i: its
     // label, its trackbar or list, its value (a typed box, the note under
@@ -133,13 +134,15 @@ enum MenuCommand : int {
 
 // PLUG-111: Plot options' menu's commands, which the window also takes as
 // WM_COMMAND (so a test need not open the menu): the smoothings from
-// plot_smoothing_first in smoothings order, Show Cursor, Show Paths and
-// Copy Data. A greyed item's command does nothing.
+// plot_smoothing_first in smoothings order, Show Cursor, Show Paths, Copy
+// Data, and Plot shows' two (PLUG-119). A greyed item's command does nothing.
 enum PlotCommand : int {
     plot_smoothing_first = 1200,
     plot_cursor = 1210,
     plot_paths,
     plot_copy,
+    plot_effective,
+    plot_filter_only,
 };
 
 // Timers: the report twice a second while the window is on screen, and the

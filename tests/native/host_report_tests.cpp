@@ -548,7 +548,7 @@ void cases() {
         auto b = facts(stereo);
         b.bypassed = true;
         const auto dry_report = host_report(dry, b);
-        const auto dry_content = view::window_content(&dry_report, true, true);
+        const auto dry_content = view::window_content(&dry_report, true, view::Examples::listed);
         require(!dry_content.message_shown() && dry_report.plays.empty() &&
                     dry_report.status.text == "Bypassed: the input plays unfiltered." &&
                     contains(diagnostics_text(dry_report, "", std::nullopt),
@@ -560,7 +560,7 @@ void cases() {
         auto xb = facts(two_to_four);
         xb.bypassed = true;
         const auto xover_report = host_report(silent_filter, xb);
-        require(view::window_content(&xover_report, true, true).message_shown() &&
+        require(view::window_content(&xover_report, true, view::Examples::listed).message_shown() &&
                     contains(xover_report.plays, "The outputs are silent"),
                 "crossover bypass message: " + xover_report.plays);
 
@@ -569,10 +569,11 @@ void cases() {
         auto ub = facts(std::nullopt);
         ub.bypassed = true;
         const auto unknown_report = host_report(unknown, ub);
-        require(view::window_content(&unknown_report, true, true).message_shown() &&
-                    contains(unknown_report.plays, "No filter is applied") &&
-                    contains(unknown_report.plays, "bypass"),
-                "unknown-host bypass message: " + unknown_report.plays);
+        require(
+            view::window_content(&unknown_report, true, view::Examples::listed).message_shown() &&
+                contains(unknown_report.plays, "No filter is applied") &&
+                contains(unknown_report.plays, "bypass"),
+            "unknown-host bypass message: " + unknown_report.plays);
     }
 
     // The Audio facts, in plain words, and the reference lines.
@@ -921,7 +922,7 @@ void cases() {
     require(fact(rr, "Host sample rate").problem &&
                 fact(rr, "Host sample rate").note == "the refused file is for 48000 Hz",
             "refused rate: " + fact(rr, "Host sample rate").note);
-    const auto window = view::window_content(&rr, true, true);
+    const auto window = view::window_content(&rr, true, view::Examples::listed);
     require(rr.status.status == HostStatus::load_failed && window.status_name == "Active" &&
                 window.problem == rr.problem && !window.problem.empty() &&
                 window.fix == "Choose a filter made for 44100 Hz." &&
@@ -934,11 +935,12 @@ void cases() {
             "the badge, refusal and first remedy: " + window.status_name + " / " + window.problem +
                 " / " + window.fix);
     const auto new_rate = host_report(refused, facts(HostLayout{48000, 2, 2}));
-    require(view::window_content(&new_rate, true, true).fix.find("Try the filter again") !=
-                std::string::npos,
+    require(view::window_content(&new_rate, true, view::Examples::listed)
+                    .fix.find("Try the filter again") != std::string::npos,
             "the refused rate now fits");
     const auto new_buses = host_report(refused, facts(HostLayout{48000, 4, 4}));
-    require(view::window_content(&new_buses, true, true).fix == "Choose a filter for 4 in, 4 out.",
+    require(view::window_content(&new_buses, true, view::Examples::listed).fix ==
+                "Choose a filter for 4 in, 4 out.",
             new_buses.refusal_advice);
     // DIAG-39: on a mono track, a mono filter, or a stereo track for a stereo
     // one (GarageBand has no routing settings); with the cause.
@@ -952,7 +954,7 @@ void cases() {
     } catch (const std::invalid_argument&) {
     }
     const auto mono_track = host_report(on_mono, facts(mono_layout));
-    const auto mono_window = view::window_content(&mono_track, true, true);
+    const auto mono_window = view::window_content(&mono_track, true, view::Examples::listed);
     require(mono_window.fix ==
                     "Choose a mono filter for this mono track, or put Convolver on a stereo "
                     "track." &&
@@ -968,7 +970,7 @@ void cases() {
     } catch (const std::invalid_argument&) {
     }
     const auto six_report = host_report(six_on_mono, facts(mono_layout));
-    require(view::window_content(&six_report, true, true).fix ==
+    require(view::window_content(&six_report, true, view::Examples::listed).fix ==
                 "Choose a mono filter for this mono track.",
             "a six-channel file on a mono track: " + six_report.refusal_advice);
     // Once the host's settings change, the remedy answers them, and the
@@ -976,14 +978,14 @@ void cases() {
     // details (the independent review of DIAG-39).
     for (const auto& now : {HostLayout{48000, 2, 2}, HostLayout{44100, 1, 1}}) {
         const auto changed = host_report(on_mono, facts(now));
-        const auto cw = view::window_content(&changed, true, true);
+        const auto cw = view::window_content(&changed, true, view::Examples::listed);
         require(cw.cause.empty() && !cw.fix.empty() &&
                     contains(cw.reference.front().second, "Cause: "),
                 "a channel refusal after the host changed: " + cw.fix + " / " + cw.cause);
     }
     const auto shown = [](const HostFilter& filter, const HostLayout& now) {
         const auto report = host_report(filter, facts(now));
-        return view::window_content(&report, true, true);
+        return view::window_content(&report, true, view::Examples::listed);
     };
     // DIAG-41: also when the new settings still refuse the filter. A
     // four-channel filter refused on a stereo track, which then becomes
@@ -1088,7 +1090,7 @@ void cases() {
                 "Could not load “Alternative.vstpreset”.",
             "the refusal must name the file that was chosen");
     const auto unknown = host_report(refused, facts(std::nullopt));
-    const auto waiting_badge = view::window_content(&unknown, true, true);
+    const auto waiting_badge = view::window_content(&unknown, true, view::Examples::listed);
     require(waiting_badge.status_name == "Waiting for host" &&
                 waiting_badge.tone == view::StatusTone::plain &&
                 waiting_badge.message_tone() == view::StatusTone::failure,
@@ -1120,7 +1122,7 @@ void cases() {
         } catch (const std::invalid_argument&) {
         }
         const auto report = host_report(playing, facts(track));
-        const auto window_list = view::window_content(&report, true, true);
+        const auto window_list = view::window_content(&report, true, view::Examples::listed);
         require(
             window_list.filter_note() == "Could not load “echo-44100-stereo/filter.cfg”.\n"
                                          "Still playing “echo-48000-stereo/filter.cfg”\n"
@@ -1189,7 +1191,7 @@ void cases() {
         same.reject(HostFailureKind::filter_file, unreadable,
                     HostRequest{HostFilterSource::file, "/Users/me/Downloads/filter.cfg"});
         const auto r1 = host_report(same, facts(stereo));
-        const auto w1 = view::window_content(&r1, true, true);
+        const auto w1 = view::window_content(&r1, true, view::Examples::listed);
         require(r1.filter_note() == "Could not load “Downloads/filter.cfg”.\n"
                                     "Still playing “Convolver/filter.cfg”." &&
                     r1.plays.empty() && w1.cause == unreadable.cause && w1.fix == unreadable.fix &&
@@ -1279,12 +1281,13 @@ void cases() {
                         "The filter “room.cfg” is still selected.",
                 "stopped after refusal");
         const auto rb = host_report(unreadable, bypassed);
-        require(view::window_content(&rb, true, true).status_name == "Bypassed" &&
+        require(view::window_content(&rb, true, view::Examples::listed).status_name == "Bypassed" &&
                     !contains(rb.filter_note(), "Still playing"),
                 "refused while bypassed");
         unreadable.fail_activation(nullptr);
         const auto silent = host_report(unreadable, bypassed);
-        require(view::window_content(&silent, true, true).status_name == "Load failed" &&
+        require(view::window_content(&silent, true, view::Examples::listed).status_name ==
+                        "Load failed" &&
                     contains(silent.plays, "plays silence"),
                 "the retained filter cannot start");
         require(has_fact(ru, "Host audio settings") && !has_fact(ru, "Host sample rate") &&
@@ -1840,7 +1843,7 @@ void wider_inputs() {
     HostFilter failed(8);
     failed.reject(HostFailureKind::filter_file, {.problem = "The filter file could not be read."});
     const auto rf = host_report(failed, facts(six, {0, .5}));
-    require(view::window_content(&rf, true, true).status_name == "Load failed" &&
+    require(view::window_content(&rf, true, view::Examples::listed).status_name == "Load failed" &&
                 rf.mix_note ==
                     "A load failed and no filter is kept, so there is no dry signal: Mix "
                     "has no effect, and bypass plays silence." &&
@@ -1968,7 +1971,7 @@ void awaiting_validation() {
                     HostRequest{HostFilterSource::file, "/filters/broken.wav"});
     r = host_report(restored, facts(placeholder));
     s = host_status(restored, placeholder, true, {});
-    require(view::window_content(&r, true, true).status_name == "Mismatch" &&
+    require(view::window_content(&r, true, view::Examples::listed).status_name == "Mismatch" &&
                 r.filter_note() == "Could not load “broken.wav”." &&
                 reference(r, "Refused file") == "/filters/broken.wav (request 2 in the log)" &&
                 s.status == HostStatus::load_failed &&
@@ -1993,7 +1996,7 @@ void awaiting_validation() {
         g.reject(HostFailureKind::filter_file, {.problem = "The file could not be read."},
                  HostRequest{HostFilterSource::file, "/filters/broken.wav"});
         const auto gr = host_report(g, facts(placeholder));
-        const auto window = view::window_content(&gr, true, true);
+        const auto window = view::window_content(&gr, true, view::Examples::listed);
         require(g.waiting() && window.status_name == "Waiting for host" &&
                     window.tone == view::StatusTone::plain &&
                     window.message_tone() == view::StatusTone::failure,
@@ -2301,8 +2304,9 @@ void output_routes() {
     {
         // Both editors derive the workspace button from the displayed rows.
         const auto workspace = [](const HostReport& report) {
-            const auto rows =
-                view::speakers_content(view::window_content(&report, true, true), {}).rows;
+            const auto rows = view::speakers_content(
+                                  view::window_content(&report, true, view::Examples::listed), {})
+                                  .rows;
             return std::string(
                 view::workspace_name(view::Workspace::speakers, view::speakers_named(rows)));
         };
@@ -2593,7 +2597,7 @@ void bypass_follows_status() {
         all.push_back({"no filter", host_report(empty, bypassed(stereo)), false});
     }
     for (const auto& [name, report, silent] : all) {
-        const auto c = view::window_content(&report, true, true);
+        const auto c = view::window_content(&report, true, view::Examples::listed);
         const auto status = report.status.text;
         const bool status_silent = contains(status, "ilent") || contains(report.plays, "silence") ||
                                    contains(report.plays, "silent");
@@ -2941,7 +2945,7 @@ void window_warnings() {
         HostState{zeros}, stereo, [](const HostPlayback&) {},
         HostRequest{HostFilterSource::file, "/filters/zeros.wav"});
     const auto sr = host_report(silent, facts(stereo));
-    const auto sw = view::window_content(&sr, true, true);
+    const auto sw = view::window_content(&sr, true, view::Examples::listed);
     // DIAG-40: its status is Silent, not Active.
     require(sw.status_name == "Silent" && sr.status.status == HostStatus::silent &&
                 sw.tone == view::StatusTone::warning &&
@@ -2958,7 +2962,7 @@ void window_warnings() {
     const auto half_silent = host_report(silent, facts(stereo, HostSettings{0, .5, 0}));
     for (const auto* report : {&sr, &half_silent})
         require(report->status.status == HostStatus::silent &&
-                    view::window_content(report, true, true).plays.empty() &&
+                    view::window_content(report, true, view::Examples::listed).plays.empty() &&
                     !contains(report->status.text, "dry signal"),
                 "a silent filter says the dry signal plays: " + report->status.text);
     auto bypassed_facts = facts(stereo);
@@ -2972,7 +2976,7 @@ void window_warnings() {
     } catch (const std::invalid_argument&) {
     }
     const auto kept = host_report(silent, facts(stereo));
-    const auto kw = view::window_content(&kept, true, true);
+    const auto kw = view::window_content(&kept, true, view::Examples::listed);
     require(kept.status.status == HostStatus::load_failed && kw.status_name == "Silent" &&
                 kw.message_tone() == view::StatusTone::failure &&
                 !contains(kw.filter_note(), "Still playing") && contains(kw.plays, "plays silence"),
@@ -2981,7 +2985,7 @@ void window_warnings() {
     HostFilter plays(8);
     plays.load(HostState{filter(48000, 2)}, stereo, [](const HostPlayback&) {});
     const auto pr = host_report(plays, facts(stereo));
-    const auto pw = view::window_content(&pr, true, true);
+    const auto pw = view::window_content(&pr, true, view::Examples::listed);
     require(pw.tone == view::StatusTone::positive && pw.symbol == view::StatusSymbol::active &&
                 !pw.boxed(),
             "a filter that plays stays positive");
@@ -2998,7 +3002,7 @@ void window_warnings() {
     for (const auto mode : {GainMode::no_clipping, GainMode::estimate}) {
         const HostSettings s{0, 1, 0, mode};
         const auto r = host_report(loud, facts(mono, s));
-        const auto w = view::window_content(&r, true, true);
+        const auto w = view::window_content(&r, true, view::Examples::listed);
         require(w.status_name == "Silent" && w.tone == view::StatusTone::warning &&
                     w.problem == std::string("Gain mode ") + gain_mode_label(mode) +
                                      " has no gain for this filter, so the filtered sound is "
@@ -3031,7 +3035,7 @@ void window_warnings() {
     const auto half_report = host_report(loud, facts(mono, half));
     require(half_report.status.status == HostStatus::active &&
                 contains(half_report.status.text, "only the dry signal plays") &&
-                view::window_content(&half_report, true, true).plays ==
+                view::window_content(&half_report, true, view::Examples::listed).plays ==
                     "Only the dry signal plays.",
             "no gain at Mix 50%: " + half_report.status.text);
     const auto manual = host_report(loud, facts(mono));
