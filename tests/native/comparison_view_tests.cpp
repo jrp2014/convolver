@@ -146,7 +146,7 @@ void menu() {
     auto items = comparison_items(f);
     require(items.size() == 2, "one filter alone");
     require(item(items, "Compare With Another Filter…").does == Does::choose_file, "a file");
-    const auto& none = item(items, "Compare With No Filter");
+    const auto none = item(items, "Compare With No Filter");
     require(none.enabled && none.edit.kind == Kind::no_filter, "No filter");
     f.comparison.no_filter_refused = "Not for a crossover.";
     items = comparison_items(f);
