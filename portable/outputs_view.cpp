@@ -251,6 +251,13 @@ std::string muted_words(const HostWindowFacts& facts) {
     return listed(names) + (names.size() == 1 ? " is muted." : " are muted.");
 }
 
+std::string waiting_note(const std::optional<HostMeters>& meters) {
+    return meters && meters->waiting
+               ? "A new filter is about to play. Until it does, no speaker gets louder: one you "
+                 "unmute, or whose trim you raise, waits for it."
+               : std::string();
+}
+
 std::string bypass_note(const HostWindowFacts& facts, bool bypassed) {
     const auto& own = facts.speaker_settings.settings;
     return bypassed && own && std::ranges::any_of(*own, aligns)

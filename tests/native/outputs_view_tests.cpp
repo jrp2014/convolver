@@ -226,6 +226,10 @@ void notices() {
     facts.outputs.resize(3);
     same(muted_words(facts), "Front left is muted.", "an output the filter lacks");
     require(muted_words({}).empty(), "none");
+    HostMeters meters;
+    require(waiting_note(std::nullopt).empty() && waiting_note(meters).empty(), "no wait");
+    meters.waiting = 0;
+    require(!waiting_note(meters).empty(), "a filter on its way");
     require(!bypass_note(facts, true).empty() && bypass_note(facts, false).empty() &&
                 bypass_note({}, true).empty(),
             "alignment under Bypass");

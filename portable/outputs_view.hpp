@@ -108,6 +108,9 @@ std::optional<OutputsNotice> outputs_notice(const HostWindowFacts&);
 // The mark on the view bar's Speakers button, and its tooltip: "Left treble is
 // muted."; empty with nothing muted.
 std::string muted_words(const HostWindowFacts&);
+// Beside the rows while a filter just loaded is not heard yet: what the user
+// makes louder is heard with it (HostMeters::waiting). Empty otherwise.
+std::string waiting_note(const std::optional<HostMeters>&);
 // Under the heading while Bypass is on; empty with nothing adjusted.
 std::string bypass_note(const HostWindowFacts&, bool bypassed);
 
