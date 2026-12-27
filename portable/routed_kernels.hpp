@@ -15,7 +15,7 @@ namespace convolver::detail {
 inline float played(float tap) noexcept {
     return std::abs(tap) < std::numeric_limits<float>::min() ? 0.f : tap;
 }
-// Calls visit(o, length, tap) for each output o, in order, and each input
+// Calls visit(o, i, length, tap) for each output o, in order, and each input i
 // feeding it, in order: tap(n), n < length, is the combined input-to-output
 // response k_oi[n], the sum over paths of out_gain * in_gain * h[n], taps
 // below the smallest normal float counting as zero. Shared paths are summed
@@ -55,7 +55,7 @@ template <class Visit> void visit_kernels(const Configuration& c, Visit&& visit)
             // PERF-31: the usual one-path pair needs no temporary kernel.
             if (others.empty()) {
                 const float* taps = first->impulse.data();
-                visit(o, first->impulse.size(),
+                visit(o, i, first->impulse.size(),
                       [taps, first_gain](std::size_t n) { return first_gain * played(taps[n]); });
                 continue;
             }
@@ -72,7 +72,7 @@ template <class Visit> void visit_kernels(const Configuration& c, Visit&& visit)
             for (const auto& [path, gain] : others)
                 add(*path, gain);
             const double* taps = kernel.data();
-            visit(o, length, [taps](std::size_t n) { return taps[n]; });
+            visit(o, i, length, [taps](std::size_t n) { return taps[n]; });
         }
     }
 }

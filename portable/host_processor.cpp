@@ -908,13 +908,10 @@ struct HostProcessor::Impl {
                                          before * (1.0 - mix_before) * previous_level) +
                                bypassed * passed;
             }
-            // Bypass passes input c to output c when the filter's counts are
-            // equal. With unequal counts it plays silence on every output
-            // (owner's decision, 22 October 2026): no channel has an unfiltered
-            // counterpart, and a crossover must not send full-range audio to a
-            // driver. PLUG-23: the filter's counts, not the host's (a 2-in,
-            // 6-out filter on 6 inputs has no dry signal); with a dry signal,
-            // outputs <= inputs.
+            // Bypass passes input c to output c when the filter has a dry
+            // signal (dry_signal_rule()); otherwise it plays silence on every
+            // output, as a crossover must not send full-range audio to a
+            // driver. With a dry signal, outputs <= inputs.
             const bool any_dry = current->dry || (previous && previous->dry);
             // The old filter's output only while it plays: what it last wrote
             // may be infinite, and 0 times that is not 0.

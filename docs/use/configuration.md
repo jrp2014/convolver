@@ -114,7 +114,8 @@ the one for the audio's rate.
 
 ## A crossover example
 
-A crossover is a `.cfg` with more outputs than inputs. The package's
+A crossover is a `.cfg` that splits its inputs into bands, usually with more
+outputs than inputs. The package's
 [first-use crossover](../../examples/first-use/crossover/filter.cfg) splits
 stereo into six outputs, low, mid and high bands for each side, with one
 path for each output; the tweeters' outputs are delayed by 0.5 ms and their

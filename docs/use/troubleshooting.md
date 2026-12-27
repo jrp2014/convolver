@@ -77,7 +77,9 @@ VST3 plug-ins, `Convolver.vst3`
 
 **Crossover safety.** Convolver can mute the outputs to protect your
 speakers. The host's own bypass can send full-range audio to individual
-drivers. Don't use the host's bypass while checking the [routing](plugin-settings.md#bypass).
+drivers, and so can Convolver's Bypass and Mix with a crossover it [cannot
+recognise](plugin-settings.md#what-convolver-cannot-recognise). Don't use them
+while checking the [routing](plugin-settings.md#bypass).
 
 <details markdown="1">
 <summary>Other causes, channel exceptions and log messages</summary>
@@ -89,7 +91,7 @@ drivers. Don't use the host's bypass while checking the [routing](plugin-setting
 | A project was opened at another rate or layout | Set the host back to the rate and layout the filter was made for, and the filter returns (LV2: reopen the session at them); saving in between keeps the filter ([details](plugin-filters.md#when-a-filter-does-not-fit)) |
 | No filter is loaded, and the input and output counts differ (a crossover, for example) | Choose a filter in Convolver's window, or load a preset |
 | The project was saved after its first filter failed | Choose or load a matching filter |
-| Bypass is on, and the filter's input and output counts differ | Switch bypass off |
+| Bypass is on, and the filter's input and output counts differ or it does not feed every output from its own input | Switch bypass off ([bypass](plugin-settings.md#bypass)) |
 | Bypass is on (or Mix below 100%) after a load failed and no earlier filter is kept, or with a kept filter that does not suit the host (Mismatch), such as a filter at the wrong rate | Fix the load as above, or set the host to the filter's rate and channels. Bypass passes nothing here on purpose: a crossover must never send full-range audio, and a mismatch should not hide behind Mix. The host's own effect bypass still passes the track ([bypass](plugin-settings.md#bypass)) |
 | The host runs at a rate that is not a whole number of hertz, such as a video project's pull-down rate of about 47952.048 Hz (VST3) | Set the project or audio device to a whole-number rate: filters are made for whole numbers of hertz ([rates that are not a whole number](plugin-filters.md#when-a-filter-does-not-fit)) |
 | The window says “The filter produces no sound” or Status says “The filter plays as silence” | Every tap of the filter's IRs is zero or too small to play (below about 1.2e-38). Check that the `.cfg` names the right IR files, and how they were exported or scaled |

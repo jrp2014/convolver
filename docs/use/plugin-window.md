@@ -122,8 +122,7 @@ top, the window has:
   fault, Mismatch and Silent (orange, Silent with the warning symbol); the
   word is in the ordinary text colour, so it
   reads at any tone. Waiting for host is plain. Active, Loaded and Waiting for host
-  turn orange when their own message reports a problem (a filter that plays
-  as silence while Mix's dry signal is heard, a Gain mode with no gain for
+  turn orange when their own message reports a problem (a Gain mode with no gain for
   the filter while the dry signal is heard, speaker labels that
   differ), and Active or Loaded then shows the warning symbol (a triangle on macOS,
   a filled dot on Windows), so a problem is never shown in green; a refused file does not change them, as the
@@ -287,7 +286,7 @@ top, the window has:
   settings that suit it), distinct from the watched file the description
   names. A refusal's box is red even if the status is green. A plain notice
   sits in the same place (for example, Bypassed's explanation when there is no dry signal, as
-  with a crossover, or before the host sends its audio settings; ordinary
+  with most crossovers, or before the host sends its audio settings; ordinary
   dry-path bypass uses the Bypass checkbox and Bypassed status alone, while
   Status and Copy Diagnostics still say that the input plays unfiltered; see
   [bypass](plugin-settings.md#bypass)). The text under the first line
@@ -510,9 +509,7 @@ top, the window has:
     - **Output routing:** a line for each output with what reaches it through
       the filter, such as `Out 3: (In 1 + In 2) ×0.5, output delayed 48
       frames (1.0 ms)`; several paths into one output are joined by `;`. An
-      output that no path feeds says what plays there instead: `nothing:
-      silent, in bypass too`, or, where there is a [dry signal](plugin-settings.md#bypass), its
-      own input, only as Mix's dry share and in bypass. A filter that is not
+      output that no path feeds says `nothing: silent, in bypass too`. A filter that is not
       playing (kept for another rate or channels, or one the host could not
       start) has each line marked `(not playing)`, and every output is then
       silent, in bypass too.
@@ -590,7 +587,7 @@ top, the window has:
     Leaving a box without changing it sets nothing, so the rounded value it
     shows does not replace a more exact one, or one the host has set since.
     Mix is labelled Dry and Wet at its ends. When there is no dry signal
-    (a crossover, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
+    (with most crossovers, say: see [bypass](plugin-settings.md#bypass)) Mix has no effect, so its
     label and slider are dimmed and a note under them says why. Each note
     has room kept for it, so one coming or going moves nothing. A host that shows
     Convolver's window shows it instead of its generic controls, so the
@@ -630,7 +627,8 @@ above, except:
   and undo. The host may have a separate bypass switch. In
   [VSTHost](plugin-hosts.md#vsthost), that switch can stay clear while
   Convolver passes the dry input. Audio Unit hosts provide their own
-  bypass button.
+  bypass button. Don't use either with a filter that protects a speaker
+  driver ([bypass](plugin-settings.md#bypass)).
 - The filter's name after reopening comes from the small record of the
   file's name that VST3 keeps with the project and its presets (see the
   top line, above), whether or

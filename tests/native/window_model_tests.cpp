@@ -174,6 +174,8 @@ void content_tests() {
                     std::string::npos &&
                 slider_help("Mix", "Option-click").find("Option-click to put back 100%.") !=
                     std::string::npos &&
+                slider_help("Mix", "Ctrl-click").find("protects a speaker driver") !=
+                    std::string::npos &&
                 slider_help("Latency", "Option-click").empty(),
             "slider help: " + slider_help("Gain", "Ctrl-click"));
     // PLUG-65: the Gain mode menu's tooltip explains each mode by the name the
@@ -678,7 +680,7 @@ void frame_tests() {
                                                      }),
             "the Gain note's texts");
     const auto mixes = mix_note_texts();
-    require(mixes.size() == 4 && mixes.back() == mix_note(convolver::HostDrySignal::mismatch) &&
+    require(mixes.size() == 5 && mixes.back() == mix_note(convolver::HostDrySignal::mismatch) &&
                 std::ranges::all_of(mixes,
                                     [](const std::string& t) {
                                         return t.find("so there is no dry signal") !=
@@ -747,6 +749,7 @@ void shared_text_tests() {
                 log_help("the Finder") == "Shows the Convolver log file in the Finder.",
             "Show Log's tooltip: " + log_help("the Finder"));
     require(std::string(bypass_help).rfind("Lets the audio through", 0) == 0 &&
+                std::string(bypass_help).find("protects a speaker driver") != std::string::npos &&
                 std::string(diagnostics_help).rfind("Copies this report", 0) == 0 &&
                 std::string(choose_prompt).back() != '.',
             "button tooltips");

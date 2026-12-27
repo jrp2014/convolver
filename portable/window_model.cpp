@@ -264,7 +264,8 @@ std::string slider_help(std::string_view name, std::string_view reset_click) {
                reset + " to put back 0 dB.";
     if (name == "Mix")
         return "The filtered (wet) sound against the input (dry): 100% is the filter alone, 0% "
-               "the input alone. " +
+               "the input alone. Keep 100% with a filter that protects a speaker driver, such as "
+               "a tweeter. " +
                reset + " to put back 100%.";
     return {};
 }
@@ -389,8 +390,9 @@ std::vector<std::string> gain_note_texts() {
 
 std::vector<std::string> mix_note_texts() {
     std::vector<std::string> texts;
-    for (const auto dry : {HostDrySignal::filter_counts, HostDrySignal::failed_load,
-                           HostDrySignal::host_counts, HostDrySignal::mismatch})
+    for (const auto dry :
+         {HostDrySignal::filter_counts, HostDrySignal::filter_routes, HostDrySignal::failed_load,
+          HostDrySignal::host_counts, HostDrySignal::mismatch})
         texts.push_back(mix_note(dry));
     return texts;
 }
@@ -464,8 +466,11 @@ FrameSize opening_size(FrameSize remembered, FrameSize screen, double least) {
     return s;
 }
 
+// PLUG-130: a filter that protects a driver cannot always be recognised.
 const char* const bypass_help = "Lets the audio through without the filter, as the host's own "
-                                "bypass does; the host records the change like any other.";
+                                "bypass does; the host records the change like any other. Don't "
+                                "use it with a filter that protects a speaker driver, such as a "
+                                "tweeter.";
 
 std::string choose_help(bool split) {
     // The split button's main part chooses a file, as Windows split buttons
