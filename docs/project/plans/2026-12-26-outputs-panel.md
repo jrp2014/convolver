@@ -471,10 +471,13 @@ the engine's is.
 
 ## Steps
 
+Built so far: step 0, and in step 1 all but `convolver-stream`: the output
+stage, and the settings in each instance with their saving, log and report.
+
 | Step | What | Depends on |
 | --- | --- | --- |
 | 0. Nothing unfiltered from a crossover | The Bypass and Mix fix, a pull request of its own | Nothing. It fixes today's behaviour |
-| 1. The output stage | `HostProcessor`'s stage, the settings in `HostInstance`, saving, log and report, `convolver-stream` | CNVS 7's layout, agreed and independently reviewed |
+| 1. The output stage | `HostProcessor`'s stage, the settings in `HostFilter`, saving, log and report, `convolver-stream` | CNVS 7's layout, agreed and independently reviewed |
 | 2. The panel | Both windows, the Response curve, notices, Linux's line, Reset and box, guides | Step 1 |
 | 3. **Save Aligned Copy…** | The `.cfg` writer and its button | Step 2 |
 

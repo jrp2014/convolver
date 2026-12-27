@@ -322,6 +322,7 @@ if(CONVOLVER_BUILD_NATIVE)
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
     portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
+        portable/output_settings.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
         portable/response_view.cpp portable/gain_rules.cpp)
     add_library(Convolver::host ALIAS convolver_host)
@@ -669,6 +670,9 @@ if(CONVOLVER_BUILD_NATIVE)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.
         convolver_native_test(native.output_stage convolver_output_stage_tests
             SOURCES tests/native/output_stage_tests.cpp LIBRARIES Convolver::host Threads::Threads)
+        # EDGE-20: what an instance holds for its outputs, saves and says.
+        convolver_native_test(native.output_settings convolver_output_settings_tests
+            SOURCES tests/native/output_settings_tests.cpp LIBRARIES Convolver::host)
         # PLUG-9: the editor report and Copy diagnostics.
         convolver_native_test(native.host_report convolver_host_report_tests
             SOURCES tests/native/host_report_tests.cpp LIBRARIES Convolver::host)

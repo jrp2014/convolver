@@ -289,6 +289,36 @@ class Lv2 final : public lc::Driver {
         destroy();
     }
 
+    // EDGE-20: memory runs out as the plug-in starts, so a silent processor
+    // plays; a file chosen then plays in it, with the mutes the session has.
+    void check_mute_after_failed_start(const lc::Host& h, const fs::path& path) {
+        create(h, true);
+        HostState mute;
+        mute.outputs.emplace(1).front().muted = true;
+        const auto chunk = world_.urids().map("http://lv2plug.in/ns/ext/atom#Chunk");
+        if (plugin_->restore(encode_host_state(mute), chunk) != LV2_STATE_SUCCESS)
+            throw std::runtime_error("a state with only a mute was refused");
+        plugin_->starve_activate = true;
+        start();
+        if (!failure())
+            throw std::runtime_error("the start did not fail");
+        choose_file(path, false);
+        work();
+        const std::vector<float> ones(512, 1.f);
+        std::vector<std::vector<float>> played(h.outputs, std::vector<float>(512));
+        std::vector<float*> out;
+        for (auto& c : played)
+            out.push_back(c.data());
+        for (int block = 0; block < 32; ++block)
+            plugin_->run(std::vector<const float*>(h.inputs, ones.data()), out, 512);
+        const auto silent = [](const std::vector<float>& c) {
+            return std::ranges::all_of(c, [](float v) { return v == 0; });
+        };
+        if (failure() || !silent(played[0]) || silent(played[1]))
+            throw std::runtime_error("a mute was lost after a failed start");
+        destroy();
+    }
+
     // The guard must see the plug-in's own allocations and locks, which only
     // happens if the plug-in library resolves them to this executable.
     // LV2-13: AddressSanitizer on macOS interposes operator new for every
@@ -420,6 +450,8 @@ int main(int argc, char** argv) {
                 driver.check_guard();
                 if (worker == host::Worker::deferred && guard_sees_plugin)
                     driver.check_refused_response(h, filters.a_file);
+                if (worker == host::Worker::deferred && guard_sees_plugin && h.outputs > 1)
+                    driver.check_mute_after_failed_start(h, filters.a_file);
                 auto o = options;
                 o.length = std::max<std::size_t>(o.length, shorter + 1) - shorter;
                 if (worker == host::Worker::none)

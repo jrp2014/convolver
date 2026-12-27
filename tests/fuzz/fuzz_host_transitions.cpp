@@ -200,8 +200,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 std::vector<HostOutputPlay> plays(outputs);
                 for (std::size_t c = 0; c < outputs; ++c)
                     plays[c] = {(choice - 191) / 64.0, c % 2 ? choice * std::size_t{9} : 0};
-                processor->set_outputs(plays);
-                processor->set_never_unfiltered(choice & 1);
+                const auto after = processor->publications() + (choice >> 1 & 1);
+                processor->set_outputs(plays, after);
+                processor->set_never_unfiltered(choice & 1, after);
             }
             break;
         case 7: // The host restores the state that plays (PLUG-38).

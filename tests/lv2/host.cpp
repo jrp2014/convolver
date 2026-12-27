@@ -536,7 +536,12 @@ std::optional<HostFailure> Plugin::failure() const {
     return copy;
 }
 void Plugin::activate() {
-    lilv_instance_activate(instance_);
+    if (std::exchange(starve_activate, false)) {
+        AUDIO_GUARD_STARVE(0, true);
+        lilv_instance_activate(instance_);
+    } else {
+        lilv_instance_activate(instance_);
+    }
     active_ = true;
 }
 void Plugin::deactivate() {

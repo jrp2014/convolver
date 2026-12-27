@@ -46,7 +46,7 @@
   },
   "host_state": {
     "magic": "CNVS",
-    "versions": [1, 2, 3, 4, 5, 6]
+    "versions": [1, 2, 3, 4, 5, 6, 7]
   },
   "historical": {
     "vst2_unique_id": "Conv"

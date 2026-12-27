@@ -17,18 +17,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::vector<std::byte> again;
     bool accepted = false;
     try {
-        const auto state = convolver::decode_host_state(bytes, convolver::newest_state_version);
+        const auto state = convolver::decode_host_state(bytes, convolver::HostBanks::read);
         again = convolver::encode_host_state(state);
         if (again.size() != convolver::encoded_host_state_size(state))
             std::abort();
         if (size > 4 && data[4] == 7) {
-            const auto read = convolver::decode_host_state(again, convolver::newest_state_version);
+            const auto read = convolver::decode_host_state(again, convolver::HostBanks::read);
             if (convolver::encode_host_state(read) != again)
                 std::abort();
             // The names, read from the start alone, are the whole state's.
             const auto start = bytes.first(std::min(size, convolver::host_state_header_bytes));
             const auto header =
-                convolver::decode_host_state_header(start, size, convolver::newest_state_version);
+                convolver::decode_host_state_header(start, size, convolver::HostBanks::read);
             if (state.bank && header.slots.size() != state.bank->slots.size())
                 std::abort();
         } else if (again.size() != size || std::memcmp(again.data(), data, size) != 0)
@@ -47,8 +47,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     };
     bool streamed = false;
     try {
-        const auto state =
-            convolver::decode_host_state(size, read, convolver::newest_state_version);
+        const auto state = convolver::decode_host_state(size, read, convolver::HostBanks::read);
         if (convolver::encode_host_state(state) != again)
             std::abort();
         streamed = true;

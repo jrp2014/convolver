@@ -1197,6 +1197,94 @@ void failed_first_loads() {
         stop_and_terminate(reopened);
     }
 }
+// EDGE-20: a project keeps the speaker settings and "Never play unfiltered
+// sound": setState() plays them, getState() saves them in state version 7, and
+// the controller reads that state. A preset without them leaves the instance's
+// alone, and a project without them starts afresh.
+void output_settings_state() {
+    HostApplication context;
+    Processor p;
+    prepare(p, context, SpeakerArr::kStereo, "output settings");
+    ProcessSetup setup{kRealtime, kSample32, 64, 48000};
+    start_processing(p, setup, "output settings activate");
+    // The last frame for 1 on both inputs, past any transition.
+    const auto heard = [](Processor& playing) {
+        Block block(2, 2, 64);
+        for (auto& channel : block.in)
+            std::fill(channel.begin(), channel.end(), 1.f);
+        for (int k = 0; k < 100; ++k)
+            require(playing.process(block.data) == kResultOk, "output settings process");
+        return std::array{block.out[0].back(), block.out[1].back()};
+    };
+    const auto near = [](const std::array<float, 2>& got, float left, float right,
+                         const std::string& what) {
+        require(std::abs(got[0] - left) < 1e-4f && std::abs(got[1] - right) < 1e-4f,
+                what + ": plays " + std::to_string(got[0]) + " and " + std::to_string(got[1]));
+    };
+    const auto version = [](Processor& from) {
+        const auto bytes = convolver::encode_host_state(saved_state(from, "output settings save"));
+        return std::to_integer<int>(bytes.at(4));
+    };
+    convolver::HostState plain;
+    plain.configuration = convolver::Configuration{
+        48000, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}, {{.5f}, {{1, 1}}, {{1, 1}}}}};
+    auto speakers = plain;
+    speakers.outputs = {{"Woofer", -20, 0, true, false}, {"Tweeter", 0, 0, false, true}};
+    speakers.never_unfiltered = true;
+    require(p.setState(state_stream(speakers, "encode output settings").get()) == kResultOk,
+            "a state with output settings was refused");
+    near(heard(p), -.05f, 0, "trimmed, inverted and muted");
+    const auto saved = saved_state(p, "save output settings");
+    require(saved.outputs == speakers.outputs && saved.never_unfiltered == true && version(p) == 7,
+            "getState does not save the output settings in version 7");
+    {
+        // The controller reads the processor's state too, for its settings.
+        Controller c;
+        require(c.initialize(&context) == kResultOk &&
+                    c.setComponentState(state_stream(saved, "encode for the controller").get()) ==
+                        kResultOk,
+                "the controller refused a state with output settings");
+        c.terminate();
+    }
+    // Bypass has no unfiltered signal to play.
+    ParameterChanges bypass;
+    add_edit(bypass, bypass_id, 1);
+    require(flush_changes(p, &bypass) == kResultOk, "output settings bypass");
+    near(heard(p), 0, 0, "bypassed under Never play unfiltered sound");
+    // A preset without output settings (its own Bypass is off).
+    require(p.setState(state_stream(plain, "encode a plain preset").get()) == kResultOk,
+            "a preset without output settings was refused");
+    near(heard(p), -.05f, 0, "a preset without output settings");
+    require(saved_state(p, "save after the preset").outputs == speakers.outputs,
+            "a preset without output settings changed the instance's");
+    // A project the host says it is opening.
+    ProjectStream project;
+    write_rewound_state(project, plain, "encode a plain project");
+    require(p.setState(&project) == kResultOk, "a project without output settings was refused");
+    near(heard(p), .5f, .5f, "a project without output settings");
+    require(!saved_state(p, "save after the project").outputs &&
+                !saved_state(p, "save after the project").never_unfiltered && version(p) < 7,
+            "a project without output settings kept those from before it");
+    stop_and_terminate(p);
+    // The box in a project with no filter: silent from the first frame.
+    Processor empty;
+    prepare(empty, context, SpeakerArr::kStereo, "protected and empty");
+    convolver::HostState no_filter;
+    no_filter.never_unfiltered = true;
+    require(empty.setState(state_stream(no_filter, "encode the box alone").get()) == kResultOk,
+            "a state with only Never play unfiltered sound was refused");
+    start_processing(empty, setup, "protected and empty activate");
+    Block first(2, 2, 64);
+    for (auto& channel : first.in)
+        std::fill(channel.begin(), channel.end(), 1.f);
+    require(empty.process(first.data) == kResultOk, "protected and empty process");
+    for (const auto& channel : first.out)
+        require(std::all_of(channel.begin(), channel.end(), [](float v) { return v == 0; }),
+                "an empty instance plays its input under Never play unfiltered sound");
+    require(saved_state(empty, "save the box alone").never_unfiltered == true,
+            "an empty instance does not save Never play unfiltered sound");
+    stop_and_terminate(empty);
+}
 // PLUG-8: every rejected setState and every mismatch found at activation keeps
 // a structured reason, which the tests read even though VST3 cannot show it.
 void failure_records() {
@@ -1234,9 +1322,9 @@ void failure_records() {
     require(f && f->kind == HostFailureKind::state_unreadable && f->request.number == 3,
             "damaged state not recorded");
     MemoryStream newer;
-    const std::array<unsigned char, 16> v7{12, 0, 0, 0, 0x43, 0x4e, 0x56, 0x53,
-                                           7,  0, 0, 0, 0,    0,    0,    0};
-    newer.write(const_cast<unsigned char*>(v7.data()), 16, nullptr);
+    const std::array<unsigned char, 16> v8{12, 0, 0, 0, 0x43, 0x4e, 0x56, 0x53,
+                                           8,  0, 0, 0, 0,    0,    0,    0};
+    newer.write(const_cast<unsigned char*>(v8.data()), 16, nullptr);
     newer.seek(0, IBStream::kIBSeekSet, nullptr);
     require(p.setState(&newer) == kResultFalse, "newer state accepted");
     f = p.failure();
@@ -7602,6 +7690,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"kept_until_channels_fit", kept_until_channels_fit},
         {"chosen_file_kept_until_it_fits", chosen_file_kept_until_it_fits},
         {"failed_first_loads", failed_first_loads},
+        {"output_settings_state", output_settings_state},
         {"failure_records", failure_records},
         {"preset_name_heading", preset_name_heading},
         {"status_and_log", status_and_log},

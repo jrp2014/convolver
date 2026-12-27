@@ -6,6 +6,7 @@
 #include "gain_rules.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
+#include "output_settings.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <atomic>
@@ -462,6 +463,9 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         const auto rule = dry_signal_rule(filter, host);
         if (!host) {
             m.plays = "No filter is applied. Turn bypass off to hear the filter.";
+        } else if (rule == HostDrySignal::chosen) {
+            m.plays = std::string("The outputs are silent, as ") + no_dry_reason(rule) +
+                      ". Turn bypass off to hear the filter.";
         } else if (rule != HostDrySignal::present) {
             m.plays = "The outputs are silent: " +
                       (rule == HostDrySignal::filter_counts
@@ -1169,6 +1173,23 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         for (const auto& out : r.outputs)
             r.reference.emplace_back(out.name, out.feed);
     }
+    // EDGE-20: what each output does after the filter, whatever filter plays.
+    const auto& own = filter.outputs();
+    const auto rate = host ? host->sample_rate : 0;
+    const auto count = c ? c->input_channels == 1 && c->output_channels == 1 && host
+                               ? host->outputs
+                               : c->output_channels
+                         : max_host_outputs;
+    if (auto words = detail::outputs_words(own, rate, 0, count); !words.empty())
+        r.reference.emplace_back("Speaker settings", std::move(words));
+    if (auto words = detail::outputs_words(own, rate, count); !words.empty())
+        r.reference.emplace_back("Speaker settings not used by this filter", std::move(words));
+    if (!own.soloed.empty())
+        r.reference.emplace_back("Solo", detail::soloed_words(own) +
+                                             "; every other output is silent, in exports too");
+    if (own.never_unfiltered)
+        r.reference.emplace_back("Never play unfiltered sound",
+                                 *own.never_unfiltered ? "on" : "off");
     if (refused_request)
         r.reference.emplace_back(
             refusal->request.source == HostFilterSource::file ? "Refused file" : "Refused preset",
