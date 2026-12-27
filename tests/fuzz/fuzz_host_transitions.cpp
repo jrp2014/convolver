@@ -194,6 +194,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             break;
         case 6:
             processor->collect();
+            // EDGE-20: each output's settings too, from the same byte so that
+            // the seeds read as before.
+            if (choice >= 128) {
+                std::vector<HostOutputPlay> plays(outputs);
+                for (std::size_t c = 0; c < outputs; ++c)
+                    plays[c] = {(choice - 191) / 64.0, c % 2 ? choice * std::size_t{9} : 0};
+                processor->set_outputs(plays);
+                processor->set_never_unfiltered(choice & 1);
+            }
             break;
         case 7: // The host restores the state that plays (PLUG-38).
             if (last)
