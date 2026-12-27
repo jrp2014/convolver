@@ -278,7 +278,13 @@ void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& 
 // `saved`: the settings from a restored state, applied if it is accepted.
 bool Effect::install(HostState next, const HostRequest& request, const SavedSettings* saved,
                      bool settings_unreadable) {
-    bool accepted = false, latency = false;
+    bool accepted = false, latency = false, turned_down = false;
+    // PLUG-119, for a file chosen in the window.
+    const HostInstance::LoudFile loud{
+        [this] { return settings(); },
+        [this] {
+            store(gain_mode_parameter, static_cast<AudioUnitParameterValue>(GainMode::estimate));
+        }};
     {
         const Locked lock(*this);
         if (const auto hook = load_started_for_tests)
@@ -303,23 +309,24 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
             // prepared once and the Latency queue finds nothing to change.
             // The restored parameters are stored first, so Render plays them
             // from that processor's first slice (jrp's review of PR 696).
-            installed.emplace(
-                core_.install(std::move(next), request, now,
-                              {.max_frames = GetMaxFramesPerSlice(),
-                               .bypassed = bypass_.load(),
-                               .host_bypass = true,
-                               .prepare = latency_preparation_for_tests},
-                              [this, &latency](std::unique_ptr<HostProcessor> built,
-                                               const HostInstance::Installed& accepted) noexcept {
-                                  if (const auto& applied = accepted.change.settings)
-                                      store(*applied);
-                                  core_.playing.offer(std::move(built));
-                                  // GetLatency() gives the new latency at once
-                                  // (jrp's audit, 17 December 2026).
-                                  latency = publish_timing();
-                                  if (const auto hook = offered_for_tests)
-                                      hook();
-                              }));
+            installed.emplace(core_.install(
+                std::move(next), request, now,
+                {.max_frames = GetMaxFramesPerSlice(),
+                 .bypassed = bypass_.load(),
+                 .host_bypass = true,
+                 .prepare = latency_preparation_for_tests},
+                [this, &latency](std::unique_ptr<HostProcessor> built,
+                                 const HostInstance::Installed& accepted) noexcept {
+                    if (const auto& applied = accepted.change.settings)
+                        store(*applied);
+                    core_.playing.offer(std::move(built));
+                    // GetLatency() gives the new latency at once
+                    // (jrp's audit, 17 December 2026).
+                    latency = publish_timing();
+                    if (const auto hook = offered_for_tests)
+                        hook();
+                },
+                loud));
         } catch (...) {
             core_.refuse(bypass_.load()); // Why this request failed.
         }
@@ -332,6 +339,10 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
                 // below say so, not the Latency queue.
                 applied_gain_mode_ = applied->gain_mode;
             }
+        }
+        if (accepted && installed->too_loud_db) {
+            applied_gain_mode_ = GainMode::estimate; // Logged with the file.
+            turned_down = true;
         }
         // ROBUST-21: after the restored settings, so that uninitialized the
         // restored Latency is what the host reads at once.
@@ -348,6 +359,8 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
     // Listeners may call back into the unit, so notify outside the lock; on
     // the main thread, as a restore may run on another (AU-17).
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
+    if (turned_down)
+        settings_changed();
     if (accepted && settings_unreadable)
         core_.lines.add("The preset's parameter values (its \"data\" entry) could not be read, so "
                         "Gain, Gain mode, Mix and Latency keep their values.");
@@ -365,7 +378,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
 // brings them, and one without them (from convolver-preset) leaves them. The file is read before
 // the control lock is taken; preparing the filter runs under it, on the host's thread that set the
 // property, as a state restore does.
-OSStatus Effect::load_file(const std::string& path) {
+OSStatus Effect::load_file(const std::string& path, bool reloaded) {
     // PLUG-27: a file that does not suit the unit's formats is refused only
     // while the host renders audio through it; otherwise a single filter is
     // read as it is and kept until an initialization checks it, and a list
@@ -391,6 +404,7 @@ OSStatus Effect::load_file(const std::string& path) {
     // preset's own name (HostState::preset_name).
     auto chosen = read_chosen_request(path, check, reader);
     auto& request = chosen.request;
+    request.reloaded = reloaded;
     auto& next = chosen.state;
     const auto& why = chosen.failure;
     std::string preset_name;

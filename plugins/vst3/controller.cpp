@@ -945,15 +945,58 @@ ResponseAnalysis::Answer Controller::response() {
 void Controller::stop_response() {
     with_processor([](ProcessorLink& p) { p.stop_response(); });
 }
-bool Controller::load_file(const std::string& path) {
+// PLUG-119: the host is told of Gain, then of the mode, as one step where it
+// groups edits. The processor gets both together between the two: until then
+// its mode sets the gain, so the Gain on its way to it is not heard.
+tresult Controller::manual_from_window(double gain) try {
+    if (!std::isfinite(gain))
+        return kInvalidArgument;
+    refresh_if_changed();
+    const auto restores = control_restores_;
+    const auto shown = shown_report_count();
+    std::optional<TakenGain> taken;
+    with_processor([&](ProcessorLink& p) {
+        const auto view = p.view(shown);
+        taken = {gain, view.settings.gain_db, view.restored_at};
+    });
+    startGroupEdit(); // kNotImplemented where the host has no groups.
+    const auto tell = [&](ParamID id, ParamValue value) {
+        beginEdit(id);
+        const auto result = edit_from_window(id, value); // Unpaired: kept for the next pairing.
+        endEdit(id);
+        return result;
+    };
+    // A host that refuses Gain keeps the earlier one, and could hand it back
+    // under Manual, far louder: nothing changes then, the mode included.
+    auto result = tell(gain_id, normalized_gain(gain));
+    if (result == kResultOk) {
+        // A host may restore a project, pair the halves or play its own Gain
+        // before it returns. A restore or a new pairing is newer than this
+        // choice, which then ends; so is that Gain, which Manual keeps.
+        refresh_if_changed();
+        bool still = control_restores_ == restores;
+        if (still)
+            with_processor(
+                [&](ProcessorLink& p) { still = taken && p.chosen_manual_gain(*taken); });
+        result = still ? tell(gain_mode_id, normalized_gain_mode(GainMode::set)) : kResultFalse;
+    }
+    finishGroupEdit();
+    if (on_ui_thread())
+        refresh(false);
+    return result;
+} catch (...) {
+    return kInternalError;
+}
+bool Controller::load_file(const std::string& path, bool reloaded) {
     if (path.empty())
         return false;
     // First what the processor changed before: VST3-17's edit keeps the
     // Latency the controller shows, which a host without setDirty hands
     // back to setParamNormalized; a stale one would be taken as a choice.
     refresh_if_changed();
+    const ChosenLoad chosen{path, reloaded, gain_db(EditController::getParamNormalized(gain_id))};
     LoadAnswer answer;
-    with_processor([&](ProcessorLink& p) { answer = p.load_chosen(path); });
+    with_processor([&](ProcessorLink& p) { answer = p.load_chosen(chosen); });
     if (answer.accepted)
         accepted_file(answer);
     if (on_ui_thread())
@@ -975,16 +1018,18 @@ void Controller::accepted_file(const LoadAnswer& answer) {
     // process() is ignored. The refresh that follows sees nothing more to
     // take, and asks the host to read a changed latency.
     bool edited = false;
+    const auto report_edit = [&](ParamID id, ParamValue value) {
+        if (EditController::getParamNormalized(id) == value)
+            return;
+        EditController::setParamNormalized(id, value);
+        beginEdit(id);
+        performEdit(id, EditController::getParamNormalized(id));
+        endEdit(id);
+        edited = true;
+    };
+    if (answer.turned_down) // PLUG-119: the same for the Gain mode it turned to.
+        report_edit(gain_mode_id, normalized_gain_mode(GainMode::estimate));
     if (const auto& settings = answer.settings) {
-        const auto report_edit = [&](ParamID id, ParamValue value) {
-            if (EditController::getParamNormalized(id) == value)
-                return;
-            EditController::setParamNormalized(id, value);
-            beginEdit(id);
-            performEdit(id, EditController::getParamNormalized(id));
-            endEdit(id);
-            edited = true;
-        };
         report_edit(gain_id, normalized_gain(settings->gain_db));
         report_edit(gain_mode_id, normalized_gain_mode(settings->gain_mode));
         report_edit(mix_id, std::clamp(settings->mix, 0.0, 1.0));

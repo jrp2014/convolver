@@ -55,7 +55,7 @@ Check the open pull requests for an ID before starting anything.
 | Item | What to do | Note |
 | --- | --- | --- |
 | **PLUG-118**, **PLUG-99**, **PLUG-124**, **AU-25** | Keep button accessible names on copy, smaller Mac diagnostic buttons, Windows mixed-DPI opening size, and REAPER Audio Unit keys | AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure, Gain-mode adopt/trim and visually de-emphasised Latency | Design pull request with 560 × 640 pictures first; then implementation and refreshed user-guide screenshots |
+| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | The Gain part is done; the layout follows the agreed pictures, with refreshed user-guide screenshots |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -134,19 +134,19 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
-  A design pull request with pictures at 560 × 640 (macOS in Light and Dark,
-  Windows in Light: jrp, 26 December 2026) comes first ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)):
+  jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
+  Its Gain part (Manual takes over the calculated gain, and a file that is far
+  too loud starts in Auto) is done, but for a check in REAPER and Logic that
+  host undo after Manual is chosen in the window restores Gain and Gain mode,
+  together or one after the other. What remains otherwise is the layout:
   - the no-filter state with **Try an Example** and a drop cue in plain view;
   - Response's first level (plot, essential controls and principal finding)
     with secondary metrics behind the existing disclosure (problems never go
     behind it) and a clear scroll cue at the workspace edge;
-  - switching from Auto (Estimated) or Clip-safe (Static) to Manual adopts
-    (or trims from) the computed gain instead of snapping back to the old
-    Manual value (jrp, 26 December 2026);
   - Latency visually de-emphasised relative to Gain and Mix, with optional
     CPU context from PERF-2 considered there (jrp, 26 December 2026).
-  **Done when** jrp agrees the pictures, both windows match them with tests,
-  and the user-guide screenshots and prose are refreshed.
+  **Done when** both windows match the pictures with tests, and the
+  user-guide screenshots and prose are refreshed.
 
 ## User experience and distribution
 
