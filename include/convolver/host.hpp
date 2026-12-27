@@ -1156,7 +1156,8 @@ class HostFilter {
     const std::string& outputs_note() const noexcept {
         return outputs_note_;
     }
-    // The user has seen outputs_note(): it is empty from now on.
+    // The user has seen outputs_note(): it is empty from now on. Nothing else
+    // empties it but the next load.
     void outputs_note_read() noexcept;
     // The user's change, for every output at once (none past the end: those
     // become neutral). Returns why it is refused, changing nothing: a value

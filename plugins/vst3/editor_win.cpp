@@ -477,6 +477,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void enable(HWND control, bool on);
     void send_output(const OutputEdit& edit);
     void say_refused();
+    void forget_refusal();
     void apply_output_box(HWND box);
     bool output_box(HWND control) const {
         return control && (control == o_.name || control == o_.trim || control == o_.delay);
@@ -588,8 +589,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND outputs_typed_ = nullptr;   // Its box with something typed and not set.
     bool outputs_unwritten_ = false; // Its controls may show what was not set.
     Advice refused_;                 // Why what was last typed was not set.
-    HWND question_ = nullptr;        // The dialog ask() shows.
-    RECT adjust_box_{};              // Its outline, painted.
+    bool refusal_kept_ = false;      // Leaving the box said so: the click that did keeps it.
+    std::optional<std::size_t> polarity_output_; // Whose Polarity list is open.
+    HWND question_ = nullptr;                    // The dialog ask() shows.
+    RECT adjust_box_{};                          // Its outline, painted.
     // EDGE-2 step 7: Response, from the shared model (response_view.hpp):
     // its controls, the plot, what the analysis gave and the user chose.
     struct ResponseControls {
@@ -2084,7 +2087,8 @@ void Editor::make_outputs() {
                      .select =
                          [this](std::size_t output) {
                              response_output_ = output;
-                             refused_ = {};
+                             if (adjust_output_ == output)
+                                 forget_refusal();
                              show_outputs();
                          },
                      .mute =
@@ -4219,10 +4223,14 @@ void Editor::show_outputs() {
             colours_.erase(o_.summary);
         set_tip(o_.summary, wide(meters.help));
         InvalidateRect(o_.summary, nullptr, TRUE);
-        SendMessageW(o_.never, BM_SETCHECK, c.never_unfiltered ? BST_CHECKED : BST_UNCHECKED, 0);
         enable(o_.clear_solo, c.soloed);
         enable(o_.reset_all, c.adjusted);
     }
+    // Asked for and refused, it changed nothing in the report, and the box
+    // must not say what is not so.
+    if (const WPARAM ticked = c.never_unfiltered ? BST_CHECKED : BST_UNCHECKED;
+        static_cast<WPARAM>(SendMessageW(o_.never, BM_GETCHECK, 0, 0)) != ticked)
+        SendMessageW(o_.never, BM_SETCHECK, ticked, 0);
     enable(o_.clear_peaks, meters.available);
     // The bar's button. Its width allows for every name and mark, so
     // nothing moves.
@@ -4244,16 +4252,22 @@ void Editor::show_outputs() {
 // The Adjust box for the row selected. What is being typed stays, unless it
 // was for an output that is no longer the one shown.
 void Editor::show_adjust(std::size_t row) {
+    // The output being typed for has gone: the next key must not be typed for
+    // another.
+    const auto drop_typing = [&] {
+        if (HWND typed = std::exchange(outputs_typed_, nullptr); typed && GetFocus() == typed)
+            SetFocus(hwnd_);
+    };
     if (!outputs_shown_ || row >= outputs_shown_->rows.size()) {
         adjust_.reset();
-        outputs_typed_ = nullptr;
+        drop_typing();
         return;
     }
     const std::size_t output = outputs_shown_->rows[row].output;
     const auto a = adjust_content(content_, output, chosen_delay_unit());
     if (adjust_ && adjust_output_ != output) {
-        outputs_typed_ = nullptr;
-        refused_ = {};
+        drop_typing();
+        forget_refusal();
     }
     const bool fresh = !adjust_ || adjust_output_ != output;
     if (!fresh && *adjust_ == a && !outputs_unwritten_)
@@ -4315,10 +4329,25 @@ void Editor::enable(HWND control, bool on) {
 // Sends an edit to the plug-in and shows what became of it: the settings as
 // they are now, or beside the box why they stayed.
 void Editor::send_output(const OutputEdit& edit) {
-    refused_ = controller ? owner().edit_outputs(edit) : Advice{};
+    auto why = controller ? owner().edit_outputs(edit) : Advice{};
+    const bool refused = !why.empty();
+    if (refused)
+        refused_ = std::move(why);
+    else
+        forget_refusal();
+    refusal_kept_ = false;
     outputs_unwritten_ = true; // The controls go back to what is set.
     refresh();
-    say_refused();
+    show_line();
+    if (refused)
+        say_refused();
+}
+
+// What was refused is said until the user does something else; the click
+// that left the box, and so had it refused, is not that.
+void Editor::forget_refusal() {
+    if (!std::exchange(refusal_kept_, false))
+        refused_ = {};
 }
 
 void Editor::say_refused() {
@@ -4344,6 +4373,7 @@ void Editor::apply_output_box(HWND box) {
         return;
     }
     refused_ = typed.refused;
+    refusal_kept_ = false;
     outputs_unwritten_ = true; // The value it had.
     show_outputs();
     if (refused_.empty())
@@ -4398,7 +4428,11 @@ void Editor::ask(const OutputQuestion& question) {
         log("Cannot ask \"" + question.title + "\". Windows error " + hresult_text(result));
         MessageBeep(MB_OK);
     } else if (chosen == IDYES && hwnd_ == asked) {
-        send_output(question.edit);
+        refresh(); // It waited for the answer.
+        if (const auto now = question_now(question, content_); now == question)
+            send_output(question.edit);
+        else if (now)
+            ask(*now);
     }
     release(); // May delete this view: nothing after it.
 }
@@ -4415,16 +4449,26 @@ bool Editor::output_command(int id, int code, HWND control) {
     if (control == o_.name || control == o_.trim || control == o_.delay) {
         if (code == EN_CHANGE && !setting_text_)
             outputs_typed_ = control;
-        else if (code == EN_KILLFOCUS)
+        else if (code == EN_KILLFOCUS && control == outputs_typed_) {
             apply_output_box(control);
+            refusal_kept_ = !refused_.empty();
+        }
         return true;
     }
     if (control == o_.polarity || control == o_.delay_unit) {
+        // A refresh under an open list can bring another filter, and another
+        // output to adjust: what is chosen then is not for that one.
+        if (code == CBN_DROPDOWN && control == o_.polarity)
+            polarity_output_ = adjust_output_;
+        if (code == CBN_CLOSEUP)
+            polarity_output_.reset();
         const bool picked =
             code == CBN_SELENDOK ||
             (code == CBN_SELCHANGE && !SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0));
         const bool second = SendMessageW(control, CB_GETCURSEL, 0, 0) == 1;
-        if (code == CBN_SELENDCANCEL || (picked && !adjust_)) {
+        const bool moved = control == o_.polarity && polarity_output_.has_value() &&
+                           *polarity_output_ != adjust_output_;
+        if (code == CBN_SELENDCANCEL || (picked && (!adjust_ || moved))) {
             outputs_unwritten_ = true;
             show_outputs();
         } else if (picked && control == o_.delay_unit) {

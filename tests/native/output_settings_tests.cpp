@@ -219,8 +219,14 @@ void what_a_load_changes() {
                 i.core.filter.outputs().never_unfiltered == false,
             "a state that records the box");
     require_text(i.core.filter.outputs_note(), "turned Never play unfiltered sound off");
-    require(i.core.set_never_unfiltered(true).empty() && i.core.filter.outputs_note().empty(),
-            "a later change clears the note");
+    // Until it is read: another change, a cleared solo above all, can be what
+    // makes it heard.
+    require(i.core.set_never_unfiltered(true).empty(), "the box ticked again");
+    i.core.set_soloed({0});
+    i.core.set_soloed({0, 2});
+    require_text(i.core.filter.outputs_note(), "turned Never play unfiltered sound off");
+    i.core.filter.outputs_note_read();
+    require(i.core.filter.outputs_note().empty(), "a note read");
     i.log();
     i.load(state(straight(), Outputs{trimmed(-1)}));
     require(i.core.filter.outputs().settings == Outputs{trimmed(-1)} &&
@@ -711,11 +717,12 @@ void refusals() {
                 "a value out of range was taken");
         return why.problem + " " + why.cause + " " + why.fix;
     };
-    require(refused(trimmed(2)) ==
-                "the trim of Out 2 must be from \u221224.0 dB to 0.0 dB Trim only lowers a "
-                "speaker. To raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain "
-                "by 2.0 dB.",
-            "a positive trim: " + refused(trimmed(2)));
+    require(
+        refused(trimmed(2)) ==
+            "the trim of Out 2 must be from \u221224.0 dB to 0.0 dB Trim only lowers a "
+            "speaker. To raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain, in "
+            "Manual, by 2.0 dB.",
+        "a positive trim: " + refused(trimmed(2)));
     require_text(refused(trimmed(-24.1)), "the trim of Out 2");
     require_text(refused(trimmed(std::nan(""))), "the trim of Out 2");
     for (const double ms : {-.1, 50.1, std::nan("")})

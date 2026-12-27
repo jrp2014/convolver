@@ -3767,6 +3767,8 @@ struct Answer {
                     return TRUE;
                 shown = true;
                 PostMessageW(window, TDM_CLICK_BUTTON, static_cast<WPARAM>(pressed), 0);
+                if (const auto change = std::exchange(meanwhile, nullptr))
+                    change();
                 return FALSE;
             },
             0);
@@ -3774,6 +3776,7 @@ struct Answer {
     UINT_PTR timer = 0;
     static inline int pressed = 0;
     static inline bool shown = false;
+    static inline std::function<void()> meanwhile; // Once, before the first answer arrives.
 };
 
 // Closes the view `open` from inside a modal loop, as a host may.
@@ -3930,7 +3933,15 @@ void outputs_panel(const fs::path& picture) {
     require((*held().settings)[4].delay_ms == .5 && (*held().settings)[0].delay_ms == 0 &&
                 text(delay) == L"0",
             "outputs: a delay left for another row: " + utf8(text(delay)));
+    // Refused as the box is left, it is said until the next thing done.
+    SetFocus(trim);
+    SetWindowTextW(trim, L"4");
+    click(part(3, win::output_select));
+    require(text(heading) == L"Adjust Out 4" &&
+                line().find(L"Trim only lowers a speaker") != std::wstring::npos,
+            "outputs: a refusal lost with the click that caused it: " + utf8(line()));
     click(part(4, win::output_select));
+    require(line().find(L"Trim only") == std::wstring::npos, "outputs: a refusal stayed");
     require(text(delay) == L"0.5" && text(item(shown, win::adjust_delay_other)) == L"24 samples",
             "outputs: Delay: " + utf8(text(delay)));
     const auto choose = [&](int id, int choice) {
@@ -3950,6 +3961,22 @@ void outputs_panel(const fs::path& picture) {
     require((*held().settings)[4].inverted &&
                 row_words(shown, 4).find(L"inverted") != std::wstring::npos,
             "outputs: Polarity: " + utf8(row_words(shown, 4)));
+    // A list left open while another output comes to be adjusted.
+    {
+        HWND menu = item(shown, win::adjust_polarity);
+        const auto notify = [&](int code) {
+            SendMessageW(GetParent(menu), WM_COMMAND, MAKEWPARAM(win::adjust_polarity, code),
+                         reinterpret_cast<LPARAM>(menu));
+        };
+        notify(CBN_DROPDOWN);
+        click(part(0, win::output_select));
+        SendMessageW(menu, CB_SETCURSEL, 1, 0);
+        notify(CBN_SELENDOK);
+        notify(CBN_CLOSEUP);
+        require(!(*held().settings)[0].inverted && SendMessageW(menu, CB_GETCURSEL, 0, 0) == 0,
+                "outputs: Polarity chosen for another output");
+        click(part(4, win::output_select));
+    }
     type(name, L"Left treble");
     require(text(heading) == L"Adjust Left treble" &&
                 text(part(4, win::output_select)) == L"Left treble \u00B7 Out 5" &&
@@ -3963,6 +3990,21 @@ void outputs_panel(const fs::path& picture) {
         const Answer cancel(IDCANCEL);
         click(reset_one);
         require(Answer::shown && (*held().settings)[4].inverted, "outputs: Cancel reset it");
+    }
+    // What the question named changed before the answer: asked again.
+    {
+        const Answer yes(IDYES);
+        Answer::meanwhile = [&] {
+            Answer::pressed = IDCANCEL;
+            convolver::OutputEdit edit;
+            edit.kind = convolver::OutputEdit::Kind::mute;
+            edit.output = 3;
+            edit.on = true;
+            require(session.c.edit_outputs(edit).empty(), "outputs: a mute under a question");
+        };
+        click(reset_all);
+        require(!Answer::meanwhile && (*held().settings)[3].muted && (*held().settings)[4].inverted,
+                "outputs: a reset lifted a mute it had not named");
     }
     {
         const Answer yes(IDYES);
@@ -3987,6 +4029,15 @@ void outputs_panel(const fs::path& picture) {
         require(Answer::shown && !checked(never) && held().never_unfiltered == false,
                 "outputs: the box unticked");
     }
+    // Refused (here the processor is out of reach), it must not stay ticked.
+    session.p.disconnect(&session.c);
+    session.c.disconnect(&session.p);
+    click(never);
+    require(!checked(never) && !line().empty(), "outputs: a refused box stayed ticked");
+    require(session.p.connect(&session.c) == kResultOk &&
+                session.c.connect(&session.p) == kResultOk,
+            "outputs: connecting again");
+    tick(shown, win::refresh_timer);
     // While Bypass is on, the description's line says the alignment stays.
     click(part(2, win::output_mute));
     session.c.setParamNormalized(bypass_id, 1.0);

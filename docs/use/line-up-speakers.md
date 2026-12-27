@@ -54,7 +54,7 @@ Select a row and use the **Adjust** box:
 
 | Control | What to type or choose | Notes |
 | --- | --- | --- |
-| **Trim** | −24 to 0 dB, in steps of 0.1 | Only lowers. To raise one speaker by 2 dB, lower the others by 2 dB and raise [Gain](plugin-settings.md#settings) by 2 dB |
+| **Trim** | −24 to 0 dB, in steps of 0.1 | Only lowers. To raise one speaker by 2 dB, lower the others by 2 dB and raise [Gain](plugin-settings.md#settings), in Manual, by 2 dB |
 | **Delay** | 0 to 50 ms, or the same in samples: choose the unit beside it | Plays in whole samples, and the other unit is shown beside the box. To play one speaker earlier, delay the others. Sound travels about 0.343 m in 1 ms |
 | **Polarity** | **Normal** or **Inverted** | Inverted turns the signal upside down at the same level |
 
@@ -91,7 +91,7 @@ filter, for up to three seconds. The window says so meanwhile.
 
 **Reset Alignment…** clears the selected speaker's mute, trim, delay and
 polarity, and **Reset All Alignment…** clears every speaker's. Both first say
-what they will remove and which speakers will play again. Names stay.
+what they will remove and which speakers they will unmute. Names stay.
 
 ## When the filter changes
 
@@ -103,7 +103,7 @@ for a filter that does.
 A project or a preset saved from the plug-in brings its own settings. A
 filter file, or a preset made by `convolver-preset`, holds none and leaves
 yours alone. If a project or preset lifts a mute or unticks **Never play
-unfiltered sound**, the window says so.
+unfiltered sound**, the window says so until you press **Show Speakers** or **OK**.
 
 **An older Convolver.** Releases up to 1.4.99 cannot read a project saved with
 any of these settings: they play silence, and saving the project there loses

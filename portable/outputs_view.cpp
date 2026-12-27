@@ -236,9 +236,9 @@ std::optional<OutputQuestion> reset_question(const HostWindowFacts& facts,
                             : "Reset the alignment of every speaker?";
     question.text = "This removes: " + adjusted + ".";
     if (!unmuted.empty()) {
-        question.text += ' ';
+        question.text += " It unmutes ";
         question.text += listed(unmuted);
-        question.text += " will play again.";
+        question.text += '.';
     }
     question.button = "Reset";
     question.edit.kind = output ? OutputEdit::Kind::reset : OutputEdit::Kind::reset_all;
@@ -257,22 +257,43 @@ OutputQuestion unprotect_question() {
     return question;
 }
 
-std::optional<OutputsNotice> outputs_notice(const HostWindowFacts& facts) {
+std::optional<OutputQuestion> question_now(const OutputQuestion& asked,
+                                           const HostWindowFacts& facts) {
+    if (asked.edit.kind == OutputEdit::Kind::protect)
+        return facts.speaker_settings.never_unfiltered.value_or(false)
+                   ? std::optional(unprotect_question())
+                   : std::nullopt;
+    return reset_question(facts, asked.edit.kind == OutputEdit::Kind::reset
+                                     ? std::optional(asked.edit.output)
+                                     : std::nullopt);
+}
+
+namespace {
+// "Left treble is soloed: …"; empty for no solo.
+std::string solo_words(const HostWindowFacts& facts) {
     const auto& soloed = facts.speaker_settings.soloed;
+    if (soloed.empty())
+        return {};
+    std::vector<std::string> names;
+    names.reserve(soloed.size());
+    for (const auto c : soloed)
+        names.push_back(speaker_name(facts, c));
+    return listed(names) + (names.size() == 1 ? " is" : " are") +
+           " soloed: the other speakers are silent, in exports too.";
+}
+} // namespace
+
+std::optional<OutputsNotice> outputs_notice(const HostWindowFacts& facts) {
     OutputsNotice notice;
-    if (!soloed.empty()) {
-        std::vector<std::string> names;
-        names.reserve(soloed.size());
-        for (const auto c : soloed)
-            names.push_back(speaker_name(facts, c));
-        notice.text = listed(names) + (names.size() == 1 ? " is" : " are") +
-                      " soloed: the other speakers are silent, in exports too.";
+    if (facts.outputs_note.empty()) {
+        notice.text = solo_words(facts);
+        if (notice.text.empty())
+            return std::nullopt;
         notice.button = words::clear_solo;
         notice.edit.kind = OutputEdit::Kind::clear_solo;
         return notice;
     }
-    if (facts.outputs_note.empty())
-        return std::nullopt;
+    // First, as clearing the solo may be what makes it heard.
     notice.text = facts.outputs_note;
     notice.shows_outputs = true;
     notice.edit.kind = OutputEdit::Kind::note_read;
@@ -290,12 +311,16 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
     const auto notice = outputs_notice(facts);
     if (!notice || (outputs_shown && !notice->shows_outputs))
         return message;
+    const auto soloed = notice->shows_outputs && !outputs_shown ? solo_words(facts) : std::string();
     if (message) {
-        message->note += (message->note.empty() ? "" : "\n") + notice->text;
+        for (const auto& text : {notice->text, soloed})
+            if (!text.empty())
+                message->note += (message->note.empty() ? "" : "\n") + text;
         return message;
     }
     TopMessage m;
     m.headline = notice->text;
+    m.note = soloed;
     m.button = outputs_shown ? words::ok : notice->button;
     // What a load did to a mute can be heard, so it is said as a warning is.
     m.kind = notice->shows_outputs ? TopKind::warning : TopKind::notice;
@@ -342,8 +367,8 @@ OutputsLine outputs_line(const HostWindowFacts& facts, const OutputsContent& con
                 text += ' ' + more;
         return {text, text, true};
     }
-    if (const auto notice = outputs_notice(facts); notice && !notice->shows_outputs)
-        return {notice->text, notice->text, true};
+    if (const auto soloed = solo_words(facts); !soloed.empty())
+        return {soloed, soloed, true};
     if (auto waits = waiting_note(meters); !waits.empty())
         return {waits, waits, false};
     if (content.over)
@@ -372,7 +397,8 @@ const char* const solo_help =
     "Plays only the speakers soloed, in exports too. It lasts until you clear it or reopen the "
     "project, and never unmutes a speaker.";
 const char* const trim_help =
-    "Lowers this speaker by up to 24 dB. To raise one, lower the others and raise Gain. While a "
+    "Lowers this speaker by up to 24 dB. To raise one, lower the others and raise Gain, in "
+    "Manual. While a "
     "new filter is on its way, a raised trim waits for it, for up to 3 seconds.";
 const char* const delay_help =
     "Delays this speaker by up to 50 ms, in whole samples. To play one earlier, delay the others.";

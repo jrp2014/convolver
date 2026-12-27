@@ -197,7 +197,8 @@ void lines() {
     auto line = outputs_line(facts, content, meters, typed_trim(5, "2").refused);
     same(line.text,
          "The trim of Out 6 must be from \u221224.0 dB to 0.0 dB. Trim only lowers a speaker. To "
-         "raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain by 2.0 dB.",
+         "raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain, in Manual, by 2.0 "
+         "dB.",
          "why it was refused");
     require(line.warning, "a refusal warns");
     facts.speaker_settings.soloed = {2};
@@ -239,7 +240,8 @@ void typing() {
     require(!t.edit, "a trim that raises");
     same(t.refused.problem + ". " + t.refused.cause + " " + t.refused.fix,
          "the trim of Out 6 must be from \u221224.0 dB to 0.0 dB. Trim only lowers a speaker. To "
-         "raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain by 2.0 dB.",
+         "raise this one by 2.0 dB, lower the others by 2.0 dB and raise Gain, in Manual, by 2.0 "
+         "dB.",
          "why");
     t = typed_delay(5, "2401", DelayUnit::samples, 48000);
     require(!t.edit && t.refused.problem == "the delay of Out 6 must be from 0 to 50 ms",
@@ -272,7 +274,7 @@ void questions() {
          "what it removes");
     q = reset_question(facts, 3);
     require(q.has_value(), "a mute can be reset");
-    same(q->text, "This removes: Out 4: muted. Out 4 will play again.", "a mute it lifts");
+    same(q->text, "This removes: Out 4: muted. It unmutes Out 4.", "a mute it lifts");
     require(!reset_question(facts, 0) && !reset_question(facts, 9) &&
                 !reset_question({}, std::nullopt),
             "nothing to reset");
@@ -281,10 +283,27 @@ void questions() {
     q = reset_question(facts, std::nullopt);
     require(q && q->edit.kind == Kind::reset_all, "reset all");
     require(q->text.find("Left treble") != std::string::npos &&
-                q->text.ends_with("Out 4 will play again."),
+                q->text.ends_with("It unmutes Out 4."),
             q->text);
     const auto u = unprotect_question();
     require(u.edit.kind == Kind::protect && !u.edit.on, "turning the box off");
+
+    // The answer comes after the settings changed: a mute the question did
+    // not name is not lifted by it.
+    facts = crossover();
+    const auto one = *reset_question(facts, 2), all = *reset_question(facts, std::nullopt);
+    require(question_now(one, facts) == one && question_now(all, facts) == all,
+            "nothing changed since");
+    (*facts.speaker_settings.settings)[2].muted = true;
+    const auto more = question_now(one, facts);
+    require(more && *more != one && more->text.ends_with("It unmutes Left treble.") &&
+                question_now(all, facts) != all,
+            "a mute since the question");
+    facts.speaker_settings.settings.reset();
+    require(!question_now(one, facts) && !question_now(all, facts), "nothing left to reset");
+    require(!question_now(u, facts), "the box is off already");
+    facts.speaker_settings.never_unfiltered = true;
+    require(question_now(u, facts) == u, "the box is still on");
 }
 
 void notices() {
@@ -294,8 +313,18 @@ void notices() {
     auto n = outputs_notice(facts);
     require(n && n->shows_outputs && n->edit.kind == Kind::note_read, "what a load did");
     same(n->text + " " + n->button, facts.outputs_note + " Show Speakers", "its words");
-    // A solo comes first: it silences speakers now.
+    // With a solo too it comes first: Clear Solo may be what makes it heard.
     facts.speaker_settings.soloed = {2};
+    auto both = outputs_message(std::nullopt, facts, false);
+    require(both && both->headline == facts.outputs_note &&
+                both->action == WindowAction::show_speakers &&
+                both->note.starts_with("Left treble is soloed"),
+            "what a load did, and a solo");
+    both = outputs_message(std::nullopt, facts, true);
+    require(both && both->headline == facts.outputs_note && both->note.empty() &&
+                outputs_line(facts, {}, std::nullopt, {}).text.starts_with("Left treble is soloed"),
+            "both, with Speakers open");
+    facts.outputs_note.clear();
     n = outputs_notice(facts);
     require(n && !n->shows_outputs && n->edit.kind == Kind::clear_solo, "a solo");
     same(n->text + " " + n->button,

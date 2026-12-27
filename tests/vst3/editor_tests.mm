@@ -2158,7 +2158,14 @@ void outputs_panel(const std::filesystem::path& picture) {
     require((*held().settings)[4].delay_ms == .5 && (*held().settings)[0].delay_ms == 0 &&
                 text(s.delayField.stringValue) == "0",
             "outputs: a delay left for another row: " + text(s.delayField.stringValue));
+    // Refused as the box is left, it is said until the next thing done.
+    start(s.trimField, @"4");
+    [s.rows[3].selectButton performClick:nil];
+    require(text(s.adjustField.stringValue) == "Adjust Out 4" &&
+                contains(line(), "Trim only lowers a speaker"),
+            "outputs: a refusal lost with the click that caused it: " + line());
     [s.rows[4].selectButton performClick:nil];
+    require(!contains(line(), "Trim only"), "outputs: a refusal stayed: " + line());
     require(text(s.delayField.stringValue) == "0.5" &&
                 text(s.delayOtherField.stringValue) == "24 samples",
             "outputs: Delay: " + text(s.delayField.stringValue));
@@ -2176,6 +2183,14 @@ void outputs_panel(const std::filesystem::path& picture) {
     choose(s.polarityMenu, 1);
     require((*held().settings)[4].inverted && contains(details(4), "inverted"),
             "outputs: Polarity: " + details(4));
+    // A menu left open while another output comes to be adjusted.
+    [NSNotificationCenter.defaultCenter postNotificationName:NSPopUpButtonWillPopUpNotification
+                                                      object:s.polarityMenu];
+    [s.rows[0].selectButton performClick:nil];
+    choose(s.polarityMenu, 1);
+    require(!(*held().settings)[0].inverted && s.polarityMenu.indexOfSelectedItem == 0,
+            "outputs: Polarity chosen for another output");
+    [s.rows[4].selectButton performClick:nil];
     type(s.nameField, @"Left treble");
     require(text(s.adjustField.stringValue) == "Adjust Left treble" &&
                 text(s.rows[4].selectButton.title) == "Left treble \u00B7 Out 5" &&
@@ -2194,6 +2209,22 @@ void outputs_panel(const std::filesystem::path& picture) {
     [s.resetButton performClick:nil];
     answer(1);
     require((*held().settings)[4].inverted, "outputs: Cancel reset it");
+    // What the question named changed before the answer: asked again.
+    [s.resetAllButton performClick:nil];
+    NSAlert* first = s.question;
+    require(first != nil, "outputs: Reset All Alignment did not ask at first");
+    convolver::OutputEdit mute;
+    mute.kind = convolver::OutputEdit::Kind::mute;
+    mute.output = 3;
+    mute.on = true;
+    require(c.edit_outputs(mute).empty(), "outputs: a mute under a question");
+    [first.buttons[0] performClick:nil];
+    for (int i = 0; i < 100 && (!s.question || s.question == first); ++i)
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+    require(s.question != first, "outputs: the changed question was not asked again");
+    answer(1);
+    require((*held().settings)[3].muted && (*held().settings)[4].inverted,
+            "outputs: a reset lifted a mute it had not named");
     [s.resetButton performClick:nil];
     answer(0);
     require(!(*held().settings)[4].inverted && !(*held().settings)[4].muted &&
@@ -2210,6 +2241,15 @@ void outputs_panel(const std::filesystem::path& picture) {
     [s.neverButton performClick:nil];
     answer(0);
     require(!on(s.neverButton) && held().never_unfiltered == false, "outputs: the box unticked");
+    // Refused (here the processor is out of reach), it must not stay ticked.
+    session.p.disconnect(&c);
+    c.disconnect(&session.p);
+    [s.neverButton performClick:nil];
+    [shown refresh];
+    require(!on(s.neverButton) && !line().empty(), "outputs: a refused box stayed ticked");
+    require(session.p.connect(&c) == kResultOk && c.connect(&session.p) == kResultOk,
+            "outputs: connecting again");
+    [shown refresh];
     // While Bypass is on, the description's line says the alignment stays.
     [s.rows[2].muteButton performClick:nil];
     c.setParamNormalized(bypass_id, 1.0);

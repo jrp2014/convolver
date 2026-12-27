@@ -125,10 +125,15 @@ std::optional<OutputQuestion> reset_question(const HostWindowFacts&,
                                              std::optional<std::size_t> output);
 // Unticking "Never play unfiltered sound". Ticking it never asks.
 OutputQuestion unprotect_question();
+// What to do with the answer yes, given while a load or the host may have
+// changed the settings: `asked` as it would be asked now. Its edit is sent
+// only if that is the same; another is asked again, and nothing is done when
+// nothing is left to ask.
+std::optional<OutputQuestion> question_now(const OutputQuestion& asked, const HostWindowFacts&);
 
 // What the problems area says in every view while there is no problem of the
-// filter's own: a solo, which nothing but its button ends, or what a load did
-// to the settings.
+// filter's own: what a load did to the settings, until it is read, or a solo,
+// which nothing but its button ends.
 struct OutputsNotice {
     std::string text, button;
     // Show Speakers opens the workspace as well as sending `edit`.
@@ -138,7 +143,8 @@ struct OutputsNotice {
 };
 std::optional<OutputsNotice> outputs_notice(const HostWindowFacts&);
 // The problems area's message with that notice: `message` (top_message()'s),
-// with the notice's words after its own, or without one the notice alone.
+// with the notice's words after its own, or without one the notice alone. Both
+// notices show where both apply.
 // `outputs_shown`: Speakers is open. A solo is then said under its rows
 // (outputs_line()), beside Clear Solo, so that soloing one output after
 // another moves no box from under the pointer.

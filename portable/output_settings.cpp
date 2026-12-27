@@ -85,7 +85,7 @@ Advice output_settings_error(const std::vector<HostOutputSettings>& outputs) {
                 const auto by = trim_text(o.trim_db);
                 why.cause = "Trim only lowers a speaker.";
                 why.fix = "To raise this one by " + by + ", lower the others by " + by +
-                          " and raise Gain by " + by + ".";
+                          " and raise Gain, in Manual, by " + by + ".";
             } else {
                 why.fix = "Enter a trim in that range, or mute the output.";
             }
@@ -351,8 +351,8 @@ void HostFilter::commit_outputs(HostOutputs next, HostProcessor* playing) noexce
     // A filter still on its way in keeps what the one before it needs.
     if (playing)
         detail::give_outputs(*playing, next, outputs_, playing->publications());
+    // outputs_note() stays: an edit does not mean that it was read.
     outputs_ = std::move(next);
-    outputs_note_.clear();
 }
 
 void HostFilter::outputs_note_read() noexcept {

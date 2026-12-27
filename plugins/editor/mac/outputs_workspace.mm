@@ -270,6 +270,8 @@ NSTextField* caption(const char* name) {
     NSTextField* typed_;
     BOOL unwritten_;
     convolver::Advice refused_; // Why the last thing typed or chosen was not done.
+    BOOL refusalKept_;          // Leaving the box said so: the click that did keeps it.
+    std::optional<std::size_t> polarityOutput_; // Whose Polarity menu is open.
     std::optional<OutputsLine> line_;
 }
 
@@ -402,6 +404,10 @@ NSTextField* caption(const char* name) {
     _polarityMenu = [self menu:@[ @(words::normal), @(words::inverted) ]
                         action:@selector(polarityChosen:)
                           help:polarity_help];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(polarityOpening:)
+                                               name:NSPopUpButtonWillPopUpNotification
+                                             object:_polarityMenu];
     _trimField = [self box:trim_help wide:layout::value_box];
     _delayField = [self box:delay_help wide:layout::value_box];
     for (NSTextField* number in @[ _trimField, _delayField ])
@@ -543,10 +549,10 @@ NSTextField* caption(const char* name) {
         set_text(_summaryField, signed_words((now.over ? "\u26a0 " : "") + now.summary));
         _summaryField.toolTip = ns(now.summary);
         _summaryField.textColor = now.over ? warning_colour() : [NSColor labelColor];
-        set_state(_neverButton, now.never_unfiltered);
         [self enable:_clearSoloButton if:now.soloed];
         [self enable:_resetAllButton if:now.adjusted];
     }
+    set_state(_neverButton, now.never_unfiltered);
     [self enable:_clearPeaksButton if:meters.available && _clearPeaks != nil];
     _tab = speakers_tab(facts_, now);
     // Said once as it happens, as a new problem is.
@@ -582,15 +588,15 @@ NSTextField* caption(const char* name) {
 // was for an output that is no longer the one shown.
 - (void)showAdjust {
     if (selected_ >= _content->rows.size()) {
-        [self dropTyping];
+        [self leaveTyping];
         adjust_.reset();
         return;
     }
     const std::size_t output = _content->rows[selected_].output;
     const auto now = adjust_content(facts_, output, chosen_delay_unit());
     if (adjust_ && adjustOutput_ != output) {
-        [self dropTyping];
-        refused_ = {};
+        [self leaveTyping];
+        [self forgetRefusal];
     }
     if (typed_ && !typed_.currentEditor)
         typed_ = nil; // AppKit can end an edit without sending the box's action.
@@ -650,11 +656,28 @@ NSTextField* caption(const char* name) {
 // Sends an edit and shows what became of it: the settings as they are now, or
 // why they stayed.
 - (void)send:(const OutputEdit&)edit {
-    refused_ = _edit ? _edit(edit) : convolver::Advice{};
+    auto why = _edit ? _edit(edit) : convolver::Advice{};
+    const bool refused = !why.empty();
+    if (refused)
+        refused_ = std::move(why);
+    else
+        [self forgetRefusal];
+    refusalKept_ = NO;
     unwritten_ = rowsStale_ = YES; // The controls go back to what is set.
     if (_changed)
         _changed();
-    [self sayRefused];
+    if (refused)
+        [self sayRefused];
+    else if (_content)
+        [self showLine];
+}
+
+// What was refused is said until the user does something else; the click that
+// left the box, and so had it refused, is not that.
+- (void)forgetRefusal {
+    if (!refusalKept_)
+        refused_ = {};
+    refusalKept_ = NO;
 }
 
 - (void)sayRefused {
@@ -672,8 +695,10 @@ NSTextField* caption(const char* name) {
 - (void)endTyping {
     if (!typed_)
         return;
-    if (self.window && typed_.currentEditor)
+    if (self.window && typed_.currentEditor) {
         [self.window makeFirstResponder:nil]; // Sends the box's action.
+        refusalKept_ = !refused_.empty();
+    }
     typed_ = nil;
 }
 
@@ -691,6 +716,8 @@ NSTextField* caption(const char* name) {
 - (void)rowSelected:(NSButton*)button {
     const std::size_t output = static_cast<CONVOLVER_OUTPUT_ROW*>(button.superview).output;
     [self endTyping];
+    if (adjustOutput_ == output)
+        [self forgetRefusal];
     rowsStale_ = YES; // A click on the selected one has changed nothing.
     if (_chosen)
         _chosen(output);
@@ -741,8 +768,22 @@ NSTextField* caption(const char* name) {
         [self ask:*question];
 }
 
+- (void)polarityOpening:(NSNotification*)note {
+    static_cast<void>(note);
+    polarityOutput_ = adjustOutput_;
+}
+
 - (void)polarityChosen:(NSPopUpButton*)menu {
     const bool inverted = menu.indexOfSelectedItem == 1;
+    // A refresh under the open menu can bring another filter, and another
+    // output to adjust: what is chosen then is not for that one.
+    if (const auto opened = std::exchange(polarityOutput_, std::nullopt);
+        opened && *opened != adjustOutput_) {
+        unwritten_ = YES;
+        if (_content)
+            [self showAdjust];
+        return;
+    }
     [self endTyping];
     if (!adjust_ || inverted == adjust_->inverted)
         return;
@@ -785,6 +826,7 @@ NSTextField* caption(const char* name) {
         return;
     }
     refused_ = typed.refused;
+    refusalKept_ = NO;
     unwritten_ = YES; // The value it had.
     [self showAdjust];
     if (refused_.empty())
@@ -798,6 +840,15 @@ NSTextField* caption(const char* name) {
     if (box.currentEditor)
         [box abortEditing];
     unwritten_ = YES;
+}
+
+// The output being typed for has gone: the next key must not be typed for
+// another.
+- (void)leaveTyping {
+    const BOOL typing = typed_ != nil;
+    [self dropTyping];
+    if (typing)
+        [self.window makeFirstResponder:nil];
 }
 
 // PLUG-115: a field editor takes Escape even with no typing left to cancel;
@@ -818,8 +869,11 @@ NSTextField* caption(const char* name) {
         return NO;
     NSTextField* box = typed_;
     [self dropTyping];
-    if (_content)
+    refused_ = {};
+    if (_content) {
         [self showAdjust];
+        [self showLine];
+    }
     [box selectText:nil];
     return YES;
 }
@@ -837,7 +891,7 @@ NSTextField* caption(const char* name) {
     [alert addButtonWithTitle:ns(question.button)].keyEquivalent = @"";
     [alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
     _question = alert;
-    const OutputEdit edit = question.edit;
+    const OutputQuestion put = question;
     __weak CONVOLVER_OUTPUTS_WORKSPACE* weakSelf = self;
     __weak NSAlert* asked = alert;
     [alert beginSheetModalForWindow:window
@@ -848,8 +902,18 @@ NSTextField* caption(const char* name) {
                         return;
                     workspace->_question = nil;
                     if (response == NSAlertFirstButtonReturn)
-                        [workspace send:edit];
+                        [workspace answered:put];
                   }];
+}
+
+// Yes, to what may have changed since it was asked.
+- (void)answered:(const OutputQuestion&)question {
+    if (_changed)
+        _changed();
+    if (const auto now = question_now(question, facts_); now == question)
+        [self send:question.edit];
+    else if (now)
+        [self ask:*now];
 }
 
 - (void)stopAsking {
