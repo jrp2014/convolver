@@ -309,6 +309,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   input (IO-10).
 - `native.stream` (Unix): `convolver-stream` and its browser launcher as
   subprocesses. Change groups apply together at one block or not at all,
+  each output's settings and a mute lifted with a new filter included,
   NDJSON framing and limits, stereo PCM, ten seconds of audio under 160
   queued groups ending bit-exact, a controller, browser or launcher that
   goes away while audio keeps playing, a partial last frame, 100 exits

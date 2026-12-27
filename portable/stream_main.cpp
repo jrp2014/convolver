@@ -76,7 +76,7 @@ void serve(int fd, int stop, StreamControl& control) {
                 if (!reply(fd, stop, control.request(line) + "\n"))
                     return;
                 line.clear();
-            } else if (line.size() < 4098)
+            } else if (line.size() < max_control_request + 2)
                 line.push_back(ch);
         }
     }

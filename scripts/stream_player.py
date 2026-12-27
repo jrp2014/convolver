@@ -16,15 +16,18 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+MAX_REQUEST = 32768  # max_control_request in portable/stream_control.hpp.
 PAGE = b"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Convolver stream</title>
 <style>
 body{margin:8vh auto;padding:0 1em;max-width:34em;font:1.1em system-ui;color:#173a36;background:#f2f5ef}
-form{display:grid;gap:1em;padding:1.4em;background:white;border-radius:.7em}
+form{display:grid;grid-template-columns:minmax(0,1fr);gap:1em;padding:1.4em;background:white;border-radius:.7em}
 label{display:flex;align-items:center;justify-content:space-between;gap:1em}
 select,input,button{font:inherit;max-width:65%;padding:.35em}
 button{background:#15584e;color:white;border:0;border-radius:.3em;padding:.65em}
+fieldset{min-width:0;border:1px solid #9db3ad;border-radius:.4em;overflow-x:auto}
+table{width:100%;text-align:center}th{font-weight:normal;font-size:.85em}td input{max-width:5em}
 #message{color:#8a3212}output{display:block;white-space:pre-line}
 </style>
 <h1>Convolver stream</h1>
@@ -35,33 +38,61 @@ button{background:#15584e;color:white;border:0;border-radius:.3em;padding:.65em}
 <label>Manual gain (dB) <input id="gain" type="number" min="-100" max="24" step="any" value="0" required></label>
 <label>Wet mix (%) <input id="mix" type="number" min="0" max="100" step="any" value="100" required></label>
 <label>Bypass <input id="bypass" type="checkbox"></label>
+<label>Never play unfiltered sound <input id="never" type="checkbox"></label>
+<fieldset><legend>Outputs, after the filter</legend><table><thead><tr><th></th><th>Trim (dB)</th>
+<th>Delay (ms)</th><th>Invert</th><th>Mute</th><th>Solo</th></tr></thead><tbody id="outputs"></tbody></table></fieldset>
 <button disabled>Apply together</button></form>
 <p id="message" role="status"></p><output id="state" aria-live="off"></output>
 <script>
 const el=id=>document.getElementById(id), key=location.hash.slice(1);
-let initialized=false, busy=false, names=[];
+let shown=-1, mine=-1, busy=false, names=[];
 async function command(data){
  const r=await fetch('/control',{method:'POST',
  headers:{'Content-Type':'application/json','X-Control':key},body:JSON.stringify(data)});
  if(!r.ok)throw Error('Cannot reach the player. Check the link from the terminal.');
  const s=await r.json();if(!s.ok)throw Error(s.error);return s;
 }
+const fields=[['trim_db','number',-24,0],['delay_ms','number',0,50],['inverted','checkbox'],['muted','checkbox'],
+ ['soloed','checkbox']];
+const labels=['trim in dB','delay in ms','invert','mute','solo'];
+function addOutput(o,i,soloed){
+ const row=el('outputs').insertRow(),head=document.createElement('th');
+ head.scope='row';head.textContent='Out '+(i+1);row.append(head);
+ fields.forEach(([name,type,min,max],k)=>{
+  const box=Object.assign(document.createElement('input'),{type,name});
+  box.setAttribute('aria-label','Out '+(i+1)+' '+labels[k]);
+  if(type==='number')Object.assign(box,{min,max,step:'any',required:true,value:o[name]});
+  else box.checked=name==='soloed'?soloed:o[name];
+  row.insertCell().append(box);
+ });
+}
+const rows=()=>[...el('outputs').rows].map(row=>Object.fromEntries([...row.querySelectorAll('input')]
+ .map(box=>[box.name,box.type==='number'?+box.value:box.checked])));
+const inWords=s=>s.outputs.map((o,i)=>[o.muted&&'muted',o.trim_db&&o.trim_db+' dB',o.delay_ms&&o.delay_ms+' ms',
+ o.inverted&&'inverted',s.soloed.includes(i)&&'soloed'].filter(Boolean).join(', '))
+ .map((text,i)=>text&&'Out '+(i+1)+': '+text).filter(Boolean).join('; ');
 async function refresh(){
  if(busy)return;
  busy=true;
  try{
   const s=await command({status:true});
-  if(!initialized){
-   names=s.files;names.forEach((name,i)=>el('load').add(new Option(name,i)));
+  if(shown<0){names=s.files;names.forEach((name,i)=>el('load').add(new Option(name,i)))}
+  // Apply sends every control, so a page left open must not bring back what
+  // another one has changed since.
+  if(!s.pending && s.revision!==shown && s.revision!==mine){
+   if(shown>=0)el('message').textContent='Changed from another page: these are the settings in force';
+   el('outputs').replaceChildren();
+   s.outputs.forEach((o,i)=>addOutput(o,i,s.soloed.includes(i)));el('never').checked=s.never_unfiltered;
    el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;
-   initialized=true;
   }
+  if(!s.pending)shown=s.revision;
   document.querySelector('button').disabled=s.pending;
   if(!s.pending && el('message').textContent==='Queued revision '+s.revision)
    el('message').textContent='Applied revision '+s.revision;
   const db=x=>x>0?(20*Math.log10(x)).toFixed(1):'-inf';
   el('state').textContent=[names[s.filter]+' / revision '+s.revision+(s.pending?' (change queued)':''),
-   s.gain_mode+' / manual setting '+s.gain_db+' dB / '+(s.mix*100).toFixed(1)+'% wet'+(s.bypass?' / bypass':''),
+   s.gain_mode+' / manual setting '+s.gain_db+' dB / '+(s.mix*100).toFixed(1)+'% wet'+(s.bypass?' / bypass':'')+
+    (s.never_unfiltered?' / never unfiltered':''),'Outputs  '+(inWords(s)||'as the filter plays them'),
    'Levels (dBFS)  '+s.levels.map(db).join('   '),'Peak holds (dBFS)  '+s.peaks.map(db).join('   '),
    s.frames+' frames processed'].join('\\n');
  }catch(e){el('message').textContent=e.message;document.querySelector('button').disabled=true}
@@ -69,9 +100,12 @@ async function refresh(){
 }
 el('settings').onsubmit=async event=>{
  event.preventDefault();
- const data={gain_db:+el('gain').value,gain_mode:el('mode').value,mix:el('mix').value/100,bypass:el('bypass').checked};
+ const data={gain_db:+el('gain').value,gain_mode:el('mode').value,mix:el('mix').value/100,bypass:el('bypass').checked,
+  never_unfiltered:el('never').checked,soloed:[],outputs:rows()};
+ data.outputs.forEach((o,i)=>{if(o.soloed)data.soloed.push(i);delete o.soloed;
+  for(const name in o)if(!o[name])delete o[name]});
  if(el('load').value!=='')data.load=+el('load').value;
- try{const s=await command(data);el('message').textContent='Queued revision '+s.queued;el('load').value=''}
+ try{const s=await command(data);mine=s.queued;el('message').textContent='Queued revision '+mine;el('load').value=''}
  catch(e){el('message').textContent=e.message}
  await refresh();
 };
@@ -86,7 +120,7 @@ class Client:
         self.lock = threading.Lock()
 
     def exchange(self, data):
-        if not 0 < len(data) <= 4096 or b'\n' in data or b'\r' in data:
+        if not 0 < len(data) <= MAX_REQUEST or b'\n' in data or b'\r' in data:
             raise ValueError('Expected one NDJSON record')
         with self.lock:
             self.channel.sendall(data + b'\n')
@@ -146,7 +180,7 @@ def controller(client, names):
                 return
             try:
                 size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 4096:
+                if not 0 < size <= MAX_REQUEST:
                     raise ValueError
                 body = self.rfile.read(size)
                 if len(body) != size:

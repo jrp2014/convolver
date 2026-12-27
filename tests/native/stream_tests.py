@@ -155,7 +155,7 @@ class Stream(unittest.TestCase):
     def test_framing(self):
         self.start()
         self.sock.sendall(b'{"gain_')
-        self.sock.sendall(b'db":-1,"gain_db":-2}\n{"mix":.1}\n' + b' ' * 5000 + b'{}\n{"status":true}\r\n')
+        self.sock.sendall(b'db":-1,"gain_db":-2}\n{"mix":.1}\n' + b' ' * 33000 + b'{}\n{"status":true}\r\n')
         for _ in range(3):
             self.assertFalse(json.loads(self.reader.readline())['ok'])
         self.assertEqual(json.loads(self.reader.readline())['revision'], 0)
@@ -171,6 +171,128 @@ class Stream(unittest.TestCase):
         self.player.stdin.flush()
         self.assertEqual(frames.unpack(self.player.stdout.read(frames.size)), (0.0625, -0.125) * 256)
         self.assertEqual(self.ask(status=True)['peaks'], [0.0625, 0.125])
+
+    def test_outputs(self):
+        # EDGE-20: a group sets every output at one block, before and after
+        # which each plays as its settings say; status gives them back.
+        self.args[1:3] = ['2', '2']
+        self.start()
+        frames = struct.Struct('<512f')
+
+        def last(blocks=1):
+            for _ in range(blocks):
+                self.player.stdin.write(frames.pack(*([0.5, 0.5] * 256)))
+                self.player.stdin.flush()
+                out = frames.unpack(self.player.stdout.read(frames.size))
+            return [round(x, 5) for x in out[-2:]]
+
+        neutral = {'trim_db': 0, 'delay_ms': 0, 'inverted': False, 'muted': False}
+        self.assertEqual(last(), [0.25, 0.25])
+        status = self.ask(status=True)
+        self.assertEqual(
+            (status['outputs'], status['soloed'], status['never_unfiltered']), ([neutral, neutral], [], False)
+        )
+        first = {'trim_db': -6.5, 'delay_ms': 1.5, 'inverted': True}
+        self.assertTrue(self.ask(outputs=[first, {'muted': True}])['ok'])
+        self.assertEqual(self.ask(status=True)['outputs'], [neutral, neutral])
+        # The gain ramps within the block; the first delay fades in once the
+        # line holds enough.
+        trimmed = -round(0.25 * 10 ** (-6.5 / 20), 5)
+        self.assertEqual(last(3), [trimmed, 0])
+        self.assertEqual(self.ask(status=True)['outputs'], [{**neutral, **first}, {**neutral, 'muted': True}])
+        # An output or a field left out is neutral; a group without
+        # "outputs" leaves them alone.
+        self.assertTrue(self.ask(outputs=[{}, {'trim_db': -6.5}])['ok'])
+        self.assertEqual(last(3), [0.25, -trimmed])
+        self.assertTrue(self.ask(gain_db=0)['ok'])
+        self.assertEqual(last(), [0.25, -trimmed])
+        self.assertTrue(self.ask(outputs=[], soloed=[1, 1])['ok'])
+        self.assertEqual(last(), [0, 0.25])
+        self.assertEqual(self.ask(status=True)['soloed'], [1])
+        self.assertTrue(self.ask(soloed=[], bypass=True)['ok'])
+        self.assertEqual(last(), [0.5, 0.5])
+        self.assertTrue(self.ask(never_unfiltered=True)['ok'])
+        self.assertEqual(last(), [0, 0])
+        self.assertTrue(self.ask(status=True)['never_unfiltered'])
+
+    def test_solo(self):
+        # On a fresh player, so that nothing but solo was ever set; and in an
+        # order of the client's own.
+        self.args[1:3] = ['3', '3']
+        self.start()
+        frames = struct.Struct('<768f')
+
+        def last():
+            self.player.stdin.write(frames.pack(*([0.5] * 768)))
+            self.player.stdin.flush()
+            return list(frames.unpack(self.player.stdout.read(frames.size))[-3:])
+
+        self.assertTrue(self.ask(soloed=[2, 0])['ok'])
+        self.assertEqual(last(), [0.25, 0, 0.25])
+        self.assertEqual(self.ask(status=True)['soloed'], [0, 2])
+        self.assertTrue(self.ask(soloed=[])['ok'])
+        self.assertEqual(last(), [0.25] * 3)
+
+    def test_most_outputs(self):
+        # One group holds every setting of the widest stream.
+        self.args[1:3] = ['256', '256']
+        self.start()
+        every = [{'trim_db': -12.25, 'delay_ms': 12.25, 'inverted': True, 'muted': True}] * 256
+        self.assertTrue(self.ask(outputs=every, soloed=list(range(256)))['ok'])
+        self.player.stdin.write(BLOCK.pack(*([0.5] * 256)) * 256)
+        self.player.stdin.flush()
+        self.player.stdout.read(BLOCK.size * 256)
+        self.assertEqual(self.ask(status=True)['outputs'], every)
+
+    def test_a_mute_lifted_with_a_filter(self):
+        # The filter before keeps its mute, and its delay's worth after it,
+        # until it has gone: the new one is negative, so any positive sample
+        # is the old one's.
+        self.start()
+        self.assertTrue(self.ask(outputs=[{'muted': True, 'delay_ms': 20}])['ok'])
+        for _ in range(8):
+            self.block()
+        self.assertEqual(self.block(), (0,) * 256)
+        self.assertTrue(self.ask(load=1, outputs=[])['ok'])
+        out = [x for _ in range(8) for x in self.block()]
+        self.assertLessEqual(max(out), 0)
+        self.assertEqual((out[0], out[-1]), (0, -0.125))
+
+    def test_refused_outputs(self):
+        self.start()
+        for request in [
+            '{"outputs":[{"trim_db":0.1}]}',
+            '{"outputs":[{"trim_db":-24.1}]}',
+            '{"outputs":[{"delay_ms":50.1}]}',
+            '{"outputs":[{"delay_ms":-1}]}',
+            '{"outputs":[{"muted":1}]}',
+            '{"outputs":[{"muted":true,"muted":true}]}',
+            '{"outputs":[{"name":"Left"}]}',
+            '{"outputs":[{"trim_db":[-1]}]}',
+            '{"outputs":[{},{}]}',
+            '{"outputs":[{},]}',
+            '{"outputs":[,{}]}',
+            '{"outputs":[{}}',
+            '{"outputs":{}}',
+            '{"outputs":[{"muted":true}}',
+            '{"outputs":true}',
+            '{"soloed":[1]}',
+            '{"soloed":[-1]}',
+            '{"soloed":[0.0]}',
+            '{"soloed":[0 0]}',
+            '{"soloed":0}',
+            '{"never_unfiltered":1}',
+            '{"mix":[0.5]}',
+            '{"load":[0]}',
+            '{"mix":0,"outputs":[{"muted":true}],"soloed":[2]}',
+            '{}',
+        ]:
+            self.sock.sendall(request.encode() + b'\n')
+            self.assertFalse(json.loads(self.reader.readline())['ok'], request)
+        self.assertEqual(self.block(), (0.25,) * 256)
+        self.assertEqual(self.ask(status=True)['revision'], 0)
+        self.sock.sendall(b' { "soloed" : [ 0 ] , "outputs" : [ { } ] } \n')
+        self.assertTrue(json.loads(self.reader.readline())['ok'])
 
     def test_stop_controller(self):
         cmd = [sys.executable, SCRIPT, '--engine', ENGINE, *self.args]
