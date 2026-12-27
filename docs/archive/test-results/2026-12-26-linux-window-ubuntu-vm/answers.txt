@@ -1,0 +1,115 @@
+Convolver Linux VST3 window  •  PLUG-112 / #777  •  26 December 2026
+Ardour 9.0.0 on Ubuntu 26.04.1 ARM64, Parallels, GNOME 50.1 Wayland
+
+The ARM64 Release build succeeded. The two GTK filename-width checks failed
+twice each. Both window programs passed the Ardour keyboard checks.
+
+Setup
+Source 19b245f74b6067cfa0822c56d4bf54b81e848d46, unmodified. Convolver
+1.4.93+g19b245f74b60, PFFFT 1.3.2 NEON, VST3 SDK 3.8.1_build_84. See
+report.txt for hashes, installed versions, CTest summary and Convolver log.
+I ran the script's apt operations with Parallels administrator access, then
+ran prepare as the desktop user with an installed-package check in place of
+a second sudo prompt. The build, tests and installation ran as parallels.
+There was no previous ~/.vst3/Convolver.vst3.
+
+I used the visible guest desktop via Parallels. Input was computer-controlled.
+Session ~/try777/try777.ardour, PulseAudio Default Playback, 48 kHz, 1,024
+frames, stereo in and out. The 20-second transients-48000-stereo.wav loop
+began at session start. Gain 0 dB, mix 100% wet, latency 0 frames.
+I listened to and measured recordings of the VM's stereo output monitor.
+This checks the digital output, without testing loudspeakers or headphones.
+
+Answers by step
+
+ 1. Qt opened inside Ardour. Choose Filter…, No filter loaded and Bypass
+    were sharp and readable. The first window extended slightly below the
+    screen. Moving it up revealed the whole editor. No control was clipped.
+
+ 2. Yes. The chooser came to the front. The title line showed echo.txt
+    and Active. Each click had three fading repeats. A representative group
+    had peaks 2048, 1024, 512 and 256 at 0, 300, 600 and 900 ms.
+
+ 3. Bypass changed the word to Bypassed and removed the repeats. The dry
+    clicks peaked at 4096. Clicking again restored Active and the repeats.
+    The tester found “Active” looked actionable. Clicking it did nothing
+    in either window. It is a status label. The adjacent Bypass checkbox
+    is the control.
+
+ 4. Both Space presses toggled Bypass. After clicking to bypass, the first
+    press showed Active and the second Bypassed. The loop stayed on and
+    the transport kept advancing. I turned bypass off and the echo returned.
+
+ 5. The editor said “Problem: Could not load ‘not-a-filter.wav’”, retained
+    echo.txt and said it was still playing echo-48000-stereo.cfg. The
+    recording confirms the repeats continued. The longer diagnostic treated
+    the file's text “This is not a sound file.” as a missing filename.
+
+ 6. Qt had 0 faults in 5 attempts. After Escape, Space reopened Choose
+    Filter each time. Ardour continued looping.
+
+ 7. Yes. Dragging larger expanded the editor and reflowed the diagnostic.
+    Dragging smaller returned it to its minimum with a scrollbar. The top
+    controls stayed visible and there was no unpainted strip.
+
+ 8. Partly tested. I moved the chooser aside. The parent close button did
+    not dismiss it and its title-bar menu would not open behind the dialog.
+    After Escape the menu worked. Closing that way and double-clicking the
+    insert reopened echo.txt without an old dialog. Simultaneous dismissal
+    of both windows remains unverified.
+
+ 9. The original 1504 × 946 mode offered only 100%. I used temporary GNOME
+    modes via gdctl and verified the applied scale. At 200% (1672 × 1046)
+    Qt reopened with large sharp controls while Ardour's own strip stayed
+    small. At 125% (2560 × 1600) the controls were legible and fitted,
+    slightly softer through the scaled VM view. On returning to 100%, the
+    controls returned to normal size but the editor kept a larger area
+    with white space beneath the details. Parallels ended in windowed mode
+    at 1672 × 1046 and 100%. Its original custom resolution was no longer
+    offered.
+
+10. Orca 50.3 spoke “Bypass, check box, not checked”, “Details, read only
+    text” followed by the channel and rate information, and “Choose Filter,
+    button” with help text. It spoke small-room.txt when selected in the
+    chooser. After Return it said “Convolver” and “Choose Filter, button”.
+    I heard no confirmation of the completed load. The editor displayed
+    small-room.txt and 454.0 ms. I switched Orca off, loaded echo.txt and
+    verified the three repeats again before saving.
+
+11. Yes. I saved and quit, then reopened try777 from Recent Sessions in a
+    fresh Qt run. Ardour reopened the editor automatically. It showed
+    echo.txt, Active and 900.0 ms. Playback had all three repeats without
+    choosing a file again. An earlier direct launch with the session path
+    stalled at Ardour's locked-memory warning before a Convolver instance
+    logged startup. I stopped that process. Guest input also failed outside
+    Ardour and recovered after switching Parallels to full screen. The
+    cause of the first failed interaction is unconfirmed.
+
+12. GTK 4 reopened the saved session. Its smaller chooser opened in front
+    with a Recent list. I selected echo.txt again and heard the same three
+    repeats. Clicking Bypass then pressing Space twice gave Bypassed,
+    Active, Bypassed while the transport continued. I turned bypass off.
+    Escape then Space reopened the chooser 5 out of 5 times, 0 faults.
+    I quit without overwriting the saved Qt test session.
+
+13. Skipped. I found no Linux REAPER executable on PATH or in the guest
+    home, /usr or /opt.
+
+Automated checks and evidence
+
+10 of 12 passed. window.face.gtk4.100 and window.face.gtk4.wayland both
+measured “&#8203;room.wav” at 124 pixels and “room.wav” at 123. The
+accessibility name and tooltip checks had passed before the width assertion.
+The same failures recurred in separate runs with GIO_USE_VFS=local. The
+width result alone does not establish whether rendering or measurement is
+at fault. GTK passed at 150% and 200%. All registered Qt checks passed.
+
+Five orphaned wsdd processes kept CTest output pipes open after their
+temporary test directories disappeared. I checked the pipe IDs and stopped
+only those helpers. Their shutdown diagnostics are in ctest.txt. The
+original test times include that wait. No source files were changed.
+
+The audio folder contains extracts of guest output. Clicks retain their
+recorded levels. Orca clips are attenuated by 12 dB for playback and may
+sound clipped in places. The timing tables use 10 ms bins and 16-bit peak
+values from the complete captures. The .time files record capture starts.

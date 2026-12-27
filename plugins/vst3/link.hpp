@@ -116,6 +116,10 @@ class ProcessorLink {
     // mode, which would play the old Gain until then.
     virtual void chosen_manual_gain(double gain_db) = 0;
     virtual LoadAnswer load_chosen(const ChosenLoad&) = 0;
+    // PairView::restored_at alone, for a window whose requests arrive
+    // later than they were made (PLUG-112): one made before the last
+    // restore is not carried out.
+    virtual std::uint64_t restored_at() const noexcept = 0;
     // The window asks twice a second: observe due faults and read the view
     // under the same lock. Return no view when the controller must read
     // again after logging.
