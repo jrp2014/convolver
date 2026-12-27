@@ -235,11 +235,13 @@ class Note final : public QLabel {
             return;
         room_ = room;
         width_ = width;
-        setFixedHeight(room.isEmpty() ? 0
-                                      : fontMetrics()
-                                            .boundingRect(QRect(0, 0, width, 0),
-                                                          Qt::TextWordWrap | Qt::AlignLeft, room)
-                                            .height());
+        // As numbers: Qt 6.2, which releases are built with, has no `|` for
+        // these two enumerations, and C++20 deprecates the built-in one.
+        const int wrapped = static_cast<int>(Qt::TextWordWrap) | static_cast<int>(Qt::AlignLeft);
+        setFixedHeight(
+            room.isEmpty()
+                ? 0
+                : fontMetrics().boundingRect(QRect(0, 0, width, 0), wrapped, room).height());
     }
 
   private:
