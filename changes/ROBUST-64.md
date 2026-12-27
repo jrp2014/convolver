@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# ROBUST-64
+
+## Fixed
+
+- Core and analysis (ROBUST-64): guard `EngineAccess::reset_bytes()` against moved-from engines, guard `StoredSampleFile::read()` against frame-byte overflow, validate host sample rates in `set_host_rate()` before integer conversion, validate filter configurations before computing `kernel_sums()`, prevent `Reclaimer::start()` from double-starting while joining, guard `intervals()` and `lundeby()` in Response analysis against wraparound and overflowing casts, guard `response_view.cpp` against empty `magnitude_db` at sample rates at or below 20 Hz, fix `identity == 0` cache sentinel collision and shutdown race in `ResponseAnalysis`, avoid mutating `*identity` on failed `decode_response()`, reject empty device lists in `convolver-equalizer-apo`, guard PE `file_offset()` against uninitialized section tails in Convolver Doctor, and loop short `WriteFile` writes in `convolver-doctor`.
+- Plug-ins and windows (ROBUST-64): add null guard in VST3 `getParamStringByValue()`, stop KVO window observation and key monitor cleanly on macOS window close/dealloc, guard zero-height panel splits on macOS and Windows, hold a COM reference across `DefSubclassProc` and reserve UIA element storage in the Windows editor, add RAII handle/COM/modal guards and dynamic executable-path buffer sizing in `editor_win.cpp` and `host_log.cpp`, wrap process-lifetime singletons in `detail::Immortal` across `host_log.cpp`, `fft_fftw.cpp`, `io.cpp`, `audio_toolbox.cpp`, LV2 `descriptors()`, and AU `channel_infos()`, fix 32-bit atom offset wraparound and wrong-type status in LV2, fix Audio Unit `Mix == 0%` band and render-refusal double counting, eliminate 65 KiB/tick idle heap churn and fd/process/dlopen leaks in the Linux window helper, and prevent duplicate `Kind::closed` / overwritten `rect` transitions in `editor_linux.cpp`.
+
+## For contributors
+
+- Tooling, CMake and workflows (ROBUST-64): validate macOS `Developer ID Application` certificates with the `codesigning` policy, reap `caffeinate` and REAPER on interruption in `scripts/reaper_check.py`, fix Python 3.8 compatibility and temporary checkout handling in `tests/plugins/ardour_build.py`, harden parsers in `scripts/check_repository.py`, `scripts/nightly.py`, `scripts/check_false_warnings.py`, `scripts/release/package_docs.py` and `scripts/trademarks.py`, fix `scripts/run_tests_parallel.py` fork/jobs edge cases, add missing `check` and warning/sanitizer coverage in CMake, run `gate_tests.py` in pre-commit, and replace `if: always()` with `!cancelled()` on heavy workflow build/test steps.
+- Documentation (ROBUST-64): align user guides, [implementation map](../docs/develop/architecture.md), [adapter contract](../docs/develop/plugin-contract.md), [diagnostics](../docs/develop/plugin-diagnostics.md), [plug-in testing](../docs/develop/plugin-testing.md), [host testing](../docs/develop/host-testing.md), [releasing](../docs/develop/releasing.md) and [history](../docs/project/history.md) with the current codebase.
+
+## Done
+
+- [x] **ROBUST-64 — Comprehensive codebase audit fixes across core, plug-ins, tooling and documentation.** 27 December 2026 ([implementation map](../docs/develop/architecture.md)).

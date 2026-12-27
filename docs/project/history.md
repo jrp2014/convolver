@@ -97,10 +97,11 @@ FFT backends, libsndfile, CLI and external consumers. See [testing instructions 
 
 ## From historical to portable
 
-The portable core and CLI, three FFT backends, offline FFTW planning, package
+The portable core and CLI, four FFT backends, offline FFTW planning, package
 exports, configuration inspection, Windows-style relative paths, the
 historical-only output features (dither, noise shaping, PCM8, valid bits,
-automatic attenuation), the host lifecycle and VST3 are implemented. The
+automatic attenuation), the host lifecycle and the VST3, Audio Unit and LV2
+plug-ins are implemented. The
 [implementation map](../develop/architecture.md) describes the result;
 [TODO](../../TODO.md) holds the remaining interoperability, DAW/release validation
 and measured optimization work, and the [direction](status.md#direction)
@@ -109,15 +110,17 @@ Earlier 4.3 assessments are in the [review archive](../archive/reviews/README.md
 
 ### How the portable version differs
 
-Both engines use uniformly partitioned FFT convolution in single precision and
-read the same `.cfg` syntax. The main differences, checked against the source
-at 0.4:
+Both engines process FFT convolution in single precision and read the same
+`.cfg` syntax (the portable engine began with uniform partitioning at 0.4 and
+later adopted non-uniform partitioning for zero-latency and low-latency play).
+The main differences, checked against the source at 0.4 (with later additions
+noted where the current build moved on):
 
 | | Historical Windows applications (4.x) | Portable implementation |
 | --- | --- | --- |
-| Platforms and hosts | Windows only: WMP plug-in, DirectShow filter, VST 2, `convolverCMD`, `convolverPipe` | macOS, Linux and Windows: CLI, VST3 plug-in and C++ libraries |
-| Choosing latency | You choose the number of partitions; latency is the partition length, so it grows with filter length | You choose the block size B (default 256); latency is B frames whatever the filter length |
-| Algorithm | Overlap-save, accumulating a ring of output spectra | Overlap-add with a ring of input spectra, shared between paths with the same input mix |
+| Platforms and hosts | Windows only: WMP plug-in, DirectShow filter, VST 2, `convolverCMD`, `convolverPipe` | macOS, Linux and Windows: CLI, VST3, Audio Unit and LV2 plug-ins, and C++ libraries |
+| Choosing latency | You choose the number of partitions; latency is the partition length, so it grows with filter length | You choose Latency (default 0 frames in plug-ins, 16384 in CLI file renders); latency does not grow with filter length |
+| Algorithm | Uniformly partitioned overlap-save, accumulating a ring of output spectra | Non-uniformly partitioned overlap-add (initially uniform at 0.4) with input spectra shared between paths with the same input mix |
 | Filter lengths | Every path's IR must have the same length | Paths may use IRs of different lengths |
 | Rendering a file | Output has the input's length: the processing delay is kept and the filter tail cut off | Processing delay removed and the whole tail written (`--keep-latency` keeps the delay) |
 | Changing filters in a plug-in | Rebuilt while holding the audio lock, so FFTW planning can interrupt audio | Prepared off the audio thread, then crossfaded in; the audio path does not allocate, lock or read files |
@@ -128,10 +131,11 @@ at 0.4:
 Features once found only in the historical engine were ported in 0.4.0: dither
 and the five noise shapers on every integer format, PCM8 output, valid-bits
 output, the optimum-attenuation estimate, list selection by output channels,
-exhaustive and time-limited FFTW planning, the Ooura FFT and plug-in buses of up
-to 8 channels. What remains only in the historical code is the Windows media
-player integration (WMP and DirectShow), the VST 2 build and double-precision
-output formats. The bundled 2005–2006 sample configurations predate the 3.0
+exhaustive and time-limited FFTW planning, the Ooura FFT and multichannel
+plug-in buses (8 channels at 0.4.0; later raised to 16). Double-precision
+output formats were also added to the portable CLI. What remains only in the
+historical code is the Windows media player integration (WMP and DirectShow)
+and the VST 2 build. The bundled 2005–2006 sample configurations predate the 3.0
 format or use absolute paths, so they need editing before the portable reader
 accepts them; see [bundled samples](../use/other-programs.md#configurations-from-the-old-windows-convolver).
 

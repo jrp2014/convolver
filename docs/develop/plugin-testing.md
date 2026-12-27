@@ -764,7 +764,8 @@ ctest --test-dir build-vst3 -C Release -R '^vst3[.]pedalboard$' --no-tests=error
 
 ### Audio Unit tests
 
-Five CTest tests run when the adapter is built (label `au`):
+Seven CTest tests run when the adapter is built (label `au`, with
+`au.load_timing` under label `timing`):
 
 - `au.harness`: the PLUG-2 comparisons through the Audio Unit API, with
   filters loaded as `.aupreset` dictionaries and latency and tail converted
@@ -969,6 +970,9 @@ Five CTest tests run when the adapter is built (label `au`):
   (`ConvolverAUFactory`), only macOS's own libraries linked (`otool -L`; a
   sanitizer build's runtime aside; a build with a fallback library only
   lists them), the licence files and the signature.
+- `au.lifecycle` and `au.load_timing`: the PLUG-7 lifecycle sequence
+  comparisons ([lifecycle sequences](#lifecycle-sequences-plug-7)) and the
+  loading-responsiveness timings ([load timing](#load-timing-perf-9)).
 
 The tests register the unit inside the test process with
 `AudioComponentRegister`, so they need no installation. The

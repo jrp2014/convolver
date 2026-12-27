@@ -256,10 +256,14 @@ format.
   only when diagnostics are asked for. Audio Unit (AU-6): global custom
   properties 64000 (`encode_report()`'s bytes as a `CFData`) and 64001
   (the diagnostics text as a `CFString`), read-only, values released by the
-  caller, and for the window's Output section (PLUG-10) 64004
+  caller; for the window's Output section (PLUG-10) 64004
   (`encode_meters()`'s bytes as a `CFData`, empty while no processor plays;
   an error while a load or Latency change holds the unit) and 64005
-  (write-only: Clear Peaks), with a property-change notification for 64000 wherever the Status
+  (write-only: Clear Peaks); for the window's Response tab (EDGE-2) 64006
+  (read-only `CFData`: Response state), 64007 (read-only `CFData`: computed
+  Response payload) and 64008 (write-only: cancel an in-flight Response
+  computation); and 64009 (write-only: reload the last file loaded in this
+  session), with a property-change notification for 64000 wherever the Status
   parameter's event is sent. They are internal between the unit and its own
   window, which ship together, so they are not permanent identities.
   Audio Unit listeners (AU-17): the unit's own notifications of the
@@ -277,9 +281,9 @@ format.
   keeps a small record and a dispatch source until the process ends. A file
   is chosen by setting custom property 64002, which the window does on the
   main thread but an out-of-process host may pass on from another thread.
-  Its notices, `ClassInfo`, `PresentPreset` and AUBase's own notice that
-  64002 was set (which `Effect::PropertyChanged` intercepts), are told at
-  once on the main thread and handed over otherwise. The Audio Unit SDK's
+  Its notices (`ClassInfo`, `PresentPreset` and 64002, raised from
+  `Effect::SetProperty`) are told at once on the main thread and handed over
+  otherwise. The Audio Unit SDK's
   notices for a host's calls to its standard properties, such as a stream
   format, are still sent on the calling thread.
   `kAudioUnitProperty_CocoaUI` names the window's factory class in this
