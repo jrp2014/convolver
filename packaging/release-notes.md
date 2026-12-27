@@ -35,7 +35,8 @@ pre-commit runs it whenever the file changes.
 ## What changed
 
 - **Line up speakers while you listen, on macOS and Windows.** **Show:
-  Speakers** in Convolver's window now has **Mute** and **Solo** for each
+  Speakers** in Convolver's window (**Show: Outputs** while no output has a
+  name) now has **Mute** and **Solo** for each
   output, a level bar, and one box to set the selected output's trim (−24 to
   0 dB), delay (up to 50 ms), polarity and name. You hear a change at once,
   without editing the `.cfg` or loading it again. The settings never make a
@@ -50,10 +51,15 @@ pre-commit runs it whenever the file changes.
   as 4 in, 4 out. With these, Bypass is now silent and Mix adds nothing
   unfiltered, in every plug-in format. A filter that swaps channels, copies
   one input to several outputs or leaves an output unfed is treated the same
-  way, as Convolver cannot tell it from a crossover. Some crossovers still
-  cannot be recognised: for those, and for any driver connected directly,
-  tick the new **Never play unfiltered sound** in **Show: Speakers**
-  ([crossovers, Bypass and Mix]({docs}/crossovers-and-bypass.md)).
+  way, as Convolver cannot tell it from a crossover. **A project you already
+  have with such a filter** opens silent if it was saved with Bypass on, and
+  plays only the filtered sound if it was saved with Mix below 100%, which can
+  change its level and tone ([projects saved with an earlier
+  version]({docs}/crossovers-and-bypass.md#projects-saved-with-an-earlier-version)).
+  Some crossovers still cannot be recognised: for those, and for any driver
+  connected directly, tick the new **Never play unfiltered sound** in the same
+  view as **Mute** and **Solo** ([crossovers, Bypass and
+  Mix]({docs}/crossovers-and-bypass.md)).
 - **Changing filters no longer leaves a hole in the sound.** The old filter
   plays on until the new one has heard as much music as it needs, for as long
   as the new filter lasts and at most 3 seconds, and then they crossfade.
@@ -61,14 +67,14 @@ pre-commit runs it whenever the file changes.
   after a change. This holds for Choose Filter, Reload, Auto-Reload and
   presets, in every format ([replacing a
   filter]({docs}/plugin-filters.md#replacing-a-filter)).
-- **A simpler window to start with.** With no filter loaded, it says
-  "Choose a filter to start." and offers **Choose File…** and **Try an
-  Example** side by side. Response gives the plot much more room, and says in
-  one sentence how long a reverb takes to fade, such as "Fades by 60 dB in
-  1.9 s." Latency is one small line at the foot of the window. Text that
-  scrolls fades out at the edge with more beyond it. When Convolver keeps
-  running late, so that the sound may click, a notice says so and suggests a
-  larger Latency ([Convolver's
+- **A simpler window to start with.** With no filter loaded, it says "Choose a
+  filter to start." and offers **Choose File…** and **Try an Example** side by
+  side. Response gives the plot much more room, with **Plot shows** now under
+  **Plot options**, and says in one sentence how long a reverb takes to fade,
+  such as "Fades by 60 dB in 1.9 s." Latency is one small line at the foot of
+  the window. Text that scrolls fades out at the edge with more beyond it.
+  When Convolver keeps running late, so that the sound may click, a notice
+  says so and suggests a larger Latency ([Convolver's
   window]({docs}/plugin-window.md#what-the-window-shows)).
 - **The VST3 plug-in has a window on Linux.** **Choose Filter…** opens the
   desktop's file dialog, and the window names the filter, says what is wrong
@@ -125,7 +131,10 @@ pre-commit runs it whenever the file changes.
   ([the window on Linux]({docs}/plugin-window.md#on-linux)); without them,
   load a filter from the host's preset menu and use the host's own
   controls ([load a
-  preset]({docs}/first-sound-in-a-host.md#optional-load-a-preset)).
+  preset]({docs}/first-sound-in-a-host.md#optional-load-a-preset)). To render
+  a REAPER project on a machine with no screen, leave `DISPLAY` unset: REAPER
+  7.86 can crash when it names a display that is not running
+  ([REAPER]({docs}/plugin-hosts.md#reaper)).
 - The LV2 plug-in (Linux) has no window: choose a filter
   with the host's file chooser for its Filter parameter, where the host
   shows one, or load an LV2 preset made with `convolver-preset` ([plug-in

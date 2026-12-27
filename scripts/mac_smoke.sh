@@ -168,7 +168,7 @@ window_checks() {
     "$host.Q8" "Did the menu get the keys, with playback and layout undisturbed?"
   outputs_checks "$host"
   observe "With VoiceOver (Command-F5), move from the filter name to Latency with Control-Option-Right on Response and Speakers. Open Plot options with Control-Option-Space, explore Smoothing with arrows, then check unavailable items in Routing. Return to Frequency and try Copy Data. Choose $wrong again, then Copy Diagnostics in Details." \
-    "$host.M1" "Every control named, with View, legend, plot and finding, and each speaker's Mute and Solo? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
+    "$host.M1" "Every control named, with View, legend, plot and finding, and each speaker's Mute and Solo and the box that adjusts it? Menu button, ticks and disabled items spoken? Data copied? Refusal announced once without moving focus? Diagnostics copied? Note any omission."
   printf 'Restore VoiceOver, Keyboard navigation and Show scroll bars.\n'
 }
 window_reopen() {
@@ -658,7 +658,7 @@ else
 fi
 
 say ""
-say "== E. The $PREVIOUS project in $VERSION, and Auto (Estimated) (about 3 minutes)"
+say "== E. The $PREVIOUS project in $VERSION, and Auto (Estimated) (about $([ "$MODE" = core ] && echo 3 || echo 6) minutes)"
 observe "Open REAPER, open $SAVED, open Convolver's window, play the first 7 s and choose Show > Details." \
   E1.version "Details says Convolver $VERSION?" \
   E1 "Echo still there (falling staircase on the meter)?" \
@@ -670,9 +670,9 @@ if [ "$MODE" != core ]; then
   # would leave that gain under Manual, so follow Undo back to -3 dB.
   observe "Still playing, note the figure in the Gain box, then choose Manual from the same menu." \
     E3 "Did the level stay the same, with that figure still in the Gain box and a note saying your earlier Manual gain was -3.0 dB?"
-  observe "In REAPER's Undo history (View menu) undo the newest entries one at a time, only while each is an Edit FX parameter for this Convolver. Watch the Gain row after each, and stop at Manual and -3 dB." \
-    E3.undo "Did Undo go back to Auto (Estimated) at the same figure, then to Manual at -3 dB, never louder than either? Note how many entries that took."
-  shot window-reaper-response "Choose Try an Example > Concert hall from Choose Filter, then Show > Response, and play. Wait for the plot and the sentence under it."
+  observe "In REAPER's Undo history (View menu) undo the newest entries one at a time, only while each is an Edit FX parameter for this Convolver. Your bypass on and off may be entries too: with bypass on you hear the louder unfiltered clicks, which is right. Watch the Gain row after each, and stop at Manual and -3 dB." \
+    E3.undo "Did Undo go back to Auto (Estimated) at the same figure, then to Manual at -3 dB, and with bypass off was it never louder than either? Note how many entries that took."
+  shot window-reaper-response "Choose Try an Example > Concert hall from Choose Filter, then Show > Response, View > Decay and Plot options > Plot shows > Effective response, and play. Wait for the plot and the sentence under it."
 fi
 say ""
 say "== F. A list that follows the host's format in REAPER"
