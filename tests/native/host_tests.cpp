@@ -4194,6 +4194,20 @@ void filters_validated_once() {
     require(read == 2 * 1000, "saving a filter put in place of the held one read " +
                                   std::to_string(read) + " taps to validate, not 2000");
 }
+void host_rate_bounds() {
+    HostLayout host{48000, 2, 2};
+    for (const double bad : {0.0, -48000.0, std::numeric_limits<double>::quiet_NaN(),
+                             std::numeric_limits<double>::infinity(),
+                             static_cast<double>(std::numeric_limits<int>::max()) * 2.0}) {
+        host.sample_rate = 48000;
+        host.fractional_rate = 48000.5;
+        set_host_rate(host, bad);
+        require(host.sample_rate == 0 && host.fractional_rate == 0,
+                "invalid host rate was not cleared");
+    }
+    set_host_rate(host, 48000.0);
+    require(host.sample_rate == 48000 && host.fractional_rate == 0, "valid whole rate");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -4241,6 +4255,7 @@ int main(int argc, char** argv) {
             {"meters_reset_while_playing", meters_reset_while_playing},
             {"processing_time", processing_time},
             {"processing_time_while_playing", processing_time_while_playing},
+            {"host_rate_bounds", host_rate_bounds},
         },
         argc, argv, [] {
             audio_thread = false;

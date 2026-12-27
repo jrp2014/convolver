@@ -342,13 +342,15 @@ Envelope intervals(const std::vector<double>& energy, std::size_t from, std::siz
                    std::size_t length) {
     Envelope e;
     length = std::max<std::size_t>(length, 1);
-    for (std::size_t start = from; start < frames; start += length) {
-        const auto end = std::min(frames, start + length);
+    for (std::size_t start = from; start < frames;) {
+        const auto step = std::min(length, frames - start);
+        const auto end = start + step;
         double sum = 0;
         for (auto i = start; i < end; ++i)
             sum += energy[i];
         e.centre.push_back((static_cast<double>(start) + static_cast<double>(end) - 1) / 2);
-        e.level.push_back(db_power(sum / static_cast<double>(end - start)));
+        e.level.push_back(db_power(sum / static_cast<double>(step)));
+        start = end;
     }
     return e;
 }
@@ -388,7 +390,8 @@ struct Floor {
 // so leading silence (a delay) changes nothing.
 std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t first,
                              std::size_t frames, int rate) {
-    const auto tail = std::max<std::size_t>((frames - first) / 10, 1);
+    const auto span = frames - first;
+    const auto tail = std::max<std::size_t>(span / 10, 1);
     // 1-2: 10 ms intervals; the noise from the last tenth.
     auto e = intervals(energy, first, frames, frames_of(0.01, rate));
     double noise = mean_db(energy, frames - tail, frames);
@@ -399,14 +402,22 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t firs
     if (!line || line->first >= 0)
         return std::nullopt;
     double crossing = (noise - line->second) / line->first;
+    if (!std::isfinite(crossing))
+        return std::nullopt;
     for (int iteration = 0; iteration < 5; ++iteration) {
         // 5-6: five intervals for every 10 dB of decay.
         const double per_10_db = -10 / line->first;
-        const auto length = static_cast<std::size_t>(std::max(1.0, std::round(per_10_db / 5)));
+        if (!std::isfinite(per_10_db))
+            return std::nullopt;
+        const auto length = static_cast<std::size_t>(
+            std::clamp(std::round(per_10_db / 5), 1.0, static_cast<double>(span)));
         e = intervals(energy, first, frames, length);
         // 7: the noise from where the decay would be 10 dB below it, at least the last tenth.
-        const double from = std::clamp(crossing + per_10_db, static_cast<double>(first),
-                                       static_cast<double>(frames - tail));
+        const double shifted = crossing + per_10_db;
+        if (!std::isfinite(shifted))
+            return std::nullopt;
+        const double from =
+            std::clamp(shifted, static_cast<double>(first), static_cast<double>(frames - tail));
         noise = mean_db(energy, static_cast<std::size_t>(from), frames);
         // 8: the late decay, from 25 dB to 5 dB above the noise.
         const auto peak = static_cast<std::size_t>(
@@ -417,12 +428,15 @@ std::optional<Floor> lundeby(const std::vector<double>& energy, std::size_t firs
         line = next;
         // 9: the new crossing point.
         const double moved = (noise - line->second) / line->first;
+        if (!std::isfinite(moved))
+            return std::nullopt;
         const bool settled = std::abs(moved - crossing) < static_cast<double>(length);
         crossing = moved;
         if (settled)
             break;
     }
-    if (crossing - 10 / line->first > static_cast<double>(frames - tail))
+    const double beyond = crossing - 10 / line->first;
+    if (!std::isfinite(beyond) || beyond > static_cast<double>(frames - tail))
         return std::nullopt;
     Floor f;
     f.noise_db = noise;

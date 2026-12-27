@@ -1067,6 +1067,8 @@ std::size_t Engine::tail_frames() const noexcept {
     return impl_ ? impl_->tail : 0;
 }
 std::size_t detail::EngineAccess::reset_bytes(const Engine& e) noexcept {
+    if (!e.impl_)
+        return 0;
     const auto& s = *e.impl_;
     auto samples = s.output_rings.size();
     for (const auto& mix : s.mixes)

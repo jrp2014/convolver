@@ -271,8 +271,6 @@ std::optional<FilterResponse> decode_response(std::string_view bytes, std::uint6
     if (!reader.u64(m) || m != magic || !reader.u64(e) || e != encoding || !fields(reader, r) ||
         !reader.u64(id) || !reader.done())
         return std::nullopt;
-    if (identity)
-        *identity = id;
     // Every per-cell series has a value for each cell, a silent pair's too;
     // a path's own only where the pair has more than one.
     const auto cells = r.cell_edges_hz.empty() ? 0 : r.cell_edges_hz.size() - 1;
@@ -283,6 +281,8 @@ std::optional<FilterResponse> decode_response(std::string_view bytes, std::uint6
                 return path.magnitude_db.size() != (p.paths.size() < 2 ? 0 : cells);
             }))
             return std::nullopt;
+    if (identity)
+        *identity = id;
     return r;
 }
 } // namespace convolver
