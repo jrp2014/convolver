@@ -490,6 +490,7 @@ void loud_file_turned_down() {
         }
         const auto settle_quiet = [&] {
             c.now.gain_mode = GainMode::set;
+            c.now.gain_db = 0;
             c.load(HostState{LoudCase::tap(quiet)}, true);
             c.play(40);
         };
@@ -514,6 +515,31 @@ void loud_file_turned_down() {
                         " dB when a second file replaced the loud one");
         require(*std::ranges::max_element(replaced) <= std::max(quiet, replaced.back()) * 1.0001f,
                 "the second file's crossfade went above both filters");
+        // Gain or a preset set after the loud file, before the host plays
+        // again (stopped, or reset), is what its first block plays.
+        for (const bool reset : {false, true})
+            for (const int then : {0, 1, 2}) {
+                settle_quiet();
+                c.load(HostState{LoudCase::tap(loud)});
+                HostState preset{LoudCase::tap(then == 1 ? .25f : loud)};
+                if (then) {
+                    // Another filter's preset, or the loud one's own.
+                    preset.settings = HostSettings{-60, 1, latency};
+                    const auto change = c.load(std::move(preset)).change;
+                    require(change.settings.has_value(), "loud: the preset's settings");
+                    c.now = *change.settings;
+                } else {
+                    c.now = HostSettings{-60, 1, latency};
+                    c.core.change_gain_mode(c.now);
+                }
+                if (reset)
+                    c.core.host()->reset();
+                const auto first = c.play(40);
+                require(*std::ranges::max_element(first) <= std::max(quiet, first.back()) * 1.0001f,
+                        "Manual at -60 dB after the loud file, case " + std::to_string(then) +
+                            (reset ? ", reset" : "") + ", played " +
+                            std::to_string(db_of(*std::ranges::max_element(first))) + " dB");
+            }
         settle_quiet();
         const auto installed = c.load(HostState{LoudCase::tap(loud)});
         require(installed.too_loud_db && std::abs(*installed.too_loud_db - 36) < .01 &&

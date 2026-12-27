@@ -1381,7 +1381,11 @@ class HostProcessor {
     // a block whose set_gain_mode() came before the change; what plays until
     // then keeps its gain to the end of its fade, rather than ramping to its
     // own gain in that mode, which may be louder.
+    // `mode` is not Manual.
     void bring_gain_mode(GainMode mode) noexcept;
+    // Gain mode was chosen or restored since: the filter that takes over
+    // plays in the mode set_gain_mode() gives, not the one brought.
+    void drop_brought_gain_mode() noexcept;
     // Frees the filters the audio thread has retired, off it. PERF-50: a
     // thread shared by the processors of the loaded library does this
     // shortly after each replacement's crossfade too, so a replaced filter

@@ -778,7 +778,10 @@ the plan's Gain modes (12 November 2026); its meters follow later
   figure from `estimate_attenuation()`, its noise estimate and its
   no-clipping bound, the figures `convolver --gain-db auto` and `no-clip`
   apply. The bound holds for input within full scale; Clip-safe is not a
-  limiter, so floating-point input above full scale can still clip. Gain keeps its value meanwhile and plays again in Manual mode; only Manual chosen in Convolver's own window sets it ([Gain from the window](#gain-from-the-window)). The
+  limiter, so floating-point input above full scale can still clip. Gain keeps
+  its value meanwhile and plays again in Manual mode; only Manual chosen in
+  Convolver's own window sets it
+  ([Gain from the window](#gain-from-the-window)). The
   figures are applied as they are, never clamped to Gain's range, and each
   filter carries its own (`FilterGains` in `HostPlayback`). In a
   replacement the new filter starts at its own gain in every mode, without
@@ -1045,18 +1048,19 @@ LV2. Both are shared code in
 [`gain_rules.hpp`](../../portable/gain_rules.hpp), so every window behaves
 and words its notes alike.
 
-- **A file that is far too loud.** A chosen file whose estimate is below
-  −12 dB (`loud_file_db`) changes Gain mode to Estimated when the mode is
-  Manual and Gain is 0 dB (`too_loud_db()`; within 0.005 dB, as a host may
-  hand 0 back a little off). The adapter passes `HostInstance::install()` a
+- **A file that is far too loud.** A chosen file whose estimate is below −12
+  dB (`loud_file_db`) changes Gain mode to Estimated when the mode is Manual
+  and Gain is 0 dB (`too_loud_db()`; within 0.005 dB, as a host may hand 0
+  back a little off). The adapter passes `HostInstance::install()` a
   `LoudFile`: how to read its settings, and how to store the new mode. The
   mode changes after the filter is prepared and before it is offered, and the
   processor takes the two as one (`HostProcessor::bring_gain_mode()`): the
-  file plays at the estimate from its first frame, also in a block whose
-  callback had already read Manual, and what plays until then keeps its gain,
-  while an earlier crossfade ends and through its own fade-out, since its own
-  estimate could be louder. A load refused later in the transaction changes
-  nothing.
+  file plays at the estimate from its first frame (unless Gain mode is chosen
+  or restored again before that: `drop_brought_gain_mode()`), also in a block
+  whose callback had already read Manual, and what plays until then keeps its
+  gain, while an earlier crossfade ends and through its own fade-out, since
+  its own estimate could be louder. A load refused later in the transaction
+  changes nothing.
   - It applies to a file the window chose, a bundled example and a preset
     without settings. `HostRequest::reloaded` marks Reload and Auto-Reload,
     which never change the mode. A configuration list with no entry for the
@@ -1071,15 +1075,15 @@ and words its notes alike.
   note, since the range's end would be louder. The window keeps the note
   (`ManualGainNote`): it goes when Gain, the mode or the filter changes, or
   with the window, and is never saved.
-- **No block may play Manual chosen in the window at the old Gain.** Gain reaches a VST3
-  processor through the host's parameter queue, a block or more after the
-  mode, which the controller hands over directly. So the controller calls
-  `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
-  while the audio thread reads the mode and then Gain. The host sees one
+- **No block may play Manual chosen in the window at the old Gain.** Gain
+  reaches a VST3 processor through the host's parameter queue, a block or more
+  after the mode, which the controller hands over directly. So the controller
+  calls `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the
+  mode, while the audio thread reads the mode and then Gain. The host sees one
   group of edits, Gain and then the mode, and the queue brings the same Gain
   later. A host's redo of that group is the host's own change: its mode can
-  arrive a block before its Gain. The Audio Unit sets its Gain parameter, then its mode parameter, and
-  `Render` reads them the other way round.
+  arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
+  its mode parameter, and `Render` reads them the other way round.
 - **Tests.** `native.window_model` (`manual_gain_tests`: ranges, rounding,
   notes and when they go), `native.host_instance` (`loud_file_rule`, and
   `loud_file_turned_down`, which plays the replacement), `vst3.sync`

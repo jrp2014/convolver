@@ -301,7 +301,8 @@ struct HostProcessor::Impl {
     std::atomic<Prepared*> pending{nullptr}, retired{nullptr};
     // PLUG-119: the publication that brings a new Gain mode, and that mode
     // (bring_gain_mode()). One that replaces it while it waits has a higher
-    // number, and brings the mode instead.
+    // number, and brings the mode instead. Manual is none: the mode has been
+    // chosen since (drop_brought_gain_mode()).
     std::atomic<std::uint64_t> mode_waits_for{0};
     std::atomic<GainMode> brought_mode{GainMode::set};
     // PERF-50: publications publish() replaced while still pending (the
@@ -735,8 +736,10 @@ struct HostProcessor::Impl {
                 const auto waits_for = mode_waits_for.load(std::memory_order_acquire);
                 const bool brings_mode = current->number < waits_for && next->number >= waits_for;
                 previous_keeps_gain = brings_mode;
-                if (brings_mode)
-                    mode = brought_mode.load(std::memory_order_relaxed);
+                if (brings_mode) {
+                    const auto brought = brought_mode.load(std::memory_order_relaxed);
+                    mode = brought == GainMode::set ? latest_mode : brought;
+                }
                 if (started) {
                     previous = current;
                     previous_level_frames = level_frames;
@@ -1098,6 +1101,9 @@ HostProcessor::Replacement HostProcessor::prepare(const HostPlayback& p) const {
 }
 void HostProcessor::bring_gain_mode(GainMode mode) noexcept {
     impl_->bring_gain_mode(mode);
+}
+void HostProcessor::drop_brought_gain_mode() noexcept {
+    impl_->brought_mode.store(GainMode::set, std::memory_order_relaxed);
 }
 void HostProcessor::publish(Replacement&& r) noexcept {
     // A Replacement from another processor, or one already published, is ignored.

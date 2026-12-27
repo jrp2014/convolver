@@ -1154,6 +1154,9 @@ void gain_from_the_window() {
                     std::to_string(*played) + ": " + text(note.stringValue));
     };
     take("Taken from Auto. Your earlier Manual gain was \u22126.0 dB.");
+    [mode sendAction:mode.action to:mode.target]; // Manual again: no change.
+    require(text(note.stringValue).starts_with("Taken from Auto."),
+            "window Gain: Manual chosen again: " + text(note.stringValue));
     set_parameter(unit, au::gain_parameter, 0, "a new Gain");
     [view refresh];
     require(note.stringValue.length == 0,

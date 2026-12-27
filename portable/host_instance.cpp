@@ -195,6 +195,8 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                     built->reset();
                 }
             }
+            if (settings) // Their mode, not a loud file's before them.
+                p->drop_brought_gain_mode();
             // As HostProcessor::play(), with the mode in place before the
             // audio side can take the filter.
             if (p->keep(c)) {
@@ -251,6 +253,8 @@ void HostInstance::refuse(bool bypassed) noexcept {
 
 void HostInstance::change_gain_mode(const HostSettings& chosen) noexcept {
     turned_down_db_.reset();
+    if (auto* p = host())
+        p->drop_brought_gain_mode();
     auto change = convolver::change_gain_mode(filter, chosen);
     lines.add(std::move(change.line), change.problem); // Empty (out of memory): nothing.
 }

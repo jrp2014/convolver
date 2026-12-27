@@ -136,13 +136,13 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
   Its Gain part (Manual takes over the calculated gain, and a file that is far
-  too loud starts in Auto) is done. What remains is the layout:
+  too loud starts in Auto) is done, but for a check in REAPER and Logic that
+  host undo after Manual is chosen in the window restores Gain and Gain mode,
+  together or one after the other. What remains otherwise is the layout:
   - the no-filter state with **Try an Example** and a drop cue in plain view;
   - Response's first level (plot, essential controls and principal finding)
     with secondary metrics behind the existing disclosure (problems never go
     behind it) and a clear scroll cue at the workspace edge;
-  - a check in REAPER and Logic that host undo after Manual is chosen in the
-    window restores Gain and Gain mode, together or one after the other;
   - Latency visually de-emphasised relative to Gain and Mix, with optional
     CPU context from PERF-2 considered there (jrp, 26 December 2026).
   **Done when** both windows match the pictures with tests, and the

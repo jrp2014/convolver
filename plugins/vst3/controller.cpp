@@ -954,21 +954,25 @@ tresult Controller::manual_from_window(double gain) try {
     const bool paired = with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); });
     startGroupEdit(); // kNotImplemented where the host has no groups.
     const auto tell = [&](ParamID id, ParamValue value) {
+        tresult result = kResultOk;
         beginEdit(id);
         if (paired) {
             EditController::setParamNormalized(id, value);
             performEdit(id, EditController::getParamNormalized(id));
         } else {
-            edit_from_window(id, value); // Kept for the next pairing.
+            result = edit_from_window(id, value); // Kept for the next pairing.
         }
         endEdit(id);
+        return result;
     };
-    tell(gain_id, normalized_gain(gain));
-    tell(gain_mode_id, normalized_gain_mode(GainMode::set));
+    // Without its Gain, Manual would play the earlier one: the mode stays.
+    auto result = tell(gain_id, normalized_gain(gain));
+    if (result == kResultOk)
+        result = tell(gain_mode_id, normalized_gain_mode(GainMode::set));
     finishGroupEdit();
     if (on_ui_thread())
         refresh(false);
-    return kResultOk;
+    return result;
 } catch (...) {
     return kInternalError;
 }
