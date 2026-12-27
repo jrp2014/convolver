@@ -27,7 +27,8 @@ host's controls.
    Convolver is playing (a script should write it under a temporary name
    and rename it over the old one). While the plug-in window is open,
    **Auto-Reload While Window Is Open** plays it a second or two after the
-   file stops changing, crossfading as any new filter does
+   file stops changing, once the new filter has heard enough of the music
+   to take over without a gap
    ([Convolver's window](plugin-window.md#what-the-window-shows)).
    The design program stays the place where you shape the filter;
    Convolver plays it, saves the version you settle on in the project and,
@@ -115,7 +116,8 @@ one choice plays them at every rate, and how to check the package first.
   them within a stated tolerance ([upgrade tests](../../tests/upgrade/README.md)).
 - **Filter changes.** Changes are smoothed, with tails preserved
   for settings-only updates: Gain and Mix ramp over 1.3 ms, and a new
-  filter crossfades in over 5.3 ms, starting with fresh history; a Latency
+  filter takes over without a gap, with a 5.3 ms crossfade, once it has heard
+  the music it needs (up to 3 seconds of it); a Latency
   change restarts processing and leaves a gap
   ([replacing a filter](plugin-filters.md#replacing-a-filter)). The host
   is told the exact latency, and Mix delays the dry signal to line up with

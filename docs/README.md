@@ -96,7 +96,7 @@ These pages are in `docs/use/` and are shipped in the release packages.
 | [Plug-in state and preset files](develop/plugin-state-format.md) | Reference | What a plug-in saves in a project, and what each format's preset file holds |
 | [Plug-in identities and channel layouts](develop/plugin-identities.md) | Reference | Permanent IDs for every format, what forks must change, discrete and named layouts, old presets |
 | [FFT guide](develop/fft-backends.md) | Background | Backend choice, numerical contract, what the benchmarks concluded |
-| [FFT and engine measurements](develop/fft-measurements.md) | Background | Dated benchmarks: FFT libraries, FFTW builds, spectrum layout, compiler flags, AVX2 kernels, startup and reset, how to reproduce them |
+| [FFT and engine measurements](develop/fft-measurements.md) | Background | The headlines of the dated benchmarks (FFT libraries, the engine, compiler flags, startup and reset, the supported workloads), an index of the archived records, the everyday budget and how to measure again |
 | [Testing](develop/testing.md) | Reference | What each native, historical, fuzz and release test establishes and its limits, and the Equalizer APO export's tests |
 | [Plug-in tests](develop/plugin-testing.md) | Reference | The plug-in comparisons, lifecycle sequences and each format's tests, validators and headless hosts |
 | [CI](develop/ci.md) | Reference | Evidence from failed runs, intermittent failures, and which events and changes run which jobs |

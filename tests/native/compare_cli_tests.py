@@ -275,9 +275,22 @@ def main():
         # Unreadable files and usage.
         compare(d / 'missing.wav', expected, 1, error=True)
         compare('-', expected, 2, error=True)
-        for args in (['--compare'], ['--compare', str(expected)], ['--compare', 'a', 'b', 'c']):
-            p = subprocess.run([EXE, *args], capture_output=True, check=False)
-            assert p.returncode == 2 and b'Usage: convolver --compare' in p.stderr, (args, p)
+        # DIAG-56: a mistake on the command line names what is wrong and
+        # gives a fix, as rendering does, without the usage text.
+        for args, problem in (
+            (['--compare'], '--compare needs two files'),
+            (['--compare', str(expected)], '--compare needs two files, and one is given'),
+            (['--compare', 'a', 'b', 'c'], '--compare takes two files, and 3 are given'),
+            (['--compare', 'a', 'b', '--tolerance', '0.1'], 'unknown option: --tolerance'),
+            (['--compare', '--json'], 'unknown option: --json'),
+            # Only a word after two dashes is an option; other names are files.
+            (['--compare', '-3dB.wav', 'b', 'c'], '--compare takes two files, and 3 are given'),
+            (['--compare', '-', str(expected)], "--compare needs two files, not standard input ('-')"),
+            (['--filter', 'a', '--compare', 'a', 'b'], '--compare must be the first argument'),
+        ):
+            p = subprocess.run([EXE, *args], capture_output=True, text=True, check=False)
+            assert p.returncode == 2 and p.stderr.startswith(f'convolver: error: {problem}\n'), (args, p)
+            assert '\n  Fix: ' in p.stderr and 'Usage:' not in p.stderr and not p.stdout, (args, p)
         for flag in ('--help', '-h'):  # IO-18: -h is short for --help.
             p = subprocess.run([EXE, '--compare', flag], capture_output=True, check=True)
             assert b'Exit status: 0 the files match' in p.stdout, flag

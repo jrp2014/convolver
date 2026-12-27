@@ -110,6 +110,14 @@ std::string load_time_sentence(const HostFilter&);
 // (HostLines leaves out a problem repeated but for its request number and
 // this time).
 inline constexpr std::string_view load_time_start = " Preparing it took ";
+// EDGE-4: "plays in 1.4 s", beside the name of a filter loaded during playback
+// that is not heard yet (HostMeters::waiting); empty once it is, and for a wait
+// of a tenth of a second or less.
+std::string plays_in_words(const std::optional<std::size_t>& waiting, int sample_rate);
+// EDGE-4: after an accepted load during playback, when the filter is heard
+// (HostProcessor::waiting_frames()), as plays_in_words() counts it; empty when
+// it is at once.
+std::string waits_line(const std::optional<std::size_t>& waiting, int sample_rate);
 // After a rejected load: what plays instead and HostFilter::rejection()'s
 // message, numbered as loaded_line() numbers accepted ones ("Request 3: ");
 // empty if there is none. `started` says whether the host has started the

@@ -742,6 +742,14 @@ void load_stages() {
     check(timing::crossfade_frames(48000) == 256 && timing::crossfade_frames(44100) == 235 &&
               timing::crossfade_frames(96000) == 512 && timing::crossfade_frames(8000) == 43,
           "crossfade lengths");
+    const auto taps = [](std::size_t n) {
+        return convolver::Configuration{
+            48000, 1, 1, 0, {}, {}, {{std::vector<float>(n, 1.f), {{0, 1}}, {{0, 1}}}}};
+    };
+    check(timing::wait_frames(taps(1), 48000) == 0 &&
+              timing::wait_frames(taps(48000), 48000) == 47999 &&
+              timing::wait_frames(taps(200000), 48000) == 144000,
+          "wait lengths");
     // Callbacks every 10 ms from 0; the load ran from 0.001 to 0.0215 s. The
     // first callback entering after it, at 30 ms, ends the 256-frame
     // crossfade at 512 frames; at 64 frames it takes four callbacks.

@@ -369,6 +369,25 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
     return line + load_time_sentence(filter);
 }
 
+std::string plays_in_words(const std::optional<std::size_t>& waiting, int sample_rate) {
+    if (!waiting || sample_rate <= 0)
+        return {};
+    // Rounded up, so that it never says the filter plays before it does.
+    const auto rate = static_cast<std::uint64_t>(sample_rate);
+    const auto tenths = (static_cast<std::uint64_t>(*waiting) * 10 + rate - 1) / rate;
+    if (tenths < 2) // Heard before anyone could read it.
+        return {};
+    return "plays in " + std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " s";
+}
+
+std::string waits_line(const std::optional<std::size_t>& waiting, int sample_rate) {
+    const auto when = plays_in_words(waiting, sample_rate);
+    return when.empty() ? when
+                        : "The new filter " + when +
+                              ", once it has heard what it depends on; what plays now goes on "
+                              "until then.";
+}
+
 std::string load_time_sentence(const HostFilter& filter) {
     const auto& t = filter.load_times();
     if (t.total() <= 0)

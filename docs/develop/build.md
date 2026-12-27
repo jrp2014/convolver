@@ -374,7 +374,7 @@ x64:
 | `CONVOLVER_DEBUG_SYMBOLS` | OFF | Compile Release code with debug information and keep the packaged binaries' symbols in `symbols/` in the build folder, outside everything installed; release candidates set it ([debugging symbols](releasing.md#debugging-symbols)) |
 | `CONVOLVER_BUILD_FUZZERS` | OFF | Clang libFuzzer targets; requires I/O |
 | `CONVOLVER_BUILD_BENCHMARKS` | OFF | Build `convolver_benchmark`, `convolver_kernel_benchmark`, `convolver_fft_order_benchmark` (FFT-10), `convolver_estimate_benchmark` (the noise estimate, PERF-23) and the PERF-2 experiment `convolver_long_reverb_benchmark`, and `convolver_callback_benchmark` when the I/O adapter is built; in a VST3 build with tests, also `convolver_vst3_restore_benchmark` (a host's playback start step by step, PERF-22) |
-| `CONVOLVER_BENCHMARK_ZITA` | OFF | With `CONVOLVER_BUILD_BENCHMARKS` on, build [`convolver_zita_benchmark`](fft-measurements.md#comparison-with-zita-convolver) on Linux. Requires the zita-convolver 4 development package. zita-convolver is GPL-3.0-or-later, so this benchmark binary is too; it is never installed or packaged |
+| `CONVOLVER_BENCHMARK_ZITA` | OFF | With `CONVOLVER_BUILD_BENCHMARKS` on, build [`convolver_zita_benchmark`](fft-measurements.md#comparing-with-zita-convolver) on Linux. Requires the zita-convolver 4 development package. zita-convolver is GPL-3.0-or-later, so this benchmark binary is too; it is never installed or packaged |
 | `CONVOLVER_FFTCONVOLVER_DIR` | empty | A checkout of FFTConvolver (KlangFalter's engine, MIT) to compare in `convolver_long_reverb_benchmark`; [`run_long_reverb.sh`](../../tests/native/benchmarks/run_long_reverb.sh) fetches a pinned copy |
 | `CONVOLVER_AVX2_KERNELS` | ON when targeting x86-64 | Also compile the multiply-accumulate kernels for AVX2 with FMA and use them on CPUs that have both; output then differs from the baseline kernels by float rounding only, below -120 dBFS ([measurements](fft-backends.md#compiler-flags-and-avx2-kernels)) |
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | 15.0 on macOS, unless `MACOSX_DEPLOYMENT_TARGET` is set | The oldest macOS the binaries run on, the same for every target and the packages ([candidates](releasing.md#candidates)); set it on the first configure, as CMake reads it before `project()` |
@@ -400,7 +400,7 @@ off too, or use the `core-only` preset.
 | `convolver_cli` | The `convolver` executable |
 | `convolver_stream` | [Live PCM and local control](#live-pcm-and-local-control) on Unix, built with the CLI, excluded from installation |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
-| `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#avoiding-simultaneous-transforms) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
+| `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#callback-peaks) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
 
 `cmake --install build --prefix /desired/prefix` installs the three tools,
@@ -443,38 +443,53 @@ The [Python launcher](../../scripts/stream_player.py) uses the standard
 library. It leaves both PCM streams with the child process and hosts
 the page on 127.0.0.1 on a system-assigned port. Keep the link private.
 The page sends control messages only. It shows the accepted controls,
-active filter, frame count, levels and peak holds. Apply together sends
-the edited controls in one group. The source and sink handle transport
-and device selection.
+active filter, each output's settings, frame count, levels and peak
+holds. Apply together sends every control in one group; when another
+page or client has changed something, the controls show the new settings
+first. The source and sink handle transport and device selection.
 
 **Local NDJSON protocol, first draft.** Launch
 `convolver-stream --control-fd FD RATE INPUTS OUTPUTS FILTER [FILTER ...]`
 with one end of a local stream socket pair inherited as FD (at least 3).
 Use the other end for requests and replies. See the
 [stream tests](../../tests/native/stream_tests.py) for a Python client.
-Each request is one flat JSON object on one line, at most 4096 bytes
+Each request is one JSON object on one line, at most 32,768 bytes
 before LF or CRLF. Use literal ASCII field names and mode names without
 escapes. Each line gets one reply, in order.
 
 ```json
 {"status":true}
 {"load":1,"gain_db":-6,"gain_mode":"manual","mix":0.75,"bypass":false}
+{"outputs":[{"trim_db":-2,"delay_ms":0.46},{"inverted":true},{"muted":true}],"soloed":[0,1],"never_unfiltered":true}
 ```
 
 - Send `status` alone. The reply includes `revision` (initially 0),
-  `pending`, `filter` (zero-based index in the command line), the four
-  settings, `frames`, and linear per-output `peaks` (held) and `levels`
+  `pending`, `filter` (zero-based index in the command line), the
+  settings in force, every output's included, `frames`, and linear per-output `peaks` (held) and `levels`
   (decaying). A value of 1 is full scale.
-- Send any nonempty subset of the second line. `load` reads a listed
+- Send any nonempty subset of the other two lines' fields together. `load` reads a listed
   file afresh on the control thread. `gain_db` is the manual setting
   from −100 to +24. `gain_mode` takes `manual`, `estimated` or `clip-safe`.
   `mix` is the wet share from 0 to 1. `bypass` is a boolean. The shared
   processor's [settings](plugin-contract.md#settings) and dry signal
   rules apply, including silence on bypass for a crossover.
+- `outputs` sets what each output does after the filter, in order: `trim_db`
+  from −24 to 0, `delay_ms` from 0 to 50, `inverted` and `muted`. A field or
+  an output left out is neutral, so `[]` clears them all, and a group
+  without `outputs` leaves them as they are. `soloed` lists the outputs to
+  hear alone, from 0; `[]` ends solo. `never_unfiltered` is **Never play
+  unfiltered sound**. The [plug-ins' rules](plugin-contract.md#output-settings)
+  apply: settings belong to the output, not the filter, and a mute that a
+  group lifts with a `load` stays until the filter before has gone, from the
+  output's delay too. The player keeps no names for the outputs and saves
+  nothing.
 - A reply such as `{"ok":true,"queued":1}` accepts the entire update.
   The pump applies it immediately before the next block. The revision
   advances after that block, with the processor's ordinary ramps and
-  crossfade. Only one group can wait. A busy channel, bad value, repeated
+  crossfade. A filter it loads is heard once it has waited
+  ([replacement and threads](plugin-contract.md#replacement-and-threads)),
+  with the settings of its group; the old filter plays with its own until
+  then. Only one group can wait. A busy channel, bad value, repeated
   field, unknown field or failed load returns `ok` false and an `error`
   string without queuing any part of the new group.
 - At zero processing latency each block holds the greater of 256 frames

@@ -69,7 +69,7 @@ inline constexpr double above_workspace = 12;
 
 // PLUG-73: how often each window reads the report while it is on screen,
 // checks the filter's files while Auto-Reload While Window Is Open is on, and
-// how long Copy Diagnostics says "Copied".
+// how long the "Copied" confirmation shows beside a copy button.
 inline constexpr int refresh_ms = 500;
 inline constexpr int files_ms = 1000;
 inline constexpr int copied_ms = 2000;
@@ -90,6 +90,11 @@ enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty 
 // so Return still goes to the host.
 enum class WindowAction { none, choose_filter, copy_diagnostics };
 
+// PLUG-45: what a window's Try an Example has: no such menu (the Linux
+// window, which takes no dropped file either), a menu whose examples are
+// not where the bundle or package puts them, or the examples.
+enum class Examples { none, missing, listed };
+
 // Everything the window shows, from one report. Equal contents need no
 // redraw, so a refresh keeps a selection in the text.
 struct WindowContent : HostWindowFacts {
@@ -104,6 +109,9 @@ struct WindowContent : HostWindowFacts {
     // when there is one), what plays, its cause and fix; then a note.
     std::string problem, plays, cause, fix, note;
     WindowAction action = WindowAction::none;
+    // PLUG-119: nothing is loaded and this window can load a file and has
+    // Try an Example, so the message offers both, side by side.
+    bool start = false;
     bool facts_shown = false;
     // DIAG-17: the Bypass button's tooltip: what bypass plays, by the rule
     // Status follows (silence where there is no dry signal), so it never says
@@ -124,10 +132,10 @@ struct WindowContent : HostWindowFacts {
 
 // What to show for `report` (nullptr: the plug-in could not give one).
 // `can_load` says whether this window can load a file (Choose File…, a drop): it
-// keeps the Choose action. `examples` says whether its Choose Filter menu
-// lists Try an Example (try_entries() found some): only then does the
-// window point to it with no filter loaded (PLUG-94).
-WindowContent window_content(const HostReport* report, bool can_load, bool examples);
+// keeps the Choose action. With no filter loaded the window leads with
+// what to do, and names the examples only where it lists them (PLUG-94,
+// PLUG-119).
+WindowContent window_content(const HostReport* report, bool can_load, Examples examples);
 
 // The time a Latency choice of `frames` adds at the host's rate ("Adds 5.3
 // ms"), and "pending: the previous latency still plays" while `waits`, or
@@ -287,19 +295,21 @@ std::vector<std::string> status_slot_words();
 // touch. A host or user resize, or a new scale, recalculates the space;
 // a workspace chosen shares the height out again, and that workspace gets
 // its own scroll position and focus back; the content (a new problem, a
-// change in the rest of the top's height, Response's first answer or its
-// going; a filter or status counts only through these) shares the height
-// out again within the same frame; and a display update
+// change in the rest of the top's height, Response's first filter or first
+// answer, or its going; another filter or a status counts only through
+// these) shares the height out again within the same frame; and a display
+// update
 // (meters, an analysis redrawn, a disclosure or rows inside the workspace)
 // keeps the layout as it is (FrameNeeds::held), the workspace scrolling or
 // leaving room at its foot. A choice above the plot (Response's View or
-// Input) is a display update in which the plot takes the room left again
-// (FrameNeeds::refill). No kind ever changes the window's size.
+// Input), or the words under it coming or going (PLUG-119), is a display
+// update in which the plot takes the room left again (FrameNeeds::refill).
+// No kind ever changes the window's size.
 enum class FrameChange { display, choice, content, workspace, resize };
 // What a window lays out for: its size, its scale, the rest of the top's
 // height, which problem it shows (a number the window changes with each
-// new message), the workspace shown, whether Response has drawn an answer,
-// and the View and Input chosen.
+// new message), the workspace shown, whether Response has a filter to show
+// and has drawn its answer, and the View and Input chosen.
 struct FrameKey {
     double width = 0;
     double height = 0;
@@ -307,9 +317,11 @@ struct FrameKey {
     double top = 0;
     std::uint64_t message = 0;
     std::size_t workspace = 0;
+    bool filter = false; // PLUG-119: with none, Response has no View or Plot options.
     bool drawn = false;
     int view = 0;
     std::size_t input = 0;
+    double caption = 0; // PLUG-119: the height of the words under the plot.
     bool operator==(const FrameKey&) const = default;
 };
 // The kind of change from the layout made for `laid` (none yet: a resize)
@@ -535,10 +547,19 @@ inline constexpr const char* recent_filters = "Recent Filters";
 inline constexpr const char* no_recent_filters = "No Recent Filters";
 inline constexpr const char* clear_recent_filters = "Clear Recent Filters";
 inline constexpr const char* try_an_example = "Try an Example"; // PLUG-45: the submenu.
+// PLUG-119: with nothing loaded: what to do, then after what plays until
+// then, the ways to do it.
+inline constexpr const char* choose_to_start = "Choose a filter to start.";
+inline constexpr const char* start_with_example =
+    "Try an Example plays one at once, such as a concert hall reverb.";
+inline constexpr const char* start_with_drop = "You can also drop a filter's file on this window.";
 inline constexpr const char* copy_diagnostics = "Copy Diagnostics";
-inline constexpr const char* copied = "Copied"; // On Copy Diagnostics for copied_ms.
-// DIAG-32: on Copy Diagnostics for copied_ms when the clipboard refused the text.
+inline constexpr const char* copied = "Copied"; // Beside a copy button for copied_ms (PLUG-118).
+// DIAG-32, PLUG-118: beside a copy button for copied_ms when the clipboard refused the text.
 inline constexpr const char* copy_failed = "Copy failed";
+// PLUG-118: Copy Diagnostics' answer as screen readers are told it.
+inline constexpr const char* diagnostics_copied = "Diagnostics copied";
+inline constexpr const char* diagnostics_not_copied = "Could not copy diagnostics. Try again.";
 // PLUG-111: Copy Data's answer as screen readers are told it.
 inline constexpr const char* data_copied = "Data copied";
 inline constexpr const char* data_not_copied = "Could not copy the data. Try again.";
@@ -564,6 +585,14 @@ struct RecentEntry {
 // The menu's entries for `files` (recent_files(), UTF-8 paths, newest
 // first), leaving out files that are no longer there.
 std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files);
+
+// PLUG-119: the tooltip of the Try an Example button that shows with
+// nothing loaded.
+inline constexpr const char* example_help =
+    "Plays one of the filters that come with Convolver. They are also in the Choose Filter menu.";
+// PLUG-119: the cue over the workspace's edge that has more beyond it: a
+// fade to the window's colour this high, or in high contrast a line.
+inline constexpr double more_fade = 20;
 
 // PLUG-45 (jrp, 11 December 2026): Choose Filter's Try an Example submenu.
 // Each example is a configuration list of generated FIR files
@@ -591,9 +620,11 @@ inline constexpr TryExample try_examples[] = {
 inline constexpr const char* try_examples_folder = "Examples";
 // The submenu's entries for the examples in `folder` (UTF-8 paths), as
 // "Echo — three fading repeats" with the list it loads, in menu order,
-// leaving out any that is not there; empty without the folder, and the
-// window then shows no submenu.
+// leaving out any that is not there; empty without the folder.
 std::vector<RecentEntry> try_entries(const std::filesystem::path& folder);
+// REL-46, PLUG-119: what Try an Example says, greyed, with no entries: the
+// folder that was checked.
+std::string no_examples(const std::filesystem::path& folder);
 // Whether `path` (UTF-8) is one of the examples in `folder`. The window
 // keeps them out of Recent Filters: they are always in the submenu.
 bool is_try_example(const std::string& path, const std::filesystem::path& folder);
@@ -794,10 +825,19 @@ struct TopMessage {
     std::string reason;
     std::string cause, fix, note;
     WindowAction action = WindowAction::none;
+    bool start = false; // PLUG-119: Try an Example stands beside Choose File….
     bool operator==(const TopMessage&) const = default;
 };
 // Nothing when the window has nothing to say there.
 std::optional<TopMessage> top_message(const WindowContent& c);
+// PLUG-119: with nothing else to say, that blocks have run late, which is
+// when Latency matters: a notice that offers a larger one (`larger`: the
+// menu has one), as Processing time's Suggestion does. The same words
+// whatever the count, so a new late block lays nothing out again; Clear
+// Peaks, a new filter and a start of the host begin the count again. One or
+// two late blocks can be the system's own doing, so it waits for three.
+inline constexpr std::uint64_t late_blocks_noticed = 3;
+std::optional<TopMessage> late_message(const std::optional<HostMeters>& meters, bool larger);
 // PLUG-110: what of a message stays in view however short the window
 // (ExplanationHeights' `through_fix`): what was refused, what still plays,
 // why and the fix, without the cause and the note, which scroll.

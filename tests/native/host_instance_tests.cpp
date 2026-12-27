@@ -453,6 +453,66 @@ double db_of(float level) {
     return 20 * std::log10(static_cast<double>(std::abs(level)));
 }
 
+// EDGE-4: a filter loaded while another plays waits for its tail, which the
+// log says, and its preset's Gain waits with it; a project the host opens
+// starts at once.
+void waits_and_says_so() {
+    auto second = LoudCase::tap(.5f);
+    second.paths[0].impulse.resize(48001);
+    second.paths[0].impulse.back() = .001f;
+    for (const bool opened : {false, true}) {
+        LoudCase c;
+        const HostInstance::Locked lock(c.core);
+        c.core.install(HostState{LoudCase::tap(.25f)}, {}, mono_host);
+        require(c.core.start(mono_host, 256, c.now, false), "wait: the start failed");
+        c.play(4);
+        c.core.lines.take();
+        HostState preset{second};
+        preset.settings = HostSettings{-6, 1, 0};
+        c.load(std::move(preset), false,
+               opened ? HostRequestKind::session : HostRequestKind::restore);
+        const auto lines = c.core.lines.take();
+        require(has(lines, "The new filter plays in 1.0 s") != opened,
+                opened ? "a project being opened waits" : "the log does not say when it plays");
+        c.now.gain_db = -6;
+        const auto played = c.play(20);
+        require(std::abs(played.back() - (opened ? .5f * std::pow(10.f, -.3f) : .25f)) < 1e-4f,
+                "wait: what plays after 1,280 frames is " + std::to_string(played.back()));
+    }
+    // The same for a project or preset without a filter, or with a saved
+    // failure, that a file follows at once: the project's file plays at once,
+    // and what played before a preset takes nothing of the preset's Gain.
+    for (const bool opened : {false, true})
+        for (const bool failed : {false, true}) {
+            LoudCase c;
+            const HostInstance::Locked lock(c.core);
+            c.core.install(HostState{LoudCase::tap(.25f)}, {}, mono_host);
+            require(c.core.start(mono_host, 256, c.now, false), "wait: the start failed");
+            c.play(4);
+            HostState none;
+            none.failed = failed;
+            none.settings = HostSettings{12, 1, 0};
+            c.load(std::move(none), false,
+                   opened ? HostRequestKind::session : HostRequestKind::restore);
+            c.load(HostState{second});
+            c.now.gain_db = 12;
+            const auto played = c.play(20).back();
+            require(std::abs(played - (opened ? .5f * std::pow(10.f, .6f) : .25f)) < 1e-4f,
+                    "wait: 1,280 frames after a file that followed an empty state, what plays is " +
+                        std::to_string(played));
+        }
+    // A preset whose Gain the host brings itself (LV2): never louder before.
+    LoudCase c;
+    const HostInstance::Locked lock(c.core);
+    c.core.install(HostState{LoudCase::tap(.25f)}, {}, mono_host);
+    require(c.core.start(mono_host, 256, c.now, false), "wait: the start failed");
+    c.play(4);
+    c.load(HostState{second}, false, HostRequestKind::restore);
+    c.now.gain_db = 12;
+    require(std::abs(c.play(20).back() - .25f) < 1e-4f,
+            "wait: a restored Gain made the filter before louder");
+}
+
 // A file far too loud for 0 dB is heard only at Estimated's gain, and the
 // filter it replaces keeps its own level while it fades out, although
 // Estimated would play that one louder.
@@ -667,6 +727,7 @@ int main(int argc, char** argv) {
         {"restored_latency_prepared_once", restored_latency_prepared_once},
         {"restored_latency_unchanged", restored_latency_unchanged},
         {"restored_latency_unbuildable", restored_latency_unbuildable},
+        {"waits_and_says_so", waits_and_says_so},
         {"loud_file_turned_down", loud_file_turned_down},
         {"loud_file_rule", loud_file_rule},
     };

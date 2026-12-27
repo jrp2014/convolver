@@ -124,6 +124,12 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSTextField* problemHeadlineField;
 @property(readonly, nonatomic) NSTextView* explanationView;
 @property(readonly, nonatomic) NSButton* problemFixButton;
+// PLUG-119: with nothing loaded, Try an Example beside the fix (Choose
+// File…), both under the words: a pull-down of the examples in
+// examplesFolder, filled as it opens.
+@property(readonly, nonatomic) NSPopUpButton* exampleButton;
+// PLUG-118: "Copied" or "Copy failed" under the fix's copy button for copied_ms.
+@property(readonly, nonatomic) NSTextField* problemFixCopiedField;
 // The filter described ("2 in → 2 out · 48000 Hz · 1.37 s long", then its
 // speakers), with the single-line watch note at the end of the same line.
 @property(readonly, nonatomic) NSTextField* descriptionField;
@@ -135,6 +141,10 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // samples have gone over full scale.
 @property(readonly, nonatomic) NSSegmentedControl* workspaceBar;
 @property(readonly, nonatomic) CONVOLVER_RESPONSE_WORKSPACE* responseWorkspace;
+// PLUG-119: whether the workspace has more above and below what it shows,
+// as the cues at its edges say; for the tests.
+@property(readonly, nonatomic) BOOL moreAbove;
+@property(readonly, nonatomic) BOOL moreBelow;
 @property(readonly, nonatomic) NSView* speakersWorkspace;
 @property(readonly, nonatomic) NSView* detailsWorkspace;
 // Shows the bar's `segment`, as clicking it does.
@@ -171,7 +181,7 @@ typedef BOOL (^ConvolverMeterReset)(void);
 // (named for the file, as "Reload room.cfg"), Auto-Reload While Window Is Open (ticked by default),
 // then the recent files under a Recent Filters heading and Clear Recent Filters. PLUG-45: Try an
 // Example, after Choose File…, a submenu of the examples in examplesFolder (view::try_entries()).
-// With none, a disabled item names the folder if known.
+// With none, a disabled item names the folder if known (view::no_examples()).
 @property(readonly, nonatomic) NSPopUpButton* chooseButton;
 @property(readonly, nonatomic) NSMenuItem* tryItem;
 // The folder Try an Example lists, resolved from this view's bundle
@@ -207,6 +217,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(readonly, nonatomic) NSButton* referenceButton;
 @property(readonly, nonatomic) NSTextField* referenceField;
 @property(readonly, nonatomic) NSButton* diagnosticsButton;
+// PLUG-118: "Copied" or "Copy failed" beside Copy Diagnostics for copied_ms.
+@property(readonly, nonatomic) NSTextField* diagnosticsCopiedField;
 @property(readonly, nonatomic) NSButton* logButton;
 // The Bypass checkbox at the end of the top line, hidden when the format
 // gave no `bypass`.

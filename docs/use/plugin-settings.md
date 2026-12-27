@@ -264,7 +264,9 @@ compensation then keeps the tracks lined up, but it cannot remove the delay
 you hear when you monitor live input through the plug-in.
 The window's [Processing time](plugin-window.md#what-the-window-shows)
 line, under Technical details, shows how much of each block's time
-Convolver takes at the Latency you chose.
+Convolver takes at the Latency you chose. If Convolver runs late, the window
+[says so](plugin-window.md#when-convolver-runs-late) and suggests a larger
+Latency.
 
 A new Latency plays at once (in LV2, a moment later, once the host's worker
 thread has prepared it), and the host is told the new delay. Changing it during playback leaves a gap in the

@@ -596,7 +596,8 @@ NSString* legend_title(const LegendEntry& e) {
     Widths widths_; // EDGE-2: what follows the workspace's width.
     NSLayoutConstraint* plotHeight_;
     NSLayoutConstraint* routingHeight_;
-    // PLUG-111: Plot options' Smoothing submenu.
+    // PLUG-111, PLUG-119: Plot options' submenus.
+    NSMenu* shows_;
     NSMenu* smoothings_;
     NSStackView* stack_;
     ResponsePreferences preferences_;
@@ -606,14 +607,24 @@ NSString* legend_title(const LegendEntry& e) {
     ResponseSource source_;
     ResponseContent content_;
     bool shown_;
+    // PLUG-119: the first row, and the one its end moves to where the first
+    // has no room for all of it.
+    NSStackView* top_;
+    NSStackView* topEnd_;
+    NSStackView* viewRow_;
     NSStackView* inputRow_;
+    NSStackView* cursorRow_;
+    // Which rows hold the end of the first and Copy Data's answer now: a row
+    // takes a hidden view out of itself, so the view cannot say.
+    NSStackView* endHome_;
+    NSStackView* answerHome_;
     NSStackView* legend_;
     NSScrollView* routingScroll_;
     NSLayoutConstraint* captionRoom_;      // The caption's least height.
     ResponsePreferences shownPreferences_; // Those the controls show.
     NSStackView* moreRow_;
     NSStackView* decayRow_;
-    NSStackView* speakerRow_;
+    NSStackView* disclosures_; // Both, side by side.
     NSUInteger copies_;
 }
 
@@ -636,7 +647,8 @@ NSString* legend_title(const LegendEntry& e) {
     widths_.view(stack_, wide);
     widths_.view(self, wide);
 
-    // View and Input, then the view's own choice at the end of the line.
+    // View and Input, then the view's own choice and Plot options at the end
+    // of the line.
     _viewMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     for (const auto v : response_views) {
         [_viewMenu addItemWithTitle:@(response_view_name(v))];
@@ -665,17 +677,24 @@ NSString* legend_title(const LegendEntry& e) {
                                         action:@selector(bandsToggled:)];
     _bandsButton.toolTip = @"Draws the selected speaker's decay in octave bands from 125 Hz to "
                            @"8 kHz, each labelled with its decay time.";
-    NSStackView* top = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
-    [top addView:[self caption:words::view] inGravity:NSStackViewGravityLeading];
-    [top addView:_viewMenu inGravity:NSStackViewGravityLeading];
+    [self makeOptions];
+    top_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
+    topEnd_ = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
+    viewRow_ = stack(@[ [self caption:words::view], _viewMenu ],
+                     NSUserInterfaceLayoutOrientationHorizontal, 6);
+    [top_ addView:viewRow_ inGravity:NSStackViewGravityLeading];
     inputRow_ = stack(@[ [self caption:words::input], _inputMenu ],
                       NSUserInterfaceLayoutOrientationHorizontal, 6);
-    [top addView:inputRow_ inGravity:NSStackViewGravityLeading];
-    [top setCustomSpacing:14 afterView:_viewMenu];
-    [top addView:_scaleControl inGravity:NSStackViewGravityTrailing];
-    [top addView:_bandsButton inGravity:NSStackViewGravityTrailing];
-    widths_.view(top, wide);
-    [self add:top after:6];
+    [top_ addView:inputRow_ inGravity:NSStackViewGravityLeading];
+    [top_ setCustomSpacing:14 afterView:viewRow_];
+    for (NSView* view in [self endOfTop])
+        [top_ addView:view inGravity:NSStackViewGravityTrailing];
+    endHome_ = top_;
+    widths_.view(top_, wide);
+    [self add:top_ after:6];
+    widths_.view(topEnd_, wide);
+    topEnd_.hidden = YES;
+    [self add:topEnd_ after:6];
 
     // The legend: one radio button for each output the input reaches,
     // after its curve's swatch.
@@ -716,27 +735,71 @@ NSString* legend_title(const LegendEntry& e) {
                                                           weight:NSFontWeightRegular],
                          [NSColor labelColor]);
     _cursorField.accessibilityLabel = @"Cursor";
-    widths_.view(_cursorField, wide);
+    stretches(_cursorField);
     _cursorField.stringValue = @"0"; // The room a line of text takes.
     [_cursorField.heightAnchor constraintEqualToConstant:ceil(_cursorField.fittingSize.height)]
         .active = YES;
     _cursorField.stringValue = @"";
     _cursorField.hidden = YES;
-    [self add:_cursorField after:6];
+    cursorRow_ =
+        stack(@[ _cursorField, _dataCopiedField ], NSUserInterfaceLayoutOrientationHorizontal, 6);
+    cursorRow_.distribution = NSStackViewDistributionFill;
+    answerHome_ = cursorRow_;
+    widths_.view(cursorRow_, wide);
+    cursorRow_.hidden = YES;
+    [self add:cursorRow_ after:6];
 
-    // Plot shows, and Plot options at the end of the line.
-    _plotShowsMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [_plotShowsMenu addItemsWithTitles:@[ @(effective_response), @(filter_only) ]];
-    _plotShowsMenu.controlSize = NSControlSizeSmall;
-    _plotShowsMenu.font = small_font();
-    _plotShowsMenu.target = self;
-    _plotShowsMenu.action = @selector(plotShowsChosen:);
-    _plotShowsMenu.accessibilityLabel = @"Plot shows";
-    [_plotShowsMenu itemAtIndex:0].toolTip =
-        @"What each speaker receives: the filter with its routing and the gain it plays at.";
-    [_plotShowsMenu itemAtIndex:1].toolTip =
-        @"The filter as designed, with its routing gains and delays and nothing after it, as "
-        @"convolver --inspect --response reports it.";
+    // PLUG-119: what is heard, while it differs from the plot.
+    _captionField = wrapping(small_font(), secondary_text(), wide);
+    _captionField.accessibilityLabel = @"About the plot";
+    widths_.prose_text(_captionField);
+    // The room the longest words it can have need (apply sets it), so that
+    // moving Mix moves nothing.
+    captionRoom_ = [_captionField.heightAnchor constraintGreaterThanOrEqualToConstant:0];
+    captionRoom_.active = YES;
+    [self add:_captionField after:10];
+
+    // The finding about the selected speaker.
+    _headlineField = wrapping([NSFont systemFontOfSize:[NSFont systemFontSize]
+                                                weight:NSFontWeightSemibold],
+                              [NSColor labelColor], wide);
+    _headlineField.accessibilityLabel = @"Measured";
+    widths_.prose_text(_headlineField);
+    [self add:_headlineField after:3];
+    _tryField = wrapping(body_font(), [NSColor labelColor], wide);
+    _tryField.allowsEditingTextAttributes = YES; // Keeps "Try:" in its colour when selected.
+    _tryField.accessibilityLabel = @"Try";
+    widths_.prose_text(_tryField);
+    [self add:_tryField after:4];
+    _advisoryField = wrapping(body_font(), warning_colour(), wide);
+    _advisoryField.accessibilityLabel = @"Advisory";
+    widths_.prose_text(_advisoryField);
+    [self add:_advisoryField after:4];
+    _moreButton = disclosure(self, @selector(moreToggled:), words::more_about_filter);
+    moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
+                     NSUserInterfaceLayoutOrientationHorizontal, 2);
+    _decayButton = disclosure(self, @selector(decayToggled:), words::decay_times_by_band);
+    decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],
+                      NSUserInterfaceLayoutOrientationHorizontal, 2);
+    disclosures_ = stack(@[ moreRow_, decayRow_ ], NSUserInterfaceLayoutOrientationHorizontal, 24);
+    [self add:disclosures_ after:2];
+    _moreField = wrapping(small_font(), [NSColor labelColor], wide);
+    _moreField.accessibilityLabel = @(words::more_about_filter);
+    widths_.prose_text(_moreField);
+    [self add:_moreField after:4];
+    _decayField = wrapping([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
+                                                            weight:NSFontWeightRegular],
+                           [NSColor labelColor], wide);
+    _decayField.accessibilityLabel = @(words::decay_times_by_band);
+    widths_.text(_decayField);
+    [self add:_decayField after:0];
+
+    [self apply];
+    return self;
+}
+
+// Plot options, its items and Copy Data's answer.
+- (void)makeOptions {
     // PLUG-111 (jrp, 22 December 2026): Plot options is a pull-down menu at
     // every width and in every view, so it opens over the window and moves
     // nothing in it. Its items stay in every view, greyed where they do not
@@ -746,9 +809,31 @@ NSString* legend_title(const LegendEntry& e) {
     _optionsMenu.font = small_font();
     _optionsMenu.autoenablesItems = NO;
     _optionsMenu.accessibilityLabel = @(words::plot_options);
-    // Its cell is what VoiceOver reads, whose title Copy Data's answer changes.
+    // Its cell is what VoiceOver reads.
     _optionsMenu.cell.accessibilityLabel = @(words::plot_options);
     [_optionsMenu addItemWithTitle:@(words::plot_options)];
+    // PLUG-119: what the plot draws, a submenu as Smoothing is.
+    shows_ = [[NSMenu alloc] initWithTitle:@(words::plot_shows)];
+    shows_.autoenablesItems = NO;
+    for (const auto& [name, help] :
+         {std::pair{effective_response,
+                    @"What each speaker receives: the filter with its routing and the gain it "
+                    @"plays at."},
+          std::pair{filter_only, @"The filter as designed, with its routing gains and delays and "
+                                 @"nothing after it, as convolver --inspect --response reports "
+                                 @"it."}}) {
+        NSMenuItem* item = [shows_ addItemWithTitle:@(name)
+                                             action:@selector(plotShowsChosen:)
+                                      keyEquivalent:@""];
+        item.target = self;
+        item.toolTip = help;
+        item.tag = shows_.numberOfItems - 1;
+    }
+    _showsItem = [self optionItem:plot_shows_title(preferences_.filter_only).c_str()
+                           action:NULL
+                             help:@"What the curves show: with the gain the filter plays at, or "
+                                  @"as designed."];
+    _showsItem.submenu = shows_;
     smoothings_ = [[NSMenu alloc] initWithTitle:@(words::smoothing)];
     smoothings_.autoenablesItems = NO;
     for (std::size_t i = 0; i < smoothings.size(); ++i) {
@@ -775,94 +860,68 @@ NSString* legend_title(const LegendEntry& e) {
         [self optionItem:words::copy_data
                   action:@selector(copyData:)
                     help:@"Copies the curves shown as tab-separated values with units."];
-    // Copy Data's answer stands in the button's title for copied_ms: as wide
-    // as the widest, so the title changes nothing around it.
-    CGFloat title_wide = 0;
-    for (const char* title : {words::copied, words::copy_failed, words::plot_options}) {
-        [_optionsMenu itemAtIndex:0].title = @(title);
-        title_wide = std::max(title_wide, ceil(_optionsMenu.fittingSize.width));
+    // PLUG-118: Plot options keeps its title; Copy Data's answer shows in a
+    // label near it for copied_ms (placeAnswer).
+    _dataCopiedField = label(small_font(), secondary_text());
+    _dataCopiedField.alignment = NSTextAlignmentRight;
+    _dataCopiedField.selectable = NO;
+    _dataCopiedField.accessibilityElement = NO;
+    _dataCopiedField.stringValue = @"";
+}
+
+// What stands at the end of the first row: the view's own choice, then Plot
+// options.
+- (NSArray<NSView*>*)endOfTop {
+    return @[ _scaleControl, _bandsButton, _optionsMenu ];
+}
+
+// PLUG-119: the first row holds everything where it fits, as in English at
+// the smallest width; else its end takes a row of its own.
+- (void)breakTop {
+    CGFloat need = 0;
+    for (NSView* view in @[ viewRow_, inputRow_, _scaleControl, _bandsButton, _optionsMenu ])
+        if (!view.hidden)
+            need += ceil(view.fittingSize.width) + 6;
+    if (!inputRow_.hidden)
+        need += 8; // Wider apart than the rest.
+    const BOOL apart = need - 6 > widths_.now() && !_optionsMenu.hidden;
+    NSStackView* home = apart ? topEnd_ : top_;
+    topEnd_.hidden = !apart;
+    if (endHome_ == home)
+        return;
+    // Leaving its row takes the keyboard focus from a control: put it back.
+    NSWindow* window = self.window;
+    NSResponder* focus = window.firstResponder;
+    const BOOL focused = [focus isKindOfClass:[NSView class]] &&
+                         [[self endOfTop] containsObject:static_cast<NSView*>(focus)];
+    for (NSView* view in [self endOfTop]) {
+        [endHome_ removeView:view];
+        [home addView:view inGravity:NSStackViewGravityTrailing];
     }
-    [_optionsMenu.widthAnchor constraintGreaterThanOrEqualToConstant:title_wide].active = YES;
-    NSStackView* shows = stack(@[], NSUserInterfaceLayoutOrientationHorizontal, 6);
-    [shows addView:[self smallCaption:words::plot_shows] inGravity:NSStackViewGravityLeading];
-    [shows addView:_plotShowsMenu inGravity:NSStackViewGravityLeading];
-    [shows addView:_optionsMenu inGravity:NSStackViewGravityTrailing];
-    widths_.view(shows, wide);
-    [self add:shows after:4];
+    endHome_ = home;
+    if (focused) {
+        [self layoutSubtreeIfNeeded];
+        [window makeFirstResponder:focus];
+    }
+}
 
-    // What the plot shows, with Mix and Bypass, and what the view leaves out.
-    _captionField = wrapping(small_font(), secondary_text(), wide);
-    _captionField.accessibilityLabel = @"About the plot";
-    widths_.prose_text(_captionField);
-    // The room its longest Mix or Bypass sentence needs (apply sets it), so
-    // a change of either moves nothing under it.
-    captionRoom_ = [_captionField.heightAnchor constraintGreaterThanOrEqualToConstant:0];
-    captionRoom_.active = YES;
-    [self add:_captionField after:10];
-
-    // The finding about the selected speaker.
-    _headlineField = wrapping([NSFont systemFontOfSize:[NSFont systemFontSize]
-                                                weight:NSFontWeightSemibold],
-                              [NSColor labelColor], wide);
-    _headlineField.accessibilityLabel = @"Measured";
-    widths_.prose_text(_headlineField);
-    [self add:_headlineField after:3];
-    _tryField = wrapping(body_font(), [NSColor labelColor], wide);
-    _tryField.allowsEditingTextAttributes = YES; // Keeps "Try:" in its colour when selected.
-    _tryField.accessibilityLabel = @"Try";
-    widths_.prose_text(_tryField);
-    [self add:_tryField after:4];
-    _advisoryField = wrapping(body_font(), warning_colour(), wide);
-    _advisoryField.accessibilityLabel = @"Advisory";
-    widths_.prose_text(_advisoryField);
-    [self add:_advisoryField after:4];
-    _moreButton = disclosure(self, @selector(moreToggled:), words::more_about_filter);
-    moreRow_ = stack(@[ _moreButton, [self smallCaption:words::more_about_filter] ],
-                     NSUserInterfaceLayoutOrientationHorizontal, 2);
-    [self add:moreRow_ after:2];
-    _moreField = wrapping(small_font(), [NSColor labelColor], wide);
-    _moreField.accessibilityLabel = @(words::more_about_filter);
-    widths_.prose_text(_moreField);
-    [self add:_moreField after:4];
-    _decayButton = disclosure(self, @selector(decayToggled:), words::decay_times_by_band);
-    decayRow_ = stack(@[ _decayButton, [self smallCaption:words::decay_times_by_band] ],
-                      NSUserInterfaceLayoutOrientationHorizontal, 2);
-    [self add:decayRow_ after:2];
-    _decayField = wrapping([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
-                                                            weight:NSFontWeightRegular],
-                           [NSColor labelColor], wide);
-    _decayField.accessibilityLabel = @(words::decay_times_by_band);
-    widths_.text(_decayField);
-    [self add:_decayField after:8];
-
-    // The selected speaker, with its live level.
-    _speakerMenu = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    _speakerMenu.target = self;
-    _speakerMenu.action = @selector(speakerChosen:);
-    _speakerMenu.accessibilityLabel = @"Selected speaker";
-    _speakerMenu.toolTip = @"The speaker the finding is about, drawn heavier on the plot.";
-    _levelBar = [[NSLevelIndicator alloc] initWithFrame:NSMakeRect(0, 0, 100, 12)];
-    _levelBar.levelIndicatorStyle = NSLevelIndicatorStyleContinuousCapacity;
-    _levelBar.minValue = 0;
-    _levelBar.maxValue = 1;
-    _levelBar.warningValue = 2; // One plain bar, no zones.
-    _levelBar.criticalValue = 2;
-    _levelBar.fillColor = [NSColor controlAccentColor];
-    _levelBar.editable = NO;
-    _levelBar.accessibilityElement = NO; // The level's words say it.
-    fixed_width(_levelBar, 100);
-    _levelField = label([NSFont monospacedDigitSystemFontOfSize:[NSFont smallSystemFontSize]
-                                                         weight:NSFontWeightRegular],
-                        [NSColor labelColor]);
-    _levelField.accessibilityLabel = @"Selected speaker's level";
-    stretches(_levelField);
-    speakerRow_ = stack(@[ [self caption:words::speaker], _speakerMenu, _levelBar, _levelField ],
-                        NSUserInterfaceLayoutOrientationHorizontal, 8);
-    widths_.view(speakerRow_, wide);
-    [self add:speakerRow_ after:0];
-
-    [self apply];
-    return self;
+// Copy Data's answer: at the end of the cursor readout's line, or above the
+// Routing table, which has none, beside Plot options.
+- (void)placeAnswer:(BOOL)routing {
+    NSStackView* home = routing ? endHome_ : cursorRow_;
+    if (answerHome_ == home)
+        return;
+    [answerHome_ removeView:_dataCopiedField];
+    answerHome_ = home;
+    if (routing) {
+        const auto at =
+            [[home viewsInGravity:NSStackViewGravityTrailing] indexOfObject:_optionsMenu];
+        [home insertView:_dataCopiedField
+                 atIndex:at == NSNotFound ? 0 : at
+               inGravity:NSStackViewGravityTrailing];
+    } else {
+        [home addArrangedSubview:_dataCopiedField];
+    }
 }
 
 // EDGE-2: the window's width changed: every row follows it, and the
@@ -873,6 +932,8 @@ NSString* legend_title(const LegendEntry& e) {
     widths_.set(wide);
     if (!shown_)
         return;
+    [self breakTop];
+    [self placeAnswer:!routingScroll_.hidden];
     [self breakLegend];
     if (!routingScroll_.hidden)
         [self showRouting];
@@ -927,6 +988,10 @@ NSString* legend_title(const LegendEntry& e) {
 
 - (void)setPlotHeight:(CGFloat)height {
     plotHeight_.constant = routingHeight_.constant = height;
+}
+
+- (CGFloat)captionHeight {
+    return _captionField.hidden ? 0 : captionRoom_.constant;
 }
 
 - (BOOL)isFlipped {
@@ -1035,30 +1100,44 @@ NSString* legend_title(const LegendEntry& e) {
     if (routing && (first || before.routing != c2.routing))
         [self showRouting];
 
-    [_plotShowsMenu selectItemAtIndex:preferences_.filter_only ? 1 : 0];
     // PLUG-111: Plot options' items, as the shared model gives them.
-    _optionsMenu.hidden = !plot_options_shown(c2);
+    const bool show_options = plot_options_shown(c2);
+    _optionsMenu.hidden = !show_options;
+    _dataCopiedField.hidden = !show_options;
+    if (!show_options)
+        _dataCopiedField.stringValue = @"";
+    // PLUG-119: with no filter there is nothing to choose.
+    top_.hidden = c2.nothing;
+    [self breakTop];
+    [self placeAnswer:routing];
     for (const auto& option : plot_menu(c2, preferences_)) {
-        NSMenuItem* item = option.option == PlotOption::smoothing ? _smoothingItem
-                           : option.option == PlotOption::cursor  ? _cursorItem
-                           : option.option == PlotOption::paths   ? _pathsItem
-                                                                  : _dataCopyItem;
+        NSMenuItem* item = option.option == PlotOption::shows       ? _showsItem
+                           : option.option == PlotOption::smoothing ? _smoothingItem
+                           : option.option == PlotOption::cursor    ? _cursorItem
+                           : option.option == PlotOption::paths     ? _pathsItem
+                                                                    : _dataCopyItem;
         item.title = ns(option.title);
         item.enabled = option.enabled;
         item.state = option.ticked ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    for (NSMenuItem* item in shows_.itemArray)
+        item.state = (item.tag == 1) == preferences_.filter_only ? NSControlStateValueOn
+                                                                 : NSControlStateValueOff;
     for (NSMenuItem* item in smoothings_.itemArray)
         item.state = smoothings[static_cast<std::size_t>(item.tag)] == preferences_.smoothing
                          ? NSControlStateValueOn
                          : NSControlStateValueOff;
     _plot.showsCursor = preferences_.cursor;
 
-    const std::string caption = caption_text(c2);
-    captionRoom_.constant = 0; // Measured afresh: a shorter view's room is less.
-    _captionField.stringValue = ns(c2.caption_room);
+    // What the plot shows, which the first view leaves out while it is what
+    // is heard, then its keys.
+    const std::string shows = plot ? caption_text(c2) : "";
+    _plot.accessibilityHelp = ns(shows + (shows.empty() ? "" : "\n") + plot_help);
+    captionRoom_.constant = 0; // Measured afresh.
+    _captionField.stringValue = ns(c2.heard_room);
     captionRoom_.constant = _captionField.fittingSize.height;
-    _captionField.stringValue = ns(caption);
-    _captionField.hidden = caption.empty();
+    _captionField.stringValue = ns(c2.heard);
+    _captionField.hidden = c2.heard.empty();
 
     const auto& f = c2.finding;
     _headlineField.stringValue = ns(routing ? c2.summary : f.headline);
@@ -1087,16 +1166,8 @@ NSString* legend_title(const LegendEntry& e) {
     decayRow_.hidden = times.empty();
     _decayButton.state = preferences_.decay_times ? NSControlStateValueOn : NSControlStateValueOff;
     _decayField.hidden = decayRow_.hidden || !preferences_.decay_times;
+    disclosures_.hidden = moreRow_.hidden && decayRow_.hidden;
 
-    if (first || before.legend != c2.legend) {
-        [_speakerMenu removeAllItems];
-        for (const auto& e : c2.legend)
-            [_speakerMenu addItemWithTitle:legend_title(e)];
-    }
-    const auto selected = std::ranges::find(c2.legend, true, &LegendEntry::selected);
-    if (selected != c2.legend.end())
-        [_speakerMenu selectItemAtIndex:selected - c2.legend.begin()];
-    speakerRow_.hidden = !plot || routing || c2.legend.empty();
     return YES;
 }
 
@@ -1238,21 +1309,10 @@ NSString* legend_title(const LegendEntry& e) {
         _cursorField.toolTip = nil;
     }
     _cursorField.accessibilityHidden = !shown;
-    if (_cursorField.hidden == room) {
-        _cursorField.hidden = !room;
-        if (_heightChanged)
-            _heightChanged();
-    }
-}
-
-- (void)showLevels:(const std::optional<convolver::HostMeters>&)meters
-           content:(const OutputMeterContent&)levels {
-    const std::size_t o = content_.output;
-    const bool has = meters && o < meters->outputs.size();
-    _levelBar.doubleValue = has ? level_fraction(meters->outputs[o]) : 0;
-    NSString* text = ns(speaker_level(levels, o));
-    if (![_levelField.stringValue isEqualToString:text])
-        _levelField.stringValue = text;
+    // The row comes and goes only as apply shows other content, and whoever
+    // applies lays the window out afterwards: laid out here, in the middle
+    // of it, the plot would keep the room of the words not shown yet.
+    _cursorField.hidden = cursorRow_.hidden = !room;
 }
 
 // The user's choices, remembered across sessions and hosts.
@@ -1299,12 +1359,6 @@ NSString* legend_title(const LegendEntry& e) {
     [self chooseOutput:static_cast<std::size_t>(button.tag)];
 }
 
-- (void)speakerChosen:(NSPopUpButton*)menu {
-    const auto i = static_cast<std::size_t>(std::max<NSInteger>(menu.indexOfSelectedItem, 0));
-    if (i < content_.legend.size())
-        [self chooseOutput:content_.legend[i].output];
-}
-
 - (void)scaleChosen:(NSSegmentedControl*)control {
     preferences_.impulse = control.selectedSegment == 1 ? ImpulseScale::whole : ImpulseScale::start;
     [self chose];
@@ -1315,8 +1369,8 @@ NSString* legend_title(const LegendEntry& e) {
     [self chose];
 }
 
-- (void)plotShowsChosen:(NSPopUpButton*)menu {
-    preferences_.filter_only = menu.indexOfSelectedItem == 1;
+- (void)plotShowsChosen:(NSMenuItem*)item {
+    preferences_.filter_only = item.tag == 1;
     [self chose];
 }
 
@@ -1364,15 +1418,34 @@ NSString* legend_title(const LegendEntry& e) {
         [menu performActionForItemAtIndex:[menu indexOfItem:item]];
 }
 
+// PLUG-119: opening a disclosure scrolls its first lines into view, in the
+// workspace and, where the whole window scrolls, in that.
+- (void)revealStart:(NSTextField*)field {
+    if (field.hidden)
+        return;
+    NSRect lines = field.bounds;
+    const CGFloat few =
+        std::min(NSHeight(lines), 3 * ceil(small_font().boundingRectForFont.size.height));
+    if (!field.flipped)
+        lines.origin.y = NSMaxY(lines) - few;
+    lines.size.height = few;
+    for (NSScrollView* scroll = self.enclosingScrollView; scroll;
+         scroll = scroll.enclosingScrollView)
+        [scroll.documentView scrollRectToVisible:[scroll.documentView convertRect:lines
+                                                                         fromView:field]];
+}
+
 - (void)moreToggled:(NSButton*)button {
     _moreField.hidden = button.state != NSControlStateValueOn;
     if (_heightChanged)
         _heightChanged();
+    [self revealStart:_moreField];
 }
 
 - (void)decayToggled:(NSButton*)button {
     preferences_.decay_times = button.state == NSControlStateValueOn;
     [self chose];
+    [self revealStart:_decayField];
 }
 
 - (void)copyData:(id)sender {
@@ -1385,9 +1458,10 @@ NSString* legend_title(const LegendEntry& e) {
     }
     if (!copied)
         NSBeep();
-    // PLUG-111: the answer stands in Plot options' title, where Copy Data was
-    // chosen, as it does in Copy Diagnostics' button.
-    [_optionsMenu itemAtIndex:0].title = @(copied ? words::copied : words::copy_failed);
+    // PLUG-118: Plot options keeps its title and accessible name; Copy Data's
+    // answer shows near it for copied_ms, and VoiceOver announces it.
+    _dataCopiedField.textColor = copied ? secondary_text() : failure_colour();
+    _dataCopiedField.stringValue = @(copied ? words::copied : words::copy_failed);
     say(_optionsMenu, @(copied ? words::data_copied : words::data_not_copied),
         NSAccessibilityPriorityHigh);
     const NSUInteger press = ++copies_;
@@ -1397,7 +1471,7 @@ NSString* legend_title(const LegendEntry& e) {
                    dispatch_get_main_queue(), ^{
                      CONVOLVER_RESPONSE_WORKSPACE* view = weakSelf;
                      if (view && view->copies_ == press)
-                         [view->_optionsMenu itemAtIndex:0].title = @(words::plot_options);
+                         view->_dataCopiedField.stringValue = @"";
                    });
 }
 @end

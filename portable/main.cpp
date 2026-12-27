@@ -121,10 +121,7 @@ Exit status: 0 success, 1 failure (a file, filter or render problem), 2 invalid 
 )";
 // DIAG-2: an option the command line cannot use, with its cause and fix.
 // DIAG-35: a mistake in the command line itself, which exits with status 2.
-[[noreturn]] void bad_option(std::string problem, std::string cause, std::string fix) {
-    throw convolver::detail::UsageError(
-        {.problem = std::move(problem), .cause = std::move(cause), .fix = std::move(fix)});
-}
+using convolver::detail::bad_option;
 // DIAG-35: a value an option does not take, as a parser shared with other
 // code reports it (std::invalid_argument), is a usage mistake.
 template <class Parse> auto usage_value(Parse parse) {
@@ -890,7 +887,12 @@ int run(int argc, char** argv) {
                     bad_option("--dither-seed " + text + " is not a seed", {},
                                "Use a whole number of 0 or more, such as --dither-seed 1.");
                 dither_seed = seed;
-            } else
+            } else if (option == "--compare")
+                // DIAG-56: it is a mode only as the first argument.
+                bad_option("--compare must be the first argument",
+                           "A comparison takes two files and nothing else.",
+                           "Write convolver --compare OUTPUT EXPECTED.");
+            else
                 bad_option("unknown option: " + option, {},
                            "Check its spelling; convolver --help lists every option.");
         }

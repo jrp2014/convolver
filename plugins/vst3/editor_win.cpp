@@ -82,6 +82,11 @@ std::string hresult_text(HRESULT result) {
                   static_cast<unsigned long>(static_cast<std::uint32_t>(result)));
     return text;
 }
+// PLUG-119: Wine puts a see-through child window in the wrong place.
+bool under_wine() {
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    return ntdll && GetProcAddress(ntdll, "wine_get_version");
+}
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::view;
@@ -103,9 +108,58 @@ constexpr double check_height = 17;
 constexpr double trackbar_height = 26;
 constexpr double dot = 10;  // The status's dot.
 constexpr double icon = 20; // The problems area's symbol.
+// PLUG-119: Latency's menu: its words' inset and its arrow's width.
+constexpr double quiet_inset = 4, quiet_arrow = 8;
 // PLUG-111: Plot options' button, its arrow saying it drops a menu (U+25BC,
 // which Segoe UI has).
 constexpr const wchar_t* options_title = L"Plot options \u25BC";
+constexpr const wchar_t* example_title = L"Try an Example \u25BC";
+
+// PLUG-124: the work area and effective scale of the monitor the window opens
+// on, read before attachment (when no HWND exists yet).
+struct MonitorMetrics {
+    long work_width = 0;
+    long work_height = 0;
+    double scale = 1;
+};
+#ifdef CONVOLVER_TEST_DPI
+win::TestMonitor test_monitor_{};
+#endif
+MonitorMetrics opening_monitor(double fallback_scale) {
+    HWND front = GetForegroundWindow();
+    DWORD process = 0;
+    if (front)
+        GetWindowThreadProcessId(front, &process);
+    POINT pointer{};
+    GetCursorPos(&pointer);
+    const HMONITOR monitor = front && process == GetCurrentProcessId()
+                                 ? MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY)
+                                 : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof info;
+    RECT work{};
+    if (GetMonitorInfoW(monitor, &info))
+        work = info.rcWork;
+    else
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    UINT dpi_x = 0, dpi_y = 0;
+    MonitorMetrics metrics;
+    metrics.work_width = work.right - work.left;
+    metrics.work_height = work.bottom - work.top;
+    metrics.scale =
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0
+            ? dpi_x / 96.0
+            : fallback_scale;
+#ifdef CONVOLVER_TEST_DPI
+    if (test_monitor_.work_width > 0 && test_monitor_.work_height > 0) {
+        metrics.work_width = test_monitor_.work_width;
+        metrics.work_height = test_monitor_.work_height;
+    }
+    if (test_monitor_.dpi > 0)
+        metrics.scale = test_monitor_.dpi / 96.0;
+#endif
+    return metrics;
+}
 
 // PLUG-102: the colours that say what a status or a problem is, each
 // at least 4.5:1 against the window's white, as the words beside them say
@@ -252,9 +306,6 @@ std::wstring trimmed(const std::wstring& text) {
 
 // EDGE-2 step 7: the Response workspace's words as its controls show them
 // and the layout measures them.
-std::wstring response_caption(const ResponseContent& c) {
-    return crlf(wide(convolver::view::caption_text(c)));
-}
 std::wstring response_more(const ResponseContent& c) {
     std::string more = c.finding.might_mean;
     for (const auto& line : c.finding.more)
@@ -338,6 +389,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // (host_key()), and whether a message for it already came through
     // onKeyDown() and is not to be acted on twice.
     bool uses_key(HWND control, UINT key) const;
+    // A button that drops a menu, which Return opens as Space does.
+    bool drops_menu(HWND control) const {
+        return control && (control == r_.options || control == problem_example_);
+    }
     bool host_key_seen(HWND control, UINT message, WPARAM key);
 
     Controller& owner() {
@@ -354,7 +409,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
               DWORD extended = 0);
     HWND making_ = nullptr; // Where make() puts a control (PLUG-110): the window if none.
     void value_for_screen_readers(Setting& s, const std::string& text);
-    void scale_to(double scale);
+    void scale_to(double scale, std::optional<MonitorMetrics> monitor = std::nullopt);
     void make_fonts();
     void delete_fonts();
     COLORREF tone_colour(StatusTone) const;
@@ -395,6 +450,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int lay_details(Pass& p, const Measures& m, int y);
     int lay_playback(Pass& p, const Measures& m);
     int button_wide(const std::wstring& text) const;
+    int quiet_menu_wide(const Setting& s) const;
     int check_wide(const std::wstring& text) const;
     int tallest(HFONT font, const std::vector<std::string>& texts, int at) const;
     void relayout(); // arrange(true), and everything the window paints painted again.
@@ -407,6 +463,17 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // Scrolls the panes that hold `control` until `area` (screen
     // coordinates) is in view: a control's top, or a tall box's caret.
     void reveal_area(HWND control, RECT area);
+    // PLUG-119: the first lines of what a disclosure opened.
+    void reveal_start(HWND control);
+    // PLUG-119: the cues over the workspace's edges, as it is scrolled now.
+    void show_cues();
+    bool draw_cue(HWND cue, int wide, int high, bool above);
+    // PLUG-119: Latency's menu, drawn without its border.
+    bool is_quiet_menu(HWND control) const {
+        return control && latency_ != SIZE_MAX && control == settings_[latency_].control &&
+               !contrast_;
+    }
+    void paint_quiet_menu(HWND control, HDC dc) const;
     // A tall read-only box (Technical details, Speakers' rows): its caret
     // followed as keys move it, and Page Up and Page Down scroll its pane.
     bool tall_box(HWND control) const;
@@ -420,7 +487,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // the first line it shows, so the next arrow key goes on from there.
     void page(HWND control, bool down);
     // The window's opening size for the host's getSize(), in pixels.
-    void open_at_size();
+    void open_at_size(std::optional<MonitorMetrics> monitor = std::nullopt);
 
     // Reading the report and the settings.
     void refresh();
@@ -451,10 +518,19 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void choose_filter();
     void stop_choosing();
     void filter_menu();
+    void examples_menu();
+    HMENU example_menu(const std::vector<RecentEntry>& examples) const;
+    int drop_menu(HMENU menu, HWND button);
+    Examples examples_found() const;
+    // The problems area's message: the report's, or with none that blocks
+    // have run late.
+    std::optional<TopMessage> message_now();
     void menu_command(int id);
     void reload();
     void check_files();
     void copy_diagnostics(HWND pressed);
+    void show_copied(HWND label, HWND button, bool success);
+    void clear_copied(HWND label);
     // DIAG-34: under this instance's tag, so its Copy Diagnostics has it.
     void log(const std::string& line) {
         if (controller)
@@ -480,15 +556,18 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     HWND name_ = nullptr, status_ = nullptr, bypass_ = nullptr;
     std::string shown_bypass_help_; // DIAG-30: what screen readers last got for Bypass.
     // PLUG-102: the problems area, what it shows (set only when that
-    // changes, so a selection in its text and the fix's "Copied" stay), the
-    // fix its button carries out and the symbol drawn beside the headline.
+    // changes, so a selection in its text and the fix's "Copied" confirmation
+    // stay), the fix its button carries out and the symbol drawn beside the
+    // headline.
     HWND headline_ = nullptr, message_ = nullptr, problem_fix_ = nullptr;
+    HWND problem_fix_copied_ = nullptr; // PLUG-118: "Copied" under the fix's copy button.
+    HWND problem_example_ = nullptr;    // PLUG-119: Try an Example, with nothing loaded.
     std::optional<TopMessage> message_shown_;
     WindowAction fix_action_ = WindowAction::none;
     HICON problem_icon_ = nullptr;
     TopKind icon_kind_ = TopKind::notice;
     int icon_size_ = 0;
-    HWND copied_ = nullptr; // The button that says "Copied" for copied_ms.
+    HWND copied_ = nullptr; // The copy button whose confirmation label shows for copied_ms.
     HWND description_ = nullptr, watch_note_ = nullptr;
     // The bar: "Show:" and a button for each workspace, in workspaces' order.
     HWND show_label_ = nullptr;
@@ -503,11 +582,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     struct ResponseControls {
         HWND view_label = nullptr, view = nullptr, input_label = nullptr, input = nullptr;
         HWND start = nullptr, whole = nullptr, bands = nullptr, plot = nullptr;
-        HWND routing = nullptr, cursor = nullptr, shows_label = nullptr, shows = nullptr;
-        HWND options = nullptr, caption = nullptr; // PLUG-111: Plot options, a menu's button.
+        HWND routing = nullptr, cursor = nullptr;
+        HWND options = nullptr, copied = nullptr, caption = nullptr; // PLUG-111, PLUG-118.
         HWND headline = nullptr, try_line = nullptr, advisory = nullptr;
         HWND more_toggle = nullptr, more = nullptr, decay_toggle = nullptr, decay = nullptr;
-        HWND speaker_label = nullptr, speaker = nullptr, level = nullptr;
         std::vector<HWND> legend;
     };
     ResponseControls r_;
@@ -540,6 +618,10 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     // sheet, as an NSScrollView moves its document, and lays nothing out.
     HWND body_view_ = nullptr, workspace_view_ = nullptr;
     HWND body_sheet_ = nullptr, workspace_sheet_ = nullptr;
+    // PLUG-119: the cues over the workspace's top and bottom edges, made when
+    // first wanted; plain lines where no child window can be see-through.
+    std::array<HWND, 2> cues_{};
+    bool plain_cues_ = under_wine();
     // The layout arrange() last gave and what it was laid out for, kept
     // or shared out again as the kind of change since says (PLUG-117,
     // frame_change()); message_count_ changes with each problem shown.
@@ -599,9 +681,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     int workspace_width() const;
     std::size_t response_input_ = 0, response_output_ = 0;
     bool more_open_ = false;                             // More about this filter, for this window.
-    std::optional<HostMeters> meters_read_;              // For the selected speaker's level bar.
-    RECT level_bar_{};                                   // Where the window paints it.
-    double level_fill_ = 0;                              // 0 to 1.
+    std::optional<HostMeters> meters_read_;              // For late blocks and Speakers.
     std::vector<std::pair<RECT, LegendEntry>> swatches_; // The legend's, painted.
     ResponseChoices response_choices() const;
     void show_response();
@@ -620,7 +700,8 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     void plot_command(int id);
     // Details.
     HWND title_ = nullptr, audio_heading_ = nullptr;
-    HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, log_ = nullptr, reference_ = nullptr;
+    HWND reference_toggle_ = nullptr, diagnostics_ = nullptr, diagnostics_copied_ = nullptr;
+    HWND log_ = nullptr, reference_ = nullptr;
     // DIAG-50: a hidden box like Technical details', which measures how
     // tall its text is. The edit control breaks lines where DrawText does
     // not (after a hyphen, as in "64-bit" or "x86_64-win"), so DrawText
@@ -654,6 +735,7 @@ class Editor final : public EditorView, public IPlugViewContentScaleSupport {
     std::vector<Setting> settings_;
     std::size_t mix_ = SIZE_MAX;
     std::size_t gain_mode_ = SIZE_MAX; // PLUG-50: in the Gain row (the setting before it).
+    std::size_t latency_ = SIZE_MAX;
     std::vector<AudioRow> audio_;
     // Owned by the HWND's UI thread from attachment through WM_DESTROY or removal.
     win::ScreenReaders screen_readers_;
@@ -742,12 +824,15 @@ Editor::Editor(Controller& owner) : EditorView(&owner) {
         }
         if (settings_[i].tag == gain_mode_id && i > 0 && !settings_[i - 1].list)
             gain_mode_ = i;
+        if (settings_[i].tag == latency_id && settings_[i].list)
+            latency_ = i;
     }
     measure_ = CreateCompatibleDC(nullptr);
-    // The size the host asks for before attaching: at the host's scale if it
-    // gave one, else the system's.
+    // PLUG-124: the size the host asks for before attaching uses the host
+    // monitor's own DPI (unless the host overrides via setContentScaleFactor).
     content_ = read_content();
-    scale_to(GetDpiForSystem() / 96.0);
+    const auto monitor = opening_monitor(GetDpiForSystem() / 96.0);
+    scale_to(monitor.scale, monitor);
 }
 
 Editor::~Editor() {
@@ -935,6 +1020,7 @@ void Editor::forget_controls() {
     making_ = nullptr;
     body_view_ = workspace_view_ = nullptr; // Destroyed with the window.
     body_sheet_ = workspace_sheet_ = nullptr;
+    cues_ = {};
     laid_.reset();
     laid_key_.reset();
     body_scroll_ = workspace_scroll_ = body_hscroll_ = body_content_ = workspace_content_ = 0;
@@ -959,19 +1045,19 @@ void Editor::forget_controls() {
     // was typed in a box went with it, so the next window's box is not
     // taken for typed in.
     choose_ = name_ = status_ = bypass_ = nullptr;
-    headline_ = message_ = problem_fix_ = nullptr;
+    headline_ = message_ = problem_fix_ = problem_fix_copied_ = problem_example_ = nullptr;
     description_ = watch_note_ = show_label_ = nullptr;
     workspace_buttons_ = {};
     output_summary_ = clear_peaks_ = output_rows_ = output_advice_ = nullptr;
     title_ = audio_heading_ = nullptr;
-    reference_toggle_ = diagnostics_ = log_ = reference_ = measure_box_ = nullptr;
+    reference_toggle_ = diagnostics_ = diagnostics_copied_ = log_ = reference_ = measure_box_ =
+        nullptr;
     measured_wide_ = -1;
     mix_note_ = nullptr;
     plot_.detach();
     r_ = {};
     response_shown_.reset();
     swatches_.clear();
-    level_bar_ = {};
     for (std::size_t i = 0; i < settings_.size(); ++i) {
         auto& s = settings_[i];
         s.label = s.control = s.value = s.unit_label = s.low_label = s.high_label = nullptr;
@@ -1155,8 +1241,7 @@ LRESULT Editor::pane(HWND view, UINT message, WPARAM w, LPARAM l) {
 
 // What a sheet paints, where it lies in what the sheet holds: in the
 // body's, the problems area's box and symbol and the separators under it and
-// above the settings; in the workspace's, the legend's swatches and the selected
-// speaker's level bar.
+// above the settings; in the workspace's, the legend's swatches.
 void Editor::paint_sheet(HWND view, HDC dc) {
     const auto old_pen = SelectObject(dc, GetStockObject(DC_PEN));
     const auto old_pen_colour = SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
@@ -1185,28 +1270,8 @@ void Editor::paint_sheet(HWND view, HDC dc) {
                            symbol.bottom - symbol.top, 0, nullptr, DI_NORMAL);
         }
     } else {
-        // EDGE-2 step 7: the legend's swatches, and the selected speaker's
-        // level as one plain bar in the highlight colour.
-        for (const auto& [where, entry] : swatches_)
+        for (const auto& [where, entry] : swatches_) // EDGE-2 step 7: the legend's.
             plot_.draw_swatch(dc, where, entry.colour, entry.dash);
-        if (!IsRectEmpty(&level_bar_)) {
-            const RECT& bar = level_bar_;
-            const auto old_brush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-            SetDCPenColor(dc, GetSysColor(COLOR_3DSHADOW));
-            Rectangle(dc, bar.left, bar.top, bar.right, bar.bottom);
-            SelectObject(dc, old_brush);
-            // PLUG-113: the empty part too, since a new level repaints only
-            // the bar, without erasing it: a lower one would leave the last.
-            RECT fill = bar;
-            InflateRect(&fill, -1, -1);
-            RECT empty = fill;
-            empty.left = fill.right =
-                fill.left + static_cast<LONG>(std::lround((fill.right - fill.left) * level_fill_));
-            if (fill.right > fill.left)
-                FillRect(dc, &fill, GetSysColorBrush(COLOR_HIGHLIGHT));
-            if (empty.right > empty.left)
-                FillRect(dc, &empty, GetSysColorBrush(COLOR_WINDOW));
-        }
     }
     SelectObject(dc, old_pen);
     SetDCPenColor(dc, old_pen_colour);
@@ -1215,6 +1280,9 @@ void Editor::paint_sheet(HWND view, HDC dc) {
 // The system's colours, high contrast or fonts may have changed.
 void Editor::system_look_changed() {
     contrast_ = high_contrast();
+    for (HWND& cue : cues_) // Made again in the new colours.
+        if (cue)
+            DestroyWindow(std::exchange(cue, nullptr));
     const COLORREF grey = GetSysColor(COLOR_GRAYTEXT);
     for (auto& entry : colours_)
         if (entry.second == grey_)
@@ -1251,12 +1319,12 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
             check_files();
         } else if (w == win::data_copied_timer) {
             KillTimer(hwnd_, win::data_copied_timer);
-            set_text(r_.options, options_title);
+            clear_copied(r_.copied);
         } else if (w == win::copied_timer) {
             KillTimer(hwnd_, win::copied_timer);
             copied_ = nullptr;
-            set_text(diagnostics_, wide(words::copy_diagnostics));
-            set_text(problem_fix_, wide(fix_title(fix_action_)));
+            clear_copied(diagnostics_copied_);
+            clear_copied(problem_fix_copied_);
         }
         return 0;
     case WM_COMMAND:
@@ -1280,6 +1348,19 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
     case win::test_contrast:
         contrast_ = w != 0;
         return 0;
+    case win::test_copy_fix: {
+        content_ = read_content();
+        if (w) {
+            content_.tone = StatusTone::warning;
+            content_.problem = "Audio fault.";
+            content_.plays = "The filter keeps playing.";
+            content_.fix = "Copy Diagnostics.";
+            content_.action = WindowAction::copy_diagnostics;
+        }
+        show_message(message_now(), false);
+        relayout();
+        return 0;
+    }
 #endif
     case WM_DPICHANGED_AFTERPARENT:
         scale_to(GetDpiForWindow(hwnd_) / 96.0);
@@ -1302,8 +1383,10 @@ LRESULT Editor::handle(UINT message, WPARAM w, LPARAM l) {
         const auto found = colours_.find(control);
         SetTextColor(dc, found != colours_.end() && !contrast_ ? found->second
                                                                : GetSysColor(COLOR_WINDOWTEXT));
-        const bool boxed = !contrast_ && message_shown_ && tint_ &&
-                           (control == headline_ || control == message_ || control == problem_fix_);
+        const bool boxed =
+            !contrast_ && message_shown_ && tint_ &&
+            (control == headline_ || control == message_ || control == problem_fix_ ||
+             control == problem_fix_copied_ || control == problem_example_);
         SetBkColor(dc, boxed ? tint_colour_ : GetSysColor(COLOR_WINDOW));
         return reinterpret_cast<LRESULT>(boxed ? tint_ : GetSysColorBrush(COLOR_WINDOW));
     }
@@ -1402,7 +1485,7 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
             const auto* key = reinterpret_cast<const MSG*>(l);
             const UINT pressed = key && key->message == WM_KEYDOWN ? static_cast<UINT>(key->wParam)
                                                                    : static_cast<UINT>(w);
-            const bool box = control != editor->r_.options && editor->uses_key(control, VK_RETURN);
+            const bool box = !editor->drops_menu(control) && editor->uses_key(control, VK_RETURN);
             if (editor->uses_key(control, pressed) || (box && pressed != VK_ESCAPE))
                 wants |= DLGC_WANTALLKEYS;
             return wants;
@@ -1431,6 +1514,43 @@ LRESULT CALLBACK Editor::control_proc(HWND control, UINT message, WPARAM w, LPAR
             break;
         default:
             break;
+        }
+        // PLUG-119: Latency's menu paints itself; the messages after which
+        // the system would paint it at once are followed by a new painting.
+        if (editor->is_quiet_menu(control)) {
+            switch (message) {
+            case WM_PAINT: {
+                PAINTSTRUCT paint;
+                editor->paint_quiet_menu(control, BeginPaint(control, &paint));
+                EndPaint(control, &paint);
+                return 0;
+            }
+            case WM_PRINTCLIENT:
+                editor->paint_quiet_menu(control, reinterpret_cast<HDC>(w));
+                return 0;
+            case WM_ERASEBKGND:
+                return 1;
+            case WM_SETFOCUS:
+            case WM_KILLFOCUS:
+            case WM_ENABLE:
+            case WM_KEYDOWN:
+            case WM_KEYUP:
+            case WM_CHAR:
+            case WM_COMMAND: // From its own list.
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONUP:
+            case WM_MOUSEMOVE:
+            case WM_MOUSELEAVE:
+            case WM_MOUSEWHEEL:
+            case CB_SETCURSEL:
+            case CB_SHOWDROPDOWN: {
+                const LRESULT done = DefSubclassProc(control, message, w, l);
+                InvalidateRect(control, nullptr, FALSE);
+                return done;
+            }
+            default:
+                break;
+            }
         }
     }
     return DefSubclassProc(control, message, w, l);
@@ -1466,8 +1586,7 @@ bool Editor::control_key(HWND control, UINT message, WPARAM key) {
     }
     // PLUG-111: Return presses Plot options as Space does, which opens its
     // menu as the key is released; the button itself takes only Space.
-    if (control == r_.options && key == VK_RETURN &&
-        (message == WM_KEYDOWN || message == WM_KEYUP)) {
+    if (drops_menu(control) && key == VK_RETURN && (message == WM_KEYDOWN || message == WM_KEYUP)) {
         SendMessageW(control, message, VK_SPACE,
                      static_cast<LPARAM>(message == WM_KEYDOWN ? 1u : 0xC0000001u));
         return true; // The menu may release this view: nothing after it.
@@ -1555,7 +1674,7 @@ bool Editor::uses_key(HWND control, UINT key) const {
     }
     if (key != VK_RETURN && key != VK_ESCAPE)
         return false;
-    if (control == r_.options) // PLUG-111: Return opens its menu, as Space does.
+    if (drops_menu(control)) // PLUG-111: Return opens its menu, as Space does.
         return key == VK_RETURN;
     for (std::size_t i = 0; i < settings_.size(); ++i)
         if (!settings_[i].list && settings_[i].value == control)
@@ -1642,6 +1761,11 @@ void Editor::create_controls() {
         make(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, win::message);
     screen_readers_.name(message_, wide(words::status_details));
     problem_fix_ = make(L"BUTTON", L"", WS_TABSTOP | BS_DEFPUSHBUTTON, win::problem_fix);
+    problem_fix_copied_ = make(L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, win::problem_fix_copied);
+    colours_[problem_fix_copied_] = grey_;
+    problem_example_ =
+        make(L"BUTTON", example_title, WS_TABSTOP | BS_PUSHBUTTON, win::problem_example);
+    screen_readers_.menu_button(problem_example_, wide(words::try_an_example));
     // The filter described, with the watch note (PLUG-76) at the end of the
     // same line, its whole text in its tooltip.
     description_ = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::description);
@@ -1663,12 +1787,12 @@ void Editor::create_controls() {
         throw std::bad_alloc();
     }
     making_ = workspace_sheet_;
-    // EDGE-2 step 7: Response (response_view.hpp), in reading order: View,
-    // Input, Scale and Show Bands; the plot (a focusable chart) or the
-    // Routing table; the cursor's line; Plot shows and its options; the
-    // caption; the finding; Decay times by band; the selected speaker. The
+    // EDGE-2 step 7, PLUG-119: Response (response_view.hpp), in reading
+    // order: View, Input, Scale, Show Bands and Plot options; the plot (a
+    // focusable chart) or the Routing table; the cursor's line; the caption;
+    // the finding; More about this filter and Decay times by band. The
     // legend's radio buttons are made as the legend changes (make_legend()),
-    // and come after the bar in Tab order.
+    // and come before the plot in Tab order.
     const DWORD list = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST;
     r_.view_label = make(L"STATIC", wide(words::view), label, win::response_view_label);
     r_.view = make(WC_COMBOBOXW, L"", list, win::response_view);
@@ -1689,6 +1813,13 @@ void Editor::create_controls() {
     screen_readers_.name(r_.whole, wide(std::string(words::scale) + " " + words::whole));
     r_.bands =
         make(L"BUTTON", wide(words::show_bands), WS_TABSTOP | BS_AUTOCHECKBOX, win::response_bands);
+    // PLUG-111, PLUG-118: a button that drops Plot options' menu below it; the
+    // arrow says so, its title and accessible name stay Plot options, and Copy
+    // Data's answer shows near it.
+    r_.copied = make(L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, win::response_copied);
+    colours_[r_.copied] = grey_;
+    r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
+    screen_readers_.menu_button(r_.options, wide(words::plot_options));
     r_.plot = make(win::plot_class, L"", WS_TABSTOP, win::response_plot);
     plot_.attach(r_.plot, {[this](std::size_t output) {
                                response_output_ = output;
@@ -1696,7 +1827,6 @@ void Editor::create_controls() {
                            },
                            [this] { show_cursor_line(); }});
     screen_readers_.role(r_.plot, 0x11); // ROLE_SYSTEM_CHART (oleacc.h).
-    screen_readers_.describe(r_.plot, wide(plot_help));
     r_.routing = make(WC_LISTVIEWW, L"",
                       WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_NOSORTHEADER | LVS_SINGLESEL,
                       win::response_routing);
@@ -1706,17 +1836,6 @@ void Editor::create_controls() {
     screen_readers_.name(r_.routing, L"Routing");
     r_.cursor = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::response_cursor);
     screen_readers_.name(r_.cursor, L"Cursor");
-    r_.shows_label =
-        make(L"STATIC", wide(words::plot_shows), shown | label, win::response_shows_label);
-    colours_[r_.shows_label] = grey_;
-    r_.shows = make(WC_COMBOBOXW, L"", list, win::response_shows);
-    for (const char* item : {effective_response, filter_only})
-        SendMessageW(r_.shows, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide(item).c_str()));
-    screen_readers_.name(r_.shows, L"Plot shows");
-    // PLUG-111: a button that drops Plot options' menu below it; the arrow
-    // says so, and screen readers hear a menu button of that name.
-    r_.options = make(L"BUTTON", options_title, WS_TABSTOP | BS_PUSHBUTTON, win::response_options);
-    screen_readers_.menu_button(r_.options, wide(words::plot_options));
     r_.caption = make(L"STATIC", L"", label | SS_NOTIFY, win::response_caption);
     colours_[r_.caption] = grey_;
     r_.headline = make(L"STATIC", L"", label | SS_NOTIFY, win::response_headline);
@@ -1729,11 +1848,6 @@ void Editor::create_controls() {
     r_.decay_toggle = make(L"BUTTON", wide(words::decay_times_by_band),
                            WS_TABSTOP | BS_AUTOCHECKBOX, win::response_decay_toggle);
     r_.decay = make(L"STATIC", L"", label | SS_NOTIFY, win::response_decay);
-    r_.speaker_label = make(L"STATIC", wide(words::speaker), label, win::response_speaker_label);
-    r_.speaker = make(WC_COMBOBOXW, L"", list, win::response_speaker);
-    screen_readers_.name(r_.speaker, L"Selected speaker");
-    r_.level = make(L"STATIC", L"", label | SS_ENDELLIPSIS | SS_NOTIFY, win::response_level);
-    screen_readers_.name(r_.level, L"Selected speaker's level");
 
     // Speakers (PLUG-10): the summary with Clear Peaks at its end; a row for
     // each output in read-only text that does not wrap (selectable, whole:
@@ -1756,6 +1870,8 @@ void Editor::create_controls() {
     audio_heading_ = make(L"STATIC", wide(words::host_and_signal), label, win::audio_heading);
     reference_toggle_ = make(L"BUTTON", L"Show technical details", WS_TABSTOP | BS_AUTOCHECKBOX,
                              win::reference_toggle);
+    diagnostics_copied_ = make(L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, win::diagnostics_copied);
+    colours_[diagnostics_copied_] = grey_;
     diagnostics_ = make(L"BUTTON", wide(words::copy_diagnostics), WS_TABSTOP | BS_PUSHBUTTON,
                         win::diagnostics);
     log_ = make(L"BUTTON", L"Show Log in Explorer", WS_TABSTOP | BS_PUSHBUTTON, win::log);
@@ -1785,7 +1901,7 @@ void Editor::create_controls() {
             // Gain's controls (below), in reading order.
             if (i != gain_mode_) {
                 s.value = make(L"STATIC", L"", shown | label, id + win::value);
-                colours_[s.value] = grey_;
+                colours_[s.value] = colours_[s.label] = grey_;
             }
         } else {
             s.control = make(TRACKBAR_CLASSW, L"", shown | WS_TABSTOP | TBS_HORZ | TBS_NOTICKS,
@@ -1871,13 +1987,8 @@ void Editor::create_controls() {
     add_tip(r_.bands, L"Draws the selected speaker's decay in octave bands from 125 Hz to 8 kHz, "
                       L"each labelled with its decay time.");
     add_tip(r_.plot, wide(plot_help));
-    add_tip(r_.shows, L"Effective response: what each speaker receives, the filter with its "
-                      L"routing and the gain it plays at. Filter only: the filter as designed, "
-                      L"as convolver --inspect --response reports it.");
-    add_tip(r_.options, L"Smoothing (Frequency), Show Cursor, Show Paths (several paths to a "
-                        L"speaker) and Copy Data, which copies the curves shown as "
-                        L"tab-separated values with units.");
-    add_tip(r_.speaker, L"The speaker the finding is about, drawn heavier on the plot.");
+    add_tip(r_.options, wide(plot_options_help));
+    add_tip(problem_example_, wide(example_help));
     for (HWND control : {r_.cursor, r_.caption, r_.headline, r_.try_line, r_.more, r_.decay})
         add_tip(control, L"");
 }
@@ -1949,7 +2060,7 @@ void Editor::make_fonts() {
         status_slot_ = std::max(status_slot_, extent(strong_, wide(word)).cx);
 }
 
-void Editor::scale_to(double scale) {
+void Editor::scale_to(double scale, std::optional<MonitorMetrics> monitor) {
     const double before = scale_;
     scale_ = scale > 0 ? scale : 1;
     // The old fonts stay until no control uses them.
@@ -1975,18 +2086,17 @@ void Editor::scale_to(double scale) {
             font(button, body_);
         // Speakers' rows in the text size (jrp's review of #675).
         font(output_rows_, body_);
-        for (HWND control :
-             {watch_note_, output_advice_, title_, mix_note_, reference_, measure_box_})
+        for (HWND control : {watch_note_, output_advice_, title_, mix_note_, reference_,
+                             measure_box_, problem_fix_copied_, diagnostics_copied_})
             font(control, small_);
         measured_wide_ = -1;
         // EDGE-2 step 7: Response's controls; its figures and secondary
         // words in the small size, as on macOS.
         for (HWND control : {r_.view_label, r_.view, r_.input_label, r_.input, r_.bands, r_.routing,
-                             r_.try_line, r_.advisory, r_.speaker_label, r_.speaker})
+                             r_.try_line, r_.advisory, problem_example_})
             font(control, body_);
-        for (HWND control :
-             {r_.start, r_.whole, r_.cursor, r_.shows_label, r_.shows, r_.options, r_.caption,
-              r_.more_toggle, r_.more, r_.decay_toggle, r_.decay, r_.level})
+        for (HWND control : {r_.start, r_.whole, r_.cursor, r_.options, r_.copied, r_.caption,
+                             r_.more_toggle, r_.more, r_.decay_toggle, r_.decay})
             font(control, small_);
         font(r_.headline, strong_);
         for (HWND button : r_.legend)
@@ -1998,6 +2108,19 @@ void Editor::scale_to(double scale) {
             font(s.high_label, small_);
             if (s.list && s.control)
                 SendMessageW(s.control, CB_SETMINVISIBLE, s.choices.size(), 0);
+        }
+        // PLUG-119: Latency's line in the small type. Its menu keeps the
+        // body font, which makes it as tall as the others and its open list
+        // as easy to read; paint_quiet_menu() writes the choice small.
+        if (latency_ != SIZE_MAX) {
+            const Setting& s = settings_[latency_];
+            for (HWND control : {s.label, s.value})
+                font(control, small_);
+            int widest = 0;
+            for (const auto& item : s.choices)
+                widest = std::max(widest, extent(body_, item).cx);
+            if (s.control)
+                SendMessageW(s.control, CB_SETDROPPEDWIDTH, widest + px(24), 0);
         }
         // VST3-21: Gain mode's value is the note under the Gain row, in the
         // small type arrange() measures it in, as Mix's note is.
@@ -2018,7 +2141,7 @@ void Editor::scale_to(double scale) {
     if (speakers_shown_)
         set_rows_tabs(speakers_shown_->rows);
     if (!hwnd_) {
-        open_at_size(); // What getSize() gives the host.
+        open_at_size(monitor); // What getSize() gives the host.
         return;
     }
     // PLUG-110: while the host attaches the view, the opening size at the
@@ -2056,41 +2179,19 @@ void Editor::scale_to(double scale) {
 // 560 by 640 units, within the work area of the host window's monitor
 // less the host's frame (PLUG-120), and no shorter than the least height.
 // A size the screen limits is not the user's, so it is not remembered.
-void Editor::open_at_size() {
-    // The view has no window yet, so the host's is the foreground window
-    // when it is this process's (the host just asked for the view), or else
-    // the one under the pointer (a bridged host's window is another
-    // process's). SPI_GETWORKAREA gave the primary monitor's.
-    HWND front = GetForegroundWindow();
-    DWORD process = 0;
-    if (front)
-        GetWindowThreadProcessId(front, &process);
-    POINT pointer{};
-    GetCursorPos(&pointer);
-    const HMONITOR monitor = front && process == GetCurrentProcessId()
-                                 ? MonitorFromWindow(front, MONITOR_DEFAULTTOPRIMARY)
-                                 : MonitorFromPoint(pointer, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{};
-    info.cbSize = sizeof info;
-    RECT work{};
-    if (GetMonitorInfoW(monitor, &info))
-        work = info.rcWork;
-    else
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    // The work area is in that monitor's pixels, which may be at another
-    // scale than the system's or the host's (scale_): in units at its own.
-    UINT dpi_x = 0, dpi_y = 0;
-    const double monitor_scale =
-        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y) == S_OK && dpi_x > 0
-            ? dpi_x / 96.0
-            : scale_;
+void Editor::open_at_size(std::optional<MonitorMetrics> measured) {
+    // PLUG-120, PLUG-124: clamp the remembered size to the host monitor's work
+    // area and convert to pixels at scale_ (the host monitor's DPI, or the
+    // host's explicit content scale when setContentScaleFactor ran).
+    const auto monitor = measured ? *measured : opening_monitor(scale_);
+    const double monitor_scale = monitor.scale > 0 ? monitor.scale : scale_;
     const double remembered_width = preferences_.window_width;
     const double remembered_height = preferences_.window_height;
     width_ = window_width(remembered_width);
-    const auto opening = opening_size(
-        {remembered_width, remembered_height},
-        {(work.right - work.left) / monitor_scale, (work.bottom - work.top) / monitor_scale},
-        least_pixels(width_) / scale_);
+    const auto opening =
+        opening_size({remembered_width, remembered_height},
+                     {monitor.work_width / monitor_scale, monitor.work_height / monitor_scale},
+                     least_pixels(width_) / scale_);
     width_ = window_width(opening.width);
     height_ = opening.height;
     rect = ViewRect(0, 0, px(opening.width), px(opening.height));
@@ -2167,6 +2268,7 @@ struct Editor::Measures {
     bool details_shown = false;
     int details_h = 0;
     int gain_slot = 0, mix_slot = 0; // Playback's notes' slots.
+    int caption_h = 0;               // Response's words on what is heard, with their room.
 };
 
 // One pass of the layout (PLUG-121): the heights frame_layout() set, where
@@ -2230,6 +2332,14 @@ struct Editor::Pass {
 
 int Editor::button_wide(const std::wstring& text) const {
     return std::max(extent(body_, text).cx + px(24), px(75));
+}
+
+int Editor::quiet_menu_wide(const Setting& s) const {
+    int widest = 0;
+    for (const auto& item : s.choices)
+        widest = std::max(widest, extent(contrast_ ? body_ : small_, item).cx);
+    // In high contrast the system draws it, with its border and arrow button.
+    return widest + px(contrast_ ? 40 : 2 * quiet_inset + quiet_arrow + 6);
 }
 
 int Editor::check_wide(const std::wstring& text) const {
@@ -2304,9 +2414,11 @@ int Editor::arrange(bool place_controls, bool defer) {
                        .top = static_cast<double>(p.top_end - m.keep_needs),
                        .message = message_count_,
                        .workspace = static_cast<std::size_t>(workspace_),
+                       .filter = m.on_response && !response_.nothing,
                        .drawn = m.on_response && response_.message.empty(),
                        .view = static_cast<int>(response_.view),
-                       .input = response_.input};
+                       .input = response_.input,
+                       .caption = static_cast<double>(m.caption_h)};
     const FrameChange change = frame_change(laid_key_, key);
     const bool held = laid_ && keeps_layout(change);
     const bool refill = held && change == FrameChange::choice;
@@ -2396,6 +2508,7 @@ int Editor::arrange(bool place_controls, bool defer) {
     bar(workspace_view_, SB_VERT, workspace_content_, workspace_h, workspace_scroll_);
     bar(body_view_, SB_VERT, body_content_, body_h, body_scroll_);
     bar(body_view_, SB_HORZ, wide_content, client_w, body_hscroll_);
+    show_cues();
     return least;
 }
 
@@ -2419,7 +2532,6 @@ void Editor::lay(Pass& p, const Measures& m) {
 // fonts, the DPI and what the window shows.
 Editor::Measures Editor::measure_layout() {
     Measures m;
-    const WindowContent& c = content_;
     // The window's own size, in pixels: the host's, or before it is
     // attached the opening size.
     m.client_w = px(width_);
@@ -2468,7 +2580,7 @@ Editor::Measures Editor::measure_layout() {
 
     // What each part needs. The problems area: the symbol, the words and
     // the widest fix, inside the box's border.
-    m.top = top_message(c);
+    m.top = message_now();
     const auto& top = m.top;
     m.inset = px(padding);
     m.symbol = px(icon);
@@ -2476,7 +2588,10 @@ Editor::Measures Editor::measure_layout() {
         std::max(button_wide(wide(words::copy_diagnostics)), button_wide(wide(words::choose_file)));
     m.words_left = left + 1 + m.inset + m.symbol + px(8);
     // The box, its words and its fix keep to the readable width together.
-    const int words_wide = body_prose - 2 - 2 * m.inset - m.symbol - px(8) - m.fix_wide - px(8);
+    // PLUG-119: with nothing loaded the two buttons stand under the words,
+    // which take the whole width.
+    const int words_wide = body_prose - 2 - 2 * m.inset - m.symbol - px(8) -
+                           (top && top->start ? 0 : m.fix_wide + px(8));
     m.words_wide = words_wide;
     const std::wstring headline = top ? crlf(wide(top->headline)) : std::wstring();
     const std::wstring explanation = top ? message_text(*top) : std::wstring();
@@ -2512,6 +2627,11 @@ Editor::Measures Editor::measure_layout() {
     // of Gain mode, of the dry signal or of Latency moves no control.
     m.gain_slot = tallest(small_, gain_note_texts(), m.content_wide);
     m.mix_slot = tallest(small_, mix_note_texts(), m.content_wide);
+    // PLUG-119: while they show, they keep the room their longest words
+    // need, so that moving Mix moves nothing.
+    if (m.on_response && !response_.heard.empty())
+        m.caption_h = std::max(wrapped_height(small_, crlf(wide(response_.heard)), prose),
+                               wrapped_height(small_, crlf(wide(response_.heard_room)), prose));
     return m;
 }
 
@@ -2641,11 +2761,29 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
         } else {
             p.put(message_, 0, 0, 0, 0, false);
         }
-        const bool fixable = top->action != WindowAction::none;
-        p.put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
-              fixable);
-        const int bottom =
-            std::max({words_end, inside + symbol, fixable ? inside + button : 0}) + inset + 1;
+        if (top->start) {
+            // Choose File… and Try an Example, side by side under the words.
+            words_end += px(10);
+            const int choose = button_wide(wide(words::choose_file));
+            p.put(problem_fix_, words_left, words_end, choose, button);
+            p.put(problem_example_, words_left + choose + px(10), words_end,
+                  button_wide(example_title), button);
+            words_end += button;
+        } else {
+            p.put(problem_example_, 0, 0, 0, 0, false);
+        }
+        const bool fixable = top->action != WindowAction::none && !top->start;
+        const bool copy_fix = fixable && top->action == WindowAction::copy_diagnostics;
+        const bool fix_copied = copy_fix && !window_text(problem_fix_copied_).empty();
+        if (!top->start)
+            p.put(problem_fix_, left + body_prose - 1 - inset - fix_wide, inside, fix_wide, button,
+                  fixable);
+        p.put(problem_fix_copied_, left + body_prose - 1 - inset - fix_wide,
+              inside + button + px(2), fix_wide, m.small_line, fix_copied);
+        const int fix_end = !fixable   ? 0
+                            : copy_fix ? inside + button + px(2) + m.small_line
+                                       : inside + button;
+        const int bottom = std::max({words_end, inside + symbol, fix_end}) + inset + 1;
         if (p.placing)
             box_ = RECT{left, box_top, left + body_prose, bottom};
         // A line across the window sets the problem, which is the whole
@@ -2655,7 +2793,8 @@ int Editor::lay_body_top(Pass& p, const Measures& m) {
             separators_.push_back(y);
         y += std::max(px(layout::problem_line), 1);
     } else {
-        for (HWND control : {headline_, message_, problem_fix_})
+        for (HWND control :
+             {headline_, message_, problem_fix_, problem_fix_copied_, problem_example_})
             p.put(control, 0, 0, 0, 0, false);
     }
     return y + px(layout::above_workspace);
@@ -2688,16 +2827,18 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
         return std::max(extent(small_, text).cx + px(20), px(60));
     };
     const int small_button_h = std::max(small_line + px(8), px(21));
-    // View and Input, with Scale or Show Bands at the line's end.
+    // View and Input, with Scale or Show Bands and then Plot options at the
+    // line's end (PLUG-119). Nothing to choose while nothing is loaded.
+    const bool chooses = on && !rc.nothing;
     std::vector<std::wstring> names;
     for (const auto v : response_views)
         names.push_back(wide(response_view_name(v)));
     const int view_label_wide = extent(body_, wide(words::view)).cx + px(2);
     const int view_wide = combo_wide(names);
-    p.put(r_.view_label, left, y + (button - line) / 2, view_label_wide, line, on);
+    p.put(r_.view_label, left, y + (button - line) / 2, view_label_wide, line, chooses);
     p.put(r_.view, left + view_label_wide + px(6), y, view_wide,
-          button + line * static_cast<int>(names.size() + 1), on);
-    int x = left + view_label_wide + px(6) + view_wide + px(14);
+          button + line * static_cast<int>(names.size() + 1), chooses);
+    const int x = left + view_label_wide + px(6) + view_wide + px(14);
     std::vector<std::wstring> inputs;
     for (const auto& i : rc.inputs)
         inputs.push_back(wide(i));
@@ -2711,15 +2852,27 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     const bool scale = on && drawn && rc.view == ResponseView::impulse;
     const int whole_wide = small_button(wide(words::whole));
     const int start_wide = small_button(wide(words::start));
-    p.put(r_.whole, left + full - whole_wide, y + (button - small_button_h) / 2, whole_wide,
-          small_button_h, scale);
-    p.put(r_.start, left + full - whole_wide - start_wide, y + (button - small_button_h) / 2,
-          start_wide, small_button_h, scale);
     const bool bands = on && drawn && rc.view == ResponseView::decay && rc.bands_available;
     const int bands_wide = check_wide(wide(words::show_bands));
-    p.put(r_.bands, left + full - bands_wide, y + (button - px(check_height)) / 2, bands_wide,
-          px(check_height), bands);
-    if (on)
+    const bool options = on && plot_options_shown(rc);
+    const int options_wide = small_button(options_title);
+    // In large text the end of the line needs one of its own.
+    const int line_end = left + full;
+    const int options_x = line_end - options_wide;
+    const int extra_wide = scale ? start_wide + whole_wide : bands ? bands_wide : 0;
+    const int extra_x = options_x - (extra_wide ? px(8) + extra_wide : 0);
+    const int choices_end = choose_input ? x + input_label_wide + px(6) + input_wide : x - px(14);
+    if (options && extra_x < choices_end + px(8))
+        y += button + px(4);
+    const int options_y = y;
+    p.put(r_.start, extra_x, y + (button - small_button_h) / 2, start_wide, small_button_h, scale);
+    p.put(r_.whole, extra_x + start_wide, y + (button - small_button_h) / 2, whole_wide,
+          small_button_h, scale);
+    p.put(r_.bands, extra_x, y + (button - px(check_height)) / 2, bands_wide, px(check_height),
+          bands);
+    p.put(r_.options, options_x, y + (button - small_button_h) / 2, options_wide, small_button_h,
+          options);
+    if (chooses)
         y += button + px(6);
     // The legend: a swatch and a radio button for each output.
     if (p.placing)
@@ -2754,28 +2907,22 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
     // The cursor's line keeps its room while the cursor is hidden, so
     // showing it moves nothing under it, Show Cursor included (PLUG-110).
     const bool has_cursor = on && drawn && !routing;
-    p.put(r_.cursor, left, y, full, small_line, has_cursor && plot_.cursor_shown());
+    // PLUG-118: Copy Data's answer stands at its end, whatever fills the row
+    // that has Plot options; above the Routing table, which has no cursor,
+    // beside the button.
+    const bool answered = options && !window_text(r_.copied).empty();
+    const int copied_wide = std::max(extent(small_, wide(words::copied)).cx,
+                                     extent(small_, wide(words::copy_failed)).cx) +
+                            px(4);
+    if (routing)
+        p.put(r_.copied, options_x - px(8) - copied_wide, options_y + (button - small_line) / 2,
+              copied_wide, small_line, answered);
+    else
+        p.put(r_.copied, left + full - copied_wide, y, copied_wide, small_line, answered);
+    p.put(r_.cursor, left, y, full - (answered ? copied_wide + px(8) : 0), small_line,
+          has_cursor && plot_.cursor_shown());
     if (has_cursor)
         y += small_line + px(6);
-    // Plot shows, and Plot options' button at the line's end, at
-    // every width (PLUG-111), as wide as the widest of its titles
-    // (Copy Data's answer stands in it), so a title moves nothing.
-    const int shows_label_wide = extent(small_, wide(words::plot_shows)).cx + px(2);
-    const int shows_wide = std::max(extent(small_, wide(effective_response)).cx,
-                                    extent(small_, wide(filter_only)).cx) +
-                           px(36);
-    int options_wide = 0;
-    for (const std::wstring& title :
-         {std::wstring(options_title), wide(words::copied), wide(words::copy_failed)})
-        options_wide = std::max(options_wide, small_button(title));
-    p.put(r_.shows_label, left, y + (small_button_h - small_line) / 2, shows_label_wide, small_line,
-          on);
-    p.put(r_.shows, left + shows_label_wide + px(6), y, shows_wide, small_button_h + small_line * 3,
-          on);
-    p.put(r_.options, left + full - options_wide, y, options_wide, small_button_h,
-          on && plot_options_shown(rc));
-    if (on)
-        y += small_button_h + px(4);
     // The caption, then the finding about the selected speaker.
     const auto measured = [&](HWND control, HFONT font, const std::wstring& text, bool wanted,
                               int after) {
@@ -2785,18 +2932,9 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
         if (on && h > 0)
             y += h + after;
     };
-    // The caption keeps the room its longest Mix or Bypass sentence
-    // needs, so a change of either moves nothing under it.
-    {
-        const std::wstring caption = response_caption(rc);
-        const int h = caption.empty()
-                          ? 0
-                          : std::max(wrapped_height(small_, caption, prose),
-                                     wrapped_height(small_, crlf(wide(rc.caption_room)), prose));
-        p.put(r_.caption, left, y, prose, h, on && h > 0);
-        if (on && h > 0)
-            y += h + px(10);
-    }
+    p.put(r_.caption, left, y, prose, m.caption_h, m.caption_h > 0);
+    if (m.caption_h > 0)
+        y += m.caption_h + px(6);
     measured(r_.headline, strong_, crlf(wide(routing ? rc.summary : rc.finding.headline)), true,
              px(3));
     measured(r_.try_line, body_,
@@ -2809,40 +2947,22 @@ int Editor::lay_response(Pass& p, const Measures& m, int y) {
              !routing, px(4));
     const std::wstring more = response_more(rc);
     const bool more_toggle = on && !routing && !more.empty();
-    p.put(r_.more_toggle, left, y, small_check(wide(words::more_about_filter)), px(check_height),
-          more_toggle);
-    if (more_toggle)
-        y += px(check_height) + px(2);
-    measured(r_.more, small_, more, more_toggle && more_open_, px(4));
     const std::wstring decay = response_decay(rc);
     const bool decay_toggle = on && drawn && !decay.empty();
-    p.put(r_.decay_toggle, left, y, small_check(wide(words::decay_times_by_band)), px(check_height),
-          decay_toggle);
-    if (decay_toggle)
+    // The two disclosures side by side, then what is open of them.
+    const int more_wide = small_check(wide(words::more_about_filter));
+    const int decay_wide = small_check(wide(words::decay_times_by_band));
+    const int decay_x = left + more_wide + px(24);
+    const bool one_row = decay_x + decay_wide <= left + full;
+    p.put(r_.more_toggle, left, y, more_wide, px(check_height), more_toggle);
+    if (more_toggle && decay_toggle && !one_row)
         y += px(check_height) + px(2);
-    measured(r_.decay, small_, decay, decay_toggle && preferences_.decay_times, px(8));
-    // The selected speaker, with its level as a bar and in words.
-    const bool speaker = on && drawn && !routing && !rc.legend.empty();
-    std::vector<std::wstring> speaker_names;
-    for (const auto& e : rc.legend)
-        speaker_names.push_back(legend_title(e));
-    const int speaker_label_wide = extent(body_, wide(words::speaker)).cx + px(2);
-    const int speaker_wide = std::min(combo_wide(speaker_names), px(200));
-    p.put(r_.speaker_label, left, y + (button - line) / 2, speaker_label_wide, line, speaker);
-    const int menu_left = left + speaker_label_wide + px(6);
-    p.put(r_.speaker, menu_left, y, speaker_wide,
-          button + line * static_cast<int>(std::min<std::size_t>(speaker_names.size(), 8) + 1),
-          speaker);
-    const int bar_left = menu_left + speaker_wide + px(8);
-    if (p.placing)
-        level_bar_ = speaker ? RECT{bar_left, y + button / 2 - px(5), bar_left + px(100),
-                                    y + button / 2 + px(5)}
-                             : RECT{};
-    const int level_left = bar_left + px(108);
-    p.put(r_.level, level_left, y + (button - small_line) / 2,
-          std::max(left + full - level_left, 0), small_line, speaker);
-    if (speaker)
-        y += button;
+    p.put(r_.decay_toggle, more_toggle && one_row ? decay_x : left, y, decay_wide, px(check_height),
+          decay_toggle);
+    if (more_toggle || decay_toggle)
+        y += px(check_height) + px(2);
+    measured(r_.more, small_, more, more_toggle && more_open_, px(4));
+    measured(r_.decay, small_, decay, decay_toggle && preferences_.decay_times, px(4));
     return y;
 }
 
@@ -2920,12 +3040,27 @@ int Editor::lay_details(Pass& p, const Measures& m, int y) {
     const int log_wide = button_wide(L"Show Log in Explorer");
     const int copy_wide = button_wide(wide(words::copy_diagnostics));
     const std::wstring toggle = L"Show technical details";
-    p.put(reference_toggle_, left, y + (button - px(check_height)) / 2, check_wide(toggle),
+    const int toggle_wide = check_wide(toggle);
+    const int copy_x = left + prose - log_wide - px(12) - copy_wide;
+    const int copied_left = left + toggle_wide + px(8);
+    const int copied_wide = std::max(copy_x - px(8) - copied_left, 0);
+    const int min_copied_wide = std::max(extent(small_, wide(words::copied)).cx,
+                                         extent(small_, wide(words::copy_failed)).cx) +
+                                px(4);
+    const bool beside = copied_wide >= min_copied_wide;
+    p.put(reference_toggle_, left, y + (button - px(check_height)) / 2, toggle_wide,
           px(check_height), d);
-    p.put(diagnostics_, left + prose - log_wide - px(12) - copy_wide, y, copy_wide, button, d);
+    if (beside) {
+        p.put(diagnostics_copied_, copied_left, y + (button - small_line) / 2, copied_wide,
+              small_line, d && !window_text(diagnostics_copied_).empty());
+    } else {
+        p.put(diagnostics_copied_, copy_x, y + button + px(2), copy_wide, small_line,
+              d && !window_text(diagnostics_copied_).empty());
+    }
+    p.put(diagnostics_, copy_x, y, copy_wide, button, d);
     p.put(log_, left + prose - log_wide, y, log_wide, button, d);
     if (d)
-        y += button + px(8);
+        y += button + (beside ? 0 : px(2) + small_line) + px(8);
     p.put(reference_, left, y, prose, details_h, details_shown);
     if (details_shown)
         y += details_h;
@@ -2961,19 +3096,24 @@ int Editor::lay_playback(Pass& p, const Measures& m) {
         if (i == gain_mode_)
             continue; // In the Gain row, below.
         if (s.list) {
-            const int menu = menu_wide(s);
-            p.put(s.label, left, y + (button - line) / 2, form, line);
+            // PLUG-119: Latency, one small quiet line at the foot. Its menu
+            // stays as tall to click as the others; its words stand where
+            // the sliders start.
+            const int menu = quiet_menu_wide(s);
+            const int menu_left = content_left - px(quiet_inset);
+            p.put(s.label, left, y + (button - small_line) / 2, form, small_line);
             // A drop-down list's height includes its open list.
-            p.put(s.control, content_left, y, menu,
+            p.put(s.control, menu_left, y, menu,
                   button + line * static_cast<int>(s.choices.size() + 1));
-            // DIAG-28: the Latency note ("Adds 21.3 ms; applies when the
-            // host next starts the plug-in") wraps rather than being cut.
-            // PLUG-110: in a slot as tall as its longest text.
-            const int note_wide = content_wide - menu - px(12);
-            const int note_h = std::max(line, tallest(body_, latency_note_texts(), note_wide));
-            p.put(s.value, content_left + menu + px(12), y + (button - line) / 2, note_wide,
-                  note_h);
-            y += std::max(button, (button - line) / 2 + note_h) + px(12);
+            // DIAG-28: the note ("Adds 21.3 ms; applies when the host next
+            // starts the plug-in") wraps rather than being cut. PLUG-110:
+            // in a slot as tall as its longest text.
+            const int note_left = menu_left + menu + px(10);
+            const int note_wide = content_left + content_wide - note_left;
+            const int note_h =
+                std::max(small_line, tallest(small_, latency_note_texts(), note_wide));
+            p.put(s.value, note_left, y + (button - small_line) / 2, note_wide, note_h);
+            y += std::max(button, (button - small_line) / 2 + note_h) + px(8);
             continue;
         }
         // PLUG-50: Gain mode's list leads the Gain row.
@@ -3060,6 +3200,8 @@ void Editor::place_sheet(HWND view) {
                  body ? -body_scroll_ : -workspace_scroll_, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     SetScrollPos(view, SB_VERT, body ? body_scroll_ : workspace_scroll_, TRUE);
+    if (!body)
+        show_cues();
     if (body)
         SetScrollPos(view, SB_HORZ, body_hscroll_, TRUE);
 }
@@ -3072,6 +3214,145 @@ void Editor::reveal(HWND control) {
     RECT r;
     GetWindowRect(control, &r);
     reveal_area(control, r);
+}
+
+void Editor::reveal_start(HWND control) {
+    if (!hwnd_ || !IsWindowVisible(control))
+        return;
+    RECT r;
+    GetWindowRect(control, &r);
+    r.bottom = std::min<LONG>(r.bottom, r.top + 3 * extent(small_, L"Xg").cy);
+    reveal_area(control, r);
+}
+
+// Over the workspace's edges, under its scroll bar's side: each while there
+// is more beyond that edge.
+void Editor::show_cues() {
+    RECT room;
+    GetClientRect(workspace_view_, &room);
+    RECT at = room;
+    MapWindowPoints(workspace_view_, body_sheet_, reinterpret_cast<POINT*>(&at), 2);
+    const int wide = room.right, line = std::max(px(1), 1);
+    for (const bool above : {true, false}) {
+        HWND& cue = cues_[above ? 0 : 1];
+        const bool more =
+            above ? workspace_scroll_ > 0 : workspace_scroll_ + room.bottom < workspace_content_;
+        if (!more || wide <= 0 || room.bottom < 3) {
+            if (cue)
+                ShowWindow(cue, SW_HIDE);
+            continue;
+        }
+        const int id = above ? win::more_above : win::more_below;
+        const int high = std::min<int>(px(more_fade), room.bottom / 3);
+        const auto place = [&](int h) {
+            SetWindowPos(cue, HWND_TOP, at.left, above ? at.top : at.bottom - h, wide, h,
+                         SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        };
+        const auto create = [&](DWORD extended) {
+            const DWORD fill = contrast_ ? SS_BLACKRECT : SS_GRAYRECT; // A plain line's.
+            return CreateWindowExW(extended, L"STATIC", L"", WS_CHILD | WS_CLIPSIBLINGS | fill, 0,
+                                   0, 0, 0, body_sheet_,
+                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), own_module(),
+                                   nullptr);
+        };
+        // A child window can be see-through only where the host's program
+        // says it knows Windows 8 or newer; elsewhere the line stands.
+        if (!cue && !plain_cues_) {
+            cue = create(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+            plain_cues_ = !cue;
+        }
+        if (cue && !plain_cues_) {
+            if (draw_cue(cue, wide, high, above)) {
+                place(high);
+                continue;
+            }
+            DestroyWindow(cue);
+            cue = nullptr;
+            plain_cues_ = true;
+        }
+        if (!cue) {
+            cue = create(0);
+            // What the workspace paints must leave the line alone.
+            SetWindowLongPtrW(workspace_view_, GWL_STYLE,
+                              GetWindowLongPtrW(workspace_view_, GWL_STYLE) | WS_CLIPSIBLINGS);
+        }
+        if (cue)
+            place(line);
+    }
+}
+
+// Gives a see-through cue its picture: the window's colour, clear at the
+// inner side and nearly solid at the edge, or in high contrast a line
+// alone. False when Windows refuses it.
+bool Editor::draw_cue(HWND cue, int wide, int high, bool above) {
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof info.bmiHeader;
+    info.bmiHeader.biWidth = wide;
+    info.bmiHeader.biHeight = -high; // From the top.
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    const HBITMAP picture = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!picture)
+        return false;
+    const COLORREF colour = GetSysColor(contrast_ ? COLOR_WINDOWTEXT : COLOR_WINDOW);
+    const int line = std::max(px(1), 1);
+    auto* pixels = static_cast<std::uint32_t*>(bits);
+    for (int y = 0; y < high; ++y) {
+        const int from_edge = above ? y : high - 1 - y;
+        const unsigned alpha = contrast_ ? (from_edge < line ? 255U : 0U)
+                                         : static_cast<unsigned>(240 * (high - from_edge) / high);
+        const auto part = [&](unsigned value) { return value * alpha / 255; };
+        const std::uint32_t pixel = alpha << 24 | part(GetRValue(colour)) << 16 |
+                                    part(GetGValue(colour)) << 8 | part(GetBValue(colour));
+        std::fill_n(pixels + static_cast<std::ptrdiff_t>(y) * wide, wide, pixel);
+    }
+    const HDC dc = CreateCompatibleDC(nullptr);
+    const auto old = SelectObject(dc, picture);
+    SIZE size{wide, high};
+    POINT from{0, 0};
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    const bool drawn =
+        UpdateLayeredWindow(cue, nullptr, nullptr, &size, dc, &from, 0, &blend, ULW_ALPHA) != FALSE;
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    DeleteObject(picture);
+    return drawn;
+}
+
+// PLUG-119: Latency's menu, closed: its words and an arrow in the secondary
+// text's colour on the window's own, and the focus ring. It is still the
+// system's combo box, with its keyboard, its list and its place for screen
+// readers. High contrast keeps the system's own look.
+void Editor::paint_quiet_menu(HWND control, HDC dc) const {
+    RECT all;
+    GetClientRect(control, &all);
+    FillRect(dc, &all, GetSysColorBrush(COLOR_WINDOW));
+    const auto old_font = SelectObject(dc, small_);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, grey_);
+    const std::wstring words = window_text(control);
+    RECT text = all;
+    text.left += px(quiet_inset);
+    DrawTextW(dc, words.c_str(), static_cast<int>(words.size()), &text,
+              DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    const int arrow = px(quiet_arrow), x = text.left + extent(small_, words).cx + px(6);
+    const int middle = (all.top + all.bottom) / 2;
+    const HPEN pen = CreatePen(PS_SOLID, std::max(px(1.2), 1), grey_);
+    const auto old_pen = SelectObject(dc, pen);
+    const std::array<POINT, 3> chevron{{{x, middle - arrow / 4},
+                                        {x + arrow / 2, middle + arrow / 4},
+                                        {x + 2 * (arrow / 2) + 1, middle - arrow / 4 - 1}}};
+    Polyline(dc, chevron.data(), static_cast<int>(chevron.size()));
+    SelectObject(dc, old_pen);
+    DeleteObject(pen);
+    SelectObject(dc, old_font);
+    if (GetFocus() == control) {
+        SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT)); // What the ring is drawn in.
+        SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+        DrawFocusRect(dc, &all);
+    }
 }
 
 void Editor::reveal_area(HWND control, RECT area) {
@@ -3231,9 +3512,13 @@ int Editor::least_pixels(double wide) {
     return arrange(false);
 }
 
+Examples Editor::examples_found() const {
+    return try_entries(examples_).empty() ? Examples::missing : Examples::listed;
+}
+
 WindowContent Editor::read_content() {
     const auto report = controller ? owner().report() : std::nullopt;
-    return window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
+    return window_content(report ? &*report : nullptr, true, examples_found());
 }
 
 void Editor::refresh() {
@@ -3252,10 +3537,9 @@ void Editor::refresh() {
         show_response();
         return;
     }
-    // PLUG-94: Try an Example named only when the menu lists it, and a
+    // PLUG-94: the examples named only when the menu lists them, and a
     // bundled example neither watched nor reloaded.
-    const WindowContent c =
-        window_content(report ? &*report : nullptr, true, !try_entries(examples_).empty());
+    const WindowContent c = window_content(report ? &*report : nullptr, true, examples_found());
     // Enable first: a disabled watch drops the loader's stamps, and every
     // attach starts disabled (forget_controls).
     watch_.enable(hwnd_ && watching_);
@@ -3273,9 +3557,8 @@ void Editor::refresh() {
 }
 
 // EDGE-2 step 7: Response, while it is shown: the processor's analysis of
-// its filter with the report and the settings, and the selected speaker's
-// level. The window is laid out again only when what Response shows has
-// changed.
+// its filter with the report and the settings. The window is laid out again
+// only when what Response shows has changed.
 void Editor::show_response() {
     if (!hwnd_ || workspace_ != Workspace::response)
         return;
@@ -3284,16 +3567,6 @@ void Editor::show_response() {
                                        plain(gain_mode_id), plain(mix_id));
     if (apply_response() && !arrange_held_)
         relayout();
-    // The selected speaker's level, which never moves anything.
-    const std::size_t o = response_.output;
-    const double fill = meters_read_ && o < meters_read_->outputs.size()
-                            ? level_fraction(meters_read_->outputs[o])
-                            : 0;
-    if (fill != level_fill_) {
-        level_fill_ = fill;
-        InvalidateRect(workspace_sheet_, &level_bar_, FALSE); // Where its sheet paints it.
-    }
-    set_text(r_.level, wide(speaker_level(meter_content(), o)));
 }
 
 // The view until the user chooses one: Frequency for a short filter, Decay
@@ -3320,6 +3593,8 @@ bool Editor::apply_response() {
     const auto before = response_shown_;
     response_shown_ = response_;
     const auto& c = response_;
+    if (!plot_options_shown(c))
+        clear_copied(r_.copied);
     const bool routing = c.message.empty() && c.view == ResponseView::routing;
     const auto choose_item = [](HWND combo, std::ptrdiff_t i) {
         if (combo && SendMessageW(combo, CB_GETCURSEL, 0, 0) != i)
@@ -3342,20 +3617,17 @@ bool Editor::apply_response() {
         if (!before || !same_speakers(before->legend, c.legend))
             make_legend();
         show_legend();
-        SendMessageW(r_.speaker, CB_RESETCONTENT, 0, 0);
-        for (const auto& e : c.legend)
-            SendMessageW(r_.speaker, CB_ADDSTRING, 0,
-                         reinterpret_cast<LPARAM>(legend_title(e).c_str()));
     }
-    const auto selected = std::ranges::find(c.legend, true, &LegendEntry::selected);
-    choose_item(r_.speaker, selected - c.legend.begin());
     plot_.show(c);
     plot_.set_cursor_wanted(preferences_.cursor);
     screen_readers_.name(r_.plot, wide(c.message.empty() ? c.accessible_name : c.message));
+    // PLUG-119: what the plot shows, which the first view leaves out while it
+    // is what is heard, then its keys.
+    const std::string shows = c.message.empty() ? caption_text(c) : "";
+    screen_readers_.describe(r_.plot, wide(shows + (shows.empty() ? "" : "\n") + plot_help));
     if (routing && (!before || before->routing != c.routing))
         show_routing();
-    choose_item(r_.shows, preferences_.filter_only ? 1 : 0);
-    set_text(r_.caption, response_caption(c));
+    set_text(r_.caption, crlf(wide(c.heard)));
     set_text(r_.headline, crlf(wide(routing ? c.summary : c.finding.headline)));
     set_text(r_.try_line, c.finding.try_line.empty()
                               ? std::wstring()
@@ -3390,8 +3662,8 @@ void Editor::make_legend() {
         if (!b)
             continue;
         SendMessageW(b, WM_SETFONT, reinterpret_cast<WPARAM>(small_), FALSE);
-        // After the input's controls in Tab order, before the plot.
-        SetWindowPos(b, k == 0 ? r_.bands : r_.legend.back(), 0, 0, 0, 0,
+        // After Plot options in Tab order, before the plot.
+        SetWindowPos(b, k == 0 ? r_.options : r_.legend.back(), 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         add_tip(b,
                 L"Selects this speaker: its curve is drawn heavier and the finding is about it.");
@@ -3502,7 +3774,7 @@ void Editor::response_chosen(bool remember) {
 
 // What the user does in Response; false for another control's command.
 bool Editor::response_command(int id, int code, HWND control) {
-    if (id >= win::plot_smoothing_first && id <= win::plot_copy) {
+    if (id >= win::plot_smoothing_first && id <= win::plot_filter_only) {
         if (code == BN_CLICKED)
             plot_command(id);
         return true;
@@ -3536,24 +3808,11 @@ bool Editor::response_command(int id, int code, HWND control) {
             response_chosen(false);
         }
         return true;
-    case win::response_speaker:
-        if (picked && chosen() >= 0 &&
-            static_cast<std::size_t>(chosen()) < response_.legend.size()) {
-            response_output_ = response_.legend[static_cast<std::size_t>(chosen())].output;
-            response_chosen(false);
-        }
-        return true;
-    case win::response_shows:
-        if (picked && chosen() >= 0) {
-            preferences_.filter_only = chosen() == 1;
-            response_chosen(true);
-        }
-        return true;
     default:
         break;
     }
     if (code != BN_CLICKED)
-        return id >= win::response_view_label && id <= win::response_level;
+        return id >= win::response_view_label && id <= win::response_decay;
     switch (id) {
     case win::response_start:
     case win::response_whole:
@@ -3568,13 +3827,18 @@ bool Editor::response_command(int id, int code, HWND control) {
     case win::response_options:
         plot_options_menu();
         return true;
+    // PLUG-119: opening a disclosure scrolls its first lines into view.
     case win::response_more_toggle:
         more_open_ = ticked();
         response_chosen(false);
+        if (more_open_)
+            reveal_start(r_.more);
         return true;
     case win::response_decay_toggle:
         preferences_.decay_times = ticked();
         response_chosen(true);
+        if (preferences_.decay_times)
+            reveal_start(r_.decay);
         return true;
     default:
         break;
@@ -3582,31 +3846,43 @@ bool Editor::response_command(int id, int code, HWND control) {
     return false; // A label, which ends typing in a box (command()).
 }
 
-// PLUG-111: Plot options' menu, under its button: Smoothing's submenu
-// (named with the smoothing chosen), Show Cursor, Show Paths, then Copy
-// Data; an item that does not apply to the view is greyed (plot_menu()).
+// PLUG-111: Plot options' menu, under its button: Plot shows' and
+// Smoothing's submenus (named with what is chosen), Show Cursor, Show Paths,
+// then Copy Data; an item that does not apply to the view is greyed
+// (plot_menu()).
 void Editor::plot_options_menu() {
     HMENU menu = CreatePopupMenu();
     if (!menu)
         return;
     for (const auto& item : plot_menu(response_, preferences_)) {
         const UINT state = (item.enabled ? 0 : MF_GRAYED) | (item.ticked ? MF_CHECKED : 0);
+        // A submenu of `names`, the `chosen` one marked, from command `first`.
+        const auto submenu = [&](UINT first, const std::vector<const char*>& names, UINT chosen) {
+            HMENU sub = CreatePopupMenu();
+            if (!sub)
+                return;
+            for (UINT i = 0; i < names.size(); ++i)
+                AppendMenuW(sub, MF_STRING, first + i, wide(names[i]).c_str());
+            CheckMenuRadioItem(sub, first, first + static_cast<UINT>(names.size()) - 1,
+                               first + chosen, MF_BYCOMMAND);
+            if (!AppendMenuW(menu, MF_POPUP | state, reinterpret_cast<UINT_PTR>(sub),
+                             wide(item.title).c_str()))
+                DestroyMenu(sub);
+        };
         switch (item.option) {
-        case PlotOption::smoothing:
-            if (HMENU sub = CreatePopupMenu()) {
-                constexpr UINT first = win::plot_smoothing_first;
-                constexpr UINT last = first + static_cast<UINT>(smoothings.size()) - 1;
-                for (UINT i = 0; i < smoothings.size(); ++i) {
-                    AppendMenuW(sub, MF_STRING, first + i,
-                                wide(smoothing_name(smoothings[i])).c_str());
-                    if (smoothings[i] == preferences_.smoothing)
-                        CheckMenuRadioItem(sub, first, last, first + i, MF_BYCOMMAND);
-                }
-                if (!AppendMenuW(menu, MF_POPUP | state, reinterpret_cast<UINT_PTR>(sub),
-                                 wide(item.title).c_str()))
-                    DestroyMenu(sub);
-            }
+        case PlotOption::shows:
+            submenu(win::plot_effective, {effective_response, filter_only},
+                    preferences_.filter_only ? 1 : 0);
             break;
+        case PlotOption::smoothing: {
+            std::vector<const char*> names;
+            for (const auto s : smoothings)
+                names.push_back(smoothing_name(s));
+            submenu(win::plot_smoothing_first, names,
+                    static_cast<UINT>(std::ranges::find(smoothings, preferences_.smoothing) -
+                                      smoothings.begin()));
+            break;
+        }
         case PlotOption::cursor:
             AppendMenuW(menu, MF_STRING | state, win::plot_cursor, wide(item.title).c_str());
             break;
@@ -3619,19 +3895,10 @@ void Editor::plot_options_menu() {
             break;
         }
     }
-    RECT button;
-    GetWindowRect(r_.options, &button);
-    addRef(); // The menu runs a modal loop, as Choose Filter's does.
-    ++modal_;
-    screen_readers_.menu_open(r_.options, true);
-    const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN,
-                                      button.left, button.bottom, 0, hwnd_, nullptr);
-    screen_readers_.menu_open(r_.options, false);
-    --modal_;
-    DestroyMenu(menu);
+    const int chosen = drop_menu(menu, r_.options);
     if (hwnd_ && chosen)
         plot_command(chosen);
-    release();
+    release(); // drop_menu()'s.
 }
 
 // A Plot options command, chosen in the menu or sent as WM_COMMAND; one
@@ -3648,6 +3915,9 @@ void Editor::plot_command(int id) {
             return;
         preferences_.smoothing =
             smoothings[static_cast<std::size_t>(id - win::plot_smoothing_first)];
+    } else if ((id == win::plot_effective || id == win::plot_filter_only) &&
+               applies(PlotOption::shows)) {
+        preferences_.filter_only = id == win::plot_filter_only;
     } else if (id == win::plot_cursor && applies(PlotOption::cursor)) {
         preferences_.cursor = !preferences_.cursor;
     } else if (id == win::plot_paths && applies(PlotOption::paths)) {
@@ -3661,14 +3931,15 @@ void Editor::plot_command(int id) {
 }
 
 // Copy Data: the curves shown as tab-separated values, the mode first;
-// Plot options' button says so for two seconds, and screen readers are told
-// (its name stays Plot options), as VoiceOver is.
+// Plot options keeps its title and accessible name, Copy Data's answer shows
+// beside it for two seconds (PLUG-118), and screen readers are told, as
+// VoiceOver is.
 void Editor::copy_response_data() {
     const bool success =
         response_.message.empty() && win::copy_text(hwnd_, crlf(wide(copy_data(response_))));
     if (!success)
         MessageBeep(MB_OK);
-    set_text(r_.options, wide(success ? words::copied : words::copy_failed));
+    show_copied(r_.copied, r_.options, success);
     screen_readers_.announce(r_.options,
                              wide(success ? words::data_copied : words::data_not_copied), !success);
     SetTimer(hwnd_, win::data_copied_timer, static_cast<UINT>(copied_ms), nullptr);
@@ -3717,6 +3988,20 @@ void Editor::show_meters() {
     show_time(c.processing_time);
     meters_ = c;
     show_speakers();
+    // Not before the first report, which show() lays out.
+    if (shown_ && message_now() != message_shown_) {
+        show_message(message_now(), true);
+        relayout();
+    }
+}
+
+std::optional<TopMessage> Editor::message_now() {
+    if (auto message = top_message(content_))
+        return message;
+    const bool larger =
+        latency_ != SIZE_MAX &&
+        std::lround(plain(latency_id)) + 1 < static_cast<long>(settings_[latency_].choices.size());
+    return late_message(meters_read_, larger);
 }
 
 // Relayout only when the outputs themselves change. Keep selected rows
@@ -3823,7 +4108,7 @@ void Editor::show(const WindowContent& c) {
     const std::wstring watched = watch_note_text();
     set_text(watch_note_, watched);
     set_tip(watch_note_, watched);
-    show_message(top_message(c), !opened);
+    show_message(message_now(), !opened);
     // PLUG-23: Mix has no effect without a dry signal: its controls dim and
     // the note under it says why.
     if (mix_ != SIZE_MAX) {
@@ -3846,8 +4131,8 @@ void Editor::show(const WindowContent& c) {
 }
 
 // PLUG-102: the problems area, from the report alone (top_message()), set
-// only when the message changes, so a selection in its text and the fix
-// button's "Copied" stay while the window refreshes. The layout follows
+// only when the message changes, so a selection in its text and the fix's
+// "Copied" confirmation stay while the window refreshes. The layout follows
 // in show().
 void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) {
     if (message_shown_ == m)
@@ -3855,8 +4140,12 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
     const auto before = message_shown_;
     message_shown_ = m;
     ++message_count_; // PLUG-110, PLUG-117: the height is shared out again.
-    if (!m)
+    if (!m) {
+        if (copied_ == problem_fix_)
+            copied_ = nullptr;
+        clear_copied(problem_fix_copied_);
         return;
+    }
     const std::wstring headline = crlf(wide(m->headline));
     set_text(headline_, headline);
     // Screen readers say which kind it is, as the symbol's shape and
@@ -3869,6 +4158,7 @@ void Editor::show_message(const std::optional<TopMessage>& m, bool announce_it) 
         set_text(problem_fix_, wide(fix_title(m->action)));
         if (copied_ == problem_fix_)
             copied_ = nullptr;
+        clear_copied(problem_fix_copied_);
     }
     make_icon();
     make_tint();
@@ -4246,6 +4536,9 @@ void Editor::command(int id, int code, HWND control) {
         else if (fix_action_ == WindowAction::choose_filter)
             choose_filter(); // May release this view: nothing after it.
         break;
+    case win::problem_example:
+        examples_menu(); // May release this view: nothing after it.
+        break;
     case win::reference_toggle:
         reference_shown_ = SendMessageW(reference_toggle_, BM_GETCHECK, 0, 0) == BST_CHECKED;
         relayout();
@@ -4336,12 +4629,13 @@ void Editor::filter_menu() {
     const std::wstring reload = wide(reload_title(path));
     AppendMenuW(menu, MF_STRING, win::menu_choose, wide(words::choose_file).c_str());
     // PLUG-45: Try an Example, a submenu of the examples in this bundle;
-    // none without them.
+    // greyed, naming the folder checked, without them (PLUG-119).
     const auto examples = try_entries(examples_);
-    if (HMENU tries = examples.empty() ? nullptr : CreatePopupMenu()) {
-        for (std::size_t i = 0; i < examples.size(); ++i)
-            AppendMenuW(tries, MF_STRING, win::menu_example_first + i,
-                        wide(examples[i].title).c_str());
+    if (examples.empty()) {
+        AppendMenuW(
+            menu, MF_STRING | MF_GRAYED, 0,
+            wide(std::string(words::try_an_example) + " \u2014 " + no_examples(examples_)).c_str());
+    } else if (HMENU tries = example_menu(examples)) {
         if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(tries),
                          wide(words::try_an_example).c_str()))
             DestroyMenu(tries);
@@ -4385,6 +4679,49 @@ void Editor::filter_menu() {
         menu_command(chosen);
     }
     release();
+}
+
+HMENU Editor::example_menu(const std::vector<RecentEntry>& examples) const {
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return nullptr;
+    for (std::size_t i = 0; i < examples.size(); ++i)
+        AppendMenuW(menu, MF_STRING, win::menu_example_first + i, wide(examples[i].title).c_str());
+    if (examples.empty())
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(no_examples(examples_)).c_str());
+    return menu;
+}
+
+// PLUG-119: with nothing loaded, the box's Try an Example: the same
+// examples as the Choose Filter menu's, or the folder checked for them.
+void Editor::examples_menu() {
+    const auto examples = try_entries(examples_);
+    HMENU menu = example_menu(examples);
+    if (!menu)
+        return;
+    const int chosen = drop_menu(menu, problem_example_);
+    if (hwnd_ && chosen >= win::menu_example_first &&
+        static_cast<std::size_t>(chosen - win::menu_example_first) < examples.size() &&
+        !load(examples[static_cast<std::size_t>(chosen - win::menu_example_first)].path))
+        MessageBeep(MB_OK);
+    release(); // drop_menu()'s.
+}
+
+// Drops `menu` under `button` and destroys it; returns the command chosen,
+// or 0. The menu runs a modal loop in which the host may remove and release
+// this view, so the view holds a reference, which the caller gives back.
+int Editor::drop_menu(HMENU menu, HWND button) {
+    RECT area;
+    GetWindowRect(button, &area);
+    addRef();
+    ++modal_;
+    screen_readers_.menu_open(button, true);
+    const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, area.left,
+                                      area.bottom, 0, hwnd_, nullptr);
+    screen_readers_.menu_open(button, false);
+    --modal_;
+    DestroyMenu(menu);
+    return chosen;
 }
 
 // A Choose Filter menu command, sent as WM_COMMAND or chosen in the menu (a
@@ -4445,19 +4782,43 @@ void Editor::check_files() {
         load(*path, true);
 }
 
-// Copy Diagnostics, from its own button or the problem's fix (`pressed`).
+// PLUG-118: Copy Diagnostics, from its own button or the problem's fix
+// (`pressed`). Both buttons keep their titles and accessible names; the
+// confirmation shows beside whichever was pressed and screen readers announce
+// it.
 void Editor::copy_diagnostics(HWND pressed) {
     const std::string text = controller ? owner().diagnostics() : std::string();
     const bool success = win::copy_text(hwnd_, crlf(wide(text)));
     if (!success)
         MessageBeep(MB_OK);
-    // The button pressed says so for two seconds.
-    if (copied_ && copied_ != pressed)
-        set_text(copied_, copied_ == problem_fix_ ? wide(fix_title(fix_action_))
-                                                  : wide(words::copy_diagnostics));
+    HWND status = pressed == problem_fix_ ? problem_fix_copied_ : diagnostics_copied_;
+    HWND other = pressed == problem_fix_ ? diagnostics_copied_ : problem_fix_copied_;
+    clear_copied(other);
     copied_ = pressed;
-    set_text(pressed, wide(success ? words::copied : words::copy_failed));
+    show_copied(status, pressed, success);
+    screen_readers_.announce(
+        pressed, wide(success ? words::diagnostics_copied : words::diagnostics_not_copied),
+        !success);
     SetTimer(hwnd_, win::copied_timer, static_cast<UINT>(copied_ms), nullptr);
+}
+
+void Editor::show_copied(HWND label, HWND button, bool success) {
+    if (!label)
+        return;
+    colours_[label] = success ? grey_ : failure_colour;
+    set_text(label, wide(success ? words::copied : words::copy_failed));
+    RECT area{};
+    GetClientRect(label, &area);
+    if (button && IsWindowVisible(button) && area.right > area.left)
+        ShowWindow(label, SW_SHOWNA);
+    InvalidateRect(label, nullptr, TRUE);
+}
+
+void Editor::clear_copied(HWND label) {
+    if (!label)
+        return;
+    set_text(label, L"");
+    ShowWindow(label, SW_HIDE);
 }
 
 // Selects the log in File Explorer, or opens its folder when the file is not
@@ -4479,6 +4840,14 @@ void Editor::dropped(HDROP drop) {
         MessageBeep(MB_OK); // Taken, even if refused: the window says why.
 }
 } // namespace
+
+#ifdef CONVOLVER_TEST_DPI
+namespace win {
+void set_test_monitor(TestMonitor monitor) noexcept {
+    test_monitor_ = monitor;
+}
+} // namespace win
+#endif
 
 IPlugView* create_editor(Controller& controller) {
     return new Editor(controller);

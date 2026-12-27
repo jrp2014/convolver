@@ -415,6 +415,13 @@ struct Instance {
             return;
         log_note([&] { return loaded_line(filter, std::optional<HostLayout>(layout)); });
     }
+    // EDGE-4: a filter loaded while another plays, when it is heard.
+    void note_waiting() noexcept {
+        const auto waiting = host() ? host()->waiting_frames() : std::nullopt;
+        const auto line = detail::log_text([&] { return waits_line(waiting, layout.sample_rate); });
+        if (!line.empty())
+            log_note(line);
+    }
     // A problem, as log_note() takes it. Without the host's log feature this
     // prints to stderr, which is also where LV2 hosts send a plug-in's
     // unlogged diagnostics. One line per event (DIAG-2).
@@ -848,6 +855,7 @@ Outcome load_request(Instance& p, const Request& r, const std::string& path, boo
     p.handled = std::max(p.handled, r.generation);
     p.update_status();
     p.note_list_entry();
+    p.note_waiting();
     return Outcome::installed;
 }
 
@@ -1647,6 +1655,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
         p.installed_path = std::move(kept_path);
         p.unfiltered.store(!p.filter.filter(), std::memory_order_release);
         p.refused_mute = false; // What run() refused no longer counts.
+        p.note_waiting();
         status = LV2_STATE_SUCCESS;
     } else {
         p.filter.fail_request(p.host());

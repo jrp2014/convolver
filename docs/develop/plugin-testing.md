@@ -82,7 +82,7 @@ PLUG-2's 1e-5.
 | `restore-after-activation` | A filter loaded after activation but before audio is installed directly, without a crossfade |
 | `restore-before-setup` | State restored before the host negotiates rate and layout (VST3, AU) is installed directly at activation; skipped for formats that always know their configuration first (LV2) |
 | `restore-before-setup-mismatch` | Well-formed state for another rate, restored before setup, is kept as the saved state; activation plays exact silence; correcting the rate brings the filter back |
-| `live-replacement` | A replacement starts with fresh history; the old filter plays on for 256 frames, then a 5.33 ms linear crossfade (256 frames at 48 kHz, the fixtures' rate); two loads before the next callback coalesce to the newest |
+| `live-replacement` | The old filter plays on for the latency and the new filter's tail, then a 5.33 ms linear crossfade (256 frames at 48 kHz, the fixtures' rate), after which the new filter plays as if it had always played; two loads before the next callback, and a third during the wait, coalesce to the newest |
 | `tail-after-replacement` | Replacing long with short keeps reporting the long tail; reactivation reports the short tail exactly and plays the short filter afresh; replacing short with long raises it again |
 | `same-filter-restore` | During playback, state holding the filter already playing (made 2000 frames longer, so the tail outlasts the crossfade) is restored after the input stops: the tail rings on as if nothing arrived, at the same latency ([scope of each change](plugin-contract.md#scope-of-each-change)); after a reset, the same filter arriving again plays silence. A known deviation in every format from 12 to 13 November 2026, until PLUG-38 |
 | `same-filter-new-latency` | During playback, state holding the filter already playing (lengthened as above) with Latency 256 and Gain −6 dB builds a new processor, as the Latency row of the [scope of each change](plugin-contract.md#scope-of-each-change) says: the host is told 256 frames at once, the tail is the filter's, and from the next frame the filter plays at the new latency and the state's Gain with fresh history, nothing of the earlier audio or its tail (PLUG-39 step 0). Skipped where the harness cannot restore settings with a filter: the Audio Unit's are parameters in its ClassInfo's data entry (`au.adapter`'s `latency_parameter` checks the reported latency and the delay for this case, and `restore_latency_prepared_once` a different filter with a new Latency), and LV2's host sets its ports |
@@ -460,7 +460,7 @@ scrolling with its scrollbar in sight), and `removed()`. EDGE-2: it resizes the 
 brought to 560 points and the least height, and 5,000 points taken; at 560
 points every note under Gain and Mix and beside Latency whole in its slot;
 at 760 points the plot 200 points wider and taller, Plot options still at
-the end of Plot shows' line, and neither Show Cursor (chosen in Plot
+the end of the first row, and neither Show Cursor (chosen in Plot
 options) nor the focus on the plot moving anything; at the least height the
 plot at its least, and Tab bringing each control it reaches into view, twice round
 (buttons and menus too where macOS's Keyboard navigation is on; the
@@ -478,7 +478,7 @@ next view, and a size the host gives without asking first taken but not
 remembered. The Windows test does the same in its own function, with a drag
 that changes only the width (the window and the host's frame the same
 height after it), the size remembered after the host destroys its window
-first, the next window opening at it within the screen's work area, Plot options at the end of Plot shows' line and next in Tab order at 560 and 760 units, its commands (a smoothing named in the plot's note, Show Cursor moving nothing, Copy Data's answer in the button, a greyed item's command doing nothing in Impulse) and Speakers
+first, the next window opening at it within the screen's work area, Plot options at the end of the first row at 560 and 760 units, its commands (a smoothing named in the finding, Show Cursor moving nothing, Copy Data's answer beside the cursor's line, a greyed item's command doing nothing in Impulse) and Speakers
 keeping the height and playback's place. With a 2→6 crossover on a six-channel bus
 (PLUG-22 and PLUG-23) it checks that Mix is dimmed with the mix note under
 it over three refreshes, while Gain stays enabled, and that Host channels
@@ -504,9 +504,26 @@ REAPER offers them, with Return sent to the button, with a click and as a
 screen reader does. It reads through UI Automation that the button is a
 menu button, open or closed, and through MSAA each item with its submenu,
 tick and greying; chooses a smoothing, Show Cursor and Copy Data with the
-menu's keys; hears Copy Data's answer; and counts the level bar's coloured
-pixels as the level falls and after Clear Peaks (PLUG-113). It keeps a
-picture of the open menu, `vst3-editor-plot-options.bmp`. PLUG-67: the secondary text
+menu's keys; and hears Copy Data's answer. It keeps a
+picture of the open menu, `vst3-editor-plot-options.bmp`.
+
+PLUG-119: with nothing loaded, both windows' tests check the box's words,
+its two buttons side by side, the examples Try an Example lists and that
+Response has nothing to choose (on Windows in the main window test, which
+opens the menu with Return). `first_view()` then opens a window at 560 ×
+640, has a first file refused (both buttons stay) and chooses Concert hall
+from Try an Example. It checks the finding's sentence, that the plot gives
+the words for Filter only their room and takes it back, that More's first
+line scrolls into view, that the cues at the workspace's edges show exactly
+while it has more there, Latency's line at the foot (on Windows, its place
+in the Tab order too), and the notice once blocks have run late, which
+Clear Peaks ends. For that it plays blocks of one frame at 96 kHz, which
+leaves fast computers late too. The main window tests do the same for
+the words that Mix and Bypass bring. The Windows test reads the fade's pixels, but not under Wine, which misplaces
+see-through child windows: the window draws a line there, as in high
+contrast.
+
+PLUG-67: the secondary text
 follows the appearance it is drawn in rather than the one it was made in,
 and the filter facts' headings have tooltips only while a filter is loaded.
 
@@ -900,7 +917,7 @@ Five CTest tests run when the adapter is built (label `au`):
   host window's light and dark appearance, EDGE-2's view resizing with its
   host's window (PLUG-110: every frame the host sets taken and laid out
   for, the plot taking the extra width and height, Plot options at the end
-  of Plot shows' line at 760 points and at the least width, its items
+  of the first row at 760 points and at the least width, its items
   greyed where they do not apply and a greyed one doing nothing, nothing
   remembered for a size that is not the user's, and a size set during a
   live resize remembered as the user's and the next window opening at it), the Gain mode menu leading the
@@ -1035,8 +1052,8 @@ other orders of events (AU-18):
 After a change made while the engine runs, the renderer renders silence and
 runs the main queue until the Status parameter reads Active and the unit
 reports the new latency, at most 30 seconds. Both change when the
-replacement is accepted, before the audio thread has filled its latency and
-finished the 5.33 ms crossfade of a
+replacement is accepted, before the audio thread has filled its latency (its
+whole wait in silence) and finished the 5.33 ms crossfade of a
 [live replacement](plugin-contract.md#initial-restoration-and-live-replacement),
 so silence renders on for the latency and 50 ms more before the input
 starts: the test checks the filter that plays after the change, not the

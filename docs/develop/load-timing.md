@@ -170,8 +170,11 @@ reason. LV2 logs no line for an accepted load, so its phases have no
 stages. Each load the host does not hold audio back for also gets the time
 from the start of its call until its filter is heard in full: from the first
 callback that entered after the call returned (an earlier one may have
-taken the filter sooner, so this is an upper bound) through the 5.33 ms
+taken the filter sooner, so this is an upper bound) through its wait (its
+tail, at most 3 seconds; EDGE-4) and the 5.33 ms
 crossfade at zero Latency, to the return of the callback in which it ends.
+The phase lasts until then, so its callbacks include those that run both
+engines. Figures from before EDGE-4 have no wait in them.
 Neither has a limit; both are reported. On a 4-core Linux cloud machine
 (Release, Clang 23, FFTW, VST3, 12 December 2026) the 30 s filter's
 `setState` held the thread 126.5 ms, of which 63.0 ms were the gain figures,

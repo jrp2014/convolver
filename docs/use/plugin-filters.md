@@ -25,7 +25,8 @@ playing.
   suit it.
 - A project holds at most 64 MiB of filter, about 2.9 minutes of a stereo
   filter at 48 kHz; a larger filter is refused when it is loaded.
-- A filter loaded during playback crossfades in over 5.3 ms.
+- A filter loaded during playback takes over without a gap, after at most
+  3 seconds; the old one plays until then.
 
 Contents: [loading a filter](#loading-a-filter) ·
 [a preset in the window](#a-preset-in-the-window) ·
@@ -94,7 +95,8 @@ saved projects and one chosen from the recent files for an export
 ([in Audacity](audacity.md)).
 
 The filter is prepared away from the audio, then installed. A filter loaded
-before any audio plays starts at once; one loaded during playback fades in
+before any audio plays starts at once; one loaded during playback takes over
+a moment later, without a gap
 ([replacing a filter](#replacing-a-filter)).
 
 **When a chosen file is checked.** In the Audio Unit and the VST3 plug-in:
@@ -294,12 +296,32 @@ How each format reports a refusal:
 
 ## Replacing a filter
 
-Loading a preset while audio plays prepares the new filter in the background,
-lets it run for the latency (none by default), then crossfades to it
-over 5.3 ms (256 samples at 48 kHz). The new
-filter starts with no history, so it cannot filter audio that played before
-it was loaded. When the host stops and restarts processing, a pending filter
-is installed at once.
+When you load a filter or preset while audio plays, the old filter plays on
+until the new one is ready, and then the two crossfade over 5.3 ms, with no
+gap or drop in the sound.
+
+**How long it takes.** The new filter first has to hear the music, silently,
+for as long as the filter itself lasts, and at most 3 seconds. A room
+correction of 65,536 taps at 44.1 kHz takes over after 1.5 seconds. A reverb
+longer than 3 seconds starts then, and the rest of its tail fills in. The
+[Convolver log](plugin-status.md#the-convolver-log) says how long the wait is
+("The new filter plays in 1.5 s"). Meanwhile:
+
+- The window already names the new filter, and saving the project saves it.
+- Loading another filter replaces the one waiting, and the wait starts again.
+  So while you save a design several times in quick succession, the old filter
+  plays until you pause.
+- Gain, Mix and Bypass act on what you hear at once. Settings that come with
+  a preset start with its filter. In LV2 the host sets them itself: a lower
+  Gain is heard at once, and a higher one or a new Mix only with the new
+  filter.
+- Changing Gain mode never makes the old filter louder.
+- Both filters run, so Convolver takes more processor time.
+
+Silence in the track just before counts as heard, so after a long enough
+pause there is no wait. Nor is there one when no filter is heard (the first
+one failed to load), when the host stops and starts processing, or when it
+opens a project.
 
 A preset, or an undo, that holds the filter already playing, with Latency
 unchanged, and changes only Gain, Mix or the Gain mode keeps the filter and

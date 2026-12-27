@@ -1163,7 +1163,8 @@ qualification for a later release.
    long-tail silence, stop/start/seek and offline/bounce rendering. Align numerical
    comparison by the reported latency (0 frames by default); use an independent time-domain convolution reference.
 3. Exercise bypass automation, multiple instances and filter replacements. Check
-   levels and nonfinite output. The filter transition starts with fresh history.
+   levels and nonfinite output. A replacement leaves no gap: the old filter plays
+   on for the new one's length, at most 3 seconds.
 4. Save a project, remove its original IRs, close/reopen, and transfer the project
    to another supported architecture. Check a prior release's state after upgrading.
 5. Try incorrect rate/layout and malformed presets. Confirm the last valid state
@@ -1261,7 +1262,7 @@ in a Mac file dialog, press Command-Shift-G and paste its path.
 ### Steps in every host
 
 1. Put the audio on a stereo track, turn on repeat, add Convolver and
-   choose **Choose Filter › Try an Example › Echo**. Play: each click comes
+   choose **Try an Example › Echo** in the window's blue box. Play: each click comes
    back three times, 0.3 s apart and fading. From the top the window shows
    the filter's name with its status and, in VST3, **Bypass** (GarageBand
    switches the Audio Unit off itself), the filter's description, the
@@ -1355,7 +1356,7 @@ In each Mac host. Step 2 is in REAPER only.
    again, and press **Copy Diagnostics** in Details. Turn VoiceOver off.
    **M1.** Was anything read with no name of its own, such as just "text"?
    On Response, what did it say for the View menu, the legend, the plot,
-   Plot options, the finding under the plot and Speaker, and did it reach
+   Plot options and the finding under the plot, and did it reach
    the plot at all (EDGE-2)? Did it announce the refusal once, as it
    appeared, without moving the focus, and did it say "Diagnostics copied"?
    Was Plot options read as a menu button, each of its items with its tick

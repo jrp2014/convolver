@@ -29,7 +29,7 @@ std::uint32_t entry_of(const SettingNow& now) {
 
 Summary summary_of(const HostReport* report, const SettingsNow& settings) {
     // This window can load a file; it lists no examples yet.
-    const view::WindowContent content = view::window_content(report, true, false);
+    const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     Summary s;
     s.filter = content.filter_name;
     s.description = view::filter_description(content);
@@ -116,7 +116,7 @@ Summary summary_of(const HostReport* report, const SettingsNow& settings) {
 }
 
 void Said::next(const HostReport* report, std::optional<bool> load) {
-    const view::WindowContent content = view::window_content(report, true, false);
+    const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     const auto top = view::top_message(content);
     const bool opened = opened_;
     const auto before = shown_;

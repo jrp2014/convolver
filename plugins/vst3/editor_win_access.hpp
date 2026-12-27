@@ -51,7 +51,7 @@ class ScreenReaders {
     void slider(HWND control, const std::wstring& words);
     // PLUG-111: the push button `control`, named `words`, as a button that
     // drops a menu, open or closed (menu_open()): what its text shows (an
-    // arrow, "Copied") is not its name.
+    // arrow) is not its name.
     void menu_button(HWND control, const std::wstring& words);
     void menu_open(HWND control, bool open);
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.

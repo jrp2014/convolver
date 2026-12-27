@@ -6,6 +6,8 @@
 #include <string_view>
 
 namespace convolver {
+// The longest request, so that every setting of 256 outputs fits in one.
+inline constexpr std::size_t max_control_request = 32768;
 // One control thread and one stream pump. No descriptor or device API here.
 class StreamControl {
   public:
@@ -22,6 +24,7 @@ class StreamControl {
     struct State {
         HostSettings settings;
         bool bypass = false;
+        HostOutputs outputs; // EDGE-20: names and saving have no part here.
         std::size_t filter = 0;
         std::uint64_t revision = 0;
     };
