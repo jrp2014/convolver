@@ -183,7 +183,7 @@ can act on it without a separate copy of the rules:
 | Status, evidence levels and direction | [Status](../project/status.md) | TODO, open pull requests, GitHub releases, host records |
 | jrp's decisions | [Decisions](../project/decisions.md), with the details on the page each row links to; other pages state decisions as plain fact ([rule](workflow.md#while-working)). New ones arrive through [change fragments](workflow.md#change-fragments) | TODO, the guides and pull requests that describe the work |
 | Dependency choices: which FFT and sound-file library each build uses, and how to change it | [Build from source](build.md#which-libraries-each-build-uses); the reasons in the [implementation map](architecture.md#dependency-choices) | `CMakeLists.txt`, the release policy |
-| FFT selection and performance evidence | [FFT guide](fft-backends.md); the dated records on [FFT and engine measurements](fft-measurements.md) | Adapter contract; dated measurement artifacts |
+| FFT selection and performance evidence | [FFT guide](fft-backends.md); the headlines, the everyday budget and how to measure again on [FFT and engine measurements](fft-measurements.md), which indexes the archived dated records | Adapter contract; dated measurement artifacts |
 | Verification | [Testing](testing.md), [plug-in tests](plugin-testing.md); the load-timing method on [load timing](load-timing.md) | CMake registrations, actual run results |
 | When CI runs what, and what to do when it fails | [CI](ci.md) | The workflow files and their `scope` jobs, `scripts/ci_scope.py`, `scripts/ci_evidence.py` |
 | Open work | [TODO](../../TODO.md) | Current source and linked issues/plans |
@@ -274,9 +274,12 @@ by a maintained guide and TODO items, so the plan is no longer the place to
 start. Put source comments near non-obvious invariants: say the constraint,
 why it holds and, where there is one, the test or upstream issue that
 protects it; for a workaround, also what it does not cover and when it can
-go. Leave task history, dates and a restatement of the next line to the pull
-request, TODO and the changelog. Put contributor navigation here, rather
-than adding large instruction blocks to implementation files.
+go. A comment may name what settles the question, so that a reader can look
+it up: the TODO ID (`// DIAG-35: ...`), a decision of jrp's with its date, or
+a measurement with its date. Leave how the code came to be (what it used to
+do, the order of changes, review rounds) and a restatement of the next line
+to the pull request, TODO and the changelog. Put contributor navigation
+here, rather than adding large instruction blocks to implementation files.
 
 External references should point to primary specifications, project repositories
 or upstream documentation, except sources about other products, which
