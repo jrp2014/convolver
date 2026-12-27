@@ -320,6 +320,66 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Convolver Doctor in a package'):
             self.inspected('Linux', [*package, doctor])
 
+    def test_linux_window_programs(self):
+        # VST3-13: a Linux package holds exactly its policy's window
+        # programs, beside the VST3 library.
+        folder = 'VST3/Convolver.vst3/Contents/x86_64-linux/'
+        package = [folder + 'Convolver.so', 'bin/convolver', 'bin/convolver-preset', 'bin/convolver-equalizer-apo']
+        programs = {'convolver-window-qt6': ['libQt6Widgets.so.6'], 'convolver-window-gtk4': ['libgtk-4.so.1']}
+        both = [folder + 'convolver-window-qt6', folder + 'convolver-window-gtk4']
+        linux = {'os': 'Linux', 'architecture': 'x86_64', 'formats': ['vst3'], 'window_programs': programs}
+
+        def inspected(candidate, names):
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                for name in names:
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_bytes(b'\x7fELF fixture')
+                system_patch = patch.object(self.verifier.platform, 'system', return_value='Linux')
+                with system_patch, patch.object(self.verifier, 'inspect_binary', return_value={}) as binary:
+                    self.verifier.inspect(root, candidate, self.policy)
+                    return {
+                        call.args[0].relative_to(root).as_posix(): tuple(call.args[3]) for call in binary.mock_calls
+                    }
+
+        # Only a window program is allowed its toolkit's libraries.
+        allowed = inspected(linux, [*package, *both])
+        self.assertEqual(allowed[both[0]], ('libQt6Widgets.so.6',))
+        self.assertEqual(allowed[both[1]], ('libgtk-4.so.1',))
+        self.assertEqual(allowed[folder + 'Convolver.so'], ())
+        self.assertEqual(allowed['bin/convolver'], ())
+        for names in (package, [*package, both[0]], [*package, *both, folder + 'convolver-window-web']):
+            with self.assertRaisesRegex(ValueError, 'expected the window programs'):
+                inspected(linux, names)
+        # A program is not the plug-in, and is not looked for elsewhere.
+        with self.assertRaisesRegex(ValueError, 'missing native plug-in binary'):
+            inspected(linux, [*package[1:], *both])
+        with self.assertRaisesRegex(ValueError, 'expected the window programs'):
+            inspected(linux, [*package, both[0], 'bin/convolver-window-gtk4'])
+        # A platform whose policy names none ships none.
+        without = {key: value for key, value in linux.items() if key != 'window_programs'}
+        inspected(without, package)
+        with self.assertRaisesRegex(ValueError, 'expected the window programs'):
+            inspected(without, [*package, both[0]])
+        # Its toolkit's libraries, and no others.
+        check = self.verifier.check_dependencies
+        check('Linux', ['libc.so.6', 'libQt6Widgets.so.6'], self.policy, ['libQt6Widgets.so.6'])
+        with self.assertRaisesRegex(ValueError, 'dependency'):
+            check('Linux', ['libc.so.6', 'libQt6Widgets.so.6'], self.policy)
+        with self.assertRaisesRegex(ValueError, 'dependency'):
+            check('Linux', ['libgtk-4.so.1'], self.policy, ['libQt6Widgets.so.6'])
+
+    def test_the_policy_ships_both_linux_window_programs(self):
+        # VST3-13, jrp's decision of 26 December 2026: both programs, and
+        # the plug-in itself needing neither toolkit.
+        linux = next(p for p in self.policy['platforms'] if p['os'] == 'Linux')
+        self.assertEqual(sorted(linux['window_programs']), ['convolver-window-gtk4', 'convolver-window-qt6'])
+        for libraries in linux['window_programs'].values():
+            self.assertFalse(set(libraries) & set(self.policy['system_libraries']['Linux']))
+        for platform in self.policy['platforms']:
+            if platform['os'] != 'Linux':
+                self.assertNotIn('window_programs', platform)
+
     def test_macos_build_tree_dependency(self):
         with self.assertRaisesRegex(ValueError, 'dependency'):
             self.verifier.check_dependencies('Darwin', ['/tmp/build/libsndfile.dylib'], self.policy)

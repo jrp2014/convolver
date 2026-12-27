@@ -141,6 +141,11 @@ def configure_command(cmake, source, build_dir, sdk, prefix, deps, policy, candi
         # the LV2 tests' host, lilv, is the build machine's (release.yml).
         lv2_sdk = deps / 'sources' / policy['dependencies']['lv2']['directory']
         configure += ['-DCONVOLVER_BUILD_LV2=ON', '-DCONVOLVER_LV2_SDK=' + str(lv2_sdk)]
+    if candidate.get('window_programs'):
+        # VST3-13: the VST3 plug-in's window programs, built against the
+        # build machine's Qt 6 and GTK 4 (release.yml), which the package
+        # does not hold. verify_artifact.py refuses a package without them.
+        configure.append('-DCONVOLVER_BUILD_LINUX_WINDOW=ON')
     # Linux keeps CMake's default generator (Unix Makefiles), which someone
     # building the corresponding source gets; macOS uses Ninja, so the
     # candidates cover both (CI-10).

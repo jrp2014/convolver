@@ -360,7 +360,7 @@ x64:
 | `CONVOLVER_PFFFT_SOURCE_DIR` | empty | Use an already unpacked PFFFT release with its source record ([FFT backend](#fft-backend)) |
 | `CONVOLVER_BUILD_VST3` | OFF | VST3 adapter; see [VST3](#vst3) |
 | `CONVOLVER_VST3_SDK` | empty | VST3 SDK source folder, with its submodules |
-| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the prototype of the plug-in window (PLUG-112): the VST3 view that starts a window program, and the Qt 6 and GTK 4 window programs where those toolkits are installed; see [the Linux window prototype](#the-linux-window-prototype). Nothing released is built with it |
+| `CONVOLVER_BUILD_LINUX_WINDOW` | OFF | On Linux, the plug-in window (VST3-13): the VST3 view that starts a window program, and the Qt 6 and GTK 4 window programs where those toolkits are installed; see [the Linux window](#the-linux-window-prototype). The Linux package is built with it |
 | `CONVOLVER_VST3_RUNTIME_VALIDATION` | ON | Run the SDK tools that load the bundle; turn off where local policy rejects ad-hoc-signed code |
 | `CONVOLVER_PLUGINVAL`, `CONVOLVER_PLUGINVAL_ARGS` | empty | Optional pluginval executable and extra options for the host-compatibility tests |
 | `CONVOLVER_BUILD_AU` | OFF | Audio Unit adapter (macOS); see [Audio Unit](#audio-unit) |
@@ -627,11 +627,15 @@ same host.
 
 ### The Linux window prototype
 
-`CONVOLVER_BUILD_LINUX_WINDOW` builds the prototype of the Linux plug-in
-window (PLUG-112, step 1 of the
+`CONVOLVER_BUILD_LINUX_WINDOW` builds the Linux plug-in window (VST3-13,
+which began as the prototype PLUG-112; the
 [Linux window plan](../project/plans/2026-12-22-linux-plugin-window.md)).
-It is off in every preset and release build, so the published plug-in still
-has no window on Linux. With it, on Linux:
+It is off in every preset. The Linux package's build turns it on
+(`window_programs` in
+[`packaging/release-policy.json`](../../packaging/release-policy.json)
+names the two programs the package must hold and the desktop libraries
+each may need; the plug-in and the tools may need none). With it, on
+Linux:
 
 - the VST3 plug-in offers a view (`plugins/vst3/editor_linux.cpp`) that
   puts one plain window of its own in the host's X11 window (the holder,
@@ -782,6 +786,7 @@ releases, and where its archive is downloaded.
 | NSIS | `kichik/nsis` tags (`v313` is 3.13); the archive from SourceForge | The Windows installer | Job summary, candidate record |
 | pluginval | `Tracktion/pluginval` tags (1.0.4 in October 2026); the newest 2.0 beta in an advisory run | VST3, Audio Unit and LV2 validation | Job summary |
 | `lv2lint` | Its own Git host; when that does not answer, the newest version FreeBSD's ports list | LV2 validation | Job summary |
+| Qt 6 and GTK 4 (the Linux window's programs use the desktop's own; neither is shipped) | The Linux candidate's build machine's packages, with updates: Ubuntu 22.04's (Qt 6.2 and GTK 4.6), the oldest system the package runs on, so that the programs start with its toolkits and with every later Qt 6 and GTK 4. The VST3 window job builds and tests with the newest Ubuntu runner image's | The Linux package's window programs and their tests | Job summary |
 | `lilv` (test host) and its libraries | The newest Ubuntu runner image's packages, with updates; the newest upstream releases in an advisory job, and in the Jalv job | LV2 tests | Job summary |
 | Jalv (test host) | `drobilla/jalv` tags on GitLab, built from source, and the newest Ubuntu runner image's package | The [headless Jalv job](plugin-testing.md#jalv-headless) | Job summary |
 | Ardour (test host) | The release ardour.org's release page announces (9.11 on 22 December 2026), built from its tag in Ardour's repository and cached, as Ubuntu packages only 9.0 | The [headless Ardour jobs](plugin-testing.md#ardour-headless) | Job summary |

@@ -137,6 +137,14 @@ every package holds `GPL-3.0.txt`). The Linux package also holds the LV2 bundle,
 against the lv2 headers in the corresponding source, with their notice
 `licenses/lv2.txt`; there is no Linux installer. The LV2 tests run in the
 Linux candidate with the build machine's lilv, which is not shipped.
+The Linux package's VST3 bundle also holds the plug-in window's two
+programs beside the plug-in's library, `convolver-window-qt6` and
+`convolver-window-gtk4` (VST3-13). They are built against the build
+machine's Qt 6 and GTK 4 and use the desktop's own: neither toolkit is in
+the package, and `verify_artifact.py` allows each program its toolkit's
+libraries (the policy's `window_programs`) and the plug-in and the tools
+none of them. The window's tests run in the Linux candidate too, with
+Ubuntu 22.04's toolkits.
 
 The macOS installer (`.pkg`) has four payloads, each with a
 permanent receipt identity in

@@ -187,6 +187,25 @@ def validate_policy(policy, source=None):
             raise ValueError(f'{name}: formats must list the plug-in formats shipped, VST3 included')
         if 'au' in formats and platform.get('os') != 'Darwin':
             raise ValueError(f'{name}: only macOS packages can hold the Audio Unit')
+        # VST3-13: the window programs a Linux package holds beside its VST3
+        # library, each with the desktop libraries it may need besides the
+        # system's (its toolkit's, which the package does not hold).
+        programs = platform.get('window_programs', {})
+        if (
+            not isinstance(programs, dict)
+            or (programs and platform.get('os') != 'Linux')
+            or not all(
+                re.fullmatch(r'convolver-window-[a-z0-9]+', program)
+                and isinstance(libraries, list)
+                and libraries
+                and all(isinstance(library, str) and library for library in libraries)
+                for program, libraries in programs.items()
+            )
+        ):
+            raise ValueError(
+                f'{name}: window_programs must give each Linux window program '
+                '(convolver-window-NAME) the desktop libraries it may need'
+            )
         # What a production release needs of this platform (REL-1, jrp's
         # decision of 26 November 2026): whether its packages are signed (on
         # macOS also notarized), and which kinds of production evidence it

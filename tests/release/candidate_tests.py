@@ -106,6 +106,15 @@ class PhaseTests(unittest.TestCase):
             'cmake', Path('src'), Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, platform
         )
         self.assertIn('-DCONVOLVER_RELEASE_CHANNEL=production', command)
+        # VST3-13: the window programs are built only for a platform whose
+        # policy ships them.
+        window = '-DCONVOLVER_BUILD_LINUX_WINDOW=ON'
+        self.assertNotIn(window, command)
+        with_programs = dict(platform, window_programs={'convolver-window-qt6': ['libQt6Widgets.so.6']})
+        command = candidate.configure_command(
+            'cmake', Path('src'), Path('build'), Path('sdk'), Path('prefix'), Path('deps'), policy, with_programs
+        )
+        self.assertIn(window, command)
 
     def test_build_needs_a_new_work_directory(self):
         with self.assertRaisesRegex(ValueError, 'work directory must be new'):
