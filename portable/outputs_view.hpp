@@ -16,16 +16,19 @@
 
 namespace convolver::view {
 
+// What output `c` is called: the user's name, else the filter's or the host's
+// label ("Front left"), else "Out 3".
+std::string speaker_name(const std::vector<HostOutput>& outputs, const HostOutputs& own,
+                         std::size_t c);
+
 struct OutputRow {
     std::size_t output = 0; // From 0, as OutputEdit has it.
-    // What the speaker is called: the user's name, else the filter's or the
-    // host's label ("Front left"), else "Out 3", and then `number` is empty.
-    std::string name;
-    std::string number;   // "Out 3"
-    std::string feed;     // "In 1 delayed 1 frame"; empty without a filter.
-    std::string level;    // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
-    std::string adjusted; // "−3.0 dB, 0.46 ms (22 samples), inverted"; Mute has its box.
-    bool active = false;  // Receiving audio now.
+    std::string name;       // speaker_name()
+    std::string number;     // "Out 3"; empty when that is the name.
+    std::string feed;       // "In 1 delayed 1 frame"; empty without a filter.
+    std::string level;      // "−10.1 dBFS now, peak −3.2 dBFS"; empty before the meters.
+    std::string adjusted;   // "−3.0 dB, 0.46 ms (22 samples), inverted"; Mute has its box.
+    bool active = false;    // Receiving audio now.
     bool muted = false;
     bool soloed = false;
     bool silenced = false; // Another output is soloed and this one is not.

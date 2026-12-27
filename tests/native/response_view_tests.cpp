@@ -3,8 +3,8 @@
 // (portable/response_view.hpp), from analyses of small synthetic filters:
 // the messages before a plot, each view's panels, axes and curves, the
 // legend and the selected speaker, the effective response and its caption,
-// the finding, a decay's plain sentence, the decay times, routing, the
-// cursor, Copy Data, Plot options and the remembered preferences.
+// what is set for each speaker, the finding, a decay's plain sentence, the decay times, routing,
+// the cursor, Copy Data, Plot options and the remembered preferences.
 #include "cases.hpp"
 #include "require.hpp"
 #include "response_fixtures.hpp"
@@ -341,6 +341,137 @@ void source_from_report() {
     require(!s.mix_applies && s.bypass && s.filter_name == "room.cfg" &&
                 s.outputs.at(0).speaker == "Front left" && s.response == r.get(),
             "the rest from the report");
+}
+
+// EDGE-20: a speaker's trim, polarity and delay drawn on the analysis read
+// as an analysis of the same filter with those in its routes and delays.
+void speaker_settings() {
+    Configuration plain;
+    plain.sample_rate = rate;
+    plain.input_channels = 1;
+    plain.output_channels = 2;
+    // Arrives late enough that the Impulse view's start is not cut short,
+    // and echoes, so the phase and the decay are not flat.
+    auto noise = decaying_noise(rate, 0.2, 0.1, -400);
+    noise.insert(noise.begin(), 480, 0.f);
+    plain.paths.push_back({noise, {{0, 1}}, {{0, 1}, {1, 1}}});
+    auto routed = plain;
+    routed.paths[0].outputs[1].gain =
+        static_cast<float>(-std::pow(10.0, -4.5 / 20)); // Trim -4.5 dB, inverted.
+    routed.output_delays = {0, 240};                    // 5 ms
+    const auto r = analyse_response(plain), wanted = analyse_response(routed);
+    auto s = ready(r), as_routed = ready(wanted);
+    s.gain_db = as_routed.gain_db = -3;
+    s.speakers.settings.emplace(2);
+    (*s.speakers.settings)[1] = {"", -4.5, 5, true, false};
+    ResponseChoices ch;
+    ch.output = 1;
+    for (const auto view : {ResponseView::frequency, ResponseView::impulse, ResponseView::phase,
+                            ResponseView::decay}) {
+        ch.view = view;
+        const std::string name = response_view_name(view);
+        const auto a = response_content(s, ch), b = response_content(as_routed, ch);
+        require(a.summary == b.summary && a.finding == b.finding,
+                name + " words: " + a.summary + " / " + b.summary);
+        require(a.panels.size() == b.panels.size(), name + " panels");
+        for (std::size_t n = 0; n < a.panels.size(); ++n) {
+            const auto &pa = a.panels[n], &pb = b.panels[n];
+            require(pa.marks.size() == pb.marks.size(), name + " marks");
+            for (std::size_t m = 0; m < pa.marks.size(); ++m)
+                require(pa.marks[m].text == pb.marks[m].text, pa.marks[m].text);
+            for (std::size_t k = 0; k < pa.curves.size(); ++k) {
+                const auto &ca = pa.curves[k], &cb = pb.curves[k];
+                if (view == ResponseView::decay) { // The points are not at the same frames.
+                    require(ca.x.front() == 0 && std::abs(ca.x.back() - cb.x.back()) < 1e-9,
+                            "the decay's span");
+                    continue;
+                }
+                require(ca.x == cb.x, name + " points");
+                for (std::size_t i = 0; i < ca.y.size(); ++i) {
+                    const double apart = ca.y[i] - cb.y[i];
+                    // Phase is an angle: 180 and -180 degrees are the same.
+                    const double off =
+                        view == ResponseView::phase && n == 0 ? std::remainder(apart, 360) : apart;
+                    require((std::isnan(ca.y[i]) && std::isnan(cb.y[i])) || std::abs(off) < 2e-3,
+                            name + " value " + std::to_string(ca.y[i]) + " for " +
+                                std::to_string(cb.y[i]));
+                    require(view != ResponseView::phase || n != 0 || !(std::abs(ca.y[i]) > 180),
+                            "a phase within its axis");
+                }
+            }
+        }
+    }
+    // The envelope starts as much later as the delay.
+    ch.view = ResponseView::impulse;
+    ch.preferences.impulse = ImpulseScale::whole;
+    const auto whole = response_content(s, ch).panels.at(0);
+    require(whole.curves.back().x.front() == 0.005 && whole.curves.front().x.front() == 0 &&
+                whole.x.to >= 0.215,
+            "the envelope's delay");
+    require(response_content(s, ch).caption ==
+                "As each speaker receives it, with its alignment, at the gain it plays at "
+                "(\u22123.0 dB).",
+            response_content(s, ch).caption);
+    // Filter only leaves all of it out, but the names.
+    (*s.speakers.settings)[1].name = "Left treble";
+    (*s.speakers.settings)[1].muted = true;
+    s.speakers.soloed = {1};
+    ch.preferences.filter_only = true;
+    const auto only = response_content(s, ch);
+    auto unset = ready(r);
+    unset.outputs[1].speaker = "Left treble";
+    const auto as_designed = response_content(unset, ch);
+    require(only.legend == as_designed.legend && only.summary == as_designed.summary &&
+                only.caption == as_designed.caption && copy_data(only) == copy_data(as_designed),
+            "Filter only");
+}
+
+// EDGE-20: a speaker that is not heard stays drawn, faint and named so.
+void silenced_speakers() {
+    const auto r = analyse_response(crossover());
+    auto s = ready(r);
+    s.speakers.settings.emplace(2);
+    (*s.speakers.settings)[1] = {"Tweeter", 0, 0, false, true};
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    ch.output = 1;
+    auto c = response_content(s, ch);
+    require(c.legend[0].note.empty() && c.legend[1].note == "muted" &&
+                c.legend[1].label == "Tweeter",
+            "the legend says muted: " + c.legend[1].note);
+    const auto& curves = c.panels.at(0).curves;
+    require(curves.size() == 2 && curves[1].faint && curves[1].label == "Tweeter (muted)",
+            "drawn faint, though selected: " + curves[1].label);
+    require(c.finding.headline.starts_with("Tweeter (muted): ") &&
+                c.accessible_name.ends_with("Woofer and Tweeter (muted)"),
+            c.finding.headline + " / " + c.accessible_name);
+    require(std::ranges::none_of(c.panels[0].marks,
+                                 [](auto& m) { return m.text.starts_with("Crossover"); }),
+            "no crossover with a speaker that is silent");
+    // Soloed elsewhere; and a mute outlives a solo of the same speaker.
+    s.speakers.soloed = {1};
+    c = response_content(s, ch);
+    require(c.legend[0].note == "not soloed" && c.legend[1].note == "muted" &&
+                c.panels[0].curves[0].label == "Woofer (not soloed)",
+            "not soloed: " + c.legend[0].note);
+    (*s.speakers.settings)[1].muted = false;
+    c = response_content(s, ch);
+    require(c.legend[1].note.empty() && !c.panels[0].curves[1].faint, "the one soloed");
+    // Ten outputs: a silenced one beyond the eight drawn still says why it
+    // is not there.
+    Configuration wide{rate, 1, 10, 0, {}, {}, {}};
+    wide.paths.push_back({{1.f}, {{0, 1}}, {}});
+    for (std::size_t o = 0; o < 10; ++o)
+        wide.paths[0].outputs.push_back({o, 1});
+    const auto many = analyse_response(wide);
+    s = ready(many);
+    s.speakers.settings.emplace(10);
+    (*s.speakers.settings)[8].muted = (*s.speakers.settings)[2].muted = true;
+    ch.output = 0;
+    c = response_content(s, ch);
+    require(c.panels.at(0).curves.size() == 8 && c.legend[2].note == "muted" &&
+                c.legend[8].note == "not drawn: select it to draw it",
+            "among ten: " + c.legend[8].note);
 }
 
 void impulse_view() {
@@ -753,6 +884,8 @@ int main(int argc, char** argv) {
             {"pairs_left_out", pairs_left_out},
             {"decay_sentence", decay_sentence},
             {"source_from_report", source_from_report},
+            {"speaker_settings", speaker_settings},
+            {"silenced_speakers", silenced_speakers},
             {"impulse_view", impulse_view},
             {"phase_view", phase_view},
             {"decay_view", decay_view},

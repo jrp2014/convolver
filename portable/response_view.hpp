@@ -7,10 +7,11 @@
 // panels, curves and marks given here in its own controls, measuring its own
 // text. Control thread only (a window's main thread).
 //
-// Filter banks (EDGE-4) and the Outputs panel (EDGE-20) are not in the
-// window yet, so the effective response is the filter with its routing and
-// the gain it plays at; the overlay, matching and each speaker's trim,
-// delay, polarity, mute and solo join with those steps.
+// The effective response is the filter with its routing, the gain it plays at
+// and each speaker's trim, delay and polarity (EDGE-20); a speaker that is
+// muted, or silent while another is soloed, is drawn faint and says so.
+// Filter banks (EDGE-4) are not in the window yet: the overlay and matching
+// join with them.
 #include "host_report.hpp"
 #include "response.hpp"
 #include "response_worker.hpp"
@@ -120,8 +121,8 @@ struct PlotCurve {
     CurveColour colour = CurveColour::accent;
     std::size_t shade = 0; // Bands: 0 (125 Hz) to 6 (8 kHz).
     LineDash dash = LineDash::solid;
-    double width = 1.5;                // Points.
-    bool faint = false;                // Another speaker is selected: drawn at 40% opacity.
+    double width = 1.5; // Points.
+    bool faint = false; // Another speaker is selected, or this one is silenced: 40% opacity.
     std::optional<std::size_t> output; // The output it is, for a click on it.
     std::vector<double> x, y;          // A NaN y breaks the line.
     bool operator==(const PlotCurve&) const = default;
@@ -152,7 +153,9 @@ struct LegendEntry {
     CurveColour colour = CurveColour::accent;
     LineDash dash = LineDash::solid;
     bool selected = false;
-    std::string note; // "silent"; empty when drawn.
+    // Why it is not drawn ("silent"), or that it is drawn as it would play
+    // but is not heard ("muted", "not soloed"); empty when drawn and heard.
+    std::string note;
     bool operator==(const LegendEntry&) const = default;
 };
 // Whether two legends list the same speakers with the same curves, though
@@ -189,6 +192,7 @@ struct ResponseSource {
     std::string failure;
     std::string filter_name;         // As the window's heading gives it.
     std::vector<HostOutput> outputs; // The report's, for speakers' names.
+    HostOutputs speakers;            // What the instance does with each output (EDGE-20).
     double gain_db = 0;              // The gain the filter plays at.
     bool gain_known = true;          // False while a Gain mode's figure is pending.
     double mix = 1;                  // 0 to 1.

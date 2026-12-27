@@ -19,15 +19,8 @@ bool aligns(const HostOutputSettings& s) {
 std::string number_name(std::size_t c) {
     return "Out " + std::to_string(c + 1);
 }
-// The filter's or the host's label for output `c`; empty for none.
-std::string label_of(const HostWindowFacts& facts, std::size_t c) {
-    return c < facts.outputs.size() ? facts.outputs[c].speaker : std::string();
-}
 std::string speaker_name(const HostWindowFacts& facts, std::size_t c) {
-    if (auto own = setting_of(facts.speaker_settings, c).name; !own.empty())
-        return own;
-    auto label = label_of(facts, c);
-    return label.empty() ? number_name(c) : label;
+    return view::speaker_name(facts.outputs, facts.speaker_settings, c);
 }
 // "Left treble", "Left treble and Out 6", "Left treble, Out 6 and Out 7".
 std::string listed(const std::vector<std::string>& names) {
@@ -60,6 +53,13 @@ TypedOutput checked(OutputEdit edit) {
     return {std::move(edit), {}};
 }
 } // namespace
+
+std::string speaker_name(const std::vector<HostOutput>& outputs, const HostOutputs& own,
+                         std::size_t c) {
+    if (auto name = setting_of(own, c).name; !name.empty())
+        return name;
+    return c < outputs.size() && !outputs[c].speaker.empty() ? outputs[c].speaker : number_name(c);
+}
 
 OutputsContent outputs_content(const HostWindowFacts& facts, const OutputMeterContent& meters) {
     OutputsContent content;
