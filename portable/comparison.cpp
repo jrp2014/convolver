@@ -1,57 +1,78 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "comparison.hpp"
-#include "denormals.hpp"
-#include "engine_access.hpp"
 #include "routed_kernels.hpp"
+#include "third_party/ooura/fftsg_double.hpp"
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <complex>
-#include <functional>
 #include <numbers>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 namespace convolver {
 namespace {
 using Complex = std::complex<double>;
-// The two 48 kHz sections from tests/native/benchmarks/auto_gain.py,
-// evaluated at the same physical frequencies for every input rate.
-double pink_weight(double hz) {
-    const auto z = std::polar(1., -2 * std::numbers::pi * hz / 48000.);
-    const auto shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z * z) /
-                       (1. - 1.69065929318241 * z + 0.73248077421585 * z * z);
-    const auto high =
-        (1. - 2. * z + z * z) / (1. - 1.99004745483398 * z + 0.99007225036621 * z * z);
-    return std::norm(shelf * high) / hz;
-}
-// Control-side radix-2 transform. Keep the analysis in double precision
-// even when the engine uses a platform's single-precision FFT.
-void spectrum(std::span<Complex> a) {
-    for (std::size_t i = 1, j = 0; i < a.size(); ++i) {
-        auto bit = a.size() / 2;
-        while (j & bit) {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if (i < j)
-            std::swap(a[i], a[j]);
+// In double precision, whatever transform the engine uses.
+class Transform {
+  public:
+    explicit Transform(std::size_t points) : table_(points / 2 + 1) {
+        for (std::size_t n = 1; n < points; n *= 4)
+            order_.resize(order_.size() * 2);
     }
-    for (std::size_t half = 1; half < a.size(); half *= 2) {
-        const auto step = std::polar(1., -std::numbers::pi / static_cast<double>(half));
-        for (std::size_t i = 0; i < a.size(); i += 2 * half) {
-            Complex phase = 1;
-            for (std::size_t k = i; k < i + half; ++k) {
-                auto odd = a[k + half] * phase;
-                a[k + half] = a[k] - odd;
-                a[k] += odd;
-                phase *= step;
-            }
-        }
+    void forward(std::span<Complex> a) {
+        run(a, -1);
     }
+    void inverse(std::span<Complex> a) {
+        run(a, 1);
+    } // Not scaled.
+
+  private:
+    void run(std::span<Complex> a, int sign) {
+        // std::complex is laid out as two doubles.
+        detail::ooura_double::cdft(static_cast<int>(2 * a.size()), sign,
+                                   reinterpret_cast<double*>(a.data()), order_.data(),
+                                   table_.data());
+    }
+    std::vector<int> order_ = std::vector<int>(4);
+    std::vector<double> table_;
+};
+// cos and sin of `angle` times 0, 1, 2 and so on, by rotation, exact again
+// every 1,024 steps.
+class Phasor {
+  public:
+    explicit Phasor(double angle, double start = 0)
+        : angle_(angle), start_(start), step_(std::polar(1., angle)), now_(std::polar(1., start)) {}
+    Complex next() {
+        const auto z = now_;
+        if (++count_ % 1024 == 0)
+            now_ = std::polar(1., start_ + angle_ * static_cast<double>(count_));
+        else // Written out: a std::complex product checks for infinities.
+            now_ = {z.real() * step_.real() - z.imag() * step_.imag(),
+                    z.real() * step_.imag() + z.imag() * step_.real()};
+        return z;
+    }
+
+  private:
+    double angle_, start_;
+    Complex step_, now_;
+    std::size_t count_ = 0;
+};
+constexpr double low_hz = 20, high_hz = 20000;
+// BS.1770's K weighting as a power: its two 48 kHz sections at the same
+// physical frequencies for every input rate, from the cosine there.
+constexpr double k_omega = 2 * std::numbers::pi / 48000;
+double k_power(double c) {
+    // |b0 + b1/z + b2/z^2|^2 on the unit circle.
+    const auto power = [c](double b0, double b1, double b2) {
+        const double even = b1 + (b0 + b2) * c, odd = b0 - b2;
+        return even * even + odd * odd * (1 - c * c);
+    };
+    return power(1.53512485958697, -2.69169618940638, 1.19839281085285) /
+           power(1, -1.69065929318241, 0.73248077421585) * power(1, -2, 1) /
+           power(1, -1.99004745483398, 0.99007225036621);
 }
-constexpr std::size_t chunk = 256;
-// Provisional, independent of the bank's total prepared memory. Includes
-// output rings and recent inputs, even on a switch back to a used slot.
-constexpr std::size_t max_reset_bytes = 1u << 20;
 } // namespace
 
 std::optional<double> pink_level_db(const Configuration& c) {
@@ -64,183 +85,164 @@ std::optional<double> pink_level_db(const Configuration& c) {
     for (const auto& p : c.paths)
         length = std::max(length, p.impulse.size() * 2);
     const auto n = std::bit_ceil(length);
-    // Keep the original N-point grid and bound the FFT and weights
-    // together to 40 MiB plus one double. For long responses evaluate
-    // interleaved groups of bins, without cutting the impulse into
-    // independent windows (which would lose interference between taps).
-    const auto size = std::min<std::size_t>(n, 1u << 21);
+    // For long responses evaluate interleaved groups of bins, to bound the
+    // memory without cutting the impulse into independent windows (which
+    // would lose interference between taps).
+    const auto size = std::min<std::size_t>(n, std::size_t{1} << 20);
     const auto groups = n / size;
+    Transform transform(size);
     std::vector<Complex> data(size);
-    std::vector<double> weights(size / 2 + 1);
+    std::vector<double> weights(size);
     double reference = 0, power = 0;
     for (std::size_t r = 0; r < groups; ++r) {
-        // Only group zero includes Nyquist. Other groups start above DC.
-        const auto bins = size / 2 + (r == 0 ? 1u : 0u);
-        for (std::size_t k = 0; k < bins; ++k) {
-            const auto bin = k * groups + r;
-            const double hz = static_cast<double>(bin) * c.sample_rate / static_cast<double>(n);
-            weights[k] = hz >= 20 && hz <= 20000 ? pink_weight(hz) : 0.;
-            reference += weights[k];
+        // Bin k is at r + groups * k, and those past the middle at the
+        // negative frequency.
+        const double spacing = static_cast<double>(c.sample_rate) / static_cast<double>(size);
+        const double offset = static_cast<double>(r) * c.sample_rate / static_cast<double>(n);
+        Phasor up(k_omega * spacing, k_omega * offset),
+            down(k_omega * spacing, k_omega * (spacing - offset));
+        const auto weight = [&](double hz, Phasor& at) {
+            const double cosine = at.next().real();
+            const double w = hz >= low_hz && hz <= high_hz ? k_power(cosine) / hz : 0;
+            reference += w;
+            return w;
+        };
+        for (std::size_t k = 0; k < size / 2; ++k) {
+            const double from = static_cast<double>(k) * spacing;
+            weights[k] = weight(from + offset, up);
+            weights[size - 1 - k] = weight(from + spacing - offset, down);
         }
         // X[r + groups*k] is bin k of the size-point transform after
         // rotating tap i by -2 pi r i / N and summing indices modulo size.
         const double angle =
             -2 * std::numbers::pi * static_cast<double>(r) / static_cast<double>(n);
-        const auto step = std::polar(1., angle);
+        // Two real responses at a time, as the parts of a complex one: over
+        // the whole circle, whose weights are the same at f and -f, the
+        // power of the sum is the sum of the powers.
+        bool second = false;
+        const auto add_power = [&] {
+            transform.forward(data);
+            for (std::size_t k = 0; k < size; ++k)
+                power += weights[k] * std::norm(data[k]);
+        };
         detail::visit_kernels(c, [&](std::size_t, std::size_t, std::size_t count, const auto& tap) {
-            if (r == 0 && count <= size) {
-                for (std::size_t i = 0; i < count; ++i)
-                    data[i] = tap(i);
-                std::fill(data.begin() + static_cast<std::ptrdiff_t>(count), data.end(), Complex{});
-            } else {
-                std::fill(data.begin(), data.end(), Complex{});
-                Complex phase = 1;
-                for (std::size_t i = 0; i < count; ++i) {
-                    // Restart periodically to bound phase drift on long filters.
-                    if (i % 2048 == 0)
-                        phase = std::polar(1., angle * static_cast<double>(i));
-                    data[i & (size - 1)] += phase * tap(i);
-                    phase *= step;
-                }
-            }
-            spectrum(data);
+            if (!second)
+                std::ranges::fill(data, Complex{});
             // Coherent sum within a pair, independent inputs and equally
             // weighted outputs across pairs. Channel delays affect only phase.
-            for (std::size_t k = 0; k < bins; ++k)
-                power += weights[k] * std::norm(data[k]);
+            Phasor turn(angle, second ? std::numbers::pi / 2 : 0);
+            for (std::size_t i = 0; i < count; ++i)
+                data[i & (size - 1)] += tap(i) * turn.next();
+            if (second)
+                add_power();
+            second = !second;
         });
+        if (second)
+            add_power();
     }
     if (power < reference * 1e-10)
         return std::nullopt;
     return 10 * std::log10(power / reference);
 }
 
-PreparedComparison::PreparedComparison(std::span<const ComparisonFilter> filters, bool match,
-                                       std::size_t partner)
-    : partner_(partner) {
-    if (filters.size() < 2 || filters.size() > 8)
-        throw std::invalid_argument("Comparison needs two to eight filters");
-    if (!partner || partner >= filters.size())
-        throw std::invalid_argument("Invalid comparison partner");
-    const auto& first = filters.front().filter;
-    std::size_t budget = 256u << 20;
-    for (const auto& [c, gain] : filters) {
-        if (c.sample_rate != first.sample_rate || c.input_channels != first.input_channels ||
-            c.output_channels != first.output_channels || c.channel_mask != first.channel_mask ||
-            !std::isfinite(gain))
-            throw std::invalid_argument("Incompatible comparison filter");
-        const auto bytes = analyze_configuration(c).accounted_buffer_bytes;
-        if (bytes > budget)
-            throw std::length_error("Comparison exceeds the prepared buffer budget");
-        budget -= bytes;
-    }
-    fade_frames_ = std::max<std::size_t>(
-        1, (static_cast<std::size_t>(first.sample_rate) * 256 + 24000) / 48000);
-    scratch_.resize(chunk * first.output_channels);
-    double quietest = std::numeric_limits<double>::infinity();
-    for (const auto& [c, gain] : filters) {
-        auto level = match ? pink_level_db(c) : std::nullopt;
-        if (level) {
-            *level += gain;
-            quietest = std::min(quietest, *level);
-        }
-        slots_.push_back({Engine(c), level, gain});
-        // A bank of two never resets an engine on the audio thread.
-        if (filters.size() > 2 &&
-            detail::EngineAccess::reset_bytes(slots_.back().engine) > max_reset_bytes)
-            throw std::length_error("Comparison exceeds the switch reset budget");
-    }
-    for (auto& slot : slots_) {
-        if (slot.offset)
-            slot.offset = quietest - *slot.offset;
-        slot.gain = std::pow(10., (slot.gain + slot.offset.value_or(0)) / 20);
-        if (!std::isfinite(slot.gain) || slot.gain > std::numeric_limits<float>::max())
-            throw std::invalid_argument("Gain outside the comparison range");
-    }
-}
-std::optional<double> PreparedComparison::offset_db(std::size_t slot) const {
-    return slots_.at(slot).offset;
-}
-bool PreparedComparison::compare_with(std::size_t slot) noexcept {
-    if (slot >= slots_.size() || slot == active_ || fading_)
-        return false;
-    requested_ = slot;
-    play_requested_ = false;
-    return true;
-}
-bool PreparedComparison::select(std::size_t slot) noexcept {
-    if (slot >= slots_.size())
-        return false;
-    requested_ = slot;
-    play_requested_ = true;
-    return true;
-}
-bool PreparedComparison::process(std::span<const float> in, std::span<float> out,
-                                 std::size_t frames) noexcept {
-    const auto inputs = slots_[0].engine.input_channels(),
-               outputs = slots_[0].engine.output_channels();
-    if ((!in.empty() && frames > in.size() / inputs) || frames > out.size() / outputs)
-        return false;
-    if (frames && !in.empty()) {
-        // Check the whole request first. A write in one chunk could
-        // overwrite the input of a later chunk.
-        const auto src = in.first(frames * inputs);
-        const auto dst = out.first(frames * outputs);
-        const std::less<const float*> before;
-        if ((before(src.data(), dst.data() + dst.size()) &&
-             before(dst.data(), src.data() + src.size())) ||
-            !std::ranges::all_of(src, detail::finite_sample))
-            return false;
-    }
-    while (frames) {
-        // Only replacing the partner loses history. Coalesce requests
-        // before touching either engine, and never interrupt a fade.
-        if (!fading_ && requested_ != active_) {
-            if (requested_ != partner_) {
-                partner_ = requested_;
-                auto& incoming = slots_[partner_].engine;
-                incoming.reset();
-                warm_remaining_ = incoming.tail_frames();
-            }
-            fading_ = play_requested_ && !warm_remaining_;
-        }
-        auto count = std::min(frames, chunk);
-        if (warm_remaining_)
-            count = std::min(count, warm_remaining_);
-        else if (fading_)
-            count = std::min(count, fade_frames_ - position_);
-        auto src = in.empty() ? in : in.first(count * inputs);
-        auto dst = out.first(count * outputs);
-        auto& a = slots_[active_];
-        auto& b = slots_[partner_];
-        detail::EngineAccess::process_interleaved_checked(a.engine, src, dst, count);
-        detail::EngineAccess::process_interleaved_checked(b.engine, src, scratch_, count);
-        for (std::size_t f = 0; f < count; ++f) {
-            const double mix =
-                fading_ ? static_cast<double>(++position_) / static_cast<double>(fade_frames_) : 0.;
-            for (std::size_t ch = 0; ch < outputs; ++ch) {
-                auto i = f * outputs + ch;
-                double value = dst[i] * a.gain;
-                if (fading_)
-                    value = std::lerp(value, scratch_[i] * b.gain, mix);
-                dst[i] = static_cast<float>(value);
+std::optional<std::ptrdiff_t> lag_frames(const Configuration& first, const Configuration& other) {
+    validate_configuration(first);
+    validate_configuration(other);
+    if (first.sample_rate != other.sample_rate || first.input_channels != other.input_channels ||
+        first.output_channels != other.output_channels)
+        throw std::invalid_argument("Filters at different rates or for different channels");
+    const auto delay = [](const Configuration& c, std::size_t o, std::size_t i) {
+        return (c.input_delays.empty() ? 0 : c.input_delays[i]) +
+               (c.output_delays.empty() ? 0 : c.output_delays[o]);
+    };
+    // Where each has its largest sample, over the routes they share. The two
+    // can belong to different drivers or echoes, so this only places the
+    // window that is searched, a second either way.
+    std::vector<double> kernel, others;
+    struct Peak {
+        double size = 0;
+        std::size_t at = 0, length = 0;
+    } a, b;
+    const auto each_route = [&](auto&& use) {
+        for (std::size_t o = 0; o < first.output_channels; ++o)
+            for (std::size_t i = 0; i < first.input_channels; ++i)
+                detail::visit_kernel(first, o, i, kernel, [&](std::size_t n, const auto& x) {
+                    detail::visit_kernel(other, o, i, others, [&](std::size_t m, const auto& y) {
+                        use(delay(first, o, i), n, x, delay(other, o, i), m, y);
+                    });
+                });
+    };
+    const auto look = [](Peak& peak, std::size_t late, std::size_t n, const auto& tap) {
+        for (std::size_t i = 0; i < n; ++i)
+            if (const double size = std::abs(tap(i)); size > peak.size)
+                peak = {size, late + i, peak.length};
+        peak.length = std::max(peak.length, late + n);
+    };
+    each_route([&](std::size_t da, std::size_t n, const auto& x, std::size_t db, std::size_t m,
+                   const auto& y) {
+        look(a, da, n, x);
+        look(b, db, m, y);
+    });
+    if (a.size == 0 || b.size == 0)
+        return std::nullopt;
+    const auto rate = static_cast<std::size_t>(first.sample_rate);
+    const auto reach = std::clamp(a.length + b.length, rate / 8 + 1, rate);
+    const auto centre = static_cast<std::ptrdiff_t>(b.at) - static_cast<std::ptrdiff_t>(a.at);
+    // A block of the first against the part of the other that is at most
+    // `reach` from the centre lag. Every block's products are for the same
+    // lags, so they add up before the one transform back.
+    const auto size = std::bit_ceil(4 * reach), block = size - 2 * reach;
+    Transform transform(size);
+    std::vector<Complex> data(size), sum(size);
+    each_route([&](std::size_t da, std::size_t n, const auto& x, std::size_t db, std::size_t m,
+                   const auto& y) {
+        for (std::size_t from = 0; from < n; from += block) {
+            std::ranges::fill(data, Complex{});
+            // As one complex transform, x the real part and y the other.
+            const auto to = std::min(n, from + block);
+            for (auto i = from; i < to; ++i)
+                data[i - from].real(x(i));
+            // y's tap at data[0]: `reach` before the centre lag.
+            const auto start = static_cast<std::ptrdiff_t>(from + da) + centre -
+                               static_cast<std::ptrdiff_t>(reach + db);
+            const auto end =
+                std::min(static_cast<std::ptrdiff_t>(m), start + static_cast<std::ptrdiff_t>(size));
+            if (end <= std::max<std::ptrdiff_t>(start, 0))
+                continue;
+            for (auto i = std::max<std::ptrdiff_t>(start, 0); i < end; ++i)
+                data[static_cast<std::size_t>(i - start)].imag(y(static_cast<std::size_t>(i)));
+            transform.forward(data);
+            for (std::size_t k = 0; k < size; ++k) {
+                const auto z = data[k], w = std::conj(data[(size - k) & (size - 1)]);
+                const auto xk = z + w, yk = Complex{(z - w).imag(), -(z - w).real()};
+                sum[k] += Complex{xk.real() * yk.real() + xk.imag() * yk.imag(),
+                                  xk.real() * yk.imag() - xk.imag() * yk.real()};
             }
         }
-        if (warm_remaining_) {
-            warm_remaining_ -= count;
-            // Commit at the exact boundary, including when the next
-            // callback brings a request on the first frame of the fade.
-            fading_ = !warm_remaining_ && play_requested_ && requested_ == partner_;
-        } else if (position_ == fade_frames_) {
-            std::swap(active_, partner_);
-            position_ = 0;
-            fading_ = false;
-        }
-        if (!in.empty())
-            in = in.subspan(src.size());
-        out = out.subspan(dst.size());
-        frames -= count;
+    });
+    const double spacing = static_cast<double>(rate) / static_cast<double>(size);
+    Phasor at(k_omega * spacing);
+    for (std::size_t k = 0; k <= size / 2; ++k) {
+        const double hz = static_cast<double>(k) * spacing, cosine = at.next().real();
+        const double w = hz >= low_hz && hz <= high_hz ? k_power(cosine) : 0;
+        sum[k] *= w;
+        if (k && k < size / 2)
+            sum[size - k] *= w;
     }
-    return true;
+    transform.inverse(sum);
+    // The lag of largest size, the one nearest none of several as large.
+    double best = 0;
+    std::ptrdiff_t lag = 0;
+    for (std::size_t i = 0; i <= 2 * reach; ++i) {
+        const auto candidate =
+            centre + static_cast<std::ptrdiff_t>(i) - static_cast<std::ptrdiff_t>(reach);
+        const double value = std::abs(sum[i].real());
+        if (value > best * (1 + 1e-9) ||
+            (value > best * (1 - 1e-9) && std::abs(candidate) < std::abs(lag))) {
+            best = std::max(best, value);
+            lag = candidate;
+        }
+    }
+    return lag;
 }
 } // namespace convolver

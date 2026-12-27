@@ -4,6 +4,7 @@
 // interrupted, one for each filter, joined by a crossfade where a switch
 // belongs, at several callback sizes. Nothing allocates on the audio thread.
 #include "cases.hpp"
+#include "comparison.hpp"
 #include "convolver/host.hpp"
 #include "uninterrupted.hpp"
 #include <algorithm>
@@ -300,6 +301,72 @@ void matched_levels() {
     settled(host, 1, .3f, "beside a filter without a gain");
 }
 
+// By the loudness worked out from the filters, a mono filter, a stereo or
+// wider one and No filter are heard equally loud on 1, 2 and 6 channels. The
+// taps are single, so the power that comes out is the loudness.
+void matched_by_loudness() {
+    for (const std::size_t n : {std::size_t{1}, std::size_t{2}, std::size_t{6}}) {
+        Configuration one = mono({.5f}), each = mono({}), none = mono({1.f});
+        each.input_channels = each.output_channels = n;
+        each.paths.clear();
+        for (std::size_t i = 0; i < n; ++i)
+            each.paths.push_back(
+                {{0.f, .9f / static_cast<float>(i + 1)}, {{i, 1}}, {{n - 1 - i, 1}}});
+        std::array<HostPlayback, 3> sides{filter_playback(one), filter_playback(each),
+                                          filter_playback(none)};
+        for (const std::size_t mono_side : {0u, 2u})
+            sides[mono_side].each_channel = n;
+        sides[0].level_db = *pink_level_db(one) + channels_level_db(n);
+        sides[1].level_db = pink_level_db(each);
+        sides[2].level_db = channels_level_db(n);
+        sides[2].plain = sides[2].unfiltered = true;
+        const auto power = [&](HostProcessor& host, std::size_t slot) {
+            host.select(slot);
+            std::vector<float> in(4096 * n, .5f), out(4096 * n);
+            std::vector<const float*> inputs;
+            std::vector<float*> outputs;
+            for (std::size_t i = 0; i < n; ++i) {
+                inputs.push_back(in.data() + i * 4096);
+                outputs.push_back(out.data() + i * 4096);
+            }
+            require(host.process(inputs, outputs, 4096), "refused");
+            double sum = 0;
+            for (const auto* channel : outputs)
+                sum += std::pow(double(channel[4095]), 2);
+            return sum;
+        };
+        for (std::size_t a = 0; a < 3; ++a)
+            for (std::size_t b = 0; b < 3; ++b) {
+                HostProcessor host(sides[a], 4096);
+                const double before = power(host, 0);
+                host.set_match_levels(true);
+                host.replace(sides[b], 1);
+                const double first = power(host, 0), second = power(host, 1);
+                require(std::abs(10 * std::log10(first / second)) < 1e-4 &&
+                            first <= before * (1 + 1e-6),
+                        "filters with different channels are not matched");
+            }
+    }
+}
+
+// Nothing is played any more, and the switch still brings the other filter's
+// tail, on the output it belongs to; the end of a longer one is heard too.
+void after_the_music() {
+    const auto a = decay(300, 2);
+    auto b = decay(5000, 3);
+    b.output_delays = {1000};
+    auto input = noise(12000);
+    std::fill(input.begin() + 2000, input.end(), 0.f);
+    const auto pa = uninterrupted({a}, input), pb = uninterrupted({b}, input);
+    for (const auto callback : callbacks)
+        for (const std::size_t at : {std::size_t{2100}, std::size_t{4000}, std::size_t{7900}}) {
+            HostProcessor host(filter_playback(a), callback);
+            host.replace(playback(b), 1);
+            close(play(host, input, callback, {selected(at, 1)}), in_turn(pa, {{at, pb}}),
+                  "a switch in the tail");
+        }
+}
+
 // No filter as a side: Gain, Gain mode and Mix leave it alone, matching does
 // not, and "Never play unfiltered sound" silences it.
 void no_filter() {
@@ -509,6 +576,8 @@ int main(int argc, char** argv) {
                                          {"replaced_beside_another", replaced_beside_another},
                                          {"pair_restored", pair_restored},
                                          {"matched_levels", matched_levels},
+                                         {"matched_by_loudness", matched_by_loudness},
+                                         {"after_the_music", after_the_music},
                                          {"no_filter", no_filter},
                                          {"with_the_rest", with_the_rest},
                                          {"any_order", any_order}},

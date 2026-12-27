@@ -1335,6 +1335,9 @@ One filter alone runs one engine, and its output is unchanged.
   Gain mode and Mix, and is silent while unfiltered sound may not play.
 - **Match timing** (`HostPlayback::delay_frames`) is a delay of the filter's
   outputs, so changing it replaces that filter.
+- **Slot 1's schedule of large blocks** is half a period from slot 0's, so
+  the pair's largest work is not in one callback (PERF-55). Its output
+  differs from the same filter's in slot 0 by float rounding only.
 
 ### Settings during a wait
 

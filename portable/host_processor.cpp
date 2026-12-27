@@ -292,7 +292,7 @@ struct HostProcessor::Impl {
         // PLUG-23: the engine has the filter's inputs; when the host has
         // more, process() gives it only the filter's (PERF-56: no widened
         // copy of the configuration).
-        // PERF-55: every engine of one processor has the same stagger.
+        // PERF-55: the engines of one slot have the same stagger.
         // `c`: the filter of `p` as it plays (with_played()).
         Prepared(const Configuration& c, const HostPlayback& p, std::size_t block,
                  std::uint64_t instance)
@@ -865,7 +865,10 @@ struct HostProcessor::Impl {
             throw std::invalid_argument("replacement must preserve sample rate and channels");
         if (slot >= slots.size())
             throw std::invalid_argument("a processor plays two filters at most");
-        auto prepared = std::make_unique<Prepared>(c, p, block, instance.number);
+        // Slot 1 is half a period of the schedule from slot 0 (72 times the
+        // golden ratio is 0.4984 past a whole number), so that a pair does not
+        // do the largest work of both engines in one callback.
+        auto prepared = std::make_unique<Prepared>(c, p, block, instance.number + (slot ? 72 : 0));
         prepared->slot = slot;
         return prepared;
     }

@@ -193,7 +193,9 @@ and preserves its
   matching, Blind mode and an uncorrected-reference slot (also solving
   level-matched comparison against bypass), switched with the crossfade from
   the window, host automation and program lists (VST3-2). A filter replaced
-  during playback already waits until it can play without a gap.
+  during playback already waits until it can play without a gap, and the
+  engine can hold two filters, matched in level and time, for the plug-ins
+  to use.
   **Remains:** "plays in 1.4 s" beside its name in the windows, the bank's
   window, host switching, saving a bank (the CNVS 7 codec is built, and no
   plug-in uses it yet), automation, blind mode, Clip-safe qualification and meeting load limits for matched 30 s pairs.

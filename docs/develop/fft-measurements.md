@@ -149,6 +149,57 @@ Contents: [continuous A/B comparison](#continuous-ab-comparison) ·
 
 ## Continuous A/B comparison
 
+Two filters in one `HostProcessor` cost about twice one. On 27 December 2026
+on a Linux cloud machine (Xeon at 2.1 GHz, FFTW, Clang 23), 64-frame
+callbacks at 48 kHz, 1,333 µs available, took these microseconds
+([raw results](../benchmarks/2026-12-27-edge4-pair.csv); means and 99th
+percentiles are medians of six runs, or twelve for one filter).
+
+| Filter | One mean / p99 | Pair mean / p99 | Pair p99, both schedules together |
+| --- | ---: | ---: | ---: |
+| Stereo correction | 6.5 / 28 | 13.2 / 51 | 53 |
+| Crossover, 2 in and 6 out | 15.9 / 50 | 31.5 / 74 | 82 |
+| Eight independent channels | 26.6 / 65 | 54.6 / 100 | 109 |
+| 8 × 8 matrix, 64 paths | 188.5 / 259 | 403.8 / 503 | 478 |
+| Stereo reverb, 10 s | 9.0 / 71 | 19.7 / 98 | 167 |
+| Stereo reverb, 30 s | 16.8 / 83 | 42.9 / 132 | 179 |
+| True stereo reverb, 30 s | 33.2 / 97 | 78.5 / 157 | 214 |
+
+The second filter's schedule of large blocks is half a period from the
+first's, so that they do not both do their largest work in one callback. The
+last column is without that: it helps long filters and makes no clear
+difference to the rest. The machine is shared, so single maxima say little:
+of 245,760 timed calls, four went over their period, two with one filter and
+one with two, in the 8 × 8 matrix, and one in the eight channels.
+
+Loading a second filter also finds each filter's loudness and the
+difference in time between the two
+([raw times](../benchmarks/2026-12-27-edge4-comparing.csv), same machine).
+Medians in milliseconds:
+
+| Filter | Loudness of one | Difference in time |
+| --- | ---: | ---: |
+| Stereo correction | 3 | 12 |
+| Eight independent channels | 8 | 34 |
+| 8 × 8 matrix, 64 paths | 56 | 238 |
+| Stereo reverb, 10 s | 29 | 36 |
+| Stereo reverb, 30 s | 132 | 100 |
+| True stereo reverb, 30 s | 234 | 184 |
+
+The loudness takes about a quarter of what the prototype's did (504 and
+871 ms for the last two rows on this machine), with the same figure within
+0.0000000001 dB and 28 MiB of working memory at most. A filter of 16,777,216
+taps took 2.0 s. The time difference is found in blocks, so its memory does
+not grow with the filters.
+
+To repeat, build `convolver_comparison_benchmark` as below, and run it with
+no argument for the first table or `--prepare` for the second.
+
+### The prototype on a Mac
+
+These are the measurements of the private prototype that `HostProcessor`
+replaced; the benchmark now drives `HostProcessor`.
+
 On 20 December 2026, on an Apple M5 Max with AppleClang 21 and Accelerate,
 the private comparison processor took 2.00 to 2.07 times as long per
 callback as a single engine. Both filters run even between selections.
@@ -178,7 +229,7 @@ host scheduling, plug-in overhead and preparation. They cannot establish
 how many instances will meet a host deadline. Matching was off because
 the prototype at that time could match only up to 1,048,576 taps.
 
-The [benchmark](../../tests/native/benchmarks/comparison.cpp) uses
+The [benchmark](../../tests/native/benchmarks/comparison.cpp) used, and uses,
 distinct seeded noise for the two filters. Corrections, crossover and
 matrix have 65,536 taps per path. Reverbs use decaying noise, with
 two paths for stereo and four for true stereo. Each engine processes
@@ -187,7 +238,7 @@ the order of the single engine and pair each round, processes 262,144
 frames per run and switches the pair every 8,192 frames, including the
 5.33 ms fades. It checks for nonfinite output outside the timer.
 
-To repeat on a Mac with Accelerate, from the repository root, run
+To build and run it on a Mac with Accelerate, from the repository root:
 
 ```sh
 cmake -S . -B build-pair -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_BENCHMARKS=ON
@@ -209,8 +260,7 @@ Each cell gives the median and maximum in milliseconds for five fresh
 constructions from the same in-memory filters as above. The timer includes
 validation, matching when on, and preparing both engines. It excludes file
 I/O, destruction, plug-in work and playback. Matching runs first in round
-zero and the order alternates. To repeat the first two rows with the
-Release build above, run `build-pair/convolver_comparison_benchmark --prepare`.
+zero and the order alternates.
 
 | Method | Stereo median / max (ms) | True stereo median / max (ms) |
 | --- | ---: | ---: |
@@ -246,9 +296,9 @@ For each K section the faster weights used the squared magnitude of
 on these two pairs. Ooura used about 64 MiB per analysis for the
 transform, weights and work tables, or 128 MiB for two at once.
 
-The serial Ooura experiment with real power ratios leaves about 67 ms
-after the slowest true-stereo preparation. Test that first with a fixed
-scratch budget and the grouped calculation for larger grids. A full
+The serial Ooura experiment with real power ratios, now adopted with a
+fixed scratch budget, left about 67 ms after the slowest true-stereo
+preparation. A full
 [load-timing test](load-timing.md) must include all work holding the host
 thread, up to 250 ms for 30 s, and check for late callbacks and calls over
 half a period during loading. These measurements cannot qualify a host.

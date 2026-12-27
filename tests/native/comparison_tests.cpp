@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "audio_thread_allocation.hpp"
 #include "cases.hpp"
 #include "comparison.hpp"
 #include "require.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
+#include <cstddef>
+#include <iostream>
 #include <numbers>
-#include <span>
+#include <random>
+#include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 using namespace convolver;
 namespace {
@@ -30,6 +33,15 @@ void loudness() {
     c.paths[1].outputs[0].channel = 1;
     require(std::abs(*pink_level_db(c) + 10 * std::log10(2.)) < 1e-8, "equally weighted outputs");
     require(!pink_level_db(mono(.000001f)), "silent level");
+    // One filter on each of n channels, and three responses at a time.
+    for (const std::size_t n : {1u, 2u, 3u, 6u}) {
+        Configuration each{48000, n, n, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < n; ++i)
+            each.paths.push_back({{.5f}, {{i, 1}}, {{i, 1}}});
+        require(std::abs(*pink_level_db(each) - *pink_level_db(mono(.5f)) - channels_level_db(n)) <
+                    1e-9,
+                "a filter on each channel");
+    }
 }
 double k_power(double omega) {
     const auto power = [&](double a, double b, double d) {
@@ -61,7 +73,7 @@ void direct() {
         require(error < .01, "pink-noise oracle");
     }
 }
-void long_matching() {
+void long_level() {
     // A 1 ms comb and the same comb at twice the level at the very
     // end of a 30 s reverb. Delay changes phase only. Losing the end
     // makes the second filter silent. Ignoring interference between
@@ -73,13 +85,12 @@ void long_matching() {
     taps.resize(30 * 48000);
     taps[taps.size() - 49] = .5f;
     taps.back() = -.5f;
-    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
-    PreparedComparison bank(filters, true);
-    require(bank.offset_db(0) == 0 && bank.offset_db(1).has_value(), "lost the long filter");
+    const auto short_level = pink_level_db(a), long_level = pink_level_db(b);
+    require(short_level && long_level, "lost the long filter");
     // As in direct(), the short and long grids approximate the same integral.
-    const double error = std::abs(*bank.offset_db(1) + 20 * std::log10(2.));
-    std::cout << "30 s delayed comb, matching error " << error << " dB\n";
-    require(error < .01, "30 s matching changed the comb level");
+    const double error = std::abs(*long_level - *short_level - 20 * std::log10(2.));
+    std::cout << "30 s delayed comb, level error " << error << " dB\n";
+    require(error < .01, "the end of a 30 s response changed the comb level");
 }
 void folded_comb() {
     // The taps are one FFT buffer apart. Folding without the phase
@@ -132,318 +143,147 @@ void rotation_direction() {
     std::cout << "96 kHz quarter-spaced comb, level error " << error << " dB\n";
     require(error < 1e-8, "long comb's bins rotated the wrong way");
 }
-void matching() {
-    auto a = mono(.25f), b = mono(.5f), silent = mono(0);
-    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {silent}}};
-    PreparedComparison bank(filters, true);
-    require(bank.offset_db(0) == 0 && !bank.offset_db(2), "quietest or silent adjustment");
-    require(std::abs(*bank.offset_db(1) + 20 * std::log10(2.)) < 1e-8, "loud filter");
-    std::array<float, 513> in{}, out{};
-    in.fill(1);
-    require(bank.select(1) && !bank.select(3), "selection");
-    require(bank.process(in, out, in.size()), "matched render");
-    for (auto sample : out)
-        require(sample == .25f, "matched fade changed level");
-    filters[1].gain_db = -12;
-    PreparedComparison cut(filters, true);
-    require(cut.offset_db(1) == 0 && *cut.offset_db(0) < -5.97, "effective gain ignored");
-    PreparedComparison off(filters);
-    require(!off.offset_db(0) && !off.offset_db(1), "matching should start off");
-    require(!off.process(in, out, in.size() + 1), "short buffers");
-    b.sample_rate = 44100;
-    try {
-        PreparedComparison invalid(filters);
-    } catch (const std::invalid_argument&) {
-        return;
-    }
-    require(false, "accepted different rates");
+// The lag of filters whose arrival is known by construction.
+Configuration lay_out(int rate, std::vector<std::vector<float>> impulses) {
+    const auto n = impulses.size();
+    Configuration c{rate, n, n, 0, {}, {}, {}};
+    for (std::size_t i = 0; i < n; ++i)
+        c.paths.push_back({std::move(impulses[i]), {{i, 1}}, {{i, 1}}});
+    return c;
 }
-void switching() {
-    auto a = mono(.25f), b = mono(-.5f);
-    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
-    for (std::size_t block : {1u, 77u, 600u}) {
-        PreparedComparison bank(filters, true);
-        std::array<float, 540> in{}, out{};
-        in.fill(1);
-        audio_thread = true;
-        bool ok = bank.select(1) && bank.process(in, out, 1) && bank.select(0);
-        for (std::size_t i = 1; i < in.size(); i += block)
-            ok = ok && bank.process(std::span(in).subspan(i), std::span(out).subspan(i),
-                                    std::min(block, in.size() - i));
-        audio_thread = false;
-        require(ok, "switch during fade");
-        for (std::size_t i = 0; i < out.size(); ++i) {
-            auto n = std::min(i + 1, std::size_t{512});
-            const auto expected = .25 - .5 * static_cast<double>(std::min(n, 512 - n)) / 256;
-            require(out[i] == expected, "wrong switch sample");
-        }
-    }
+void expect_lag(const Configuration& a, const Configuration& b, std::ptrdiff_t expected,
+                const std::string& what) {
+    const auto there = lag_frames(a, b), back = lag_frames(b, a);
+    if (there != expected || back != -expected)
+        throw std::runtime_error(what + ": lag " +
+                                 (there ? std::to_string(*there) : std::string("none")) +
+                                 ", back " + (back ? std::to_string(*back) : std::string("none")) +
+                                 ", expected " + std::to_string(expected));
 }
-// Renders `in` in blocks of `block` frames under the allocation guard,
-// selecting each slot at its frame, in order.
-template <std::size_t N>
-bool render(PreparedComparison& bank, const std::array<float, N>& in, std::array<float, N>& out,
-            std::size_t block, std::span<const std::pair<std::size_t, std::size_t>> selections) {
-    std::size_t at = 0;
-    const auto play = [&](std::size_t end) {
-        while (at < end) {
-            const auto frames = std::min(block, end - at);
-            if (!bank.process(std::span(in).subspan(at), std::span(out).subspan(at), frames))
-                return false;
-            at += frames;
+std::vector<float> decaying(std::size_t taps, std::size_t before, unsigned seed) {
+    std::mt19937 random(seed);
+    std::vector<float> h(before + taps);
+    for (std::size_t i = 0; i < taps; ++i) // From -20 dB, down by 60 dB over its length.
+        h[before + i] = static_cast<float>(
+            (static_cast<double>(random()) / 4294967296. - .5) * .2 *
+            std::pow(10, -3 * static_cast<double>(i) / static_cast<double>(taps)));
+    return h;
+}
+void lags() {
+    // A room correction's shape: one arrival with a little before and after,
+    // each channel its own. The same one later, inverted or quieter keeps the
+    // whole difference, whatever its length and rate.
+    for (const int rate : {8000, 44100, 192000})
+        for (const std::size_t late : {std::size_t{0}, std::size_t{1}, std::size_t{4801},
+                                       static_cast<std::size_t>(rate) * 5 / 2}) {
+            const auto shape = [](std::size_t before, float gain, unsigned seed) {
+                auto h = decaying(3000, before, seed);
+                h[before + 700] += 1;
+                for (auto& v : h)
+                    v *= gain;
+                return h;
+            };
+            const auto a = lay_out(rate, {shape(10, 1, 1), shape(10, 1, 2)});
+            const auto what = std::to_string(rate) + " Hz, " + std::to_string(late) + " later";
+            expect_lag(a, lay_out(rate, {shape(10 + late, -.01f, 1), shape(10 + late, -.01f, 2)}),
+                       static_cast<std::ptrdiff_t>(late), what);
+            // The same as delays of the channels, on either end.
+            auto delayed = a;
+            delayed.input_delays = {late / 3, late};
+            delayed.output_delays = {late - late / 3, 0};
+            expect_lag(a, delayed, static_cast<std::ptrdiff_t>(late), what + ", as delays");
+            // No filter is an impulse on each channel.
+            expect_lag(lay_out(rate, {{1}, {1}}),
+                       lay_out(rate, {shape(late, 1, 3), shape(late, 1, 4)}),
+                       static_cast<std::ptrdiff_t>(late + 700), what + ", from no filter");
         }
-        return true;
+}
+void crossover_lags() {
+    // Three drivers of one input, each with its own delay. A figure for each
+    // filter, such as its largest sample, moves from one driver to another
+    // when their levels change. The lag must not: it is none for the same
+    // crossover at other levels, and the whole difference for a shorter one.
+    constexpr std::size_t taps = 8193;
+    const auto drivers = [](std::size_t centre, std::array<float, 3> gains) {
+        const auto low_pass = [centre](double hz) {
+            std::vector<double> h(taps);
+            for (std::size_t i = 0; i < taps; ++i) {
+                const double x = (static_cast<double>(i) - static_cast<double>(centre)) / 48000,
+                             w = x * 48000 / 4096, f = 2 * std::numbers::pi * hz * x;
+                if (std::abs(w) < 1)
+                    h[i] = (x == 0 ? 1 : std::sin(f) / f) * 2 * hz / 48000 *
+                           (.5 + .5 * std::cos(std::numbers::pi * w));
+            }
+            return h;
+        };
+        const auto low = low_pass(300), middle = low_pass(3000);
+        Configuration c{48000, 1, 3, 0, {}, {100, 0, 40}, {}};
+        for (std::size_t d = 0; d < 3; ++d) {
+            auto& path =
+                c.paths.emplace_back(FilterPath{std::vector<float>(taps), {{0, 1}}, {{d, 1}}});
+            for (std::size_t i = 0; i < taps; ++i)
+                path.impulse[i] =
+                    gains[d] * static_cast<float>(d == 0   ? low[i]
+                                                  : d == 1 ? middle[i] - low[i]
+                                                           : (i == centre) - middle[i]);
+        }
+        return c;
     };
-    audio_thread = true;
-    bool ok = true;
-    for (const auto& [frame, slot] : selections)
-        ok = ok && play(frame) && bank.select(slot);
-    ok = ok && play(N);
-    audio_thread = false;
-    return ok;
+    const auto first = drivers(4096, {1, 1, 1});
+    for (const auto& gains : {std::array<float, 3>{1, 1, 1},
+                              {1, 1, .5f},
+                              {1, 1, .05f},
+                              {4, 1, .25f},
+                              {.1f, 1, 1},
+                              {-1, -1, -1}}) {
+        const auto what = std::to_string(gains[0]) + " " + std::to_string(gains[2]);
+        expect_lag(first, drivers(4096, gains), 0, "drivers at " + what);
+        expect_lag(first, drivers(1024, gains), -3072, "a shorter crossover, drivers at " + what);
+    }
 }
-// One tap of -0.25 whose whole tail, 4,800 frames, is input and output delay.
-Configuration late() {
-    auto b = mono(-.25f);
-    b.input_delays = {101};
-    b.output_delays = {4699};
-    return b;
-}
-// Symmetric FIR with early energy and a late echo. Starting the fade at the
-// centre tap would still lose the echo.
-Configuration linear_phase() {
-    auto a = mono(.125f);
-    a.paths[0].impulse.resize(2049);
-    a.paths[0].impulse[1024] = .5f;
-    a.paths[0].impulse.back() = .125f;
-    return a;
-}
-// Each side needs samples from before the selection, even on a return.
-// A cold start, a reset on selection or a wait for the tail all fail here.
-void continuous() {
-    auto a = mono(.25f), b = late(), c = mono(1);
-    a.input_delays = {1024};
-    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
-    std::array<float, 7000> in{}, out{};
-    for (std::size_t i = 0; i < in.size(); ++i)
-        in[i] = static_cast<float>(i % 29 + 1) / 32;
-    const std::array<std::pair<std::size_t, std::size_t>, 2> selections{{{5001, 1}, {6001, 0}}};
-    for (std::size_t size : {2u, 3u})
-        for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(std::span{filters}.first(size), true);
-            require(render(bank, in, out, block, selections), "continuous comparison failed");
-            for (std::size_t i = 0; i < in.size(); ++i) {
-                const double x = i < 1024 ? 0 : .25 * in[i - 1024];
-                const double y = i < 4800 ? 0 : -.25 * in[i - 4800];
-                const double mix = i < 5001   ? 0
-                                   : i < 5257 ? static_cast<double>(i - 5000) / 256
-                                   : i < 6001 ? 1
-                                   : i < 6257 ? static_cast<double>(6256 - i) / 256
-                                              : 0;
-                require(out[i] == x * (1 - mix) + y * mix, "pair lost history or delayed a fade");
-            }
-        }
-}
-void long_tail() {
-    // One impulse before the switch. The partner alone has echoes at
-    // the end of a ten-second response, one per output, 17 frames apart.
-    auto a = mono(1), b = mono(0);
-    a.output_channels = b.output_channels = 2;
-    b.paths.front().impulse.resize(480000);
-    b.paths.front().impulse.back() = .5f;
-    b.paths.push_back({{-.25f}, {{0, 1}}, {{1, 1}}});
-    b.output_delays = {0, 479982};
-    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
-    PreparedComparison bank(filters);
-    std::array<float, 1> impulse{1};
-    std::array<float, 2> first{};
-    std::vector<float> tail(2 * 480000);
-    audio_thread = true;
-    const bool ok = bank.process(impulse, first, 1) && bank.select(1) &&
-                    bank.process({}, tail, 1) && !bank.compare_with(1) &&
-                    bank.process({}, std::span(tail).subspan(2), 479999);
-    audio_thread = false;
-    require(ok, "failed to drain comparison pair");
-    // Allow FFT roundoff within 2e-5 of the peak. The pure delay is exact.
-    require(std::abs(tail[2 * 479998] - .5f) < 1e-5f && tail[2 * 479981 + 1] == -.25f,
-            "lost a delayed channel or the end of a reverb");
-}
-void delayed() {
-    // From the fade's first frame a request waits for the fade to end, the
-    // newest winning: a return to A asked for on that frame waits, and C
-    // replaces it, whether asked for one frame later or on the fade's last
-    // frame.
-    auto a = mono(.25f), b = late(), c = mono(.5f);
-    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
-    for (std::size_t request : {4801u, 5055u})
-        for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters, false, 2);
-            std::array<float, 5400> in{}, out{};
-            in.fill(1);
-            const std::array<std::pair<std::size_t, std::size_t>, 3> selections{
-                {{0, 1}, {4800, 0}, {request, 2}}};
-            require(render(bank, in, out, block, selections), "rapid delayed selections");
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                const double expected = i < 4800   ? .25
-                                        : i < 5056 ? .25 - .5 * static_cast<double>(i - 4799) / 256
-                                        : i < 5312
-                                            ? -.25 + .75 * static_cast<double>(i - 5055) / 256
-                                            : .5;
-                require(out[i] == expected, "delayed switch lost audio or moved a fade");
-            }
-        }
-}
-void cancelled() {
-    // Returning to the playing slot during B's warm-up, as late as its last
-    // warm-up frame, cancels the switch: the output is the playing engine's,
-    // bit for bit, as if B had never been selected.
-    auto a = linear_phase(), b = late();
-    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {a}}};
-    std::array<float, 6400> in{}, reference{}, out{};
-    for (std::size_t i = 0; i < in.size(); ++i)
-        in[i] = static_cast<float>(i % 31) / 32;
-    Engine(a).process(in, reference, in.size());
-    for (std::size_t request : {1001u, 5799u})
-        for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters, false, 2);
-            const std::array<std::pair<std::size_t, std::size_t>, 2> selections{
-                {{1000, 1}, {request, 0}}};
-            require(render(bank, in, out, block, selections), "cancelled switch");
-            require(out == reference, "a cancelled switch changed the output");
-        }
-}
-void replaced() {
-    // Selecting C during B's warm-up, as late as its last warm-up frame,
-    // starts C's warm-up there. B is never heard and A plays at full level
-    // until C's 2,000-frame warm-up ends.
-    auto a = mono(.25f), b = late(), c = mono(.5f);
-    c.input_delays = {50};
-    c.output_delays = {1950};
-    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
-    for (std::size_t request : {1000u, 4799u})
-        for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters, false, 2);
-            std::array<float, 7400> in{}, out{};
-            in.fill(1);
-            const std::array<std::pair<std::size_t, std::size_t>, 2> selections{
-                {{0, 1}, {request, 2}}};
-            require(render(bank, in, out, block, selections), "replaced switch");
-            const auto fade = request + 2000;
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                const double expected = i < fade ? .25
-                                        : i < fade + 256
-                                            ? .25 + .25 * static_cast<double>(i - fade + 1) / 256
-                                            : .5;
-                require(out[i] == expected, "replaced switch played B or moved C's fade");
-            }
-        }
-}
-void candidate() {
-    auto a = mono(.25f), b = mono(.5f), c = late();
-    std::array<ComparisonFilter, 3> filters{{{a}, {b}, {c}}};
-    for (std::size_t invalid : {0u, 3u}) {
+void hard_lags() {
+    // A reverb's later part alone tells these two apart: past the first
+    // block, and longer than the lags searched.
+    auto a = lay_out(8000, {decaying(100000, 0, 5)}), b = lay_out(8000, {decaying(100000, 240, 5)});
+    expect_lag(a, b, 240, "a long reverb");
+    std::fill_n(a.paths[0].impulse.begin(), 60000, 0.f);
+    std::fill_n(b.paths[0].impulse.begin(), 60240, 0.f);
+    expect_lag(a, b, 240, "the end of a long reverb");
+    // K weighting: a slow swell is stronger than the click but hardly heard.
+    auto click = lay_out(48000, {std::vector<float>(9000)}), swell = click;
+    click.paths[0].impulse[5000] = 1;
+    for (std::size_t i = 0; i < 9000; ++i)
+        swell.paths[0].impulse[i] =
+            static_cast<float>(1.5 - 1.5 * std::cos(2 * std::numbers::pi * double(i) / 9000));
+    swell.paths[0].impulse[7000] += 1;
+    expect_lag(click, swell, 2000, "a click in a swell");
+    // Only the routes both have count, and none, or a silent one, has no lag.
+    auto two = lay_out(48000, {{1}, {0, 0, 0, 9}}), one = lay_out(48000, {{0, 1}, {1}});
+    one.paths.pop_back();
+    expect_lag(two, one, 1, "a route only one filter has");
+    one.paths[0].outputs[0].channel = 1;
+    require(!lag_frames(two, one) && !lag_frames(one, two), "a lag without a shared route");
+    require(!lag_frames(two, lay_out(48000, {{0}, {0}})), "a lag to a silent filter");
+    for (auto other : {lay_out(44100, {{1}, {1}}), lay_out(48000, {{1}})}) {
         try {
-            PreparedComparison bank(filters, false, invalid);
+            static_cast<void>(lag_frames(two, other));
         } catch (const std::invalid_argument&) {
             continue;
         }
-        require(false, "accepted a missing or already playing initial partner");
+        require(false, "compared filters that cannot play together");
     }
-    for (std::size_t play : {2000u, 6000u})
-        for (std::size_t block : {1u, 77u, 600u}) {
-            PreparedComparison bank(filters);
-            std::array<float, 7000> in{}, out{};
-            in.fill(1);
-            audio_thread = true;
-            bool ok = bank.process(in, out, 100) && !bank.compare_with(0) &&
-                      !bank.compare_with(3) && bank.compare_with(2);
-            audio_thread = false;
-            require(ok, "choose a candidate without playing it");
-            // Relative to the choice. Play before ready waits only for the
-            // remaining history. Play afterwards must fade immediately.
-            const std::array<std::pair<std::size_t, std::size_t>, 1> selections{{{play, 2}}};
-            require(render(bank, in, out, block, selections), "play the chosen candidate");
-            const auto fade = std::max<std::size_t>(4800, play);
-            for (std::size_t i = 0; i < out.size(); ++i) {
-                const double expected = i < fade ? .25
-                                        : i < fade + 256
-                                            ? .25 - .5 * static_cast<double>(i - fade + 1) / 256
-                                            : -.25;
-                require(out[i] == expected, "candidate played by itself or lost its history");
-            }
-        }
-}
-void identical() {
-    auto a = linear_phase();
-    std::array<ComparisonFilter, 2> filters{{{a}, {a}}};
-    std::array<float, 6000> in{}, reference{}, out{};
-    for (std::size_t i = 0; i < in.size(); ++i)
-        in[i] = static_cast<float>(i % 31) / 32;
-    Engine(a).process(in, reference, in.size());
-    constexpr std::size_t frame = 2501;
-    const std::array<std::pair<std::size_t, std::size_t>, 1> selections{{{frame, 1}}};
-    for (std::size_t block : {1u, 77u, 600u}) {
-        PreparedComparison bank(filters);
-        require(render(bank, in, out, block, selections), "linear-phase switch to identical slot");
-        require(std::equal(out.begin(), out.begin() + frame, reference.begin()),
-                "unmatched unity slot changed engine output");
-        require(out == reference, "identical switch changed the uninterrupted signal");
-    }
-}
-void reset_limit() {
-    auto a = mono(1);
-    a.output_channels = 32;
-    a.paths.front().impulse.resize(131072);
-    a.paths.front().impulse.back() = 1;
-    // No reset can occur with just the continuous pair.
-    std::array<ComparisonFilter, 3> filters{{{a}, {a}, {a}}};
-    PreparedComparison pair(std::span{filters}.first(2), false);
-    try {
-        PreparedComparison bank(filters);
-    } catch (const std::length_error&) {
-        return;
-    }
-    require(false, "admitted a multi-megabyte output ring reset");
-}
-void invalid_buffers() {
-    auto a = mono(.25f), b = mono(-.25f);
-    std::array<ComparisonFilter, 2> filters{{{a}, {b}}};
-    PreparedComparison bank(filters);
-    std::array<float, 601> in{}, out{};
-    in.fill(1);
-    out.fill(7);
-    in[511] = std::numeric_limits<float>::quiet_NaN();
-    audio_thread = true;
-    bool ok = bank.select(1) && !bank.process(in, out, 600);
-    in[511] = std::numeric_limits<float>::infinity();
-    ok = ok && !bank.process(in, out, 600);
-    in[511] = 1;
-    // Overlap only across chunks must also be refused before writing.
-    ok = ok && !bank.process(in, std::span(in).subspan(300), 301) && !bank.process(in, in, 1);
-    audio_thread = false;
-    require(ok && out.front() == 7 && in[300] == 1, "invalid input partially processed");
-    require(bank.process(in, out, 1) && out.front() == .25f - .5f / 256,
-            "invalid call advanced the switch");
 }
 } // namespace
-int main() {
-    return test::run_cases({{"routing", loudness},
-                            {"direct", direct},
-                            {"matching", matching},
-                            {"long_matching", long_matching},
-                            {"folded_comb", folded_comb},
-                            {"rotation_direction", rotation_direction},
-                            {"switching", switching},
-                            {"continuous", continuous},
-                            {"candidate", candidate},
-                            {"long_tail", long_tail},
-                            {"delayed", delayed},
-                            {"cancelled", cancelled},
-                            {"replaced", replaced},
-                            {"identical", identical},
-                            {"reset_limit", reset_limit},
-                            {"invalid_buffers", invalid_buffers}},
-                           [] { audio_thread = false; })
+int main(int argc, char** argv) {
+    return test::run_selected({{"routing", loudness},
+                               {"direct", direct},
+                               {"long_level", long_level},
+                               {"folded_comb", folded_comb},
+                               {"rotation_direction", rotation_direction},
+                               {"lags", lags},
+                               {"crossover_lags", crossover_lags},
+                               {"hard_lags", hard_lags}},
+                              argc, argv)
                ? 1
                : 0;
 }

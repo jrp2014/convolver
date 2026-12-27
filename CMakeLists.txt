@@ -468,10 +468,10 @@ if(CONVOLVER_BUILD_NATIVE)
         list(APPEND native_targets convolver_doctor)
     endif()
     if(CONVOLVER_BUILD_BENCHMARKS)
-        # EDGE-4: a single filter and a continuous comparison pair.
+        # EDGE-4: one filter and two running side by side, and what comparing them needs.
         add_executable(convolver_comparison_benchmark tests/native/benchmarks/comparison.cpp)
         target_include_directories(convolver_comparison_benchmark PRIVATE portable)
-        target_link_libraries(convolver_comparison_benchmark PRIVATE convolver_analysis)
+        target_link_libraries(convolver_comparison_benchmark PRIVATE Convolver::host)
         list(APPEND native_targets convolver_comparison_benchmark)
         add_executable(convolver_benchmark tests/native/benchmark.cpp)
         target_include_directories(convolver_benchmark PRIVATE portable)
@@ -564,10 +564,11 @@ if(CONVOLVER_BUILD_NATIVE)
             set_tests_properties(${name} PROPERTIES LABELS "${arg_LABELS}" TIMEOUT 120)
             set(test_targets ${test_targets} ${target} PARENT_SCOPE)
         endfunction()
+        # TEST-11: all three use the analysis library's double-precision Ooura
+        # transform regardless of the engine backend.
         convolver_native_test(native.comparison convolver_comparison_tests
-            SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis)
-        # TEST-11: both use the analysis library's double-precision Ooura
-        # transform regardless of the engine backend. Comparison uses Engine.
+            SOURCES tests/native/comparison_tests.cpp LIBRARIES convolver_analysis
+            LABELS native real-libraries response-analysis)
         convolver_native_test(native.response convolver_response_tests
             SOURCES tests/native/response_tests.cpp LIBRARIES convolver_analysis
             LABELS native real-libraries response-analysis)
@@ -1094,7 +1095,7 @@ if(CONVOLVER_BUILD_TESTS)
     # in this build is skipped, so rename tests here too.
     # TEST-11: start the long analyses early even in a fresh build. In
     # PR #811's first Linux run, decay_times started late and finished last
-    # in every Debug build. The comparison and stress tests use Engine.
+    # in every Debug build. The stress test uses Engine.
     set(test_costs native.decay_times 230 native.comparison 110 native.response 100
         native.engine_stress 220 upgrade.cli 20 native.journeys.long_reverb_64 79
         native.journeys.long_reverb_128 73 native.engine 76 native.engine.idle_baseline 36
