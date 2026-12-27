@@ -2029,10 +2029,14 @@ void outputs_panel(const std::filesystem::path& picture) {
         file.replace_filename(picture.stem().string() + part + picture.extension().string());
         keep_picture(shown, file);
     };
-    // A row's box, wholly in view in the list.
+    // A row's box, wholly in view in the list. Not from its visibleRect,
+    // which can reach past a view that does not clip to its bounds.
     const auto in_view = [&](NSUInteger i) {
-        NSView* row = s.rows[i];
-        return NSHeight(row.visibleRect) >= NSHeight(row.bounds) - 0.5;
+        return NSContainsRect(NSInsetRect(s.list.documentVisibleRect, -0.5, -0.5), s.rows[i].frame);
+    };
+    const auto places = [&] {
+        return "the list shows " + text(NSStringFromRect(s.list.documentVisibleRect)) +
+               ", Out 6 is at " + text(NSStringFromRect(s.rows[5].frame));
     };
     require(s.rows.count == 6 && on(s.rows[0].selectButton) &&
                 text(s.adjustField.stringValue) == "Adjust Out 1" &&
@@ -2126,13 +2130,13 @@ void outputs_panel(const std::filesystem::path& picture) {
 
     // The speaker chosen in Response's legend is the row selected here, and
     // in view.
-    require(!in_view(5), "outputs: six rows without scrolling");
+    require(!in_view(5), "outputs: six rows without scrolling: " + places());
     [shown showWorkspace:0];
     [shown.responseWorkspace chooseOutput:5];
     [shown showWorkspace:1];
     require(text(s.adjustField.stringValue) == "Adjust Out 6" && on(s.rows[5].selectButton) &&
                 in_view(5),
-            "outputs: the legend's speaker: " + text(s.adjustField.stringValue));
+            "outputs: the legend's speaker: " + text(s.adjustField.stringValue) + ", " + places());
     [s.rows[4].selectButton performClick:nil];
 
     // The Adjust box, typed in as a user types: Return sets, a refusal says
@@ -2215,12 +2219,15 @@ void outputs_panel(const std::filesystem::path& picture) {
     keep("-adjusted");
 
     // Reset asks first, in a sheet; Cancel leaves everything.
-    const auto answer = [&](NSUInteger button) {
+    const auto asked = [&] {
         require(s.question != nil, "outputs: no question");
         // One asked from the answer to another shows once that has gone.
         for (int i = 0; i < 100 && host.attachedSheet != s.question.window; ++i)
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
         require(host.attachedSheet == s.question.window, "outputs: the question did not show");
+    };
+    const auto answer = [&](NSUInteger button) {
+        asked();
         [s.question.buttons[button] performClick:nil];
         for (int i = 0; i < 100 && (s.question || host.attachedSheet); ++i)
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
@@ -2231,8 +2238,8 @@ void outputs_panel(const std::filesystem::path& picture) {
     require((*held().settings)[4].inverted, "outputs: Cancel reset it");
     // What the question named changed before the answer: asked again.
     [s.resetAllButton performClick:nil];
+    asked();
     NSAlert* first = s.question;
-    require(first != nil, "outputs: Reset All Alignment did not ask at first");
     convolver::OutputEdit mute;
     mute.kind = convolver::OutputEdit::Kind::mute;
     mute.output = 3;
