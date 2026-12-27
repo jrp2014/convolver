@@ -243,7 +243,9 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
     const int gaps = gap * static_cast<int>(content_.panels.size() - 1);
     double y = inside.top;
     for (const auto& p : content_.panels) {
-        const double h = (inside.bottom - inside.top - gaps) * p.share / shares;
+        const double weight =
+            shares > 0 ? p.share / shares : 1.0 / static_cast<double>(content_.panels.size());
+        const double h = (inside.bottom - inside.top - gaps) * weight;
         rects.push_back(RECT{inside.left, round_px(y) + text_line, inside.right, round_px(y + h)});
         y += h + gap;
     }

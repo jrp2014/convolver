@@ -614,8 +614,11 @@ class StoredSampleFile final : public SoundFile {
         const auto channels = samples_.info.channels;
         if (data.size() % channels)
             throw std::invalid_argument("audio buffer must contain complete frames");
+        const auto max_frames =
+            static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max()) / frame_bytes_;
         const auto frames = static_cast<std::size_t>(
-            std::min<std::uint64_t>(data.size() / channels, samples_.frames - position_));
+            std::min<std::uint64_t>(std::min<std::size_t>(data.size() / channels, max_frames),
+                                    samples_.frames - position_));
         bytes_.resize(frames * frame_bytes_);
         file_.read(reinterpret_cast<char*>(bytes_.data()),
                    static_cast<std::streamsize>(bytes_.size()));

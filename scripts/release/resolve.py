@@ -449,6 +449,7 @@ def resolve_tool(
         if 'distinfo' not in rule or wanted or prerelease:
             raise ResolveError(f'{name}: cannot list the releases at {rule["upstream"]}: {error}\n{HELP}') from error
         known, unread = _distinfo_or_reason(rule['distinfo'], fetcher)
+        known = {ver: digest for ver, digest in known.items() if upstream.version_key(ver) is not None}
         if not known:
             raise ResolveError(
                 f'{name}: {rule["upstream"]} did not answer ({error}), and '

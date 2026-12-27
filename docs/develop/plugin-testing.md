@@ -516,8 +516,8 @@ from Try an Example. It checks the finding's sentence, that the plot gives
 the words for Filter only their room and takes it back, that More's first
 line scrolls into view, that the cues at the workspace's edges show exactly
 while it has more there, Latency's line at the foot (on Windows, its place
-in the Tab order too), and the notice once blocks have run late, which
-Clear Peaks ends. For that it plays blocks of one frame at 96 kHz, which
+in the Tab order too), and the notice while blocks run late, which
+Clear Peaks ends, as do ten seconds without one. For that it plays blocks of one frame at 96 kHz, which
 leaves fast computers late too. The main window tests do the same for
 the words that Mix and Bypass bring. The Windows test reads the fade's pixels, but not under Wine, which misplaces
 see-through child windows: the window draws a line there, as in high
@@ -781,7 +781,8 @@ ctest --test-dir build-vst3 -C Release -R '^vst3[.]pedalboard$' --no-tests=error
 
 ### Audio Unit tests
 
-Five CTest tests run when the adapter is built (label `au`):
+Seven CTest tests run when the adapter is built (label `au`, with
+`au.load_timing` under label `timing`):
 
 - `au.harness`: the PLUG-2 comparisons through the Audio Unit API, with
   filters loaded as `.aupreset` dictionaries and latency and tail converted
@@ -986,6 +987,9 @@ Five CTest tests run when the adapter is built (label `au`):
   (`ConvolverAUFactory`), only macOS's own libraries linked (`otool -L`; a
   sanitizer build's runtime aside; a build with a fallback library only
   lists them), the licence files and the signature.
+- `au.lifecycle` and `au.load_timing`: the PLUG-7 lifecycle sequence
+  comparisons ([lifecycle sequences](#lifecycle-sequences-plug-7)) and the
+  loading-responsiveness timings ([load timing](#load-timing-perf-9)).
 
 The tests register the unit inside the test process with
 `AudioComponentRegister`, so they need no installation. The

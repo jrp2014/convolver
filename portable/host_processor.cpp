@@ -203,7 +203,7 @@ class HostProcessor::Reclaimer {
     }
     // Under the lock: a thread for the watched processors, unless one runs.
     void start() noexcept {
-        if (running_)
+        if (running_ || joining_)
             return;
         // A thread that ran out of work has returned, or is returning
         // without the lock, so joining it here takes no time.

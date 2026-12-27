@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 
@@ -173,8 +174,13 @@ class SigningSession:
         self.key_id = credentials['NOTARY_KEY_ID']
         self.issuer = credentials['NOTARY_ISSUER_ID']
 
-    def __exit__(self, *_exc):
-        cleanup()
+    def __exit__(self, *exc):
+        try:
+            cleanup()
+        except Exception as cleanup_error:
+            if exc[0] is None:
+                raise
+            print(f'warning: signing cleanup failed after error: {cleanup_error}', file=sys.stderr)
 
     def _report_notary_issues(self, submission, auth):
         # Read Apple's structured log. Authentication diagnostics and unrelated

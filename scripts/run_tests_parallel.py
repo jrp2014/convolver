@@ -14,6 +14,7 @@ that test's output. pre-commit runs its slowest Python hooks through this
 import argparse
 import importlib.util
 import io
+import multiprocessing
 import os
 import sys
 import time
@@ -28,7 +29,8 @@ def load(path):
     """The file's tests by name, imported the way running the file would find its neighbours."""
     path = Path(path).resolve()
     sys.argv = [str(path)]
-    sys.path.insert(0, str(path.parent))
+    if str(path.parent) not in sys.path:
+        sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[path.stem] = module
@@ -41,6 +43,7 @@ def load(path):
             else:
                 yield item
 
+    _tests.clear()
     _tests.update((test.id(), test) for test in flatten(unittest.defaultTestLoader.loadTestsFromModule(module)))
     return list(_tests)
 
@@ -57,19 +60,22 @@ def main(arguments=None):
     parser.add_argument('file', help='the unittest file to run')
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 1, help='processes (default: one per processor)')
     options = parser.parse_args(arguments)
+    jobs = max(1, options.jobs)
     started = time.monotonic()
     names = load(options.file)
     if not names:
         print(f'{options.file} defines no tests', file=sys.stderr)
         return 1
-    with ProcessPoolExecutor(max(1, options.jobs), initializer=load, initargs=(options.file,)) as pool:
+    # On fork platforms the child inherits _tests from the parent's load().
+    init = {} if multiprocessing.get_start_method() == 'fork' else {'initializer': load, 'initargs': (options.file,)}
+    with ProcessPoolExecutor(jobs, **init) as pool:
         results = dict(zip(names, pool.map(run, names)))  # map() keeps the order and length.
     failed = [name for name, (_, _, passed, _) in results.items() if not passed]
     for name in failed:
         print(f'{name}\n{results[name][3]}', file=sys.stderr)
     skipped = sum(result[1] for result in results.values())
     print(
-        f'Ran {len(names)} tests in {time.monotonic() - started:.1f} s on {options.jobs} processes: '
+        f'Ran {len(names)} tests in {time.monotonic() - started:.1f} s on {jobs} processes: '
         f'{len(failed)} failed, {skipped} skipped'
     )
     return 1 if failed else 0

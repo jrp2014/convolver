@@ -88,7 +88,7 @@ def sources():
         out = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *PATHSPECS, cwd=ROOT)
     except (OSError, GitError) as error:
         sys.exit(f'Could not list the C++ sources with git ({error}); run this from a Git checkout with git on PATH.')
-    return sorted({name for name in out.split('\0') if name})
+    return sorted({name for name in out.split('\0') if name and (ROOT / name).is_file()})
 
 
 def chunks(names, workers):

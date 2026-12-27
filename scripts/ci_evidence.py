@@ -139,6 +139,7 @@ def main(argv):
         f'platform: {platform.platform()} ({platform.machine()})',
     ]
     failures = []
+    used_names = {}
     for name in argv[2:]:
         build = Path(name)
         if failed := failed_tests(build):
@@ -147,7 +148,10 @@ def main(argv):
         if not build.is_dir():
             identity.append(f'{name}: not built')
             continue
-        copied = collect(build, output / build.name, advisory=advisory)
+        count = used_names.get(build.name, 0) + 1
+        used_names[build.name] = count
+        dest = output / (build.name if count == 1 else f'{build.name}-{count}')
+        copied = collect(build, dest, advisory=advisory)
         cache = build / 'CMakeCache.txt'
         if cache.is_file():
             compiler = cache_value(cache, 'CMAKE_CXX_COMPILER')

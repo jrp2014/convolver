@@ -57,7 +57,7 @@ struct Library {
 // Loads `name` and finds the functions. The library is not unloaded again:
 // it stays for the host's run, as a library that a host's own toolkit
 // loaded would.
-Library load(const char* name) {
+Library load(const char* name, bool keep) {
     Library library;
     void* const handle = ::dlopen(name, RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
@@ -78,13 +78,15 @@ Library load(const char* name) {
     }
     CONVOLVER_XCB_FUNCTIONS(CONVOLVER_XCB_FIND)
 #undef CONVOLVER_XCB_FIND
+    if (!keep || !library.problem.empty())
+        ::dlclose(handle);
     return library;
 }
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
 // The real one, loaded at the first holder of the host's run.
 const Library& xcb() {
-    static const Library library = load("libxcb.so.1");
+    static const Library library = load("libxcb.so.1", true);
     return library;
 }
 
@@ -108,7 +110,7 @@ constexpr std::array<std::string_view, 3> cannot_note{
 } // namespace
 
 std::string xcb_problem(const char* library) {
-    return load(library).problem;
+    return load(library, false).problem;
 }
 
 struct Holder::Connection {

@@ -352,7 +352,7 @@ format changes without being chosen again.
   import keeps the winner of the rule below for each input and output count
   from 1 to the format's limit. VST3 and AU use 16. LV2 and
   `--pipewire-config` use the largest count on either side of any fixed
-  layout (8), independent of the current instance. A second walk
+  layout (16), independent of the current instance. A second walk
   decodes only the winners. Before skipping or decoding each entry it checks
   the path, file kind (IR file or configuration), B-format marking, rate and
   channel counts against the first walk. A difference in any of these or in

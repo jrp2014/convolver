@@ -3731,7 +3731,28 @@ void processor_serials_are_new() {
 // CTest entry, native.host.exit, which needs exit status 0. The processor
 // stays reachable, so leak checkers do not report it.
 HostProcessor* left_at_exit = nullptr;
+// ROBUST-64: a host's object, built before the log's own static objects and
+// destroyed after them, still writes to the log: the sanitizer build sees a
+// line made from anything already destroyed.
+struct LateLog {
+    bool writes = false;
+    LateLog() = default;
+    LateLog(const LateLog&) = delete;
+    LateLog& operator=(const LateLog&) = delete;
+    ~LateLog() {
+        if (!writes)
+            return;
+        host_log("Test #1", "written after static destruction", false);
+        if (!host_log_written()) {
+            std::cerr << "a line logged after static destruction was not written\n";
+            std::_Exit(1);
+        }
+    }
+};
+LateLog late_log;
 int exit_with_a_filter_to_free() {
+    late_log.writes = true;
+    host_log("Test #1", "written before exit", false);
     auto c = mono();
     c.paths[0].impulse = {1};
     left_at_exit = new HostProcessor(filter_playback(c), 64, 8);
@@ -4194,6 +4215,20 @@ void filters_validated_once() {
     require(read == 2 * 1000, "saving a filter put in place of the held one read " +
                                   std::to_string(read) + " taps to validate, not 2000");
 }
+void host_rate_bounds() {
+    HostLayout host{48000, 2, 2};
+    for (const double bad : {0.0, -48000.0, std::numeric_limits<double>::quiet_NaN(),
+                             std::numeric_limits<double>::infinity(),
+                             static_cast<double>(std::numeric_limits<int>::max()) * 2.0}) {
+        host.sample_rate = 48000;
+        host.fractional_rate = 48000.5;
+        set_host_rate(host, bad);
+        require(host.sample_rate == 0 && host.fractional_rate == 0,
+                "invalid host rate was not cleared");
+    }
+    set_host_rate(host, 48000.0);
+    require(host.sample_rate == 48000 && host.fractional_rate == 0, "valid whole rate");
+}
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--exit-with-a-filter-to-free")
         return exit_with_a_filter_to_free();
@@ -4241,6 +4276,7 @@ int main(int argc, char** argv) {
             {"meters_reset_while_playing", meters_reset_while_playing},
             {"processing_time", processing_time},
             {"processing_time_while_playing", processing_time_while_playing},
+            {"host_rate_bounds", host_rate_bounds},
         },
         argc, argv, [] {
             audio_thread = false;

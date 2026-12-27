@@ -803,6 +803,42 @@ class LargeFiles(unittest.TestCase):
             finally:
                 self.root = root
 
+    def test_cmake_docstring_parens_and_comments_and_tool_urls(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location('check_repository', CHECKER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'CMakeLists.txt').write_text(
+                '# set(CONVOLVER_COMMENTED "" CACHE STRING "ignored")\n'
+                'set(CONVOLVER_REAL "" CACHE STRING "has (parens) in docstring")\n'
+                'set(CONVOLVER_FORCED "" CACHE STRING "has (parens)" FORCE)\n',
+                encoding='utf-8',
+            )
+            options = module.cmake_options(root, ['CMakeLists.txt'])
+            self.assertEqual(set(options), {'CONVOLVER_REAL'})
+            (root / 'portable').mkdir()
+            (root / 'portable/main.cpp').write_text(
+                'const char* url = "https://example.invalid"; const char* opt = "--real-opt";\n'
+                '/* "--block-commented" */\n'
+                '// "--line-commented"\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(module.tool_options(root, ['portable/main.cpp'], 'convolver'), {'--real-opt'})
+            (root / 'scripts').mkdir()
+            (root / 'scripts/new_call.py').write_text(
+                'from pathlib import Path\nPath("a").is_relative_to(Path("b"))\n', encoding='utf-8'
+            )
+            errors = []
+            module.check_python_versions(root, ['scripts/new_call.py'], errors)
+            self.assertTrue(any('is_relative_to()' in e for e in errors), errors)
+            fenced = '````markdown\n```\nconvolver --inside\n```\n````\n`convolver --outside`\n'
+            lines = [text for _, text in module.command_lines(fenced)]
+            self.assertIn('convolver --inside', lines)
+            self.assertIn('convolver --outside', lines)
+
 
 if __name__ == '__main__':
     unittest.main()

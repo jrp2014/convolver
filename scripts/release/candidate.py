@@ -254,7 +254,8 @@ def installer_sources(source, stage, generated, system, architecture='x86_64', r
 def macos_installer(stage, generated, source, policy, formats, installer):
     """Assemble the product package from exactly the files in the staged ZIP."""
     # Installer receipts are permanent identities (PLUG-4): read them from the registry.
-    identities = json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer']
+    registry = json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))
+    identities = registry['macos_installer']
     installer_sources(source, stage, generated, 'Darwin')
     run(
         [
@@ -330,9 +331,7 @@ def macos_installer(stage, generated, source, policy, formats, installer):
             '--scripts',
             generated / 'tidy-scripts',
             '--identifier',
-            json.loads((source / 'plugins/identities.json').read_text(encoding='utf-8'))['macos_installer_scripts'][
-                'tidy_package_id'
-            ],
+            registry['macos_installer_scripts']['tidy_package_id'],
             '--version',
             policy['version'],
             generated / 'Convolver-tidy.pkg',

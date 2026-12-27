@@ -240,7 +240,7 @@ void decay_sentence() {
     constexpr int slow = 16000;
     const auto sentence = [](const std::vector<float>& taps) {
         const auto r = analyse_response(mono(slow, taps));
-        return decay_finding(r.pairs.at(0), slow);
+        return decay_finding(r.pairs.at(0), slow).sentence;
     };
     const auto says = [](const std::string& found, const std::string& wanted) {
         require(found == wanted, "\"" + found + "\", not \"" + wanted + "\"");
@@ -272,12 +272,24 @@ void decay_sentence() {
     require(copy_data(c).find("\nDecay\n" + c.finding.more[0] + "\n") != std::string::npos,
             "Copy Data keeps them");
     // It ends, or meets its noise, before 60 dB: the time is an estimate.
-    says(sentence(decaying_noise(slow, 1.12, 1.2, -400)),
-         "Estimated decay time 1.2 s, from the first 35 dB of the fade.");
-    says(sentence(decaying_noise(slow, 0.92, 1.2, -400)),
-         "Estimated decay time 1.2 s, from the first 25 dB of the fade.");
-    says(sentence(decaying_noise(slow, 3.0, 1.2, -52)),
-         "Estimated decay time 1.2 s, from the first 35 dB of the fade.");
+    says(sentence(decaying_noise(slow, 1.12, 1.2, -400)), "Estimated decay time 1.2 s.");
+    says(sentence(decaying_noise(slow, 0.92, 1.2, -400)), "Estimated decay time 1.2 s.");
+    says(sentence(decaying_noise(slow, 3.0, 1.2, -52)), "Estimated decay time 1.2 s.");
+    // Which part of the fade gave it is behind More, after the figures.
+    const auto fitted = [&](double length, const char* time, const char* to) {
+        const auto cut = analyse_response(mono(slow, decaying_noise(slow, length, 1.2, -400)));
+        const auto more = response_content(ready(cut), ch).finding.more;
+        require(more.size() >= 2 && more[0].find(std::string(time) + " ") != std::string::npos,
+                "an estimate keeps its figures: " + (more.empty() ? "" : more[0]));
+        says(more[1], std::string("The estimate is ") + time +
+                          ": a straight line fitted to the fade from \u22125 to \u2212" + to +
+                          " dB and extended to a fall of 60 dB.");
+    };
+    fitted(1.12, "T30", "35");
+    fitted(0.92, "T20", "25");
+    require(std::ranges::none_of(c.finding.more,
+                                 [](const auto& l) { return l.starts_with("The estimate"); }),
+            "a fade read from the curve is no estimate");
     // No reliable time, and why.
     says(sentence({1, 0.5F}),
          "No reliable decay time: the filter ends before it has faded far enough.");
@@ -300,11 +312,11 @@ void decay_sentence() {
     pair.decay[0].times = {};
     for (auto& t : pair.decay[0].times)
         t.issue = DecayIssue::end;
-    says(decay_finding(pair, slow),
+    says(decay_finding(pair, slow).sentence,
          "No reliable decay time: noise or a cut-off near the end may shape the fade.");
     for (auto& t : pair.decay[0].times)
         t.issue = DecayIssue::incomplete;
-    says(decay_finding(pair, slow),
+    says(decay_finding(pair, slow).sentence,
          "No reliable decay time: the filter ends before it has faded far enough.");
     // With another speaker beside it, the sentence names its own.
     Configuration both;
@@ -742,6 +754,23 @@ void preferences() {
                 "left behind: " + entry.path().string());
     std::filesystem::remove_all(folder);
 }
+
+void low_sample_rate_crossover() {
+    // Sample rate <= 20 Hz yields zero frequency cells; crossover finding must
+    // not dereference max_element() on empty magnitude_db vectors.
+    Configuration c;
+    c.sample_rate = 10;
+    c.input_channels = 1;
+    c.output_channels = 2;
+    c.paths.push_back({{1, 0.5f}, {{0, 1}}, {{0, 1}}});
+    c.paths.push_back({{0.5f, 1}, {{0, 1}}, {{1, 1}}});
+    const auto r = analyse_response(c);
+    require(r.cell_edges_hz.empty(), "expected no frequency cells at 10 Hz");
+    ResponseChoices ch;
+    ch.view = ResponseView::frequency;
+    const auto content = response_content(ready(r), ch);
+    require(content.message.empty(), "plot content at 10 Hz");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -764,6 +793,7 @@ int main(int argc, char** argv) {
             {"bass_advisory", bass_advisory},
             {"plot_options_menu", plot_options_menu},
             {"preferences", preferences},
+            {"low_sample_rate_crossover", low_sample_rate_crossover},
         };
         const auto failed =
             convolver::test::run_cases(convolver::test::select_cases(cases, argc, argv));

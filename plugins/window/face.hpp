@@ -88,6 +88,7 @@ class Session {
   private:
     int socket_;
     bool greeted_ = false;
+    bool closed_ = false;
     Shown shown_;
     std::uint64_t request_ = 0;          // The newest summary's.
     std::optional<std::uint64_t> asked_; // The open dialog's.

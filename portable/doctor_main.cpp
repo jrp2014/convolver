@@ -25,7 +25,9 @@
 
 #include <algorithm>
 #include <exception>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -88,6 +90,20 @@ std::wstring error_text(DWORD error) {
     return text.empty() ? L"Windows error " + std::to_wstring(error) : text;
 }
 
+// Writes every byte to `handle`; returns false on a write error or short write.
+bool write_all(HANDLE handle, std::string_view bytes) {
+    std::size_t sent = 0;
+    while (sent < bytes.size()) {
+        const auto chunk = static_cast<DWORD>(
+            std::min<std::size_t>(bytes.size() - sent, std::numeric_limits<DWORD>::max()));
+        DWORD written = 0;
+        if (!WriteFile(handle, bytes.data() + sent, chunk, &written, nullptr) || written == 0)
+            return false;
+        sent += written;
+    }
+    return true;
+}
+
 // Writes the file whole; on failure, Windows' reason.
 bool write_file(const std::wstring& path, const std::string& bytes, std::wstring& why) {
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
@@ -96,10 +112,7 @@ bool write_file(const std::wstring& path, const std::string& bytes, std::wstring
         why = error_text(GetLastError());
         return false;
     }
-    DWORD written = 0;
-    const bool ok =
-        WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
-        written == bytes.size();
+    const bool ok = write_all(file, bytes);
     if (!ok)
         why = error_text(GetLastError());
     if (!CloseHandle(file) && ok) {
@@ -114,9 +127,7 @@ bool write_file(const std::wstring& path, const std::string& bytes, std::wstring
 void write_error(const std::wstring& message) {
     const auto text = narrow(message) + "\r\n";
     HANDLE error = GetStdHandle(STD_ERROR_HANDLE);
-    DWORD written = 0;
-    if (error && error != INVALID_HANDLE_VALUE &&
-        WriteFile(error, text.data(), static_cast<DWORD>(text.size()), &written, nullptr))
+    if (error && error != INVALID_HANDLE_VALUE && write_all(error, text))
         return;
     MessageBoxW(nullptr, message.c_str(), L"Convolver Doctor", MB_ICONERROR | MB_OK);
 }
@@ -150,9 +161,7 @@ int command_line(const std::vector<std::wstring>& arguments) {
         }
         const auto outcome = current_report();
         const auto text = windows_lines(outcome.report.text);
-        DWORD written = 0;
-        if (!out || out == INVALID_HANDLE_VALUE ||
-            !WriteFile(out, text.data(), static_cast<DWORD>(text.size()), &written, nullptr)) {
+        if (!out || out == INVALID_HANDLE_VALUE || !write_all(out, text)) {
             write_error(L"Convolver Doctor could not write to standard output. Use --save FILE.");
             return 2;
         }

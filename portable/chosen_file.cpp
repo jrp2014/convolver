@@ -97,7 +97,7 @@ std::optional<HostState> read_chosen_file(const std::string& path,
         return std::nullopt;
     }
     state.bypass = false;
-    files.push_back(path);
+    files.push_back(detail::utf8_string(file));
     filter_name = std::move(kept_name);
     return state;
 }
@@ -136,8 +136,10 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
                                     check.settled, check.keep_unsuited, r.name);
     if (chosen.state) {
         r.stamps.reserve(r.files.size());
-        for (const auto& file : r.files)
-            r.stamps.push_back(first.at(file));
+        for (const auto& file : r.files) {
+            const auto found = first.find(file);
+            r.stamps.push_back(found != first.end() ? found->second : HostFileStamp{});
+        }
     }
     return chosen;
 }
