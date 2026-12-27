@@ -118,14 +118,24 @@ void sockets() {
 void faces() {
     const std::string here = folder();
     require(!here.empty(), "the test's own folder");
+    const std::string scripted = here + "/convolver-window-scripted";
+    const std::string second = here + "/convolver-window-second";
+    using Found = std::vector<std::string>;
     ::setenv("CONVOLVER_WINDOW_FACE", "scripted", 1);
-    require(face_program(here) == here + "/convolver-window-scripted", "the named face");
-    for (const char* name : {"../scripted", "Scripted", "scripted ", "nosuchface", "/bin/sh"}) {
+    require(face_programs(here) == Found{scripted}, "the named face");
+    for (const char* name :
+         {"../scripted", "Scripted", "scripted ", "nosuchface", "/bin/sh", ","}) {
         ::setenv("CONVOLVER_WINDOW_FACE", name, 1);
-        require(face_program(here).empty(), std::string("a face was found for ") + name);
+        require(face_programs(here).empty(), std::string("a face was found for ") + name);
     }
+    // Several, in the order named; one that is not there, not plain or
+    // named twice is left out.
+    ::setenv("CONVOLVER_WINDOW_FACE", "second,scripted", 1);
+    require(face_programs(here) == Found({second, scripted}), "the named faces, in their order");
+    ::setenv("CONVOLVER_WINDOW_FACE", "scripted,nosuchface,../second,,second,scripted", 1);
+    require(face_programs(here) == Found({scripted, second}), "only the faces that are there");
     ::setenv("CONVOLVER_WINDOW_FACE", "scripted", 1);
-    require(face_program("").empty() && face_program("/nonexistent").empty(),
+    require(face_programs("").empty() && face_programs("/nonexistent").empty(),
             "a program was found in no folder");
 }
 

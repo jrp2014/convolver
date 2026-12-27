@@ -40,9 +40,11 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace convolver::vst3 {
 namespace {
@@ -69,13 +71,39 @@ constexpr std::array<const char*, 4> setting_names{view::words::gain, view::word
 
 // The host process's facts.
 void anchor() {}
-// The window program beside this library, looked for once: the view, its
-// offer (create_editor()) and Status (has_editor()) then always agree, and
-// Status, which asks often, reads no folder. Empty when there is none.
-const std::string& program_path() {
-    static const std::string found =
-        window::face_program(window::module_folder(reinterpret_cast<const void*>(&anchor)));
+// The window programs beside this library in the order to try them (Qt 6's,
+// then GTK 4's), looked for once: the view, its offer (create_editor()) and
+// Status (has_editor()) then always agree, and Status, which asks often,
+// reads no folder. Empty when there is none.
+const std::vector<std::string>& programs() {
+    static const std::vector<std::string> found =
+        window::face_programs(window::module_folder(reinterpret_cast<const void*>(&anchor)));
     return found;
+}
+std::size_t place_of(const std::string& path) {
+    const auto& all = programs();
+    return static_cast<std::size_t>(std::find(all.begin(), all.end(), path) - all.begin());
+}
+// The first of them not shown unable to run in this host's run (its toolkit
+// is not installed, say), which is the one a window starts; past the last
+// when none can. Moved on only by the evidence that sets `unavailable` for
+// a lone program (stop()), and back by a program that shows a window.
+std::atomic<std::size_t> able{0};
+// Why each program before `able` cannot run, for the log when none can.
+std::mutex unable_lock;
+std::vector<std::string>& unable() {
+    static std::vector<std::string> why(programs().size());
+    return why;
+}
+// What the system's loader ends a program with when a library is missing.
+constexpr const char* no_library = "exited with status 127";
+// The desktop library a window program is built on, where that is known.
+std::string toolkit_of(const std::string& path) {
+    if (path.ends_with("-qt6"))
+        return "Qt 6";
+    if (path.ends_with("-gtk4"))
+        return "GTK 4";
+    return {};
 }
 // No window can be shown in this host's run. Set only by evidence about the
 // whole process (cannot_here()), cleared by any window that shows.
@@ -223,6 +251,12 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
     // for none): the opening is Stopped, the log says why, and the failure
     // goes no further than its evidence.
     void stop(const std::string& fault);
+    // Evidence, before any window, that the opening's program cannot run in
+    // this host's run (`why`): the next program in programs() is started in
+    // its place, in this opening and in every later one, and where there is
+    // none left, no window can be shown here (cannot_here()). Each program
+    // is tried once: nothing is started again that has shown it cannot run.
+    void passed_over(const std::string& path, const std::string& why);
     // Evidence that no window can be shown in this host's run: says so in
     // the log, and has the view not offered again and Status stop naming
     // the window's chooser (has_editor()), unless a window has been shown
@@ -371,8 +405,11 @@ std::string Editor::launch() {
     o.said.clear();
     o.sent.reset();
     o.no_room_since.reset();
-    o.path = program_path();
-    std::string error = "no window program is installed beside the plug-in";
+    const auto& all = programs();
+    const std::size_t first = able.load();
+    o.path = first < all.size() ? all[first] : std::string();
+    std::string error = all.empty() ? "no window program is installed beside the plug-in"
+                                    : "none of the window programs beside the plug-in can run here";
     if (!o.path.empty())
         o.program = window::Program::start(o.path, o.holder->window(), error);
     if (!o.program)
@@ -471,6 +508,43 @@ void Editor::detach() {
                             : ". Convolver cannot collect it: it is left to the host."));
 }
 
+void Editor::passed_over(const std::string& path, const std::string& why) {
+    // A window has been shown in this host: this one's fault is its own.
+    if (shown_once) {
+        not_now(why);
+        return;
+    }
+    const auto& all = programs();
+    const std::size_t place = place_of(path);
+    std::string every;
+    {
+        const std::lock_guard<std::mutex> lock(unable_lock);
+        if (place < unable().size())
+            unable()[place] = why;
+        for (const std::string& one : unable())
+            if (!one.empty())
+                every += (every.empty() ? "" : "; ") + one;
+    }
+    const std::size_t next = std::min(std::max(able.load(), place + 1), all.size());
+    able = next;
+    if (next >= all.size()) {
+        cannot_here(all.size() > 1 ? "none of its window programs can run here: " + every : why);
+        return;
+    }
+    controller_.log("Convolver's window: " + why +
+                    ", so it is not started again until the host is restarted. The window "
+                    "program " +
+                    all[next] + " is started in its place.");
+    if (!opening_ || opening_->program || opening_->nowhere)
+        return;
+    if (const std::string failed = launch(); !failed.empty()) {
+        not_now(failed);
+        return;
+    }
+    state_ = State::starting;
+    tell();
+}
+
 tresult Editor::cannot_here(const std::string& why) {
     // A window has been shown in this host: this one's fault is its own.
     if (shown_once)
@@ -526,10 +600,16 @@ void Editor::stop(const std::string& fault) {
         // is this opening's.
         const bool by_itself = fault.empty() && ending.how.starts_with("exited with status");
         const bool other_version = fault == "is from another version of Convolver";
-        if (!this_time && (cannot_run || by_itself || other_version))
-            cannot_here(text);
-        else
+        if (!this_time && (cannot_run || by_itself || other_version)) {
+            if (by_itself && ending.how == no_library)
+                if (const std::string toolkit = toolkit_of(path); !toolkit.empty())
+                    text += ", as a program does when a library it needs is not installed (it "
+                            "needs " +
+                            toolkit + ")";
+            passed_over(path, text);
+        } else {
             not_now(text);
+        }
     }
     // The holder says so, in the host's window itself. The user reopening
     // the window is the retry (look()).
@@ -722,6 +802,9 @@ void Editor::handle(const window::Message& message) {
             ViewRect(0, 0, static_cast<int32>(needs->width), static_cast<int32>(needs->height));
         state_ = State::active;
         shown_once = true;
+        // It can run here, whatever another opening's program showed.
+        if (const std::size_t place = place_of(o.path); place < able.load())
+            able = place;
         const bool asked = o.asked;
         o.asked = true;
         // Another instance's window was given up while this one was
@@ -882,7 +965,7 @@ bool has_editor() noexcept {
     // report stop naming the window's chooser as the view stops being
     // offered.
     try {
-        return !program_path().empty() && !unavailable;
+        return !programs().empty() && !unavailable;
     } catch (...) { // No memory to look: no window.
         return false;
     }

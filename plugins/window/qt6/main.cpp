@@ -201,6 +201,21 @@ void announce(QWidget& window, const QString& words) {
     bus.send(signal);
 }
 
+// Qt ends the program at once, as a crash, when it cannot start at all (no
+// plug-in of its own for X11 displays, say). Until the window is shown the
+// plug-in is told so in Qt's words instead and the program ends in order:
+// the plug-in then starts the other window program in this one's place.
+Session* starting = nullptr;
+QtMessageHandler qt_says = nullptr;
+void said_by_qt(QtMsgType type, const QMessageLogContext& context, const QString& message) {
+    if (type == QtFatalMsg && starting) {
+        starting->fail("Qt could not start: " + message.simplified().toStdString());
+        ::_exit(1);
+    }
+    if (qt_says)
+        qt_says(type, context, message);
+}
+
 // A note under or beside a setting: small plain text in a slot as tall as
 // the longest text it can show needs at the window's least width, so that
 // a note coming, going or changing moves no control.
@@ -771,6 +786,8 @@ int main(int argc, char** argv) {
     }
     // The host's window is an X11 window, on a Wayland desktop too (XWayland).
     qputenv("QT_QPA_PLATFORM", "xcb");
+    starting = &session;
+    qt_says = qInstallMessageHandler(said_by_qt);
     QApplication application(argc, argv);
     // What a screen reader calls the program.
     QApplication::setApplicationName(QStringLiteral("Convolver"));
@@ -807,6 +824,7 @@ int main(int argc, char** argv) {
     // waits for before it shows a tooltip.
     window.setAttribute(Qt::WA_AlwaysShowToolTips);
     window.show();
+    starting = nullptr;
     convolver::window::tell_place(x, window.winId());
     notices.placed(window.winId());
     Clicks clicks(window);

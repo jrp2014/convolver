@@ -458,6 +458,18 @@ if(CONVOLVER_BUILD_TESTS)
                 set_tests_properties(window.face.qt6.gtk-dialog PROPERTIES
                     LABELS "vst3;window;real-libraries" TIMEOUT 240)
             endif()
+            # The GTK 4 face once more as the one started in the Qt 6
+            # face's place: the plug-in tries the Qt 6 program first, which
+            # cannot start (the journey says how), as on a desktop without Qt.
+            if("convolver_window_qt6" IN_LIST convolver_window_faces
+                    AND "convolver_window_gtk4" IN_LIST convolver_window_faces)
+                add_test(NAME window.face.gtk4.after-qt6
+                    COMMAND "${faces_python}" "${PROJECT_SOURCE_DIR}/tests/window/faces_test.py"
+                        --host "$<TARGET_FILE:convolver_vst3_x11_host>" --face gtk4 --passed-over qt6
+                        --keep "${Convolver_BINARY_DIR}/window/faces")
+                set_tests_properties(window.face.gtk4.after-qt6 PROPERTIES
+                    LABELS "vst3;window;real-libraries" TIMEOUT 240)
+            endif()
             # And each face with a screen reader at work, where Orca is
             # installed: a finished load's result has to be heard, and a
             # reader changes how a toolkit handles keys. One at a time,

@@ -914,6 +914,154 @@ void ends_early(bool says, bool gone_first = false) {
     given_up(plug, "the window program ");
 }
 
+// The first window program cannot run here (`says`: it says so and ends;
+// otherwise it ends as a program does whose library is missing): the second
+// is started in its place at once, in the same opening, and shows the
+// window. The log says which was passed over and why; the window is still
+// offered; and the next opening, of this instance or another, starts the
+// second alone.
+void falls_to_next(bool says) {
+    PlugIn plug, other;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script(says ? "hello\nfailed its toolkit could not start\nexit 1\n" : "exit 127\n");
+    script.second("hello\nshown\nexpect summary\nbypass 1\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 1.0; },
+                "the second program's window to work", turn);
+    const std::string how =
+        says ? "exited with status 1 (its toolkit could not start)" : "exited with status 127";
+    require(logged(plug, "Convolver's window: the window program ") &&
+                logged(plug, "convolver-window-scripted " + how +
+                                 ", so it is not started again until the host is restarted. The "
+                                 "window program ") &&
+                logged(plug, "convolver-window-second is started in its place."),
+            plug.c.diagnostics());
+    require(script.count("start ") == 1 && script.second_count("start ") == 1 &&
+                children().size() == 1,
+            "each program once, and the second alone left running");
+    still_offered(plug, "the first window program could not run");
+    require(!host_window().says(), "a window that is shown says it has stopped");
+    // Another instance, and this one again: the second program alone.
+    IPlugView* more = open(other, host);
+    require(more->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach another");
+    script.wait([&] { return other.c.getParamNormalized(bypass_id) == 1.0; },
+                "another instance's window to work", turn);
+    shut(more, host, 1);
+    require(view->removed() == kResultOk, "removed");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait([&] { return script.second_count("start ") >= 3; }, "the window again", turn);
+    require(script.count("start ") == 1 && script.second_count("start ") == 3,
+            "a program that cannot run here was started again: " +
+                std::to_string(script.count("start ")) + " and " +
+                std::to_string(script.second_count("start ")));
+    require(!logged(other, "Convolver's window"), other.c.diagnostics());
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// Neither window program can run here: each is tried once, the log names
+// both with what each did, the window says in the host's that it cannot be
+// shown, and it is not offered again.
+void none_can_run() {
+    PlugIn plug;
+    Host host;
+    Scripted script("exit 127\n");
+    script.second("hello\nfailed its toolkit could not start\nexit 1\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const std::string last = "exited with status 1 (its toolkit could not start). The host's";
+    script.wait([&] { return logged(plug, last); }, "the log line", [&] { host.turn(); });
+    require(logged(plug, "Convolver's window cannot be shown: none of its window programs can "
+                         "run here: the window program ") &&
+                logged(plug, "convolver-window-scripted exited with status 127; the window "
+                             "program ") &&
+                logged(plug, "convolver-window-second " + last),
+            plug.c.diagnostics());
+    stopped_says_so(host);
+    host_window().hide();
+    host_window().show();
+    const auto until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 1 && script.second_count("start ") == 1,
+            "a program was started again where none can run");
+    shut(view, host);
+    given_up(plug, "none of its window programs can run here: ");
+}
+
+// A first program that crashes, or says the host's window had gone, is not
+// passed over: that is one opening's fault, the second program is not
+// started, and the next opening starts the first again.
+void fault_does_not_fall(bool crashes) {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script(crashes ? "hello\ndie\n"
+                            : "hello\nmissed the host's window is not there\nexit 1\n");
+    script.second("hello\nshown\nexpect summary\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const std::string expected = "Convolver's window could not be shown this time: the window "
+                                 "program ";
+    script.wait([&] { return logged(plug, expected); }, expected, turn);
+    stopped_says_so(host);
+    require(script.second_count("start ") == 0 && !logged(plug, "in its place"),
+            "another window program was started after a fault of one opening");
+    require(view->removed() == kResultOk, "removed");
+    script.rewrite("hello\nshown\nexpect summary\nbypass 1\n");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 1.0; },
+                "the first program's window at the next opening", turn);
+    require(script.count("start ") == 2 && script.second_count("start ") == 0,
+            "the next opening did not start the first program");
+    shut(view, host);
+    still_offered(plug, "a window program failed for one opening");
+}
+
+// One instance's first program is slow to show its window, and meanwhile
+// another instance's first program ends as one that cannot run: the second
+// program is started for that instance. Then the slow one shows its window
+// after all: it can run here, so the next opening starts it again.
+void shown_can_run() {
+    PlugIn slow, quick, later;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\ngate show\nshown\nexpect summary\nbypass 1\n");
+    script.second("hello\nshown\nexpect summary\nbypass 1\n");
+    IPlugView* a = open(slow, host);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach the slow one");
+    script.wait_for("start ", 1, turn);
+    script.rewrite("exit 127\n");
+    IPlugView* b = open(quick, host);
+    require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach the quick one");
+    script.wait([&] { return quick.c.getParamNormalized(bypass_id) == 1.0; },
+                "the second program's window for the quick one", turn);
+    require(logged(quick, "is started in its place") && !logged(slow, "Convolver's window"),
+            quick.c.diagnostics() + slow.c.diagnostics());
+    script.rewrite("hello\nshown\nexpect summary\nbypass 1\n");
+    script.open("show");
+    // Read in order: once its Bypass has arrived, its window has been seen.
+    script.wait([&] { return slow.c.getParamNormalized(bypass_id) == 1.0; },
+                "the slow one's window to work", turn);
+    IPlugView* c = open(later, host);
+    require(c->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach a later one");
+    script.wait([&] { return later.c.getParamNormalized(bypass_id) == 1.0; },
+                "the first program's window for a later one", turn);
+    require(script.count("start ") == 3 && script.second_count("start ") == 1,
+            "a program that showed a window was not started for the next opening: " +
+                std::to_string(script.count("start ")) + " and " +
+                std::to_string(script.second_count("start ")));
+    shut(c, host, 2);
+    shut(b, host, 1);
+    shut(a, host);
+    require(children().empty(), "a program was left");
+}
+
 // A program that crashes before any window: this opening's fault. The log
 // says so and the window is still offered.
 void crashes_early() {
@@ -2613,6 +2761,12 @@ const std::map<std::string, void (*)()> cases{
     {"ends-before-hello", [] { ends_early(false, true); }},
     {"ends-early-before-hello", [] { ends_early(true, true); }},
     {"crashes-early", crashes_early},
+    {"falls-to-next", [] { falls_to_next(false); }},
+    {"falls-to-next-told", [] { falls_to_next(true); }},
+    {"falls-none-can-run", none_can_run},
+    {"falls-not-for-a-crash", [] { fault_does_not_fall(true); }},
+    {"falls-not-for-a-missed-window", [] { fault_does_not_fall(false); }},
+    {"falls-shown-can-run", shown_can_run},
     {"refuses-timer", [] { loop_refuses(0); }},
     {"refuses-display", [] { loop_refuses(1); }},
     {"refuses-socket", [] { loop_refuses(2); }},
@@ -3028,7 +3182,14 @@ int main(int argc, char** argv) {
             // Before the adapter first asks whether this build has a window
             // program: it looks once. One case is of a build without.
             const bool without = std::string(argv[1]) == "no-program";
-            ::setenv("CONVOLVER_WINDOW_FACE", without ? "nosuchface" : "scripted", 1);
+            // The cases of one window program started in another's place
+            // have two.
+            const bool two = std::string(argv[1]).starts_with("falls-");
+            ::setenv("CONVOLVER_WINDOW_FACE",
+                     without ? "nosuchface"
+                     : two   ? "scripted,second"
+                             : "scripted",
+                     1);
             require(has_editor() == !without,
                     "the build has no scripted window program beside this test");
             found->second();

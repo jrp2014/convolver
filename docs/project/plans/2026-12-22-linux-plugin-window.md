@@ -200,7 +200,8 @@ The window is three programs' worth of state: the host's, the plug-in's and the 
 | State | Owner | Lifetime | The others |
 | --- | --- | --- | --- |
 | Whether a window program is installed beside the plug-in | The plug-in, per host process | Found once, for the host's run | |
-| "No window can be shown here" | The plug-in, per host process | Set only by evidence about the whole process: the plug-in finds no display named (`DISPLAY` is not set) or cannot load libxcb, the program says it cannot run here (no display is named in its environment; a display that is named and does not answer, such as an X server with no place left for one more client, is that opening's fault alone) or ends by itself before it shows a window (a missing toolkit library ends it so), the program is of another version than the plug-in, or the host gives plug-ins no run loop. Cleared by any window that shows. | Status and the report stop naming the chooser while it is set. A window that has been shown in this run outranks a later failure: that failure stays with its own opening. |
+| "No window can be shown here" | The plug-in, per host process | Set only by evidence about the whole process: the plug-in finds no display named (`DISPLAY` is not set) or cannot load libxcb, the program says it cannot run here (no display is named in its environment; a display that is named and does not answer, such as an X server with no place left for one more client, is that opening's fault alone) or ends by itself before it shows a window (a missing toolkit library ends it so) or is of another version than the plug-in, and no other window program is left to start in its place ([which program is started](#which-program-is-started)), or the host gives plug-ins no run loop. Cleared by any window that shows. | Status and the report stop naming the chooser while it is set. A window that has been shown in this run outranks a later failure: that failure stays with its own opening. |
+| Which window program a window starts | The plug-in, per host process | The Qt 6 program until it shows that it cannot run in this host's run, then the GTK 4 program, for every later opening too. A program that shows a window can run, whatever was concluded of it. | Each program is tried once in a host's run. When none is left, no window can be shown here. |
 | The holder: the plain X11 window in the host's window that the program's window sits in, and the X11 connection it is made on | One opening, in the plug-in | From the host attaching the view to removing it. The X server ends the connection, and the holder with it, when the host's process ends, however it ends. | The window program is given the holder as the window to fill, and follows it as it would the host's. The host sees one window of the plug-in's that stays, whatever the program does. |
 | Programs that could not be collected when a window closed | The plug-in, per host process | Until each has ended: a thread collects them and ends when none is left | |
 | The filter, the settings, Bypass, the status, the saved state | The plug-in instance | The instance's | The window program holds no copy it acts on. It shows the last summary it was sent, and sends requests. |
@@ -220,6 +221,24 @@ An opening is in one of four states, and moves only as the table says.
 | Stopped | No window: the holder says that the window has stopped and that closing and reopening it brings it back. The log says why. | **Starting**, when the X server says that the host has shown its window again. **Detached**, when the host removes the view. |
 
 Every state leaves for Detached when the host removes the view. A program that ends is not started again by itself: the host may be closing its window at that moment, and a program that fails once may fail every time. **The user reopening the window is the retry**, in every host.
+
+### Which program is started
+
+The released package has both window programs beside the plug-in, and neither toolkit: each uses the desktop's own. The plug-in starts the Qt 6 program. When that program shows that it cannot run here, the plug-in starts the GTK 4 program in its place, in the same opening, and for every later opening in that host's run. The log says which program was passed over and what it did.
+
+A program cannot run here on the evidence that used to mean no window could be shown at all, each of it before any window:
+
+- it ends by itself (the system's loader ends a program so, with status 127, when a library it needs is not installed, and the log then names the toolkit);
+- it says that it cannot run. The Qt 6 program says so in Qt's words when Qt cannot start (no part of Qt for X11 displays is installed, say), which would otherwise end it as a crash;
+- it is of another version than the plug-in.
+
+A crash, a program that hangs, a broken message and a host window that has gone remain one opening's fault: nothing is started in the program's place, and the user reopening the window tries the same program again. So this is not a program started again by itself. Each program is started at most once on such evidence in a host's run, and one that has shown it cannot run is never tried again in that run.
+
+When no program is left, no window can be shown here: the log names every program with what each did, the holder says so in the host's window, and Status stops naming the chooser. A window that has been shown in this run outranks all of it, as before: after one, a program that ends by itself is that opening's fault, and a program that shows a window is the one later openings start, whatever another opening concluded while it was starting.
+
+`CONVOLVER_WINDOW_FACE` in the host's environment names the programs to use and their order (`gtk4`, or `gtk4,qt6`), for trying one.
+
+What is tested: in `vst3.editor`, a first program that ends with status 127 or says it cannot run, with the second one's window then working and started alone afterwards (`falls-to-next`, `falls-to-next-told`); neither able to run (`falls-none-can-run`); a crash and a missed host window passing nothing over (`falls-not-for-a-crash`, `falls-not-for-a-missed-window`); and a slow first program that shows its window after another instance passed it over (`falls-shown-can-run`). `window.face.gtk4.after-qt6` is the whole journey in the GTK 4 window that the plug-in opened after the real Qt 6 program could not start.
 
 Hosts close a plug-in window in two ways, and the plug-in is told of only one. Most remove the view and attach it again on reopening, which is a new opening. Ardour (8.4, tried on 22 December 2026) only hides its window and shows the same one again: the view stays attached and is told nothing either time, so with nothing more a window whose program had ended would stay empty until the session was reopened. X11 does say: the host's window is unmapped and mapped again.
 

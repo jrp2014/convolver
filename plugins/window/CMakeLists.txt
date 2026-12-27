@@ -140,6 +140,11 @@ if(CONVOLVER_BUILD_TESTS)
     add_dependencies(convolver_window_tests convolver_window_scripted)
     set_target_properties(convolver_window_scripted convolver_window_tests PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${convolver_window_test_dir}")
+    # And once more under a second name, for the tests of one window
+    # program started in another's place.
+    add_custom_command(TARGET convolver_window_scripted POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:convolver_window_scripted>"
+            "${convolver_window_test_dir}/convolver-window-second")
     convolver_warnings(convolver_window_scripted)
     convolver_warnings(convolver_window_tests)
     convolver_sanitize(convolver_window_scripted convolver_window_tests)

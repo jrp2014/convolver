@@ -25,7 +25,9 @@ what Mutter's says (announce_frames()). With --dialog gtk3 the file dialog
 is GTK's, which Qt shows in place of its own on a GNOME desktop (through its
 GTK platform theme, qt6-gtk-platformtheme): the same journey, without the
 one step whose order of events a dialog on a connection of its own cannot
-be given. With --screen-reader the Orca screen reader is at work in the
+be given. With --passed-over qt6 the plug-in tries the Qt 6 program first,
+which is made unable to start as on a desktop without Qt, and the journey
+is the GTK 4 program's, started in its place. With --screen-reader the Orca screen reader is at work in the
 session, the journey waits for it as a listener does (listened()), and
 Orca must have said the result of a load and of a refused file; that one
 step is left out here too.
@@ -797,6 +799,7 @@ def kept_name(args):
         f'{args.face}-scale-{args.scale:g}'
         + ('' if args.dialog == 'qt' else f'-{args.dialog}-dialog')
         + ('' if args.window_manager == 'openbox' else f'-{args.window_manager}')
+        + (f'-after-{args.passed_over}' if args.passed_over else '')
     )
 
 
@@ -999,7 +1002,21 @@ def check(args, env, scratch, notes, host_libraries):
     )
     told(program, env, screen)
 
-    host = Host(args.host, dict(env, LD_LIBRARY_PATH=host_libraries), scratch / 'host.txt')
+    host_program = args.host
+    if args.passed_over:
+        # The plug-in's first window program cannot start here, as on a
+        # desktop without its toolkit: the host and both programs in a
+        # folder of their own, where Qt is told that its plug-ins (the one
+        # for X11 displays among them) are in a folder that is not there.
+        # The plug-in is to start this run's face in its place.
+        folder = scratch / 'programs'
+        folder.mkdir()
+        for name in (Path(args.host).name, f'convolver-window-{args.passed_over}', f'convolver-window-{args.face}'):
+            shutil.copy2(Path(args.host).parent / name, folder / name)
+        (folder / 'qt.conf').write_text('[Paths]\nPlugins=/nonexistent\n', encoding='utf-8')
+        host_program = str(folder / Path(args.host).name)
+        env = dict(env, CONVOLVER_WINDOW_FACE=f'{args.passed_over},{args.face}')
+    host = Host(host_program, dict(env, LD_LIBRARY_PATH=host_libraries), scratch / 'host.txt')
     one, two = Instance(host), Instance(host, 2)
     killed = False
     try:
@@ -1007,6 +1024,18 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(one.windows, 'the host to attach the view')
         require('refused' not in one.last('window '), 'the view refused the host window')
         face = wait_for(lambda: (screen.faces() or [None])[0], "the face's controls in the accessibility list")
+        if args.passed_over:
+            require(
+                logged('Qt could not start')
+                and logged(f'convolver-window-{args.face} is started in its place.')
+                and not logged('cannot be shown'),
+                'the log does not say that one window program was started in the place of another:\n'
+                + (log.read_text(encoding='utf-8', errors='replace') if log.exists() else 'no log'),
+            )
+            notes.append(
+                f'The {args.passed_over} program could not start here, and the plug-in started the {args.face} '
+                'program in its place.'
+            )
         top, area = one.windows()
         managed(top)
         bypass = screen.find(face, CHECKS, 'Bypass')
@@ -2166,6 +2195,11 @@ def main():
         'server, or Mutter or KWin as a Wayland session with its own X server (XWayland)',
     )
     parser.add_argument('--keep', help='a folder for the picture and the accessibility list')
+    parser.add_argument(
+        '--passed-over',
+        choices=('qt6',),
+        help='another window program, tried first and made unable to start: the face is started in its place',
+    )
     parser.add_argument(
         '--screen-reader',
         action='store_true',

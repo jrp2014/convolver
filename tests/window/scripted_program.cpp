@@ -203,8 +203,14 @@ std::string bytes_of(const std::string& hex) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const char* script_path = std::getenv("CONVOLVER_WINDOW_SCRIPT");
-    const char* record_path = std::getenv("CONVOLVER_WINDOW_RECORD");
+    // Under its second name (convolver-window-second, a copy) the program
+    // follows a script and keeps a record of its own, so that a test has
+    // two window programs that do different things.
+    const bool second = argc > 0 && std::string_view(argv[0]).ends_with("-second");
+    const char* script_path =
+        std::getenv(second ? "CONVOLVER_WINDOW_SCRIPT_SECOND" : "CONVOLVER_WINDOW_SCRIPT");
+    const char* record_path =
+        std::getenv(second ? "CONVOLVER_WINDOW_RECORD_SECOND" : "CONVOLVER_WINDOW_RECORD");
     if (!script_path || !record_path)
         return 64;
     // The descriptors this process was given, before it opens any, to show

@@ -649,8 +649,11 @@ has no window on Linux. With it, on Linux:
 - where GTK 4 with its X11 backend (`libgtk-4-dev`) and libX11-xcb
   (`libx11-xcb-dev`) are installed, the window program
   `convolver-window-gtk4` is built and copied the same way. The plug-in
-  starts the Qt 6 program when both are there; the environment's
-  `CONVOLVER_WINDOW_FACE=gtk4` names the other;
+  starts the Qt 6 program when both are there, and the GTK 4 one in its
+  place when the Qt 6 program shows that it cannot run
+  ([which program is started](../project/plans/2026-12-22-linux-plugin-window.md#which-program-is-started));
+  the environment's `CONVOLVER_WINDOW_FACE=gtk4` names the other, and
+  `gtk4,qt6` both in that order;
 - CTest gains `window.program` (the messages, starting, stopping and
   collecting a program, and the holder's refusals without a display), which
   needs no display, and `vst3.editor` (the view with a test as the host and
@@ -708,6 +711,11 @@ has no window on Linux. With it, on Linux:
   GTK's file dialog, which Qt shows in place of its own on a GNOME
   desktop. That dialog is another library's, on a connection of its own
   to the X server in the window program's process;
+- where both programs are built, CTest gains
+  `window.face.gtk4.after-qt6`: the Qt 6 program is tried first and
+  cannot start (it is told that Qt's own plug-ins are in a folder that is
+  not there, so Qt has nothing for an X11 display), and the journey is
+  the GTK 4 window's that the plug-in opens in its place;
 - where the Orca screen reader is installed (`orca`; CI installs it for
   its window job), CTest gains `window.face.qt6.orca` and
   `window.face.gtk4.orca`: the same journey at 100% with Orca at work in
