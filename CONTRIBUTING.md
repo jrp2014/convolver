@@ -28,7 +28,7 @@ goes from here down to files and symbols.
 | --- | --- |
 | `include/` | The public C++ API in `include/convolver/` ([library guide](docs/develop/library.md)) |
 | `portable/` | The engine, FFT backends, sound-file reading and writing, the `.cfg` loader, the shared plug-in host layer and the command-line tools; vendored FFT code in `portable/third_party/` |
-| `plugins/` | One folder per plug-in format (`plugins/vst3/`, `plugins/au/`, `plugins/lv2/`) and `plugins/editor/`, the macOS window the VST3 and the Audio Unit share |
+| `plugins/` | One folder per plug-in format (`plugins/vst3/`, `plugins/au/`, `plugins/lv2/`), `plugins/editor/` for the macOS window the VST3 and the Audio Unit share, and `plugins/window/` for the out-of-process Linux window |
 | `tests/` | One folder per area: native, each plug-in format, the plug-in comparisons, releases, files from published releases, compatibility, fuzzing, the installed CMake package and the historical regressions; the tests of the scripts sit at its top ([testing](docs/develop/testing.md)) |
 | `examples/` | What the packages carry for a first try: filters with their expected output, the plug-ins' Try an Example filters, plug-in presets and audio for listening checks in a host |
 | `docs/` | Guides by reader (`docs/use/`, `docs/develop/`, `docs/project/`), dated records (`docs/archive/`) and the raw measurements in `docs/benchmarks/` ([documentation index](docs/README.md)) |

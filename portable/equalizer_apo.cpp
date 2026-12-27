@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstddef>
 #include <map>
+#include <stdexcept>
 
 // Equalizer APO semantics this relies on, checked against its 1.4.2 sources:
 // - "Copy:" evaluates every assignment from the channels as they were before
@@ -97,10 +98,14 @@ void body(std::string& out, const Source& s, std::size_t number,
     for (std::size_t k = 0; k < c.paths.size(); ++k) {
         out += "  Copy: " + path_channel(k) + '=';
         const auto& inputs = c.paths[k].inputs;
-        for (std::size_t r = 0; r < inputs.size(); ++r) {
-            if (r)
-                out += '+';
-            out += term(inputs[r].gain, device_channel(inputs[r].channel));
+        if (inputs.empty()) {
+            out += "0.0";
+        } else {
+            for (std::size_t r = 0; r < inputs.size(); ++r) {
+                if (r)
+                    out += '+';
+                out += term(inputs[r].gain, device_channel(inputs[r].channel));
+            }
         }
         out += '\n';
     }
@@ -146,6 +151,8 @@ std::size_t device_channels(const Configuration& c) noexcept {
 }
 
 Export make_export(const std::vector<Source>& sources, const std::vector<std::string>& header) {
+    if (sources.empty())
+        throw std::invalid_argument("equalizer_apo::make_export requires at least one filter");
     Export result;
     for (std::size_t i = 0; i < sources.size(); ++i) {
         const auto& c = sources[i].configuration;

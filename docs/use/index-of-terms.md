@@ -29,6 +29,7 @@ of their own.
 | `compare` | [Comparing two files](command-line-checks.md#comparing-two-files) |
 | Configuration list | [Paths and configuration lists](configuration.md#paths-and-configuration-lists), [in a plug-in](plugin-filters.md#configuration-lists) |
 | Convolver log | [The Convolver log](plugin-status.md#the-convolver-log) |
+| `convolver-doctor` | [Convolver Doctor](report-a-problem.md#convolver-doctor) |
 | `convolver-equalizer-apo` | [Equalizer APO export](equalizer-apo.md) |
 | `convolver-preset` | [Make a preset](presets.md#make-a-preset) |
 | Cross-talk cancellation | [A two-by-two matrix](configuration-examples.md#a-two-by-two-matrix) |
@@ -66,6 +67,7 @@ of their own.
 | Mix | [Settings](plugin-settings.md#settings) |
 | Mono IR file | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 | Mono mix | [Mix stereo to mono](configuration-examples.md#mix-stereo-to-mono) |
+| `name` | [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
 | `no-clip` gain | [Gain and attenuation](command-line.md#gain-and-attenuation) |
 | `noise-shaping` | [Dither and noise shaping](command-line-formats.md#integer-formats-dither-and-noise-shaping) |
 | Old Windows Convolver | [Other programs](other-programs.md#configurations-from-the-old-windows-convolver) |
@@ -75,7 +77,7 @@ of their own.
 | Paths in a `.cfg` | [File layout](configuration.md#file-layout) |
 | Paths to files | [Paths and configuration lists](configuration.md#paths-and-configuration-lists) |
 | Performance, processor load | [What costs processor time](processing.md#what-costs-processor-time), [measured load](limits.md#filter-length-channels-and-processor-load), [the window's Processing time](plugin-window.md#what-the-window-shows) |
-| PipeWire | [System-wide filtering with PipeWire](pipewire.md) |
+| PipeWire, `pipewire-config` | [System-wide filtering with PipeWire](pipewire.md), [PipeWire configuration](command-line.md#pipewire-configuration) |
 | Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity) |
 | Precision | [Precision](processing.md#precision) |
 | Preset | [Plug-in presets](presets.md), [preset folders](presets.md#preset-folders) |
@@ -83,6 +85,7 @@ of their own.
 | Projects from earlier versions | [Projects from earlier versions](plugins.md#projects-from-earlier-versions) |
 | Raw filter (`.pcm`, `.raw`), `raw-filter-format` | [IR file formats](configuration.md#ir-file-formats) |
 | `raw-input`, `raw-format` | [RAW streams](command-line.md#raw-streams) |
+| `response`, Response tab | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations), [Convolver's window](plugin-window.md) |
 | Reverb | [Free impulse responses to try](free-impulse-responses.md), [settings](plugin-settings.md#settings) |
 | Route numbers | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain) |
 | `sample-rate` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
@@ -93,6 +96,7 @@ of their own.
 | Subwoofer | [A subwoofer fed from both sides](configuration-examples.md#a-subwoofer-fed-from-both-sides-21) |
 | `syntax-only` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | Tail | [Latency and tail](plugin-settings.md#latency-and-tail) |
+| `target` | [PipeWire configuration](command-line.md#pipewire-configuration), [system-wide filtering](pipewire.md) |
 | True stereo | [Mono and true-stereo IR files](configuration.md#mono-and-true-stereo-ir-files) |
 | `tune-fft` | [FFTW plan tuning](command-line-fft-tuning.md) |
 | Unit filter | [A unit filter](configuration-examples.md#a-unit-filter) |

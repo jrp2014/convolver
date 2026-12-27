@@ -186,38 +186,57 @@ def run_stage(reaper, name, arguments, folder, results, timeout, *, keep_awake=F
             stdin=subprocess.DEVNULL,
         )
         outcome = {'pid': process.pid, 'log': log_path.name}
+        awake = None
+        reaped = False
         if keep_awake and shutil.which('caffeinate'):
-            subprocess.Popen(['caffeinate', '-i', '-w', str(process.pid)])  # Ends when REAPER does.
-        while time.monotonic() - started < timeout:
-            if read_results(results).get('done') == 'yes':
-                break
-            # Keep checking for a completion record while REAPER is alive,
-            # but wake on exit even if it quits just after the last read.
-            try:
-                process.wait(timeout=0.5)
-                break
-            except subprocess.TimeoutExpired:
-                continue
-        recorded = read_results(results)
-        outcome['finished'] = recorded.get('done') == 'yes'
-        if process.poll() is not None and not outcome['finished']:
-            outcome['problem'] = f'REAPER exited (status {process.returncode}) before the ReaScript finished.'
-        elif not outcome['finished']:
-            outcome['problem'] = (
-                f'The ReaScript did not finish within {timeout} s: REAPER did not run it, '
-                'or it stopped at a dialog. What it recorded is below.'
-            )
+            awake = subprocess.Popen(['caffeinate', '-i', '-w', str(process.pid)])  # Ends when REAPER does.
         try:
-            process.wait(timeout=30)
-            outcome['quit_by_itself'] = True
-        except subprocess.TimeoutExpired:
-            outcome['quit_by_itself'] = False
-            process.terminate()
+            while time.monotonic() - started < timeout:
+                if read_results(results).get('done') == 'yes':
+                    break
+                # Keep checking for a completion record while REAPER is alive,
+                # but wake on exit even if it quits just after the last read.
+                try:
+                    process.wait(timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            recorded = read_results(results)
+            outcome['finished'] = recorded.get('done') == 'yes'
+            if process.poll() is not None and not outcome['finished']:
+                outcome['problem'] = f'REAPER exited (status {process.returncode}) before the ReaScript finished.'
+            elif not outcome['finished']:
+                outcome['problem'] = (
+                    f'The ReaScript did not finish within {timeout} s: REAPER did not run it, '
+                    'or it stopped at a dialog. What it recorded is below.'
+                )
             try:
-                process.wait(timeout=15)
+                process.wait(timeout=30)
+                outcome['quit_by_itself'] = True
             except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+                outcome['quit_by_itself'] = False
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            reaped = True
+        finally:
+            if not reaped and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            if awake is not None:
+                awake.terminate()
+                try:
+                    awake.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    awake.kill()
+                    awake.wait()
     outcome['seconds'] = round(time.monotonic() - started, 1)
     outcome['results'] = read_results(results)
     return outcome

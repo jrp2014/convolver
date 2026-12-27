@@ -430,7 +430,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     NSStackView* audio_; // The Audio facts' rows, rebuilt when they change.
     OutputMeterReader meterReader_;
     std::optional<OutputMeterContent> metersShown_;
-    std::optional<convolver::HostMeters> metersRead_; // As read, for the notice of late blocks.
+    LateBlocks lateBlocks_;                           // From the meters, for the notice (PLUG-119).
     NSArray<CONVOLVER_SETTING*>* settingList_;        // Gain, its mode and Mix, for Response.
     std::vector<convolver::HostReference> timeShown_; // EDGE-23: in Technical details.
     BOOL resetWanted_; // Clear Peaks pressed and not yet taken (meterReset).
@@ -1607,7 +1607,15 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     return YES; // Laid out from the top.
 }
 
+- (void)stopFollowingWindow {
+    if (!followed_)
+        return;
+    [followed_ removeObserver:self forKeyPath:@"firstResponder" context:focus_changes];
+    followed_ = nil;
+}
+
 - (void)dealloc {
+    [self stopFollowingWindow];
     if (keyMonitor_)
         [NSEvent removeMonitor:keyMonitor_];
     [NSNotificationCenter.defaultCenter removeObserver:self];
@@ -1630,6 +1638,13 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // window ends ends here too (ROBUST-18: a drag cut short by the host closing
 // the window ends its edit, so the host's automation is not left touched).
 - (void)windowWillClose:(NSNotification*)notification {
+    [self stopFollowingWindow];
+    if (keyMonitor_) {
+        [NSEvent removeMonitor:keyMonitor_];
+        keyMonitor_ = nil;
+    }
+    takenKey_ = nil;
+    takenRelease_ = nil;
     [self rememberSize];
     watch_.enable(false);
     if (_responseStop)
@@ -1751,7 +1766,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 
 - (void)viewWillMoveToWindow:(NSWindow*)window {
     [super viewWillMoveToWindow:window];
-    [followed_ removeObserver:self forKeyPath:@"firstResponder" context:focus_changes];
+    [self stopFollowingWindow];
     followed_ = window;
     [window addObserver:self forKeyPath:@"firstResponder" options:0 context:focus_changes];
 }
@@ -1807,8 +1822,16 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 - (void)windowVisibilityChanged:(NSNotification*)notification {
     // A host can order the same retained window back on screen without
     // reattaching its view. Never query a closed unit on a hide notification.
-    if (!timer_ && notification.object == self.window && [self shown])
+    if (!timer_ && notification.object == self.window && [self shown]) {
+        if (!followed_) {
+            followed_ = self.window;
+            [followed_ addObserver:self
+                        forKeyPath:@"firstResponder"
+                           options:0
+                           context:focus_changes];
+        }
         [self startWatching];
+    }
 }
 
 // Sizing an unattached view needs the Reload title and watch note. Leave
@@ -1944,8 +1967,8 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [self showResponse];
 }
 
-// The problems area's message: the report's, or with none that blocks have
-// run late (PLUG-119).
+// The problems area's message: the report's, or with none that blocks are
+// running late (PLUG-119).
 - (std::optional<TopMessage>)messageNow {
     if (!shown_)
         return std::nullopt;
@@ -1955,7 +1978,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     for (CONVOLVER_SETTING* s in settingList_)
         if (s.kind == ConvolverSettingKind::latency)
             larger = std::lround(s.readValue()) + 1 < static_cast<long>(s.choices.count);
-    return late_message(metersRead_, larger == YES);
+    return late_message(lateBlocks_, larger == YES);
 }
 
 // EDGE-2 step 7: Response, while it is shown: the analysis's answer with the
@@ -1989,13 +2012,14 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
         resetWanted_ = _meterReset && !_meterReset();
     if (_meterSource == nil) {
         metersShown_.reset();
-        metersRead_.reset();
+        lateBlocks_ = {};
         [self showTime:std::vector<convolver::HostReference>()]; // EDGE-23: none without meters.
         [self showSpeakers];
         return;
     }
-    metersRead_ = _meterSource();
-    const auto c = meterReader_.read(metersRead_);
+    const auto meters = _meterSource();
+    lateBlocks_.read(meters, NSProcessInfo.processInfo.systemUptime);
+    const auto c = meterReader_.read(meters);
     // Both asked at every refresh, even with the readings unchanged, so
     // that figures (EDGE-23) and rows held back while text was selected are
     // shown once it is not, even if playback has stopped. Each changes

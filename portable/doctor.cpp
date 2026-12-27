@@ -183,6 +183,8 @@ std::optional<std::size_t> file_offset(Bytes file, std::size_t header, std::uint
             return std::nullopt;
         const auto extent = std::max(*virtual_size, *raw_size);
         if (rva >= *address && rva - *address < extent) {
+            if (rva - *address >= *raw_size)
+                return std::nullopt;
             // In 64 bits, so that a 32-bit build cannot wrap around.
             const std::uint64_t offset = std::uint64_t{*raw} + (rva - *address);
             return offset < file.data.size() ? std::optional(static_cast<std::size_t>(offset))

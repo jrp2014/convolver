@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "messages.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <stdexcept>
 #include <sys/socket.h>
@@ -316,12 +317,14 @@ Sent send(int fd, Kind kind, std::string_view payload, Wait wait) noexcept {
 
 Received receive(int fd, Message& out) {
     // One byte more than the longest packet, so a longer one is seen as such
-    // (MSG_TRUNC gives a packet's real length).
-    std::string bytes(4 + most_payload + 1, '\0');
+    // (MSG_TRUNC gives a packet's real length). Peek first so idle polls do
+    // not allocate 65 KiB on every tick.
     bool reset = false;
+    std::size_t packet_size = 0;
     for (;;) {
-        const ssize_t got = ::recv(fd, bytes.data(), bytes.size(), MSG_DONTWAIT | MSG_TRUNC);
-        if (got < 0) {
+        char probe = 0;
+        const ssize_t peeked = ::recv(fd, &probe, 1, MSG_PEEK | MSG_TRUNC | MSG_DONTWAIT);
+        if (peeked < 0) {
             if (errno == EINTR)
                 continue;
             // The other side closed with something of ours unread: Linux
@@ -333,10 +336,28 @@ Received receive(int fd, Message& out) {
             }
             return would_wait(errno) ? Received::nothing : Received::ended;
         }
+        if (peeked == 0)
+            return Received::ended;
+        packet_size = static_cast<std::size_t>(peeked);
+        break;
+    }
+    const std::size_t capacity = std::min<std::size_t>(packet_size, 4 + most_payload + 1);
+    std::string bytes(capacity, '\0');
+    for (;;) {
+        const ssize_t got = ::recv(fd, bytes.data(), bytes.size(), MSG_DONTWAIT | MSG_TRUNC);
+        if (got < 0) {
+            if (errno == EINTR)
+                continue;
+            if (errno == ECONNRESET && !reset) {
+                reset = true;
+                continue;
+            }
+            return would_wait(errno) ? Received::nothing : Received::ended;
+        }
         if (got == 0)
             return Received::ended;
         const auto length = static_cast<std::size_t>(got);
-        auto message = length <= bytes.size()
+        auto message = length <= 4 + most_payload && length <= bytes.size()
                            ? read_packet(std::string_view(bytes).substr(0, length))
                            : std::nullopt;
         if (!message)

@@ -148,7 +148,7 @@ wording.
 | What the analysis gives | The sentence |
 | --- | --- |
 | T30 or T20, and the curve itself falls by 60 dB | "Fades by 60 dB in 1.9 s.", the time from the first arrival to where the plotted curve crosses −60 dB |
-| T30 or T20, but the curve ends or meets its noise floor before 60 dB | "Estimated decay time 1.9 s, from the first 35 dB of the fade.", or 25 dB for T20 |
+| T30 or T20, but the curve ends or meets its noise floor before 60 dB | "Estimated decay time 1.9 s."; **More about this filter** adds the part of the fade it was fitted to, −5 to −35 dB for T30 or −5 to −25 dB for T20 |
 | Neither, because the fade is too short | "No reliable decay time: the filter ends before it has faded far enough." |
 | Neither, because the level falls in steps | "No reliable decay time: the level falls in steps, as separate echoes do." |
 | Neither, because the fade is not steady | "No reliable decay time: the fade is not steady." |
@@ -263,11 +263,12 @@ and Mix, and how:
   not work well, a smaller standard combo box is used instead.
 - Its note says the time it adds, as now, and nothing at 0 but "No added
   delay".
-- Processor use appears only when it matters. When blocks have been late,
-  the problem offers the larger Latency that **Processing time** in
-  **Details** already suggests. There is no permanent processor figure
-  beside the menu: it would draw attention to the row that is meant to
-  recede.
+- Processor use appears only when it matters. While blocks run late (three
+  within ten seconds, until ten seconds pass without one; jrp,
+  27 December 2026), the problem offers the larger Latency that
+  **Processing time** in **Details** already suggests. There is no permanent
+  processor figure beside the menu: it would draw attention to the row that
+  is meant to recede.
 
 Contrast stays at least 4.5:1 for its text, as PLUG-123 set for labels.
 

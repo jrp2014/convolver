@@ -159,15 +159,22 @@ def check_identity(path, kind, password, team):
                 elif 'Unknown format' in reason:
                     hint = ' Export it again from Keychain Access (OpenSSL 3 exports need -legacy).'
                 return None, [f'{kind} file {path}: security could not import it: {reason}.{hint}']
-            listing = run('security', 'find-identity', '-v', '-p', 'basic', keychain).stdout
+            policy = 'codesigning' if kind == 'Application' else 'basic'
+            listing = run('security', 'find-identity', '-v', '-p', policy, keychain).stdout
             found = [m.groups() for m in map(IDENTITY.match, listing.splitlines()) if m]
+            if not found and policy != 'basic':
+                # A swapped Installer certificate lacks the codesigning EKU, so check basic to report the swap.
+                basic_listing = run('security', 'find-identity', '-v', '-p', 'basic', keychain).stdout
+                basic_found = [m.groups() for m in map(IDENTITY.match, basic_listing.splitlines()) if m]
+                if len(basic_found) == 1 and basic_found[0][1] != kind:
+                    found = basic_found
             if len(found) != 1:
                 names = ', '.join(name for name, _, _ in found) or 'no valid Developer ID identity'
                 problem = f'{kind} file {path} should hold one valid Developer ID {kind} identity; it holds {names}'
                 if not found:
                     # find-identity -v hides invalid identities; without -v it
                     # prints each with the reason, such as CSSMERR_TP_CERT_EXPIRED.
-                    every = run('security', 'find-identity', '-p', 'basic', keychain).stdout
+                    every = run('security', 'find-identity', '-p', policy, keychain).stdout
                     reasons = sorted({line.strip() for line in every.splitlines() if 'Developer ID' in line})
                     if reasons:
                         problem += '. security lists: ' + '; '.join(reasons)

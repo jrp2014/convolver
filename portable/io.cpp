@@ -235,28 +235,15 @@ SNDFILE* open_or_throw(const std::filesystem::path& path, int mode, SF_INFO& inf
             a.cause = "The system refused to create it" + detail::system_words(library) + ".";
             a.fix = "Check that the folder is writable and that the file is not open in "
                     "another program, or choose another place.";
-        } else if (auto failure = detail::open_failure(path);
-                   failure && !std::filesystem::exists(path, ec)) {
-            // ROBUST-14: beneath a folder that may not be searched, whether
-            // the file is there cannot be told.
-            a.cause = std::move(failure->cause);
-            a.fix = std::move(failure->fix);
-        } else if (!std::filesystem::exists(path, ec)) {
-            a.cause = "There is no file at that path.";
-            a.fix = "Check the name and folder.";
-            a.note = "Letter case counts on Linux and on case-sensitive macOS volumes.";
-        } else if (code == SF_ERR_SYSTEM) {
-            a.cause = "The file is there, but the system refused to open it (" + library + ").";
-            a.fix = "Check the file's permissions, and that it is a file, not a folder.";
-        } else if (code == SF_ERR_UNSUPPORTED_ENCODING) {
-            a.cause = "libsndfile reads this kind of file, but not the encoding inside it (" +
-                      library + ").";
-            a.fix = "Convert it to WAV (PCM or float), for example with SoX or FFmpeg.";
         } else {
-            // DIAG-1: the content was refused, so say what to do.
-            a.cause = "The file is damaged or incomplete, or is not a sound file (libsndfile: " +
-                      library + ").";
-            a.fix = "Export it again from the program that made it.";
+            const auto why =
+                (!std::filesystem::exists(path, ec) || std::filesystem::is_directory(path, ec))
+                    ? detail::OpenRefusal::missing
+                : code == SF_ERR_SYSTEM               ? detail::OpenRefusal::access
+                : code == SF_ERR_UNSUPPORTED_ENCODING ? detail::OpenRefusal::encoding
+                                                      : detail::OpenRefusal::damaged;
+            a = detail::open_refusal(path, why, library);
+            a.problem = action + " " + detail::utf8_string(path);
         }
         throw detail::AdvisedError<std::runtime_error>(a);
     }
@@ -1062,16 +1049,18 @@ class LibsndfileFile final : public SoundFile {
 };
 } // namespace
 const SoundFiles& libsndfile_files() {
-    static const SoundFiles files{
-        [](const std::filesystem::path& path) -> std::unique_ptr<SoundFile> {
-            return std::make_unique<LibsndfileFile>(path);
-        },
-        [](const std::filesystem::path& path, RawSpec spec,
-           RawEncoding encoding) -> std::unique_ptr<SoundFile> {
-            return std::make_unique<LibsndfileFile>(path, spec, encoding);
-        },
-        sound_file_header};
-    return files;
+    struct Cached {
+        SoundFiles files{[](const std::filesystem::path& path) -> std::unique_ptr<SoundFile> {
+                             return std::make_unique<LibsndfileFile>(path);
+                         },
+                         [](const std::filesystem::path& path, RawSpec spec,
+                            RawEncoding encoding) -> std::unique_ptr<SoundFile> {
+                             return std::make_unique<LibsndfileFile>(path, spec, encoding);
+                         },
+                         sound_file_header};
+    };
+    static detail::Immortal<Cached> cached;
+    return cached.get().files;
 }
 } // namespace detail
 // The tools read filter files with libsndfile.

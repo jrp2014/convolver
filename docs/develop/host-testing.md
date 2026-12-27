@@ -170,8 +170,8 @@ These are tools for developers, not evidence that a DAW works.
     With the macOS window it opens it, but then runs until someone closes the
     window (SDK 3.8.1's `editorhost.cpp` quits only then), so it cannot run
     unattended. pluginval's editor tests, which open the window and change
-    parameters while it is open, run on macOS CI instead (`vst3.pluginval`;
-    other systems keep `--skip-gui-tests` until their windows exist).
+    parameters while it is open, run on macOS and Windows CI instead (`vst3.pluginval`;
+    Linux keeps `--skip-gui-tests` until its window ships).
   - `audiohost` (cross-platform, but tested by Steinberg only on Linux; needs a
     running JACK server) loads the plug-in and activates it with its default
     stereo layout, but never activates its buses, so Convolver receives and
@@ -810,7 +810,7 @@ and Status only), 6 and 7 of [REAPER](#reaper-vst3), in the guide's
 [render and reopen](../use/check-a-stereo-filter.md#3-render-the-example-in-the-host)
 form. Listening, bypass, the refused presets, the wrong host rate, the
 window, Latency and the crossover stay manual until the script grows to
-cover them, one addition per run (HOST-13 in [TODO](../../TODO.md)). jrp's first run, on
+cover them, one addition per run (HOST-13 in [deferred items](../project/deferred.md)). jrp's first run, on
 21 November 2026 with the 0.16.14 candidate, passed all eight checks
 ([record](../archive/reviews/2026-11-21-host11-reaper.md)) but read Status
 "while playing" after the transport had stopped. His second, on 22 November

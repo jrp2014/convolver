@@ -19,6 +19,7 @@
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
+#include "public.sdk/source/vst/utility/stringconvert.h"
 #include "public.sdk/source/vst/vstpresetfile.h"
 #include "recent_files.hpp"
 #include "sound_files.hpp"
@@ -7517,6 +7518,16 @@ void string128_text() {
     to_string128(echo, out);
     require(Steinberg::Vst::StringConvert::convert(out) == echo,
             "UTF-16 text does not convert back");
+    // Convolver's own way back, for a parameter's value text in the Linux
+    // window: the same, with half a pair on its own shown as U+FFFD.
+    require(from_string128(out) == echo, "UTF-16 text does not come back as UTF-8");
+    String128 halves{u'a', static_cast<TChar>(0xD83C), u'b', static_cast<TChar>(0xDFB5), 0};
+    require(from_string128(halves) == "a\xEF\xBF\xBD"
+                                      "b\xEF\xBF\xBD",
+            "half a surrogate pair");
+    String128 full;
+    std::fill(std::begin(full), std::end(full), TChar{u'a'}); // No terminator.
+    require(from_string128(full) == std::string(128, 'a'), "text without a terminator");
     // The host's state type counts as a project's only when it is exactly
     // "Project" (project_state() in processor.cpp).
     const std::string_view project = StateType::kProject;

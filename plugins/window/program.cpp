@@ -225,6 +225,24 @@ std::vector<std::string> face_programs(const std::string& folder) {
 std::unique_ptr<Program> Program::start(const std::string& path, unsigned long parent,
                                         std::string& error) {
     collect();
+    std::unique_ptr<Program> program(new Program);
+    std::array<std::string, 5> words{path, "--parent", std::to_string(parent), "--socket",
+                                     std::to_string(program_socket)};
+    std::array<char*, 6> arguments{};
+    for (std::size_t i = 0; i < words.size(); ++i)
+        arguments[i] = words[i].data();
+    // The host's environment without what tells the dynamic linker which
+    // libraries to load: a host that brings its own copies of libraries
+    // (Ardour's bundle does, through LD_LIBRARY_PATH) means them for
+    // itself, and the window program is built for the system's. Whatever
+    // was preloaded into the host is the host's too.
+    std::vector<char*> environment;
+    for (char** entry = environ; entry && *entry; ++entry) {
+        const std::string_view text(*entry);
+        if (!text.starts_with("LD_LIBRARY_PATH=") && !text.starts_with("LD_PRELOAD="))
+            environment.push_back(*entry);
+    }
+    environment.push_back(nullptr);
     std::array<int, 2> ends{-1, -1};
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends.data()) != 0) {
         error = std::string("no socket pair: ") + std::strerror(errno);
@@ -255,23 +273,6 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
     if (!failed)
         failed =
             ::posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    std::array<std::string, 5> words{path, "--parent", std::to_string(parent), "--socket",
-                                     std::to_string(program_socket)};
-    std::array<char*, 6> arguments{};
-    for (std::size_t i = 0; i < words.size(); ++i)
-        arguments[i] = words[i].data();
-    // The host's environment without what tells the dynamic linker which
-    // libraries to load: a host that brings its own copies of libraries
-    // (Ardour's bundle does, through LD_LIBRARY_PATH) means them for
-    // itself, and the window program is built for the system's. Whatever
-    // was preloaded into the host is the host's too.
-    std::vector<char*> environment;
-    for (char** entry = environ; entry && *entry; ++entry) {
-        const std::string_view text(*entry);
-        if (!text.starts_with("LD_LIBRARY_PATH=") && !text.starts_with("LD_PRELOAD="))
-            environment.push_back(*entry);
-    }
-    environment.push_back(nullptr);
     pid_t pid = -1;
     if (!failed)
         failed = ::posix_spawn(&pid, path.c_str(), &actions, &attributes, arguments.data(),
@@ -286,7 +287,6 @@ std::unique_ptr<Program> Program::start(const std::string& path, unsigned long p
         error = "could not start " + path + ": " + std::strerror(failed);
         return nullptr;
     }
-    std::unique_ptr<Program> program(new Program);
     program->pid_ = pid;
     program->socket_ = ends[0];
     // A handle on the process itself, so that stopping it can never reach

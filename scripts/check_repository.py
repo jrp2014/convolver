@@ -29,8 +29,8 @@ READER_FOLDERS = ('docs/use/', 'docs/develop/', 'docs/project/')
 PATH_SOURCES = ('AGENTS.md', 'CONTRIBUTING.md', 'docs/develop/architecture.md', 'docs/develop/workflow.md')
 
 # Folders under plugins/ that hold code the adapters share, not an adapter:
-# the windows (plugins/editor/, VST3-11), tested through each format's tests.
-SHARED_PLUGIN_FOLDERS = {'editor'}
+# the windows (plugins/editor/, VST3-11; plugins/window/, PLUG-112).
+SHARED_PLUGIN_FOLDERS = {'editor', 'window'}
 
 # Folders whose README lists every script directly in them.
 SCRIPT_INDEXES = ('scripts/', 'scripts/maintenance/')
@@ -101,7 +101,6 @@ TOOL_GUIDES = {
 # The page that documents every CMake cache option.
 BUILD_GUIDE = 'docs/develop/build.md'
 CMAKE_OPTION = re.compile(r'\b(?:cmake_dependent_option|option)\(\s*(CONVOLVER_[A-Z0-9_]+)')
-CMAKE_CACHE = re.compile(r'\bset\(\s*(CONVOLVER_[A-Z0-9_]+)\s[^)]*\bCACHE\b([^)]*)\)')
 CMAKE_STRINGS = re.compile(r'set_property\(\s*CACHE\s+(CONVOLVER_[A-Z0-9_]+)\s+PROPERTY\s+STRINGS\s+([^)]*)\)')
 CMAKE_USE = re.compile(r'-D(CONVOLVER_[A-Z0-9_]+)(?::[A-Z]+)?(?:=([A-Za-z0-9_.-]+))?')
 COMMAND_SEPARATOR = re.compile(r'\|\|?|&&|;')
@@ -547,6 +546,7 @@ NEWER_PYTHON_CALLS = (
     ('read_text', 'newline', '3.13', 'read through open(..., newline=...)'),
     ('removeprefix', None, '3.9', 'slice off the prefix after startswith()'),
     ('removesuffix', None, '3.9', 'slice off the suffix after endswith()'),
+    ('is_relative_to', None, '3.9', 'check relative_to() and catch ValueError'),
 )
 
 
@@ -574,7 +574,7 @@ def check_python_versions(root, files, errors):
 # in a 't' mode. io.open() and codecs.open() are text and checked as open().
 NOT_TEXT_OPEN = {'os', 'tarfile', 'webbrowser', 'wave', 'zipfile'}
 COMPRESSED_OPEN = {'bz2', 'gzip', 'lzma'}
-FILE_MODE = re.compile(r'[rwxat+U]*')
+FILE_MODE = re.compile(r'[rwxat+U]+')
 
 
 def implicit_encoding_calls(tree):
@@ -668,6 +668,12 @@ def check_script_indexes(root, files, errors):
                 errors.append(f'{name}: not listed in {index}; give it a line there, with its test')
 
 
+CMAKE_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|#[^\n]*')
+CMAKE_CACHE_CALL = re.compile(r'\bset\(\s*(CONVOLVER_[A-Z0-9_]+)\s+((?:"(?:\\.|[^"\\])*"|[^)])*)\)')
+CPP_STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|/\*[\s\S]*?\*/|//[^\n]*')
+FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
+
+
 def cmake_options(root, files):
     """CMake cache options defined by the build: name -> allowed values or None."""
     options = {}
@@ -676,11 +682,13 @@ def cmake_options(root, files):
             continue
         if name.startswith('tests/'):
             continue  # Test projects force the build's options; they define none.
-        text = read(root, name)
+        text = CMAKE_COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else '', read(root, name))
         for match in CMAKE_OPTION.finditer(text):
             options.setdefault(match.group(1), None)
-        for match in CMAKE_CACHE.finditer(text):
-            if 'FORCE' not in match.group(2).split():
+        for match in CMAKE_CACHE_CALL.finditer(text):
+            # Strip quoted docstrings before checking CACHE and FORCE keywords.
+            unquoted = re.sub(r'"(?:\\.|[^"\\])*"', ' ', match.group(2)).split()
+            if 'CACHE' in unquoted and 'FORCE' not in unquoted:
                 options.setdefault(match.group(1), None)
         for match in CMAKE_STRINGS.finditer(text):
             options[match.group(1)] = set(match.group(2).split())
@@ -727,7 +735,10 @@ def tool_options(root, files, tool):
     found = set()
     for name in TOOL_SOURCES[tool]:
         if name in files:
-            code = re.sub(r'//[^\n]*', '', read(root, name))
+            code = CPP_STRING_OR_COMMENT.sub(
+                lambda m: m.group(0) if m.group(0).startswith('"') else ' ',
+                read(root, name),
+            )
             found.update(re.findall(r'"(--[a-z][a-z0-9-]*)"', code))
     return found
 
@@ -735,24 +746,33 @@ def tool_options(root, files, tool):
 def command_lines(text):
     """(line number, text) for each command of a fenced block, with lines ending
     in a backslash joined to the next, and each inline code span."""
-    fenced = False
+    fence = None
     pending = None
     for number, line in enumerate(text.splitlines(), 1):
-        if line.lstrip().startswith('```'):
-            fenced = not fenced
-            if pending:
-                yield pending
-            pending = None
-        elif fenced:
-            pending = (pending[0], pending[1] + ' ' + line.strip()) if pending else (number, line)
-            if not pending[1].endswith('\\'):
-                yield pending
+        if fence is None:
+            opened = FENCE_OPEN.match(line)
+            if opened:
+                marker = opened.group(1) or opened.group(2)
+                fence = (marker[0], len(marker))
+            else:
+                for span in CODE_SPAN.findall(line):
+                    yield number, span
+        else:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
+                fence = None
+                if pending:
+                    yield pending
                 pending = None
             else:
-                pending = (pending[0], pending[1][:-1])
-        else:
-            for span in CODE_SPAN.findall(line):
-                yield number, span
+                pending = (pending[0], pending[1] + ' ' + line.strip()) if pending else (number, line)
+                if not pending[1].endswith('\\'):
+                    yield pending
+                    pending = None
+                else:
+                    pending = (pending[0], pending[1][:-1])
+    if pending:
+        yield pending
 
 
 def check_cli_options(root, files, errors):

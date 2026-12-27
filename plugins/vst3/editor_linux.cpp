@@ -662,7 +662,7 @@ window::SettingsNow Editor::settings_now() {
         for (int32 entry = 0; entry <= steps; ++entry) {
             String128 name{};
             p->toString(p->toNormalized(entry), name);
-            one.entries.push_back(StringConvert::convert(name));
+            one.entries.push_back(from_string128(name));
         }
     }
     return now;
@@ -898,10 +898,12 @@ void Editor::handle(const window::Message& message) {
         // host's X11 window, whatever the host answers here.
         ViewRect wanted(0, 0, std::max(rect.getWidth(), o.least.getWidth()),
                         std::max(rect.getHeight(), o.least.getHeight()));
+        const ViewRect before = rect;
         if (plugFrame &&
             (wanted.getWidth() != rect.getWidth() || wanted.getHeight() != rect.getHeight()) &&
-            plugFrame->resizeView(this, &wanted) == kResultTrue)
-            rect = wanted; // Also for a host that resized without calling onSize().
+            plugFrame->resizeView(this, &wanted) == kResultTrue &&
+            rect.getWidth() == before.getWidth() && rect.getHeight() == before.getHeight())
+            rect = wanted; // Only for a host that resized without calling onSize().
         return;
     }
     case Kind::closed:

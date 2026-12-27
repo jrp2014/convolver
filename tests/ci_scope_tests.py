@@ -1106,6 +1106,7 @@ FORMAT_REFERENCES = {
         'tests/release/package_smoke.py': "runs the window's headless test on the packaged plug-in, in the "
         "candidates, which the window's files build (candidates()); a release file",
         'tests/vst3/package_probe.cpp': 'a comment; built only in the candidates',
+        'scripts/check_repository.py': 'a comment',
     },
     'lv2': {
         'CMakeLists.txt': 'adds plugins/lv2 only with CONVOLVER_BUILD_LV2',
