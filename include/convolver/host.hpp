@@ -2,6 +2,7 @@
 #pragma once
 #include "convolver/advice.hpp"
 #include "convolver/engine.hpp"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -42,9 +43,10 @@ struct HostSettings {
     double gain_db = 0;
     // The share of the filtered signal, 0 to 1; the rest is the input delayed
     // by the latency. Ignored (always 1) when there is no dry signal
-    // (dry_signal(): the filter's input and output counts differ, or the
-    // host's, or a load failed and no filter is kept, or the filter kept
-    // does not suit the host), as for bypass.
+    // (dry_signal(): the filter's input and output counts differ, or not
+    // every output is fed by its own input, or the host's counts differ, or a
+    // load failed and no filter is kept, or the filter kept does not suit the
+    // host), as for bypass.
     // Clamped to 0..1.
     double mix = 1;
     // The latency in frames, one of host_latencies. Unlike gain and mix it
@@ -54,6 +56,15 @@ struct HostSettings {
     // Which gain plays (GainMode); gain_db keeps the Set value meanwhile.
     GainMode gain_mode = GainMode::set;
     bool operator==(const HostSettings&) const = default;
+};
+
+// EDGE-20: what one output plays after the filter, Gain, Mix and bypass: a
+// delay in whole frames and one factor from -1 to 1, which is trim, polarity,
+// mute and solo together, so nothing here makes an output louder.
+struct HostOutputPlay {
+    double gain = 1;
+    std::size_t delay = 0;
+    bool operator==(const HostOutputPlay&) const = default;
 };
 
 // PLUG-10: the gains in decibels that Estimated and Clip-safe play for a
@@ -143,7 +154,8 @@ inline constexpr std::size_t max_slot_source_bytes = 255;
 inline constexpr double min_slot_offset_db = -200, max_slot_delay_ms = 2000;
 inline constexpr double min_loudness_db = -100, max_loudness_db = 200;
 inline constexpr std::size_t max_host_outputs = 256, max_output_name_bytes = 64;
-inline constexpr double min_output_trim_db = -24, max_output_delay_ms = 50;
+inline constexpr double min_output_trim_db = -24,
+                        max_output_delay_ms = 50; // jrp, 12 December 2026.
 // A filter's loudness for level matching, as the filter is stored. The writer
 // records one below the range as silent and one above it (or not a number) as
 // not measured, so a figure never makes a filter impossible to save.
@@ -492,7 +504,9 @@ struct HostPlayback {
     std::size_t each_channel = 0;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
-// inputs as outputs (PLUG-23), never because the host's counts are equal.
+// inputs as outputs (PLUG-23), never because the host's counts are equal, and
+// feeds every output from the input of its own number (PLUG-130). Reads every
+// tap once and may allocate: not for the audio thread.
 HostPlayback filter_playback(std::shared_ptr<const Configuration>);
 HostPlayback filter_playback(Configuration);
 // Whether `c` plays on `host` as it is: its rate, at least its inputs and
@@ -935,6 +949,18 @@ class HostFilter {
     bool filter_plays_silence() const noexcept {
         return current_.silent;
     }
+    // PLUG-130: whether filter() has a dry signal where it plays: as many
+    // inputs as outputs, and every output fed by the input of its own
+    // number (own_input_share in attenuation.hpp). Found once when it was accepted; false
+    // without one. dry_signal_rule() adds what the host decides.
+    bool filter_dry() const noexcept {
+        return current_.dry;
+    }
+    // The same for some entry of list(), as read or as true stereo.
+    bool any_entry_dry() const noexcept {
+        return std::ranges::any_of(
+            entries_, [](const ListFilters& e) { return e.as_read.dry || e.true_stereo.dry; });
+    }
     // configuration_tail_frames() of filter(), found when it was accepted; 0
     // without one. The tail an adapter reports while no processor plays; a
     // processor reports its own (HostProcessor::tail_frames()), which also
@@ -1214,12 +1240,15 @@ class HostFilter {
         // PERF-47: the figure cache's keyed hash of `filter`, beside identity.
         std::uint64_t keyed = 0;
         bool silent = false; // filter_plays_silence()
+        bool dry = false;    // filter_dry()
         // Every figure of `filter` (control thread; may throw
         // std::bad_alloc). Taken from the process's figure cache when this
         // filter has been accepted before, by any instance. PERF-61: `nonfinite_path` is the first
         // path of `filter` holding a nonfinite tap, or its path count for none, as
         // detail::filter_key() found it; validating `filter` then reads no taps again.
         void find_figures(std::size_t nonfinite_path);
+        // What plays on `host`: the filter itself, shared, with its figures.
+        HostPlayback playback(const HostLayout& host) const;
     };
     std::size_t max_channels_;
     AcceptedFilter current_;
@@ -1368,6 +1397,11 @@ enum class HostDrySignal {
     // The filter's inputs and outputs differ: the one playing (PLUG-23: its
     // own counts, not the host's), or one kept that could not be started.
     filter_counts,
+    // PLUG-130 (jrp, 26 December 2026): the counts are equal, but some
+    // output is not fed by the input of its own number, as in a
+    // stereo two-way crossover with 4 inputs and 4 outputs, so passing the
+    // input could send full-range sound to a tweeter.
+    filter_routes,
     // A load failed and no filter is kept (HostFilter::failed()): Convolver
     // cannot tell that the failed filter was not a crossover (jrp, 7
     // November 2026).
@@ -1381,15 +1415,19 @@ enum class HostDrySignal {
     mismatch,
 };
 // A dry signal exists only when what plays has as many inputs as outputs:
-// the filter when one plays; with none playing, the host, and a filter kept
-// that could not be started too. None for a kept filter that does not suit
+// the filter when one plays, which must also feed every output from the input
+// of its own number (PLUG-130); with none playing, the host, and a filter kept
+// that could not be started too. A crossover that feeds every output from its
+// own input as well, such as one that sums both inputs into every output, or
+// one tweeter's filter with one input and one output, cannot be told from
+// room correction by its routes, so it has one. None for a kept filter that does not suit
 // the host (PLUG-84), and none after a failed load with no filter kept, with
 // one output too (jrp, 7 November 2026). Allocates nothing.
 // Before the host is known (`host` empty), only what holds whatever the
 // host: failed_load when nothing can give a dry signal (no filter kept after
-// a failure), otherwise the filter's own counts (present with no filter; for
-// a list, whose entry is not chosen yet, present unless no entry has as many
-// inputs as outputs). Status, the report and the log all use it.
+// a failure), otherwise the filter's own counts and routes (present with no
+// filter; for a list, whose entry is not chosen yet, present unless no entry
+// can give one). Status, the report and the log all use it.
 HostDrySignal dry_signal_rule(const HostFilter&, const std::optional<HostLayout>& host) noexcept;
 inline bool dry_signal(const HostFilter& filter, const HostLayout& host) noexcept {
     return dry_signal_rule(filter, host) == HostDrySignal::present;
@@ -1408,10 +1446,12 @@ inline void (*preparing_filter_for_tests)() = nullptr;
 // PLUG-23: the processor may take more inputs than the configuration has
 // (`inputs`, the host's input count); the filter reads the first ones and the
 // others are ignored. Each filter keeps its own rule for the dry signal
-// (Mix's dry share and bypass): input c to output c only when the filter
-// itself has as many inputs as outputs, never because the host's counts are
+// (Mix's dry share and bypass), which its HostPlayback carries: input c to
+// output c only when the filter itself has as many inputs as outputs and
+// feeds each output from its own input, never because the host's counts are
 // equal, so a 2-in, 6-out crossover on 6 inputs never sends unfiltered audio
 // to an output.
+//
 // Control: construction, replace, prepare, publish, silence, collect,
 // destruction; serialize these calls. Audio: process, set_bypass, reset, mute,
 // publications; one audio thread per instance. Control and audio may overlap
@@ -1507,6 +1547,29 @@ class HostProcessor {
     // history, so nothing is interrupted; the gain ramps like a Gain change. Does not allocate or
     // block.
     void update_gains(const FilterGains&) noexcept;
+    // EDGE-20, control thread, serialized with the calls above: what each
+    // output plays, whatever filter plays and under bypass too. One set for
+    // all of them, which the audio thread takes at the start of its next
+    // call, so outputs changed together change at the same frame. Factors
+    // ramp over 1.33 ms, through zero for polarity; a delay crossfades to the
+    // new one over 5.33 ms. Outputs past the end of the span are neutral
+    // (their samples untouched), ones past the processor's are ignored, and
+    // a value out of range is brought within it. Before any audio since
+    // construction or reset the set plays from the first frame. A new
+    // processor is neutral: give it the settings before it plays. Does not
+    // allocate or block.
+    void set_outputs(std::span<const HostOutputPlay>) noexcept;
+    // The longest HostOutputPlay::delay at `rate`: max_output_delay_ms.
+    static std::size_t max_output_delay_frames(int rate) noexcept;
+    // EDGE-20, any thread: "Never play unfiltered sound". While true every
+    // filter plays as one without a dry signal: bypass is silence and Mix is
+    // ignored. Ramps over 1.33 ms from the audio thread's next call, whatever
+    // HostPlayback::dry says; an output with a delay (set_outputs()) still
+    // plays what its delay holds, so it falls silent that much later, as it
+    // does after mute() and silence(). An instance with no filter plays its
+    // input through an identity filter, not as a dry signal, so its adapter
+    // must give it a silent one instead.
+    void set_never_unfiltered(bool) noexcept;
     // PLUG-38, control thread, serialized with replace() and publish(): for a
     // `playback` whose `playing` says HostFilter found its filter to be the
     // one this processor already plays, and a processor that has counted no

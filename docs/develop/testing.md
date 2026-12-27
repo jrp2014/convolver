@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
@@ -216,7 +216,8 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   `process()` with noise in callbacks of every length up to the block, at
   64 and 512 frames, resets now and then and changes bypass, Gain, Mix and
   Gain mode (Manual and Clip-safe; Estimated may raise a filter and is
-  `native.host_settings`'), under an allocation guard. Every callback must
+  `native.host_settings`') while the control thread also changes each output's
+  settings (EDGE-20), under an allocation guard. Every callback must
   succeed, and every output sample be finite and within the filters'
   largest bound times the input's peak, plus the dry share. Each block
   size's callback times (median, 99.9th percentile, worst) are printed,
@@ -575,6 +576,20 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   with Clip-safe's note and log sentence for a bound far above what music
   makes (DIAG-31).
   The audio thread is checked for allocation throughout.
+- `native.output_stage`: each output's trim, polarity, mute, solo and delay
+  after the filter, and **Never play unfiltered sound** (EDGE-20), against a
+  double-precision model written from the design, which prints its worst
+  error. Nothing adjusted is bit-identical through bypass, a replacement and
+  Mix; each setting at 44.1 to 192 kHz and callbacks of 1 to 4096 frames, in
+  float and double; random changes, many inside the ramp or crossfade before,
+  with the same bits at every callback size; a first delay set while audio
+  plays, with no gap; every pair of settings at full
+  scale, never louder than the louder of the two and with no step above the
+  ramp's own slope; bass kept from a crossover's tweeters under bypass, Mix,
+  a replacement and a reset; one output's settings leaving the others
+  bit-identical in every Gain mode; the meters, silence flags and tail; a
+  set published while audio plays, taken whole; a missing buffer; and values
+  out of range. The audio thread is checked for allocation throughout.
 - `native.playing_processor`: the playing processor's ownership
   (`PlayingProcessor`, PLUG-39 step 3) with a probe that records its own
   destruction: a reader adopts the newest offer; the control side returns
@@ -662,10 +677,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   for every output, in order, for a 2-in, 6-out crossover (input and output
   delays, inverted and half-gain routes, a summed subwoofer path, an
   output nothing feeds, silent in bypass too), a 3-in, 3-out matrix with
-  crossfeed (two paths to one output, and an unfed output where its own
-  input plays as Mix's dry share and in bypass; with an output delay, the
-  two paths bracketed), a filter that does not play (the host could not
-  start it, or kept for other channels or another rate: every line marked
+  crossfeed (two paths to one output, and an unfed output, silent in bypass
+  too; with an output delay, the two paths bracketed), a filter that does not
+  play (the host could not start it, or kept for other channels or another rate: every line marked
   not playing, nothing said about what plays), a one-channel filter on each
   of two channels (with its delays and gain) and before the host starts,
   and none without a filter; then all of it again in a locale with a

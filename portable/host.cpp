@@ -38,16 +38,6 @@ using detail::own_dry;
 namespace {
 using detail::Advice;
 using detail::advice_text;
-// EDGE-3: what plays on `host`: the accepted filter itself, shared; one with
-// one input and one output on each of the host's channels, laid out only
-// when a processor is built from it, so a filter that plays on with its
-// history is never copied (PLUG-57).
-HostPlayback played_on(std::shared_ptr<const Configuration> c, const HostLayout& host) {
-    auto playback = filter_playback(std::move(c));
-    if (plays_on_each_channel(*playback.filter, host))
-        playback.each_channel = host.inputs;
-    return playback;
-}
 struct Mismatch {
     HostFailureKind kind;
     Advice why;
@@ -479,6 +469,7 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
         peak = cached->peak;
         tail = cached->tail;
         silent = cached->silent;
+        dry = cached->dry;
         gains = cached->gains;
         return;
     }
@@ -489,7 +480,18 @@ void HostFilter::AcceptedFilter::find_figures(std::size_t nonfinite_path) {
     tail = detail::configuration_tail_frames(*filter, nonfinite_path);
     gains = gains_for(*filter, peak, sums.noise_gain);
     silent = detail::plays_silence(*filter); // PLUG-69: once per accepted filter.
-    detail::cache_figures({identity, keyed}, {peak, tail, silent, gains});
+    dry = own_dry(*filter, sums.own_inputs);
+    detail::cache_figures({identity, keyed}, {peak, tail, silent, dry, gains});
+}
+
+// EDGE-3: one with one input and one output plays on each of the host's
+// channels, laid out only when a processor is built from it, so a filter that
+// plays on with its history is never copied (PLUG-57).
+HostPlayback HostFilter::AcceptedFilter::playback(const HostLayout& host) const {
+    HostPlayback p{filter, dry, gains};
+    if (plays_on_each_channel(*filter, host))
+        p.each_channel = host.inputs;
+    return p;
 }
 
 const char* gain_mode_label(GainMode mode) noexcept {
@@ -519,7 +521,7 @@ const char* gain_mode_name(GainMode mode) noexcept {
 HostPlayback filter_playback(std::shared_ptr<const Configuration> c) {
     if (!c)
         throw std::invalid_argument("no filter to play");
-    const bool dry = own_dry(*c);
+    const bool dry = own_dry(*c, detail::kernel_sums(*c).own_inputs);
     return {std::move(c), dry, {}};
 }
 
@@ -1062,8 +1064,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
             try {
                 if (accepted.filter && !kept_failure) {
                     // Shared, not copied: a filter can be large.
-                    auto playback = played_on(accepted.filter, *host);
-                    playback.gains = accepted.gains;
+                    auto playback = accepted.playback(*host);
                     // PLUG-38: the filter that plays now, unchanged, may play
                     // on with its history: one accepted, suiting the host
                     // (no failure found at activation keeps it silent), and
@@ -1185,8 +1186,7 @@ HostActivation HostFilter::activation(const HostLayout& host) const {
         a.true_stereo = pick->true_stereo;
     }
     a.notice = filter_notice(*chosen->filter, host, chosen->silent);
-    a.playback = played_on(chosen->filter, host); // Shared, not copied.
-    a.playback.gains = chosen->gains;
+    a.playback = chosen->playback(host); // Shared, not copied.
     return a;
 }
 
@@ -1565,15 +1565,20 @@ HostDrySignal dry_signal_rule(const HostFilter& filter,
         return HostDrySignal::host_counts;
     if (!c)
         return filter.failed() || silent ? HostDrySignal::failed_load : HostDrySignal::present;
-    // A filter's own counts (PLUG-23), the one that plays or is kept. EDGE-1:
-    // before the host is known no entry of a list is chosen, so a dry signal
-    // unless no entry can give one.
-    if (const auto& list = filter.list(); list && !host)
-        return std::any_of(list->begin(), list->end(),
-                           [](const HostListEntry& e) { return own_dry(*e.filter); })
-                   ? HostDrySignal::present
-                   : HostDrySignal::filter_counts;
-    return own_dry(*c) ? HostDrySignal::present : HostDrySignal::filter_counts;
+    // A filter's own counts and routes (PLUG-23, PLUG-130), the one that
+    // plays or is kept. EDGE-1: before the host is known no entry of a list
+    // is chosen, so a dry signal unless no entry can give one.
+    const auto& list = filter.list();
+    if (list && !host ? filter.any_entry_dry() : filter.filter_dry())
+        return HostDrySignal::present;
+    const auto differ = [](const Configuration& entry) {
+        return entry.input_channels != entry.output_channels;
+    };
+    const bool counts_differ =
+        list && !host
+            ? std::ranges::all_of(*list, [&](const HostListEntry& e) { return differ(*e.filter); })
+            : differ(*c);
+    return counts_differ ? HostDrySignal::filter_counts : HostDrySignal::filter_routes;
 }
 
 const char* no_dry_reason(HostDrySignal rule) noexcept {
@@ -1582,6 +1587,8 @@ const char* no_dry_reason(HostDrySignal rule) noexcept {
         return "";
     case HostDrySignal::filter_counts:
         return "the filter's inputs and outputs differ";
+    case HostDrySignal::filter_routes:
+        return "not every output is fed by its own input";
     case HostDrySignal::failed_load:
         return "a load failed and no filter is kept";
     case HostDrySignal::mismatch:
@@ -1660,8 +1667,8 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
     // notice that the filter plays as silence (below).
     std::string gain_part;
     // PLUG-10: Mix lets the dry input through only with equal counts, which
-    // are known once the host has started the instance (PLUG-23: the
-    // filter's own counts while it plays). A failed load with no filter
+    // are known once the host has started the instance (PLUG-23, PLUG-130:
+    // the filter's own counts and routes while it plays). A failed load with no filter
     // kept never has one, whatever the host (jrp, 7 November 2026). Before
     // the host is known, the rule says only that (dry_signal_rule()).
     const auto dry_rule = dry_signal_rule(filter, host);
@@ -1754,14 +1761,10 @@ HostStatusLine host_status(const HostFilter& filter, const std::optional<HostLay
             line.text += gain_part;
         }
         if (host && !filter.notice().empty())
-            // A silent filter's notice outranks a speaker notice. DIAG-40:
-            // where Mix lets the dry signal through, the line says that it
-            // plays (the status is then Active, not Silent).
-            line.text += std::string(!filter.filter_plays_silence() ? " Speaker labels differ"
-                                     : dry_known && clamp_mix(settings.mix) > 0 &&
-                                             clamp_mix(settings.mix) < 1
-                                         ? " The filter plays as silence: only the dry signal plays"
-                                         : " The filter plays as silence") +
+            // A silent filter's notice outranks a speaker notice. No input
+            // reaches its outputs, so it has no dry signal either (PLUG-130).
+            line.text += std::string(filter.filter_plays_silence() ? " The filter plays as silence"
+                                                                   : " Speaker labels differ") +
                          (log_written ? "; see the Convolver log." : ".");
         if (mix_dry_only)
             line.text += " Mix 0%: only the dry signal plays.";

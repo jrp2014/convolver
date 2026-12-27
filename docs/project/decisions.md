@@ -1144,7 +1144,8 @@ Contents: [direction](#direction) · [releases](#releases) ·
 - **6 November 2026.** A filter plays on an input bus wider than its inputs:
   it reads the first inputs and ignores the rest, while its outputs must still
   match exactly. The dry rule for Mix and bypass follows the filter's own
-  counts when a filter plays, so a 2→6 crossover still bypasses to silence and
+  counts when a filter plays (extended 26 December 2026: its routes count
+  too), so a 2→6 crossover still bypasses to silence and
   stays fully filtered at any Mix. The plug-in says which inputs are ignored,
   and the window must make any mismatch between host and filter plain to the
   user (jrp chose this after HOST-1's REAPER run, where REAPER gave the VST3

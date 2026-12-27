@@ -124,7 +124,7 @@ side speakers count as the back pair.
 **A filter that plays as silence.** If every tap of a filter's IRs is zero
 or below the smallest normal float (about 1.2e-38, which processing reads
 as zero), the filter still loads and plays, silently. In the VST3 and the
-Audio Unit, the Status is Silent unless Mix lets the dry signal through.
+Audio Unit, the Status is Silent, at any Mix.
 Its text says "The filter plays as silence; see the
 Convolver log.", the window and the log say why and what to check, and
 Estimated and Clip-safe play 0 dB. The command line warns about such a

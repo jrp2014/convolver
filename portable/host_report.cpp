@@ -458,11 +458,15 @@ void fill_message(HostReport& m, const HostFilter& filter, const HostReportFacts
         // shows no message box. Keep the visible explanation when a filter has
         // no dry signal (such as a crossover) or the host layout is unknown.
         const auto& c = *filter.filter();
+        const auto rule = dry_signal_rule(filter, host);
         if (!host) {
             m.plays = "No filter is applied. Turn bypass off to hear the filter.";
-        } else if (!dry_signal(filter, *host)) {
-            m.plays = "The outputs are silent: with " + ports(c.input_channels, c.output_channels) +
-                      ", the filter has no unfiltered signal to play. Turn bypass off to hear the "
+        } else if (rule != HostDrySignal::present) {
+            m.plays = "The outputs are silent: " +
+                      (rule == HostDrySignal::filter_counts
+                           ? "with " + ports(c.input_channels, c.output_channels) + ", "
+                           : std::string(no_dry_reason(rule)) + ", so ") +
+                      "the filter has no unfiltered signal to play. Turn bypass off to hear the "
                       "filter.";
         }
     } else if (status == HostStatus::active || status == HostStatus::silent ||
@@ -579,15 +583,15 @@ std::string routing_words(const Configuration& c, std::size_t channels) {
 // inputs that reach it through the filter, each path's own inputs in
 // brackets when the path's output gain is not 1 ("(In 1 + In 2) ×0.5"),
 // several paths joined by "; " (bracketed before the output's own delay),
-// and the channels' delays. An output no path reaches says what plays there
-// instead: the dry share of its own input (Mix, and bypass) where there is
-// a dry signal, otherwise silence. A filter that does not play (`idle`:
+// and the channels' delays. An output no path reaches is silent, in bypass
+// too: its own input does not feed it, so there is no dry signal
+// (PLUG-130). A filter that does not play (`idle`:
 // kept unsuited, or the host could not start it) is only described, each
 // line marked "(not playing)" as the Routing fact is, with no claim about
 // what plays (independent review of e76eba6). `channels` > 0 is EDGE-3's
 // one-channel filter on that many channels.
 void add_output_routes(std::vector<HostOutput>& lines, const Configuration& c, std::size_t channels,
-                       bool idle, bool dry) {
+                       bool idle) {
     const auto delay_words = [&](const std::vector<std::size_t>& delays, std::size_t channel) {
         const auto frames = channel < delays.size() ? delays[channel] : 0;
         if (frames == 0)
@@ -656,9 +660,7 @@ void add_output_routes(std::vector<HostOutput>& lines, const Configuration& c, s
         if (idle)
             text = (text.empty() ? std::string("nothing") : text) + " (not playing)";
         else if (text.empty())
-            text = dry ? "nothing through the filter; In " + own +
-                             " plays here only as Mix's dry share and in bypass"
-                       : std::string("nothing: silent, in bypass too");
+            text = "nothing: silent, in bypass too";
         lines.push_back({"Out " + own, {}, std::move(text)});
     }
 }
@@ -815,13 +817,13 @@ std::vector<HostFact> audio_facts(const HostFilter& filter, const HostReportFact
 
     if (c && !unchosen && filter.filter_peak() > 0) {
         // As HostProcessor::process() applies them: Gain on the filtered
-        // path only, then Mix adds the dry input at 1 - m (inputs and
-        // outputs equal; otherwise Mix is 1). The bound is
+        // path only, then Mix adds the dry input at 1 - m (with a dry
+        // signal; otherwise Mix is 1). The bound is
         // m * g * peak + (1 - m), so for any m > 0 the Gain that rules out
         // clipping is 1 / peak whatever the Mix, and at m = 0 nothing can.
         const double peak = filter.filter_peak();
-        const bool equal = c->input_channels == c->output_channels;
-        const double mix = equal ? detail::clamp_mix(facts.settings.mix) : 1.0;
+        const bool mixes = dry_signal_rule(filter, host) == HostDrySignal::present;
+        const double mix = mixes ? detail::clamp_mix(facts.settings.mix) : 1.0;
         // PLUG-10: the gain that plays in the Gain mode (silence without a
         // figure, which cannot clip either).
         const auto played = applied_gain_db(facts.settings, filter.gains());
@@ -1151,8 +1153,7 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
         // filter on each of the host's channels, unless it does not play).
         const bool idle = filter.shown_failure() && filter.shown_failure()->silent;
         const bool each = host && !idle && plays_on_each_channel(*c, *host);
-        add_output_routes(r.outputs, *c, each ? host->outputs : 0, idle,
-                          dry == HostDrySignal::present);
+        add_output_routes(r.outputs, *c, each ? host->outputs : 0, idle);
         // A host's 5.1 bus says nothing about a 2 → 6 crossover's
         // drivers. Only borrow the bus layout for equal-channel filters.
         // Explicit filter labels still take precedence for any layout.

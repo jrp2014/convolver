@@ -1,0 +1,101 @@
+Every run of tests/window/faces_test.py on 26 December 2026 whose log was kept, in the order run within
+each part. Times are UTC, when the run ended. The logs themselves were not kept in the repository.
+
+Before any change to the test or the Qt face (the test as first given the two Wayland sessions):
+
+  01:43  Ubuntu 24.04  (qt6, scale 1, under mutter-wayland) passed
+  01:44  Ubuntu 24.04  (gtk4, scale 1, under mutter-wayland) passed
+  01:47  Ubuntu 24.04  (qt6, scale 1, under kwin-wayland) passed
+  01:47  Ubuntu 24.04  (gtk4, scale 1, under kwin-wayland) passed
+  01:49  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  01:50  Ubuntu 26.04  (gtk4, scale 1, under mutter-wayland) passed
+  01:51  Ubuntu 26.04  (qt6, scale 1, under kwin-wayland) passed
+  01:52  Ubuntu 26.04  (gtk4, scale 1, under kwin-wayland) passed
+  02:19  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  02:19  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  02:19  Ubuntu 26.04  (qt6, scale 1, under kwin-wayland) passed
+  02:19  Ubuntu 26.04  (gtk4, scale 2, under kwin-wayland) passed
+  02:20  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  02:20  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  02:21  Ubuntu 26.04  (qt6, scale 1, under kwin-wayland) passed
+  02:21  Ubuntu 26.04  (gtk4, scale 2, under kwin-wayland) passed
+  02:22  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  02:22  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  02:23  Ubuntu 26.04  (qt6, scale 1, under kwin-wayland) passed
+  02:23  Ubuntu 26.04  (gtk4, scale 2, under kwin-wayland) passed
+  02:24  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) failed: after the dialog the keyboard is with window 6291457, not the plug-in's window 10485764 (the host's are 6291457 and 6291458), on closing the dialog for time 1
+  02:26  Ubuntu 24.04  (gtk4, scale 1, under mutter-wayland) passed
+  02:26  Ubuntu 24.04  (gtk4, scale 1, under mutter-wayland) passed
+  02:27  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed
+  02:28  Ubuntu 24.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog
+  02:29  Ubuntu 24.04  (gtk4, scale 1.5, under mutter-wayland) passed
+  02:36  Ubuntu 24.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog
+  02:38  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  02:39  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed
+  02:40  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed
+  02:41  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed
+  02:42  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed
+
+With the test moving a dialog below the host's window and bringing the first window forward (its first mending):
+
+  02:45  Ubuntu 24.04  (qt6, scale 2, under mutter-wayland) passed
+  02:46  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed
+  02:47  Ubuntu 24.04  (qt6, scale 2, under mutter-wayland) passed
+  02:48  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) passed
+  02:49  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  02:50  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+  02:51  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+  02:52  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+  02:52  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+
+With the window program held over Escape and the click: the Qt face before its fix, the GTK face, then the Qt face with its fix (all under Openbox):
+
+  02:56  Ubuntu 24.04  (qt6, scale 1) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  02:56  Ubuntu 24.04  (gtk4, scale 1) passed
+  02:57  Ubuntu 24.04  (qt6, scale 1) passed
+
+With that step and the Qt face's fix, the dialog still sent below the host's window:
+
+  03:04  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  03:04  Ubuntu 26.04  (gtk4, scale 1, under mutter-wayland) passed
+  03:04  Ubuntu 26.04  (qt6, scale 1.5, under mutter-wayland) passed
+  03:05  Ubuntu 26.04  (gtk4, scale 1.5, under mutter-wayland) passed
+  03:05  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  03:05  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) passed
+  03:06  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  03:06  Ubuntu 26.04  (gtk4, scale 1, under mutter-wayland) passed
+  03:07  Ubuntu 26.04  (qt6, scale 1.5, under mutter-wayland) passed
+  03:07  Ubuntu 26.04  (gtk4, scale 1.5, under mutter-wayland) passed
+  03:08  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  03:08  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) passed
+  03:09  Ubuntu 26.04  (qt6, scale 1, under kwin-wayland) passed
+  03:09  Ubuntu 26.04  (gtk4, scale 1, under kwin-wayland) passed
+  03:10  Ubuntu 26.04  (qt6, scale 2, under kwin-wayland) passed
+  03:10  Ubuntu 26.04  (gtk4, scale 2, under kwin-wayland) passed
+  03:14  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+  03:15  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) failed: timed out waiting for the file dialog, opened again as soon as it closed
+
+With the test and the Qt face as committed:
+
+  03:18  Ubuntu 24.04  (gtk4, scale 2) passed
+  03:18  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+  03:22  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  03:22  Ubuntu 26.04  (gtk4, scale 1, under mutter-wayland) passed
+  03:23  Ubuntu 26.04  (qt6, scale 1.5, under mutter-wayland) passed
+  03:23  Ubuntu 26.04  (gtk4, scale 1.5, under mutter-wayland) passed
+  03:24  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+  03:24  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) passed
+  03:25  Ubuntu 26.04  (qt6, scale 1, under mutter-wayland) passed
+  03:25  Ubuntu 26.04  (gtk4, scale 1, under mutter-wayland) passed
+  03:26  Ubuntu 26.04  (qt6, scale 1.5, under mutter-wayland) passed
+  03:26  Ubuntu 26.04  (gtk4, scale 1.5, under mutter-wayland) passed
+  03:27  Ubuntu 26.04  (qt6, scale 2, under mutter-wayland) passed
+  03:27  Ubuntu 26.04  (gtk4, scale 2, under mutter-wayland) passed
+  03:28  Ubuntu 26.04  (qt6, scale 1, under kwin-wayland) passed
+  03:28  Ubuntu 26.04  (gtk4, scale 1, under kwin-wayland) passed
+  03:29  Ubuntu 26.04  (qt6, scale 2, under kwin-wayland) passed
+  03:29  Ubuntu 26.04  (gtk4, scale 2, under kwin-wayland) passed
+  03:29  Ubuntu 26.04  (qt6, scale 2) passed
+  03:29  Ubuntu 26.04  (gtk4, scale 2) passed
+  03:31  Ubuntu 24.04  (qt6, scale 2, under mutter-wayland) passed
+  03:31  Ubuntu 24.04  (gtk4, scale 2, under mutter-wayland) passed

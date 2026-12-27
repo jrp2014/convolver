@@ -470,8 +470,11 @@ void edge_cases() {
     add_edit(changes, bypass_id, 1, 16);
     d.inputParameterChanges = &changes;
     require(p.process(d) == kResultOk, "sample-offset bypass automation");
-    // Wet left channel is zero; dry is one. Transition begins at offset 16.
-    require(out_left[15] == 0 && std::abs(out_left[16] - 1.f / 64) < 1e-6 && out_left[79] == 1,
+    // Out 2, fed by In 1, plays one; no input feeds Out 1, so bypass is
+    // silence (PLUG-130). Transition begins at offset 16.
+    require(out_right[15] == 1 && std::abs(out_right[16] - 63.f / 64) < 1e-6 &&
+                out_right[79] == 0 &&
+                std::all_of(out_left.begin(), out_left.end(), [](float v) { return v == 0; }),
             "bypass ramp offset/length");
     d.inputParameterChanges = nullptr;
     require(flush_changes(p, &changes) == kResultOk, "parameter flush with no buses");
@@ -1475,6 +1478,60 @@ void kept_until_channels_fit() {
         stop_and_terminate(p);
     }
 }
+// PLUG-130: a project saved before, bypassed and at Mix 50%, with a stereo
+// two-way crossover laid out as 4 in, 4 out, tweeters on outputs 1 and 2. It
+// reopens as saved, but the full-range inputs 1 and 2 never reach them.
+void reopened_equal_count_crossover() {
+    HostApplication context;
+    Processor p;
+    prepare(p, context, SpeakerArr::k40Music, "4x4 crossover");
+    convolver::HostState saved;
+    saved.configuration = convolver::Configuration{48000, 4, 4, 0, {}, {}, {}};
+    // Constant input 1: the tweeters' taps cancel, the woofers' sum to 1.
+    for (std::size_t o = 0; o < 4; ++o)
+        saved.configuration->paths.push_back(
+            {o < 2 ? std::vector<float>{.5f, -.5f} : std::vector<float>{.5f, .5f},
+             {{o % 2, 1}},
+             {{o, 1}}});
+    saved.settings = convolver::HostSettings{0, .5, 0};
+    saved.bypass = true;
+    require(p.setState(state_stream(saved, "4x4 crossover state").get()) == kResultOk,
+            "4x4 crossover restore");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    start_processing(p, setup, "4x4 crossover activate");
+    Block block(4, 4, 512);
+    auto& d = block.data;
+    for (std::size_t c = 0; c < 2; ++c)
+        std::fill(block.in[c].begin(), block.in[c].end(), 1.f);
+    const auto plays = [&](float woofers, const std::string& what) {
+        // The filter's first frame has no history to cancel, so skip a block.
+        for (int k = 0; k < 2; ++k) {
+            require(p.process(d) == kResultOk, what);
+            d.inputParameterChanges = nullptr;
+        }
+        for (std::size_t c = 0; c < 4; ++c)
+            require(std::ranges::all_of(block.out[c],
+                                        [&](float v) { return v == (c < 2 ? 0 : woofers); }),
+                    what + ": output " + std::to_string(c + 1) + " plays " +
+                        std::to_string(block.out[c].back()));
+    };
+    plays(0, "a crossover reopened bypassed");
+    require(p.status().text == "Bypassed: silent, as not every output is fed by its own input.",
+            "Status: " + p.status().text);
+    const auto again = saved_state(p, "4x4 crossover saved again");
+    require(again.bypass && again.settings && again.settings->mix == .5 &&
+                again.configuration->input_channels == 4,
+            "the reopened project's bypass, Mix or filter changed");
+    ParameterChanges on;
+    add_edit(on, bypass_id, 0);
+    d.inputParameterChanges = &on;
+    plays(1, "bypass off at Mix 50%");
+    ParameterChanges automated;
+    add_edit(automated, mix_id, 0, 100);
+    d.inputParameterChanges = &automated;
+    plays(1, "Mix automated to 0%");
+    stop_and_terminate(p);
+}
 // PLUG-39 step 4: with bypass on, the log lines say what bypass plays, not
 // the filter: the start line, a refused replacement, and restored state
 // kept until it suits the host (Processor::install()).
@@ -1490,8 +1547,8 @@ void bypassed_log_lines() {
         return state_stream(s, "encode bypassed log state");
     };
     convolver::HostState good;
-    good.configuration =
-        convolver::Configuration{48000, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{1, 1}}}}};
+    good.configuration = convolver::Configuration{
+        48000, 2, 2, 0, {}, {}, {{{.5f}, {{0, 1}}, {{0, 1}}}, {{.5f}, {{1, 1}}, {{1, 1}}}}};
     auto wrong = good;
     wrong.configuration->sample_rate = 44100;
     require(p.setState(stream(good).get()) == kResultOk, "bypassed log filter");
@@ -2466,11 +2523,13 @@ void silent_follows_mix() {
     Processor p;
     Controller c;
     prepare_connected(context, handler, p, c, SpeakerArr::kMono, "silent status");
-    convolver::HostState zero;
-    zero.configuration = convolver::Configuration{
-        48000, 1, 1, 0, {}, {}, {{std::vector<float>(64, 0.f), {{0, 1}}, {{0, 1}}}}};
+    // A filter whose taps are too large for a gain plays nothing in Clip-safe.
+    convolver::HostState loud;
+    loud.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{{3e38f}, {{0, 1}}, {{0, 1}}}, {{3e38f}, {{0, 1}}, {{0, 1}}}}};
+    loud.settings = convolver::HostSettings{0, 1, 0, convolver::GainMode::no_clipping};
     MemoryStream state;
-    write_rewound_state(state, zero, "silent status state");
+    write_rewound_state(state, loud, "silent status state");
     require(p.setState(&state) == kResultOk, "silent status restore");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     start_processing(p, setup, "silent status activate");
@@ -2507,11 +2566,13 @@ void silent_mix_set_before_pairing() {
     SpeakerArrangement mono = SpeakerArr::kMono;
     require(p.setBusArrangements(&mono, 1, &mono, 1) == kResultOk, "unpaired Mix buses");
     activate_audio_buses(p);
-    convolver::HostState zero;
-    zero.configuration = convolver::Configuration{
-        48000, 1, 1, 0, {}, {}, {{std::vector<float>(64, 0.f), {{0, 1}}, {{0, 1}}}}};
+    // A filter whose taps are too large for a gain plays nothing in Clip-safe.
+    convolver::HostState loud;
+    loud.configuration = convolver::Configuration{
+        48000, 1, 1, 0, {}, {}, {{{3e38f}, {{0, 1}}, {{0, 1}}}, {{3e38f}, {{0, 1}}, {{0, 1}}}}};
+    loud.settings = convolver::HostSettings{0, 1, 0, convolver::GainMode::no_clipping};
     MemoryStream state;
-    write_rewound_state(state, zero, "unpaired Mix state");
+    write_rewound_state(state, loud, "unpaired Mix state");
     require(p.setState(&state) == kResultOk, "unpaired Mix restore");
     ProcessSetup setup{kRealtime, kSample32, 512, 48000};
     start_processing(p, setup, "unpaired Mix activate");
@@ -2525,7 +2586,7 @@ void silent_mix_set_before_pairing() {
             "Mix 50% set before pairing: the Status reads Silent while the dry signal plays");
     // The host passes the same Mix to the processor; the dry half plays.
     std::array<float, 512> in{}, out{};
-    in.fill(1);
+    in.fill(.5f); // The filter's own output stays within the largest float.
     FloatBlock<1> buffers({in.data()}, {out.data()}, 512);
     auto& d = buffers.data;
     ParameterChanges mix;
@@ -2535,7 +2596,7 @@ void silent_mix_set_before_pairing() {
     d.inputParameterChanges = nullptr;
     for (int b = 0; b < 4; ++b)
         require(p.process(d) == kResultOk, "unpaired Mix process");
-    require(out[511] > .3f && p.status().status == convolver::HostStatus::active &&
+    require(out[511] == .25f && p.status().status == convolver::HostStatus::active &&
                 status() == convolver::HostStatus::active,
             "the dry signal plays at Mix 50% but the Status is not Active (output " +
                 std::to_string(out[511]) + ")");
@@ -7450,6 +7511,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"restore_latency_prepared_once", restore_latency_prepared_once},
         {"restored_settings_before_handover", restored_settings_before_handover},
         {"latency_handover_does_not_wait", latency_handover_does_not_wait},
+        {"reopened_equal_count_crossover", reopened_equal_count_crossover},
         {"bypassed_log_lines", bypassed_log_lines},
         {"report_and_files", report_and_files},
         {"chosen_file_on_wider_bus", chosen_file_on_wider_bus},

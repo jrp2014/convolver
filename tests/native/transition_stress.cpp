@@ -3,7 +3,8 @@
 // every plug-in format shares. A control thread loads filters of 1 tap to
 // 5 s into a HostFilter, which publishes each to the HostProcessor (back to
 // back, so that pending changes coalesce; the same filter again, which plays
-// on; and collections), as fast as it can or a few milliseconds apart, while
+// on; and collections), as fast as it can or a few milliseconds apart, and
+// sets each output's trim, polarity, mute and delay (EDGE-20), while
 // an audio thread calls process() with noise in callbacks of every length up
 // to the block, resets now and then and changes bypass, Gain, Mix and Gain
 // mode as adapters do. The audio thread runs under an allocation guard (any
@@ -22,6 +23,7 @@
 #include "audio_thread_allocation.hpp"
 #include "convolver/host.hpp"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -200,6 +202,11 @@ bool run(const Run& run) {
     const auto end = Clock::now() + std::chrono::duration<double>(run.seconds);
     while (Clock::now() < end && !failure.seen.load(std::memory_order_acquire)) {
         const auto pick = r.below(filters.size());
+        std::array<HostOutputPlay, 2> plays;
+        for (auto& p : plays)
+            p = {static_cast<double>(r.uniform()), r.below(2) ? r.below(2401) : 0};
+        processor.set_outputs(plays);
+        processor.set_never_unfiltered(r.below(4) == 0);
         try {
             accepted.load(HostState{filters[pick]}, host, install, {}, &processor);
             ++loads;

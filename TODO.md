@@ -77,7 +77,7 @@ platforms and formats until the window and feature set settle.
 | 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
 | 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
 | 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
-| 8 | **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window beyond its prototype (#777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
+| 8 | **PLUG-112**, **VST3-13**, **HOST-2**, **LV2-12** | Held platform work: Linux plug-in window beyond its prototype (PLUG-112, #777), CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model; #777 itself merges after jrp's trial on an Ubuntu desktop (jrp, 26 December 2026) |
 
 ### Engineering hygiene and passive watches
 
@@ -260,8 +260,18 @@ and the loading-responsiveness history remain
 [archived](docs/archive/todo/2026-11-20-open-item-history.md#kernel-rounding)
 and in [load timing](docs/develop/load-timing.md).
 
-- [ ] **VST3-13 — Editor window on Linux.** The prototype (#777), which no
-  release builds, merges after jrp's trial on an Ubuntu desktop. The rest
+- [ ] **PLUG-112 — Prototype the Linux window as a separate window
+  program.** Step 1 of the
+  [Linux window plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps),
+  in #777: an opt-in build, which no release ships, of a window program
+  that the VST3 plug-in starts and the host shows inside its plug-in
+  window, with a Qt 6 and a GTK 4 face. CI opens, uses, closes and reopens
+  each; both were tried in Ardour 9 on jrp's Ubuntu desktop on 26 December
+  2026. **Remains:** REAPER, a Plasma session and the web face
+  ([the checks](docs/project/plans/2026-12-22-linux-plugin-window.md#what-step-1-checks-in-real-hosts)),
+  then jrp's choice of face, or the fallback, for VST3-13.
+- [ ] **VST3-13 — Editor window on Linux.** The prototype (PLUG-112, #777),
+  which no release builds, merges after jrp's trial on an Ubuntu desktop. The rest
   waits until PLUG-119, EDGE-4 and EDGE-20 settle; weigh a lean file-chooser,
   status and controls window against mirroring the full plotting UI in a
   third toolkit
@@ -323,6 +333,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
 | Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
+| Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver | EDGE-20 (tick box) | [What Convolver cannot recognise](docs/use/plugin-settings.md#what-convolver-cannot-recognise) |
 | A host rate that is not a whole number of hertz plays silence or is refused | None | [When a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit) |
 | A WAV with unfilled sizes is read to the end of the file, so one left by an interrupted write reads as complete; one of 4 GiB or more is refused | None | [Input files](docs/use/command-line.md#input-files) |
 | An input from a pipe must be WAV or AIFF and is not checked for a cut-short end; `--inspect` reads a filter from a pipe only when it is a WAV or AIFF IR file needing no default routing; a configuration from a pipe must name its files by full path | None | [Input files](docs/use/command-line.md#input-files) |

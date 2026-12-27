@@ -98,6 +98,10 @@ class ProcessorLink {
     virtual void chosen_latency(std::size_t frames) = 0;
     virtual void chosen_gain_mode(GainMode) = 0;
     virtual LoadAnswer load_chosen(const std::string& path) = 0;
+    // PairView::restored_at alone, for a window whose requests arrive
+    // later than they were made (PLUG-112): one made before the last
+    // restore is not carried out.
+    virtual std::uint64_t restored_at() const noexcept = 0;
     // The window asks twice a second: observe due faults and read the view
     // under the same lock. Return no view when the controller must read
     // again after logging.

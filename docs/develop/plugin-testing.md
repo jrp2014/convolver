@@ -91,6 +91,7 @@ PLUG-2's 1e-5.
 | `failed-initial-load` | A first filter that cannot be used (more inputs than the format takes) is rejected, nothing is saved, and the instance plays exact silence, never its input; a valid filter loads afterwards. A wrong-rate first filter is kept instead (PLUG-42, PLUG-84: restored state is always kept), saved as the filter, and plays the same silence |
 | `empty-instance` | Nothing loaded: identity for equal counts, exact silence for unequal counts |
 | `bypass` | A 1.33 ms ramp (64 frames at 48 kHz) to the input delayed by 256 frames (input *c* to output *c*), and back. With unequal counts the ramp goes to silence on every output instead |
+| `bypass-crossed` | The fixture with every output fed from the next one's input (PLUG-130): the same ramp goes to silence. Skipped for the mono and crossover fixtures, whose channels cannot be crossed |
 | `reset` | Exact silence after a reset, then the filter plays as if fresh |
 | `silence-flags` | Input flagged silent does not cut the tail short; outputs flagged silent are silent |
 | `nonfinite-input` | NaN and infinite input samples count as silence; output stays finite |
@@ -657,8 +658,10 @@ archive has a different SHA-256, the step warns, names the new digest and
 skips the check rather than fail a change it does not concern; after
 checking the new release, record its digest in that file
 ([caches](ci.md#action-versions-and-dependency-caches)). The
-workflow's `sanitizers` job (CI-36) runs two Debug builds with Clang on
-Linux side by side: every `vst3.*` test the build can run with ASan and
+workflow's `sanitizers` job (CI-36) runs three Debug builds with Clang on
+Linux side by side (the third is the
+[Linux window prototype](build.md#the-linux-window-prototype) with its
+`window` tests, under ASan and UBSan): every `vst3.*` test the build can run with ASan and
 UBSan and the FFTW backend (the validator and pluginval cannot load an
 instrumented bundle, so they do not run there, and `vst3.load_timing` skips
 itself; no job loads an FFTW bundle in them, since FFTW plug-ins are not

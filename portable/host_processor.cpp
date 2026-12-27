@@ -6,6 +6,7 @@
 #include "denormals.hpp"
 #include "engine_access.hpp"
 #include "host_common.hpp"
+#include "output_stage.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -389,6 +390,7 @@ struct HostProcessor::Impl {
     // Audio thread: what each channel played in the chunk being made.
     std::vector<float> chunk_peak;
     std::vector<std::uint64_t> chunk_overs;
+    std::vector<char> chunk_zero;
     // The level's fall over one frame, as the exponent of e.
     double meter_fall = 0;
     bool meters_reset_pending() const noexcept {
@@ -479,6 +481,13 @@ struct HostProcessor::Impl {
     // audio thread to apply at its next call; 0 when none is waiting.
     std::atomic<std::uint64_t> silence_through{0};
     bool bypass = false;
+    // EDGE-20: set_never_unfiltered(), and how far the dry signal may still
+    // play: all of setting_ramp, or ramping to 0 and back.
+    std::atomic<bool> never_unfiltered{false};
+    std::size_t unfiltered_frames = setting_ramp;
+    // EDGE-20: what each output plays after everything above.
+    // Built once the constructor has checked the channels and the rate.
+    std::optional<detail::OutputStage> stage;
     bool started = false; // Audio processed since construction or reset.
     // PERF-50: `started`, for the control side. A filter published while
     // no audio plays is installed at the first callback, retiring the one
@@ -525,6 +534,7 @@ struct HostProcessor::Impl {
             (inputs_ && inputs_ < c.input_channels) || (has_dry && outputs > inputs))
             throw std::invalid_argument("invalid host channel count or callback capacity");
         auto prepared = std::make_unique<Prepared>(c, has_dry, block, gains, instance.number);
+        stage.emplace(outputs, max_output_delay_frames(rate), chunk, setting_ramp, crossfade);
         input.resize(inputs * chunk);
         wet.resize(outputs * chunk);
         old_wet.resize(wet.size());
@@ -540,6 +550,7 @@ struct HostProcessor::Impl {
         meters = std::make_unique<OutputMeter[]>(outputs);
         chunk_peak.resize(outputs);
         chunk_overs.resize(outputs);
+        chunk_zero.resize(outputs);
         meter_fall = output_meter_fall_db / 20 * std::numbers::ln10 / rate;
         tail.store(prepared->engine.tail_frames());
         current = latest = prepared.release();
@@ -648,6 +659,7 @@ struct HostProcessor::Impl {
         warm = 0;
         fade = 0;
         dry_frames = bypass ? setting_ramp : 0;
+        stage->reset();
         // The stream starts again: the settings apply at once, without ramps.
         gain = gain_target = target_gain(*current);
         mix = mix_target = mix_setting;
@@ -745,12 +757,15 @@ struct HostProcessor::Impl {
             }
         }
         retarget();
+        stage->adopt(!started);
+        const bool filtered_only = never_unfiltered.load(std::memory_order_relaxed);
         if (!started) {
             // Before any audio since construction or reset there is nothing
             // to ramp from: settings changed since then apply at once, as
             // reset() applies them. A latency used to hide these ramps, but
             // at zero latency the first frames are heard (PERF-2).
             dry_frames = bypass ? setting_ramp : 0;
+            unfiltered_frames = filtered_only ? 0 : setting_ramp;
             gain = gain_target;
             mix = mix_target;
             gain_ramp = mix_ramp = 0;
@@ -811,6 +826,7 @@ struct HostProcessor::Impl {
             // a replacement sets it afresh.
             const bool steady = !previous && !gain_ramp && !mix_ramp &&
                                 dry_frames == (bypass ? setting_ramp : 0) &&
+                                unfiltered_frames == (filtered_only ? 0 : setting_ramp) &&
                                 (!muted || !level_frames);
             const std::size_t varying = steady ? 1 : n;
             for (std::size_t t = 0; t < varying; ++t) {
@@ -828,6 +844,10 @@ struct HostProcessor::Impl {
                     ++dry_frames;
                 else if (!bypass && dry_frames)
                     --dry_frames;
+                if (filtered_only && unfiltered_frames)
+                    --unfiltered_frames;
+                else if (!filtered_only && unfiltered_frames < setting_ramp)
+                    ++unfiltered_frames;
                 if (gain_ramp && --gain_ramp)
                     gain += gain_step;
                 else
@@ -854,7 +874,12 @@ struct HostProcessor::Impl {
                 // first load passes nothing, with one output too).
                 const bool dry_now = current->dry, dry_before = previous && previous->dry;
                 const double now = blend, before = 1.0 - now;
-                const double mix_now = dry_now ? mix : 1.f, mix_before = dry_before ? mix : 1.f;
+                // EDGE-20: with no unfiltered sound allowed, every filter plays
+                // as one without a dry signal does.
+                const double unfiltered = share(unfiltered_frames);
+                const double mixed =
+                    unfiltered_frames == setting_ramp ? mix : 1.0 - (1.0 - mix) * unfiltered;
+                const double mix_now = dry_now ? mixed : 1., mix_before = dry_before ? mixed : 1.;
                 const double level = share(level_frames);
                 const double previous_level = previous ? share(previous_level_frames) : 1.0;
                 const double gain_before = previous ? previous_gain : gain;
@@ -868,15 +893,12 @@ struct HostProcessor::Impl {
                 old_share[t] = played * before * mix_before * gain_before * previous_level;
                 dry_share[t] = played * (now * (1.0 - mix_now) * level +
                                          before * (1.0 - mix_before) * previous_level) +
-                               bypassed * passed;
+                               bypassed * passed * unfiltered;
             }
-            // Bypass passes input c to output c when the filter's counts are
-            // equal. With unequal counts it plays silence on every output
-            // (owner's decision, 22 October 2026): no channel has an unfiltered
-            // counterpart, and a crossover must not send full-range audio to a
-            // driver. PLUG-23: the filter's counts, not the host's (a 2-in,
-            // 6-out filter on 6 inputs has no dry signal); with a dry signal,
-            // outputs <= inputs.
+            // Bypass passes input c to output c when the filter has a dry
+            // signal (dry_signal_rule()); otherwise it plays silence on every
+            // output, as a crossover must not send full-range audio to a
+            // driver. With a dry signal, outputs <= inputs.
             const bool any_dry = current->dry || (previous && previous->dry);
             // The old filter's output only while it plays: what it last wrote
             // may be infinite, and 0 times that is not 0.
@@ -927,8 +949,7 @@ struct HostProcessor::Impl {
                         if (to)
                             to[offset + t] = sample;
                     }
-                    if (!zero && c < 64)
-                        silent &= ~(std::uint64_t{1} << c);
+                    chunk_zero[c] = zero;
                     // A channel the host gave no buffer for reaches nobody, so
                     // it reads as silence.
                     chunk_peak[c] = to ? peak : 0;
@@ -943,6 +964,19 @@ struct HostProcessor::Impl {
                             [&](std::size_t t) { return dry_share[t]; });
             if (block)
                 dry_position = (dry_position + n) % block;
+            // EDGE-20: each output's own settings, and what the host then
+            // receives, for the meters and the silence flag.
+            for (std::size_t c = 0; c < outputs; ++c) {
+                T* const to = c < out.size() && out[c] ? out[c] + offset : nullptr;
+                if (const auto played = stage->process(c, to, n)) {
+                    chunk_peak[c] = played->peak;
+                    chunk_overs[c] = played->overs;
+                    chunk_zero[c] = played->zero;
+                }
+                if (!chunk_zero[c] && c < 64)
+                    silent &= ~(std::uint64_t{1} << c);
+            }
+            stage->advance(n);
             publish_meters(n, fall);
             // Retired as soon as its crossfade ends, as a run of shorter
             // callbacks would.
@@ -1092,6 +1126,15 @@ void HostProcessor::set_mix(double mix) noexcept {
 void HostProcessor::set_gain_mode(GainMode mode) noexcept {
     impl_->mode = mode;
 }
+std::size_t HostProcessor::max_output_delay_frames(int rate) noexcept {
+    return rate > 0 ? static_cast<std::size_t>(std::llround(rate * max_output_delay_ms / 1000)) : 0;
+}
+void HostProcessor::set_outputs(std::span<const HostOutputPlay> plays) noexcept {
+    impl_->stage->set(plays);
+}
+void HostProcessor::set_never_unfiltered(bool never) noexcept {
+    impl_->never_unfiltered.store(never, std::memory_order_relaxed);
+}
 void HostProcessor::update_gains(const FilterGains& gains) noexcept {
     impl_->latest->set_gains(gains);
 }
@@ -1133,7 +1176,7 @@ std::size_t HostProcessor::latency_frames() const noexcept {
     return impl_->block;
 }
 std::size_t HostProcessor::tail_frames() const noexcept {
-    return impl_->tail.load();
+    return impl_->tail.load() + impl_->stage->tail();
 }
 HostFaults HostProcessor::faults() const noexcept {
     HostFaults f;
