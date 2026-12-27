@@ -69,6 +69,13 @@ struct PairView {
     // the controller made while unpaired is sent only if it is newer.
     std::uint64_t restored_at = 0;
 };
+// PLUG-119: Manual chosen in the window, with the gain it takes over, and
+// what the processor had before the host was told: its Gain and its last
+// restore (PairView::restored_at).
+struct TakenGain {
+    double gain_db = 0, earlier_db = 0;
+    std::uint64_t restored_at = 0;
+};
 // A file the window loads.
 struct ChosenLoad {
     std::string path;
@@ -111,10 +118,11 @@ class ProcessorLink {
     virtual PairView view(std::uint64_t report_shown = 0) = 0;
     virtual void chosen_latency(std::size_t frames) = 0;
     virtual void chosen_gain_mode(GainMode) = 0;
-    // PLUG-119: Manual chosen in the window, with the gain it takes over.
-    // Gain otherwise reaches the processor in process() alone, after the
-    // mode, which would play the old Gain until then.
-    virtual void chosen_manual_gain(double gain_db) = 0;
+    // PLUG-119: Gain otherwise reaches the processor in process() alone,
+    // after the mode, which would play the old Gain until then. A Gain the
+    // host has set since stays; after a restore nothing changes, and the
+    // answer is false.
+    virtual bool chosen_manual_gain(const TakenGain&) = 0;
     virtual LoadAnswer load_chosen(const ChosenLoad&) = 0;
     // PairView::restored_at alone, for a window whose requests arrive
     // later than they were made (PLUG-112): one made before the last

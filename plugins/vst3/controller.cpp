@@ -951,6 +951,14 @@ void Controller::stop_response() {
 tresult Controller::manual_from_window(double gain) try {
     if (!std::isfinite(gain))
         return kInvalidArgument;
+    refresh_if_changed();
+    const auto restores = control_restores_;
+    const auto shown = shown_report_count();
+    std::optional<TakenGain> taken;
+    with_processor([&](ProcessorLink& p) {
+        const auto view = p.view(shown);
+        taken = {gain, view.settings.gain_db, view.restored_at};
+    });
     startGroupEdit(); // kNotImplemented where the host has no groups.
     const auto tell = [&](ParamID id, ParamValue value) {
         beginEdit(id);
@@ -962,8 +970,15 @@ tresult Controller::manual_from_window(double gain) try {
     // under Manual, far louder: nothing changes then, the mode included.
     auto result = tell(gain_id, normalized_gain(gain));
     if (result == kResultOk) {
-        with_processor([&](ProcessorLink& p) { p.chosen_manual_gain(gain); });
-        result = tell(gain_mode_id, normalized_gain_mode(GainMode::set));
+        // A host may restore a project, pair the halves or play its own Gain
+        // before it returns. A restore or a new pairing is newer than this
+        // choice, which then ends; so is that Gain, which Manual keeps.
+        refresh_if_changed();
+        bool still = control_restores_ == restores;
+        if (still)
+            with_processor(
+                [&](ProcessorLink& p) { still = taken && p.chosen_manual_gain(*taken); });
+        result = still ? tell(gain_mode_id, normalized_gain_mode(GainMode::set)) : kResultFalse;
     }
     finishGroupEdit();
     if (on_ui_thread())

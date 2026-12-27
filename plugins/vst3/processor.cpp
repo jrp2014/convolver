@@ -658,15 +658,20 @@ void Processor::chosen_gain_mode(GainMode mode) {
     }
     core_.write_log();
 }
-void Processor::chosen_manual_gain(double gain_db) {
+bool Processor::chosen_manual_gain(const TakenGain& taken) {
     {
         const Locked lock(*this);
+        if (restored_at_.load() != taken.restored_at)
+            return false;
         // Gain first: segment() reads the mode first, so a block that plays
-        // Manual plays this Gain.
-        gain_db_.store(std::clamp(gain_db, min_gain_db, max_gain_db));
+        // Manual plays this Gain, or the host's newer one.
+        double earlier = taken.earlier_db;
+        gain_db_.compare_exchange_strong(earlier,
+                                         std::clamp(taken.gain_db, min_gain_db, max_gain_db));
         choose_gain_mode(GainMode::set);
     }
     core_.write_log();
+    return true;
 }
 LoadAnswer Processor::load_chosen(const ChosenLoad& chosen) {
     LoadAnswer answer;

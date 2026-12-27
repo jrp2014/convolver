@@ -82,6 +82,7 @@
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -233,6 +234,8 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
         queue(id, value);
         if (hand_back && controller)
             controller->setParamNormalized(id, value);
+        if (id == gain_id && during_gain_edit)
+            std::exchange(during_gain_edit, nullptr)();
         return kResultOk;
     }
     tresult PLUGIN_API endEdit(ParamID id) override {
@@ -332,7 +335,8 @@ class Host final : public IComponentHandler, public IComponentHandler2 {
     // Audacity 4.0.2 (VST3-17): no IComponentHandler2, so no setDirty, and
     // every edit handed straight back to setParamNormalized.
     bool hand_back = false;
-    ParamID refused = kNoParamId; // The host refuses edits of it, as with a full queue.
+    ParamID refused = kNoParamId;           // The host refuses edits of it, as with a full queue.
+    std::function<void()> during_gain_edit; // What it does before the next one returns.
     int restarting = 0, restarts = 0;
     bool reentered = false, runaway = false;
 };
@@ -1145,6 +1149,39 @@ void manual_from_window() {
         const auto failed = judge(pair, m);
         require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
     }
+    // What the host does before the Gain edit returns is newer than the
+    // choice: a Gain it plays stays, and a project it restores plays as saved.
+    for (const auto connection : {Connection::direct, Connection::delaying})
+        for (const int during : {0, 1, 2, 3}) {
+            const std::string what =
+                std::string("Manual from the window, during the Gain edit ") +
+                std::array{"a louder Gain", "a quieter Gain", "a project at Manual",
+                           "a project at Clip-safe"}[static_cast<std::size_t>(during)] +
+                (connection == Connection::direct ? ": " : ", delayed: ");
+            Pair pair(connection);
+            Model m{40, settings_of(-3, 1, 0, GainMode::no_clipping), false};
+            pair.start(m);
+            pair.settle();
+            m.settings = std::array{
+                settings_of(-10, 1, 0, GainMode::set), settings_of(-50, 1, 0, GainMode::set),
+                settings_of(-60, 1, 0, GainMode::set),
+                settings_of(-5, 1, 0, GainMode::no_clipping)}[static_cast<std::size_t>(during)];
+            pair.host.during_gain_edit = [&] {
+                if (during < 2) {
+                    pair.host.automate(gain_id, normalized_gain(m.settings.gain_db));
+                    pair.play();
+                } else {
+                    require(pair.restore(state_with(rate, m.tap, m.settings, false), false, false),
+                            what + "not restored");
+                }
+            };
+            const auto result = pair.c.manual_from_window(-32);
+            require((result == kResultOk) == (during < 2),
+                    what + "answered " + std::to_string(result));
+            pair.settle();
+            const auto failed = judge(pair, m);
+            require(failed.empty(), what + (failed.empty() ? "" : failed.front()));
+        }
     // Chosen while the halves are apart, both wait for the next pairing.
     {
         Pair pair(Connection::direct);
@@ -1163,6 +1200,26 @@ void manual_from_window() {
         const auto failed = judge(pair, m);
         require(failed.empty(),
                 "Manual from the window while unpaired: " + (failed.empty() ? "" : failed.front()));
+    }
+    // The same where the halves are apart and only the controller is restored.
+    {
+        Pair pair(Connection::direct);
+        pair.start({40, settings_of(-3, 1, 0, GainMode::estimate), false});
+        pair.settle();
+        pair.p.disconnect(&pair.c);
+        pair.c.disconnect(&pair.p);
+        pair.host.during_gain_edit = [&] {
+            const auto stream = stream_of(
+                state_with(rate, 40, settings_of(-5, 1, 0, GainMode::no_clipping), false));
+            require(pair.c.setComponentState(stream.get()) == kResultOk,
+                    "Manual from the window while unpaired: not restored");
+        };
+        require(pair.c.manual_from_window(-32) != kResultOk &&
+                    gain_mode(pair.c.getParamNormalized(gain_mode_id)) == GainMode::no_clipping &&
+                    pair.c.getParamNormalized(gain_id) == normalized_gain(-5),
+                "Manual from the window while unpaired: a restore during the Gain edit lost");
+        require(pair.p.connect(&pair.c) == kResultOk && pair.c.connect(&pair.p) == kResultOk,
+                "Manual from the window: connected again after a restore");
     }
     // The host's own menu leaves Gain alone.
     Pair pair(Connection::direct);

@@ -207,7 +207,7 @@ class Processor final : public Steinberg::Vst::AudioEffect, public ProcessorLink
     PairView view(std::uint64_t report_shown) override;
     void chosen_latency(std::size_t frames) override;
     void chosen_gain_mode(GainMode) override;
-    void chosen_manual_gain(double gain_db) override;
+    bool chosen_manual_gain(const TakenGain&) override;
     LoadAnswer load_chosen(const ChosenLoad&) override;
     std::uint64_t restored_at() const noexcept override {
         return restored_at_.load();

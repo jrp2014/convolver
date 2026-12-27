@@ -1098,10 +1098,13 @@ and words its notes alike.
   `ProcessorLink::chosen_manual_gain()`, which stores Gain and then the mode,
   while the audio thread reads the mode and then Gain. Then the host gets the
   mode edit, in one group with Gain's, and the queue brings the same Gain
-  later. A host that refuses the Gain edit still has the earlier Gain, so
-  Gain and Gain mode both stay as they were. A host's redo of that group is the host's own change: its mode can
+  later. A host's redo of that group is the host's own change: its mode can
   arrive a block before its Gain. The Audio Unit sets its Gain parameter, then
   its mode parameter, and `Render` reads them the other way round.
+- **What the host does during the Gain edit wins.** A host that refuses the
+  edit still has the earlier Gain, so Gain and Gain mode both stay as they
+  were. A project restored, or the two halves paired, before the edit returns
+  ends the choice. A Gain the host plays by then stays, under Manual.
 - **Tests.** `native.window_model` (`manual_gain_tests`: ranges, rounding,
   notes and when they go), `native.host_instance` (`loud_file_rule`, and
   `loud_file_turned_down`, which plays the replacement), `vst3.sync`
