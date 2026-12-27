@@ -233,6 +233,11 @@ class Note final : public QLabel {
         small.setPointSizeF(small.pointSizeF() * 0.9);
         setFont(small);
     }
+    // It asks for no width: a speaker's name without a space, wider than the
+    // window, would widen the window past the host's.
+    QSize minimumSizeHint() const override {
+        return {0, QLabel::minimumSizeHint().height()};
+    }
     void show_note(const QString& text, const QString& room, int width) {
         setText(text);
         if (room == room_ && width == width_)

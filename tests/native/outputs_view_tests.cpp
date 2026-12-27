@@ -335,7 +335,7 @@ void adjusted_in_words() {
     require(words.text.ends_with("; and " + std::to_string(16 - named) + " more"),
             "every output is named or counted: " + words.text);
     require(words.whole.ends_with("; Out 16: muted, \u22121.5 dB"), words.whole);
-    // The first one's settings are there however long its name, which is cut
+    // An output's settings are there however long its name, which is cut
     // between characters; the tooltip has it whole.
     facts = crossover();
     facts.outputs.resize(3);

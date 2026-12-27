@@ -1921,6 +1921,24 @@ def check(args, env, scratch, notes, host_libraries):
         if args.keep and shutil.which('import') and 'WAYLAND_DISPLAY' not in env:
             time.sleep(0.3)
             run(['import', '-window', str(top), str(Path(args.keep) / f'{kept_as}-speakers.png')], env)
+        # The longest name there can be, as wide as letters go and with no
+        # space to break it at: the row shortens it and keeps what is set.
+        reset_place = pixels(reset_all)
+        one.done('speaker 2 name ' + 'W' * 64, 'speaker-set ')
+        wait_for(
+            lambda: (
+                (found := screen.find(face, LABELS, starts='Out 2, WWW')) and screen.text(found).endswith('…: muted')
+            ),
+            lambda: f'the longest name in the window\n{screen.listing(face)}',
+        )
+        time.sleep(0.3)
+        require(
+            (one.count('asked '), fills(area), pixels(reset_all)) == (room_asked, room_size, reset_place),
+            f"a speaker's long name changed the window: {fills(area)}, was {room_size}, "
+            f'with the reset button at {pixels(reset_all)}, was {reset_place}',
+        )
+        one.done('speaker 2 name <b>Left</b> treble', 'speaker-set ')
+        wait_for(lambda: screen.find(face, LABELS, muted), 'the shorter name again')
         click(reset_all)
         words = asked_about('Reset the alignment of every speaker?')
         require(muted in words, f'the question does not say what it removes: {words}')

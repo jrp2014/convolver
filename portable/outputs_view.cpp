@@ -338,11 +338,23 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message,
 }
 
 namespace {
-// The most bytes that adjusted_words() gives: two lines in the narrowest
-// window. An output on its own fits with every setting and this much of
-// its name.
+// The most bytes that adjusted_words() gives, two lines in the narrowest
+// window, and the most of a name in it: an output with every setting then
+// fits, and a name without a space is no wider than a line.
 constexpr std::size_t most_adjusted = 140;
 constexpr std::size_t most_name_adjusted = 30;
+void shorten_name(std::string& name) {
+    if (name.size() <= most_name_adjusted)
+        return;
+    std::size_t end = 0;
+    while (const auto length = detail::utf8_character_length(std::string_view(name).substr(end))) {
+        if (end + length > most_name_adjusted)
+            break;
+        end += length;
+    }
+    name.resize(end);
+    name += "\u2026";
+}
 std::string and_more(std::size_t count) {
     if (count == 0)
         return {};
@@ -356,52 +368,35 @@ std::string and_more(std::size_t count) {
 
 AdjustedWords adjusted_words(const HostWindowFacts& facts) {
     const auto& own = facts.speaker_settings;
+    HostOutputs shorter = own;
     const auto held = own.settings ? own.settings->size() : 0;
-    std::vector<std::string> outputs;
-    std::string first; // The first one, with its name shortened to fit.
-    for (std::size_t c = 0; c < held; ++c)
-        if (auto text = detail::outputs_words(own, facts.sample_rate, c, c + 1); !text.empty()) {
-            const std::string_view unused = !facts.outputs.empty() && c >= facts.outputs.size()
-                                                ? " (not used by this filter)"
-                                                : "";
-            if (outputs.empty()) {
-                HostOutputs shorter = own;
-                auto& name = (*shorter.settings)[c].name;
-                if (name.size() > most_name_adjusted) {
-                    std::size_t end = 0;
-                    while (const auto length =
-                               detail::utf8_character_length(std::string_view(name).substr(end))) {
-                        if (end + length > most_name_adjusted)
-                            break;
-                        end += length;
-                    }
-                    name.resize(end);
-                    name += "\u2026";
-                }
-                first = detail::outputs_words(shorter, facts.sample_rate, c, c + 1);
-                first += unused;
-            }
-            text += unused;
-            outputs.push_back(std::move(text));
-        }
-    if (outputs.empty())
+    std::vector<std::string> texts, wholes;
+    for (std::size_t c = 0; c < held; ++c) {
+        auto whole = detail::outputs_words(own, facts.sample_rate, c, c + 1);
+        if (whole.empty())
+            continue;
+        shorten_name((*shorter.settings)[c].name);
+        auto text = detail::outputs_words(shorter, facts.sample_rate, c, c + 1);
+        if (!facts.outputs.empty() && c >= facts.outputs.size())
+            for (auto* words : {&text, &whole})
+                *words += " (not used by this filter)";
+        texts.push_back(std::move(text));
+        wholes.push_back(std::move(whole));
+    }
+    if (texts.empty())
         return {"No speaker is adjusted.", "No speaker is adjusted.", false};
-    AdjustedWords words;
-    words.adjusted = true;
-    bool fits = true;
-    for (std::size_t i = 0; i < outputs.size(); ++i) {
-        const auto next = (i == 0 ? "" : "; ") + outputs[i];
-        words.whole += next;
-        const auto after = and_more(outputs.size() - i - 1);
-        if (i == 0) {
-            words.text = next.size() + after.size() > most_adjusted ? first : next;
-        } else if (fits && words.text.size() + next.size() + after.size() > most_adjusted) {
-            words.text += and_more(outputs.size() - i);
-            fits = false;
-        } else if (fits) {
+    AdjustedWords words{texts[0], wholes[0], true};
+    std::size_t shown = 1;
+    for (std::size_t i = 1; i < texts.size(); ++i) {
+        words.whole += "; " + wholes[i];
+        const auto next = "; " + texts[i];
+        if (shown == i && words.text.size() + next.size() + and_more(texts.size() - i - 1).size() <=
+                              most_adjusted) {
             words.text += next;
+            ++shown;
         }
     }
+    words.text += and_more(texts.size() - shown);
     return words;
 }
 

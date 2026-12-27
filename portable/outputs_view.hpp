@@ -158,7 +158,7 @@ std::optional<TopMessage> outputs_message(std::optional<TopMessage> message, con
 // Linux): "Out 5, Left treble: muted; Out 6: -3.0 dB", or that no speaker is
 // adjusted. An output that the filter lacks is said to be unused. `text` is
 // for adjusted_words_room()'s room: after as many outputs as fit it counts
-// the rest ("; and 4 more"), and it may shorten the first one's name.
+// the rest ("; and 4 more"), and it shortens a long name.
 // `whole` has every output and name, for a tooltip.
 struct AdjustedWords {
     std::string text, whole;
