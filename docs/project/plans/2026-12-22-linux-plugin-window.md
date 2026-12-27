@@ -164,7 +164,17 @@ Whatever the dialog, three rules hold:
 
 ### Without a display
 
-A saved project must load and render with no display, no window program and no desktop libraries installed: a render farm, a container, a host scanning its plug-ins. The window program makes this structural, since the plug-in's library links none of them, and only when a host opens the window does it start the program and load the one desktop library it uses itself (libxcb, for [the holder](#the-holder)). If the plug-in finds no window program, it quietly offers no editor. If it tries to open one and cannot load libxcb, it logs the reason. The checks stay all the same: the packaged plug-in in a container with no display and no toolkit, preset load and render unchanged, the adapter tests and audio comparisons the same with and without the window, and the Status advice right when no window is offered (`Processor::chooses_files` asks `has_editor()`).
+A saved project must load and render with no display, no window program and no desktop libraries installed: a render farm, a container, a host scanning its plug-ins. The window program makes this structural, since the plug-in's library links none of them, and only when a host opens the window does it start the program and load the one desktop library it uses itself (libxcb, for [the holder](#the-holder)). If the plug-in finds no window program, it quietly offers no editor. If it tries to open one and cannot load libxcb, it logs the reason. The checks, and what each runs on:
+
+| What must hold | On the package as built | In the build tree |
+| --- | --- | --- |
+| The plug-in itself needs no desktop library | The package checker refuses a plug-in or tool that names one ([`verify_artifact.py`](../../../scripts/release/verify_artifact.py)), and stock Linux images with no desktop libraries load the packaged library and list its classes ([clean machines](../../develop/releasing.md#publishing-a-preview)) | `window.headless` reads the library's needs and imports |
+| No display connection while scanning or playing | The SDK's validator scans and plays the packaged plug-in, with no display and with one named, and the dynamic linker's own list holds no desktop library ([`headless_module.py`](../../../tests/window/headless_module.py), from `package_smoke.py`) | `window.headless`, the same |
+| No window program until the window is opened | In those validator runs one process does it all, and the probe below finds no program started | `vst3.editor` counts the plug-in's child processes before and after each opening |
+| A project saved on a desktop plays without its filter files | The probe ([`package_probe.cpp`](../../../tests/vst3/package_probe.cpp)) loads the packaged plug-in as a host does, plays a preset whose files are deleted against its own oracle, restores the state that instance saved into a second instance and plays that, with a display named, and fails if its process holds a desktop library or started a program | `vst3.preset` and the adapter tests |
+| Without the desktop libraries the sound goes on | The probe's process plays with none of them in it, on a machine that has them; the machines that have none load the plug-in and play nothing through it | `vst3.editor`: with no window program, none that can run, no display named or a host with no run loop, the view is not offered, is refused or shows its note, the log says why and nothing is started. These cases play no audio: the processor's own tests (`vst3.adapter`, `vst3.sync`) run with no window at all |
+
+The adapter tests and audio comparisons are the same with and without the window, and the Status advice is right when no window is offered (`Processor::chooses_files` asks `has_editor()`).
 
 ## How the window fits together
 

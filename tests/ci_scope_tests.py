@@ -1103,6 +1103,9 @@ FORMAT_REFERENCES = {
         'plugins/vst3/editor_linux.cpp': 'the view that starts the window program; VST3 code',
         'tests/vst3/editor_linux_tests.cpp': "tests the view with the window's scripted program; VST3 code",
         'tests/vst3/x11_host.cpp': 'a comment; VST3 code',
+        'tests/release/package_smoke.py': "runs the window's headless test on the packaged plug-in, in the "
+        "candidates, which the window's files build (candidates()); a release file",
+        'tests/vst3/package_probe.cpp': 'a comment; built only in the candidates',
     },
     'lv2': {
         'CMakeLists.txt': 'adds plugins/lv2 only with CONVOLVER_BUILD_LV2',
@@ -1208,6 +1211,8 @@ RELEASE_REFERENCES = {
     'cmake/ConvolverPluginPackaging.cmake': 'used only with CONVOLVER_PACKAGE_PLUGINS, in the candidates',
     'cmake/ConvolverVersionText.cmake': 'a comment; included only by the packaging, in the candidates',
     'tests/vst3/package_probe.cpp': 'a comment',
+    'tests/window/headless_module.py': "a comment; package_smoke.py runs it in the candidates, which the window's "
+    'files build (candidates())',
     'tests/versioning_tests.py': 'writes those paths in a scratch repository; reads no release file',
     'scripts/version_source.py': 'names them only as the version scope; reads no release file',
     'scripts/maintenance/signing_secrets.py': "run by hand; Lint's pre-commit runs its tests for every pull request",

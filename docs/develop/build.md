@@ -690,8 +690,11 @@ Linux:
 - CTest gains `window.headless`
   ([`tests/window/headless_module.py`](../../tests/window/headless_module.py)):
   the plug-in's library names no desktop library, and in a build without
-  sanitizers the VST3 SDK's validator scans and plays it with no display
-  while the dynamic linker loads none;
+  sanitizers the VST3 SDK's validator scans and plays it, with no display
+  and again with one named, while the dynamic linker loads none and one
+  process does it all (so no window program was started). The release
+  build runs the same test on the
+  [packaged plug-in](releasing.md#what-a-package-holds);
 - CTest gains `window.face.qt6.100`, `.150` and `.200`, and the same for
   `gtk4`: each window program in a real X11 window at those desktop scales,
   used through the accessibility interface, the pointer and the keyboard

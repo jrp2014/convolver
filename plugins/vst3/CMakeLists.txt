@@ -702,6 +702,17 @@ if(CONVOLVER_BUILD_TESTS AND CONVOLVER_PACKAGE_PLUGINS)
     convolver_vst3_test_program(convolver_vst3_package_probe
         "${PROJECT_SOURCE_DIR}/tests/vst3/package_probe.cpp")
     target_link_libraries(convolver_vst3_package_probe PRIVATE sdk_hosting)
+    # VST3-13: on Linux the probe loads the packaged bundle as a host does,
+    # with the SDK's own loader (as the SDK builds its validator), and checks
+    # that playing a saved project needs nothing of a desktop.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(convolver_vst3_package_probe PRIVATE
+            "${CONVOLVER_VST3_SDK}/public.sdk/source/vst/hosting/module_linux.cpp")
+        set_source_files_properties(
+            "${CONVOLVER_VST3_SDK}/public.sdk/source/vst/hosting/module_linux.cpp"
+            PROPERTIES COMPILE_OPTIONS "-w")
+        target_compile_definitions(convolver_vst3_package_probe PRIVATE CONVOLVER_PROBE_LOADS_BUNDLE)
+    endif()
 endif()
 
 # The plug-in's credits (PLUG-5): NOTICE.txt in the bundle's resources, with
