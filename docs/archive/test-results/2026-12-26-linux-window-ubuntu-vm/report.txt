@@ -1,0 +1,63 @@
+Linux window prototype (PLUG-112) on a desktop: report of 2026-12-26 21:06:14 GMT
+
+Source: 19b245f74b6067cfa0822c56d4bf54b81e848d46 
+System: Ubuntu 26.04.1 LTS, aarch64, kernel 7.0.0-56-generic
+Machine: parallels (none means not a virtual machine)
+Session: wayland, desktop ubuntu:GNOME
+GNOME Shell: GNOME Shell 50.1
+Mutter: mutter 50.1
+Xwayland: 2:24.1.10-1ubuntu0.1
+Qt 6: 6.10.2+dfsg-7
+GTK 4: 4.22.4+ds-0ubuntu0.2
+Ardour: 1:9.0.0+ds-1ubuntu2
+REAPER: not on the PATH
+Orca: 50.3-0ubuntu0.1
+Text scale: 1.0
+Experimental display features: ['scale-monitor-framebuffer', 'xwayland-native-scaling']
+Screens:
+  Virtual-1 connected primary 1672x1046+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+     1672x1046     59.98*+
+
+The plug-in in ~/.vst3:
+  2782757da2160a3555ffc329b7cb7073d949c3a5dcace0bd14333c328af5fc11  aarch64-linux/Convolver.so
+  66b5fdf12d4e74e5d1e43f4bb638953db3e211574f5ce16837753ec3f732224e  aarch64-linux/convolver-window-gtk4
+  fa958a8c934ad254565a78f412319b07d8663774815c602ba429796a449abf50  aarch64-linux/convolver-window-qt6
+The build: /home/parallels/convolver-window-try/build/VST3/Release/Convolver.vst3
+
+Automated window tests:
+   1/12 Test #69: window.program ...................   Passed    2.86 sec
+   2/12 Test #73: window.headless ..................   Passed    0.06 sec
+   3/12 Test #72: vst3.editor ......................   Passed   35.99 sec
+   4/12 Test #74: window.face.qt6.100 ..............   Passed   37.08 sec
+   5/12 Test #75: window.face.qt6.150 ..............   Passed   37.27 sec
+   6/12 Test #76: window.face.qt6.200 ..............   Passed   37.52 sec
+   7/12 Test #77: window.face.gtk4.100 .............***Failed  154.65 sec
+  faces_test (gtk4, scale 1) failed: "&#8203;room.wav" is drawn 124 wide and "room.wav" 123: it is not drawn letter for letter
+   8/12 Test #78: window.face.gtk4.150 .............   Passed  150.41 sec
+   9/12 Test #80: window.face.qt6.wayland ..........   Passed   38.33 sec
+  10/12 Test #79: window.face.gtk4.200 .............   Passed   44.33 sec
+  11/12 Test #81: window.face.gtk4.wayland .........***Failed   16.05 sec
+  faces_test (gtk4, scale 1, under mutter-wayland) failed: "&#8203;room.wav" is drawn 124 wide and "room.wav" 123: it is not drawn letter for letter
+  12/12 Test #82: window.face.qt6.gtk-dialog .......   Passed   40.25 sec
+  83% tests passed, 2 tests failed out of 12
+
+Convolver log (/home/parallels/convolver-window-try/convolver.log):
+  2026-12-26 20:47:32  desktop_try.sh: starting ardour with the qt6 window program
+  2026-12-26 20:50:06 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 31675): Session: Convolver 1.4.93+g19b245f74b60 (64-bit Arm), FFT backend PFFFT (1.3.2, NEON), CPU kernels baseline, built with VST3 SDK 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5), process 31675, host program ardour-9.0.0~ds, loaded from /home/parallels/.vst3/Convolver.vst3/Contents/aarch64-linux/Convolver.so.
+  2026-12-26 20:50:06 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 31675): Started at 48000 Hz, 2 in, 2 out, blocks of up to 1024 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+  2026-12-26 20:50:52 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 31675): Request 1: Loaded a configuration list keeping 3 entries; for the host's settings it uses echo-48000-stereo.cfg (the list's entry 2), a filter for 48000 Hz, 2 in, 2 out. Preparing it took 13.0 ms (checks 0.1 ms, gain figures 12.2 ms, building the playback 0.7 ms).
+  2026-12-26 20:52:35 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 31675): Request 2: Not loaded; the previous filter keeps playing: /home/parallels/convolver-window-try/examples/This is not a sound file.: cannot read this file; included from /home/parallels/convolver-window-try/examples/not-a-filter.wav:1. Cause: There is no file at /home/parallels/convolver-window-try/examples/This is not a sound file.. Fix: Check the name and folder (letter case counts on Linux and on case-sensitive macOS volumes).
+  2026-12-26 20:57:57 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 31675): Request 3: Loaded a configuration list keeping 3 entries; for the host's settings it uses small-room-48000-stereo.wav (the list's entry 1), a filter for 48000 Hz, 2 in, 2 out. Preparing it took 7.5 ms (checks 0.0 ms, gain figures 7.0 ms, building the playback 0.5 ms).
+  2026-12-26 20:58:21 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 31675): Request 4: Loaded a configuration list keeping 3 entries; for the host's settings it uses echo-48000-stereo.cfg (the list's entry 2), a filter for 48000 Hz, 2 in, 2 out. Preparing it took 0.9 ms (checks 0.1 ms, gain figures 0.4 ms, building the playback 0.4 ms).
+  2026-12-26 21:00:07  desktop_try.sh: starting ardour with the qt6 window program
+  2026-12-26 21:01:18  desktop_try.sh: starting ardour with the qt6 window program
+  2026-12-26 21:02:41 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37151): Session: Convolver 1.4.93+g19b245f74b60 (64-bit Arm), FFT backend PFFFT (1.3.2, NEON), CPU kernels baseline, built with VST3 SDK 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5), process 37151, host program ardour-9.0.0~ds, loaded from /home/parallels/.vst3/Convolver.vst3/Contents/aarch64-linux/Convolver.so.
+  2026-12-26 21:02:41 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37151): Started at 48000 Hz, 2 in, 2 out, blocks of up to 1024 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+  2026-12-26 21:02:41 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37151): Request 1: Loaded a configuration list keeping 3 entries; Convolver chooses the entry when the host starts the plug-in. Restored settings: gain 0 dB, mix 100% wet, latency 0 frames. Convolver keeps a restored project or preset whatever the host's audio settings, and checks it each time the host starts the plug-in. Preparing it took 4.0 ms (checks 0.0 ms, gain figures 4.0 ms).
+  2026-12-26 21:02:41 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37151): Started at 48000 Hz, 2 in, 2 out, blocks of up to 1024 frames. Playing a filter for 48000 Hz, 2 in, 2 out. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+  2026-12-26 21:03:44  desktop_try.sh: starting ardour with the gtk4 window program
+  2026-12-26 21:03:55 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37718): Session: Convolver 1.4.93+g19b245f74b60 (64-bit Arm), FFT backend PFFFT (1.3.2, NEON), CPU kernels baseline, built with VST3 SDK 3.8.1_build_84 (SDK commit 3cdf9ca5d1f5), process 37718, host program ardour-9.0.0~ds, loaded from /home/parallels/.vst3/Convolver.vst3/Contents/aarch64-linux/Convolver.so.
+  2026-12-26 21:03:55 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37718): Started at 48000 Hz, 2 in, 2 out, blocks of up to 1024 frames. No filter. Audio passes unchanged. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+  2026-12-26 21:03:55 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37718): Request 1: Loaded a configuration list keeping 3 entries; Convolver chooses the entry when the host starts the plug-in. Restored settings: gain 0 dB, mix 100% wet, latency 0 frames. Convolver keeps a restored project or preset whatever the host's audio settings, and checks it each time the host starts the plug-in. Preparing it took 3.6 ms (checks 0.0 ms, gain figures 3.6 ms).
+  2026-12-26 21:03:55 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37718): Started at 48000 Hz, 2 in, 2 out, blocks of up to 1024 frames. Playing a filter for 48000 Hz, 2 in, 2 out. Settings: gain 0 dB, mix 100% wet, latency 0 frames.
+  2026-12-26 21:04:06 Convolver 1.4.93+g19b245f74b60 VST3 #1 in ardour-9.0.0~ds (process 37718): Request 2: Loaded a configuration list keeping 3 entries; for the host's settings it uses echo-48000-stereo.cfg (the list's entry 2), a filter for 48000 Hz, 2 in, 2 out. Preparing it took 0.4 ms (checks 0.1 ms, gain figures 0.4 ms, building the playback 0.0 ms).

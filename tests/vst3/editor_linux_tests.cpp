@@ -1,0 +1,2516 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// PLUG-112 (a prototype): the VST3 view on Linux (plugins/vst3/
+// editor_linux.cpp) with this test as the host: a frame that offers the
+// run loop VST3 hosts give plug-ins on Linux, and in place of a real
+// window program the scripted one (tests/window/scripted_program.cpp),
+// which the build puts beside this test, where the view looks. The host's
+// window is a real X11 window, as the view puts a window of its own in it
+// (the holder, plugins/window/holder.hpp): this program starts an X server
+// without a screen (Xvfb) for its cases, limited to 64 clients, and checks
+// that every place for a client comes back. What a face shows in the
+// holder is tests/window/faces_test.py's.
+//
+// What the cases check is the plan's "Who owns what": one opening's state
+// and failures stay its own, a request made before a restore is discarded,
+// and the summary always arrives. Several overlap what a session overlaps
+// (two instances, a late answer, a restore, another scale, a failure).
+//
+// Whether a window can be shown is a fact of the whole process, so each
+// case runs in a process of its own: with no argument this program runs
+// itself once for each, a few at a time, and then the cases that need the
+// X server to themselves.
+#include "editor.hpp"
+#ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
+#include "embed_x11.hpp"
+#include <xcb/xcb.h>
+#endif
+#include "host_report.hpp"
+#include "kernel_faults.hpp"
+#include "linux_host.hpp"
+#include "messages.hpp"
+#include "pluginterfaces/gui/iplugview.h"
+#include "program.hpp"
+#include "recent_files.hpp"
+#include "scripted.hpp"
+#include "view_host.hpp"
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <deque>
+#include <fcntl.h>
+#include <filesystem>
+#include <initializer_list>
+#include <iostream>
+#include <map>
+#include <poll.h>
+#include <set>
+#include <spawn.h>
+#include <string>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <thread>
+#include <utility>
+#include <vector>
+
+extern char**
+    environ; // NOLINT(readability-redundant-declaration): POSIX leaves declaring it to the program.
+
+namespace {
+using namespace convolver::vst3;
+using namespace convolver::vst3::test;
+using convolver::window::test::Scripted;
+namespace fs = std::filesystem;
+
+// A host's plug-in window: an outer window with the window it gives the
+// plug-in (the area) in it, on a connection of the test's own. The cases
+// that run at once share a screen, so each has a place of its own on it
+// (main() says which), and no case's window covers another's.
+constexpr int place_width = 720, place_height = 360, places_across = 4, places_down = 2;
+class HostWindow {
+  public:
+    // `shown`: false for a host that has not shown its window yet.
+    explicit HostWindow(bool shown = true) : x_(XOpenDisplay(nullptr)) {
+        require(x_ != nullptr, "the test has no X11 display");
+        const int screen = DefaultScreen(x_);
+        const unsigned long grey = 0x808080;
+        const char* named = std::getenv("CONVOLVER_TEST_PLACE");
+        const int place = named ? std::atoi(named) : 0;
+        top_ =
+            XCreateSimpleWindow(x_, RootWindow(x_, screen), (place % places_across) * place_width,
+                                (place / places_across) * place_height, 560, 260, 0, 0, grey);
+        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 220, 0, 0, grey);
+        XMapWindow(x_, area_);
+        if (shown)
+            XMapWindow(x_, top_);
+        XSync(x_, False);
+    }
+    ~HostWindow() {
+        XCloseDisplay(x_);
+    }
+    HostWindow(const HostWindow&) = delete;
+    HostWindow& operator=(const HostWindow&) = delete;
+    // The host's outermost window, which a window manager takes.
+    unsigned long outer() const {
+        return top_;
+    }
+    // What the host gives the view.
+    void* handle() const {
+        return reinterpret_cast<void*>(std::uintptr_t{area_});
+    }
+    // The host hides and shows its plug-in window, telling the view
+    // nothing: how Ardour closes one. `outer`: only the outer window.
+    void hide(bool outer = true) {
+        XUnmapWindow(x_, outer ? top_ : area_);
+        XSync(x_, False);
+    }
+    void show(bool outer = true) {
+        XMapWindow(x_, outer ? top_ : area_);
+        XSync(x_, False);
+    }
+    void dock(const HostWindow& into) {
+        XReparentWindow(x_, area_, into.top_, 0, 40);
+        XSync(x_, False);
+    }
+    void resize(unsigned width, unsigned height) {
+        XResizeWindow(x_, top_, width, height + 40);
+        XResizeWindow(x_, area_, width, height);
+        XSync(x_, False);
+    }
+    // The host destroys the window it gave the view, telling it nothing.
+    void destroy() {
+        XDestroyWindow(x_, area_);
+        area_ = 0;
+        XSync(x_, False);
+    }
+    // The windows in the area: the views' holders.
+    std::vector<unsigned long> inside() const {
+        std::vector<unsigned long> found;
+        if (!area_)
+            return found;
+        Window root = 0, above = 0, *children = nullptr;
+        unsigned int count = 0;
+        if (XQueryTree(x_, area_, &root, &above, &children, &count) && children) {
+            found.assign(children, children + count);
+            XFree(children);
+        }
+        return found;
+    }
+    std::pair<unsigned, unsigned> size_of(unsigned long window) const {
+        Window root = 0;
+        int x = 0, y = 0;
+        unsigned int width = 0, height = 0, border = 0, depth = 0;
+        XGetGeometry(x_, window, &root, &x, &y, &width, &height, &border, &depth);
+        return {width, height};
+    }
+    // Whether anything is drawn in the area: the holder's note. The area
+    // and an empty holder are one colour.
+    bool says() const {
+        XRaiseWindow(x_, top_); // Above this case's other windows.
+        XSync(x_, False);
+        XImage* image = XGetImage(x_, area_, 0, 0, 520, 80, AllPlanes, ZPixmap);
+        require(image != nullptr, "no picture of the host's window");
+        std::set<unsigned long> colours;
+        for (int y = 0; y < image->height; ++y)
+            for (int x = 0; x < image->width; ++x)
+                colours.insert(XGetPixel(image, x, y));
+        XDestroyImage(image);
+        return colours.size() > 1;
+    }
+
+  private:
+    Display* x_;
+    Window top_ = 0, area_ = 0;
+};
+
+// The window most cases attach to, made when first asked for.
+HostWindow& host_window() {
+    static HostWindow window;
+    return window;
+}
+void* parent() {
+    return host_window().handle();
+}
+
+// How many more clients the X server takes: connections are opened until
+// it refuses one, and closed again. Xlib's own words about the refusal
+// are kept off the test's output.
+std::size_t free_clients() {
+    const int kept = ::dup(2), quiet = ::open("/dev/null", O_WRONLY);
+    if (quiet >= 0)
+        ::dup2(quiet, 2);
+    std::vector<Display*> opened;
+    while (opened.size() < 4096) {
+        Display* one = XOpenDisplay(nullptr);
+        if (!one)
+            break;
+        opened.push_back(one);
+    }
+    for (Display* one : opened)
+        XCloseDisplay(one);
+    if (kept >= 0)
+        ::dup2(kept, 2);
+    ::close(kept);
+    ::close(quiet);
+    return opened.size();
+}
+
+// Waits for the X server to have `expected` places free again: it frees a
+// client's some time after that client has gone.
+void places_back(std::size_t expected, const std::string& after) {
+    const auto limit = Clock::now() + std::chrono::seconds(10);
+    std::size_t now = free_clients();
+    while (now != expected && Clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        now = free_clients();
+    }
+    require(now == expected, "the X server has " + std::to_string(now) + " places for clients " +
+                                 "free " + after + ", and had " + std::to_string(expected));
+}
+
+// An X server without a screen for the cases, limited to 64 clients, so
+// that a place that does not come back is missed soon.
+class Server {
+  public:
+    Server() {
+        int ends[2] = {-1, -1};
+        require(::pipe(ends) == 0, "pipe");
+        ::fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+        std::string program = "Xvfb", fd = std::to_string(ends[1]);
+        const std::string screen = std::to_string(places_across * place_width) + "x" +
+                                   std::to_string(places_down * place_height) + "x24";
+        std::vector<std::string> words{program,     "-displayfd", fd,        "-maxclients",
+                                       "64",        "-screen",    "0",       screen,
+                                       "-nolisten", "tcp",        "-noreset"};
+        std::vector<char*> arguments;
+        for (auto& word : words)
+            arguments.push_back(word.data());
+        arguments.push_back(nullptr);
+        // Started so that it ends with this process however this one ends
+        // (a test that the runner stops at its time limit has no chance to
+        // stop it), and without its keyboard compiler's warnings on the
+        // test's output.
+        const pid_t starter = ::getpid();
+        pid_ = ::fork();
+        require(pid_ >= 0, "fork");
+        if (pid_ == 0) {
+            ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+            if (::getppid() != starter)
+                ::_exit(0);
+            const int quiet = ::open("/dev/null", O_WRONLY);
+            if (quiet >= 0)
+                ::dup2(quiet, 2);
+            ::execvp("Xvfb", arguments.data());
+            ::_exit(127);
+        }
+        ::close(ends[1]);
+        std::string number;
+        char c = 0;
+        while (::read(ends[0], &c, 1) == 1 && c != '\n')
+            number += c;
+        ::close(ends[0]);
+        require(!number.empty(), "this test needs Xvfb, which did not start");
+        ::setenv("DISPLAY", (":" + number).c_str(), 1);
+    }
+    ~Server() {
+        stop(SIGTERM);
+    }
+    // The X server ends: by default as one that crashed does, at once and
+    // leaving its socket's name behind.
+    void stop(int how = SIGKILL) {
+        if (pid_ > 0) {
+            ::kill(pid_, how);
+            ::waitpid(pid_, nullptr, 0);
+            pid_ = -1;
+        }
+    }
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+
+  private:
+    pid_t pid_ = -1;
+};
+
+IPlugView* open(PlugIn& plug, Host& host) {
+    IPlugView* view = plug.view();
+    require(view != nullptr, "the plug-in offered no view");
+    require(view->isPlatformTypeSupported(kPlatformTypeX11EmbedWindowID) == kResultTrue &&
+                view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultFalse,
+            "the view's window types");
+    require(view->setFrame(&host) == kResultOk, "setFrame");
+    return view;
+}
+
+// `others`: the views that stay open on the same host.
+void shut(IPlugView* view, Host& host, std::size_t others = 0) {
+    require(view->removed() == kResultOk, "removed");
+    // Each open view has its program's socket and its X11 connection there.
+    require(host.events.size() <= 2 * others && host.timers.size() == others,
+            "the view stayed in the host's run loop");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "the view was not released");
+}
+
+// The processes this one started and has not collected.
+std::vector<std::string> children() {
+    std::vector<std::string> found;
+    for (const auto& entry : fs::directory_iterator("/proc")) {
+        const std::string name = entry.path().filename();
+        if (name.find_first_not_of("0123456789") != std::string::npos)
+            continue;
+        std::ifstream status(entry.path() / "status");
+        for (std::string line; std::getline(status, line);)
+            if (line.starts_with("PPid:") && std::stol(line.substr(5)) == ::getpid())
+                found.push_back(name);
+    }
+    return found;
+}
+
+bool logged(PlugIn& plug, const std::string& text) {
+    return plug.c.diagnostics().find(text) != std::string::npos;
+}
+
+// Whether Status tells the user to choose a filter in the window.
+bool names_chooser(PlugIn& plug) {
+    const auto report = plug.c.report();
+    require(report.has_value(), "the plug-in has no report");
+    return report->status.text.find("Choose a filter") != std::string::npos;
+}
+
+// The window cannot be shown in this host: the log says why, the view is
+// not offered again, to this instance or another, and Status no longer
+// names the window's chooser.
+void given_up(PlugIn& plug, const std::string& why) {
+    require(logged(plug, "Convolver's window cannot be shown: " + why) &&
+                logged(plug, ". The host's own controls still work; the window is not offered "
+                             "again until the host is restarted."),
+            plug.c.diagnostics());
+    require(!has_editor() && plug.view() == nullptr, "the view was offered again");
+    PlugIn other;
+    require(other.view() == nullptr, "the view was offered to another instance");
+    require(!names_chooser(plug) && !names_chooser(other),
+            "Status still tells the user to choose a filter in a window that cannot be shown");
+    require(plug.c.report()->status.text ==
+                "No filter: audio passes unchanged. Load a Convolver preset.",
+            plug.c.report()->status.text);
+    require(children().empty(), "a program was left");
+}
+
+struct Files {
+    Files() {
+        folder = fs::temp_directory_path() / ("convolver-view-test-" + std::to_string(::getpid()));
+        fs::create_directories(folder);
+        good = folder / "room one.wav";
+        bad = folder / "notes.wav";
+        write_impulse_wav(good, 48000, 2, 64);
+        std::ofstream(bad) << "not a sound file";
+    }
+    ~Files() {
+        std::error_code ignored;
+        fs::remove_all(folder, ignored);
+    }
+    Files(const Files&) = delete;
+    Files& operator=(const Files&) = delete;
+    fs::path folder, good, bad;
+};
+
+// What a stopped opening leaves: no program, the view still in the host's
+// run loop with its timer and its X11 connection (`others`: the programs
+// of views on other frames), and its holder still in the host's window,
+// saying that the window has stopped.
+void stopped_says_so(Host& host, std::size_t others = 0, const HostWindow& window = host_window()) {
+    require(children().size() == others && host.events.size() == 1 && host.timers.size() == 1,
+            "a stopped opening left " + std::to_string(children().size()) + " programs, " +
+                std::to_string(host.events.size()) + " descriptors and " +
+                std::to_string(host.timers.size()) + " timers in the run loop");
+    require(!window.inside().empty(), "the holder left the host's window with its program");
+    const auto limit = Clock::now() + std::chrono::seconds(5);
+    while (!window.says()) {
+        require(Clock::now() < limit, "a stopped window does not say so in the host's window");
+        host.turn();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+// Waits until the host's window is one colour again: the note has gone.
+void says_nothing(Host& host, const HostWindow& window = host_window()) {
+    const auto limit = Clock::now() + std::chrono::seconds(5);
+    while (window.says()) {
+        require(Clock::now() < limit, "the note stayed in the host's window");
+        host.turn();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+// A failure that is this opening's own: the window is still offered, to
+// this instance and to others, and Status still names its chooser.
+void still_offered(PlugIn& plug, const std::string& after) {
+    require(!logged(plug, "Convolver's window cannot be shown"), plug.c.diagnostics());
+    PlugIn other;
+    IPlugView* view = other.view();
+    require(has_editor() && view != nullptr && names_chooser(plug) && names_chooser(other),
+            "the window is no longer offered after " + after);
+    require(view->release() == 0, "release");
+}
+
+std::string filter_of(PlugIn& plug) {
+    const auto report = plug.c.report();
+    return report ? report->filter_name : std::string();
+}
+
+// How the program is started: with the view's holder as the window to
+// fill and its socket, and with nothing else of the host's open (not the
+// view's X11 connection).
+std::string start_line(unsigned long holder) {
+    return "start --parent " + std::to_string(holder) + " --socket 3 open: 0 1 2 3";
+}
+
+// The common journey: the window opens with what plays, the user chooses a
+// filter, sets Bypass, chooses a file that is refused; the host resizes the
+// window, closes it and opens it again.
+void use() {
+    Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    {
+        Scripted script("hello\nexpect hello\nexpect summary\nshown\nload " + files.good.string() +
+                        "\nexpect summary\nbypass 1\nexpect summary\nload " + files.bad.string() +
+                        "\nexpect summary\n");
+        IPlugView* view = open(plug, host);
+        ViewRect size;
+        require(view->getSize(&size) == kResultOk && size.getWidth() == 560 &&
+                    size.getHeight() == 220,
+                "the opening size");
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        require(host.events.size() == 2 && host.timers.size() == 1,
+                "the view's socket, X11 connection and timer are in the host's run loop");
+        script.wait_for("start ", 1, turn);
+        // The view's one window in the host's, as large as it; the program
+        // is given that window and the socket, and no size: it reads its
+        // size from the window.
+        HostWindow& window = host_window();
+        const auto holders = window.inside();
+        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 220U} &&
+                    !window.says(),
+                "the view's holder in the host's window");
+        require(script.last("start ") == start_line(holders[0]), script.last("start "));
+        // What the program is told first: no filter, Bypass off.
+        script.wait_for("summary ", 1, turn);
+        const auto first = script.lines();
+        require(first.size() >= 3 && first[1] == "hello 3" &&
+                    first[2].starts_with("summary No filter|No filter loaded|") &&
+                    first[2].ends_with(" bypass=0 request=1"),
+                "what the program was sent first: " + (first.size() > 2 ? first[2] : ""));
+        // The chosen filter loads, and the program is told at once.
+        script.wait_for("summary Active|room one.wav|", 1, turn);
+        const auto report = plug.c.report();
+        require(report && report->filter_name == "room one.wav" &&
+                    report->filter_path == files.good.string(),
+                "the plug-in did not load the chosen file");
+        // Bypass is one edit that the host records, as from the other windows.
+        script.wait([&] { return script.last_has("summary ", " bypass=1 "); }, "Bypass on", turn);
+        const auto& edits = plug.handler.edits;
+        const auto begun = std::find_if(edits.begin(), edits.end(), [](const auto& e) {
+            return e.kind == 'b' && e.id == bypass_id;
+        });
+        require(begun != edits.end() && edits.end() - begun >= 3 && begun[1].kind == 'p' &&
+                    begun[1].id == bypass_id && begun[1].value == 1.0 && begun[2].kind == 'e' &&
+                    begun[2].id == bypass_id,
+                "Bypass was not one begin, perform and end");
+        require(plug.c.getParamNormalized(bypass_id) == 1.0, "Bypass is not on");
+        // A refused file: the program is told what was refused, what still
+        // plays and what to do, and the filter that played still plays.
+        script.wait_for("summary Bypassed|room one.wav|Problem: Could not load", 1, turn);
+        const std::string refused = script.last("summary ");
+        require(refused.find("notes.wav") != std::string::npos &&
+                    refused.find("“room one.wav” is still selected") != std::string::npos,
+                "the refusal does not name both files: " + refused);
+        require(filter_of(plug) == "room one.wav", "the refused file replaced the filter");
+        // The host resizes the window: the view keeps the host's size for
+        // the host, corrects one under the least, and sends the program
+        // nothing (it follows the host's window itself).
+        ViewRect wanted(0, 0, 700, 300);
+        require(view->canResize() == kResultTrue &&
+                    view->checkSizeConstraint(&wanted) == kResultOk && wanted.getWidth() == 700 &&
+                    wanted.getHeight() == 300,
+                "a larger size was changed");
+        require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
+                    size.getWidth() == 700 && size.getHeight() == 300,
+                "the view does not keep the host's size");
+        ViewRect small(0, 0, 100, 50);
+        require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 560 &&
+                    small.getHeight() == 220,
+                "a size under the least was kept");
+        // The holder follows the host's X11 window, whatever the host
+        // tells the view.
+        window.resize(700, 300);
+        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 300U}; },
+                    "the holder to take the size of the host's window", turn);
+        window.resize(560, 220);
+        // Nothing changed: the timer sends nothing more.
+        const auto summaries = script.count("summary ");
+        const auto until = Clock::now() + std::chrono::milliseconds(1200);
+        while (Clock::now() < until)
+            host.turn();
+        require(script.count("summary ") == summaries, "an unchanged summary was sent again");
+        require(children().size() == 1, "the window program is not one process");
+        shut(view, host);
+        require(children().empty(), "the window program outlived the window");
+        require(!logged(plug, "window program"), "an ordinary close was logged");
+        // The holder goes with the opening.
+        script.wait([&] { return window.inside().empty(); },
+                    "the holder to leave the host's window", turn);
+    }
+    // Reopened: a new program, told what plays now.
+    {
+        Scripted script("hello\nshown\nexpect summary\n");
+        IPlugView* view = open(plug, host);
+        ViewRect size;
+        require(view->getSize(&size) == kResultOk && size.getWidth() == 560,
+                "the size on reopening");
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attached again");
+        script.wait_for("summary Bypassed|room one.wav|Problem: Could not load", 1, turn);
+        require(script.last_has("summary ", " bypass=1 request=1"),
+                "the reopened window was not told what plays: " + script.last("summary "));
+        // A host that attaches again without removing first gets one program.
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attached without removing");
+        script.wait_for("start ", 2, turn);
+        require(children().size() == 1 && host.events.size() == 2 && host.timers.size() == 1,
+                "attaching twice left two programs or two handlers");
+        script.wait([&] { return host_window().inside().size() == 1; },
+                    "the first attaching's holder to go", turn);
+        // A host that releases the view without removing it.
+        view->setFrame(nullptr);
+        require(view->release() == 0, "release without removed");
+        require(children().empty(), "the window program outlived its view");
+    }
+    convolver::forget_recent_files();
+}
+
+// Two instances with their windows open together, each with its own
+// program; closing one leaves the other working.
+void two() {
+    PlugIn first, second;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nbypass 1\nexpect summary\ngate off\nbypass 0\n");
+    IPlugView* a = open(first, host);
+    IPlugView* b = open(second, host);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk &&
+                b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attach both");
+    script.wait(
+        [&] {
+            return first.c.getParamNormalized(bypass_id) == 1.0 &&
+                   second.c.getParamNormalized(bypass_id) == 1.0;
+        },
+        "Bypass on in both", turn);
+    require(children().size() == 2, "each instance has its own program");
+    shut(a, host, 1);
+    require(children().size() == 1, "closing one window stopped the wrong number of programs");
+    script.open("off");
+    script.wait([&] { return second.c.getParamNormalized(bypass_id) == 0.0; },
+                "the other window still to work", turn);
+    require(first.c.getParamNormalized(bypass_id) == 1.0, "a closed window changed its instance");
+    shut(b, host);
+    require(children().empty(), "a program was left");
+}
+
+// A desktop at 200%: the program says the size its controls need in the
+// screen's pixels, and the view asks the host for it, once.
+void scaled() {
+    PlugIn plug;
+    for (const int kind : {0, 1, 2}) {
+        Host host;
+        host.tells = kind != 1;
+        host.refuses = kind == 2;
+        const auto turn = [&] { host.turn(); };
+        Scripted script("hello\nshown 1120 440\ngate later\nshown 1200 500\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait([&] { return host.asked.size() == 1; }, "the view's request for a size", turn);
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 440,
+                "the size the view asked the host for");
+        ViewRect size;
+        require(view->getSize(&size) == kResultOk, "getSize");
+        // Told by the host or not, the view's size is the host's answer.
+        if (host.refuses)
+            require(size.getWidth() == 560 && size.getHeight() == 220,
+                    "the view took a size the host refused");
+        else
+            require(size.getWidth() == 1120 && size.getHeight() == 440, "the view's size");
+        // What the window needs later is its least size, and never
+        // resizes the host's window.
+        script.open("later");
+        script.wait(
+            [&] {
+                ViewRect small(0, 0, 100, 50);
+                return view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1200 &&
+                       small.getHeight() == 500;
+            },
+            "the least size to follow the program", turn);
+        require(host.asked.size() == 1, "the view asked the host for a size a second time");
+        shut(view, host);
+    }
+}
+
+// A view the host keeps and opens again after the desktop's scale has
+// changed (jrp's review of 570090b): each opening asks the host, once, for
+// the room the controls need then, and the least size is that opening's.
+void reopens_scaled() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    IPlugView* view = open(plug, host);
+    ViewRect size;
+    {
+        Scripted script("hello\nshown\nexpect summary\nbypass 1\n");
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 1.0; }, "Bypass", turn);
+        require(host.asked.empty(), "the view asked for a size it already had");
+        require(view->removed() == kResultOk, "removed");
+    }
+    {
+        // At 200% now.
+        Scripted script("hello\nshown 1120 440\n");
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attached again");
+        script.wait([&] { return host.asked.size() == 1; }, "a request for room", turn);
+        require(host.asked[0].getWidth() == 1120 && host.asked[0].getHeight() == 440 &&
+                    view->getSize(&size) == kResultOk && size.getWidth() == 1120 &&
+                    size.getHeight() == 440,
+                "the view did not get the room its controls need at the new scale");
+        ViewRect small(0, 0, 100, 50);
+        require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1120 &&
+                    small.getHeight() == 440,
+                "the least size is not the new scale's");
+        require(view->removed() == kResultOk, "removed");
+    }
+    {
+        // Back at 100%: the host's size stands, and the least is smaller again.
+        Scripted script("hello\nshown\nexpect summary\nbypass 0\n");
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attached a third time");
+        script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 0.0; }, "Bypass", turn);
+        ViewRect small(0, 0, 100, 50);
+        require(host.asked.size() == 1 && view->checkSizeConstraint(&small) == kResultOk &&
+                    small.getWidth() == 560 && small.getHeight() == 220 &&
+                    view->getSize(&size) == kResultOk && size.getWidth() == 1120,
+                "the least size is still the larger scale's, or the host's size was changed");
+    }
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// A host that closes its window before it tells the view: the program
+// says so and ends, and nothing is logged or held against the window.
+void host_closes_first() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    {
+        Scripted script("hello\nshown\nexpect summary\nclosed\nexit 0\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait([&] { return host.events.size() == 1; }, "the program to be collected", turn);
+        require(children().empty() && script.count("start ") == 1, "the program was started again");
+        require(!logged(plug, "window program"), plug.c.diagnostics());
+        shut(view, host);
+    }
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait_for("start ", 1, turn);
+    shut(view, host);
+}
+
+// A program that ends after showing its window, by itself or by a crash:
+// the opening is stopped, the log and the host's window say so, no window
+// is started in its place by itself, the view still answers the host, and
+// the same view opens again.
+void ends_later() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    IPlugView* view = open(plug, host);
+    for (const bool crash : {false, true}) {
+        Scripted script(crash ? "hello\nshown\nexpect summary\ndie\n" : "hello\nshown\nexit 3\n");
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        const std::string how =
+            crash ? "was ended by signal 15 (Terminated)" : "exited with status 3";
+        script.wait([&] { return logged(plug, how); }, "the log line", turn);
+        require(logged(plug, "Convolver's window closed: the window program ") &&
+                    logged(plug, "/convolver-window-scripted " + how +
+                                     ". Close and reopen the plug-in's window to start it again."),
+                plug.c.diagnostics());
+        stopped_says_so(host);
+        const auto until = Clock::now() + std::chrono::milliseconds(700);
+        while (Clock::now() < until)
+            host.turn();
+        require(script.count("start ") == 1, "a window was started in the ended one's place");
+        // The view still answers the host.
+        ViewRect wanted(0, 0, 600, 240), size;
+        require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
+                    size.getWidth() == 600,
+                "onSize without a program");
+        require(view->removed() == kResultOk, "removed");
+    }
+    still_offered(plug, "a window program ended");
+    Scripted script("hello\nshown\nexpect summary\n");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "the view does not open again after a program ended");
+    script.wait_for("summary ", 1, turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// A host that only hides its plug-in window when the user closes it
+// (Ardour) tells the view nothing when it shows the window again. The X
+// server does: after a program has ended, the host showing its window
+// starts the program again in the same holder, with what is true then.
+// The user's reopening is the retry: nothing comes back by itself, and
+// each showing after a hiding is one start, of a program that ends every
+// time too. (The host's first showing is `first-showing`'s.)
+void comes_back() {
+    PlugIn plug;
+    Host host;
+    Files files;
+    HostWindow& window = host_window();
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const auto holders = window.inside();
+    require(holders.size() == 1, "the holder");
+    script.wait([&] { return logged(plug, "was ended by signal 15 (Terminated)"); }, "the log line",
+                turn);
+    stopped_says_so(host);
+    require(window.inside() == holders, "the holder went with the program, or another was made");
+    // Meanwhile the host loads a filter and the user sets Bypass there.
+    plug.c.load_file(files.good.string());
+    plug.c.setParamNormalized(bypass_id, 1.0);
+    for (int i = 0; i < 20; ++i)
+        host.turn();
+    require(script.count("start ") == 1, "the window came back by itself");
+    // The host hides its window, which starts nothing, and shows it again.
+    script.rewrite("hello\nshown 700 300\nexpect summary\nnote back\ngate again\ndie\n");
+    const auto asked = host.asked.size();
+    window.hide();
+    for (int i = 0; i < 20; ++i)
+        host.turn();
+    require(script.count("start ") == 1, "hiding the host's window started a program");
+    window.show();
+    script.wait_for("noted back", 1, turn);
+    require(script.count("start ") == 2 && children().size() == 1 &&
+                script.last("start ") == start_line(holders[0]) && window.inside() == holders,
+            "the window did not come back in the same holder: " + script.last("start "));
+    says_nothing(host);
+    require(script.last_has("summary ", "|room one.wav|") &&
+                script.last_has("summary ", "bypass=1"),
+            "the window came back with an old summary: " + script.last("summary "));
+    // Room is asked of the host once an opening, and this is the same one:
+    // once the view has taken the returned window's needs (it corrects a
+    // size under them), it has not asked again.
+    script.wait(
+        [&] {
+            ViewRect small(0, 0, 100, 50);
+            return view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 700 &&
+                   small.getHeight() == 300;
+        },
+        "the view to take the returned window's needs", turn);
+    require(host.asked.size() == asked, "the host was asked for room again in the same opening");
+    require(!logged(plug, "could not be shown") && !logged(plug, "cannot"), plug.c.diagnostics());
+    // It ends again and says so again, and is back when the host shows
+    // only the window it gave the view (Ardour unmaps that one too).
+    script.rewrite("hello\nshown\nexpect summary\nnote third\ngate stay\n");
+    script.open("again");
+    script.wait([&] { return children().empty(); }, "the second ending", turn);
+    stopped_says_so(host);
+    window.hide(false);
+    window.show(false);
+    script.wait_for("noted third", 1, turn);
+    require(children().size() == 1 && script.count("start ") == 3, "the third window");
+    says_nothing(host);
+    // The view closed and opened by the host in the ordinary way meanwhile
+    // is a new opening, with a holder of its own.
+    require(view->removed() == kResultOk, "removed");
+    require(children().empty() && host.events.empty() && host.timers.empty(),
+            "removing the view left a program or the run loop");
+    script.wait([&] { return window.inside().empty(); }, "the holder to go", turn);
+    // A program that ends every time is started once for each showing,
+    // and held against nothing else.
+    script.rewrite("hello\nshown\nexpect summary\nexit 7\n");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    for (std::size_t starts = 1; starts <= 3; ++starts) {
+        script.wait([&] { return script.count("exit 7") == starts && children().empty(); },
+                    "ending number " + std::to_string(starts), turn);
+        stopped_says_so(host);
+        const auto until = Clock::now() + std::chrono::milliseconds(300);
+        while (Clock::now() < until)
+            host.turn();
+        require(script.count("start ") == 3 + starts, "a program that ended was started again");
+        if (starts < 3) {
+            window.hide();
+            window.show();
+        }
+    }
+    require(has_editor() && !logged(plug, "Convolver's window cannot be shown"),
+            "a program that ends every time was held against the whole host");
+    shut(view, host);
+    require(children().empty(), "a program was left");
+    convolver::forget_recent_files();
+}
+
+// The host destroys the window it gave the view without removing the view
+// first. The program says so and ends, nothing is logged, nothing is
+// started in a window that has gone however the host's outer window is
+// shown, and the view is removed and opens in a new window as ever.
+// `crashes`: the program is killed instead of saying so, which is logged
+// as any ending and starts nothing either.
+void host_destroys_window(bool crashes) {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    IPlugView* view = open(plug, host);
+    {
+        HostWindow window;
+        Scripted script(crashes ? "hello\nshown\nexpect summary\ngate destroyed\ndie\n"
+                                : "hello\nshown\nexpect summary\ngate destroyed\nclosed\nexit 0\n");
+        require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attached");
+        script.wait_for("summary ", 1, turn);
+        window.destroy();
+        for (int i = 0; i < 20; ++i)
+            host.turn();
+        script.open("destroyed");
+        script.wait([&] { return children().empty() && host.events.size() == 1; },
+                    "the program to end", turn);
+        require(logged(plug, "window program") == crashes, plug.c.diagnostics());
+        window.hide();
+        window.show();
+        const auto until = Clock::now() + std::chrono::milliseconds(300);
+        while (Clock::now() < until)
+            host.turn();
+        require(script.count("start ") == 1 && children().empty(),
+                "a program was started in a window that has gone");
+        require(view->removed() == kResultOk && host.events.empty() && host.timers.empty(),
+                "removed after the host's window had gone");
+    }
+    still_offered(plug, "the host destroyed its window first");
+    Scripted script("hello\nshown\nexpect summary\n");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached to a new window");
+    script.wait_for("summary ", 1, turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// A program that says it cannot run here, or ends by itself before any
+// window without a word (a missing desktop library): evidence about the
+// whole host process. The log says why, in the program's words when it
+// gave any, the host's window says that no window can be shown, the host
+// showing it again starts nothing, and the view is not offered again.
+// `gone_first`: the program has ended before the view sends it anything (a
+// missing library ends it in the loader, and a busy host gets to its
+// socket later). The verdict is the same as when the ending is seen a
+// moment later on the socket.
+void ends_early(bool says, bool gone_first = false) {
+    PlugIn plug;
+    Host host;
+    Scripted script(says ? "hello\nfailed cannot open the display \":7\"\nexit 2\n" : "exit 127\n");
+    if (gone_first)
+        host.before_socket = [&] {
+            if (host.events.empty()) // The X11 connection's: no program yet.
+                return;
+            script.wait_for("exit ", 1, [] {});
+            // Noted just before it ends: until its socket has closed.
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        };
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const std::string how =
+        says ? "exited with status 2 (cannot open the display \":7\")" : "exited with status 127";
+    script.wait([&] { return logged(plug, how); }, "the log line", [&] { host.turn(); });
+    require(logged(plug, "Convolver's window cannot be shown: the window program ") &&
+                logged(plug, how + ". The host's own controls still work; the window is not "
+                                   "offered again until the host is restarted."),
+            plug.c.diagnostics());
+    stopped_says_so(host);
+    host_window().hide();
+    host_window().show();
+    const auto until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 1 && host_window().says(),
+            "a program was started where no window can be shown");
+    shut(view, host);
+    given_up(plug, "the window program ");
+}
+
+// A program that crashes before any window: this opening's fault. The log
+// says so and the window is still offered.
+void crashes_early() {
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    const std::string how = "was ended by signal 15 (Terminated). Close and reopen the plug-in's "
+                            "window to try again";
+    script.wait([&] { return logged(plug, how); }, "the log line", [&] { host.turn(); });
+    require(logged(plug, "Convolver's window could not be shown this time: the window program "),
+            plug.c.diagnostics());
+    stopped_says_so(host);
+    shut(view, host);
+    still_offered(plug, "a window program crashed");
+}
+
+// A host whose run loop does not take the view's timer, its X11 connection
+// (`refused` 1) or the program's socket (2), on one frame (jrp's review of 570090b): a window that
+// could not follow the plug-in or answer its controls is not shown, nothing is left running or
+// registered, and the refusal stays with that opening. Another instance's window, open at the time,
+// goes on working, closes and opens again.
+void loop_refuses(int refused) {
+    const bool timer = refused == 0;
+    Files files;
+    PlugIn working, plug;
+    Host good, host;
+    const auto turn = [&] { good.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ngate load\nload " + files.good.string() + "\n");
+    IPlugView* open_view = open(working, good);
+    require(open_view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("summary ", 1, turn);
+    host.refuses_timer = timer;
+    host.refuses_socket = refused == 1;
+    if (refused == 2)
+        host.most_events = 1;
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached to a run loop that refused the view");
+    require(logged(plug, std::string("Convolver's window could not be shown this time: this "
+                                     "host's run loop did not take ") +
+                             (timer          ? "the window's timer. Close and reopen"
+                              : refused == 1 ? "the window's X11 connection. Close and reopen"
+                                             : "the socket of the window program ")),
+            plug.c.diagnostics());
+    require(host_window().inside().size() == 1, "a refused view left its holder");
+    require(host.events.empty() && host.timers.empty() && children().size() == 1,
+            "a refused view left a handler or a program");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    still_offered(plug, "one frame's run loop refused the view");
+    // The other instance's window still loads a filter, and opens again.
+    script.open("load");
+    script.wait([&] { return filter_of(working) == "room one.wav"; }, "the other window to load",
+                turn);
+    shut(open_view, good);
+    IPlugView* again = open(working, good);
+    require(again->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "the other instance's window does not open again");
+    script.wait_for("start ", 2, turn);
+    shut(again, good);
+    // And the refused instance opens on a frame that takes it.
+    host.refuses_timer = host.refuses_socket = false;
+    host.most_events = static_cast<std::size_t>(-1);
+    IPlugView* retried = open(plug, host);
+    require(retried->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "the refused instance does not open at the next try");
+    shut(retried, host);
+    require(children().empty(), "a program was left");
+    convolver::forget_recent_files();
+}
+
+// A program that something else holds after it is killed, as a debugger
+// attached to it does: closing the window gives the host's thread back
+// within the limit, the log says what was left, and it is collected later
+// with no window open and nothing more asked.
+void held() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nheld\nshown\nignore\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("ignore", 1, turn);
+    const std::string holder = script.last("held ");
+    if (holder.empty()) {
+        // A system that lets no process attach to another: not testable here.
+        std::cerr << "held: not tested: " << script.last("not-held ") << '\n';
+        shut(view, host);
+        return;
+    }
+    const auto before = Clock::now();
+    const tresult removed = view->removed();
+    const auto took = Clock::now() - before;
+    ::kill(static_cast<pid_t>(std::stol(holder.substr(5))), SIGKILL);
+    require(removed == kResultOk && host.events.empty() && host.timers.empty(), "removed");
+    require(took < convolver::window::most_stop + std::chrono::seconds(1),
+            "closing the window took too long");
+    require(logged(plug, "Convolver's window closed, but the window program ") &&
+                logged(plug, " was stopped, but cannot be collected yet") &&
+                logged(plug, ". It is collected when it ends."),
+            plug.c.diagnostics());
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (!children().empty()) {
+        require(Clock::now() < until, "the held program was never collected");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+// A program whose wait the kernel refuses (Linux 5.3 does, by a handle):
+// closing the window still stops it, and the log says what was refused and
+// that it is left to the host, not that it is collected when it ends,
+// which nothing here can do.
+void refused_wait() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nignore\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("ignore", 1, turn);
+    faults::wait_fails(EINVAL);
+    const tresult removed = view->removed();
+    faults::wait_fails(0, 0);
+    require(removed == kResultOk && host.events.empty() && host.timers.empty(), "removed");
+    require(logged(plug, "Convolver's window closed, but the window program ") &&
+                logged(plug, " was stopped, and could not be collected (Invalid argument). "
+                             "Convolver cannot collect it: it is left to the host.") &&
+                !logged(plug, "It is collected when it ends."),
+            plug.c.diagnostics());
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    // Nothing of the plug-in's collects it: this test does, as the host.
+    const auto left = children();
+    require(left.size() == 1, std::to_string(left.size()) + " programs left, not one");
+    siginfo_t ended{};
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    while (::waitid(P_PID, static_cast<id_t>(std::stol(left.front())), &ended, WEXITED | WNOHANG) ==
+               0 &&
+           ended.si_pid == 0) {
+        require(Clock::now() < until, "the program was not stopped");
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    require(ended.si_code == CLD_KILLED && ended.si_status == SIGKILL,
+            "the program was not stopped when its wait was refused");
+}
+
+#ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
+// Who has the keyboard, as a face asks once its file dialog has closed
+// (keyboard_holder() in plugins/window/embed_x11.hpp), with the windows of
+// three connections to the X server: the host's, the face's toolkit's, and
+// a third's, which is another program's or a library's own in the face's
+// process, as the desktop's file dialog is. No window manager runs here,
+// so each window is given the keyboard outright.
+void keyboard_holders() {
+    using convolver::window::Keyboard;
+    Display* host = XOpenDisplay(nullptr);
+    Display* face = XOpenDisplay(nullptr);
+    Display* third = XOpenDisplay(nullptr);
+    require(host && face && third, "three connections to the X server");
+    xcb_connection_t* asked = xcb_connect(nullptr, nullptr);
+    require(asked && !xcb_connection_has_error(asked), "a connection to ask the server's setup of");
+    const unsigned long mask = xcb_get_setup(asked)->resource_id_mask;
+    xcb_disconnect(asked);
+    const char* named = std::getenv("CONVOLVER_TEST_PLACE");
+    const int place = named ? std::atoi(named) : 0;
+    const int left = (place % places_across) * place_width,
+              top = (place / places_across) * place_height;
+    const auto shown = [&](Display* x, Window in, int at) {
+        const Window made =
+            XCreateSimpleWindow(x, in, in == DefaultRootWindow(x) ? left + at : 0,
+                                in == DefaultRootWindow(x) ? top : 0, 60, 60, 0, 0, 0);
+        XMapWindow(x, made);
+        XSync(x, False);
+        return made;
+    };
+    const auto made_by = [&](Display* x, Window window, long process) {
+        XChangeProperty(x, window, XInternAtom(x, "_NET_WM_PID", False), XA_CARDINAL, 32,
+                        PropModeReplace, reinterpret_cast<const unsigned char*>(&process), 1);
+        XSync(x, False);
+    };
+    const Window hosts = shown(host, DefaultRootWindow(host), 0);
+    const Window hosts_inner = shown(host, hosts, 0);
+    const Window own = shown(face, DefaultRootWindow(face), 80);
+    const Window dialog = shown(third, DefaultRootWindow(third), 160);
+    const Window dialog_inner = shown(third, dialog, 0);
+    const Window unsigned_one = shown(third, DefaultRootWindow(third), 240);
+    made_by(third, dialog, static_cast<long>(::getpid()));
+    // A toolkit names its process on its windows: the face's own is told
+    // from the desktop's dialog by its connection, not by that.
+    made_by(face, own, static_cast<long>(::getpid()));
+    // `with`: None and PointerRoot are no window.
+    const auto found = [&](Display* x, Window with) {
+        XSetInputFocus(x, with, RevertToNone, CurrentTime);
+        XSync(x, False);
+        Window has = 0;
+        int revert = 0;
+        XGetInputFocus(host, &has, &revert);
+        require(has == with, "the keyboard did not go where the test put it");
+        return convolver::window::keyboard_holder(face, hosts, own, mask);
+    };
+    require(found(host, None) == Keyboard::free, "with no window, the keyboard is free");
+    require(found(host, PointerRoot) == Keyboard::free, "following the pointer, it is free");
+    require(found(host, hosts) == Keyboard::free && found(host, hosts_inner) == Keyboard::free,
+            "with a window of the host's, it is free to take");
+    require(found(face, own) == Keyboard::another, "with the face's own window, it stays");
+    require(found(third, dialog) == Keyboard::leaving &&
+                found(third, dialog_inner) == Keyboard::leaving,
+            "with a window this process made on another connection, the face looks again");
+    require(found(third, unsigned_one) == Keyboard::another,
+            "with a window that names no process, it stays");
+    made_by(third, dialog, static_cast<long>(::getpid()) + 1);
+    require(found(third, dialog_inner) == Keyboard::another,
+            "with another process's window, it stays");
+    // Where the X server leaves the keyboard when the window that had it is
+    // destroyed and the window manager has not had its turn. (A window
+    // destroyed between the question and the look at its process cannot be
+    // arranged from here.)
+    XSetInputFocus(third, dialog_inner, RevertToNone, CurrentTime);
+    XDestroyWindow(third, dialog);
+    XSync(third, False);
+    require(convolver::window::keyboard_holder(face, hosts, own, mask) == Keyboard::free,
+            "after its window was destroyed, the keyboard is with no window");
+    XCloseDisplay(third);
+    XCloseDisplay(face);
+    XCloseDisplay(host);
+}
+
+// Drive the faces' one-shot timer by hand. A restore closes a second
+// dialog before the first wait's initial look, or between its two looks.
+// In either case even a free keyboard must stay with the host.
+void keyboard_restore() {
+    using convolver::window::Keyboard;
+    using convolver::window::KeyboardWait;
+    using Then = KeyboardWait::Then;
+    KeyboardWait wait;
+    int due = 0;
+    const auto cancel = [&] { due = 0; };
+    const auto start = [&](int delay) { due = delay; };
+    const auto fire = [&] {
+        if (!due)
+            return Then::leave;
+        due = 0;
+        const auto next = wait.found(Keyboard::free);
+        if (next.then == Then::look)
+            start(next.after);
+        return next.then;
+    };
+    for (const bool between : {false, true}) {
+        wait.dialog_closed(false, cancel, start);
+        require(due == 100, "closing the dialog did not schedule the first keyboard check");
+        if (between)
+            require(fire() == Then::look && due == 20, "no second keyboard check pending");
+        wait.dialog_closed(true, cancel, start);
+        require(fire() == Then::leave, "a previous dialog's keyboard check survived a restore");
+    }
+    // The next ordinary close must start from scratch, even if the
+    // cancelled wait had already seen the keyboard free once.
+    wait.dialog_closed(false, cancel, start);
+    require(fire() == Then::look && fire() == Then::take,
+            "an ordinary close after a restore did not take the keyboard after two fresh looks");
+}
+
+// When a face looks for the keyboard after its dialog closed and what it
+// does about what it finds (KeyboardWait in plugins/window/embed_x11.hpp),
+// with no X server: the answers of keyboard_holder() are given here.
+void keyboard_waits() {
+    using convolver::window::Keyboard;
+    using convolver::window::KeyboardWait;
+    using Then = KeyboardWait::Then;
+    // What a wait does after these answers, and how long it waited in all
+    // between them.
+    struct Went {
+        Then then;
+        int after;
+        int asked;
+    };
+    const auto after = [](std::initializer_list<Keyboard> answers, int repeat_last = 0) {
+        KeyboardWait wait;
+        Went went{Then::look, 0, 0};
+        const auto ask = [&](Keyboard answer) {
+            require(went.then == Then::look, "a wait that had ended was asked again");
+            const auto next = wait.found(answer);
+            went.then = next.then;
+            if (next.then == Then::look)
+                went.after += next.after;
+            ++went.asked;
+        };
+        for (const Keyboard answer : answers)
+            ask(answer);
+        for (int more = 0; more < repeat_last && went.then == Then::look; ++more)
+            ask(*(answers.end() - 1));
+        return went;
+    };
+    const auto free = Keyboard::free, another = Keyboard::another, leaving = Keyboard::leaving;
+    // One answer decides nothing: a second is asked for 20 ms later.
+    for (const Keyboard one : {free, another, leaving}) {
+        const Went went = after({one});
+        require(went.then == Then::look && went.after == 20,
+                "one answer decided, or the second was not asked for 20 ms later");
+    }
+    require(after({free, free}).then == Then::take, "free twice: the keyboard is taken");
+    require(after({another, another}).then == Then::leave,
+            "another program's window twice: the keyboard stays");
+    // Two that differ, in each order, and the desktop's dialog twice: looked
+    // at again a tenth of a second later, never taken or left on that.
+    for (const auto& pair :
+         std::initializer_list<std::pair<Keyboard, Keyboard>>{{free, another},
+                                                              {another, free},
+                                                              {free, leaving},
+                                                              {leaving, free},
+                                                              {another, leaving},
+                                                              {leaving, another},
+                                                              {leaving, leaving}}) {
+        const Went went = after({pair.first, pair.second});
+        require(went.then == Then::look && went.after == 20 + 100,
+                "two answers that settle nothing: looked at again 100 ms later");
+    }
+    // The first of the next look is not compared with the last of this one.
+    require(after({leaving, free, free}).then == Then::look,
+            "a look's first answer was compared with the look before");
+    // The desktop's dialog going: seen, then gone between two, then free.
+    require(after({leaving, leaving, leaving, free, free, free}).then == Then::take,
+            "the dialog gone at the third look: the keyboard is taken");
+    require(after({leaving, leaving, another, another}).then == Then::leave,
+            "the user went to another program as the dialog went: the keyboard stays");
+    // A dialog that never goes: 21 looks of two, and nothing more. The
+    // numbers are written out here, so that a change to the class's is a
+    // change to this case and to the plan, which gives them.
+    const Went never = after({leaving}, 1000);
+    require(never.then == Then::leave && never.asked == 42 && never.after == 2420,
+            "a dialog that stays is looked at " + std::to_string(never.asked) + " times over " +
+                std::to_string(never.after) + " ms, not 42 times over 2420 ms");
+}
+#endif
+
+// A program that sends many messages at once: each call from the host's
+// run loop handles only some and comes back, so the host's own work goes on
+// between them, and every message is still handled.
+void bursts() {
+    PlugIn plug;
+    Host host;
+    // After the burst the program reads to the end, as a window does.
+    Scripted script("hello\nshown\nexpect summary\nburst 100\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("burst", 1, [] {}); // All of them wait in the socket, unread.
+    const auto handled = [&] {
+        return static_cast<std::size_t>(std::count_if(
+            plug.handler.edits.begin(), plug.handler.edits.end(),
+            [](const auto& edit) { return edit.kind == 'p' && edit.id == bypass_id; }));
+    };
+    std::size_t before = 0, turns = 0;
+    while (handled() < 100) {
+        host.turn();
+        const std::size_t now = handled();
+        require(now - before <= 16,
+                "one call handled " + std::to_string(now - before) + " of the program's messages");
+        before = now;
+        require(++turns < 1000, "the program's messages were not all handled");
+    }
+    require(turns >= 7, "the messages were handled in fewer calls than the limit allows");
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// A program that stops reading while the plug-in goes on changing (a
+// program held by a debugger, a desktop that has stalled): the host is
+// never held up, the program is never ended for it, the log says so after
+// ten seconds, and when it reads again it is shown what is true then.
+void slow_reader() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown 600 240\nexpect summary\nnote reading\ngate read\nleave\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted reading", 1, turn);
+    script.wait([&] { return host.asked.size() == 1; }, "the window to be shown", turn);
+    // The plug-in changes more often than the socket has room for.
+    const auto before = Clock::now();
+    for (int i = 0; i < 4000; ++i) {
+        plug.c.setParamNormalized(bypass_id, i % 2 ? 0.0 : 1.0);
+        host.timers[0].handler->onTimer();
+        require(!host.timers.empty(), "a program that was not reading was ended");
+    }
+    require(Clock::now() - before < std::chrono::seconds(20), "a slow program held up the host");
+    require(children().size() == 1 && !logged(plug, "Convolver's window closed"),
+            "a program that was not reading was ended: " + plug.c.diagnostics());
+    const std::string said = "Convolver's window may be out of date: the window program ";
+    const auto limit = Clock::now() + std::chrono::seconds(20);
+    for (int i = 0; !logged(plug, said); ++i) {
+        require(Clock::now() < limit,
+                "the log does not say that the window is out of date: " + plug.c.diagnostics());
+        plug.c.setParamNormalized(bypass_id, i % 2 ? 0.0 : 1.0);
+        host.timers[0].handler->onTimer();
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    require(children().size() == 1, "a program that was not reading was ended");
+    // It reads again: after what was queued it is shown what is true now.
+    plug.c.setParamNormalized(bypass_id, 1.0);
+    script.open("read");
+    script.wait_for("leave", 1, turn);
+    const auto settled = Clock::now() + std::chrono::milliseconds(1500);
+    while (Clock::now() < settled)
+        host.turn();
+    require(script.last_has("summary ", " bypass=1 "),
+            "the program was not shown the plug-in's state once it read again: " +
+                script.last("summary "));
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// One case each for a program that does what only a broken one does,
+// before its window (`shows` false) or after: it is stopped, the log says
+// what it did, and the fault stays with that opening, unless it shows that
+// the program is not this plug-in's (`host_wide`).
+void broken(const std::string& commands, const std::string& expected, bool shows = false,
+            bool host_wide = false) {
+    PlugIn plug;
+    Host host;
+    Scripted script(commands);
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait([&] { return logged(plug, expected); }, expected, [&] { host.turn(); });
+    require(logged(plug, shows       ? "Convolver's window closed: the window program "
+                         : host_wide ? "Convolver's window cannot be shown: the window program "
+                                     : "Convolver's window could not be shown this time: the "
+                                       "window program "),
+            plug.c.diagnostics());
+    stopped_says_so(host);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+    if (host_wide)
+        given_up(plug, "the window program ");
+    else
+        still_offered(plug, "a broken window program");
+}
+
+// A program that never answers: the host is never held up, after ten
+// seconds the program is stopped and the log says so, and that is held
+// against neither the next opening nor the one after.
+void hangs() {
+    PlugIn plug;
+    Host host;
+    for (int time = 0; time < 2; ++time) {
+        Scripted script("ignore\n");
+        IPlugView* view = open(plug, host);
+        const auto before = Clock::now();
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        host.turn();
+        require(Clock::now() - before < std::chrono::seconds(2),
+                "a stuck program held up the host");
+        const auto limit = Clock::now() + std::chrono::seconds(20);
+        while (!children().empty()) {
+            require(Clock::now() < limit,
+                    "a stuck program was not stopped: " + plug.c.diagnostics());
+            host.turn();
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        stopped_says_so(host);
+        require(logged(plug, "Convolver's window could not be shown this time: the window "
+                             "program ") &&
+                    logged(plug, "did not show its window within 10 seconds and was stopped"),
+                plug.c.diagnostics());
+        shut(view, host);
+    }
+    still_offered(plug, "two slow starts");
+}
+
+// A host that was busy while the program started, and runs the view's
+// timer before it calls for the program's socket: what the program has
+// already sent is read before it is judged late.
+void host_was_busy() {
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\nshown\nnote shown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted shown", 1, [] {});
+    std::this_thread::sleep_for(std::chrono::seconds(11));
+    host.timers[0].handler->onTimer();
+    require(!logged(plug, "did not show its window") && children().size() == 1 &&
+                host.events.size() == 2,
+            "a program that had shown its window was stopped as late: " + plug.c.diagnostics());
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// The host's window had gone by the time the program came to it (the user
+// closed the plug-in's window while the program was starting): the log says
+// so, and the window is still offered, to this instance and to others.
+void host_window_gone() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    {
+        Scripted script("hello\nmissed the host's window is not there\nexit 1\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        script.wait([&] { return logged(plug, "exited with status 1"); }, "the log line", turn);
+        require(
+            logged(plug, "Convolver's window could not be shown this time: the window program ") &&
+                logged(plug, "exited with status 1 (the host's window is not there). Close and "
+                             "reopen the plug-in's window to try again; the host's own "
+                             "controls work meanwhile."),
+            plug.c.diagnostics());
+        shut(view, host);
+    }
+    still_offered(plug, "the host's window had gone");
+    Scripted script("hello\nshown\nexpect summary\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached again");
+    script.wait_for("summary ", 1, turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+}
+
+// A host that answers an edit from the window by closing the window and
+// letting go of the view, inside the call: the view lasts until its own
+// call is over (the sanitizer reports a use of freed memory otherwise).
+void closes_in_callback() {
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\nshown\nexpect summary\nbypass 1\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    bool released = false;
+    plug.handler.on_edit = [&] {
+        if (released)
+            return;
+        released = true;
+        require(view->removed() == kResultOk, "removed inside the edit");
+        view->setFrame(nullptr);
+        require(view->release() == 0, "the view was not released");
+    };
+    script.wait([&] { return released; }, "the edit from the window", [&] { host.turn(); });
+    plug.handler.on_edit = nullptr;
+    require(host.events.empty() && host.timers.empty(), "the view stayed in the host's run loop");
+    require(children().empty(), "a program was left");
+}
+
+// What is no window to attach to.
+void unsupported() {
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(nullptr, kPlatformTypeX11EmbedWindowID) == kResultFalse &&
+                view->attached(parent(), kPlatformTypeHWND) == kResultFalse,
+            "attached to no window, or to another system's");
+    require(script.lines().empty() && children().empty(), "a program was started");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    IPlugView* again = plug.view();
+    require(has_editor() && again != nullptr, "a refused window was held against the view");
+    require(again->release() == 0, "release");
+}
+
+// A build with no window program beside it: no view, and Status never
+// names a chooser. (main() names a face that is not there before the
+// program is first looked for.)
+void no_program() {
+    PlugIn plug;
+    require(!has_editor() && plug.view() == nullptr, "a view was offered without a window program");
+    require(!names_chooser(plug), "Status names a chooser that is not there");
+}
+
+// A host without the run loop: evidence about the host, so the window is
+// not offered again. Unless a window has been shown in this run (`after`):
+// then this host can show one, and the fault is that frame's.
+void no_loop(bool after) {
+    PlugIn first, plug;
+    Host good, host;
+    if (after) {
+        Scripted shows("hello\nshown\nexpect summary\nbypass 1\n");
+        IPlugView* view = open(first, good);
+        require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+        shows.wait([&] { return first.c.getParamNormalized(bypass_id) == 1.0; }, "a shown window",
+                   [&] { good.turn(); });
+        shut(view, good);
+    }
+    host.offers_loop = false;
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached without a run loop");
+    require(script.lines().empty(), "a program was started");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    const std::string why = "this host gives plug-ins no run loop (VST3's Linux::IRunLoop)";
+    if (after) {
+        require(logged(plug, "Convolver's window could not be shown this time: " + why),
+                plug.c.diagnostics());
+        still_offered(plug, "one frame had no run loop");
+    } else {
+        given_up(plug, why);
+    }
+}
+
+// One instance's window is open and in use; a second instance's program
+// then says it cannot run and ends. A window has been shown in this host,
+// so the fault is that program's: the log of its instance says so, the
+// first window goes on working, the window is still offered to every
+// instance, and the second opens at the next try, in the same view.
+void second_fails() {
+    Files files;
+    PlugIn first, second;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted good("hello\nshown\nexpect summary\nload " + files.good.string() +
+                  "\nexpect summary\ngate later\nbypass 1\n");
+    IPlugView* a = open(first, host);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach the first");
+    good.wait_for("summary Active|room one.wav|", 1, turn);
+    {
+        Scripted bad("hello\nfailed its toolkit found no display\nexit 3\n");
+        IPlugView* b = open(second, host);
+        require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attach the second");
+        const std::string expected =
+            "Convolver's window could not be shown this time: the window program ";
+        bad.wait([&] { return logged(second, expected); }, expected, turn);
+        require(logged(second, "exited with status 3 (its toolkit found no display)"),
+                second.c.diagnostics());
+        require(!logged(first, "Convolver's window c"),
+                "the first instance was told of the second's failure");
+        // The first's program alone, and both views still in the run loop
+        // (one frame for both here): the second's says that it has stopped.
+        bad.wait([&] { return children().size() == 1; }, "the second's program to end", turn);
+        require(host.events.size() == 3 && host.timers.size() == 2 && bad.count("start ") == 1,
+                "the first instance lost its program to the second's failure, or the second "
+                "was started again");
+        require(host_window().inside().size() == 2, "the two views' holders");
+        still_offered(second, "a second instance's program failed");
+        // The first window still works.
+        good.open("later");
+        good.wait([&] { return first.c.getParamNormalized(bypass_id) == 1.0; },
+                  "the first window still to work", turn);
+        require(filter_of(first) == "room one.wav", "the first instance's filter");
+        // The second opens at the next try, in the same view.
+        require(b->removed() == kResultOk, "removed");
+        Scripted again("hello\nshown\nexpect summary\nbypass 1\n");
+        require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attach the second again");
+        again.wait([&] { return second.c.getParamNormalized(bypass_id) == 1.0; },
+                   "the second window to work", turn);
+        require(children().size() == 2, "the two instances do not each have a program");
+        shut(b, host, 1);
+    }
+    shut(a, host);
+    require(children().empty(), "a program was left");
+    convolver::forget_recent_files();
+}
+
+// One instance's program says it cannot run while another's is still
+// starting, so the window is given up; the other's window then shows. A
+// window on the screen settles it: the window is offered again and Status
+// names its chooser again.
+void fails_while_another_starts() {
+    PlugIn first, second;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted slow("hello\ngate show\nshown\n");
+    IPlugView* a = open(first, host);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach the first");
+    IPlugView* b = open(second, host);
+    {
+        Scripted bad("hello\nexit 3\n");
+        require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                "attach the second");
+        const std::string expected = "Convolver's window cannot be shown: the window program ";
+        bad.wait([&] { return logged(second, expected); }, expected, turn);
+        require(!has_editor() && !names_chooser(second), "the window was not given up");
+    }
+    slow.open("show");
+    const std::string after = "Convolver's window is shown after all, so it is offered again.";
+    slow.wait([&] { return logged(first, after); }, after, turn);
+    still_offered(first, "a window was shown after all");
+    shut(b, host, 1);
+    shut(a, host);
+    require(children().empty(), "a program was left");
+}
+
+// A valid filter list whose report is just under one message's limit, then
+// a refused file, which takes the report over it (jrp's review of
+// 570090b: 65,088 bytes, then 65,843). The window is still told what
+// plays, what was refused, why and what to do.
+void large_filter() {
+    Files files;
+    const fs::path cfg = files.folder / "many.cfg";
+    PlugIn plug;
+    // The report names each file by its whole path: the list is made
+    // longer, a file at a time, until its report is within a refusal of
+    // the limit.
+    std::size_t whole = 0;
+    for (int paths = 100; whole + 400 < convolver::window::most_payload; ++paths) {
+        require(paths < 2000, "the report never came near the limit");
+        std::ofstream out(cfg);
+        out << "48000 2 2 0\n0 0\n0 0\n";
+        for (int i = 0; i < paths; ++i) {
+            const std::string name =
+                std::string(100, static_cast<char>('a' + i % 26)) + std::to_string(i) + ".wav";
+            if (!fs::exists(files.folder / name))
+                write_impulse_wav(files.folder / name, 48000, 1, 64);
+            out << name << "\n0\n" << i % 2 << "\n" << i % 2 << "\n";
+        }
+        out.close();
+        require(plug.c.load_file(cfg.string()), "the list was refused");
+        whole = convolver::encode_report(*plug.c.report()).size();
+    }
+    require(whole < convolver::window::most_payload,
+            "the list's report (" + std::to_string(whole) + " bytes) is already over the limit");
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nload " + (files.folder / "oops.cfg").string() +
+                    "\nexpect summary\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("summary Active|many.cfg|", 1, turn);
+    script.wait_for("summary Active|many.cfg|Problem: Could not load “oops.cfg”.", 1, turn);
+    const auto report = plug.c.report();
+    const auto after = convolver::encode_report(*report).size();
+    require(after > convolver::window::most_payload,
+            "the refusal's whole report (" + std::to_string(after) + " bytes, " +
+                std::to_string(whole) + " before) fits one message, so this tests nothing");
+    const std::string told = script.last("summary ");
+    require(told.find("|Still playing “many.cfg”.|") != std::string::npos &&
+                told.find(report->refusal_advice) != std::string::npos &&
+                !report->refusal_advice.empty(),
+            "the window was not told what still plays and what to do: " + told);
+    require(filter_of(plug) == "many.cfg" && children().size() == 1,
+            "the refusal replaced the filter, or the program was ended");
+    shut(view, host);
+    require(children().empty(), "a program was left");
+    convolver::forget_recent_files();
+}
+
+// A file choice that was made before the project was restored and arrives
+// after (jrp's review of 570090b): it is discarded and the log names it.
+// The processor's saved state is the restored project's, byte for byte.
+// `refreshed`: whether the view's timer runs between the restore and the
+// late choice, or the choice is read first.
+void late_choice(bool refreshed) {
+    Files files;
+    const fs::path second = files.folder / "second.wav", third = files.folder / "third.wav";
+    write_impulse_wav(second, 48000, 2, 32);
+    write_impulse_wav(third, 48000, 2, 16);
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nload " + files.good.string() +
+                    "\nexpect summary\ngate b\nload " + second.string() +
+                    "\nexpect summary\ngate c\nload " + third.string() +
+                    "\nnote queued\nexpect summary\ngate after\nload " + third.string() + "\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("summary Active|room one.wav|", 1, turn);
+    const Project project = project_of(plug);
+    script.open("b");
+    script.wait_for("summary Active|second.wav|", 1, turn);
+    require(saved(plug) != project.processor,
+            "loading another filter did not change the saved state");
+    // The user chooses a third file; the choice waits in the socket while
+    // the host restores the project.
+    script.open("c");
+    script.wait_for("noted queued", 1, [] {});
+    restore(plug, project);
+    require(filter_of(plug) == "room one.wav",
+            "the restore did not bring the filter back: " + filter_of(plug));
+    require(saved(plug) == project.processor,
+            "the restored state differs from the saved one: " + std::to_string(saved(plug).size()) +
+                " bytes and " + std::to_string(project.processor.size()));
+    if (refreshed)
+        host.timers[0].handler->onTimer();
+    host.events.back().first->onFDIsSet(host.events.back().second); // The socket.
+    require(filter_of(plug) == "room one.wav",
+            "a choice made before the restore replaced the restored filter");
+    require(saved(plug) == project.processor,
+            "a choice made before the restore changed what the project saves");
+    require(logged(plug, "A filter chosen in Convolver's window was not loaded, because the "
+                         "window closed, the project was restored or another filter was chosen "
+                         "after its file dialog opened: " +
+                             third.string()),
+            plug.c.diagnostics());
+    // The window is told what the restored project plays, and a choice
+    // made after that is loaded.
+    script.wait_for("summary Active|room one.wav|", 2, turn);
+    script.open("after");
+    script.wait([&] { return filter_of(plug) == "third.wav"; }, "a choice made after the restore",
+                turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+    convolver::forget_recent_files();
+}
+
+// The host closes its window without removing the view. The choice is
+// already in the socket and the host services it before the X11 handler.
+// Even a quick hide and show must retire the old dialog's request.
+void hidden_choice(bool reopen) {
+    Files files;
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nload " + files.good.string() +
+                    "\nnote queued\nexpect summary\ngate again\nload " + files.good.string() +
+                    "\nnote fresh\n");
+    IPlugView* view = open(plug, host);
+    const auto before = saved(plug);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted queued", 1, [] {});
+    if (reopen) {
+        window.hide();
+        window.show();
+    } else {
+        window.hide(false); // Just the area given to the view.
+    }
+    host.events.back().first->onFDIsSet(host.events.back().second);
+    require(saved(plug) == before, "a choice for the closed window changed the saved project");
+    require(logged(plug, files.good.string()), "the discarded choice was not logged");
+    script.wait_for("summary ", 2, turn);
+    if (!reopen)
+        window.show(false);
+    script.open("again");
+    script.wait_for("noted fresh", 1, [] {});
+    // Moving the area between host windows unmaps and remaps it too.
+    // That move must leave the new choice valid.
+    HostWindow docked;
+    window.dock(docked);
+    host.events.back().first->onFDIsSet(host.events.back().second);
+    require(filter_of(plug) == "room one.wav", "docking discarded a fresh choice after reopening");
+    shut(view, host);
+    convolver::forget_recent_files();
+}
+
+// The same for Bypass: a change made before the restore is not applied to
+// the restored project, and one made after it is.
+void late_bypass() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ngate early\nbypass 1\nnote queued\n"
+                    "expect summary\ngate after\nbypass 1\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("summary ", 1, turn);
+    const Project project = project_of(plug);
+    script.open("early");
+    script.wait_for("noted queued", 1, [] {});
+    restore(plug, project);
+    host.events.back().first->onFDIsSet(host.events.back().second); // The socket.
+    require(plug.c.getParamNormalized(bypass_id) == 0.0 && saved(plug) == project.processor,
+            "a Bypass change made before the restore changed the restored project");
+    require(logged(plug, "A Bypass change made in Convolver's window before the project was "
+                         "restored was not applied."),
+            plug.c.diagnostics());
+    script.open("after");
+    script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 1.0; },
+                "a Bypass change made after the restore", turn);
+    shut(view, host);
+}
+
+// Two answers under one request number (a second dialog's answer, or a
+// file dropped while the first load was on its way): the first is loaded,
+// the second is discarded, since the window had not yet shown what the
+// first led to.
+void second_answer() {
+    Files files;
+    const fs::path second = files.folder / "second.wav";
+    write_impulse_wav(second, 48000, 2, 32);
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nload " + files.good.string() + "\nload " +
+                    second.string() + "\nnote sent\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted sent", 1, [] {});
+    script.wait([&] { return logged(plug, "was not loaded, because"); }, "the second answer", turn);
+    require(filter_of(plug) == "room one.wav" && logged(plug, second.string()),
+            "the second of two answers to one summary was loaded: " + filter_of(plug));
+    shut(view, host);
+    convolver::forget_recent_files();
+}
+
+// Everything at once, as a session goes: two instances in use, one's
+// program crashes and its window is opened again on a desktop at another
+// scale, the other's project is restored with a choice on its way, a
+// frame refuses a third instance, and all is closed. Each instance ends
+// with its own filter, and nothing is left.
+void together() {
+    Files files;
+    const fs::path second = files.folder / "second.wav", third = files.folder / "third.wav";
+    write_impulse_wav(second, 48000, 2, 32);
+    write_impulse_wav(third, 48000, 2, 16);
+    PlugIn one, two, three;
+    Host host_one, host_two, host_three;
+    const auto turn = [&] {
+        host_one.turn();
+        host_two.turn();
+    };
+    Scripted first("hello\nshown\nexpect summary\nload " + files.good.string() +
+                   "\nexpect summary\ngate late\nload " + third.string() + "\nnote queued\n");
+    IPlugView* a = open(one, host_one);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach one");
+    first.wait_for("summary Active|room one.wav|", 1, turn);
+    const Project project = project_of(one);
+    IPlugView* b = open(two, host_two);
+    {
+        // Two's program loads a filter, then crashes.
+        Scripted crashes("hello\nshown\nexpect summary\nload " + second.string() +
+                         "\nexpect summary\ndie\n");
+        require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach two");
+        crashes.wait([&] { return logged(two, "was ended by signal 15 (Terminated)"); },
+                     "two's program to crash", turn);
+        require(filter_of(two) == "second.wav", "two's crash lost its filter");
+        stopped_says_so(host_two, 1); // One's program is still there.
+    }
+    // One's choice is on its way while its project is restored.
+    first.open("late");
+    first.wait_for("noted queued", 1, [] {});
+    restore(one, project);
+    // A third instance's frame refuses the view meanwhile.
+    host_three.refuses_timer = true;
+    IPlugView* c = open(three, host_three);
+    require(c->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultFalse, "attach three");
+    c->setFrame(nullptr);
+    require(c->release() == 0, "release");
+    // Two's window is opened again, at 200% now.
+    require(b->removed() == kResultOk, "removed");
+    Scripted again("hello\nshown 1120 440\nexpect summary\nbypass 1\n");
+    require(b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attach two again");
+    again.wait([&] { return two.c.getParamNormalized(bypass_id) == 1.0; }, "two's window to work",
+               turn);
+    require(host_two.asked.size() == 1 && host_two.asked[0].getWidth() == 1120,
+            "two's reopened window did not ask for its room");
+    require(again.last_has("summary ", "|second.wav|"), "two's window does not show its filter");
+    // Each instance has its own state still.
+    first.wait([&] { return logged(one, "was not loaded, because"); }, "one's late choice", turn);
+    require(filter_of(one) == "room one.wav" && saved(one) == project.processor,
+            "one's restored project was changed");
+    require(filter_of(two) == "second.wav" && filter_of(three).empty() == false,
+            "an instance lost its filter");
+    require(one.c.getParamNormalized(bypass_id) == 0.0 &&
+                three.c.getParamNormalized(bypass_id) == 0.0,
+            "one window's Bypass reached another instance");
+    still_offered(three, "a session with a crash and a refused frame");
+    shut(a, host_one);
+    shut(b, host_two);
+    require(children().empty() && host_one.events.empty() && host_two.timers.empty(),
+            "the session left a program or a handler");
+    convolver::forget_recent_files();
+}
+
+// No X11 display is named: no window can be shown in this host's run,
+// which the log says, nothing is started, and the plug-in plays on.
+void no_display() {
+    ::unsetenv("DISPLAY");
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(reinterpret_cast<void*>(std::uintptr_t{0x2a00007}),
+                           kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached without a display");
+    require(host.events.empty() && host.timers.empty() && script.count("start ") == 0,
+            "a view without a display left a handler or started a program");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+    given_up(plug, "no X11 display: DISPLAY is not set");
+}
+
+// The window the host names is not there: this opening's fault.
+void no_such_window() {
+    PlugIn plug;
+    Host host;
+    Scripted script("hello\nshown\n");
+    IPlugView* view = open(plug, host);
+    HostWindow gone;
+    void* const handle = gone.handle();
+    gone.destroy();
+    require(view->attached(handle, kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached to a window that is not there");
+    require(logged(plug, "Convolver's window could not be shown this time: the host's window is "
+                         "not there. Close and reopen"),
+            plug.c.diagnostics());
+    require(host.events.empty() && host.timers.empty() && script.count("start ") == 0,
+            "a view without a window left a handler or started a program");
+    still_offered(plug, "a window that was not there");
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "the view does not open in a window that is there");
+    shut(view, host);
+}
+
+// A host that attaches the view and then shows its window for the first
+// time (the usual order) has not reopened anything: a program that ended
+// meanwhile is not started a second time by that. Hiding and showing the
+// window afterwards is the user's retry, as anywhere.
+void first_showing() {
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    HostWindow late(false);
+    Scripted script("hello\nshown\nexpect summary\nexit 7\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(late.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait([&] { return script.count("exit 7") == 1 && children().empty(); }, "the ending",
+                turn);
+    late.show();
+    auto until = Clock::now() + std::chrono::milliseconds(400);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 1,
+            "the host's first showing of its window started an ended program again");
+    stopped_says_so(host, 0, late);
+    // Only the area hidden and shown, then the outer window: one start each.
+    for (const bool outer : {false, true}) {
+        late.hide(outer);
+        late.show(outer);
+        const std::size_t starts = outer ? 3 : 2;
+        script.wait([&] { return script.count("exit 7") == starts && children().empty(); },
+                    "ending number " + std::to_string(starts), turn);
+        until = Clock::now() + std::chrono::milliseconds(200);
+        while (Clock::now() < until)
+            host.turn();
+        require(script.count("start ") == starts, "one showing started more than one program");
+    }
+    // Hidden twice over, the window is shown when both are shown again.
+    late.hide(true);
+    late.hide(false);
+    late.show(false);
+    until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    require(script.count("start ") == 3, "a program was started in a window still hidden");
+    late.show(true);
+    script.wait([&] { return script.count("exit 7") == 4 && children().empty(); },
+                "the ending after both were shown", turn);
+    shut(view, host);
+}
+
+// A window manager takes the host's outer window into a frame of its own
+// and shows both, at about the moment the holder learns that the window
+// was put somewhere else and looks up what is above it now. The showing
+// is seen every time: a window that stays above the host's stays watched
+// while the others are looked up. (With the windows let go first and
+// asked for again afterwards, about one showing in six was missed when
+// the two fell within a tenth of a millisecond of each other, so this
+// case fails most runs without that order, not every run.)
+void window_manager_takes_window() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nexit 7\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait([&] { return script.count("exit 7") == 1 && children().empty(); }, "the ending",
+                turn);
+    Display* const manager = XOpenDisplay(nullptr);
+    require(manager != nullptr, "the window manager's connection");
+    const Window root = DefaultRootWindow(manager);
+    const std::array<int, 6> waits{0, 20, 40, 60, 100, 200}; // Microseconds.
+    window.hide();
+    for (std::size_t round = 0; round < 60; ++round) {
+        const Window frame = XCreateSimpleWindow(manager, root, 0, 0, 600, 320, 0, 0, 0);
+        XSync(manager, False);
+        std::atomic<bool> done{false};
+        {
+            const std::jthread takes([&] {
+                XReparentWindow(manager, window.outer(), frame, 0, 0);
+                XFlush(manager);
+                std::this_thread::sleep_for(std::chrono::microseconds(waits[round % waits.size()]));
+                XMapWindow(manager, window.outer());
+                XMapWindow(manager, frame);
+                XSync(manager, False);
+                done = true;
+            });
+            // Without a pause: the holder is to hear of each step as it happens.
+            while (!done)
+                host.turn();
+        }
+        script.wait([&] { return script.count("exit 7") == round + 2 && children().empty(); },
+                    "the window to come back as a window manager took the host's window (showing " +
+                        std::to_string(round + 1) + ")",
+                    turn);
+        window.hide();
+        XReparentWindow(manager, window.outer(), root, 0, 0);
+        XDestroyWindow(manager, frame);
+        XSync(manager, False);
+    }
+    require(script.count("start ") == 61, "a showing started more than one program");
+    XCloseDisplay(manager);
+    shut(view, host);
+}
+
+// What the X server said can already have been read when the run loop
+// looks at the connection (an answer that was waited for brings it in),
+// and the loop then says nothing: the opening's timer reads it. Here the
+// loop never says anything of the X11 connection at all, and the window
+// still comes back when the host shows its window again.
+void timer_reads_display() {
+    PlugIn plug;
+    Host host;
+    HostWindow& window = host_window();
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\ndie\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    require(host.events.size() == 2, "the X11 connection and the socket in the run loop");
+    host.unheard = host.events.front().second;
+    script.wait([&] { return logged(plug, "was ended by signal 15 (Terminated)"); }, "the log line",
+                turn);
+    stopped_says_so(host);
+    script.rewrite("hello\nshown\nexpect summary\nnote back\n");
+    window.hide();
+    window.show();
+    script.wait_for("noted back", 1, turn);
+    says_nothing(host);
+    window.resize(640, 300);
+    const auto holders = window.inside();
+    script.wait([&] { return window.size_of(holders.at(0)) == std::pair{640U, 300U}; },
+                "the holder to take the host's size", turn);
+    shut(view, host);
+}
+
+// The X server goes while a view is open (it crashed, or the desktop
+// session ended under a host that outlives it): the opening leaves the
+// connection alone and says so in the log once, the view still answers the
+// host and is removed in the ordinary way, and nothing ends the host.
+// `unheard`: the plug-in first finds out as it writes to the server (the
+// note of a program that has just ended), not as it reads.
+void display_goes(bool unheard) {
+    Server own;
+    Display* const x = XOpenDisplay(nullptr);
+    require(x != nullptr, "the case's own X server");
+    void* const root = reinterpret_cast<void*>(std::uintptr_t{DefaultRootWindow(x)});
+    XCloseDisplay(x);
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nshown\nexpect summary\nnote up\ngate end\nexit 7\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(root, kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted up", 1, turn);
+    require(host.events.size() == 2, "the X11 connection and the socket in the run loop");
+    const std::string lost = "Convolver's window lost its connection to the X11 display.";
+    if (unheard)
+        host.unheard = host.events.front().second;
+    own.stop();
+    if (unheard) {
+        script.open("end");
+        script.wait([&] { return logged(plug, "exited with status 7"); }, "the ending", turn);
+        // Now the loop says so too.
+        host.unheard = -1;
+    }
+    script.wait([&] { return logged(plug, lost); }, "the log to say the display went", turn);
+    const auto until = Clock::now() + std::chrono::milliseconds(300);
+    while (Clock::now() < until)
+        host.turn();
+    const std::string log = plug.c.diagnostics();
+    require(log.find(lost) == log.rfind(lost), "the lost display was logged more than once");
+    require(host.events.size() == (unheard ? 0U : 1U) && host.timers.size() == 1,
+            "the lost connection stayed in the run loop");
+    ViewRect wanted(0, 0, 600, 240), size;
+    require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
+                size.getWidth() == 600,
+            "onSize without a display");
+    if (!unheard) {
+        // The window program has no window any more, and ends as it will.
+        require(children().size() == 1, "the program before it ends");
+        script.open("end");
+        script.wait([&] { return logged(plug, "exited with status 7"); }, "the ending", turn);
+    }
+    require(view->removed() == kResultOk && host.events.empty() && host.timers.empty() &&
+                children().empty(),
+            "removing a view whose display had gone");
+    // No display to open now: this opening's fault, said in the log. Under
+    // a name that no X server has, as the number of the one that went is
+    // free for the next server that anything on this machine starts.
+    ::setenv("DISPLAY", ":convolver-no-such-display", 1);
+    require(view->attached(root, kPlatformTypeX11EmbedWindowID) == kResultFalse,
+            "attached with no X server");
+    require(logged(plug, "Convolver's window could not be shown this time: cannot open the X11 "
+                         "display"),
+            plug.c.diagnostics());
+    require(host.events.empty() && host.timers.empty(), "a view without a display left a handler");
+    view->setFrame(nullptr);
+    require(view->release() == 0, "release");
+}
+
+// The cases below need the X server to themselves, as they count its free
+// places for clients: main() runs them one at a time, after the others.
+
+// More openings than the X server has places for clients (64 here), ending
+// in each of the ways an opening ends: every one opens, and every place
+// has come back.
+void slots() {
+    PlugIn plug, other;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    const std::size_t free_before = free_clients();
+    require(free_before > 8 && free_before < 80,
+            "this case needs an X server limited to 64 clients, and this one has " +
+                std::to_string(free_before) + " places free");
+    for (int opening = 0; opening < 80; ++opening) {
+        const std::string which = "opening " + std::to_string(opening + 1) + " of 80";
+        HostWindow window;
+        const int kind = opening % 5;
+        Scripted script(kind == 1 ? "hello\nshown\nexpect summary\ndie\n"
+                                  : "hello\nshown\nexpect summary\nnote ready\n");
+        IPlugView* view = open(plug, host);
+        require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                which + ": " + plug.c.diagnostics());
+        switch (kind) {
+        case 0: // Closed in the ordinary way.
+            script.wait_for("noted ready", 1, turn);
+            shut(view, host);
+            break;
+        case 1: // The program crashes; the host shows its window again; closed.
+            script.wait([&] { return children().empty() && host.events.size() == 1; },
+                        which + ": the crash", turn);
+            stopped_says_so(host, 0, window);
+            script.rewrite("hello\nshown\nexpect summary\nnote ready\n");
+            window.hide();
+            window.show();
+            script.wait_for("noted ready", 1, turn);
+            shut(view, host);
+            break;
+        case 2: // The host destroys its window first.
+            script.wait_for("noted ready", 1, turn);
+            window.destroy();
+            for (int i = 0; i < 5; ++i)
+                host.turn();
+            shut(view, host);
+            break;
+        case 3: // The host lets go of the view without removing it.
+            script.wait_for("noted ready", 1, turn);
+            view->setFrame(nullptr);
+            require(view->release() == 0, which + ": release without removed");
+            require(host.events.empty() && host.timers.empty(), which + ": the run loop");
+            break;
+        default: { // Another instance's window open beside it.
+            script.wait_for("noted ready", 1, turn);
+            IPlugView* second = open(other, host);
+            require(second->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+                    which + ", the second instance: " + other.c.diagnostics());
+            script.wait_for("noted ready", 2, turn);
+            require(window.inside().size() == 2 && children().size() == 2, which + ": two windows");
+            shut(second, host, 1);
+            shut(view, host);
+            break;
+        }
+        }
+        require(children().empty(), which + " left a program");
+    }
+    places_back(free_before, "after 80 openings");
+    still_offered(plug, "80 openings");
+}
+
+// The X server takes no more clients: this opening fails with the reason,
+// nothing is held against the next, which opens once a place is free.
+void full_server() {
+    PlugIn plug;
+    Host host;
+    HostWindow& window = host_window();
+    Scripted script("hello\nshown\nexpect summary\n");
+    IPlugView* view = open(plug, host);
+    const std::size_t free_before = free_clients();
+    {
+        const int kept = ::dup(2), quiet = ::open("/dev/null", O_WRONLY);
+        ::dup2(quiet, 2); // Xlib's words about the refusal that ends the filling.
+        std::vector<Display*> filling;
+        while (Display* one = XOpenDisplay(nullptr))
+            filling.push_back(one);
+        ::dup2(kept, 2);
+        ::close(kept);
+        ::close(quiet);
+        const tresult result = view->attached(window.handle(), kPlatformTypeX11EmbedWindowID);
+        for (Display* one : filling)
+            XCloseDisplay(one);
+        require(result == kResultFalse, "attached to an X server with no place free");
+    }
+    require(logged(plug, "Convolver's window could not be shown this time: cannot open the X11 "
+                         "display \""),
+            plug.c.diagnostics());
+    require(host.events.empty() && host.timers.empty() && script.count("start ") == 0,
+            "a refused opening left a handler or started a program");
+    still_offered(plug, "an X server with no place free");
+    places_back(free_before, "after a refused opening");
+    require(view->attached(window.handle(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "the view does not open once the X server has a place");
+    script.wait_for("summary ", 1, [&] { host.turn(); });
+    shut(view, host);
+}
+
+// One place free on the X server: the plug-in's own window (the holder)
+// takes it, and the window program finds none for itself. That is this
+// opening's fault, and the program says so: the window is still offered,
+// and the same view opens once places are free. (jrp's review of 24
+// December 2026: the Qt 6 program reported it as "no window in this host",
+// which took the window from every instance until the host was restarted.
+// The scripted program says here what the Qt 6 one now says;
+// tests/window/faces_test.py checks that the Qt 6 one says it.)
+void last_place() {
+    PlugIn plug;
+    Host host;
+    HostWindow window;
+    const auto turn = [&] { host.turn(); };
+    Scripted script("hello\nmissed cannot open the X11 display\nexit 1\n");
+    IPlugView* view = open(plug, host);
+    const std::size_t free_before = free_clients();
+    std::vector<Display*> filling;
+    {
+        const int kept = ::dup(2), quiet = ::open("/dev/null", O_WRONLY);
+        ::dup2(quiet, 2); // Xlib's words about the refusal that ends the filling.
+        while (Display* one = XOpenDisplay(nullptr))
+            filling.push_back(one);
+        ::dup2(kept, 2);
+        ::close(kept);
+        ::close(quiet);
+    }
+    require(!filling.empty(), "the X server had no place to fill");
+    XCloseDisplay(filling.back());
+    filling.pop_back();
+    const tresult result = view->attached(window.handle(), kPlatformTypeX11EmbedWindowID);
+    if (result == kResultOk)
+        script.wait([&] { return logged(plug, "exited with status 1"); }, "the log line", turn);
+    for (Display* one : filling)
+        XCloseDisplay(one);
+    require(result == kResultOk,
+            "attached with one place free on the X server: " + plug.c.diagnostics());
+    require(logged(plug, "Convolver's window could not be shown this time: the window program ") &&
+                logged(plug, "exited with status 1 (cannot open the X11 display). Close and "
+                             "reopen the plug-in's window to try again"),
+            plug.c.diagnostics());
+    still_offered(plug, "an X server with one place free");
+    // The user closes the plug-in's window and opens it again, in a host
+    // that hides and shows its window: the same view, now with a program.
+    script.rewrite("hello\nshown\nexpect summary\nnote ready\n");
+    window.hide();
+    window.show();
+    script.wait_for("noted ready", 1, turn);
+    shut(view, host);
+    require(children().empty(), "a program was left");
+    places_back(free_before, "after an opening with one place free");
+}
+
+// For main(), which kills this process as a host is killed: two instances'
+// windows open, then the programs' process numbers in the file the
+// environment names, then nothing.
+void holds_open() {
+    static PlugIn one, two; // Never taken down: the process is killed.
+    static Host host;
+    static Scripted script("hello\nshown\nexpect summary\nnote ready\nleave\n");
+    IPlugView* a = open(one, host);
+    IPlugView* b = open(two, host);
+    require(a->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk &&
+                b->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk,
+            "attached");
+    script.wait_for("noted ready", 2, [&] { host.turn(); });
+    const char* ready = std::getenv("CONVOLVER_TEST_READY");
+    require(ready != nullptr, "this case is run by the whole test only");
+    {
+        std::ofstream out(std::string(ready) + ".part");
+        for (const auto& child : children())
+            out << child << '\n';
+    }
+    fs::rename(std::string(ready) + ".part", ready);
+    for (;;)
+        ::pause();
+}
+
+// Run one at a time, after the others.
+const std::map<std::string, void (*)()> alone{
+    {"slots", slots},
+    {"full-server", full_server},
+    {"last-place", last_place},
+    {"holds-open", holds_open},
+#ifdef CONVOLVER_TEST_KEYBOARD_HOLDER
+    // The X server has one keyboard for all of its clients.
+    {"keyboard-holder", keyboard_holders},
+    {"keyboard-wait", keyboard_waits},
+    {"keyboard-restore", keyboard_restore},
+#endif
+};
+
+const std::map<std::string, void (*)()> cases{
+    {"use", use},
+    {"two", two},
+    {"scaled", scaled},
+    {"reopens-scaled", reopens_scaled},
+    {"host-closes-first", host_closes_first},
+    {"host-destroys-window", [] { host_destroys_window(false); }},
+    {"host-destroys-window-and-crash", [] { host_destroys_window(true); }},
+    {"ends-later", ends_later},
+    {"comes-back", comes_back},
+    {"first-showing", first_showing},
+    {"window-manager-takes-window", window_manager_takes_window},
+    {"timer-reads-display", timer_reads_display},
+    {"display-goes", [] { display_goes(false); }},
+    {"display-goes-unheard", [] { display_goes(true); }},
+    {"ends-early", [] { ends_early(true); }},
+    {"ends-silently", [] { ends_early(false); }},
+    {"ends-before-hello", [] { ends_early(false, true); }},
+    {"ends-early-before-hello", [] { ends_early(true, true); }},
+    {"crashes-early", crashes_early},
+    {"refuses-timer", [] { loop_refuses(0); }},
+    {"refuses-display", [] { loop_refuses(1); }},
+    {"refuses-socket", [] { loop_refuses(2); }},
+    {"no-loop", [] { no_loop(false); }},
+    {"no-loop-after-a-window", [] { no_loop(true); }},
+    {"second-fails", second_fails},
+    {"fails-while-another-starts", fails_while_another_starts},
+    {"large-filter", large_filter},
+    {"late-choice", [] { late_choice(false); }},
+    {"late-choice-refreshed", [] { late_choice(true); }},
+    {"hidden-choice", [] { hidden_choice(false); }},
+    {"reopened-choice", [] { hidden_choice(true); }},
+    {"late-bypass", late_bypass},
+    {"second-answer", second_answer},
+    {"together", together},
+    {"held", held},
+    {"refused-wait", refused_wait},
+    {"bursts", bursts},
+    {"slow-reader", slow_reader},
+    {"hangs", hangs},
+    {"host-was-busy", host_was_busy},
+    {"host-window-gone", host_window_gone},
+    {"closes-in-callback", closes_in_callback},
+    {"no-program", no_program},
+    {"no-display", no_display},
+    {"no-such-window", no_such_window},
+    {"unsupported", unsupported},
+    {"other-version",
+     [] {
+         broken("hello 99\n", "is from another version of Convolver and was stopped", false, true);
+     }},
+    {"no-hello", [] { broken("shown\n", "sent a message before its hello and was stopped"); }},
+    {"unreadable",
+     [] { broken("hello\nraw 6162\n", "sent a message that cannot be read and was stopped"); }},
+    {"unreadable-later",
+     [] {
+         broken("hello\nshown\nexpect summary\nraw 6162\n",
+                "sent a message that cannot be read and was stopped", true);
+     }},
+    {"plug-in-message",
+     [] {
+         broken("hello\nraw 02000000\n", "sent a message only the plug-in sends and was stopped");
+     }},
+    {"bad-size",
+     [] {
+         broken("hello\nshown 0 0\n", "sent a window size that cannot be read and was stopped");
+     }},
+    {"bad-bypass",
+     [] {
+         broken("hello\nraw 1200000007\n",
+                "sent a Bypass value that cannot be read and was stopped");
+     }},
+    {"bad-choice",
+     [] {
+         broken("hello\nraw 110000000100000000000000\n",
+                "sent a file choice that cannot be read and was stopped");
+     }},
+    {"closes-socket", [] { broken("hello\nclose\n", "closed its connection and was stopped"); }},
+};
+// `place`: where on the shared screen the case's windows go.
+pid_t start_case(const char* program, const std::string& name, std::size_t place = 0) {
+    ::setenv("CONVOLVER_TEST_PLACE", std::to_string(place).c_str(), 1);
+    std::string path = program, argument = name;
+    char* arguments[] = {path.data(), argument.data(), nullptr};
+    pid_t pid = -1;
+    return ::posix_spawn(&pid, program, nullptr, nullptr, arguments, environ) == 0 ? pid : -1;
+}
+
+bool passed(pid_t pid) {
+    int status = -1;
+    return pid > 0 && ::waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+           WEXITSTATUS(status) == 0;
+}
+
+// A host killed with two windows open: the X server ends its connections
+// itself, so every place comes back, and the window programs end.
+void host_killed(const char* program, std::size_t free_before) {
+    const fs::path ready =
+        fs::temp_directory_path() / ("convolver-view-ready-" + std::to_string(::getpid()));
+    fs::remove(ready);
+    ::setenv("CONVOLVER_TEST_READY", ready.c_str(), 1);
+    const pid_t host = start_case(program, "holds-open");
+    require(host > 0, "the host to kill could not be started");
+    const auto limit = Clock::now() + std::chrono::seconds(30);
+    while (!fs::exists(ready)) {
+        int status = 0;
+        require(::waitpid(host, &status, WNOHANG) == 0 && Clock::now() < limit,
+                "the host to kill did not open its windows");
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::vector<std::string> programs;
+    {
+        std::ifstream in(ready);
+        for (std::string line; std::getline(in, line);)
+            programs.push_back(line);
+    }
+    fs::remove(ready);
+    // The host's own connection and one for each window.
+    const std::size_t held = free_clients();
+    ::kill(host, SIGKILL);
+    ::waitpid(host, nullptr, 0);
+    require(programs.size() == 2 && held + 3 == free_before,
+            "the host to kill had " + std::to_string(programs.size()) + " window programs and " +
+                std::to_string(free_before - held) + " connections to the X server");
+    places_back(free_before, "after a host was killed with two windows open");
+    const auto until = Clock::now() + std::chrono::seconds(10);
+    for (const auto& one : programs)
+        while (fs::exists("/proc/" + one))
+            require(Clock::now() < until, "a window program outlived its killed host");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        const auto& group = cases.contains(argv[1]) ? cases : alone;
+        const auto found = group.find(argv[1]);
+        if (found == group.end()) {
+            std::cerr << "no case named " << argv[1] << '\n';
+            return 2;
+        }
+        // Its own log: diagnostics() shows the end of the log file, which
+        // cases that share one push out of each other's view.
+        std::string folder = std::filesystem::temp_directory_path() / "convolver-editor-XXXXXX";
+        if (!::mkdtemp(folder.data())) {
+            std::cerr << argv[1] << ": no scratch folder\n";
+            return 1;
+        }
+        ::setenv("CONVOLVER_LOG", (folder + "/convolver.log").c_str(), 1);
+        const struct Remove {
+            std::string folder;
+            ~Remove() {
+                std::error_code ignored;
+                std::filesystem::remove_all(folder, ignored);
+            }
+        } remove{folder};
+        try {
+            // Before the adapter first asks whether this build has a window
+            // program: it looks once. One case is of a build without.
+            const bool without = std::string(argv[1]) == "no-program";
+            ::setenv("CONVOLVER_WINDOW_FACE", without ? "nosuchface" : "scripted", 1);
+            require(has_editor() == !without,
+                    "the build has no scripted window program beside this test");
+            found->second();
+        } catch (const std::exception& e) {
+            std::cerr << argv[1] << ": " << e.what() << '\n';
+            return 1;
+        }
+        return 0;
+    }
+    // The cases together: two of them wait out the view's time limits.
+    // A few at a time: every wait in a case has a fixed limit, which forty
+    // processes at once on a loaded machine can use up.
+    constexpr std::size_t at_once = places_across * places_down;
+    int failed = 0;
+    try {
+        const Server server;
+        const std::size_t free_before = free_clients();
+        struct Running {
+            std::string name;
+            pid_t pid;
+            std::size_t place;
+        };
+        std::deque<Running> running;
+        std::size_t place = 0; // The next case's: the one just collected, once all are taken.
+        const auto collect = [&] {
+            const Running one = running.front();
+            running.pop_front();
+            place = one.place;
+            if (!passed(one.pid)) {
+                std::cerr << "case " << one.name << " failed\n";
+                ++failed;
+            }
+        };
+        for (const auto& [name, run] : cases) {
+            if (running.size() == at_once)
+                collect();
+            else
+                place = running.size();
+            running.push_back({name, start_case(argv[0], name, place), place});
+        }
+        while (!running.empty())
+            collect();
+        // Each case was a process of its own, and each has ended: what is
+        // counted here is that none left a window program holding a place
+        // (the cases crash programs, refuse them and destroy windows
+        // first). A place kept inside a host that lives on is what
+        // `slots` counts.
+        places_back(free_before, "after the cases");
+        for (const auto& [name, run] : alone) {
+            if (name == "holds-open")
+                continue;
+            if (!passed(start_case(argv[0], name))) {
+                std::cerr << "case " << name << " failed\n";
+                ++failed;
+            }
+            places_back(free_before, "after the case " + name);
+        }
+        host_killed(argv[0], free_before);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        ++failed;
+    }
+    if (!failed)
+        std::cout << "VST3 Linux window checks passed (" << cases.size() + alone.size()
+                  << " cases)\n";
+    return failed ? 1 : 0;
+}
