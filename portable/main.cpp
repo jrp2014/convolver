@@ -670,13 +670,13 @@ std::string read_wisdom(const std::filesystem::path& path) {
                "Check the file and its disk, or save wisdom again with --tune-fft.");
     if (text.size() > limit)
         refuse("the FFTW wisdom file " + utf8_string(path) + " is too large",
-               "It is over 1 MiB, far more than the wisdom --tune-fft saves, so it is not a "
-               "wisdom file.",
+               "It is over 1 MiB, far more than the wisdom --tune-fft saves, so --tune-fft did "
+               "not save it.",
                "Give the file that --tune-fft saved.");
     return text;
 }
 // DIAG-55: FFTW says only that it refused the text, so name what a refused
-// wisdom file can be.
+// wisdom file can be. Text with a NUL in it is refused before FFTW reads it.
 void use_wisdom(const std::filesystem::path& path) {
     const auto text = read_wisdom(path);
     try {
@@ -684,8 +684,8 @@ void use_wisdom(const std::filesystem::path& path) {
     } catch (const std::invalid_argument&) {
         refuse("cannot use the FFTW wisdom file " + utf8_string(path),
                text.empty() ? "It is empty."
-                            : "FFTW does not accept it: it is not wisdom that --tune-fft saved, "
-                              "or another version or build of FFTW saved it.",
+                            : "It is not wisdom that --tune-fft saved, or another version or "
+                              "build of FFTW saved it.",
                "Save wisdom again with this program (convolver --tune-fft NEW_FILE) and give "
                "that file.");
     }

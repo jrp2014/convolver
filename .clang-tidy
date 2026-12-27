@@ -1,16 +1,16 @@
 ---
 # The checks that find defects, not style (ROBUST-63): the static analyzer,
-# every bugprone check of clang-tidy 23 except the twelve below, and a few
-# others. Each is named, so a newer clang-tidy adds none by itself: add its
-# new checks here once the sources pass them.
+# every bugprone check of clang-tidy 23 except the eight below, and a few
+# others. Apart from the analyzer's, each is named, so a newer clang-tidy
+# adds none of its own: add its new checks here once the sources pass them.
 #
-# Left out because they report sound code. Style, or hundreds of reports:
-# branch-clone, easily-swappable-parameters,
-# implicit-widening-of-multiplication-result, narrowing-conversions,
-# reserved-identifier, signed-bitwise and switch-missing-default-case. A few
-# reports, each deliberate or guarded in a way the check cannot see:
-# empty-catch (25), unchecked-optional-access (26), inc-dec-in-conditions (3),
-# suspicious-stringview-data-usage (2) and throwing-static-initialization (2).
+# Left out because they report sound code, with the reports on the sources
+# CI analyses when this was written. Matters of style: signed-bitwise (129),
+# easily-swappable-parameters (68) and
+# implicit-widening-of-multiplication-result (23). Deliberate, or guarded in
+# a way the check cannot see: empty-catch (35), unchecked-optional-access
+# (35), inc-dec-in-conditions (3), suspicious-stringview-data-usage (2) and
+# throwing-static-initialization (2).
 Checks: >-
   -*,
   clang-analyzer-*,
@@ -21,6 +21,7 @@ Checks: >-
   bugprone-bad-signal-to-kill-thread,
   bugprone-bitwise-pointer-cast,
   bugprone-bool-pointer-implicit-conversion,
+  bugprone-branch-clone,
   bugprone-capturing-this-in-member-variable,
   bugprone-casting-through-void,
   bugprone-chained-comparison,
@@ -58,6 +59,7 @@ Checks: >-
   bugprone-multi-level-implicit-pointer-conversion,
   bugprone-multiple-new-in-one-expression,
   bugprone-multiple-statement-macro,
+  bugprone-narrowing-conversions,
   bugprone-no-escape,
   bugprone-non-zero-enum-to-bool-conversion,
   bugprone-nondeterministic-pointer-iteration-order,
@@ -69,6 +71,7 @@ Checks: >-
   bugprone-random-generator-seed,
   bugprone-raw-memory-call-on-non-trivial-type,
   bugprone-redundant-branch-condition,
+  bugprone-reserved-identifier,
   bugprone-return-const-ref-from-parameter,
   bugprone-shared-ptr-array-mismatch,
   bugprone-signal-handler,
@@ -92,6 +95,7 @@ Checks: >-
   bugprone-suspicious-semicolon,
   bugprone-suspicious-string-compare,
   bugprone-swapped-arguments,
+  bugprone-switch-missing-default-case,
   bugprone-tagged-union-member-count,
   bugprone-terminating-continue,
   bugprone-throw-keyword-missing,
@@ -111,8 +115,6 @@ Checks: >-
   bugprone-unused-return-value,
   bugprone-use-after-move,
   bugprone-virtual-near-miss,
-  cert-err34-c,
-  cert-flp30-c,
   misc-redundant-expression,
   misc-throw-by-value-catch-by-reference,
   misc-unconventional-assign-operator,

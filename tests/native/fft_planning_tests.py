@@ -104,8 +104,12 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
         assert wisdom.read_bytes() == before
         # DIAG-55: each refused wisdom file is named, with its cause and a fix.
         for payload, problem, cause in (
-            (b'garbage', 'cannot use the FFTW wisdom file', 'FFTW does not accept it'),
-            (b'(fftw-3.3.11 fftwf_wisdom)\0junk', 'cannot use the FFTW wisdom file', 'FFTW does not accept it'),
+            (b'garbage', 'cannot use the FFTW wisdom file', 'It is not wisdom that --tune-fft saved'),
+            (
+                b'(fftw-3.3.11 fftwf_wisdom)\0junk',
+                'cannot use the FFTW wisdom file',
+                'It is not wisdom that --tune-fft saved',
+            ),
             (b'', 'cannot use the FFTW wisdom file', 'It is empty.'),
             (b'x' * (1024 * 1024 + 1), 'is too large', 'It is over 1 MiB'),
         ):
@@ -118,9 +122,11 @@ with tempfile.TemporaryDirectory(prefix='convolver-planning-') as directory:
             assert problem in message, message
             assert 'bad.txt' in message, message
             assert '  Cause: ' + cause in message, message
-            assert '  Fix: ' in message and '--tune-fft' in message, message
+            assert '--tune-fft' in message.split('  Fix: ')[1], message
             assert not dest.exists()
+        # A folder: it cannot be opened on Windows and cannot be read elsewhere.
         p = run(*base, '--output', root / 'unread.raw', '--fft-wisdom', root, ok=False)
+        assert p.returncode == 1, (p.returncode, p.stderr.decode())
         assert 'the FFTW wisdom file' in p.stderr.decode(), p.stderr.decode()
         assert '  Cause: ' in p.stderr.decode(), p.stderr.decode()
         assert '  Fix: ' in p.stderr.decode(), p.stderr.decode()

@@ -164,7 +164,7 @@ class AudioReader {
     // After a move the source reports zero rate and channels and no frame count.
     // read() throws std::logic_error until reassigned. close() does nothing.
     AudioReader(AudioReader&&) noexcept;
-    AudioReader& operator=(AudioReader&&);
+    AudioReader& operator=(AudioReader&&); // Closes its own file first, which can throw.
     AudioReader(const AudioReader&) = delete;
     AudioReader& operator=(const AudioReader&) = delete;
     AudioInfo info() const noexcept;
@@ -189,7 +189,7 @@ class AudioWriter {
     // After a move the source reports no clipping counts.
     // write() throws std::logic_error until reassigned. close() does nothing.
     AudioWriter(AudioWriter&&) noexcept;
-    AudioWriter& operator=(AudioWriter&&);
+    AudioWriter& operator=(AudioWriter&&); // Closes its own file first, which can throw.
     AudioWriter(const AudioWriter&) = delete;
     AudioWriter& operator=(const AudioWriter&) = delete;
     void write(std::span<const float> interleaved);
