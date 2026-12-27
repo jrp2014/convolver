@@ -4,7 +4,8 @@
 ## For contributors
 
 - The engine soak and long-reverb benchmark reject durations too short to
-  measure or too large to count. The long-reverb and overlap checks reject
+  measure or too large to count, and a soak that ends before any output is
+  compared with the reference fails. The long-reverb and overlap checks reject
   non-finite samples. The many-instance benchmark times at least one callback even
   for a very short run (ROBUST-58).
 
