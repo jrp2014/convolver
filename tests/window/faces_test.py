@@ -766,15 +766,22 @@ def told(program, env, screen, scale):
             'orange': lambda r, g, b: r > g + 60 and g > b + 25,
         }
 
-        def coloured():
-            line = top_line()
+        def coloured(line):
             return {name: sum(is_it(*pixel) for pixel in line) for name, is_it in hues.items()}
+
+        def settled(before):
+            """What is drawn once it is no longer `before` and has stopped changing."""
+            found = top_line()
+            time.sleep(0.2)
+            return found if found != before and found == top_line() else None
 
         # More than half of a filled symbol's square is its colour (at its
         # edges and where it is cut out it is mixed with the background),
-        # and less of one drawn in lines (the clock).
+        # and less of one drawn in lines (the clock). Each is counted beyond
+        # the colours of the same words with no symbol: text smoothed for an
+        # LCD screen (Qt 6.10 on Ubuntu 26.04) has orange and blue edges.
         filled, lines = 60 * scale * scale, 24 * scale * scale
-        before = None
+        picture, drawn = top_line(), []
         for number, (mark, tone, word, hue) in enumerate(
             (
                 (1, 1, 'Active', 'green'),
@@ -784,33 +791,29 @@ def told(program, env, screen, scale):
                 (3, 0, 'Status', ''),
                 (5, 0, 'Status', ''),
                 (6, 0, 'Status', ''),
-                (0, 0, 'Status', ''),
             )
         ):
-            ours.send(summary(10 + number, bypass=True, mark=mark, tone=tone, status=word.encode()))
+            named = word.encode()
+            ours.send(summary(10 + 2 * number, bypass=True, mark=0, tone=0, status=named))
             wait_for(lambda word=word: screen.find(face, LABELS, word), f'the status "{word}" for a screen reader')
-
-            def drawn(hue=hue, enough=lines if mark == 3 else filled):
-                found = coloured()
-                # (An edge of orange on a light background can pass for red.)
-                return all((count >= enough) if name == hue else (count < filled / 4) for name, count in found.items())
-
-            wait_for(
-                drawn,
-                lambda word=word, hue=hue: (
-                    f'"{word}" to have a symbol in {hue or "no colour"}: the pixels are {coloured()}'
-                ),
+            picture = wait_for(lambda: settled(picture), f'"{word}" to be drawn with no symbol')  # noqa: B023
+            words = coloured(picture)
+            ours.send(summary(11 + 2 * number, bypass=True, mark=mark, tone=tone, status=named))
+            picture = wait_for(lambda: settled(picture), f'"{word}" to be drawn with symbol {mark}')  # noqa: B023
+            added = {name: count - words[name] for name, count in coloured(picture).items()}
+            enough = lines if mark == 3 else filled
+            # (An edge of orange on a light background can pass for red.)
+            require(
+                all((count >= enough) if name == hue else (count < filled / 4) for name, count in added.items()),
+                f'the symbol of "{word}" is not in {hue or "no colour"}: it adds the pixels {added} to {words}',
             )
-            # The same word with another symbol, or none, is another picture.
-            if hue == '':
-                wait_for(lambda: top_line() != before, f'symbol {mark} to be drawn')  # noqa: B023
-                time.sleep(0.2)
-            before = top_line()
+            require(picture not in drawn, f'symbol {mark} with "{word}" looks like an earlier one')
+            drawn.append(picture)
 
         odd, shown = b'sal\xf3n.wav', 'sal\ufffdn.wav'
         ours.send(
             summary(
-                20,
+                30,
                 filter=odd,
                 status_help=b'Plays ' + odd,
                 bypass_help=b'Plays the input, not ' + odd,
