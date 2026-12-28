@@ -28,7 +28,7 @@ of their own.
 | Clip-safe Gain mode | [Settings](plugin-settings.md#settings) |
 | Clipping | [File rendering](command-line.md#file-rendering), [gain](command-line.md#gain-and-attenuation) |
 | Clocks | [Sample rates and clocks](processing.md#sample-rates-and-clocks) |
-| Compare two filters | [Compare two filters by ear](compare-two-filters.md), [two filters in one preset](presets.md#two-filters-in-one-preset) |
+| Compare two filters | [Compare two filters by ear](compare-two-filters.md), [two or more in one preset](presets.md#two-or-more-filters-in-one-preset) |
 | `compare` | [Comparing two files](command-line-checks.md#comparing-two-files) |
 | Configuration list | [Paths and configuration lists](configuration.md#paths-and-configuration-lists), [in a plug-in](plugin-filters.md#configuration-lists) |
 | Convolver log | [The Convolver log](plugin-status.md#the-convolver-log) |
@@ -49,6 +49,7 @@ of their own.
 | FFmpeg | [With FFmpeg](command-line.md#with-ffmpeg) |
 | FFT library | [FFT libraries](processing.md#fft-libraries) |
 | `fft-plan`, `fft-time-limit`, `fft-wisdom` | [FFTW plan tuning](command-line-fft-tuning.md) |
+| Filter Slot | [Switch from the host, or among more than two](compare-two-filters.md#switch-from-the-host-or-among-more-than-two) |
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |
 | Gain above 1 in a route | [A gain above 1](configuration-examples.md#a-gain-above-1) |

@@ -153,6 +153,23 @@ void rapid_requests() {
     }
 }
 
+// A host renders on for the longest tail of all, whichever plays when it asks.
+void longest_tail() {
+    const auto late = decay(5000, 9);
+    const std::vector<Configuration> filters{decay(200, 2), decay(300, 3), late, decay(40, 4)};
+    HostProcessor host(bank_of(filters), 64);
+    const auto tail = host.tail_frames();
+    require(tail == HostProcessor(filter_playback(late), 64).tail_frames(),
+            "the longest tail of the bank is not reported");
+    auto input = noise(4000);
+    input.resize(4000 + tail);
+    const auto output = play(host, input, 64, {selected(3000, 2)});
+    require(host.tail_frames() == tail, "a switch changed the tail");
+    const auto before = uninterrupted({filters[0], {}}, input),
+               after = uninterrupted({late, {}}, input);
+    close(output, joined(before, after, 3000 + 200), "the longest tail");
+}
+
 // What the host may choose, and what it may not.
 void host_choices() {
     auto bank = bank_of({mono({.5f}), mono({.25f}), mono({.125f}), mono({1.f})});
@@ -399,17 +416,12 @@ void too_large() {
 
 int main(int argc, char** argv) {
     const std::vector<test::Case> cases = {
-        {"idle_switches", idle_switches},
-        {"many_paths", many_paths},
-        {"rapid_requests", rapid_requests},
-        {"host_choices", host_choices},
-        {"bank_restored", bank_restored},
-        {"bank_refused", bank_refused},
-        {"chosen_before_playing", chosen_before_playing},
-        {"bank_matched", bank_matched},
-        {"bank_edited", bank_edited},
-        {"bank_timing", bank_timing},
-        {"too_large", too_large},
+        {"idle_switches", idle_switches}, {"many_paths", many_paths},
+        {"longest_tail", longest_tail},   {"rapid_requests", rapid_requests},
+        {"host_choices", host_choices},   {"bank_restored", bank_restored},
+        {"bank_refused", bank_refused},   {"chosen_before_playing", chosen_before_playing},
+        {"bank_matched", bank_matched},   {"bank_edited", bank_edited},
+        {"bank_timing", bank_timing},     {"too_large", too_large},
     };
     const auto failed = test::run_selected(cases, argc, argv, [] { audio_thread = false; });
     std::cout << "worst error against uninterrupted processors, full scale 1: " << worst << '\n';

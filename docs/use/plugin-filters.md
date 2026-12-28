@@ -230,7 +230,7 @@ with the reason in Status and the log, so a project never plays a filter it
 could not save. Impulse responses with 16-bit samples
 take half the room and with 24-bit samples three quarters, so more of them
 fit; a project that needs this opens in this version of Convolver or later.
-Two filters [in one preset](presets.md#two-filters-in-one-preset) share the
+Filters [in one preset](presets.md#two-or-more-filters-in-one-preset) share the
 64 MiB. Shorten the impulse responses (the end of a long one is
 usually near silence), or use the [command-line renderer](command-line.md),
 which reads filters of up to 67,108,864 samples.

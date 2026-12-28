@@ -579,6 +579,14 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   Gain mode, with own offsets and for mono, wider and no filters on 1, 2 and
   6 channels; and random orders of changes against a small model. A number
   after its name sets how many random rounds it plays.
+- `native.bank`: a [bank of up to eight](plugin-contract.md#a-bank-of-up-to-eight)
+  and the host's choice in it (EDGE-4), against uninterrupted processors as
+  `native.pair` is; it prints the worst error. Every idle filter in turn, one
+  of 64 paths too, and requests at random during waits and crossfades, giving
+  the same output at every callback size; what the host may choose and what it
+  may not, in the log, the report and the saved state; a choice made while
+  nothing plays; every filter matched, removed and timed; and a bank too large
+  for the host, which the window still switches.
 - `native.saved_pair`: a pair of filters through `HostInstance`, as the
   plug-ins use it ([rules](plugin-contract.md#restoring-and-saving-a-pair),
   EDGE-4): every field back byte for byte; the two within 0.1 dB of each other
@@ -845,7 +853,7 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   when installed). All three must hold the same encoded state, which a separate
   version-1 and version-5 decoder checks against the fixture's WAV samples, routes, gains and
   delays, and the preset's own name (PLUG-53: `--name`, or the file's). It also converts a `.vstpreset` after its source files are deleted,
-  and checks that refused requests write nothing, and that `--bank` writes the same two filters in every format (EDGE-4), read by a version 7 decoder of the test's own. Each `.vstpreset` names its
+  and checks that refused requests write nothing, and that `--bank` writes the same two filters, or eight, in every format (EDGE-4), read by a version 7 decoder of the test's own. Each `.vstpreset` names its
   source file (not `--name`), each `.aupreset` names it under
   `convolver-filter-name`, a conversion keeps the filter and its name and
   takes the new preset's own name, and a name whose identity does not match
