@@ -609,6 +609,10 @@ class Stream(unittest.TestCase):
             '{"outputs":true}',
             '{"soloed":[1]}',
             '{"soloed":[-1]}',
+            '{"soloed":[00]}',
+            '{"soloed":[0,]}',
+            '{"load":01}',
+            '{"load":18446744073709551616}',
             '{"soloed":[0.0]}',
             '{"soloed":[0 0]}',
             '{"soloed":0}',
@@ -772,6 +776,16 @@ class Stream(unittest.TestCase):
                 step(0, set={'gain': '0', 'never': False}, submit=True)
                 self.assertEqual({page['gain'] for page in settle()}, {0})
 
+    def test_a_new_revision_cancels_an_unsent_load(self):
+        step = self.pages(2)
+        step(0, set={'load': '1'})
+        step(1, set={'gain': '-6'}, submit=True)
+        before = self.last(2)
+        shown = step(0, refresh=True)
+        self.assertEqual((shown['gain'], shown['load']), (-6, ''))
+        step(0, submit=True)
+        self.assertEqual(self.last(2), before)
+
     def test_a_page_keeps_what_is_typed(self):
         # Its own changes at once leave the rest of the form alone, but for the
         # Gain that a removal sets, once.
@@ -822,6 +836,10 @@ class Stream(unittest.TestCase):
         for revision in [0, 2, -1, 0.5, '1', None]:
             self.assertFalse(self.ask(gain_db=0, revision=revision)['ok'], revision)
             self.assertFalse(self.ask(load=1, slot='B', revision=revision)['ok'], revision)
+        # These round to 1 in double precision. Neither is the revision sent.
+        for token in (b'1.00000000000000001', b'0.99999999999999999'):
+            self.sock.sendall(b'{"revision":' + token + b',"gain_db":0}\n')
+            self.assertFalse(json.loads(self.reader.readline())['ok'], token)
         self.assertFalse(self.ask(revision=1)['ok'])
         self.assertEqual(self.last(), 0.125)
         # It does not count as another field of a group that goes alone.
