@@ -2,7 +2,7 @@
 // PLUG-3: preset containers built without any plug-in SDK. The VST3 writer is
 // also compared byte for byte with Steinberg's (tests/vst3/preset_format_tests.cpp),
 // and tests/plugins/preset_tests.py reads all three formats independently.
-#include "host_report.hpp"
+#include "host_report_text.hpp"
 #include "presets.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"

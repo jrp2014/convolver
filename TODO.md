@@ -58,7 +58,6 @@ and what only a person can check afterwards joins the
 
 | Group | Items | What is taken together | Starts |
 | --- | --- | --- | --- |
-| Diagnostics report split | **PLUG-104** | `host_report.cpp`'s assembly, Audio Unit codec and text apart, with every byte and word unchanged | Now, and before the window groups below, which add to the report |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
 | Gain in JUCE hosts | **VST3-54** | Whether a real host's automation meets it, then the fix or the limit in the guide | Now |
 
@@ -69,7 +68,7 @@ one pull request is open at a time (jrp, 24 December 2026).
 | --- | --- | --- | --- | --- |
 | 1 | Aligned copy | **EDGE-20** (Save Aligned Copy…) | Speaker settings written into a new `.cfg` | Open as #918 |
 | 2 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | #918 |
-| 3 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 2 and PLUG-104 |
+| 3 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 2 |
 | 4 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 3, whose curves it hides |
 | 5 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 4 |
 
@@ -355,9 +354,6 @@ Remaining genuine boundary and lifetime items from the
 (cosmetic deduplication is frozen after #857 to #866, jrp, 26 December 2026),
 plus active CI checks and passive flake watches.
 
-- [ ] **PLUG-104 — Report assembly, codec and text apart.** Separate
-  `host_report.cpp`'s report assembly, Audio Unit byte codec and text
-  formatting with audio, state and messages unchanged.
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.

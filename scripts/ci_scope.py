@@ -523,15 +523,14 @@ FUZZED = (
     'portable/figure_cache.cpp',
     'portable/figure_cache.hpp',
     'portable/file.hpp',
-    'portable/gain_rules.cpp',
-    'portable/gain_rules.hpp',
     'portable/host.cpp',
     'portable/host_common.hpp',
     'portable/host_log.cpp',
     'portable/host_log.hpp',
     'portable/host_processor.cpp',
-    'portable/host_report.cpp',
     'portable/host_report.hpp',
+    'portable/host_report_text.cpp',  # The identity's text (PLUG-31).
+    'portable/host_report_text.hpp',
     'portable/comparison_edit.cpp',  # The comparison's edits and names (EDGE-4).
     'portable/comparison_edit.hpp',
     'portable/output_settings.cpp',

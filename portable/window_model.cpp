@@ -5,6 +5,7 @@
 #include "file_stamp.hpp"
 #include "gain_rules.hpp"
 #include "host_log.hpp"
+#include "host_report_text.hpp"
 #include "utf8.hpp"
 #include <algorithm>
 #include <array>

@@ -329,7 +329,8 @@ if(CONVOLVER_BUILD_NATIVE)
         set_source_files_properties(portable/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "${avx2_options}")
     endif()
     add_library(convolver_host STATIC portable/host.cpp portable/figure_cache.cpp
-    portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp portable/host_instance.cpp
+        portable/host_processor.cpp portable/host_log.cpp portable/host_report.cpp
+        portable/host_report_codec.cpp portable/host_report_text.cpp portable/host_instance.cpp
         portable/comparison_edit.cpp portable/comparison_view.cpp
         portable/output_settings.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp

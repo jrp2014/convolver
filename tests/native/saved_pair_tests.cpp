@@ -8,6 +8,7 @@
 #include "host_instance.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_text.hpp"
 #include "pair_instance.hpp"
 #include "require.hpp"
 #include <algorithm>
