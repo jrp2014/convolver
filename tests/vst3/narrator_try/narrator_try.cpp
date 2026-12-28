@@ -256,36 +256,75 @@ int main(int argc, char** argv) {
         pump_for(2500);
         say("no menu, '" + utf8(w) + "': last phrase '" + utf8(last_phrase()) + "'");
     }
-    for (const int delay : {0, 1, 100, 250, 500, 1000, 0, 100, 250, 500}) {
-        SetFocus(options);
-        pump_for(2500);
+    // After the menu closes: nothing; the focus told again as a WinEvent; the
+    // focus told again by UI Automation (from the button's own element, which
+    // it asks for by window); the focus moved away and back. `plain`: a button
+    // with no element of the plug-in's own.
+    enum class After { nothing, win_event, uia_focus, moved };
+    struct Try {
+        const char* name;
+        After after;
+        int delay;
+        bool plain;
+        bool escape;
+    };
+    const Try tries[] = {
+        {"nothing", After::nothing, 0, false, false},
+        {"plain button, nothing", After::nothing, 0, true, false},
+        {"plain button, 500 ms", After::nothing, 500, true, false},
+        {"WinEvent focus", After::win_event, 0, false, false},
+        {"WinEvent focus, 300 ms", After::win_event, 300, false, false},
+        {"UIA focus", After::uia_focus, 0, false, false},
+        {"UIA focus again", After::uia_focus, 0, false, false},
+        {"UIA focus, 300 ms", After::uia_focus, 300, false, false},
+        {"moved", After::moved, 0, false, false},
+        {"moved, 300 ms", After::moved, 300, false, false},
+        {"Escape, nothing", After::nothing, 0, false, true},
+        {"Escape, UIA focus", After::uia_focus, 0, false, true},
+    };
+    HWND plain = button(L"Plain options", 120);
+    for (const auto& t : tries) {
+        HWND from = t.plain ? plain : options;
+        SetForegroundWindow(window);
+        SetFocus(diagnostics);
+        pump_for(1500);
+        SetFocus(from);
+        pump_for(1500);
         HMENU menu = CreatePopupMenu();
         AppendMenuW(menu, MF_STRING, 1, L"Show Cursor");
         AppendMenuW(menu, MF_STRING, 2, L"Copy Data");
-        std::thread keys([] {
-            Sleep(900);
+        std::thread keys([&t] {
+            Sleep(700);
             press({VK_DOWN});
-            Sleep(500);
+            Sleep(400);
             press({VK_DOWN});
             Sleep(900);
-            press({VK_RETURN});
+            press({static_cast<WORD>(t.escape ? VK_ESCAPE : VK_RETURN)});
         });
         RECT r;
-        GetWindowRect(options, &r);
-        readers.menu_open(options, true);
+        GetWindowRect(from, &r);
+        readers.menu_open(from, true);
         const int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom, 0,
                                           window, nullptr);
-        readers.menu_open(options, false);
+        readers.menu_open(from, false);
         DestroyMenu(menu);
+        say(std::string("menu closed: ") + t.name + ", chosen " + std::to_string(chosen));
+        if (t.after == After::win_event)
+            NotifyWinEvent(EVENT_OBJECT_FOCUS, from, OBJID_CLIENT, CHILDID_SELF);
+        else if (t.after == After::uia_focus)
+            readers.focus_again(from);
+        else if (t.after == After::moved) {
+            SetFocus(window);
+            SetFocus(from);
+        }
+        if (t.delay)
+            pump_for(t.delay);
         const auto w = words(L"Data copied");
-        say("menu closed, chosen " + std::to_string(chosen));
-        if (delay)
-            pump_for(delay);
-        say("announcing '" + utf8(w) + "' after " + std::to_string(delay) + " ms");
-        readers.announce(options, w);
-        pump_for(3000);
+        if (!t.escape)
+            readers.announce(from, w);
+        pump_for(2500);
         keys.join();
-        say("menu, " + std::to_string(delay) + " ms, '" + utf8(w) + "': last phrase '" +
+        say("RESULT " + std::string(t.name) + ", '" + utf8(w) + "': last phrase '" +
             utf8(last_phrase()) + "'");
     }
     press({narrator_key, VK_MENU, 'X'});

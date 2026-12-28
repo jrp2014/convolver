@@ -54,6 +54,7 @@ class ScreenReaders {
     // arrow) is not its name.
     void menu_button(HWND control, const std::wstring& words);
     void menu_open(HWND control, bool open);
+    void focus_again(HWND control);
     // PLUG-102: `words` read at once, as VoiceOver does an announcement.
     // VST3-48: a UI Automation notification, which Narrator says whatever
     // has the focus; where Windows has none (before Windows 10 1709),

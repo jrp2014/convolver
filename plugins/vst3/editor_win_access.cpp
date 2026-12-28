@@ -400,6 +400,11 @@ void ScreenReaders::menu_open(HWND control, bool open) {
         own->open(open);
 }
 
+void ScreenReaders::focus_again(HWND control) {
+    if (auto* own = element(control); own && GetFocus() == control)
+        UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
+}
+
 void ScreenReaders::name(HWND control, const std::wstring& words) {
     if (!control)
         return;
