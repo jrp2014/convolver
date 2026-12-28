@@ -1,20 +1,23 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # HOST-31: one run, on a Mac, of the trial for an unattended release smoke
-# test. It asks nothing, of you or of macOS: it fetches scripts/smoke/trial.py
-# and its tools from COMMIT, compiles the two small tools, downloads the
-# release whose plug-in is installed (for its examples and bin/convolver),
-# runs the trial in REAPER and with the installed Audio Unit in a host of
-# its own, and leaves a ZIP of what it found. It installs nothing and writes
-# nothing outside a folder it makes itself; Convolver's own Recent Filters
-# list, which a filter chosen in any host joins, is put back as it was.
-# REAPER runs with settings of its own in that folder, not yours
-# (scripts/smoke/trial.py says what else the trial leaves alone).
+# test. It asks you nothing and asks macOS for no permission: it fetches
+# scripts/smoke/trial.py and its tools from COMMIT, compiles the two small
+# tools, downloads the release whose plug-in is installed (for its examples
+# and bin/convolver), runs the trial in REAPER and with the installed Audio
+# Unit in a host of its own, and leaves a ZIP of what it found. It installs
+# nothing, and what it writes goes into a folder it makes itself. The
+# programs it runs write what they always write: Convolver its log and its
+# Recent Filters list, which a filter chosen in any host joins and which is
+# put back as it was, and macOS its preference file for REAPER. REAPER runs
+# with settings of its own in that folder, not yours (scripts/smoke/trial.py
+# says what else the trial leaves alone).
 #
 # Usage:  bash smoke_trial.sh COMMIT [FOLDER]
 # COMMIT is the commit of this repository the tools come from. FOLDER is the
 # folder for everything, which must not exist yet (default: a dated folder
-# in your home folder). The ZIP is trial-results.zip in FOLDER and holds
+# in your home folder, since macOS asks before a program in Terminal may
+# use Desktop, Documents or Downloads). The ZIP is trial-results.zip in FOLDER and holds
 # only the files named at the end of this script: the log, the results,
 # REAPER's projects and output, and the pictures and accessibility text of
 # the window that shows Convolver. FOLDER is left for you to delete.
@@ -32,10 +35,11 @@
 # open, and of the whole screen when REAPER does not answer, which can show
 # other folders and windows.
 #
-# It takes under ten minutes. REAPER and a small window open and close by
-# themselves; it plays three seconds of quiet clicks through the Mac's
-# sound output, whose sample rate REAPER changes meanwhile and the trial
-# puts back. Quit REAPER first.
+# It takes under ten minutes. REAPER opens and closes by itself, then a
+# window of the trial's own, which floats above the others for about a
+# minute and takes no keys: leave it where it is. It plays three seconds of
+# quiet clicks through the Mac's sound output, whose sample rate REAPER
+# changes meanwhile and the trial puts back. Quit REAPER first.
 # Exit status: 0 the trial ran, 2 it could not start.
 set -u
 REPO=jrp2014/convolver
@@ -69,7 +73,9 @@ say() {
 }
 run() {
   say "\$ $*"
-  "$@" 2>&1 | tee -a "$LOG"
+  # tee -i: Control-C goes to every program in the terminal, and the one
+  # that writes the log must outlive the trial, which then puts things back.
+  "$@" 2>&1 | tee -i -a "$LOG"
   return "${PIPESTATUS[0]}"
 }
 
@@ -151,7 +157,8 @@ if [ "${CONVOLVER_TRIAL_ALL_PICTURES:-}" = 1 ]; then
   arguments+=(--all-pictures)
 fi
 say ""
-say "Running the trial. REAPER and a small window open and close by themselves; it says when it has finished."
+say "Running the trial. REAPER opens and closes by itself, then a window that floats above the others for about"
+say "a minute: leave that window where it is. It says here when it has finished."
 run caffeinate -dims python3 "$TOOLS/smoke/trial.py" "${arguments[@]}"
 STATUS=$?
 say "The trial ended with status $STATUS."
@@ -161,7 +168,7 @@ say "The trial ended with status $STATUS."
 # without being named here.
 cd "$DIR" || exit 2
 files=(trial-log.txt)
-for path in results/trial-results.tsv results/convolver-log.txt results/host-output.txt results/remote-output.txt \
+for path in results/trial-results.tsv results/convolver-log.txt results/host-output.txt results/host-errors.txt results/remote-output.txt results/remote-errors.txt \
   results/reaper-serve.log results/*.rpp results/pictures/*.png results/trees/*.txt; do
   if [ -f "$path" ] && [ ! -L "$path" ]; then
     files+=("$path")

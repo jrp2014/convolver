@@ -202,6 +202,8 @@ jobs:
           echo "== REAPER's start-up messages"; cat trial/results/reaper-serve-start.log || true
           echo "== the trial's own host"; cat trial/results/host-output.txt || true
           echo "== the same out of process"; cat trial/results/remote-output.txt || true
+          echo "== what the system wrote for the two hosts"
+          cat trial/results/host-errors.txt trial/results/remote-errors.txt || true
           echo "== Convolver log"; cat trial/results/convolver-log.txt || true
           for tree in trial/results/trees/*.txt; do echo "== $tree"; cat "$tree"; done
       - name: Pictures

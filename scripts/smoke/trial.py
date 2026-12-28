@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A trial of the unattended release smoke test (HOST-31), for one run on a Mac.
 
-It asks nothing, and it needs no macOS permission to control other
-programs: it sends no key to one and presses nothing in one's window. It
-records whether a script can do what the smoke test's questions ask a
+It asks the person nothing, and it needs no macOS permission to control
+other programs: it sends no key to one and presses nothing in one's window.
+It records whether a script can do what the smoke test's questions ask a
 person to do:
 
 1. In REAPER, through scripts/reaper/serve.lua (one REAPER, a command at a
@@ -23,7 +23,10 @@ person to do:
    dropped on the window, the Gain box with key presses, Gain mode, a
    filter for another sample rate, a configuration list at three rates and
    the window resized; then the same unit's window out of process, as
-   GarageBand hosts it, which can be shown but not worked.
+   GarageBand hosts it, which can be shown but not worked. That host's
+   window floats above the others, since Convolver does not refresh a
+   window nobody can see; if it goes out of sight all the same, the rest of
+   the part is recorded as skipped.
 
 Everything goes into FOLDER, which the trial makes and which must not exist
 yet: trial-results.tsv (one line a finding), the renders, pictures/, trees/
@@ -37,12 +40,15 @@ other plug-ins are neither read nor changed. On a Mac those settings name
 the default sound output and no input, so that REAPER does not ask which
 sound device to use. When REAPER or the trial's own host stops answering,
 the trial sends it nothing more, stops it (REAPER without asking it to
-save), and runs no further part in it. Nothing is written outside FOLDER.
-Convolver's own Recent Filters list and Response view choices, which a
-filter or a view chosen in the window changes for every host, are put back
-as they were once the hosts have stopped, and so are the sample rates of
-the Mac's default sound output and input, which REAPER sets to the rate of
-what it renders. No picture of REAPER's windows is taken while it has
+save), and runs no further part in it. The trial writes nothing outside
+FOLDER, where REAPER's folder for recordings is too. The programs it runs
+write what they always write: Convolver its log and its own lists, and
+macOS its preference file for REAPER. Convolver's Recent Filters list and
+Response view choices, which a filter or a view chosen in the window
+changes for every host, are put back as they were once the hosts have
+stopped, and so are the sample rates of the Mac's default sound output and
+input, which REAPER sets to the rate of what it renders: both before
+anything is reported, also when the run is interrupted. No picture of REAPER's windows is taken while it has
 another window open besides Convolver's, since a dialog can show other
 folders.
 
@@ -98,16 +104,37 @@ ALERT_LEVEL = 8
 # The size in points from which another window of the host counts as a
 # dialog.
 DIALOG_SIZE = (300, 200)
+# Seconds a picture of another program's window may take. Where macOS asks
+# whether the program this runs under may go on recording the screen, the
+# picture waits for the answer; the trial does not.
+PICTURE_WAIT = 20
+
 # REAPER on a Mac asks which sound device to use, and runs no script until
 # it is answered, unless its settings hold a block size and a name for the
 # input and the output device (read from REAPER 7.86's own program). A name
 # that begins "<default" is the system's default device, and "<none>" none.
-MAC_SOUND = ('coreaudiobs=512', 'coreaudioindevnew=<none>', 'coreaudiooutdevnew=<default system output>')
+# It asks the device for the rate the trial's projects start at, so that
+# the first filter meets its own rate whatever rate the device was left at.
+MAC_SOUND = (
+    'coreaudiobs=512',
+    'coreaudioindevnew=<none>',
+    'coreaudiooutdevnew=<default system output>',
+    'coreaudiosrate=48000',
+    'coreaudiosrateuse=1',
+)
 
 
 def convolver_log():
     given = os.environ.get('CONVOLVER_LOG')
     return Path(given) if given else reaper_check.LOG
+
+
+def say(text):
+    """A line for the person. Control-C or a closed Terminal window ends
+    whatever reads this program's output before the run has put things back,
+    so a line that cannot be written is dropped."""
+    with contextlib.suppress(OSError, ValueError):
+        print(text, flush=True)
 
 
 class Results:
@@ -120,9 +147,9 @@ class Results:
     def add(self, key, result, detail=''):
         detail = ' '.join(str(detail).split())
         self.counts[result] = self.counts.get(result, 0) + 1
-        print(f'{result.upper():5} {key}: {detail}'[:400], flush=True)
         with self.path.open('a', encoding='utf-8') as file:
             file.write(f'{key}\t{result}\t{detail}\n')
+        say(f'{result.upper():5} {key}: {detail}'[:400])
         return result != 'fail'
 
     def check(self, key, passed, detail=''):
@@ -135,6 +162,12 @@ class RefusedError(Exception):
 
 class StoppedError(Exception):
     """A host gave no answer in time, or exited: nothing more is asked of it."""
+
+
+class OutOfSightError(RefusedError):
+    """The trial's own host would not read its window, which is not in sight
+    (covered, on another desktop, the screen locked): Convolver does not
+    refresh such a window, so what it shows would be old."""
 
 
 def window_settings_files():
@@ -234,8 +267,9 @@ def private_profile(folder, settings=()):
     """Settings of REAPER's own for this run, in a new folder: (its
     reaper.ini, the bundle REAPER is shown or None). The one folder REAPER
     scans for VST plug-ins holds a link to the installed Convolver.vst3, so
-    that it loads the installed plug-in and looks at no other. On a Mac the
-    settings name the sound devices (MAC_SOUND). `settings` are further
+    that it loads the installed plug-in and looks at no other, and its
+    default folder for recordings is in there too. On a Mac the settings
+    name the sound devices (MAC_SOUND). `settings` are further
     KEY=VALUE lines (a sound device for a machine without one)."""
     profile = folder / 'reaper-profile'
     plug_ins = profile / 'vst3'
@@ -250,6 +284,11 @@ def private_profile(folder, settings=()):
     lines.append(f'vstfullstate={VST_SETTINGS}')
     # No look on the network for a newer REAPER, which can end in a dialog.
     lines.append('verchk=0')
+    # Without this REAPER makes "REAPER Media" in Documents, which on a Mac
+    # can bring a question about access to that folder.
+    media = profile / 'media'
+    media.mkdir()
+    lines.append(f'default_media_path={media}')
     if sys.platform == 'darwin':
         lines.extend(MAC_SOUND)
     ini = profile / 'reaper.ini'
@@ -457,6 +496,9 @@ class Window:
     shows Convolver. Nothing in them is read or worked: that would need the
     permission to control other programs."""
 
+    # Why no more pictures are tried in this run, once one was not taken.
+    gave_up = ''
+
     def __init__(self, tool, pid, results, folder, prefix, *, all_pictures=False):
         self.program, self.pid, self.results, self.folder, self.prefix = tool, pid, results, folder, prefix
         # Pictures also while the host has another window open, which can
@@ -524,6 +566,8 @@ class Window:
                 'not taken: the program this runs under may not take pictures of other programs '
                 f'(Screen & System Audio Recording; {self.permissions})',
             )
+        if Window.gave_up:
+            return self.results.add(key, 'skip', f'not tried: {Window.gave_up}')
         others = [] if number or self.all_pictures else self.others()
         if others:
             return self.results.add(
@@ -535,8 +579,11 @@ class Window:
         pictures = self.folder / 'pictures'
         pictures.mkdir(exist_ok=True)
         path = pictures / f'{self.prefix}-{name}.png'
-        status, text = run([SCREENCAPTURE, '-x', '-o', '-l', number, path])
+        status, text = run([SCREENCAPTURE, '-x', '-o', '-l', number, path], timeout=PICTURE_WAIT)
         size = path.stat().st_size if path.exists() else 0
+        if status != 0 or not size:
+            # macOS may be asking whether this program may go on taking pictures: no more are tried.
+            Window.gave_up = f'the picture {path.name} was tried and not taken, so no more were tried'
         detail = f'{path.name}: {size} bytes'
         if size:
             _, sips = run([SIPS, '-g', 'pixelWidth', '-g', 'pixelHeight', path])
@@ -549,20 +596,25 @@ class OwnHost:
     standard input, its answers read from what it writes. It works the
     unit's window from inside its own process, which needs no permission."""
 
-    # Seconds an answer is waited for, and seconds Status must hold still.
+    # Seconds an answer is waited for, seconds Status must hold still, and
+    # seconds a window that is out of sight is given to come back.
     patience = 30
     still = 1.0
+    out_of_sight = 10
 
     def __init__(self, tool, results, folder, prefix, *, out_of_process=False, seconds=420):
         self.results, self.folder, self.prefix = results, folder, prefix
         self.output = folder / f'{prefix}-output.txt'
         self.number = 0
         self.log = self.output.open('wb')
+        # What the system's frameworks write goes to a file of its own, so
+        # that it cannot come between an answer's lines.
+        self.errors = (folder / f'{prefix}-errors.txt').open('wb')
         self.process = subprocess.Popen(
             [tool, AU_CODES, '--seconds', str(seconds), *(['--out-of-process'] if out_of_process else [])],
             stdin=subprocess.PIPE,
             stdout=self.log,
-            stderr=subprocess.STDOUT,
+            stderr=self.errors,
         )
 
     def text(self, start=0):
@@ -577,12 +629,26 @@ class OwnHost:
 
     def call(self, command, *arguments):
         """The lines the host answers a command with. RefusedError when it
-        could not do it; StoppedError when it gave no answer, after which it
-        is sent nothing more."""
+        could not do it (OutOfSightError when its window stayed out of sight);
+        StoppedError when it gave no answer, after which it is sent nothing
+        more."""
+        end = time.monotonic() + self.out_of_sight
+        while True:
+            lines, refusal = self.once(command, *arguments)
+            if refusal is None:
+                return lines
+            if 'not in sight' not in refusal:
+                raise RefusedError(refusal)
+            if time.monotonic() >= end:
+                raise OutOfSightError(refusal)
+            time.sleep(0.5)
+
+    def once(self, command, *arguments):
+        """(the answer's lines, None), or (None, why the host refused)."""
         self.number += 1
         fields = [str(self.number), command, *(str(argument) for argument in arguments)]
         if any('\t' in field or '\n' in field for field in fields):
-            raise RefusedError(f'{command}: a tab or a line break cannot be sent: {fields[2:]}')
+            return None, f'{command}: a tab or a line break cannot be sent: {fields[2:]}'
         start = self.output.stat().st_size
         try:
             self.process.stdin.write(('\t'.join(fields) + '\n').encode('utf-8'))
@@ -598,8 +664,8 @@ class OwnHost:
                     outcome = line[len(mark) :]
                     if outcome != 'ok':
                         reason = outcome[len('failed: ') :] if outcome.startswith('failed: ') else outcome
-                        raise RefusedError(f'{command}: {reason}')
-                    return lines[:index]
+                        return None, f'{command}: {reason}'
+                    return lines[:index], None
             if self.process.poll() is not None:
                 raise StoppedError(f'the host exited (status {self.process.returncode}) at the command "{command}"')
             time.sleep(0.05)
@@ -608,6 +674,8 @@ class OwnHost:
     def act(self, key, command, *arguments):
         try:
             lines = self.call(command, *arguments)
+        except OutOfSightError:
+            raise
         except RefusedError as error:
             return self.results.add(f'{self.prefix}.{key}', 'fail', str(error))
         return self.results.add(f'{self.prefix}.{key}', 'pass', ' '.join(lines) or 'done')
@@ -615,6 +683,8 @@ class OwnHost:
     def value(self, label):
         try:
             return ' '.join(self.call('value', label)).strip()
+        except OutOfSightError:
+            raise
         except RefusedError as error:
             return f'(not read: {error})'
 
@@ -648,6 +718,8 @@ class OwnHost:
         """What accessibility says of the window, as the host itself reads it."""
         try:
             lines = self.call('tree')
+        except OutOfSightError:
+            raise
         except RefusedError as error:
             self.results.add(f'{self.prefix}.tree.{name}', 'fail', str(error))
             return ''
@@ -671,36 +743,72 @@ class OwnHost:
 
     def gain_keys(self):
         """The Gain box: Return sets what was typed, and Escape puts the old
-        value back."""
+        value back. The keys go as the application takes them from its queue
+        and sends them to the window; where that changes nothing (macOS may
+        act on such a key only in the program in front, which this never
+        is), they go straight to the box, as a plug-in's host hands them on,
+        and only that second way counts."""
         results, prefix = self.results, self.prefix
+        results.add(f'{prefix}.keys.sight', 'info', ' '.join(self.call('sight')))
+        found = self.keys_once('window', '-12', '-3')
+        if all(passed for _, passed, _ in found):
+            for key, _, detail in found:
+                results.add(f'{prefix}.keys.{key}', 'pass', detail)
+            return
+        for key, passed, detail in found:
+            results.add(
+                f'{prefix}.keys.by-window.{key}', 'info', f'{"as expected" if passed else "NOT as expected"}: {detail}'
+            )
+        for key, passed, detail in self.keys_once('responder', '-9', '-4'):
+            results.check(f'{prefix}.keys.{key}', passed, f'keys straight to the box: {detail}')
+
+    def keys_once(self, route, first, second):
+        """[(what, whether it was as expected, detail)] of FIRST and Return,
+        then SECOND and Escape, typed in the Gain box by `route`."""
 
         def unit():
             return self.parameters().get('Gain', '(not read)')
 
-        results.add(f'{prefix}.keys.before', 'info', f'box {self.value("Gain (dB)")!r}, the unit {unit()!r}')
-        if not self.act('keys.focus', 'focus', 'Gain (dB)'):
-            return
-        self.act('keys.type-12', 'type', '-12')
-        self.act('keys.return', 'key', 'return')
+        def did(command, *arguments):
+            try:
+                return True, ' '.join(self.call(command, *arguments)) or 'done'
+            except OutOfSightError:
+                raise
+            except RefusedError as error:
+                return False, str(error)
+
+        found = [('before', True, f'box {self.value("Gain (dB)")!r}, the unit {unit()!r}')]
+        for key, command, argument in (('route', 'keys', route), ('focus', 'focus', 'Gain (dB)')):
+            done, detail = did(command, argument)
+            found.append((key, done, detail))
+            if not done:
+                return found
+        found.append(('type-first', *did('type', first)))
+        found.append(('return', *did('key', 'return')))
         time.sleep(0.3)
         box = self.value('Gain (dB)')
-        results.check(
-            f'{prefix}.keys.return-sets',
-            box.startswith('-12'),
-            f'after -12 and Return the box holds {box!r} and the unit reads {unit()!r}',
+        found.append(
+            (
+                'return-sets',
+                box.startswith(first),
+                f'after {first} and Return the box holds {box!r} and the unit reads {unit()!r}',
+            )
         )
-        self.act('keys.focus-again', 'focus', 'Gain (dB)')
-        self.act('keys.type-3', 'type', '-3')
+        found.append(('focus-again', *did('focus', 'Gain (dB)')))
+        found.append(('type-second', *did('type', second)))
         time.sleep(0.3)
         pending = self.value('Gain (dB)')
-        self.act('keys.escape', 'key', 'escape')
+        found.append(('escape', *did('key', 'escape')))
         time.sleep(0.3)
-        box = self.value('Gain (dB)')
-        results.check(
-            f'{prefix}.keys.escape-restores',
-            pending.startswith('-3') and box.startswith('-12'),
-            f'the box held {pending!r}; after Escape it holds {box!r}, the unit reads {unit()!r}',
+        after = self.value('Gain (dB)')
+        found.append(
+            (
+                'escape-restores',
+                pending.startswith(second) and after == box and not after.startswith(second),
+                f'the box held {pending!r}; after Escape it holds {after!r}, the unit reads {unit()!r}',
+            )
         )
+        return found
 
     def close(self, *, ask=True):
         """Ends the host: asked to quit (`ask`), and stopped if it does not."""
@@ -722,6 +830,7 @@ class OwnHost:
             with contextlib.suppress(OSError, ValueError):
                 self.process.stdin.close()
             self.log.close()
+            self.errors.close()
 
 
 class Trial:
@@ -781,7 +890,9 @@ class Trial:
 
     def new_track(self, channels=2):
         session = self.session
-        session.call('new', 48000)
+        started = session.call('new', 48000)
+        if len(started) > 1 and 'opened again: yes' in started[1]:
+            self.results.add('reaper.project-rate', 'info', started[1])
         track = session.call('track', self.package / CLIP, channels)[0]
         name, kind, count = session.call('fx', track, *FX_NAMES)
         return track, f'{name} ({kind}), {count} parameters'
@@ -1028,6 +1139,14 @@ class Trial:
                     host.picture(f'size-{label}')
             results.add('host.parameters', 'info', str(host.parameters()))
             finished = True
+        except OutOfSightError as error:
+            # The host answers; its window cannot be read. The rest would read old text.
+            finished = True
+            results.add(
+                'host.out-of-sight',
+                'skip',
+                f'the rest of this part was not run; leave the window in sight and run the trial again: {error}',
+            )
         finally:
             # One that stopped answering, or a run that was interrupted: stopped, and sent nothing more.
             host.close(ask=finished)
@@ -1133,7 +1252,7 @@ class Trial:
         kept = [
             line
             for line in profile.read_text(encoding='utf-8', errors='replace').splitlines()
-            if line.startswith(('vstpath', 'vstfullstate', 'verchk', 'coreaudio'))
+            if line.startswith(('vstpath', 'vstfullstate', 'verchk', 'coreaudio', 'default_media_path'))
         ]
         self.results.check(
             'reaper.profile',
@@ -1220,7 +1339,7 @@ class Trial:
         if self.all_pictures and Path(SCREENCAPTURE).exists():
             pictures = self.folder / 'pictures'
             pictures.mkdir(exist_ok=True)
-            run([SCREENCAPTURE, '-x', pictures / f'screen-{name}.png'])
+            run([SCREENCAPTURE, '-x', pictures / f'screen-{name}.png'], timeout=PICTURE_WAIT)
 
     def main(self):
         log = convolver_log()
@@ -1245,7 +1364,11 @@ class Trial:
         finally:
             # The hosts this started are stopped by now: Convolver's own files and the sound
             # devices' rates as they were, also when interrupted.
-            changed, failed = kept.restore()
+            # Both are put back before either is reported: nothing may come between.
+            try:
+                changed, failed = kept.restore()
+            finally:
+                rates, rates_failed = sound.restore()
             if failed:
                 self.results.add('settings.restored', 'fail', f"could not put back Convolver's own lists: {failed}")
             else:
@@ -1254,7 +1377,7 @@ class Trial:
                     'info',
                     f'put back as they were before the trial: {changed}' if changed else 'none had changed',
                 )
-            changed, failed = sound.restore()
+            changed, failed = rates, rates_failed
             if failed:
                 self.results.add(
                     'sound.restored',
@@ -1283,7 +1406,7 @@ class Trial:
         except OSError as error:
             self.results.add('log', 'skip', f'no Convolver log at {log}: {error}')
         counts = ', '.join(f'{count} {result}' for result, count in sorted(self.results.counts.items()))
-        print(f'trial: finished ({counts}). Results: {self.results.path}')
+        say(f'trial: finished ({counts}). Results: {self.results.path}')
         return 0
 
 
@@ -1360,7 +1483,7 @@ def main(argv=None):
     try:
         return Trial(args).main()
     except KeyboardInterrupt as error:
-        print(f'trial: interrupted ({error}); what it had found is in {folder}')
+        say(f'trial: interrupted ({error}); what it had found is in {folder}')
         return 130
 
 

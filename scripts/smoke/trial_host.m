@@ -14,6 +14,12 @@
 // run in AUHostingService, as GarageBand hosts them: the window can then
 // be shown and sized, but not read or worked from here.
 //
+// The window floats above other programs' windows and takes no keys from
+// them. Convolver stops refreshing a window that is not in sight (wholly
+// covered, on another desktop, the screen locked or asleep), so what such a
+// window shows is old: the commands that read it refuse then, with a reason
+// that begins "not in sight".
+//
 // Build: xcrun clang -fobjc-arc -O -o trial_host trial_host.m -framework AppKit
 //            -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
 // Usage: trial_host CODES [--out-of-process] [--seconds N]
@@ -29,8 +35,14 @@
 //   choose LABEL ITEM... the first ITEM the menu or row of segments has
 //   press LABEL          the button
 //   focus LABEL          puts the keys in the control (a text box's text is selected)
+//   keys ROUTE           how type and key deliver a key from now on: "window" (as the
+//                        application takes one from its queue and sends it to the
+//                        window, the default) or "responder" (straight to the control
+//                        that has the keys, as a plug-in's host hands one on)
 //   type TEXT            TEXT as key presses (digits, minus, full stop, space)
 //   key NAME             one key: return, escape, tab or space
+//   sight                whether the window is in sight, is the key window, and
+//                        whether this program is the one in front
 //   drop PATH            the file dropped on the window, as from Finder
 //   parameters           the unit's parameters as the host reads them: NAME=VALUE
 //   rate HZ              the unit stopped, given that sample rate, and started again
@@ -48,16 +60,34 @@
 
 static AUAudioUnit* gUnit;
 static NSWindow* gWindow;
+static BOOL gKeysToResponder = NO;
 
 static void say(NSString* text) {
     printf("%s\n", text.UTF8String);
     fflush(stdout);
 }
 
+// Ends at once. The unit's module is still loaded, with its window, timers
+// and workers alive: exit() would run the module's static destructors under
+// them, and a crash there would leave a report outside the trial's folder.
+static void leave(int status) {
+    fflush(stdout);
+    fflush(stderr);
+    _exit(status);
+}
+
 static void fail(NSString* message) {
     fprintf(stderr, "trial_host: %s\n", message.UTF8String);
-    exit(2);
+    leave(2);
 }
+
+static BOOL in_sight(void) {
+    return gWindow.visible && (gWindow.occlusionState & NSWindowOcclusionStateVisible) != 0;
+}
+
+static NSString* const kNotInSight =
+    @"not in sight: the window is covered, on another desktop, or the screen is locked or asleep, and "
+    @"Convolver does not refresh a window nobody can see";
 
 static OSType four_character_code(NSString* text) {
     OSType code = 0;
@@ -147,19 +177,30 @@ static void describe(id element, int depth, NSMutableArray<NSString*>* lines) {
 
 // -- keys, through the application's own queue --------------------------
 
-// The key as the application takes it from its queue and sends it on.
+// The key as the application takes it from its queue and sends it on, or
+// (gKeysToResponder) handed straight to the control that has the keys.
 static BOOL send_key(NSEventType type, NSString* characters, unsigned short code) {
-    [NSApp postEvent:[NSEvent keyEventWithType:type
-                                      location:NSZeroPoint
-                                 modifierFlags:0
-                                     timestamp:NSProcessInfo.processInfo.systemUptime
-                                  windowNumber:gWindow.windowNumber
-                                       context:nil
-                                    characters:characters
-                   charactersIgnoringModifiers:characters
-                                     isARepeat:NO
-                                       keyCode:code]
-             atStart:YES];
+    NSEvent* made = [NSEvent keyEventWithType:type
+                                     location:NSZeroPoint
+                                modifierFlags:0
+                                    timestamp:NSProcessInfo.processInfo.systemUptime
+                                 windowNumber:gWindow.windowNumber
+                                      context:nil
+                                   characters:characters
+                  charactersIgnoringModifiers:characters
+                                    isARepeat:NO
+                                      keyCode:code];
+    if (gKeysToResponder) {
+        NSResponder* holder = gWindow.firstResponder;
+        if (!holder || !made)
+            return NO;
+        if (type == NSEventTypeKeyDown)
+            [holder keyDown:made];
+        else
+            [holder keyUp:made];
+        return YES;
+    }
+    [NSApp postEvent:made atStart:YES];
     NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
                                         untilDate:NSDate.distantPast
                                            inMode:NSDefaultRunLoopMode
@@ -394,6 +435,24 @@ static NSString* run_command(NSString* command, NSArray<NSString*>* arguments) {
     if (!gWindow)
         return @"the window is not up yet";
     NSString* first = arguments.count > 0 ? arguments[0] : nil;
+    if ([command isEqualToString:@"sight"]) {
+        say([NSString stringWithFormat:@"in sight: %@; key window: %@; this program in front: %@; the keys are in %@",
+                                       in_sight() ? @"yes" : @"no", gWindow.keyWindow ? @"yes" : @"no",
+                                       NSApp.active ? @"yes" : @"no",
+                                       NSStringFromClass([gWindow.firstResponder class])]);
+        return nil;
+    }
+    if ([command isEqualToString:@"keys"]) {
+        if (![first isEqualToString:@"window"] && ![first isEqualToString:@"responder"])
+            return @"keys takes window or responder";
+        gKeysToResponder = [first isEqualToString:@"responder"];
+        return nil;
+    }
+    // What the window shows is read only while Convolver refreshes it.
+    if (([command isEqualToString:@"tree"] || [command isEqualToString:@"value"] ||
+         [command isEqualToString:@"picture"]) &&
+        !in_sight())
+        return kNotInSight;
     if ([command isEqualToString:@"tree"]) {
         NSMutableArray<NSString*>* lines = [NSMutableArray array];
         if (gWindow.attachedSheet)
@@ -465,8 +524,11 @@ static NSString* run_command(NSString* command, NSArray<NSString*>* arguments) {
     if ([command isEqualToString:@"focus"]) {
         if (![gWindow makeFirstResponder:view])
             return @"the control did not take the keys";
-        say([NSString stringWithFormat:@"the keys are in %@, which holds \"%@\"", NSStringFromClass(view.class),
-                                       one_line(value_of(view))]);
+        say([NSString stringWithFormat:@"the keys are in %@ (%@), which holds \"%@\"; key window: %@; this "
+                                       @"program in front: %@",
+                                       NSStringFromClass(view.class),
+                                       NSStringFromClass([gWindow.firstResponder class]), one_line(value_of(view)),
+                                       gWindow.keyWindow ? @"yes" : @"no", NSApp.active ? @"yes" : @"no"]);
         return nil;
     }
     return [NSString stringWithFormat:@"there is no command named %@", command];
@@ -489,7 +551,7 @@ static void handle_line(NSString* line) {
     else
         say([NSString stringWithFormat:@"== %@ ok", number]);
     if ([command isEqualToString:@"quit"])
-        exit(0);
+        leave(0);
 }
 
 // -- the unit and its window --------------------------------------------
@@ -500,7 +562,13 @@ static void show(AUAudioUnit* unit, NSViewController* controller) {
     window.styleMask |= NSWindowStyleMaskResizable;
     window.title = @"Convolver trial host";
     window.releasedWhenClosed = NO;
-    // Shown without taking the keys from whichever program has them.
+    // Above other programs' windows and on every desktop, so that it stays
+    // in sight and Convolver keeps refreshing it; shown without taking the
+    // keys from whichever program has them.
+    window.level = NSFloatingWindowLevel;
+    window.collectionBehavior =
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    window.hidesOnDeactivate = NO;
     [window orderFrontRegardless];
     NSError* error = nil;
     if ([unit allocateRenderResourcesAndReturnError:&error]) {
@@ -514,6 +582,7 @@ static void show(AUAudioUnit* unit, NSViewController* controller) {
         gWindow = window;
         const NSSize content = window.contentLayoutRect.size;
         say([NSString stringWithFormat:@"window: content %.0f x %.0f", content.width, content.height]);
+        say([NSString stringWithFormat:@"in sight: %@", in_sight() ? @"yes" : @"no"]);
         say([NSString stringWithFormat:@"READY pid=%d", getpid()]);
     });
 }
@@ -562,7 +631,7 @@ int main(int argc, const char** argv) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(),
                        ^{
                          say([NSString stringWithFormat:@"trial_host: its %.0f seconds are up", seconds]);
-                         exit(0);
+                         leave(0);
                        });
 
         // Commands, a line each; the end of the input ends the program.
@@ -573,7 +642,7 @@ int main(int argc, const char** argv) {
               input.readabilityHandler = nil;
               dispatch_async(dispatch_get_main_queue(), ^{
                 say(@"trial_host: its commands ended");
-                exit(0);
+                leave(0);
               });
               return;
           }

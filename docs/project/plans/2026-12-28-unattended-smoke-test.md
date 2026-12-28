@@ -114,9 +114,22 @@ ordinary programs its Accessibility list, and what the trial asked for
 is there called System & App Protection Override. jrp asked for a way
 that does not override the system's protections for Terminal. The trial
 now uses no such permission (design, 2 and 3): the rules about keys and
-file dialogs went with the keys, it writes nothing outside its folder,
-and a host that gives no answer is stopped and sent nothing more.
-`tests/smoke_trial_tests.py` has a case for each rule. Found on the way:
+file dialogs went with the keys, the trial itself writes nothing outside
+its folder, and a host that gives no answer is stopped and sent nothing
+more. `tests/smoke_trial_tests.py` has a case for each rule a stand-in
+can show. Its first rehearsal on a Mac runner whose permission to control
+other programs had been taken away (run 52403114766) passed 66 checks
+and failed one, a fault of the trial's: REAPER, now told which sound
+device to use, kept the device's 96 kHz for a project a script had set
+to 48 kHz, where before it had opened the device at 48 kHz. The trial now
+has REAPER ask the device for the project's rate. The independent review
+of that version found that Control-C from a terminal could leave the
+sound device at REAPER's rate (the program that copies the output to the
+log died first, and a line that could not be printed ended the putting
+back); that Convolver stops refreshing a window nobody can see, so that a
+covered window would have been read as old text; and that macOS 27 acts
+on some keys only in the program in front. All three are fixed, and the
+first two have a case in the tests. Found on the way:
 REAPER adds its usual plug-in folders to a path it has not yet added them
 to, and scans them, unless its `vstfullstate` setting says it has (8192 on
 Linux, 32768 on macOS, seen with REAPER 7.86); with new settings on a Mac

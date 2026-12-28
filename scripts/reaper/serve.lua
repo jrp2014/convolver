@@ -93,7 +93,22 @@ function commands.new(rate)
   reaper.SetMediaTrackInfo_Value(master, "D_PANLAW", 1)
   reaper.GetSetProjectInfo(project, "PROJECT_SRATE", tonumber(rate), true)
   reaper.GetSetProjectInfo(project, "PROJECT_SRATE_USE", 1, true)
-  return {tostring(reaper.GetSetProjectInfo(project, "PROJECT_SRATE", 0, false))}
+  -- REAPER runs effects at the sound device's rate until it next opens the
+  -- device, and a rate set by a script does not always make it do so (seen
+  -- on a Mac whose device was at 96 kHz): closed and opened here, as
+  -- Project Settings does, so that the project's rate is in use from now on.
+  local before = device_info("SRATE")
+  local opened_again = "no"
+  if tonumber(before) and tonumber(before) ~= tonumber(rate) and reaper.Audio_Quit and reaper.Audio_Init then
+    reaper.Audio_Quit()
+    reaper.Audio_Init()
+    opened_again = "yes"
+  end
+  return {
+    tostring(reaper.GetSetProjectInfo(project, "PROJECT_SRATE", 0, false)),
+    "the sound device was at " .. before .. " Hz, opened again: " .. opened_again ..
+      ", now at " .. device_info("SRATE") .. " Hz",
+  }
 end
 
 -- A new track of CHANNELS channels holding the sound file PATH from the
