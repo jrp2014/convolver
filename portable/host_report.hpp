@@ -118,10 +118,20 @@ struct HostCompared {
     std::uint64_t was = 0;
     bool operator==(const HostCompared&) const = default;
 };
+// EDGE-4: another filter of a bank, which Compare with… puts beside the one
+// that plays.
+struct HostOther {
+    std::uint64_t letter = 0;
+    std::string title;
+    bool none = false, reference = false, silent = false;
+    std::string unavailable; // As HostCompared's.
+    bool operator==(const HostOther&) const = default;
+};
 // EDGE-4: the comparison, as the window shows it (comparison_view.hpp).
 struct HostComparison {
     std::uint64_t filters = 0;           // HostFilter::filters_number(), for ComparisonEdit.
-    std::array<HostCompared, 2> sides{}; // While active, in letter order.
+    std::array<HostCompared, 2> sides{}; // While active: HostFilter::plays_second().
+    std::vector<HostOther> others;       // The rest of a bank, in letter order.
     std::string changed_at;              // The version now ("19:47", or empty).
     // While newer: the kept version's title and the newer one's time ("19:47",
     // or empty).
@@ -131,7 +141,9 @@ struct HostComparison {
     std::string put_back;          // What Put Back restores; empty for nothing.
     // Of one filter alone with an offset of its own.
     std::optional<double> own_offset_db;
-    bool active = false; // Two filters are held.
+    bool active = false; // Two filters or more are held.
+    // Filter Slot, the host's own control, may switch them.
+    bool host_switches = false;
     bool match_levels = false, match_timing = false;
     // The sides are the version before of a file and the one now, in that order.
     bool versions = false;

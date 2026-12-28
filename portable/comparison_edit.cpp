@@ -36,7 +36,7 @@ ComparisonEdited holding(HostBank bank, std::string preset) {
 
 namespace {
 using Kind = ComparisonEdit::Kind;
-constexpr char edit_encoding = 3; // The first byte; bump on any change.
+constexpr char edit_encoding = 4; // The first byte; bump on any change.
 constexpr std::size_t edit_number = 4, edit_head = edit_number + 8;
 
 ComparisonEdited refused(std::string problem, std::string fix) {
@@ -61,18 +61,16 @@ Advice cannot_play(const HostFilter& filter, const HostSlotHead& slot) {
 }
 
 // The slot of `bank` to compare with `playing`, or to play where that is none:
-// the first that can play, or the first.
+// the uncorrected reference, or the first, of those that can play, if any can.
 std::uint32_t next_slot(const HostFilter& filter, const HostBank& bank,
                         std::optional<std::uint32_t> playing) {
-    const HostSlot* first = nullptr;
-    for (const auto& slot : bank.slots) {
-        if (slot.letter == playing)
-            continue;
-        if (cannot_play(filter, slot).empty())
-            return slot.letter;
-        first = first ? first : &slot;
-    }
-    return first->letter;
+    const auto worth = [&](const HostSlot& slot) {
+        return slot.letter == playing               ? 0
+               : !cannot_play(filter, slot).empty() ? 1
+               : slot.reference                     ? 3
+                                                    : 2;
+    };
+    return std::ranges::max_element(bank.slots, {}, worth)->letter; // The first of the best.
 }
 
 // What `level` is matched to.
@@ -167,12 +165,13 @@ ComparisonEdited beside_no_filter(const HostFilter& filter) {
     HostSlot none;
     none.kind = HostSlotHead::Kind::no_filter;
     auto preset = filter.accepted().preset;
-    if (const auto* other = filter.partner()) {
-        none.letter = other->letter;
-        std::erase_if(bank.slots, [&](const HostSlot& s) { return s.letter == none.letter; });
-    } else {
-        none.letter = bank.playing == 0 ? 1 : 0;
-        bank.partner = none.letter;
+    const auto free = first_free_slot(bank.slots);
+    if (!free)
+        return refused("Convolver holds eight filters to compare already, its most",
+                       "Remove one first, then compare with No filter.");
+    none.letter = *free;
+    bank.partner = none.letter;
+    if (!filter.partner()) {
         bank.match_levels = true;
         if (auto& first = bank.slots.front(); first.name.empty() && !preset.empty()) {
             first.name = std::exchange(preset, {});
@@ -326,7 +325,8 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
     if (!filter.partner())
         return gone();
     // Two versions of a file have no name, mark or other filter of their own.
-    if (filter.versions() && (edit.kind == Kind::rename || edit.kind == Kind::reference))
+    if (filter.versions() &&
+        (edit.kind == Kind::rename || edit.kind == Kind::reference || edit.kind == Kind::compare))
         return gone();
     auto bank = *filter.bank();
     if (edit.kind == Kind::match_levels || edit.kind == Kind::match_timing) {
@@ -352,6 +352,11 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
         if (auto why = cannot_play(filter, *found); !why.empty())
             return {.refused = std::move(why)};
         bank.partner = std::exchange(bank.playing, edit.letter);
+        return holding(std::move(bank), preset);
+    case Kind::compare:
+        if (edit.letter == bank.playing || edit.letter == *bank.partner)
+            return {};
+        bank.partner = edit.letter;
         return holding(std::move(bank), preset);
     case Kind::rename: {
         if (found->kind == HostSlotHead::Kind::no_filter)

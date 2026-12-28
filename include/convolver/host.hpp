@@ -214,6 +214,8 @@ bool host_may_choose(const HostBankHead&, std::uint32_t letter) noexcept;
 struct HostBank : HostBankHead {
     std::vector<HostSlot> slots{}; // 1 to max_bank_slots, in letter order.
 };
+// The first letter no slot has, from 0; none for a bank that is full.
+std::optional<std::uint32_t> first_free_slot(const std::vector<HostSlot>&) noexcept;
 // EDGE-4 (jrp, 26 December 2026): a blind comparison of the two filters held, in
 // rounds that each end with the side the user prefers or with none. Only for as
 // long as the instance holds the same two: never saved.
@@ -1227,6 +1229,12 @@ class HostFilter {
     std::uint32_t shown_number() const noexcept {
         return comparison_.before.value_or(playing_number());
     }
+    // EDGE-4: a window shows the one that plays second, right of its partner. A
+    // filter keeps its side whichever plays; one that comes in from the rest of
+    // a bank has the side of the one it replaces.
+    bool plays_second() const noexcept {
+        return plays_second_;
+    }
     // The filter Filter Slot knows by `number`; null for none.
     const HostSlotHead* numbered_slot(std::uint32_t number) const noexcept;
     // EDGE-4: whether the host's own controls may switch the bank on `host`:
@@ -1710,6 +1718,9 @@ class HostFilter {
     std::optional<HeldFilter> partner_;
     std::vector<HeldFilter> others_; // In letter order; only with a partner.
     HostBankHead comparison_;
+    bool second_side(std::uint32_t was, std::uint32_t beside, std::uint32_t now,
+                     std::uint32_t other) const noexcept;
+    bool plays_second_ = false; // Only with a partner.
     // Of versions(): Match levels was off at some moment of the comparison.
     bool unmatched_ = false;
     std::optional<HostBlind> blind_;

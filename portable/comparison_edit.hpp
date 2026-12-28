@@ -25,6 +25,7 @@ struct ComparisonEdit {
         clear_matching, // A filter alone: its own offset goes, into Gain if it can.
         no_filter,      // Compare with No filter.
         put_back,       // HostFilter::put_back()
+        compare,        // `letter` is the one beside the one that plays.
         // A blind comparison (HostFilter::blind()), during which `letter` of a
         // play is 0 for the side called 1 and 1 for the one called 2, and only
         // that and these are taken.

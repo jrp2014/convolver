@@ -3222,7 +3222,7 @@ void compared() {
     require(script.last("settings ").ends_with(" says=Loaded quiet.wav. Click A or B to hear it."),
             "what is said of a second filter: " + script.last("settings "));
     line("menu ",
-         "Replace This Filter…|Compare With Another Filter…|Compare With No Filter|Rename A…|"
+         "Replace This Filter…|Add Filter to Compare…|Compare With No Filter|Rename A…|"
          "Mark A as Uncorrected Reference|Remove A · room one.wav|Remove B · quiet.wav",
          "the menu of a pair");
     const int dirty = static_cast<int>(plug.handler.dirty);
@@ -3262,6 +3262,37 @@ void compared() {
          "after a removal");
     reach("put-back");
     require(plug.c.report()->comparison.active, "Put Back");
+    shut(view, host);
+}
+
+// With a third filter the menu says which is beside the one that plays.
+void compared_among() {
+    const Files files;
+    const fs::path quiet = files.folder / "quiet.wav", third = files.folder / "third.wav";
+    fs::copy_file(files.good, quiet);
+    fs::copy_file(files.good, third);
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    require(plug.c.load_file(files.good.string()), "the first filter");
+    for (const auto& path : {quiet, third})
+        require(plug.c.load_file(path.string(), convolver::FileLoad::beside), "one more");
+    Scripted script("hello\nshown\nexpect summary\ncompared Play C\nnote three\ngate chosen\n"
+                    "act item 3\ncompared Play B\nnote chosen\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted three", 1, turn);
+    require(script.last("menu ") ==
+                "menu Replace This Filter…|Add Filter to Compare…|Compare With No Filter|"
+                "Compare With B · quiet.wav|Rename A…|Mark A as Uncorrected Reference|"
+                "Remove A · room one.wav|Remove C · third.wav",
+            "the menu of three: " + script.last("menu "));
+    script.open("chosen");
+    script.wait_for("noted chosen", 1, turn);
+    const auto c = plug.c.report()->comparison;
+    require(c.sides[0].plays && c.sides[1].letter == 1 && c.others.size() == 1 &&
+                c.others[0].title == "third.wav",
+            "B did not come beside A");
     shut(view, host);
 }
 
@@ -3594,6 +3625,7 @@ const std::map<std::string, void (*)()> cases{
     {"press-removes-view", press_removes_view},
     {"compared", compared},
     {"compared-asks", compared_asks},
+    {"compared-among", compared_among},
     {"compared-ends", compared_ends},
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},

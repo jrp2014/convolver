@@ -10,6 +10,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace convolver;
@@ -207,6 +208,111 @@ void menu() {
     require(item(comparison_items(f), "Clear Matching").does == Does::ask_first, "asks first");
     require(clear_question(f).text.find("6.0 dB louder") != std::string::npos,
             clear_question(f).text);
+}
+
+// A bank: A plays beside B, and the others wait.
+HostWindowFacts bank_of(std::size_t held) {
+    auto f = two();
+    for (std::size_t letter = 2; letter < held; ++letter)
+        f.comparison.others.push_back(
+            {.letter = letter, .title = std::to_string(letter + 1) + ".wav"});
+    return f;
+}
+void a_bank() {
+    require(!comparison_content(two(), {}, 48000).compare_with.shown, "with two");
+    auto f = bank_of(4);
+    auto& c = f.comparison;
+    c.filters = 7;
+    c.others[0].unavailable = "For 44100 Hz.";
+    auto with = comparison_content(f, {}, 48000).compare_with;
+    require(with.shown && with.choices.size() == 3, "all but the one that plays");
+    same(with.spoken, "Compare with, now B · two.wav");
+    same(with.choices[0].title, "B · two.wav");
+    same(with.choices[1].title, "C · 3.wav (cannot play here)");
+    same(with.choices[1].help, "For 44100 Hz.");
+    same(with.choices[2].title, "D · 4.wav");
+    require(with.choices[0].checked && !with.choices[1].checked && !with.choices[2].checked &&
+                with.choices[2].edit == ComparisonEdit{Kind::compare, 3, false, {}, 7},
+            "what is there now, and what D does");
+    // By letter, whichever plays.
+    std::swap(c.sides[0].letter, c.others[1].letter);
+    c.sides[1].plays = std::exchange(c.sides[0].plays, false);
+    with = comparison_content(f, {}, 48000).compare_with;
+    same(with.choices[0].title, "A · 4.wav");
+    same(with.choices[2].title, "D · one.wav");
+    require(with.choices[2].checked, "the one beside");
+    c.versions = true;
+    require(!comparison_content(f, {}, 48000).compare_with.shown, "with Before and Now");
+    c.versions = false;
+    c.blind = true;
+    require(!comparison_content(f, {}, 48000).compare_with.shown, "in a blind comparison");
+
+    // The reference is one of them, and only what plays is matched to one.
+    f = bank_of(3);
+    f.comparison.others[0].reference = true;
+    f.comparison.sides[1].silent = true;
+    auto content = comparison_content(f, {}, 48000);
+    same(content.question, "Which correction do you prefer?");
+    same(content.sides[0].detail, "matched −1.1 dB");
+    require(content.sides[0].help.find("the quietest one") != std::string::npos,
+            content.sides[0].help);
+    f.comparison.others[0].silent = true;
+    same(comparison_content(f, {}, 48000).sides[0].detail, "plays at −4.1 dB");
+}
+void menu_of_a_bank() {
+    auto f = bank_of(3);
+    auto items = comparison_items(f);
+    require(item(items, "Add Filter to Compare…").enabled &&
+                item(items, "Add Filter to Compare…").does == Does::choose_file &&
+                item(items, "Compare With No Filter").enabled,
+            "one more");
+    require(std::ranges::none_of(items, [](const auto& i) { return i.edit.kind == Kind::compare; }),
+            "said twice in a window with the button");
+    items = comparison_items(f, true);
+    require(item(items, "Compare With C · 3.wav").edit ==
+                ComparisonEdit{Kind::compare, 2, false, {}},
+            "a window without the button");
+    require(std::ranges::none_of(
+                items, [](const auto& i) { return i.title.starts_with("Compare With B"); }),
+            "the one there now");
+    same(item(items, "Remove A · one.wav").help,
+         "B · two.wav plays instead. The others stay, as loud as they are now.");
+    same(item(items, "Remove B · two.wav").help, "The others stay, as loud as they are now.");
+    // C plays instead, where B cannot.
+    f.comparison.sides[1].unavailable = "For 44100 Hz.";
+    require(item(comparison_items(f), "Remove A · one.wav").enabled, "C can play");
+    f.comparison.others[0].unavailable = "For 96000 Hz.";
+    same(item(comparison_items(f), "Remove A · one.wav").help, "For 44100 Hz.");
+    require(!item(comparison_items(f), "Remove A · one.wav").enabled, "none that stays can play");
+    // Eight are the most.
+    f = bank_of(max_bank_slots);
+    items = comparison_items(f);
+    for (const char* title : {"Add Filter to Compare…", "Compare With No Filter"}) {
+        require(!item(items, title).enabled, title);
+        same(item(items, title).help,
+             "Eight filters are held already, the most. Remove one first.");
+    }
+    f.comparison.others.back().none = true;
+    require(item(comparison_items(f), "Compare With No Filter").enabled, "it is held already");
+}
+void notes_of_a_bank() {
+    ComparisonNote n;
+    n.read({});
+    auto f = two();
+    f.comparison.host_switches = true;
+    n.read(f);
+    same(n.text(), "Click A or B to hear it. A now plays 1.1 dB lower, to match B.");
+    same(n.whole(), n.text() + " The host can switch them too, with Filter Slot.");
+    n.read(bank_of(3));
+    same(n.text(), "3 filters are held. Press Compare with… to choose which to hear next.");
+    same(n.whole(), n.text());
+    n.read(bank_of(3));
+    require(!n.text().empty(), "gone before it was read");
+    n.read(two()); // One removed: nothing more to choose from.
+    same(n.text(), "");
+    ComparisonNote restored;
+    restored.read(bank_of(4));
+    same(restored.text(), "");
 }
 
 // EDGE-4: a file and the version before it, which Auto-Reload kept.
@@ -417,6 +523,9 @@ int main(int argc, char** argv) {
                                                        {"timing", timing},
                                                        {"note", note},
                                                        {"menu", menu},
+                                                       {"a_bank", a_bank},
+                                                       {"menu_of_a_bank", menu_of_a_bank},
+                                                       {"notes_of_a_bank", notes_of_a_bank},
                                                        {"versions", versions},
                                                        {"names_and_notes", names_and_notes},
                                                        {"blind_rounds", blind_rounds}},

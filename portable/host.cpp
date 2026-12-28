@@ -747,6 +747,12 @@ std::uint32_t slot_number(const HostBankHead& head, std::uint32_t letter) noexce
     }
     return letter == places[0] ? places[1] : letter == places[1] ? places[0] : letter;
 }
+std::optional<std::uint32_t> first_free_slot(const std::vector<HostSlot>& slots) noexcept {
+    for (std::uint32_t letter = 0; letter < max_bank_slots; ++letter)
+        if (std::ranges::find(slots, letter, &HostSlot::letter) == slots.end())
+            return letter;
+    return std::nullopt;
+}
 bool host_may_choose(const HostBankHead& head, std::uint32_t letter) noexcept {
     return head.blind ? !head.before && std::ranges::find(*head.blind, letter) != head.blind->end()
                       : letter != head.before;
@@ -792,45 +798,59 @@ bool HostFilter::follow(const HostProcessor* processor, const std::optional<Host
     return moved;
 }
 
+// Whether the filter that plays is the second side once `now` plays beside
+// `other`, where `was` played beside `beside`: a filter that stays keeps its
+// side, whichever of the two it is.
+bool HostFilter::second_side(std::uint32_t was, std::uint32_t beside, std::uint32_t now,
+                             std::uint32_t other) const noexcept {
+    if (now == was || other == beside)
+        return plays_second_;
+    return now == beside || other == was ? !plays_second_ : now > other;
+}
+
 bool HostFilter::follow_slots(std::size_t playing, std::optional<std::size_t> compared,
                               const std::optional<HostLayout>& host) noexcept {
     if (!partner_)
         return false;
-    const auto find = [&](std::size_t number) -> HeldFilter* {
-        const auto letter = slot_number(comparison_, static_cast<std::uint32_t>(number));
+    const auto letter_of = [&](std::size_t number) { // Before anything moves.
+        return slot_number(comparison_, static_cast<std::uint32_t>(number));
+    };
+    const auto next = letter_of(playing), second = letter_of(compared.value_or(playing));
+    const auto find = [&](std::uint32_t letter) -> HeldFilter* {
         for (auto& other : others_)
             if (other.slot.letter == letter)
                 return &other;
         return partner_->slot.letter == letter ? &*partner_ : nullptr;
     };
-    auto* const plays = find(playing);
-    auto* const beside = compared ? find(*compared) : nullptr;
+    auto* const plays = find(next);
+    auto* const beside = compared ? find(second) : nullptr;
     const bool moves = plays != nullptr;
     if (!moves && (!beside || beside == &*partner_))
         return false;
     if (moves) {
         try {
             // All that may fail comes first.
-            auto next = plays->from, before = accepted_;
+            auto from = plays->from, before = accepted_;
             // The comparison's own name stays with what plays.
-            next.preset = accepted_.preset;
-            if (next.source == HostFilterSource::file && !next.preset.empty() && next.name.empty())
-                next.name = plays->slot.source;
+            from.preset = accepted_.preset;
+            if (from.source == HostFilterSource::file && !from.preset.empty() && from.name.empty())
+                from.name = plays->slot.source;
             auto notice =
                 host ? filter_notice(*plays->chosen.filter, *host, plays->chosen.silent) : Advice{};
             held_.unsuited = start_failure_ ? start_failure_->message : Advice{};
             start_failure_.reset();
             held_.from = std::move(before);
-            accepted_ = std::move(next);
+            accepted_ = std::move(from);
             notice_ = std::move(notice);
         } catch (...) {
             return false;
         }
+        plays_second_ = second_side(held_.slot.letter, partner_->slot.letter, next, second);
         std::swap(held_, *plays);
     }
     comparison_.playing = held_.slot.letter;
     // The one that played is where the new one was, perhaps not beside it.
-    if (auto* const other = compared ? find(*compared) : nullptr; other && other != &*partner_)
+    if (auto* const other = compared ? find(second) : nullptr; other && other != &*partner_)
         std::swap(*partner_, *other);
     comparison_.partner = partner_->slot.letter;
     try {
@@ -1107,12 +1127,11 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     if (request.aligned)
         s.offset_db = 0; // In its Gain already.
     const bool pair = (partner_ && !ends) || request.beside || begins;
-    const auto free = held_.slot.letter == 0 ? 1U : 0U;
-    s.letter = ends              ? *comparison_.before
-               : begins          ? free
-               : !request.beside ? held_.slot.letter
-               : partner_        ? partner_->slot.letter
-                                 : free;
+    s.letter = ends ? *comparison_.before
+               : begins || (request.beside && !keeps)
+                   ? *first_free_slot(this->bank()->slots) // load() refuses a ninth.
+               : request.beside ? partner_->slot.letter
+                                : held_.slot.letter;
     auto file = request;
     file.preset = storable_preset_name(state.preset_name) ? state.preset_name : std::string();
     s.source = slot_source_name(filter_file_name(file));
@@ -1163,6 +1182,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     auto bank = std::make_shared<HostBank>();
     if (pair)
         bank->slots = this->bank()->slots;
+    if (request.beside)
+        head.partner = s.letter;
     if (!partner_ && pair) {
         head.partner = s.letter;
         if (begins) {
@@ -1703,6 +1724,11 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                                "filters at most",
                     .fix = "Keep one of the versions first, then compare with another filter."},
                    request, nullptr, std::nullopt);
+        if (request.beside && others_.size() + 2 >= max_bank_slots)
+            refuse(HostFailureKind::filter_file,
+                   {.problem = "Convolver holds eight filters to compare already, its most",
+                    .fix = "Remove one first, then add another."},
+                   request, nullptr, std::nullopt);
         const auto check_channels = [&](const Configuration* one, const HostList* list) {
             if (one &&
                 (!one->input_channels || !one->output_channels ||
@@ -2226,6 +2252,14 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         awaiting_ = accepted.chosen.filter && request.kind == HostRequestKind::chosen_file &&
                     check == HostLoadCheck::keep_until_suited;
     const bool compared_versions = versions(), unmatched = compared_versions && unmatched_;
+    if (partner) {
+        const auto was = held_.slot.letter, now = accepted.slot.letter;
+        const auto beside = partner_ ? partner_->slot.letter : was;
+        const auto other = partner->slot.letter;
+        const bool goes_on = partner_ && (edited || request.beside ||
+                                          std::minmax(was, beside) == std::minmax(now, other));
+        plays_second_ = goes_on ? second_side(was, beside, now, other) : now > other;
+    }
     held_ = std::move(accepted);
     partner_ = std::move(partner);
     others_ = std::move(others);

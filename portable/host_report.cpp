@@ -1022,11 +1022,16 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     if (to.versions)
         to.changed_at =
             version_names(filter.version_before().changed, filter.version_now().changed).now_time;
+    const auto unavailable = [&](const HostSlotHead& slot, const Advice& unsuited) {
+        return no_filter(slot)
+                   ? no_filter_reason(filter,
+                                      unsuited.empty() ? filter.no_filter_refusal() : unsuited)
+                   : detail::as_sentence(unsuited.problem);
+    };
     auto titles = compared_titles(filter);
     for (std::size_t i = 0; i < 2; ++i) {
         const auto& slot = i ? *other : plays;
-        const bool first =
-            to.versions ? slot.letter == before : (plays.letter < other->letter) == (i == 0);
+        const bool first = to.versions ? slot.letter == before : filter.plays_second() == (i == 1);
         auto& side = to.sides[first ? 0 : 1];
         side.letter = slot.letter;
         side.none = no_filter(slot);
@@ -1042,11 +1047,17 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
             side.later_ms = std::abs(*lag);
         if (to.match_timing && slot.delay_ms > 0)
             side.delay_ms = slot.delay_ms;
-        const auto unsuited = i ? filter.partner_unsuited() : Advice{};
-        side.unavailable =
-            side.none
-                ? no_filter_reason(filter, unsuited.empty() ? filter.no_filter_refusal() : unsuited)
-                : detail::as_sentence(unsuited.problem);
+        side.unavailable = unavailable(slot, i ? filter.partner_unsuited() : Advice{});
+    }
+    to.host_switches = !to.versions && facts.host && filter.host_switching(*facts.host).on;
+    for (std::size_t i = 0; i < filter.others(); ++i) {
+        const auto& slot = filter.other(i);
+        to.others.push_back({.letter = slot.letter,
+                             .title = held_title(filter, slot),
+                             .none = no_filter(slot),
+                             .reference = slot.reference,
+                             .silent = !levels[i + 2].level_db,
+                             .unavailable = unavailable(slot, filter.unsuited(slot.letter))});
     }
 }
 // Which instance this is, in which program.

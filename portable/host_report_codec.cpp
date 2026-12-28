@@ -121,6 +121,18 @@ class ReportWriter {
         }
         return true;
     }
+    bool others(const std::vector<HostOther>& list) {
+        number(list.size());
+        for (const auto& o : list) {
+            number(o.letter);
+            text(o.title);
+            flag(o.none);
+            flag(o.reference);
+            flag(o.silent);
+            text(o.unavailable);
+        }
+        return true;
+    }
     bool pairs(const std::vector<std::pair<std::string, std::string>>& list) {
         number(list.size());
         for (const auto& [label, value] : list) {
@@ -283,6 +295,16 @@ class ReportReader {
                    flag(r.plays);
         });
     }
+    bool others(std::vector<HostOther>& list) {
+        std::uint64_t n = 0;
+        if (!number(n) || n > max_bank_slots - 2)
+            return false;
+        list.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(list, [&](HostOther& o) {
+            return number(o.letter) && o.letter < max_bank_slots && text(o.title) && flag(o.none) &&
+                   flag(o.reference) && flag(o.silent) && text(o.unavailable);
+        });
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -315,13 +337,13 @@ template <class Io, class Comparison> bool comparison_io(Io& io, Comparison& c) 
                                           io.decibels(s.later_ms) && io.decibels(s.delay_ms) &&
                                           io.text(s.unavailable) && io.number(s.was) && s.was <= 2;
                                }) &&
-           io.flag(c.match_levels) && io.flag(c.match_timing) && io.flag(c.versions) &&
-           io.text(c.changed_at) && io.flag(c.newer) && io.text(c.kept_title) &&
-           io.text(c.newer_at) && io.flag(c.can_compare) && io.text(c.no_filter_refused) &&
-           io.text(c.reference_refused) && io.text(c.put_back) && io.decibels(c.own_offset_db) &&
-           io.flag(c.clearing_is_louder) && io.text(c.blind_refused) && io.text(c.revealed) &&
-           io.text(c.revealed_whole) && io.flag(c.blind) && io.flag(c.answered) &&
-           io.number(c.rounds);
+           io.others(c.others) && io.flag(c.host_switches) && io.flag(c.match_levels) &&
+           io.flag(c.match_timing) && io.flag(c.versions) && io.text(c.changed_at) &&
+           io.flag(c.newer) && io.text(c.kept_title) && io.text(c.newer_at) &&
+           io.flag(c.can_compare) && io.text(c.no_filter_refused) && io.text(c.reference_refused) &&
+           io.text(c.put_back) && io.decibels(c.own_offset_db) && io.flag(c.clearing_is_louder) &&
+           io.text(c.blind_refused) && io.text(c.revealed) && io.text(c.revealed_whole) &&
+           io.flag(c.blind) && io.flag(c.answered) && io.number(c.rounds);
 }
 // Every field, in one order, for either class. Report is HostReport or
 // const HostReport.
