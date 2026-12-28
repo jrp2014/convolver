@@ -684,19 +684,19 @@ void summaries() {
 void statuses() {
     using convolver::HostStatus;
     const struct {
-        HostStatus status;
         const char* word;
+        HostStatus status;
         Mark mark;
         Tone tone;
     } all[] = {
-        {HostStatus::active, "Active", Mark::active, Tone::positive},
-        {HostStatus::load_failed, "Load failed", Mark::failed, Tone::failure},
-        {HostStatus::unchecked, "Waiting for host", Mark::waiting, Tone::plain},
-        {HostStatus::mismatch, "Mismatch", Mark::waiting, Tone::warning},
-        {HostStatus::fault, "Audio fault", Mark::fault, Tone::warning},
-        {HostStatus::silent, "Silent", Mark::fault, Tone::warning},
-        {HostStatus::bypassed, "Bypassed", Mark::bypassed, Tone::plain},
-        {HostStatus::no_filter, "No filter", Mark::empty, Tone::plain},
+        {"Active", HostStatus::active, Mark::active, Tone::positive},
+        {"Load failed", HostStatus::load_failed, Mark::failed, Tone::failure},
+        {"Waiting for host", HostStatus::unchecked, Mark::waiting, Tone::plain},
+        {"Mismatch", HostStatus::mismatch, Mark::waiting, Tone::warning},
+        {"Audio fault", HostStatus::fault, Mark::fault, Tone::warning},
+        {"Silent", HostStatus::silent, Mark::fault, Tone::warning},
+        {"Bypassed", HostStatus::bypassed, Mark::bypassed, Tone::plain},
+        {"No filter", HostStatus::no_filter, Mark::empty, Tone::plain},
     };
     convolver::HostReport report;
     for (const auto& one : all) {
