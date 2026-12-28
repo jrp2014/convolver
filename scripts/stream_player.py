@@ -16,6 +16,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+WINDOWS = sys.platform == 'win32'
+ENGINE = Path('build/Release/convolver-stream.exe' if WINDOWS else 'build/convolver-stream')
 MAX_REQUEST = 32768  # max_control_request in portable/stream_control.hpp.
 PAGE = b"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -26,13 +28,22 @@ form{display:grid;grid-template-columns:minmax(0,1fr);gap:1em;padding:1.4em;back
 label{display:flex;align-items:center;justify-content:space-between;gap:1em}
 select,input,button{font:inherit;max-width:65%;padding:.35em}
 button{background:#15584e;color:white;border:0;border-radius:.3em;padding:.65em}
+button:disabled{opacity:.45}#pair{margin-bottom:1em;background:white}
+#pair p{display:flex;gap:.5em;align-items:center;margin:.4em 0}
+#pair span{flex:1}
 fieldset{min-width:0;border:1px solid #9db3ad;border-radius:.4em;overflow-x:auto}
 table{width:100%;text-align:center}th{font-weight:normal;font-size:.85em}td input{max-width:5em}
 #message{color:#8a3212}output{display:block;white-space:pre-line}
 </style>
 <h1>Convolver stream</h1>
+<fieldset id="pair" hidden><legend>Compare, at once</legend>
+<p><span id="nameA"></span><button id="playA">Play A</button><button id="removeA">Remove A</button></p>
+<p><span id="nameB"></span><button id="playB">Play B</button><button id="removeB">Remove B</button></p>
+<label>Match levels <input id="match" type="checkbox"></label></fieldset>
 <form id="settings">
 <label>Load filter <select id="load"><option value="">Keep current</option></select></label>
+<label>Load it <select id="into"><option value="">in place of the one playing</option>
+<option value="beside">beside it, to compare</option></select></label>
 <label>Gain mode <select id="mode"><option>manual</option><option>estimated</option>
 <option>clip-safe</option></select></label>
 <label>Manual gain (dB) <input id="gain" type="number" min="-100" max="24" step="any" value="0" required></label>
@@ -41,11 +52,11 @@ table{width:100%;text-align:center}th{font-weight:normal;font-size:.85em}td inpu
 <label>Never play unfiltered sound <input id="never" type="checkbox"></label>
 <fieldset><legend>Outputs, after the filter</legend><table><thead><tr><th></th><th>Trim (dB)</th>
 <th>Delay (ms)</th><th>Invert</th><th>Mute</th><th>Solo</th></tr></thead><tbody id="outputs"></tbody></table></fieldset>
-<button disabled>Apply together</button></form>
+<button id="apply" disabled>Apply together</button></form>
 <p id="message" role="status"></p><output id="state" aria-live="off"></output>
 <script>
 const el=id=>document.getElementById(id), key=location.hash.slice(1);
-let shown=-1, mine=-1, busy=false, names=[];
+let shown=-1, mine=-1, removal=-1, playing='A', busy=false, names=[];
 async function command(data){
  const r=await fetch('/control',{method:'POST',
  headers:{'Content-Type':'application/json','X-Control':key},body:JSON.stringify(data)});
@@ -71,6 +82,17 @@ const rows=()=>[...el('outputs').rows].map(row=>Object.fromEntries([...row.query
 const inWords=s=>s.outputs.map((o,i)=>[o.muted&&'muted',o.trim_db&&o.trim_db+' dB',o.delay_ms&&o.delay_ms+' ms',
  o.inverted&&'inverted',s.soloed.includes(i)&&'soloed'].filter(Boolean).join(', '))
  .map((text,i)=>text&&'Out '+(i+1)+': '+text).filter(Boolean).join('; ');
+const signed=x=>(x>0?'+':'')+x.toFixed(1)+' dB';
+function showPair(s){
+ playing=s.playing;el('pair').hidden=!(s.slots.A&&s.slots.B);el('match').checked=s.match_levels;
+ for(const slot of ['A','B']){
+  const f=s.slots[slot];if(!f)continue;
+  const now=slot!==s.playing?'':s.waiting_frames?' (gets ready)':' (playing)';
+  el('name'+slot).textContent=slot+': '+names[f.filter]+', '+(f.plays_at_db===null?'silent':signed(f.plays_at_db))+
+   (f.matched_db<0?', of it '+signed(f.matched_db)+' to match':'')+now;
+  el('play'+slot).disabled=s.pending||slot===s.playing;el('remove'+slot).disabled=s.pending;
+ }
+}
 async function refresh(){
  if(busy)return;
  busy=true;
@@ -85,8 +107,10 @@ async function refresh(){
    s.outputs.forEach((o,i)=>addOutput(o,i,s.soloed.includes(i)));el('never').checked=s.never_unfiltered;
    el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;
   }
+  // The filter kept takes over the level it was compared at, in Gain.
+  if(!s.pending && s.revision===removal){el('gain').value=s.gain_db;el('mode').value=s.gain_mode}
   if(!s.pending)shown=s.revision;
-  document.querySelector('button').disabled=s.pending;
+  el('apply').disabled=s.pending;showPair(s);
   if(!s.pending && el('message').textContent==='Queued revision '+s.revision)
    el('message').textContent='Applied revision '+s.revision;
   const db=x=>x>0?(20*Math.log10(x)).toFixed(1):'-inf';
@@ -95,9 +119,19 @@ async function refresh(){
     (s.never_unfiltered?' / never unfiltered':''),'Outputs  '+(inWords(s)||'as the filter plays them'),
    'Levels (dBFS)  '+s.levels.map(db).join('   '),'Peak holds (dBFS)  '+s.peaks.map(db).join('   '),
    s.frames+' frames processed'].join('\\n');
- }catch(e){el('message').textContent=e.message;document.querySelector('button').disabled=true}
+ }catch(e){el('message').textContent=e.message;el('apply').disabled=true}
  finally{busy=false}
 }
+async function now(data){
+ try{const s=await command(data);mine=s.queued;if(data.remove)removal=mine;if('load' in data)el('load').value='';
+  el('message').textContent='Queued revision '+mine}
+ catch(e){el('message').textContent=e.message}
+ await refresh();
+}
+for(const slot of ['A','B']){
+ el('play'+slot).onclick=()=>now({play:slot});el('remove'+slot).onclick=()=>now({remove:slot});
+}
+el('match').onchange=()=>now({match_levels:el('match').checked});
 el('settings').onsubmit=async event=>{
  event.preventDefault();
  const data={gain_db:+el('gain').value,gain_mode:el('mode').value,mix:el('mix').value/100,bypass:el('bypass').checked,
@@ -105,9 +139,8 @@ el('settings').onsubmit=async event=>{
  data.outputs.forEach((o,i)=>{if(o.soloed)data.soloed.push(i);delete o.soloed;
   for(const name in o)if(!o[name])delete o[name]});
  if(el('load').value!=='')data.load=+el('load').value;
- try{const s=await command(data);mine=s.queued;el('message').textContent='Queued revision '+mine;el('load').value=''}
- catch(e){el('message').textContent=e.message}
- await refresh();
+ if('load' in data&&el('into').value)data.slot=playing==='A'?'B':'A';
+ await now(data);
 };
 refresh();setInterval(refresh,350);
 </script></html>"""
@@ -201,6 +234,16 @@ def controller(client, names):
     return server, f'{origin}/#{token}'
 
 
+def start(command, child, **streams):
+    """Start the player, which inherits the socket `child` and `streams`."""
+    if not WINDOWS:
+        return subprocess.Popen(command, pass_fds=(child.fileno(),), **streams)
+    # Only the handles named here, and those of `streams`, are inherited.
+    child.set_inheritable(True)
+    only = subprocess.STARTUPINFO(lpAttributeList={'handle_list': [child.fileno()]})
+    return subprocess.Popen(command, startupinfo=only, **streams)
+
+
 def wait_for(player):
     """Wait for the player to end, looking up every half second. Python raises
     KeyboardInterrupt only when its main thread runs again, and a Ctrl-C sent
@@ -216,27 +259,28 @@ def wait_for(player):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--engine', type=Path, default=Path('build/convolver-stream'))
+    parser.add_argument('--engine', type=Path, default=ENGINE)
     parser.add_argument('rate', type=int)
     parser.add_argument('inputs', type=int)
     parser.add_argument('outputs', type=int)
     parser.add_argument('filters', nargs='+', type=Path)
     args = parser.parse_args()
-    if sys.stdin.isatty() or sys.stdout.isatty():
+    # On Windows isatty() is true for the NUL device as well; the player
+    # itself refuses a console there.
+    if not WINDOWS and (sys.stdin.isatty() or sys.stdout.isatty()):
         parser.error('Pipe raw float32 PCM into stdin and redirect stdout to a PCM consumer')
     parent, child = socket.socketpair()
     with parent, child:
-        fd = child.fileno()
         command = [
             args.engine.resolve(),
             '--control-fd',
-            str(fd),
+            str(child.fileno()),
             str(args.rate),
             str(args.inputs),
             str(args.outputs),
             *args.filters,
         ]
-        with subprocess.Popen(command, pass_fds=(fd,)) as player:
+        with start(command, child, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr) as player:
             child.close()
             try:
                 client = Client(parent)

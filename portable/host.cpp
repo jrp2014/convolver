@@ -3,6 +3,7 @@
 #include "advice.hpp"
 #include "attenuation.hpp"
 #include "comparison.hpp"
+#include "comparison_edit.hpp"
 #include "convolver_identities.hpp"
 #include "decimal_text.hpp"
 #include "figure_cache.hpp"
@@ -1010,7 +1011,6 @@ std::optional<double> HostFilter::partner_lag_ms() const noexcept {
 std::array<HostSideLevel, 2> HostFilter::levels(const HostSettings& settings,
                                                 std::size_t inputs) const noexcept {
     std::array<HostSideLevel, 2> levels;
-    std::array<std::optional<double>, 2> heard; // Without matching.
     for (std::size_t i = 0; i < 2; ++i) {
         const auto* held = i ? (partner_ ? &*partner_ : nullptr) : &held_;
         if (!held || !held->chosen.filter)
@@ -1020,12 +1020,9 @@ std::array<HostSideLevel, 2> HostFilter::levels(const HostSettings& settings,
             held->none() ? std::optional(0.) : applied_gain_db(settings, held->chosen.gains);
         l.offset_db = held->slot.offset_db;
         l.level_db = level_db(*held, inputs);
-        if (l.level_db && l.gain_db)
-            heard[i] = *l.level_db + *l.gain_db + l.offset_db;
     }
-    // As HostProcessor's matched().
-    if (comparison_.match_levels && heard[0] && heard[1])
-        levels[*heard[0] > *heard[1] ? 0 : 1].match_db = -std::abs(*heard[0] - *heard[1]);
+    if (comparison_.match_levels)
+        match_sides(levels);
     return levels;
 }
 

@@ -197,6 +197,8 @@ PLATFORM_FILES = (
     'portable/doctor_main.cpp',  # Windows: Convolver Doctor's window (DIAG-51).
     'portable/doctor_windows.cpp',
     'portable/doctor_windows.hpp',
+    'portable/stream_channel_windows.cpp',  # Windows: convolver-stream's control socket (EDGE-21).
+    'portable/stream_channel_posix.cpp',  # macOS and Linux: the same.
     'plugins/vst3/editor.mm',  # macOS window.
     'plugins/vst3/editor_win.cpp',  # Windows window.
     'plugins/vst3/editor_win.hpp',
