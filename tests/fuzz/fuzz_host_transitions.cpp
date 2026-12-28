@@ -124,7 +124,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     HostFilter accepted(8);
     std::optional<HostProcessor> processor;
-    std::optional<HostState> last; // The state loaded last, to restore again.
+    std::optional<HostState> last; // The state last saved, to restore again.
     // An empty instance plays its input, as an adapter starts one.
     processor.emplace(unfiltered_playback(host, false, true), block, settings);
     const auto install = [&](const HostPlayback& p) {
@@ -134,7 +134,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const auto load = [&](HostState state, HostRequestKind kind = HostRequestKind::restore,
                           bool beside = false) {
         try {
-            auto copy = state;
             HostRequest request;
             request.kind = kind;
             request.reloaded = kind == HostRequestKind::chosen_file && size % 2;
@@ -142,16 +141,19 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             if (kind == HostRequestKind::edited)
                 request.before = settings;
             accepted.load(std::move(state), host, install, request, &*processor);
-            last = std::move(copy);
         } catch (const std::exception&) {
             // Refused: the filter that played plays on.
             return;
         }
         // What is accepted can be saved, and is saved the same once reopened.
         const auto saved = encode_host_state(accepted.snapshot().view());
-        const auto reopened = decode_host_state(saved);
+        auto reopened = decode_host_state(saved);
         check(encode_host_state(reopened) == saved);
         check(!accepted.partner() == (!reopened.bank || reopened.bank->slots.size() == 1));
+        // What a host restores is what Convolver saved, with the figures it
+        // worked out: the state as first given would have a pair's worked out
+        // again at every restore (TEST-36).
+        last = std::move(reopened);
     };
     // EDGE-4: a pair as a project holds one: each filter new, or one of those
     // held now, in any two slots.
