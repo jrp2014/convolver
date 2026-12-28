@@ -1247,6 +1247,8 @@ struct HostProcessor::Impl {
         Prepared* kept = nullptr;
         auto** last = &kept;
         std::uint64_t lost = 0;
+        bool settings_of_all = false, lost_unknown = false;
+        std::optional<HostSettings> lost_settings;
         for (auto* p = pending.exchange(nullptr); p;) {
             auto* const next = std::exchange(p->with, nullptr);
             const bool goes = gone >> p->place & 1;
@@ -1263,6 +1265,11 @@ struct HostProcessor::Impl {
                 }
             }
             if (goes) {
+                if (!heir && p->for_all) {
+                    settings_of_all = true;
+                    lost_settings = p->settings;
+                    lost_unknown = p->unknown_settings;
+                }
                 delete p;
                 ++lost;
             } else {
@@ -1270,6 +1277,12 @@ struct HostProcessor::Impl {
                 last = &p->with;
             }
             p = next;
+        }
+        // A bank's settings are for its other filters too.
+        if (settings_of_all && kept && !kept->settings && !kept->unknown_settings) {
+            kept->settings = lost_settings;
+            kept->unknown_settings = lost_unknown;
+            kept->for_all = true;
         }
         dropped.store(dropped.load(std::memory_order_relaxed) + lost, std::memory_order_release);
         return kept;

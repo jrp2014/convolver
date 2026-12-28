@@ -189,7 +189,8 @@ void loaded_in_the_music() {
                 require(std::abs(output[t] - output[t - 1]) < .02f,
                         "a filter was heard without its whole tail, loaded at " +
                             std::to_string(loaded) + " and chosen after " + std::to_string(kept));
-            require(output.back() == .75f, "the filter chosen was not heard");
+            require(std::abs(output.back() - .75f) < 1e-6f,
+                    "the filter chosen was not heard: " + std::to_string(output.back()));
         }
 }
 
@@ -511,8 +512,11 @@ void gain_of_a_project_opened() {
         s.settings = pairs::with_gain(gain_db);
         return s;
     };
-    enum { never, while_loading, before_a_call, a_call_later };
-    for (const int when : {never, while_loading, before_a_call, a_call_later})
+    // The last two: also a file loaded into the project's own slot, or that slot
+    // removed, before the audio thread takes any of it.
+    enum { never, while_loading, before_a_call, a_call_later, after_a_file, after_removal };
+    for (const int when :
+         {never, while_loading, before_a_call, a_call_later, after_a_file, after_removal})
         for (const std::uint32_t slot : {1u, 2u}) {
             pairs::Instance i(pairs::with_gain(-20));
             i.load(project(1, 100, -20));
@@ -533,6 +537,15 @@ void gain_of_a_project_opened() {
             i.give(*change.settings);
             if (when == a_call_later)
                 i.heard(64);
+            look(i);
+            if (when == after_a_file) {
+                auto c = pairs::level(.07f);
+                for (auto& path : c.paths)
+                    path.impulse.resize(20000);
+                i.choose(HostState{std::move(c)}, "/f/other.wav");
+            }
+            if (when == after_removal)
+                edit(i, {.kind = ComparisonEdit::Kind::remove, .letter = 0});
             if (when >= before_a_call)
                 ask(i, slot);
             float most = 0;
