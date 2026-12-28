@@ -2723,6 +2723,8 @@ void file_versions(const std::filesystem::path& picture) {
         require(read, says("not read again"));
         settle();
     };
+    // An earlier step can have left another workspace chosen.
+    [shown showWorkspace:0];
     settle();
     save(4, 1);
     require(session.held().versions && status(1).starts_with("✓ Playing Now (") &&

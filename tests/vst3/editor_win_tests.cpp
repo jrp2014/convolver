@@ -4705,6 +4705,8 @@ void file_versions(const fs::path& picture) {
         require(session.c.report()->filter_watched != before, says("not read again"));
         settle();
     };
+    // An earlier step can have left another workspace chosen.
+    show_workspace(shown, convolver::view::Workspace::response);
     settle();
     HWND bar = item(shown, win::workspace_first);
     save(4, 1);
