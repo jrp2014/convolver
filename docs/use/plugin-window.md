@@ -452,8 +452,8 @@ otherwise it has the current layout. From the top, the window has:
       are. **Copied** (or **Copy failed**) then appears for two seconds, at
       the end of the cursor's line or, in Routing, beside **Plot options**,
       and VoiceOver announces the result. Narrator reads **Plot options**
-      again but not the result: it drops what a program says just after a
-      menu closes.
+      again but not the result: it drops what is said just after a menu
+      closes.
   - Words appear directly under the plot only while what you hear differs
     from it: when the plot shows **Filter only**, while Bypass is on, and while Mix lets
     the dry signal through, with the level of each. They also say when some

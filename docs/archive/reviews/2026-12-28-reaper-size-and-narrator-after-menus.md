@@ -4,8 +4,8 @@
 jrp's Windows check of 1.5.0 left two things unexplained
 ([record](2026-12-27-release-evidence-1.5.0.md#windows-by-hand)): scroll bars
 around a small window in REAPER (PLUG-133), and Narrator silent after **Copy
-Data** (VST3-53). Both were looked into without that
-computer; jrp tested Narrator as well.
+Data** (VST3-53). Both were looked into on
+other machines, and jrp then tested Narrator separately.
 
 ## REAPER gives the least size and scrolls it
 
@@ -58,8 +58,7 @@ them from the button instead. Without a menu words were said, but for one try 0.
 after the focus moved.
 
 So two things kept Narrator silent: the focus event was missing, and it drops
-words while it reads the window and control after a menu, whichever program
-the menu belongs to.
+words while it reads the window and control after a menu.
 
 A version that raised the event and held words for 2.5 s was tried at commits
 `8f21a21c` ([run](https://github.com/jrp2014/convolver/actions/runs/52284478730)) and `973aa92c`
@@ -93,10 +92,12 @@ did not make Narrator say it; a focus event could make it read the window's
 and the button's names. A delay of 3 s worked once in the program without
 Convolver's code, too few tries to call any delay safe. With Convolver's
 element the 3 s trial was inconclusive, as input to the virtual machine became
-unreliable. What Narrator does inside was not traced.
+unreliable. What Narrator does inside was not traced, so the precise cause is
+unknown; NVDA and other Windows builds were not tried. For someone who relies
+on Narrator it remains a real gap in the window.
 
 Both sets agree: Convolver sends the notification, and Narrator drops it after
 a menu. jrp chose to record that as Narrator's limitation (PLUG-111) and not
 to add an arbitrary delay, so the hold was taken out before it was merged. The
-focus event stays: with it Narrator reads the button again after a menu,
-where it said nothing before.
+focus event stays: in the test window Narrator then read the button again
+after a menu, where it said nothing before. That was not tried in a host.
