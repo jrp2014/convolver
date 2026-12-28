@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #import "diagnostic_view.h"
+#include "aligned_copy.hpp"
 #include "example_paths.hpp"
 #include "recent_files.hpp"
 #import "view_layout.h"
@@ -394,7 +395,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     BOOL chooseBeside_;                // which is for one to compare with (EDGE-4).
     ComparisonNote comparisonNote_;
     std::vector<ComparisonItem> comparisonItems_; // As the menu lists them.
-    NSOpenPanel* panel_;                          // Its dialog, while one is open.
+    NSSavePanel* panel_;                          // Its dialog, while one is open.
     // Reload: the playing filter's file and the files it was read from
     // (FileWatch in window_model.hpp); timer ticks, for the checks.
     FileWatch watch_;
@@ -1541,7 +1542,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
 // Forgets a pending Choose File… request and closes its dialog.
 - (void)stopChoosing {
     choose_.stop();
-    NSOpenPanel* panel = panel_;
+    NSSavePanel* panel = panel_;
     panel_ = nil;
     [panel cancel:nil];
 }
@@ -1570,6 +1571,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_speakersWorkspace dropTyping];
     [_speakersWorkspace stopAsking];
     [self stopAskingComparison];
+    [self stopAlignedMessage];
 }
 
 - (BOOL)takeHostKey:(NSEvent*)event {
@@ -1713,6 +1715,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     [_speakersWorkspace dropTyping];
     [_speakersWorkspace stopAsking];
     [self stopAskingComparison];
+    [self stopAlignedMessage];
     NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:NSWindowWillCloseNotification object:nil];
     [center removeObserver:self name:NSWindowDidChangeOcclusionStateNotification object:nil];
@@ -2331,6 +2334,7 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
     const NSInteger fixed = [menu indexOfItem:_watchItem] + 1; // The title and the file actions.
     while (menu.numberOfItems > fixed)
         [menu removeItemAtIndex:fixed];
+    [self addAlignedCopy:menu];
     [self addComparison:menu];
     [menu addItem:[NSMenuItem separatorItem]];
     NSArray<NSMenuItem*>* recent = @[];
@@ -2358,6 +2362,101 @@ NSURL* dropped_file(id<NSDraggingInfo> sender) {
                     action:@selector(clearRecent:)
              keyEquivalent:@""]
         .target = self;
+}
+
+// EDGE-20: with what is done to the filter's file, greyed when it cannot be.
+- (void)addAlignedCopy:(NSMenu*)menu {
+    if (!_alignedCopy)
+        return;
+    const auto copy = shown_ ? aligned_copy_item(*shown_) : AlignedCopyItem{};
+    NSMenuItem* item = [menu addItemWithTitle:@(words::save_aligned_copy)
+                                       action:@selector(saveAlignedCopy:)
+                                keyEquivalent:@""];
+    item.target = self;
+    item.toolTip = ns(copy.help);
+    item.enabled = copy.enabled;
+}
+
+// Whether it can be done comes before the file dialog, and whether to use the
+// copy after it.
+- (void)saveAlignedCopy:(id)sender {
+    static_cast<void>(sender);
+    NSWindow* own = self.window;
+    if (!own || !_alignedCopy || !shown_)
+        return;
+    if (const auto why = _alignedCopy(@""); !why.empty()) {
+        [self showAlignedMessage:aligned_copy_refused(why) path:nil];
+        return;
+    }
+    const NSUInteger request = [self startChoosing]; // Ends an earlier sheet.
+    NSString* offered = ns(convolver::aligned_copy_path(shown_->filter_path));
+    NSSavePanel* panel = [NSSavePanel savePanel];
+    panel_ = panel;
+    panel.message = @(words::save_aligned_title);
+    panel.nameFieldStringValue = offered.lastPathComponent;
+    panel.directoryURL = [NSURL fileURLWithPath:offered.stringByDeletingLastPathComponent
+                                    isDirectory:YES];
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self; // As chooseFile:.
+    __weak NSSavePanel* weakPanel = panel;
+    [panel beginSheetModalForWindow:own
+                  completionHandler:^(NSModalResponse response) {
+                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                    NSURL* url = response == NSModalResponseOK ? weakPanel.URL : nil;
+                    if (view)
+                        [view finishSaving:request URL:url];
+                  }];
+}
+
+- (BOOL)finishSaving:(NSUInteger)request URL:(NSURL*)url {
+    if (!choose_.finish(request))
+        return NO; // As finishChoosing.
+    panel_ = nil;
+    if (!url.fileURL || !self.window || !_alignedCopy || !shown_)
+        return NO;
+    const char* chosen = readable_path(url).UTF8String;
+    NSString* path = ns(convolver::named_cfg(chosen ? chosen : ""));
+    const auto why = _alignedCopy(path);
+    [self refresh];
+    [self showAlignedMessage:why.empty() ? aligned_copy_saved(*shown_, path.UTF8String)
+                                         : aligned_copy_refused(why)
+                        path:path];
+    return why.empty();
+}
+
+// A sheet, as Speakers' questions are. The copy at `path` is used when its
+// button is chosen; it is then a filter chosen like any other, which the
+// plug-in recognises.
+- (void)showAlignedMessage:(const AlignedCopyMessage&)message path:(NSString*)path {
+    NSWindow* window = self.window;
+    if (!window || _alignedMessage)
+        return;
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = ns(message.title);
+    alert.informativeText = ns(message.text);
+    const BOOL asks = !message.button.empty();
+    [alert addButtonWithTitle:asks ? ns(message.button) : @(words::ok)];
+    if (asks)
+        [alert addButtonWithTitle:@(words::not_now)].keyEquivalent = @"\033";
+    _alignedMessage = alert;
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* weakSelf = self;
+    __weak NSAlert* asked = alert;
+    [alert beginSheetModalForWindow:window
+                  completionHandler:^(NSModalResponse response) {
+                    CONVOLVER_DIAGNOSTIC_VIEW* view = weakSelf;
+                    // Closed meanwhile (stopAlignedMessage), it is no longer the one.
+                    if (!view || !asked || view->_alignedMessage != asked)
+                        return;
+                    view->_alignedMessage = nil;
+                    if (asks && response == NSAlertFirstButtonReturn && ![view loadFile:path])
+                        NSBeep();
+                  }];
+}
+
+- (void)stopAlignedMessage {
+    NSAlert* alert = _alignedMessage;
+    _alignedMessage = nil;
+    if (alert && alert.window.sheetParent)
+        [alert.window.sheetParent endSheet:alert.window returnCode:NSModalResponseCancel];
 }
 
 // EDGE-4: what can be compared with the filter, and done to the two.

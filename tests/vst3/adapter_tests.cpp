@@ -5402,6 +5402,67 @@ void window_output_edits(bool offers_dirty) {
     disconnect_and_terminate(p, c);
     require(!c.edit_outputs({Kind::mute, 0, false}).empty(), "an edit with no plug-in to reach");
 }
+// EDGE-20: an aligned copy saved from the window and then chosen: the host is
+// told of Gain in Manual, and the project holds neutral settings; the audio
+// thread's next block has both.
+void window_aligned_copy() {
+    using Kind = convolver::OutputEdit::Kind;
+    HostApplication context;
+    Handler handler;
+    Processor p;
+    Controller c;
+    prepare_connected(context, handler, p, c, SpeakerArr::kStereo, "aligned copy");
+    ProcessSetup setup{kRealtime, kSample32, 512, 48000};
+    activate_processing(p, setup, "aligned copy activate");
+    const auto folder = ::convolver::test::create_temp_folder("convolver-vst3-aligned");
+    write_impulse_wav(folder / "one.wav", 48000, 2, 8, 4);
+    std::ofstream(folder / "main.cfg") << "48000 2 2 3\n0 0\n0 0\none.wav\n0\n0.0\n0.0\n"
+                                          "one.wav\n1\n1.0\n1.0\n";
+    const auto main = (folder / "main.cfg").string(), copy = (folder / "copy.cfg").string();
+    std::array<float, 512> in{}, left{}, right{};
+    in.fill(.25f);
+    FloatBlock<2> block({in.data(), in.data()}, {left.data(), right.data()}, 512);
+    const auto level = [&] {
+        for (int i = 0; i < 20; ++i)
+            require(p.process(block.data) == kResultOk, "aligned copy render");
+        return std::pair{left.back(), right.back()};
+    };
+    require(!c.save_aligned_copy({}).empty(), "a copy of no filter");
+    require(c.load_file(main), "main.cfg");
+    c.setParamNormalized(gain_mode_id, normalized_gain_mode(convolver::GainMode::no_clipping));
+    level();
+    require(c.edit_outputs({Kind::trim, 0, false, -6}).empty() &&
+                c.edit_outputs({Kind::polarity, 1, true}).empty(),
+            "aligned");
+    const auto before = level();
+    require(before.first > .01f && before.second < -.01f, "the alignment does not play");
+    static_cast<void>(c.report());
+    handler.edits.clear();
+    handler.dirty = 0;
+    require(c.save_aligned_copy({}).empty() && c.save_aligned_copy(copy).empty() &&
+                !c.save_aligned_copy(copy).empty() && handler.edits.empty() && !handler.dirty,
+            "a copy saved, which is not an edit of the project");
+    require(c.load_file(copy) && handler.dirty > 0 &&
+                std::ranges::any_of(handler.edits, [](const auto& e) { return e.id == gain_id; }),
+            "the host is not told of the copy's Gain");
+    require(gain_mode(c.getParamNormalized(gain_mode_id)) == convolver::GainMode::set,
+            "the copy does not play in Manual");
+    const auto after = level();
+    require(std::abs(after.first - before.first) < 1e-5f &&
+                std::abs(after.second - before.second) < 1e-5f,
+            "the copy plays at " + std::to_string(after.first) + " and " +
+                std::to_string(after.second) + ", not " + std::to_string(before.first) + " and " +
+                std::to_string(before.second));
+    const auto saved = saved_state(p, "save a copy");
+    require(saved.outputs && saved.outputs->front() == convolver::HostOutputSettings{} &&
+                saved.settings && saved.settings->gain_mode == convolver::GainMode::set,
+            "the project does not hold neutral settings");
+    require(shown(c.report()).outputs_note.starts_with("The alignment is now in"), "the note");
+    p.setActive(false);
+    disconnect_and_terminate(p, c);
+    require(!c.save_aligned_copy({}).empty(), "a copy with no plug-in to reach");
+    std::filesystem::remove_all(folder);
+}
 // EDGE-4: a window's edits to the filters compared reach the processor from
 // the controller, are saved and reported back, and tell the host that the
 // project changed; one that changes nothing, or is refused, does not. The end
@@ -7895,6 +7956,7 @@ int run(const std::filesystem::path& preset_path, const std::optional<std::strin
         {"refused_state_keeps_parameters", refused_state_keeps_parameters},
         {"window_output_edits", [] { window_output_edits(true); }},
         {"window_output_edits_without_set_dirty", [] { window_output_edits(false); }},
+        {"window_aligned_copy", window_aligned_copy},
         {"window_comparison_edits", [] { window_comparison_edits(true); }},
         {"window_comparison_edits_without_set_dirty", [] { window_comparison_edits(false); }},
         {"load_without_set_dirty", [] { load_without_set_dirty(false); }},

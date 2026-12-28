@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "convolver/host.hpp"
 #include "advice.hpp"
+#include "alignment.hpp"
 #include "attenuation.hpp"
 #include "comparison.hpp"
 #include "comparison_edit.hpp"
@@ -766,6 +767,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     HostSlot s;
     if (request.reloaded)
         static_cast<HostSlotHead&>(s) = held_.slot;
+    if (request.aligned)
+        s.offset_db = 0; // In its Gain already.
     const bool pair = partner_ || request.beside;
     s.letter = !request.beside ? held_.slot.letter
                : partner_      ? partner_->slot.letter
@@ -1305,6 +1308,22 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         if (state.bank)
             for (const auto& slot : state.bank->slots)
                 check_channels(slot.filter.get(), slot.list.get());
+        // EDGE-20: what the file holds of the output settings does not apply
+        // again. A preset that records its own is obeyed.
+        AlignmentTaken taken;
+        if ((request.kind == HostRequestKind::chosen_file ||
+             request.kind == HostRequestKind::restore) &&
+            !state.outputs)
+            taken = take_alignment(*this, state, request, host);
+        if (taken.copy) {
+            if (!taken.refused.empty())
+                refuse(HostFailureKind::filter_file, std::move(taken.refused), request, carried,
+                       std::nullopt);
+            request.aligned = request.kind == HostRequestKind::chosen_file;
+            state.outputs = std::move(taken.outputs.settings);
+            if (taken.settings)
+                state.settings = change.settings = taken.settings;
+        }
         // EDGE-4: whether the file came into a slot of what this instance holds.
         const bool in_place = [&] {
             auto bank = in_its_slot(state, request);
@@ -1385,6 +1404,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 origin.number = request.number;
         } else {
             origin = request;
+            origin.before.reset();
             // The slot says which file it came from; a host names the project's.
             if (state.bank && !in_place && request.source == HostFilterSource::state &&
                 !accepted.slot.source.empty())
@@ -1554,6 +1574,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         speakers_note =
             detail::outputs_load_note(outputs_note_, outputs_, speakers, held_.chosen.filter.get(),
                                       filter.get(), request.kind != HostRequestKind::session);
+        for (auto* const text : {&speakers_note.last, &speakers_note.text})
+            if (taken.copy)
+                *text = taken.note + (text->empty() ? "" : " ") + *text;
         if (edited && partner_ && !partner && request.before) {
             // An empty instance is what No filter leaves.
             const bool stays = filter ? accepted.slot.letter == held_.slot.letter : held_.none();
@@ -1600,6 +1623,7 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 playback.unknown_settings =
                     request.kind == HostRequestKind::restore && !state.settings;
                 playback.left_alone = edited && !partner;
+                playback.apart = taken.copy;
             };
             try {
                 if (filter && (!kept_failure || partner)) {

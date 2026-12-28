@@ -219,6 +219,20 @@ struct TwoFilters {
         c.terminate();
         p.terminate();
     }
+    // EDGE-20: one.wav through a .cfg, aligned in Speakers.
+    std::string aligned() {
+        const auto cfg = one.parent_path() / "main.cfg";
+        std::ofstream(cfg) << "48000 2 2 3\n0 0\n0 0\none.wav\n0\n0.0\n0.0\n"
+                              "one.wav\n1\n1.0\n1.0\n";
+        const auto path = cfg.u8string();
+        require(c.load_file({path.begin(), path.end()}), "two filters: main.cfg");
+        using Kind = OutputEdit::Kind;
+        for (const auto& edit :
+             {OutputEdit{Kind::trim, 0, false, -6}, OutputEdit{Kind::delay, 1, false, 1},
+              OutputEdit{Kind::polarity, 1, true}})
+            require(c.edit_outputs(edit).empty(), "two filters: aligned");
+        return {path.begin(), path.end()};
+    }
     std::filesystem::path one, two;
     HostApplication context;
     Handler handler;

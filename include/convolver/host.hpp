@@ -580,6 +580,10 @@ struct HostPlayback {
     // come with it, from its first frame and before the adapter gives them, so
     // its level never jumps; the filter that goes keeps its own.
     bool left_alone = false;
+    // EDGE-20: an aligned copy of the filter that plays, whose output settings
+    // change with it: it never plays beside the old one or with the old
+    // settings (HostProcessor::replace()).
+    bool apart = false;
 };
 // A filter that plays: a dry signal only when the filter itself has as many
 // inputs as outputs (PLUG-23), never because the host's counts are equal, and
@@ -787,8 +791,12 @@ struct HostRequest {
     // EDGE-4: a chosen_file for the slot compared with, which it fills or
     // takes over; what plays plays on.
     bool beside = false;
-    // EDGE-4: for `edited`, the settings before it, which Put Back restores.
+    // EDGE-4: for `edited`, the settings before it, which Put Back restores;
+    // EDGE-20: for a chosen_file, the settings in use, with which an aligned
+    // copy of the filter takes over (alignment.hpp), and whether bypass is on.
     std::optional<HostSettings> before{};
+    bool bypassed = false;
+    bool aligned = false; // EDGE-20: HostFilter::load() found it to be that copy.
 };
 inline constexpr std::size_t max_filter_name_bytes = 1024;
 // PLUG-53: the filter file's name a request gives its filter, which is saved
@@ -1777,7 +1785,10 @@ class HostProcessor {
     // 5.33 ms (256 frames at 48 kHz): fading in sooner leaves a hole in the
     // sound. Silence just before counts as heard, and only the Latency
     // remains when nothing plays (mute(), or no gain in this mode) or for
-    // HostPlayback::at_once. One published meanwhile takes its place, waits
+    // HostPlayback::at_once. EDGE-20: with HostPlayback::apart the one before
+    // fades out alone, no output plays until its delay holds nothing of it and
+    // the settings given with the new one are in place, and only then does that
+    // one ramp up, over 1.33 ms. One published meanwhile takes its place, waits
     // in turn, and the one it replaced is never heard; one published during
     // the crossfade follows it. Settings that came with the waiting filter
     // (HostPlayback::settings) leave the one that plays as it was; a change

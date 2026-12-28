@@ -4493,6 +4493,168 @@ void comparison(const fs::path& picture) {
     session.close();
 }
 
+// Answers the dialogs this thread shows, one after another: the file dialog
+// with the name it offers, a message with the button given. One with no answer
+// left closes the view `Closing::open`, as a host may. A dialog that stays
+// would hold the whole test, so it ends with what is on the screen.
+struct Dialogs {
+    explicit Dialogs(std::vector<int> buttons) {
+        answers = std::move(buttons);
+        seen.clear();
+        since = GetTickCount64();
+        timer = SetTimer(nullptr, 0, 50, answer);
+    }
+    ~Dialogs() {
+        KillTimer(nullptr, timer);
+    }
+    Dialogs(const Dialogs&) = delete;
+    Dialogs& operator=(const Dialogs&) = delete;
+    static void CALLBACK answer(HWND, UINT, UINT_PTR, DWORD) {
+        HWND dialog = nullptr;
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            [](HWND window, LPARAM found) -> BOOL {
+                wchar_t kind[16] = {};
+                GetClassNameW(window, kind, 16);
+                if (std::wstring(kind) != L"#32770" || !IsWindowVisible(window))
+                    return TRUE;
+                *reinterpret_cast<HWND*>(found) = window;
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(&dialog));
+        if (GetTickCount64() - since > 30'000)
+            stuck();
+        if (!dialog)
+            return;
+        if (seen.empty() || seen.back().first != dialog) {
+            seen.emplace_back(dialog, std::wstring{});
+            since = GetTickCount64();
+        }
+        // A file dialog can be on the screen before it has its title.
+        seen.back().second = text(dialog);
+        // Again until it closes: it may not have been ready.
+        if (seen.size() > answers.size())
+            Closing::close(nullptr, 0, 0, 0);
+        else if (seen.back().second == L"Convolver")
+            PostMessageW(dialog, TDM_CLICK_BUTTON, static_cast<WPARAM>(answers[seen.size() - 1]),
+                         0);
+        else
+            PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+    }
+    [[noreturn]] static void stuck() {
+        std::cerr << "a dialog stayed for 30 s, after " << seen.size() << " of " << answers.size()
+                  << " answers. This thread's windows:\n";
+        const auto print = [](HWND window, LPARAM inside) -> BOOL {
+            wchar_t kind[64] = {};
+            GetClassNameW(window, kind, 64);
+            if (inside == 0 || IsWindowVisible(window))
+                std::cerr << (inside ? "    " : "  ") << utf8(kind) << " \"" << utf8(text(window))
+                          << "\"" << (IsWindowVisible(window) ? "" : " hidden")
+                          << (IsWindowEnabled(window) ? "" : " disabled") << '\n';
+            return TRUE;
+        };
+        EnumThreadWindows(GetCurrentThreadId(), print, 0);
+        if (!seen.empty())
+            EnumChildWindows(seen.back().first, print, 1);
+        std::cerr.flush();
+        std::cout.flush();
+        std::_Exit(1);
+    }
+    UINT_PTR timer = 0;
+    static inline ULONGLONG since = 0; // When the last dialog came.
+    static inline std::vector<int> answers;
+    static inline std::vector<std::pair<HWND, std::wstring>> seen; // Each with its title.
+};
+
+// EDGE-20: Save Aligned Copy…, from the menu through the system's file dialog
+// to the question whether to use the copy, which leaves the speakers' settings
+// neutral. editor_tests.mm has the Mac window's.
+void aligned_copy(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    const auto folder = fs::path("vst3-window-aligned");
+    fs::remove_all(folder, ignored);
+    TwoFilters session(fs::absolute(folder));
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "aligned copy: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "aligned copy: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "aligned copy: no window");
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        tick(shown, win::refresh_timer);
+    };
+    const auto offers = [&](const std::wstring& title, bool enabled) {
+        const FilterMenu menu(shown);
+        const auto* found = menu.find(L"Save Aligned Copy");
+        require(found && found->title == title && found->enabled == enabled,
+                "aligned copy: the menu says " + (found ? utf8(found->title) : "nothing"));
+    };
+    // Chooses it, and answers what it then shows.
+    const auto save = [&](std::vector<int> answers, std::size_t dialogs) {
+        const Dialogs answered(std::move(answers));
+        SendMessageW(shown, WM_COMMAND, win::menu_save_aligned, 0);
+        pump();
+        require(Dialogs::seen.size() == dialogs, "aligned copy: showed " +
+                                                     std::to_string(Dialogs::seen.size()) +
+                                                     " dialogs, not " + std::to_string(dialogs));
+    };
+    const auto settings = [&] { return session.c.report()->speaker_settings.settings; };
+    settle();
+    offers(L"Save Aligned Copy\u2026 \u2014 choose a .cfg first", false);
+    const auto main = session.aligned();
+    settle();
+    offers(L"Save Aligned Copy\u2026", true);
+    const auto set = settings();
+
+    // Saved and not used: everything stays.
+    save({IDOK, IDCANCEL}, 2);
+    const auto first = folder / "main aligned.cfg", second = folder / "main aligned 2.cfg";
+    require(fs::exists(first) && settings() == set && session.c.report()->filter_path == main,
+            "aligned copy: Not Now");
+    // One that cannot be made says why, before any file dialog.
+    fs::rename(folder / "one.wav", folder / "gone.wav");
+    save({IDCANCEL}, 1);
+    fs::rename(folder / "gone.wav", folder / "one.wav");
+    require(Dialogs::seen[0].second == L"Convolver" && !fs::exists(second),
+            "aligned copy: a refusal");
+    // The window closed under either dialog: the copy, if saved, is not used.
+    for (const bool file : {true, false}) {
+        Closing::open = view;
+        save(file ? std::vector<int>{} : std::vector<int>{IDOK}, file ? 1 : 2);
+        require(!Closing::open && !IsWindow(shown) && fs::exists(second) == !file &&
+                    settings() == set,
+                "aligned copy: the window closed under a dialog");
+        view = session.c.createView(ViewType::kEditor);
+        require(view && view->attached(host, kPlatformTypeHWND) == kResultOk,
+                "aligned copy: attach again");
+        shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+        settle();
+    }
+    // Used: it is the filter, its settings are neutral, and Gain is in Manual.
+    save({IDOK, IDYES}, 2);
+    settle();
+    const auto now = session.c.report();
+    require(fs::exists(folder / "main aligned 3.cfg") &&
+                text(item(shown, win::filter_name)) == L"main aligned 3.cfg" && now &&
+                now->speaker_settings.settings->front() == convolver::HostOutputSettings{} &&
+                gain_mode(session.c.getParamNormalized(gain_mode_id)) == convolver::GainMode::set,
+            "aligned copy: Use the Copy: " + utf8(text(item(shown, win::filter_name))));
+    offers(L"Save Aligned Copy\u2026 \u2014 set a trim, delay or polarity in Speakers first",
+           false);
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-aligned-copy"));
+    require(view->removed() == kResultOk, "aligned copy: remove");
+    view->release();
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
 // A host told that the project changed may close the window at once: the view
 // lives until the edit that told it is done.
 void outputs_closed_by_the_host() {
@@ -4933,6 +5095,7 @@ int main(int argc, char** argv) {
         step("outputs_panel", [&] { outputs_panel(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("comparison", [&] { comparison(picture); });
+        step("aligned_copy", [&] { aligned_copy(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);
         step("window_resizing", window_resizing);

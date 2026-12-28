@@ -3,6 +3,7 @@
 // settings, SaveState and RestoreState, a file chosen in the window, and
 // installing a new filter or recording its refusal (see effect.cpp).
 #include "advice.hpp"
+#include "aligned_copy.hpp"
 #include "chosen_file.hpp"
 #include "core_foundation.hpp"
 #include "effect.hpp"
@@ -278,13 +279,14 @@ void Effect::reject(HostFailureKind kind, const Advice& why, const HostRequest& 
 // `saved`: the settings from a restored state, applied if it is accepted.
 bool Effect::install(HostState next, const HostRequest& request, const SavedSettings* saved,
                      bool settings_unreadable) {
-    bool accepted = false, latency = false, turned_down = false;
+    bool accepted = false, latency = false, settings_set = false;
     // PLUG-119, for a file chosen in the window.
     const HostInstance::LoudFile loud{
         [this] { return settings(); },
         [this] {
             store(gain_mode_parameter, static_cast<AudioUnitParameterValue>(GainMode::estimate));
-        }};
+        },
+        bypass_.load()};
     {
         const Locked lock(*this);
         if (const auto hook = load_started_for_tests)
@@ -342,8 +344,10 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
         }
         if (accepted && installed->too_loud_db) {
             applied_gain_mode_ = GainMode::estimate; // Logged with the file.
-            turned_down = true;
+            settings_set = true;
         }
+        // EDGE-20: Gain, in Manual.
+        settings_set = settings_set || (accepted && core_.filter.accepted().aligned);
         // ROBUST-21: after the restored settings, so that uninitialized the
         // restored Latency is what the host reads at once.
         latency = publish_timing() || latency; // Either here or at the offer.
@@ -359,7 +363,7 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
     // Listeners may call back into the unit, so notify outside the lock; on
     // the main thread, as a restore may run on another (AU-17).
     tell_listeners(latency ? notice_tail | notice_latency : notice_tail);
-    if (turned_down)
+    if (settings_set)
         settings_changed();
     if (accepted && settings_unreadable)
         core_.lines.add("The preset's parameter values (its \"data\" entry) could not be read, so "
@@ -367,6 +371,34 @@ bool Effect::install(HostState next, const HostRequest& request, const SavedSett
     core_.write_log();
     notify_status();
     return accepted;
+}
+
+namespace {
+// macOS's reader, not libsndfile, so the component needs nothing beyond
+// macOS (jrp's decision, 30 October 2026); CONVOLVER_AU_FILE_READER=LIBSNDFILE
+// builds the fallback.
+const detail::SoundFiles& sound_files() {
+#if defined(CONVOLVER_AU_READER_LIBSNDFILE)
+    return detail::libsndfile_files();
+#else
+    return detail::audio_toolbox_files();
+#endif
+}
+} // namespace
+
+bool Effect::save_aligned_copy(const std::string& path) {
+    const auto host = [this] {
+        const Locked lock(*this);
+        return known_layout();
+    }();
+    auto refused = convolver::save_aligned_copy(core_, host, path, sound_files());
+    const Locked lock(*this);
+    copy_refused_ = std::move(refused);
+    return copy_refused_.empty();
+}
+Advice Effect::copy_refused() {
+    const Locked lock(*this);
+    return copy_refused_;
 }
 
 // AU-6: a filter file chosen in Convolver's window, read with the step
@@ -393,17 +425,9 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) 
                                   known_layout());
         beside = beside && core_.filter.filter(); // As HostFilter::load() has it.
     }
-    // macOS's reader, not libsndfile, so the component needs nothing beyond
-    // macOS (jrp's decision, 30 October 2026); CONVOLVER_AU_FILE_READER=LIBSNDFILE
-    // builds the fallback.
-#if defined(CONVOLVER_AU_READER_LIBSNDFILE)
-    const auto& reader = detail::libsndfile_files();
-#else
-    const auto& reader = detail::audio_toolbox_files();
-#endif
     // PLUG-53: a chosen .vstpreset's filter file name, shown beside the
     // preset's own name (HostState::preset_name).
-    auto chosen = read_chosen_request(path, check, reader);
+    auto chosen = read_chosen_request(path, check, sound_files());
     auto& request = chosen.request;
     request.reloaded = reloaded;
     request.beside = beside;

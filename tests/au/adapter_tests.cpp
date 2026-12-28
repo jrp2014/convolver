@@ -2302,6 +2302,71 @@ void window_output_edits() {
     unit.uninitialize();
 }
 
+// EDGE-20: an aligned copy saved from the window (save_aligned_copy_property)
+// and then chosen: it plays as the settings did, Gain is in the parameters in
+// Manual, and the settings saved are neutral; the reason for a refusal is read
+// back.
+void window_aligned_copy() {
+    using Kind = OutputEdit::Kind;
+    const auto folder = ::convolver::test::create_temp_folder("convolver-au-aligned");
+    write_impulse_wav(folder / "one.wav", 48000, 2, 400, 4);
+    std::ofstream(folder / "main.cfg") << "48000 2 2 3\n0 0\n0 0\none.wav\n0\n0.0\n0.0\n"
+                                          "one.wav\n1\n1.0\n1.0\n";
+    const auto copy = (folder / "copy.cfg").string();
+    Unit unit;
+    check(unit.configure(48000, 2, 2, 512), "aligned copy formats");
+    check(unit.initialize(), "aligned copy initialization");
+    const auto why = [&] {
+        CFStringRef text = nullptr;
+        UInt32 size = sizeof text;
+        check(AudioUnitGetProperty(unit.get(), au::save_aligned_copy_property,
+                                   kAudioUnitScope_Global, 0, &text, &size),
+              "aligned copy: the reason");
+        std::array<char, 1024> bytes{};
+        require(text && CFStringGetCString(text, bytes.data(), bytes.size(), kCFStringEncodingUTF8),
+                "aligned copy: the reason's text");
+        CFRelease(text);
+        return std::string(bytes.data());
+    };
+    require(!choose(unit, "", au::save_aligned_copy_property) &&
+                why().starts_with("there is no .cfg to copy\n"),
+            "a copy of no filter: " + why());
+    require(choose(unit, (folder / "main.cfg").string()), "main.cfg");
+    for (const auto& edit :
+         {OutputEdit{Kind::trim, 0, false, -6}, OutputEdit{Kind::polarity, 1, true}}) {
+        const auto bytes = encode_output_edit(edit);
+        const auto data = CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()),
+                                       static_cast<CFIndex>(bytes.size()));
+        check(AudioUnitSetProperty(unit.get(), au::edit_outputs_property, kAudioUnitScope_Global, 0,
+                                   &data, sizeof data),
+              "aligned copy: an edit");
+        CFRelease(data);
+    }
+    check(AudioUnitSetParameter(unit.get(), au::gain_mode_parameter, kAudioUnitScope_Global, 0,
+                                static_cast<AudioUnitParameterValue>(GainMode::no_clipping), 0),
+          "aligned copy: Clip-safe");
+    drain_main();
+    const auto before = steady_output(unit, 40);
+    require(before > .01f, "the alignment does not play");
+    require(choose(unit, "", au::save_aligned_copy_property) &&
+                choose(unit, copy, au::save_aligned_copy_property) && why() == "\n\n" &&
+                !choose(unit, copy, au::save_aligned_copy_property) &&
+                why().find("already exists") != std::string::npos,
+            "a copy saved once: " + why());
+    require(choose(unit, copy), "the copy was refused");
+    drain_main();
+    require(parameter(unit, au::gain_mode_parameter) ==
+                static_cast<AudioUnitParameterValue>(GainMode::set),
+            "the copy does not play in Manual");
+    const auto after = steady_output(unit, 40);
+    require(std::abs(after - before) < 1e-5f,
+            "the copy plays at " + std::to_string(after) + ", not " + std::to_string(before));
+    require(unit.saved().outputs->front() == HostOutputSettings{},
+            "ClassInfo does not hold neutral settings");
+    unit.uninitialize();
+    std::filesystem::remove_all(folder);
+}
+
 // EDGE-4: a file the window gives to compare with the filter that plays
 // (compare_property), and what it does to the two (edit_comparison_property):
 // the first plays on until the other is chosen, removing one leaves the other
@@ -3378,6 +3443,7 @@ int main(int argc, char** argv) {
             {"pair_state", pair_state},
             {"output_settings_state", output_settings_state},
             {"window_output_edits", window_output_edits},
+            {"window_aligned_copy", window_aligned_copy},
             {"window_comparison", window_comparison},
             {"report_count", report_count},
             {"meters_property", meters_property},

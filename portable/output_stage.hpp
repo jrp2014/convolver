@@ -56,8 +56,9 @@ class OutputStage {
              std::uint64_t heard) noexcept {
         auto& to = sets_[back_];
         to.after = after;
-        // Worked out here, from every set given, as the audio thread may miss
-        // one whose filter it plays.
+        to.follows = given_after_;
+        // For adopt(), when the audio thread missed a set whose filter it
+        // plays: worked out here, from every set given.
         const bool given_heard = heard >= given_after_;
         given_after_ = after;
         bool delayed = false;
@@ -87,23 +88,35 @@ class OutputStage {
     // Audio side.
 
     // At the start of a call: the newest set, if there is one. `playing`: the
-    // newest publication that plays alone, or the one it replaces. `at_once`,
-    // before any audio since construction or reset(): with nothing to ramp
-    // from, its values play from the first frame.
-    void adopt(bool at_once, std::uint64_t playing) noexcept {
+    // newest publication that plays alone, or the one it replaces. `begun`: the
+    // newest one heard at all. `at_once`, before any audio since construction
+    // or reset(): with nothing to ramp from, its values play from the first frame.
+    void adopt(bool at_once, std::uint64_t playing, std::uint64_t begun) noexcept {
         if (at_once)
             alone_ = most_delay_; // The line holds silence.
         if (offered_.load(std::memory_order_relaxed) & fresh) {
+            // What the outputs do now is right for what is heard, unless the
+            // set for that was missed.
+            const auto before = sets_[front_].after;
+            const bool known = before >= begun;
             front_ = offered_.exchange(front_, std::memory_order_acq_rel) & index;
             const auto& set = sets_[front_];
+            const bool missed = before < set.follows;
             holding_ = false;
             for (std::size_t c = 0; c < channels_.size(); ++c) {
                 auto& channel = channels_[c];
-                channel.wait = std::max({channel.delay, channel.next, channel.wanted,
-                                         set.held[c].delay, set.plays[c].delay});
+                auto held = set.held[c];
+                if (known) {
+                    held = quieter({channel.target, channel.wanted}, set.plays[c]);
+                    // One missed, for a filter that is still to play, may mute it.
+                    if (missed)
+                        held = quieter(held, set.held[c]);
+                }
+                channel.wait = std::max(
+                    {channel.delay, channel.next, channel.wanted, held.delay, set.plays[c].delay});
                 channel.held = set.after > playing || (set.after && alone_ < channel.wait);
                 holding_ = holding_ || channel.held;
-                aim(channel, channel.held ? set.held[c] : set.plays[c]);
+                aim(channel, channel.held ? held : set.plays[c]);
             }
             if (!writing_) {
                 writing_ = true;
@@ -141,6 +154,18 @@ class OutputStage {
             }
         }
         return frames;
+    }
+    // Once one filter plays alone: for how many frames at most an output plays
+    // what came before, or changes to what its newest set gives it.
+    std::size_t changing() const noexcept {
+        std::size_t longest = 0;
+        for (const auto& channel : channels_)
+            longest = std::max(longest, channel.held ? channel.wait : 0);
+        return longest + std::max(ramp_, crossfade_);
+    }
+    // The publication that the newest set taken came with.
+    std::uint64_t awaited() const noexcept {
+        return sets_[front_].after;
     }
     // Whether any set was taken, so that a filter's last frame matters.
     bool used() const noexcept {
@@ -308,8 +333,8 @@ class OutputStage {
     static constexpr std::uint8_t index = 3, fresh = 4;
     static_assert(std::atomic<std::uint8_t>::is_always_lock_free);
     struct Set {
-        std::vector<HostOutputPlay> plays, held; // `held` first, as set() says.
-        std::uint64_t after = 0;
+        std::vector<HostOutputPlay> plays, held; // `held` first, where adopt() must.
+        std::uint64_t after = 0, follows = 0;    // The latter: `after` of the set given before.
     };
     std::array<Set, 3> sets_;
     std::uint8_t back_ = 0, front_ = 1; // Control side's, audio thread's.

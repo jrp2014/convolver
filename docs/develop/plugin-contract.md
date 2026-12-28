@@ -1182,6 +1182,31 @@ the VST3 plug-in and the Audio Unit also take their window's edits
   the project changed, as after a file is chosen, but not for a solo or for
   an edit that changed nothing. The report carries the settings back
   (`HostWindowFacts::speaker_settings`).
+- **An alignment never applies twice.** A file or preset whose filter is one
+  held here with the present trims, delays and polarities written in
+  (`is_aligned_copy()`: delays equal, gains within the rounding of a route
+  number) is an aligned copy. `take_alignment()` then puts those settings back
+  to neutral and has the processor play the two apart: the old filter fades to
+  silence with its settings, the outputs' delays run empty, and the copy fades
+  in with neutral ones (`HostPlayback::apart`). Nothing else takes over in
+  between: a set given meanwhile waits until the copy has its own, and the copy
+  does not start once a newer request's set has come. For a chosen file the
+  Gain mode also becomes Manual at the gain that plays, unless a preset brings
+  its own settings. A state that records output settings is obeyed instead.
+- **A chosen copy is refused,** and what plays stays, beside or with a second
+  filter, inside a list or a preset of two filters (whose others may need the
+  settings), where unfiltered sound is heard, where the gain is out of Gain's
+  range, and in LV2, whose host cannot be given a new Gain
+  (`HostRequest::before` is empty). A preset from the host is never refused for
+  this, so one that holds the copy in a list or beside another filter leaves
+  the settings as they are.
+- **Save Aligned Copy…**
+  (`save_aligned_copy()` in [`aligned_copy.hpp`](../../portable/aligned_copy.hpp))
+  writes one: `Controller::save_aligned_copy()` in VST3 and
+  `save_aligned_copy_property` in the Audio Unit. It reads the original again,
+  changes only its output delays and output routes, compares the result with
+  the filter that plays before writing anything, and creates the file only
+  where none is.
 - **LV2 saves no file path beside them**, because an earlier LV2 plug-in
   would play that file without its mutes
   ([version 7](plugin-state-format.md#version-7)).
@@ -1191,7 +1216,8 @@ the VST3 plug-in and the Audio Unit also take their window's edits
 checks that each format saves, restores and plays them. `window_output_edits`
 in `vst3.adapter` and `au.adapter` checks a window's edits, and
 `native.outputs_view` what a window shows of them and sends. `vst3.editor` on
-macOS and Windows works the panel itself (`outputs_panel()`), and `au.editor`
+macOS and Windows works the panel itself (`outputs_panel()`) and saves and
+uses an aligned copy (`aligned_copy()`), and `au.editor`
 checks that an edit in the window reaches the unit. On Linux the `speakers`
 cases of `vst3.editor` check the questions and notices that the plug-in keeps
 for its window programs, and `window.face.*` works them in each program.

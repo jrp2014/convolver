@@ -1090,6 +1090,14 @@ Advice Controller::edit_outputs(const OutputEdit& edit) {
         refresh(false);
     return std::move(done.refused);
 }
+Advice Controller::save_aligned_copy(const std::string& path) {
+    refresh_if_changed(); // As load_file().
+    Advice refused;
+    if (!with_processor([&](ProcessorLink& p) { refused = p.save_aligned_copy(path); }))
+        return {.problem = "Convolver's window has lost its connection to the plug-in",
+                .fix = "Close the window and open it again."};
+    return refused;
+}
 Advice Controller::edit_comparison(const ComparisonEdit& edit) {
     refresh_if_changed(); // As load_file().
     ComparisonAnswer answer;

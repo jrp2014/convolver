@@ -400,8 +400,9 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
     // Hosts may restore a project after starting the plug-in, so its
     // "Started at" line shows the settings from before (PLUG-26).
     if (settings_applied)
-        line += (kind == HostRequestKind::chosen_file ? " Settings from the preset: "
-                                                      : " Restored settings: ") +
+        line += (filter.accepted().aligned              ? " Settings now: "
+                 : kind == HostRequestKind::chosen_file ? " Settings from the preset: "
+                                                        : " Restored settings: ") +
                 settings_words(settings, dry_signal_rule(filter, known.value_or(current)),
                                filter.filter() ? &filter.gains() : nullptr) +
                 ".";

@@ -151,9 +151,9 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
     if (beside)
         next.settings.reset();
     // PLUG-119. Once, with the gain found for the filter being accepted.
-    const bool chosen_now = loud && loud->settings && loud->to_estimated &&
-                            request.kind == HostRequestKind::chosen_file && !request.reloaded &&
-                            !beside && !next.settings;
+    bool chosen_now = loud && loud->settings && loud->to_estimated &&
+                      request.kind == HostRequestKind::chosen_file && !request.reloaded &&
+                      !beside && !next.settings;
     const auto turn_down = [&](const std::optional<double>& estimate_db,
                                HostProcessor* publishing = nullptr) noexcept {
         if (!chosen_now || installed.too_loud_db)
@@ -165,6 +165,12 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
             publishing->bring_gain_mode(GainMode::estimate);
         loud->to_estimated();
     };
+    // EDGE-20: for an aligned copy, which takes over at the gain that plays.
+    auto from = request;
+    if (request.kind == HostRequestKind::chosen_file && loud && loud->settings) {
+        from.before = loud->settings();
+        from.bypassed = loud->bypassed;
+    }
     installed.check = settling.check(request.kind);
     installed.known = settling.known(now);
     // PERF-72: settings that bring another Latency while a processor plays,
@@ -200,7 +206,9 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
                     built->reset();
                 }
             }
-            if (settings) // Their mode, not a loud file's before them.
+            // An aligned copy brings its own, which are not worked out again.
+            chosen_now = chosen_now && !c.apart;
+            if (c.settings) // Their mode, not a loud file's before them.
                 p->drop_brought_gain_mode();
             // As HostProcessor::play(), with the mode in place before the
             // audio side can take the filter.
@@ -212,9 +220,9 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
             turn_down(c.gains.estimate_db, p);
             p->publish(std::move(prepared));
         },
-        request, host(), installed.check);
+        from, host(), installed.check);
     // With no processor, or one kept silent as the filter does not suit it.
-    if (filter.filter())
+    if (filter.filter() && !filter.accepted().aligned)
         turn_down(filter.gains().estimate_db);
     turned_down_db_ = installed.too_loud_db;
     if (built && *built) {
