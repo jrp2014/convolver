@@ -105,6 +105,10 @@ std::string accepted_line(const HostFilter&, const std::optional<HostLayout>& kn
 // silent, what is matched, and each slot's own offset and delay; empty for a
 // filter alone that its slot says nothing of. For the log and the report.
 std::string comparison_words(const HostFilter&);
+// EDGE-4: whether the host may switch the filters compared, or why not; and what
+// its Filter Slot last did, or why it could not (HostFilter::refused_slot()).
+std::string host_switching_words(const HostFilter&, const HostLayout&);
+std::string slot_line(const HostFilter&);
 // PERF-16: " Preparing it took 41.3 ms (checks 0.3 ms, gain figures 15.0 ms,
 // building the playback 26.0 ms)." from HostFilter::load_times(), for the
 // line after an accepted load (accepted_line() ends with it); empty before

@@ -386,7 +386,7 @@ void list_reload(const fs::path& dir) {
     const HostLayout at48{rate, 2, 2}, at44{44100, 2, 2};
     Loaded l;
     choose(l, dir / "rates.txt", at48);
-    require(!l.playback->playing, "a first choice counted as the filter playing on");
+    require(!l.playback->held.has_value(), "a first choice counted as the filter playing on");
     // What Auto-Reload watches: the list, the inactive entry's .cfg and its
     // IR, and the playing entry's IR file.
     const auto watched = journey_report(l.filter, at48).filter_files;
@@ -397,11 +397,11 @@ void list_reload(const fs::path& dir) {
                 std::string("Auto-Reload does not watch ") + name);
     // The list read again unchanged: the same entry plays on.
     choose(l, dir / "rates.txt", at48);
-    require(l.playback->playing, "the list read again unchanged did not keep its tail");
+    require(l.playback->held.has_value(), "the list read again unchanged did not keep its tail");
     // An edit to the 44.1 kHz entry, which does not play at 48 kHz.
     wave(dir / "slow.wav", 44100, edited, 32);
     choose(l, dir / "rates.txt", at48);
-    require(l.playback->playing, "an edit to an entry that does not play cut the tail");
+    require(l.playback->held.has_value(), "an edit to an entry that does not play cut the tail");
     const std::vector<Leg> fast_routes{{&fast[0], 0, 0}, {&fast[1], 1, 1}};
     check_routes(play(*l.playback, at48, impulses, 200, 64), fast_routes,
                  "the list reloaded at 48 kHz");
@@ -433,7 +433,7 @@ void list_reload(const fs::path& dir) {
     text(dir / "slow.cfg", "44100 2 2 0\n0 0\n0 0\nslow.wav\n0\n0\n0\nslow.wav\n1\n1\n1\n");
     text(dir / "rates.txt", "slow.cfg\nfast.wav\n");
     choose(l, dir / "rates.txt", at48);
-    require(!l.playback->playing, "an edit to the playing entry kept its old history");
+    require(!l.playback->held.has_value(), "an edit to the playing entry kept its old history");
     const std::vector<Leg> louder_routes{{&louder[0], 0, 0}, {&louder[1], 1, 1}};
     check_routes(play(*l.playback, at48, impulses, 200, 64), louder_routes,
                  "the edited playing entry at 48 kHz");

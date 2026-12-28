@@ -693,7 +693,7 @@ void list_import(const fs::path& dir) {
     filter.load(std::move(*again), HostLayout{48000, 2, 2},
                 [&](const HostPlayback& p) { installed = p; },
                 {HostFilterSource::file, (dir / "imp-list.txt").string(), 0});
-    require(installed && installed->playing, "the same list imported again restarts its entry");
+    require(installed && installed->held, "the same list imported again restarts its entry");
     // A stereo host still needs the IR of a newly reachable 16-output entry.
     write_16("missing-16.wav");
     require(!read_filter_file((dir / "imp-list.txt").string(), HostLayout{48000, 2, 2},

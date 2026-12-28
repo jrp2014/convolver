@@ -622,6 +622,38 @@ void pair_reports_a_shared_delay() {
     i.core.stop(true);
 }
 
+// EDGE-4: the host switches a bank without a new latency, so every filter of
+// it must have the delay reported.
+void bank_reports_a_shared_delay() {
+    const auto bank = [](std::size_t third) {
+        HostBank b;
+        b.playing = 0;
+        b.partner = 1;
+        for (std::uint32_t letter = 0; letter < 3; ++letter) {
+            HostSlot s;
+            s.letter = letter;
+            const auto taps = linear_phase(letter < 2 ? 500 : third, .1 + .1 * letter);
+            s.filter = std::make_shared<const Configuration>(straight({taps, taps}));
+            b.slots.push_back(std::move(s));
+        }
+        HostState state;
+        state.bank = std::make_shared<const HostBank>(std::move(b));
+        state.settings = plain(64);
+        state.settings->report_filter_delay = true;
+        return state;
+    };
+    Instance i;
+    const HostInstance::Locked locked(i.core);
+    require(i.load(bank(500)).restarted && i.delay() == 500, "three filters with one delay");
+    const auto* before = i.core.host();
+    require(i.core.host()->host_select(2) && i.core.host() == before && i.delay() == 500,
+            "the host's switch changed the delay");
+    require(i.load(bank(400)).restarted && i.delay() == 0 &&
+                i.core.filter.delay().kind == Kind::filters_differ,
+            "one filter of three with another delay");
+    i.core.stop(true);
+}
+
 void said_in_words() {
     const auto c = straight({reverb(2000, 1, .5), reverb(2000, 2, .5)});
     HostFilter f(8);
@@ -755,6 +787,7 @@ int main(int argc, char** argv) {
          {"replaced_in_place", replaced_in_place},
          {"instance_restarts_for_a_delay", instance_restarts_for_a_delay},
          {"pair_reports_a_shared_delay", pair_reports_a_shared_delay},
+         {"bank_reports_a_shared_delay", bank_reports_a_shared_delay},
          {"said_in_words", said_in_words},
          {"window_notes", window_notes}},
         argc, argv);

@@ -66,6 +66,10 @@ struct PairView {
     // The controller takes Gain, Mix and Bypass only when it moved: between
     // two moves they are the host's, which passes them in process().
     std::uint64_t generation = 0;
+    // EDGE-4: where Filter Slot is, and the count of loads and switches in the
+    // window that may have moved it, which the controller takes as above.
+    std::uint32_t slot = 0;
+    std::uint64_t slot_moves = 0;
     std::uint32_t latency = 0; // What getLatencySamples() returns.
     // Bridges::stamp() at the last restore the processor accepted: a choice
     // the controller made while unpaired is sent only if it is newer.
@@ -98,6 +102,7 @@ struct LoadAnswer {
     // PLUG-119: the file is far too loud for the default Gain, so Gain mode
     // is Estimated now (HostInstance::LoudFile).
     bool turned_down = false;
+    std::uint32_t slot = 0; // EDGE-4: the one that plays, for Filter Slot.
 };
 
 // EDGE-4: what came of an edit of the filters compared: why it was refused, or

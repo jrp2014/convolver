@@ -476,7 +476,7 @@ void fitting_layout() {
             "inspection did not choose the stages that fit");
     validate_configuration(c);
     require(configuration_tail_frames(c) == larger.tail_frames &&
-                detail::configuration_tail_frames(c, c.paths.size()) == larger.tail_frames,
+                detail::configuration_size(c, c.paths.size()).tail_frames == larger.tail_frames,
             "the tail changed");
     largest_stage_block = 0;
     detail::probe_stage_work(&observe_stage_block);

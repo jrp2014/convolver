@@ -119,8 +119,9 @@ setting on or off, or loading a filter with another delay while it is on, builds
 a new processor, with a gap, as a new Latency does. A filter with the same
 delay crossfades as before.
 
-**Two filters compared.** The delay is reported when both have one and
-the same once Match timing has lined them up.
+**Several filters held.** The delay is reported when all of them have one and
+the same once Match timing has lined them up, because the host switches among
+them without asking for a new latency.
 
 **Playing live.** The guide advises leaving it off, as hosts delay everything
 else to match.

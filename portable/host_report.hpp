@@ -257,6 +257,8 @@ struct HostReport : HostWindowFacts {
     // The settings in words (settings_words()), for the text report; the
     // window shows them as its controls.
     std::string settings;
+    // EDGE-4: slot_label() of every slot, for the host's Filter Slot.
+    std::array<std::string, max_bank_slots> slot_labels;
     // DIAG-17: empty when bypass (and with no filter, the plug-in) passes
     // the input; otherwise why it plays silence, completing "silent, as ..."
     // ("the filter's inputs and outputs differ"), by the rule Status follows:

@@ -372,10 +372,33 @@ std::string comparison_words(const HostFilter& filter) {
            (head.match_levels ? "on" : "off") + ", Match timing " +
            (head.match_timing ? "on" : "off");
     figures(plays);
+    const auto silent = [&](const HostSlotHead& s) {
+        if (const auto& why = filter.unsuited(s.letter); !why.empty())
+            text += "; " + name(s) + " would be silent: " + detail::advice_line(why);
+    };
     figures(*other);
-    if (const auto& why = filter.partner_unsuited(); !why.empty())
-        text += "; " + name(*other) + " would be silent: " + detail::advice_line(why);
+    silent(*other);
+    for (std::size_t i = 0; i < filter.others(); ++i) {
+        const auto& s = filter.other(i);
+        text += "; " + named(s) + " is held too";
+        figures(s);
+        silent(s);
+    }
     return text;
+}
+
+std::string host_switching_words(const HostFilter& filter, const HostLayout& host) {
+    const auto switching = filter.host_switching(host);
+    return switching.on ? "on: Filter Slot in the host chooses which filter plays"
+                        : detail::advice_line(switching.refused);
+}
+
+std::string slot_line(const HostFilter& filter) {
+    const auto& refused = filter.refused_slot();
+    return (refused ? slot_refusal(filter)
+                    : "Filter Slot chose " + slot_letter(filter.slot().letter) + ": " +
+                          held_title(filter, filter.slot()) + " plays") +
+           ".";
 }
 
 std::string accepted_line(const HostFilter& filter, const std::optional<HostLayout>& known,
@@ -403,6 +426,9 @@ std::string accepted_line(const HostFilter& filter, const std::optional<HostLayo
                                                         : " Restored settings: ") +
                 settings_words(settings, filter, known.value_or(current)) + ".";
     line += comparison_sentence(filter);
+    if (known && filter.partner())
+        if (const auto why = filter.host_switching(*known).refused; !why.empty())
+            line += " " + detail::as_sentence(why.problem);
     // EDGE-20: what the load did to the output settings, then what they are.
     if (const auto& note = filter.outputs_load_note(); !note.empty())
         line += " " + note;
@@ -594,7 +620,7 @@ std::string no_filter_delay_reason(const FilterDelay& delay) {
     case FilterDelay::Kind::routes_differ:
         return "it is not the same on every output";
     case FilterDelay::Kind::filters_differ:
-        return "the two filters compared do not have the same one";
+        return "the filters held together do not all have the same one";
     case FilterDelay::Kind::too_long:
         return "it is longer than " + setting_text(max_slot_delay_ms / 1000, 0, 1e9) + " seconds";
     case FilterDelay::Kind::shared:

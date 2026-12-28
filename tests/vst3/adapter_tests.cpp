@@ -1776,7 +1776,7 @@ void status_and_log() {
     require(p.initialize(&context) == kResultOk && c.initialize(&context) == kResultOk,
             "status initialize");
     ParameterInfo info{};
-    require(c.getParameterCount() == 6 && c.getParameterInfo(5, info) == kResultOk &&
+    require(c.getParameterCount() == 7 && c.getParameterInfo(6, info) == kResultOk &&
                 info.id == status_id && (info.flags & ParameterInfo::kIsReadOnly) &&
                 (info.flags & ParameterInfo::kIsList) &&
                 !(info.flags & ParameterInfo::kCanAutomate) && info.stepCount == 7,
@@ -2314,10 +2314,10 @@ void settings_parameters() {
     require(c.setComponentHandler(&handler) == kResultOk, "settings handler");
     require(connect_pair(p, c), "settings connect");
     // The settings first, then Bypass and Status, with their IDs and flags.
-    const std::array<ParamID, 6> order{gain_id,    gain_mode_id, mix_id,
-                                       latency_id, bypass_id,    status_id};
-    require(c.getParameterCount() == 6, "settings parameter count");
-    for (int32 i = 0; i < 6; ++i) {
+    const std::array<ParamID, 7> order{gain_id, gain_mode_id, mix_id,   latency_id,
+                                       slot_id, bypass_id,    status_id};
+    require(c.getParameterCount() == 7, "settings parameter count");
+    for (int32 i = 0; i < 7; ++i) {
         ParameterInfo info{};
         require(c.getParameterInfo(i, info) == kResultOk &&
                     info.id == order[static_cast<std::size_t>(i)],

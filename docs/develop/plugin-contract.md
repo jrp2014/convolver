@@ -1098,8 +1098,10 @@ frequency: each response, with its channels' delays, mirrors about its middle,
 and all the middles come at the same time. What does not mirror may hold −40 dB
 of a route's energy, which a dithered 16-bit file meets and a minimum-phase
 filter does not by far. Half a sample is left out, and a delay beyond 2 seconds
-is not reported. For two filters compared, both must have the same delay once
-**Match timing** has delayed them (`HostFilter::delay()`).
+is not reported. Where several filters are held, to compare or for the host to
+choose among, all that suit the host must have the same delay once **Match
+timing** has delayed them (`HostFilter::delay()`), as switching among them gives
+the host no new latency.
 `no_filter_delay_reason()` says why there is none.
 
 While it is on, `HostProcessor` delays the dry signal by that much beside the

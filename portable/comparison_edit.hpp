@@ -54,7 +54,7 @@ ComparisonEdited edited(const HostFilter& filter, const ComparisonEdit& edit,
 
 // What Match levels takes off the louder of two filters, into its `match_db`,
 // as HostProcessor's matched() does on the audio thread.
-void match_sides(std::array<HostSideLevel, 2>& sides) noexcept;
+void match_sides(std::span<HostSideLevel> sides) noexcept;
 // Puts the level of a filter that stays alone, `offset_db` from what Gain or
 // its Gain mode plays, into Gain, or leaves it as the filter's own offset where
 // Gain cannot go. The settings to use, if they change.
@@ -69,6 +69,15 @@ std::string slot_letter(std::uint32_t letter);
 // What a window calls a slot: the name the user gave it, its file's, or
 // "No filter".
 std::string slot_title(const HostSlotHead& slot);
+// slot_title() of a slot `filter` holds. The one that plays may have come from a
+// preset, or a project, with only the name kept beside it.
+std::string held_title(const HostFilter& filter, const HostSlotHead& slot);
+// "C · Quiet listening": a slot as the host's own control names it, with
+// "(empty)" for one without a filter.
+std::string slot_label(const HostFilter& filter, std::uint32_t letter);
+// Why the slot the host's control asks for does not play (refused_slot()), and
+// what does: "Filter Slot chose E, which is empty; A plays". Empty for none.
+std::string slot_refusal(const HostFilter& filter);
 // The Gain at which Manual plays every filter as it plays now under `now`, or
 // for filters whose levels are not matched, the one that plays; none when
 // nothing has a gain.

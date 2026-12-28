@@ -297,9 +297,10 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
            io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
            io.outputs(r.outputs) && io.speakers(r.speaker_settings) && io.text(r.outputs_note) &&
-           comparison_io(io, r.comparison) && reverb_io(io, r.reverb) &&
-           io.decibels(r.manual_gain_db) && io.text(r.log_path) && io.flag(r.log_written) &&
-           io.status(r.playback_status) && io.text(r.refusal_advice);
+           comparison_io(io, r.comparison) &&
+           std::ranges::all_of(r.slot_labels, [&](auto& label) { return io.text(label); }) &&
+           reverb_io(io, r.reverb) && io.decibels(r.manual_gain_db) && io.text(r.log_path) &&
+           io.flag(r.log_written) && io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 
