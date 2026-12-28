@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -32,7 +33,11 @@ constexpr bool closing(char c) noexcept {
     return c == ')' || c == ']';
 }
 std::string_view name_of(std::string_view path) {
+#ifdef _WIN32
     const auto slash = path.find_last_of("/\\");
+#else
+    const auto slash = path.rfind('/'); // A backslash can be in a name here.
+#endif
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 // The name's ending with its dot, or nothing ("Hall" and ".hidden").
@@ -44,54 +49,66 @@ std::string_view stem(std::string_view name) {
     return name.substr(0, name.size() - extension(name).size());
 }
 
-// A number in a name that may be a sample rate, with its unit: "48000",
-// "48k", "44.1 kHz", "44k1".
-struct RateWord {
+// A number in a name, with its unit: a usual sample rate ("48000", "48k",
+// "44.1 kHz", "44k1", "44"), the size of a sample ("24bit", "32 bit float",
+// "32f"), or something else.
+struct Number {
+    enum class Kind { rate, sample_size, other };
     std::size_t at = 0, end = 0;
-    double value = 0; // As written: in kHz below 1000, otherwise in Hz.
-    // 44 and 44.1 are both 44100 Hz.
-    bool matches(int rate) const {
-        if (value >= 1000)
-            return static_cast<int>(value) == rate;
-        const auto hertz = std::lround(value * 1000);
-        return hertz == rate || (hertz % 1000 == 0 && hertz == rate / 1000 * 1000);
-    }
+    Kind kind = Kind::other;
 };
-std::vector<RateWord> rate_words(std::string_view name) {
+bool usual_rate(double value) { // As written: in kHz below 1000, otherwise in Hz.
+    constexpr std::array rates{32000,  44100,  48000,  88200,  96000, 176400,
+                               192000, 352800, 384000, 705600, 768000};
+    return std::ranges::any_of(rates, [&](int rate) {
+        if (value >= 1000)
+            return std::lround(value) == rate;
+        const auto hertz = std::lround(value * 1000); // 44 and 44.1 are both 44100 Hz.
+        return hertz == rate || (hertz % 1000 == 0 && hertz == rate / 1000 * 1000);
+    });
+}
+std::vector<Number> numbers_in(std::string_view name) {
     const auto text = lowered(name);
     const auto digit_at = [&](std::size_t i) { return i < text.size() && digit(text[i]); };
-    std::vector<RateWord> words;
+    const auto letter_at = [&](std::size_t i) { return i < text.size() && lower(text[i]); };
+    // Where one of `words` ends that is at `from`, or after one mark there.
+    const auto word = [&](std::size_t from, auto words) -> std::optional<std::size_t> {
+        for (const auto at : {from, from + (from < text.size() && mark(text[from]) ? 1u : 0u)})
+            for (const std::string_view w : words)
+                if (at <= text.size() && text.compare(at, w.size(), w) == 0 &&
+                    !letter_at(at + w.size()))
+                    return at + w.size();
+        return std::nullopt;
+    };
+    std::vector<Number> numbers;
     for (std::size_t i = 0; i < text.size();) {
         if (!digit(text[i])) {
             ++i;
             continue;
         }
-        RateWord word{i, i, 0};
+        Number number{i, i, Number::Kind::other};
+        double value = 0;
         for (; digit_at(i); ++i)
-            word.value = std::min(word.value * 10 + (text[i] - '0'), 1e9);
-        const bool point = i < text.size() && (text[i] == '.' || text[i] == 'k');
-        if (point && digit_at(i + 1) && !digit_at(i + 2)) {
-            word.value += (text[i + 1] - '0') / 10.0;
-            i += 2;
-        }
-        word.end = i;
-        const auto unit = i < text.size() && text[i] == ' ' ? i + 1 : i;
-        for (const std::string_view name_of_unit : {"khz", "hz", "k"}) {
-            const auto after = unit + name_of_unit.size();
-            if (text.compare(unit, name_of_unit.size(), name_of_unit) == 0 &&
-                (after == text.size() || !lower(text[after]))) {
-                word.end = i = after;
-                break;
+            value = std::min(value * 10 + (text[i] - '0'), 1e9);
+        const bool size = value == 16 || value == 24 || value == 32 || value == 64;
+        if (const auto bits =
+                size ? word(i, std::array{"bits", "bit", "float", "f"}) : std::nullopt) {
+            i = word(*bits, std::array{"float", "fp"}).value_or(*bits);
+            number.kind = Number::Kind::sample_size;
+        } else {
+            const bool point = i < text.size() && (text[i] == '.' || text[i] == 'k');
+            if (point && digit_at(i + 1) && !digit_at(i + 2)) {
+                value += (text[i + 1] - '0') / 10.0;
+                i += 2;
             }
+            i = word(i, std::array{"khz", "hz", "k"}).value_or(i);
+            if (usual_rate(value))
+                number.kind = Number::Kind::rate;
         }
-        words.push_back(word);
+        number.end = i;
+        numbers.push_back(number);
     }
-    return words;
-}
-bool usual_rate(const RateWord& word) {
-    constexpr std::array rates{32000,  44100,  48000,  88200,  96000, 176400,
-                               192000, 352800, 384000, 705600, 768000};
-    return std::ranges::any_of(rates, [&](int rate) { return word.matches(rate); });
+    return numbers;
 }
 // `text` without the spaces and marks it ends with.
 std::string_view trimmed(std::string_view text) {
@@ -123,25 +140,54 @@ SideWord side_at_end(std::string_view text) {
     }
     return {};
 }
-SideWord side_word(std::string_view filename) {
-    const auto name = stem(filename);
-    if (const auto found = side_at_end(name); found.side != Side::none)
-        return found;
-    auto end = name.size();
-    while (end && closing(name[end - 1]))
-        --end;
-    const auto rates = rate_words(name);
-    if (!rates.empty() && rates.back().end == end && usual_rate(rates.back()))
-        return side_at_end(trimmed(name.substr(0, rates.back().at)));
-    return {};
+// Which side a stem ends with, before any sample rate and sample size.
+SideWord side_in(std::string_view name) {
+    const auto numbers = numbers_in(name);
+    auto last = numbers.rbegin();
+    auto text = name;
+    for (;;) {
+        const auto found = side_at_end(text);
+        if (found.side != Side::none) {
+            // One of the four mono files of a true-stereo response ("L-R",
+            // "LtoR", "L2R"): which side it plays on is not the whole of it.
+            auto before = trimmed(text.substr(0, found.at));
+            const auto words = lowered(before);
+            for (const std::string_view to : {"to", "2"})
+                if (words.ends_with(to)) {
+                    before = trimmed(before.substr(0, before.size() - to.size()));
+                    break;
+                }
+            return side_at_end(before).side == Side::none ? found : SideWord{};
+        }
+        auto end = text.size();
+        while (end && closing(text[end - 1]))
+            --end;
+        if (last == numbers.rend() || last->end != end || last->kind == Number::Kind::other)
+            return {};
+        text = trimmed(name.substr(0, last->at));
+        ++last;
+    }
+}
+// `name` without the part from `at` to `end` and the marks around it.
+std::string without(std::string_view name, std::size_t at, std::size_t end) {
+    const auto before = trimmed(name.substr(0, at));
+    auto after = name.substr(end);
+    while (!after.empty() && (closing(after.front()) || (before.empty() && mark(after.front()))))
+        after.remove_prefix(1);
+    return std::string(before) + std::string(after);
+}
+std::string without_side(std::string_view name) {
+    const auto word = side_in(name);
+    return word.side == Side::none ? std::string(name)
+                                   : without(name, word.at, word.at + word.size);
 }
 } // namespace
 
 Side side_of(std::string_view filename) {
-    return side_word(filename).side;
+    return side_in(stem(filename)).side;
 }
 std::string other_side(std::string_view filename) {
-    const auto word = side_word(filename);
+    const auto word = side_in(stem(filename));
     if (word.side == Side::none)
         return {};
     std::string other = word.size == 1              ? (word.side == Side::left ? "r" : "l")
@@ -157,24 +203,15 @@ std::string other_side(std::string_view filename) {
     return std::string(filename.substr(0, word.at)) + other +
            std::string(filename.substr(word.at + word.size));
 }
-std::string without_side(std::string_view filename) {
-    const auto word = side_word(filename);
-    if (word.side == Side::none)
-        return std::string(filename);
-    auto rest = filename.substr(word.at + word.size);
-    while (!rest.empty() && closing(rest.front()))
-        rest.remove_prefix(1);
-    return std::string(trimmed(filename.substr(0, word.at))) + std::string(rest);
-}
-std::string without_rate(std::string_view text) {
-    const auto words = rate_words(text);
-    const auto found = std::ranges::find_if(words.rbegin(), words.rend(), usual_rate);
-    if (found == words.rend())
-        return std::string(text);
-    auto before = trimmed(text.substr(0, found->at)), after = text.substr(found->end);
-    while (!after.empty() && (closing(after.front()) || (before.empty() && mark(after.front()))))
-        after.remove_prefix(1);
-    return std::string(before) + std::string(after);
+std::string filter_name(std::string_view filename, bool pair) {
+    std::string name(stem(filename));
+    // The rate first: what is left may only then end with the side.
+    const auto numbers = numbers_in(name);
+    const auto rate =
+        std::ranges::find(numbers.rbegin(), numbers.rend(), Number::Kind::rate, &Number::kind);
+    if (rate != numbers.rend())
+        name = without(name, rate->at, rate->end);
+    return pair ? without_side(name) : name;
 }
 bool sound_file_name(std::string_view filename) {
     constexpr std::array<std::string_view, 17> endings{
@@ -206,16 +243,14 @@ std::optional<FilePair> split_pair(std::string_view path) {
 std::string chosen_name(std::string_view path) {
     const auto pair = split_pair(path);
     if (!pair) {
-        while (path.size() > 1 && (path.back() == '/' || path.back() == '\\'))
-            path.remove_suffix(1); // A folder's.
+        while (path.size() > 1 && name_of(path).empty())
+            path.remove_suffix(1); // A folder's last separator.
         return std::string(name_of(path));
     }
     const auto left = name_of(pair->left), right = name_of(pair->right);
-    const auto shared = without_side(left);
-    const auto ending = extension(shared);
-    if (side_of(left) == Side::left && other_side(left) == right && !ending.empty() &&
-        !stem(shared).empty())
-        return std::string(stem(shared)) + " (L + R)" + std::string(ending);
+    const auto shared = without_side(stem(left));
+    if (side_of(left) == Side::left && other_side(left) == right && !shared.empty())
+        return shared + " (L + R)" + std::string(extension(left));
     return std::string(left) + std::string(joint) + std::string(right);
 }
 std::string shown_path(const std::string& path) {

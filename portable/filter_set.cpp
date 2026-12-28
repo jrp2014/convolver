@@ -68,9 +68,9 @@ std::string channels(std::size_t count) {
 // file's, and silence after the end of the shorter one.
 class JoinedFile final : public detail::SoundFile {
   public:
-    JoinedFile(std::unique_ptr<SoundFile> left, std::unique_ptr<SoundFile> right)
+    JoinedFile(std::unique_ptr<SoundFile> left, std::unique_ptr<SoundFile> right, FilePair pair)
         : left_(std::move(left)), right_(std::move(right)),
-          each_(static_cast<std::size_t>(left_->info().channels)) {}
+          each_(static_cast<std::size_t>(left_->info().channels)), pair_(std::move(pair)) {}
     AudioInfo info() const noexcept override {
         auto both = left_->info();
         both.channels *= 2;
@@ -98,11 +98,17 @@ class JoinedFile final : public detail::SoundFile {
                     break;
                 got += more;
             }
+            // A lone empty file is refused; as a side it must not play as silence.
+            if (!started_ && frames && !got)
+                refuse({.problem = name_of(side ? pair_.right : pair_.left) + " holds no samples",
+                        .cause = "One side of the pair would play as silence.",
+                        .fix = "Export that file again from the program that made it."});
             for (std::size_t f = 0; f < got; ++f)
                 for (std::size_t c = 0; c < each_; ++c)
                     interleaved[(f * 2 + side) * each_ + c] = part_[f * each_ + c];
             longest = std::max(longest, got);
         }
+        started_ = started_ || frames;
         return longest;
     }
     void close() override {
@@ -113,6 +119,8 @@ class JoinedFile final : public detail::SoundFile {
   private:
     std::unique_ptr<SoundFile> left_, right_;
     std::size_t each_;
+    FilePair pair_;
+    bool started_ = false;
     std::vector<float> part_;
 };
 
@@ -139,37 +147,40 @@ std::unique_ptr<detail::SoundFile> open_pair(const FilePair& pair,
         refuse({.problem = "the two files have " + channels(l.channels) + " each",
                 .cause = together + "one channel, or both have two.",
                 .fix = "Load one of them on its own, or name their channels in a .cfg."});
-    return std::make_unique<JoinedFile>(std::move(left), std::move(right));
+    return std::make_unique<JoinedFile>(std::move(left), std::move(right), pair);
 }
 
 enum class Kind { list, configuration, sound, preset };
-// Whether a .txt file is a configuration list: its text reads as one, and
-// the first name in it leads to something, so that a note beside the filters
-// is not taken for one.
-bool list_file(const fs::path& path) {
-    try {
-        const auto text = detail::read_configuration_text(path, true);
-        if (detail::not_configuration_text(text))
-            return false;
-        const auto document = detail::parse_configuration_text(text, path);
-        return document.kind == detail::ParsedDocument::Kind::list && !document.entries.empty() &&
-               there(detail::resolve_from(detail::real_owner(path), document.entries.front()));
-    } catch (const std::exception&) {
-        return false;
-    }
-}
-// By name; a .txt file is read as well (list_file()).
-std::optional<Kind> kind_by_name(const fs::path& path) {
+// Whether a file in a folder is a filter, and of which kind: a sound file or a
+// preset by its name, and a .cfg or .txt file by its text, as the loader tells
+// a list from a .cfg. A list has a name in it that leads to a file, so that a
+// note beside the filters is not taken for one; the load reports the names
+// that lead to none. A .cfg that cannot be read stays one, and its load says why.
+std::optional<Kind> kind_of(const fs::path& path) {
     const auto extension = lowered(utf8_string(path.extension()));
-    if (extension == ".cfg")
-        return Kind::configuration;
-    if (extension == ".txt")
-        return Kind::list;
     if (extension == ".vstpreset")
         return Kind::preset;
     if (detail::sound_file_name(utf8_string(path.filename())))
         return Kind::sound;
-    return std::nullopt;
+    if (extension != ".cfg" && extension != ".txt")
+        return std::nullopt;
+    const auto unread = extension == ".cfg" ? std::optional(Kind::configuration) : std::nullopt;
+    try {
+        const auto text = detail::read_configuration_text(path, true);
+        if (detail::not_configuration_text(text))
+            return unread;
+        const auto document = detail::parse_configuration_text(text, path);
+        if (document.kind == detail::ParsedDocument::Kind::configuration)
+            return Kind::configuration;
+        const auto owner = detail::real_owner(path);
+        for (const auto& entry : document.entries) {
+            std::error_code ec;
+            if (fs::is_regular_file(detail::resolve_from(owner, entry), ec))
+                return Kind::list;
+        }
+    } catch (const std::exception&) {
+    }
+    return unread;
 }
 
 // Digits by their value and letters without regard to case (ASCII, whatever
@@ -270,9 +281,10 @@ std::vector<Filter> filters_in(const std::string& directory) {
     std::vector<Filter> filters;
     std::set<std::size_t> taken;
     for (std::size_t i = 0; i < names.size(); ++i) {
-        const auto kind = kind_by_name(utf8_path(names[i]));
-        if (!kind || taken.contains(i) ||
-            (*kind == Kind::list && !list_file(utf8_path(path_of(names[i])))))
+        if (taken.contains(i))
+            continue;
+        const auto kind = kind_of(utf8_path(path_of(names[i])));
+        if (!kind)
             continue;
         Filter filter{names[i], path_of(names[i]), std::nullopt, *kind};
         const auto side = detail::side_of(names[i]);
@@ -289,7 +301,9 @@ std::vector<Filter> filters_in(const std::string& directory) {
         filters.push_back(std::move(filter));
     }
     // A pair stands where its own name comes.
-    std::ranges::stable_sort(filters, natural_less, &Filter::name);
+    std::ranges::sort(filters, [](const Filter& a, const Filter& b) {
+        return a.name == b.name ? a.path < b.path : natural_less(a.name, b.name);
+    });
     return filters;
 }
 // Of `filters`, those of the kind a folder is taken for: its lists where it
@@ -310,7 +324,10 @@ detail::SoundFiles with_pairs(const detail::SoundFiles& reader,
     if (pairs->empty())
         return reader;
     auto both = reader;
-    both.joined = [pairs](const fs::path& path) { return pairs->contains(path); };
+    both.joined = [pairs](const fs::path& path) {
+        const auto pair = pairs->find(path);
+        return pair == pairs->end() ? std::nullopt : std::optional(pair->second);
+    };
     both.open = [pairs, reader](const fs::path& path) {
         const auto pair = pairs->find(path);
         return pair == pairs->end() ? reader.open(path) : open_pair(pair->second, reader);
@@ -350,9 +367,8 @@ std::vector<fs::path> folder_entries(const std::string& directory, std::vector<F
     // different ones is refused without opening them; the rates are the files' own.
     std::vector<std::string> different;
     for (const auto& f : filters) {
-        const auto stem = utf8_string(
-            utf8_path(f.pair ? detail::without_side(name_of(f.pair->left)) : f.name).stem());
-        const auto key = detail::without_rate(stem);
+        const auto key = f.pair ? detail::filter_name(name_of(f.pair->left), true)
+                                : detail::filter_name(f.name, false);
         if (std::ranges::find(different, lowered(key), lowered) == different.end())
             different.push_back(key);
     }
@@ -382,10 +398,6 @@ std::vector<fs::path> folder_entries(const std::string& directory, std::vector<F
                 why.fix = "Correct the file, or take it out of the folder.";
             refuse(std::move(why));
         }
-        if (made.size() != 1) // A .cfg whose text is a list's.
-            refuse({.problem = directory + ": " + f.name + " holds more than one filter",
-                    .cause = "It names other files, as a configuration list does.",
-                    .fix = "Choose that file itself."});
         if (lone_side(f, made))
             refuse({.problem = directory + ": " + f.name + " has no " + side_words(f.name, true) +
                                " side beside it",
@@ -393,12 +405,12 @@ std::vector<fs::path> folder_entries(const std::string& directory, std::vector<F
                              " side of a pair, and it has one channel.",
                     .fix = "Add " + detail::other_side(f.name) +
                            " to the folder, or choose the one file itself."});
-        entries.push_back({utf8_path(f.path), f.name, made.front()});
+        entries.push_back({utf8_path(f.path), f.name, made.at(0)});
     }
     const auto order = [](const Entry& e) {
         return std::tuple(e.made.sample_rate, e.made.inputs, e.made.outputs);
     };
-    std::ranges::stable_sort(entries, {}, order);
+    std::ranges::sort(entries, {}, [&](const Entry& e) { return std::tuple(order(e), e.path); });
     const auto same = std::ranges::adjacent_find(entries, {}, order);
     if (same != entries.end()) {
         const auto& made = same->made;
@@ -498,7 +510,8 @@ FolderStep step_in_folder(const std::string& current, bool forward, const Chosen
     if (into) {
         keep_one_kind(filters);
     } else {
-        const auto kind = pair ? Kind::sound : kind_by_name(at);
+        // A file with another ending that is playing is a sound file.
+        const auto kind = pair ? Kind::sound : kind_of(at).value_or(Kind::sound);
         std::erase_if(filters, [&](const Filter& f) { return f.kind != kind; });
     }
     if (filters.empty())
@@ -517,7 +530,15 @@ FolderStep step_in_folder(const std::string& current, bool forward, const Chosen
                    name == name_of(f.pair->right);
         return f.name == name;
     };
-    const auto found = into ? filters.end() : std::ranges::find_if(filters, same);
+    auto found = into ? filters.end() : std::ranges::find_if(filters, same);
+    if (found == filters.end() && !into) // Its name spelled another way, on a disk that allows it.
+        found = std::ranges::find_if(filters, [&](const Filter& f) {
+            const auto is = [&](const std::string& path) {
+                std::error_code ec;
+                return fs::equivalent(at, utf8_path(path), ec);
+            };
+            return f.pair ? is(f.pair->left) || is(f.pair->right) : is(f.path);
+        });
     const bool present = found != filters.end();
     const auto place = static_cast<std::size_t>(
         into      ? 0
@@ -573,7 +594,8 @@ FilterChoice choose_two(const std::string& one, const std::string& two,
         x->channels > 2)
         return choice; // Refused whichever is the left one, so there is nothing to ask.
     choice.title = "Which file is the left side?";
-    choice.text = "The names " + first + " and " + second + " don’t say. " +
+    choice.text = "The names " + first + " and " + second +
+                  (a == Side::none && b == Side::none ? " don’t say. " : " don’t settle it. ") +
                   (x->channels == 1 ? "The left side plays on the left channel."
                                     : "The left side holds what the left input sends to both "
                                       "outputs.");
@@ -634,6 +656,10 @@ FilterChoice choose_filter_files(const std::vector<std::string>& paths,
         if (sound(paths[0]) && detail::side_of(name_of(paths[0])) != Side::none)
             return choose_side(paths[0], host, reader);
         choice.path = paths[0];
+        // A folder's last separator, so that messages name it as any other.
+        for (auto path = utf8_path(choice.path); !path.has_filename() && path.has_relative_path();
+             path = utf8_path(choice.path))
+            choice.path.pop_back();
         return choice;
     }
     if (paths.size() == 2 && sound(paths[0]) && sound(paths[1]))

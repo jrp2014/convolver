@@ -84,7 +84,10 @@ bool chosen_away(HostFailureKind kind) {
     return kind != HostFailureKind::preparation && kind != HostFailureKind::activation;
 }
 std::string file_name(const std::string& path) {
-    return detail::chosen_name(path);
+    if (detail::split_pair(path))
+        return detail::chosen_name(path);
+    const auto slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 // The folder that holds `path`, as written ("/Users/me/Downloads"; "/" at
 // the root); empty with none.

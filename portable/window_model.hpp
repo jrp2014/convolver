@@ -411,6 +411,9 @@ extern const char* const choose_button;
 std::string reload_title(const std::string& path);
 // A path's file name ("room.cfg"), or the path itself when it has none.
 std::string file_name(const std::string& path);
+// EDGE-19: whether a path chosen as a filter is a left and a right file
+// together, or a folder, so that no one file has it.
+bool pair_or_folder(const std::string& path);
 
 // PLUG-52, PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open
 // is on for a file: "Reloads when room.cfg changes."; empty otherwise.

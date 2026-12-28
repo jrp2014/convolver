@@ -156,7 +156,7 @@ Advice aligned_copy_source(const HostFilter& filter, std::size_t host_outputs,
         return no_cfg("The filter came with the project or preset, which does not say where its "
                       "file is.");
     // A .cfg is read with its IR files.
-    if (from.files.size() < 2)
+    if (from.files.size() < 2 || view::pair_or_folder(from.path))
         return no_cfg("“" + view::file_name(from.path) + "” is not a .cfg.");
     const auto outputs = plays->output_channels;
     const auto& set = filter.outputs().settings;

@@ -15,17 +15,18 @@ enum class Side { none, left, right };
 // Which side a file's name says it is, by its ending: L or R, or left or
 // right, after a space or a mark (_ - . or a bracket), after a lower-case
 // letter or digit where the side is a capital ("HallL"), or as the whole
-// name. A sample rate after it is passed over ("Hall L 48k.wav").
+// name. A sample rate and a sample size after it are passed over ("Hall L 48k
+// 24bit.wav"). The four mono files of a true-stereo response ("Hall L-R.wav")
+// say no side.
 Side side_of(std::string_view filename);
 // The name the other side's file would have, spelled alike ("Hall_right.wav"
 // for "Hall_left.wav"); empty for a name that says no side.
 std::string other_side(std::string_view filename);
-// The name with its side left out ("Hall 48k.wav" for "Hall L 48k.wav"),
-// and as it is where it says none.
-std::string without_side(std::string_view filename);
-// The stem without the last usual sample rate in it, however that is written
-// (48000, 48k, 48 kHz, 44.1k, 44k1, 44), and as it is where it names none.
-std::string without_rate(std::string_view stem);
+// What a filter is called in a folder that has it at several sample rates:
+// the file's name without its ending, the last usual sample rate in it,
+// however that is written (48000, 48k, 48 kHz, 44.1k, 44k1, 44), and, for the
+// left file of a pair, its side. Empty where the name says no more.
+std::string filter_name(std::string_view filename, bool pair);
 // Whether the name ends as a sound file's does, in any letter case.
 bool sound_file_name(std::string_view filename);
 

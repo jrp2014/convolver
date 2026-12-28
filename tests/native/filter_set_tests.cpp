@@ -23,10 +23,14 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -63,6 +67,34 @@ void write(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << text;
 }
+void save(const fs::path& path, int rate, std::size_t channels, const std::vector<float>& data) {
+    AudioWriter writer(path, {rate, channels}, {Container::wav, SampleType::float32});
+    writer.write(data);
+    writer.close();
+}
+// At most 999 frames a read, as a reader may.
+class ShortReads final : public detail::SoundFile {
+  public:
+    explicit ShortReads(std::unique_ptr<SoundFile> file) : file_(std::move(file)) {}
+    AudioInfo info() const noexcept override {
+        return file_->info();
+    }
+    std::optional<std::size_t> declared_frames() const noexcept override {
+        return file_->declared_frames();
+    }
+    bool ambisonic() const noexcept override {
+        return file_->ambisonic();
+    }
+    std::size_t read(std::span<float> interleaved) override {
+        return file_->read(interleaved.first(std::min(interleaved.size(), 999 * info().channels)));
+    }
+    void close() override {
+        file_->close();
+    }
+
+  private:
+    std::unique_ptr<SoundFile> file_;
+};
 ChosenFile read(const std::string& path, const ChosenFileCheck& check = playing) {
     return read_chosen_request(path, check, detail::libsndfile_files());
 }
@@ -91,46 +123,54 @@ void refused_with(const std::string& path, const std::vector<std::string>& parts
 
 void names() {
     struct Name {
-        const char *name, *other, *without;
+        const char *name, *other, *filter;
         Side side;
     };
     for (const auto& n : {
-             Name{"Hall L.wav", "Hall R.wav", "Hall.wav", Side::left},
-             Name{"Hall_R.wav", "Hall_L.wav", "Hall.wav", Side::right},
-             Name{"hall-l.WAV", "hall-r.WAV", "hall.WAV", Side::left},
-             Name{"HallL.wav", "HallR.wav", "Hall.wav", Side::left},
-             Name{"Hall2R.flac", "Hall2L.flac", "Hall2.flac", Side::right},
-             Name{"Hall Left.wav", "Hall Right.wav", "Hall.wav", Side::left},
-             Name{"HALL_RIGHT.wav", "HALL_LEFT.wav", "HALL.wav", Side::right},
-             Name{"HallLeft.wav", "HallRight.wav", "Hall.wav", Side::left},
-             Name{"hall right.wav", "hall left.wav", "hall.wav", Side::right},
-             Name{"Hall (L).wav", "Hall (R).wav", "Hall.wav", Side::left},
-             Name{"Hall L 48k.wav", "Hall R 48k.wav", "Hall 48k.wav", Side::left},
-             Name{"Cor1L44.wav", "Cor1R44.wav", "Cor144.wav", Side::left},
-             Name{"Hall 44.1kHz R.wav", "Hall 44.1kHz L.wav", "Hall 44.1kHz.wav", Side::right},
-             Name{"left.wav", "right.wav", ".wav", Side::left},
-             Name{"L.wav", "R.wav", ".wav", Side::left},
+             Name{"Hall L.wav", "Hall R.wav", "Hall", Side::left},
+             Name{"Hall_R.wav", "Hall_L.wav", "Hall", Side::right},
+             Name{"hall-l.WAV", "hall-r.WAV", "hall", Side::left},
+             Name{"HallL.wav", "HallR.wav", "Hall", Side::left},
+             Name{"Hall2R.flac", "Hall2L.flac", "Hall2", Side::right},
+             Name{"Hall Left.wav", "Hall Right.wav", "Hall", Side::left},
+             Name{"HALL_RIGHT.wav", "HALL_LEFT.wav", "HALL", Side::right},
+             Name{"HallLeft.wav", "HallRight.wav", "Hall", Side::left},
+             Name{"hall right.wav", "hall left.wav", "hall", Side::right},
+             Name{"Hall (L).wav", "Hall (R).wav", "Hall", Side::left},
+             Name{"Hall L 48k.wav", "Hall R 48k.wav", "Hall", Side::left},
+             Name{"Hall L 48k 24bit.wav", "Hall R 48k 24bit.wav", "Hall 24bit", Side::left},
+             Name{"Hall_L_32f_48000.wav", "Hall_R_32f_48000.wav", "Hall_32f", Side::left},
+             Name{"Hall 44.1kHz R.wav", "Hall 44.1kHz L.wav", "Hall", Side::right},
+             Name{"Hall 2.0 L.wav", "Hall 2.0 R.wav", "Hall 2.0", Side::left},
+             Name{"Cor1L44.wav", "Cor1R44.wav", "Cor1", Side::left},
+             Name{"Cor1L48.wav", "Cor1R48.wav", "Cor1", Side::left},
+             Name{"left.wav", "right.wav", "", Side::left},
+             Name{"L.wav", "R.wav", "", Side::left},
+             Name{"L 96k.wav", "R 96k.wav", "", Side::left},
              // No side, though each ends in a side's letters.
-             Name{"Bright.wav", "", "Bright.wav", Side::none},
-             Name{"Hall.wav", "", "Hall.wav", Side::none},
-             Name{"HALL.wav", "", "HALL.wav", Side::none},
-             Name{"Chamber.wav", "", "Chamber.wav", Side::none},
-             Name{"halll.wav", "", "halll.wav", Side::none},
-             Name{"Hall L 2.wav", "", "Hall L 2.wav", Side::none},
-             Name{"Hall LR.wav", "", "Hall LR.wav", Side::none},
-             Name{"Left hall.wav", "", "Left hall.wav", Side::none},
+             Name{"Bright.wav", "", "Bright", Side::none},
+             Name{"Hall.wav", "", "Hall", Side::none},
+             Name{"HALL.wav", "", "HALL", Side::none},
+             Name{"Chamber.wav", "", "Chamber", Side::none},
+             Name{"halll.wav", "", "halll", Side::none},
+             Name{"Hall L 2.wav", "", "Hall L 2", Side::none},
+             Name{"Hall LR.wav", "", "Hall LR", Side::none},
+             Name{"Left hall.wav", "", "Left hall", Side::none},
              Name{"", "", "", Side::none},
+             // The four mono files of a true-stereo response are no pair.
+             Name{"Hall L-R.wav", "", "Hall L-R", Side::none},
+             Name{"Hall_LtoL.wav", "", "Hall_LtoL", Side::none},
+             Name{"Hall R2L.wav", "", "Hall R2L", Side::none},
          }) {
         const std::string name = n.name;
         require(detail::side_of(name) == n.side, name + ": the wrong side");
         same(detail::other_side(name), n.other, name + ": the other side");
-        if (name != "Cor1L44.wav") // Its digits run together; only its key is odd.
-            same(detail::without_side(name), n.without, name + ": without its side");
+        same(detail::filter_name(name, true), n.filter, name + ": the filter's name");
         if (n.side != Side::none)
             same(detail::other_side(detail::other_side(name)), name, name + ": there and back");
     }
     struct Rate {
-        const char *stem, *without;
+        const char *name, *filter;
     };
     for (const auto& r : {
              Rate{"Hall 48000", "Hall"},
@@ -147,8 +187,13 @@ void names() {
              Rate{"Hall 45", "Hall 45"},
              Rate{"Hall 1960", "Hall 1960"},
              Rate{"Hall", "Hall"},
+             // A sample's size is not a rate, 32 included.
+             Rate{"Hall_48000_32bit", "Hall_32bit"},
+             Rate{"Hall 44100 32 bit float", "Hall 32 bit float"},
+             Rate{"Hall 32f", "Hall 32f"},
+             Rate{"Hall 32", "Hall"},
          })
-        same(detail::without_rate(r.stem), r.without, r.stem);
+        same(detail::filter_name(std::string(r.name) + ".wav", false), r.filter, r.name);
 
     const auto there_and_back = [](const FilePair& pair, const char* path, const char* shown) {
         same(detail::pair_path(pair), path, "a pair's path");
@@ -157,8 +202,14 @@ void names() {
     };
     there_and_back({"/a/Hall L.wav", "/a/Hall R.wav"}, "/a/Hall L.wav + Hall R.wav",
                    "Hall (L + R).wav");
+#ifdef _WIN32
     there_and_back({"C:\\a\\Hall L.wav", "C:\\a\\Hall R.wav"}, "C:\\a\\Hall L.wav + Hall R.wav",
                    "Hall (L + R).wav");
+    there_and_back({"C:\\a\\Hall L.wav", "D:\\Hall R.wav"}, "C:\\a\\Hall L.wav + D:\\Hall R.wav",
+                   "Hall (L + R).wav");
+#else
+    same(detail::chosen_name("/a/b\\c.wav"), "b\\c.wav", "a name with a backslash");
+#endif
     there_and_back({"/a/Hall L.wav", "/b/Hall R.wav"}, "/a/Hall L.wav + /b/Hall R.wav",
                    "Hall (L + R).wav");
     there_and_back({"/a/Hall L 48k.wav", "/a/Hall R 48k.wav"}, "/a/Hall L 48k.wav + Hall R 48k.wav",
@@ -216,14 +267,41 @@ void pairs(const fs::path& root) {
                 state_of(text_of(dir / "room.wav")),
             "a pair of mono files is not the same filter as its two channels in one file");
 
-    // Longer than one read, with different lengths.
-    sound(dir / "Long L.wav", 48000, {.5f}, 200001);
-    sound(dir / "Long R.wav", 48000, {.25f}, 70000);
-    const auto longer = read(pair("Long L.wav", "Long R.wav"));
-    require(longer.state && longer.state->configuration &&
-                longer.state->configuration->paths.at(0).impulse.size() == 200001 &&
-                longer.state->configuration->paths.at(1).impulse.at(0) == .25f,
-            "a long pair was cut short");
+    // Every sample, over several reads, with either side the longer, and from a
+    // reader that gives fewer frames than it is asked for.
+    auto short_reads = detail::libsndfile_files();
+    short_reads.open = [](const fs::path& path) -> std::unique_ptr<detail::SoundFile> {
+        return std::make_unique<ShortReads>(detail::libsndfile_files().open(path));
+    };
+    for (const std::size_t each : {1u, 2u})
+        for (const auto& [left, right] :
+             {std::pair{200001, 70000}, {70001, 200000}, {3, 4097}, {5000, 5000}}) {
+            const auto of = [&](std::size_t channel, int frame) {
+                return static_cast<float>((frame * 7 + static_cast<int>(channel) * 3) % 251 + 1) /
+                       256;
+            };
+            const int longest = std::max(left, right);
+            std::vector<float> whole;
+            for (int f = 0; f < longest; ++f)
+                for (std::size_t c = 0; c < 2 * each; ++c)
+                    whole.push_back(f < (c < each ? left : right) ? of(c, f) : 0.f);
+            save(dir / "long.wav", 48000, 2 * each, whole);
+            for (std::size_t side = 0; side < 2; ++side) {
+                std::vector<float> data;
+                for (int f = 0; f < (side ? right : left); ++f)
+                    for (std::size_t c = 0; c < each; ++c)
+                        data.push_back(of(side * each + c, f));
+                save(dir / (side ? "Long R.wav" : "Long L.wav"), 48000, each, data);
+            }
+            const auto wanted = state_of(text_of(dir / "long.wav"));
+            const auto what = std::to_string(left) + " and " + std::to_string(right) +
+                              " frames of " + std::to_string(each) + " channels";
+            const auto path = pair("Long L.wav", "Long R.wav");
+            require(state_of(path) == wanted, what + " are not the same samples as in one file");
+            const auto slowly = read_chosen_request(path, playing, short_reads);
+            require(slowly.state && encode_host_state(*slowly.state) == wanted,
+                    what + ", read a few at a time, are not the same samples");
+        }
 
     // Both files are watched, and the pair is what Reload reads again.
     const auto chosen = read(hall);
@@ -233,6 +311,10 @@ void pairs(const fs::path& root) {
     require(chosen.request.stamps == std::vector{detail::file_stamp(dir / "Hall L.wav"),
                                                  detail::file_stamp(dir / "Hall R.wav")},
             "a pair's files have no stamps");
+    // Its two files do not make it a .cfg with an IR (Save Aligned Copy).
+    require(view::pair_or_folder(hall) && view::pair_or_folder(text_of(dir)) &&
+                !view::pair_or_folder(text_of(dir / "Hall L.wav")),
+            "a pair or a folder is taken for one file");
     same(chosen.request.path, hall, "the request's path");
     HostFilter filter;
     auto again = read(hall);
@@ -265,6 +347,11 @@ void pairs(const fs::path& root) {
     sound(dir / "Four R.wav", 48000, {.5f, .5f, .5f, .5f});
     refused_with(pair("Four L.wav", "Four R.wav"), {"4 channels each"});
     refused_with(pair("Hall L.wav", "Gone R.wav"), {text_of(dir / "Gone R.wav")});
+    // An empty side would play as silence.
+    save(dir / "Empty L.wav", 48000, 1, {});
+    save(dir / "Empty R.wav", 48000, 1, {.5f, .5f});
+    refused_with(pair("Empty L.wav", "Empty R.wav"), {"Empty L.wav holds no samples"});
+    refused_with(pair("Empty R.wav", "Empty L.wav"), {"Empty L.wav holds no samples"});
     write(dir / "Text R.wav", "not a sound file");
     refused_with(pair("Hall L.wav", "Text R.wav"), {text_of(dir / "Text R.wav")});
 
@@ -335,6 +422,19 @@ void folders(const fs::path& root) {
     same(entry.label, "Hall 44100 (L + R).wav", "a pair's label");
     require(entry.sound_file && entry.filter->input_channels == 4, "a pair is not true stereo");
 
+    // Names as programs write them: sample sizes, no separators, and none at all.
+    for (const auto& names : {std::vector{"Hall_44100_32bit.wav", "Hall_48000_32bit.wav"},
+                              {"Cor1L44.wav", "Cor1R44.wav", "Cor1L48.wav", "Cor1R48.wav"},
+                              {"L 44.wav", "R 44.wav", "L.wav", "R.wav"}}) {
+        const auto named = root / ("Named " + std::string(names.front()));
+        for (const std::string name : names)
+            sound(named / name, name.find("44") != std::string::npos ? 44100 : 48000, {.5f, .5f});
+        const auto rates = read(text_of(named));
+        require(rates.state && rates.state->list && rates.state->list->size() == 2,
+                "not taken for one filter at two rates: " + text_of(named) + ": " +
+                    detail::advice_text(rates.failure.message));
+    }
+
     // One file is that filter, by the folder's name.
     sound(root / "One" / "Room.wav", 48000, {.5f, .25f});
     require(state_of(text_of(root / "One")) == state_of(text_of(root / "One" / "Room.wav")),
@@ -355,9 +455,20 @@ void folders(const fs::path& root) {
     write(mixed / "only.txt", "Desk 48.cfg\n");
     require(state_of(text_of(mixed)) == state_of(text_of(mixed / "only.txt")),
             "the list of a folder was not taken");
-    write(mixed / "broken.txt", "ir48.wav\nmissing.cfg\n");
     fs::remove(mixed / "only.txt");
-    refused_with(text_of(mixed), {"missing.cfg", "included from " + text_of(mixed) + "\n"});
+    for (const auto* text : {"ir48.wav\nmissing.cfg\n", "missing.cfg\nir48.wav\n"}) {
+        write(mixed / "broken.txt", text);
+        refused_with(text_of(mixed), {"missing.cfg", "included from " + text_of(mixed) + "\n"});
+    }
+    // A list is known by its text, whatever its ending, as when it is chosen.
+    const auto endings = root / "Endings";
+    sound(endings / "a.wav", 48000, {.5f, .25f});
+    sound(endings / "b.wav", 44100, {.5f, .25f});
+    write(endings / "room.cfg", "a.wav\nb.wav\n");
+    fs::create_directories(endings / "Notes");
+    write(endings / "read me.txt", "Notes\nabout this room\n"); // A folder's name, not a file's.
+    require(state_of(text_of(endings)) == state_of(text_of(endings / "room.cfg")),
+            "a list with a .cfg's ending was not taken");
 
     write(mixed / "other.txt", "ir48.wav\n");
     refused_with(text_of(mixed), {"2 configuration lists: broken.txt and other.txt"});
@@ -434,6 +545,15 @@ void steps(const fs::path& root) {
     // From a file that has gone, from where it was.
     goes(step(dir / "Hall 3.wav", true, {}), "Hall 10.wav", 3, {});
     goes(step(dir / "Hall 3.wav", false, {}), "Hall 2.wav", 2, {});
+    // From a name spelled another way than on the disk, where the disk allows it.
+    if (std::error_code ec; fs::equivalent(dir / "HALL 2.WAV", dir / "Hall 2.wav", ec)) {
+        goes(step(dir / "HALL 2.WAV", true, {}), "Hall 10.wav", 3, {});
+        goes(step(dir / "HALL 2.WAV", false, {}), "church.wav", 1, {});
+    }
+    // From a sound file with an ending of its own, to the sound files.
+    fs::copy_file(dir / "Hall 2.wav", dir / "Hall 2.dat");
+    goes(step(dir / "Hall 2.dat", true, {}), "Hall 2.wav", 2, {});
+    fs::remove(dir / "Hall 2.dat");
     // One of its kind: nowhere to go.
     goes(step(dir / "Desk.cfg", true), "", 0, {}, 1);
     // Into a folder: its first and its last, of the kind a folder is taken for.
@@ -466,6 +586,7 @@ void choices(const fs::path& root) {
     sound(dir / "Church A.wav", 48000, {.5f});
     sound(dir / "Church B.wav", 48000, {.5f});
     sound(dir / "Mono.wav", 48000, {.5f});
+    fs::create_directories(dir / "Folder");
     const auto path = [&](const char* name) { return text_of(dir / name); };
     const auto choose = [&](std::initializer_list<const char*> names,
                             const std::optional<HostLayout>& host = stereo) {
@@ -508,6 +629,11 @@ void choices(const fs::path& root) {
     loads(choose({"Tail L.wav"}, std::nullopt), path("Tail L.wav"));
     loads(choose({"Mono.wav"}), path("Mono.wav"));
     loads(choose({"."}), path("."));
+    loads(choose({"Folder/"}), path("Folder"));
+    sound(dir / "Plate L.wav", 48000, {.5f, .5f});
+    asks(choose({"Hall L.wav", "Plate L.wav"}), "Which file is the left side?", "don’t settle it",
+         {{"Hall L.wav", path("Hall L.wav") + " + Plate L.wav"},
+          {"Plate L.wav", path("Plate L.wav") + " + Hall L.wav"}});
     // Two that cannot be one are refused by the load, without a question.
     loads(choose({"Hall L.wav", "Church A.wav"}), path("Hall L.wav") + " + Church A.wav");
     for (const auto& c :

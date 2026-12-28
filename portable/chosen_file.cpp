@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "chosen_file.hpp"
 #include "advice.hpp"
-#include "file_pair.hpp"
 #include "file_stamp.hpp"
 #include "filter_set.hpp"
 #include "presets.hpp"
@@ -136,9 +135,7 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
             entry->second = detail::file_stamp(file);
     };
     observed.before_read = [&](const std::filesystem::path& file) {
-        const auto pair = observed.joined && observed.joined(file)
-                              ? detail::split_pair(detail::utf8_string(file))
-                              : std::nullopt;
+        const auto pair = observed.joined ? observed.joined(file) : std::nullopt;
         if (!pair)
             return observe(file);
         observe(detail::utf8_path(pair->left));
@@ -153,8 +150,7 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
         for (auto& file : r.files) {
             const auto as_path = detail::utf8_path(file);
             std::error_code ec;
-            if (observed.joined && observed.joined(as_path)) {
-                const auto pair = detail::split_pair(file);
+            if (const auto pair = observed.joined ? observed.joined(as_path) : std::nullopt) {
                 files.insert(files.end(), {pair->left, pair->right});
             } else if (!observed.entries || !std::filesystem::is_directory(as_path, ec)) {
                 files.push_back(std::move(file));

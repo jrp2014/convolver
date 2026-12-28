@@ -521,6 +521,13 @@ std::string file_name(const std::string& path) {
     return name.empty() ? path : name;
 }
 
+bool pair_or_folder(const std::string& path) {
+    const auto file = detail::utf8_path(path);
+    std::error_code error;
+    return std::filesystem::is_directory(file, error) ||
+           (detail::split_pair(path) && !std::filesystem::exists(file, error));
+}
+
 std::string reload_title(const std::string& path) {
     return path.empty() ? "Reload" : "Reload " + file_name(path);
 }

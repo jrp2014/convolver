@@ -303,7 +303,7 @@ class Resolver {
         std::function<std::optional<std::vector<std::filesystem::path>>(
             const std::filesystem::path&)>
             entries{};
-        std::function<bool(const std::filesystem::path&)> joined{};
+        std::function<std::optional<FilePair>(const std::filesystem::path&)> joined{};
     };
     // Files read with `reader`, otherwise from the filesystem.
     static Sources from(const SoundFiles& reader);

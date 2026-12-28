@@ -473,7 +473,8 @@ std::vector<std::string> outputs_line_texts() {
 AlignedCopyItem aligned_copy_item(const HostWindowFacts& facts) {
     // A .cfg is read with its IR files; HostWindowFacts has none for a filter
     // that came with the project.
-    if (facts.filter_path.empty() || facts.filter_files.size() < 2)
+    if (facts.filter_path.empty() || facts.filter_files.size() < 2 ||
+        pair_or_folder(facts.filter_path))
         return {false, "choose a .cfg first"};
     const auto plays = alignment_of(facts.speaker_settings, max_host_outputs, facts.sample_rate);
     if (!convolver::aligns(plays))

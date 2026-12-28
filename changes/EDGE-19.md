@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # EDGE-19
 
+## Added
+
+- Plug-ins (EDGE-19): on macOS and Windows, a folder dropped on the window
+  loads as one filter when it holds that filter at several sample rates, as
+  a configuration list of its files would. Before, a folder was refused.
+
 ## For contributors
 
 - Plug-ins (EDGE-19): the shared part of three ways to bring filters in

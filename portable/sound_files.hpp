@@ -6,6 +6,7 @@
 #pragma once
 #include "convolver/advice.hpp"
 #include "convolver/io.hpp"
+#include "file_pair.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -64,9 +65,9 @@ struct SoundFiles {
     // throws where the folder cannot be read as one filter.
     std::function<std::optional<std::vector<std::filesystem::path>>(const std::filesystem::path&)>
         entries{};
-    // Whether a path is a left and a right file's together (file_pair.hpp):
-    // open() reads the two as one, and no file has that path.
-    std::function<bool(const std::filesystem::path&)> joined{};
+    // The left and the right file a path stands for together (file_pair.hpp),
+    // which open() reads as one; no file has that path.
+    std::function<std::optional<FilePair>(const std::filesystem::path&)> joined{};
 };
 // libsndfile, as the command line reads files (io.cpp, in Convolver::io).
 const SoundFiles& libsndfile_files();

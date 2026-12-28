@@ -387,6 +387,9 @@ void aligned_copies() {
                 "The file already exists. Cause: Convolver never replaces one. Fix: choose another "
                 "name.",
         message.text);
+    facts.filter_path = "/filters/main L.wav + main R.wav";
+    require(!aligned_copy_item(facts).enabled, "a left and a right file");
+    facts.filter_path = "/filters/main.cfg";
     // Greyed without a file of the .cfg's own, and with nothing to put in it.
     facts.filter_files.resize(1);
     require(!aligned_copy_item(facts).enabled, "a sound file");

@@ -454,13 +454,15 @@ the state format has nothing new. LV2 and the command line take one file.
   file's, with silence after the shorter one. Two mono files are a stereo IR.
   Two stereo files are a four-channel one in the order of true stereo: what
   the left input sends to left and right, then what the right input sends.
-  Different sample rates or channel counts, or more than two channels each,
-  are refused. A `.cfg` or a list cannot name a pair.
+  Different sample rates or channel counts, more than two channels each, or
+  a file with no samples are refused. A `.cfg` or a list cannot name a pair.
 - **A folder**: its configuration list where it has one, otherwise its
   `.cfg` files, otherwise its IR files, pairs included, in order of sample
-  rate, which is read from the files. Folders inside it, hidden files and a
-  `.txt` file whose first line names no file are passed over. The names must
-  be alike but for the sample rate in them. Different names, two files for
+  rate, which is read from the files. A `.txt` or `.cfg` file is a list or a
+  configuration by its text, as when it is chosen. Folders inside the folder,
+  hidden files and a `.txt` file that names no file that is there are passed
+  over. The names must be alike but for the sample rate in them (a sample's
+  size, such as `32bit`, is not one). Different names, two files for
   the same rate and channels, a file that cannot be read and a mono side
   without its other side each refuse the folder, naming the files.
 - **Reloading.** `HostRequest::files` has the files themselves, both of a
