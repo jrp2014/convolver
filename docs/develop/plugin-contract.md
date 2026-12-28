@@ -1127,6 +1127,15 @@ after a stop, that is the accepted filter's own (`HostFilter::delay()`). The
 window ticks and clears Match loudness with `manual_from_window()`, one step for
 the host, as [choosing Manual](#gain-from-the-window) is.
 
+**LV2** has them as its last three control inputs, `match_loudness`, `width` (in
+percent) and `report_filter_delay`, all optional to connect. `run()` plays Match
+loudness and Width as it plays Gain; the worker logs a new Match loudness with
+the Gain mode (`apply_level()`) and builds a processor for a new Report filter
+delay as for a new Latency (`apply_timing()`). The `latency` port adds the delay
+of the processor that plays. A file, a session or a preset with another delay is
+prepared in a processor of its own (`built_for_delay()`), which is offered once
+the load is accepted; a refused or overtaken one leaves what plays alone.
+
 ### Gain from the window
 
 PLUG-119 (jrp, 26 December 2026,

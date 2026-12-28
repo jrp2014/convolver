@@ -62,7 +62,7 @@ number.
 | Index | Symbol | Kind | Meaning |
 | --- | --- | --- | --- |
 | 0 | `enabled` | Control input | 1 processes, 0 bypasses (a 1.3 ms fade); leave it at 1 with a filter that protects a speaker driver ([crossovers, Bypass and Mix](crossovers-and-bypass.md)) |
-| 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting); hosts show it as Reported latency |
+| 1 | `latency` | Control output | The latency that plays, in frames (the Latency setting, and the filter's own delay while Report filter delay is on); hosts show it as Reported latency |
 | 2 | `status` | Control output | 0 Active, 1 No filter, 2 Load failed, 3 Loading, 4 Audio fault |
 | 3… | `in_1` … `in_N` | Audio input | Input channels in order |
 | then | `out_1` … `out_M` | Audio output | Output channels in order |
@@ -73,12 +73,17 @@ number.
 | then | `latency_frames` | Control input | Latency, one of 0, 64, 128, 256, 512, 1024, 2048 and 4096 frames (default 0); another value counts as the nearest |
 | then | `gain_mode` | Control input | Gain mode: 0 Manual, 1 Auto (Estimated), 2 Clip-safe (Static) (default 0) |
 | then | `output_peak` | Control output | Output peak: the loudest output's level now, in dBFS, a peak meter that falls 20 dB a second, not the held Peak that Convolver's window shows; −100 for silence, at most +24 |
-| last | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+| then | `overs` | Control output | Samples over full scale on any output since the filter or the Latency changed or the host started the plug-in |
+| then | `match_loudness` | Control input | [Match loudness](plugin-settings.md#match-loudness): 0 off, 1 on (default 0) |
+| then | `width` | Control input | [Width](plugin-settings.md#width), 0 to 200% (default 100) |
+| last | `report_filter_delay` | Control input | [Report filter delay](plugin-settings.md#report-filter-delay): 0 off, 1 on (default 0) |
 
 The LV2 plug-in has no window, so its two meter ports take the place of the
 other formats' [Speakers levels](plugin-window.md#what-the-window-shows):
 hosts such as Ardour and Carla show output ports as meters or numbers. Both
 are optional: a host may leave them unconnected, and the audio is the same.
+So are `match_loudness`, `width` and `report_filter_delay`, which then stay at
+their defaults.
 
 Load failed stays shown until a filter loads successfully, also after the
 host reactivates the plug-in. It also shows for a kept filter that does not
