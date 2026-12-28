@@ -326,7 +326,7 @@ otherwise it has the current layout. From the top, the window has:
   <a id="speakers-beside-response"></a>**Speakers beside Response**, a check
   box at the end of the bar, puts Speakers in a column to the right of the
   plot, so that you can watch the curves and the levels while you adjust a
-  speaker. It is there once the window is wide enough for both, about 1,050
+  speaker. It is there once the window is wide enough for both, about 1,070
   points, and is called **Outputs beside Response** while no output has a name.
   The bar then offers Response and Details, and Speakers' sign is on Response's
   button. The speaker you choose in one is chosen in the

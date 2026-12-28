@@ -2424,7 +2424,9 @@ void speakers_beside(const std::filesystem::path& picture) {
         [host orderFrontRegardless];
     };
     const auto resize = [&](CGFloat wide, CGFloat high) {
-        [shown setFrameSize:NSMakeSize(wide, high)];
+        // Under the title bar, whose line macOS draws across a taller view.
+        const CGFloat top = NSHeight(shown.superview.bounds);
+        [shown setFrame:NSMakeRect(0, top - high, wide, high)];
         [shown layoutSubtreeIfNeeded];
     };
     const auto at = [&](NSView* v) { return [shown convertRect:v.bounds fromView:v]; };
