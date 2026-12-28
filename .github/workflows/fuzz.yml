@@ -46,6 +46,7 @@ jobs:
   # docs/develop/ci.md#when-pull-requests-run-the-fuzz-targets).
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Reads this workflow's earlier runs, and the main commit each tested
     # against (its scope job's notice), to carry a passed result forward
     # (CI-53).

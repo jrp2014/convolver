@@ -18,19 +18,20 @@ reports only what it cannot fix (a first mention without ®, a changed logo).
 """
 
 import argparse
-import hashlib
 import json
 import posixpath
 import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import markdown_lines, sha256
+
 WORDING = 'packaging/trademarks/vst.json'
 INSTALLER = 'packaging/macos/Distribution.xml'
 BEGIN = '<!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->'
 END = '<!-- End of the VST trademark notice -->'
 BLOCK = re.compile(re.escape(BEGIN) + r'.*?' + re.escape(END), re.DOTALL)
-FENCE_OPEN = re.compile(r'^\s*(?:(`{3,})[^`]*|(~{3,}).*)$')
 CODE = re.compile(r'`[^`\n]*`')
 COMMENT = re.compile(r'<!--.*?-->', re.DOTALL)
 TARGET = re.compile(r'\]\([^)\s]*\)')
@@ -42,26 +43,9 @@ def load(root):
     return json.loads((root / WORDING).read_text(encoding='utf-8'))
 
 
-def _strip_fences(text):
-    kept, fence = [], None
-    for line in text.splitlines():
-        if fence is None:
-            opened = FENCE_OPEN.match(line)
-            if opened:
-                marker = opened.group(1) or opened.group(2)
-                fence = (marker[0], len(marker))
-            else:
-                kept.append(line)
-        else:
-            stripped = line.strip()
-            if stripped and set(stripped) == {fence[0]} and len(stripped) >= fence[1]:
-                fence = None
-    return '\n'.join(kept)
-
-
 def prose(text):
     """The text a reader sees as words: no closing block, code, comments or link targets."""
-    text = _strip_fences(BLOCK.sub(' ', text))
+    text = '\n'.join(line for line, in_fence in markdown_lines(BLOCK.sub(' ', text)) if not in_fence)
     for pattern in (COMMENT, CODE, TARGET):
         text = pattern.sub(' ', text)
     return text
@@ -115,7 +99,7 @@ def check(root, *, fix=False):
     logo = root / wording['logo']['file']
     if not logo.is_file():
         errors.append(f'{wording["logo"]["file"]}: the VST Compatible logo is missing')
-    elif hashlib.sha256(logo.read_bytes()).hexdigest() != wording['logo']['sha256']:
+    elif sha256(logo) != wording['logo']['sha256']:
         errors.append(
             f'{wording["logo"]["file"]}: not the unmodified Steinberg logo recorded in {WORDING} '
             '(restore it from the upstream path given there)'

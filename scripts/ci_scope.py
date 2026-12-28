@@ -721,7 +721,7 @@ def other_guides_images(path):
             continue
     base = set()
     try:
-        names = git('ls-tree', '--name-only', 'HEAD^1', GUIDES).split()
+        names = git('-c', 'core.quotePath=false', 'ls-tree', '--name-only', 'HEAD^1', GUIDES).splitlines()
         for name in names:
             if name == path or not name.endswith('.md'):
                 continue
@@ -1194,16 +1194,16 @@ def main(argv=None):
     else:
         paths = changed_files()
         reason = 'cannot list the changed files' if paths is None else f'{len(paths)} changed file(s)'
+    workflows = needed(paths) if paths is not None else None
     answer = decide(paths, args.workflow) if paths is not None else {'build': True, 'package': True}
     # CI-84: a ready pull request that changes only portable code runs the
     # Linux jobs and the entries marked "ready"; the rest waits for main.
-    ready = full and args.event == 'pull_request' and paths is not None and bool(needed(paths)) and light(paths)
+    ready = full and args.event == 'pull_request' and paths is not None and bool(workflows) and light(paths)
     if ready:
         full = False
 
     lines = [f'CI scope: {reason}.', *(f'  {page_kind(path):13} {path}' for path in paths or [])]
     if paths is not None:
-        workflows = needed(paths)
         if not workflows:
             lines.append('Only documentation changed: lint runs; builds and tests are skipped.')
         else:

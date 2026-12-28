@@ -101,6 +101,23 @@ class PackagedDocsTests(unittest.TestCase):
             self.assertIn('(https://github.com/jrp2014/convolver/tree/abc123)', text)
             self.assertIn('See [build](https://github.com/jrp2014/convolver/blob/abc123/docs/develop/build.md)', text)
 
+    def test_inline_code_root_paths_and_missing_heading(self):
+        # Inline code links are left untouched while real links are rewritten.
+        self.assertEqual(
+            self.rewrite('Write `[a](../develop/build.md)` or [b](../develop/build.md).'),
+            f'Write `[a](../develop/build.md)` or [b]({BASE}/docs/develop/build.md).',
+        )
+        # Leading-slash targets are outside relative guide links and refused.
+        with self.assertRaises(ValueError):
+            self.rewrite('[root](/etc/passwd)')
+        # A page without a level-1 heading is refused instead of silently dropping the notice.
+        with tempfile.TemporaryDirectory() as temporary:
+            source, output = Path(temporary) / 'source', Path(temporary) / 'docs'
+            (source / 'docs/use').mkdir(parents=True)
+            (source / 'docs/use/plain.md').write_text('<!-- SPDX -->\n\nPlain body.\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'missing top-level'):
+                package_docs.package(source, ['docs/use/plain.md'], [], output, '1.2.3')
+
 
 if __name__ == '__main__':
     unittest.main()
