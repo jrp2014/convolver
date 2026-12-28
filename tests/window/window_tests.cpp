@@ -6,6 +6,7 @@
 #include "face.hpp"
 #include "holder.hpp"
 #include "kernel_faults.hpp"
+#include "mark.hpp"
 #include "messages.hpp"
 #include "program.hpp"
 #include "scripted.hpp"
@@ -478,6 +479,8 @@ void summaries() {
     s.description = "2 in → 2 out";
     s.status = "Active";
     s.status_help = "help";
+    s.mark = Mark::empty;
+    s.tone = Tone::warning;
     s.headline = "Problem: Could not load “a.wav”.";
     s.plays = "Still playing “b.wav”.";
     s.reason = "why";
@@ -600,6 +603,12 @@ void summaries() {
     require(!read_act("") && !read_act(act({"", "name"})) && !read_act(act({"a", "n"}) + "x") &&
                 !read_act(act({"a", "n"}).substr(0, 9)),
             "bytes that are not an act were read as one");
+    // A symbol and a colour there are not.
+    for (const std::size_t at : {std::size_t{9}, std::size_t{10}}) {
+        std::string odd = summary(s);
+        ++odd[at];
+        require(!read_summary(odd), "an unknown symbol or colour of the status was read");
+    }
     // A chosen entry the menu does not have, and a position past the end.
     {
         Summary odd = s;
@@ -609,7 +618,7 @@ void summaries() {
         std::string beyond = summary(s);
         const std::string sound = summary(s);
         // The first slider's position follows the eleven texts of the top line.
-        std::size_t at = 9;
+        std::size_t at = 11;
         for (int text = 0; text < 11; ++text)
             at += 4 + (static_cast<std::size_t>(static_cast<unsigned char>(sound[at])) |
                        (static_cast<std::size_t>(static_cast<unsigned char>(sound[at + 1])) << 8));
@@ -667,6 +676,56 @@ void summaries() {
     require(!read_press("") && !read_press(press({What::yes, 1}) + "x") &&
                 !read_press(press({What::yes, 1}).substr(0, 4)),
             "a press of the wrong length was read");
+}
+
+// The status's symbols: one for each status, inside their square, and
+// coloured so that each can be told from the window's background on any
+// theme's.
+void marks() {
+    require(mark_shape(Mark::none).empty(), "a symbol where the status has none");
+    for (const Mark mark :
+         {Mark::active, Mark::failed, Mark::waiting, Mark::fault, Mark::bypassed, Mark::empty}) {
+        const MarkShape shape = mark_shape(mark);
+        require(!shape.empty() && shape.circle + (shape.filled ? 0 : mark_line / 2) <= 0.5,
+                "a status without a symbol, or one larger than its square");
+        auto lines = shape.strokes;
+        lines.push_back(shape.corners);
+        for (const auto& line : lines)
+            for (const Point& point : line)
+                require(point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1,
+                        "a symbol goes outside its square");
+    }
+    const auto grey = [](double part) { return Colour{part, part, part}; };
+    const Colour black = grey(0), white = grey(1);
+    require(std::abs(contrast(black, white) - 21) < 1e-9 && contrast(white, white) == 1,
+            "contrast()");
+    const Tone tones[] = {Tone::plain, Tone::positive, Tone::failure, Tone::warning};
+    for (int step = 0; step <= 100; ++step) {
+        const Colour background = grey(step / 100.0);
+        for (const Colour& text : {black, white, grey(0.2), grey(0.9)})
+            for (const Tone tone : tones) {
+                const Colour colour = mark_colour(tone, text, background);
+                require(contrast(colour, background) >=
+                            std::min(least_contrast, contrast(text, background)) - 1e-9,
+                        "a symbol's colour stands out less than the text on a background of " +
+                            std::to_string(step) + "%");
+            }
+    }
+    // Light and dark as GTK's and Qt's own themes have them: the colours
+    // are still green, red and orange.
+    for (const auto& [text, background] :
+         {std::pair{grey(0.18), Colour{0.965, 0.961, 0.957}}, std::pair{black, grey(0.937)},
+          std::pair{Colour{0.93, 0.93, 0.93}, grey(0.208)}, std::pair{white, grey(0.118)}}) {
+        const Colour good = mark_colour(Tone::positive, text, background);
+        const Colour bad = mark_colour(Tone::failure, text, background);
+        const Colour warns = mark_colour(Tone::warning, text, background);
+        const Colour plain = mark_colour(Tone::plain, text, background);
+        require(good.green > good.red + 0.2 && good.green > good.blue + 0.2, "Active is not green");
+        require(bad.red > bad.green + 0.3 && bad.red > bad.blue + 0.3, "Load failed is not red");
+        require(warns.red > warns.green + 0.2 && warns.green > warns.blue + 0.1,
+                "a warning is not orange");
+        require(std::abs(plain.red - plain.blue) < 0.05, "a plain status has a colour");
+    }
 }
 
 // The program's side: a file choice carries the request number its dialog
@@ -1184,6 +1243,7 @@ int main() {
         kernel_answers();
         session_socket();
         summaries();
+        marks();
         program_arguments();
         program_environment();
         reads_past_a_reset();
