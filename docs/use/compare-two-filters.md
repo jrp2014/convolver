@@ -139,6 +139,13 @@ automation.
   at most 256 MiB of memory once they are ready to play, which is about five
   stereo reverbs of 30 seconds at 48 kHz. Beyond that Filter Slot changes
   nothing, the message says so, and the window still switches.
+  - The 256 MiB is for each instance of Convolver and counts only its filters
+    made ready to play, with the music kept for them to catch up. It is not a
+    ceiling on all the memory Convolver uses: the filters as they were loaded
+    and saved, and the window, come on top.
+  - The [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit)
+    is a separate limit: all the filters together must fit in that too, as they
+    are saved.
 - **Projects** record the filter you chose last. Opened again, they play that
   one, and Filter Slot follows it.
 
@@ -162,7 +169,8 @@ automation.
   filters.
 - The project saves both filters, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
-  filters, nor 1.6 and earlier those of more than two. The two together must fit in the
+  filters, nor 1.6 and earlier those of more than two. All of them together
+  must fit in the
   [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit).
 - To make such a preset without a window, use
   [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).

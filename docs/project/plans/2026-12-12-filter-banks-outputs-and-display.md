@@ -402,10 +402,9 @@ inside the load** that restores or builds it:
   alone decides, worked out at no Latency. Some banks within it open more
   slowly than the load-timing limits on slow machines (five 30 s reverbs in
   0.3 to 0.4 s, [measurements](../../archive/reviews/2026-12-28-banks-of-filters.md#opening)),
-  about half of it for the two that run in any case. The budget starts at 256 MiB
-  (jrp, 13 December 2026); step 4 measures preparation time, memory and the
-  worst-case switching cost for banks at the limits and fixes both
-  constants before host switching ships. Larger banks keep switching from
+  about half of it for the two that run in any case. The budget is 256 MiB an
+  instance, fixed by jrp on 28 December 2026 from those measurements, with no
+  limit on length or on what a switch resets. Larger banks keep switching from
   the window. A bank of room corrections
   fits easily (a 65,536-tap correction prepares in about a millisecond and
   takes a few MiB). Two 30 s true-stereo reverbs at 48 kHz fit the

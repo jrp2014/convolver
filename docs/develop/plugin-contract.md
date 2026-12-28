@@ -1414,9 +1414,11 @@ are given no input until one is asked for.
 - **Only filters that suit the host are prepared.** One that does not is kept
   and saved, and cannot be asked for.
 - **Which banks the host may switch** follows from their size
-  (`HostFilter::host_switching()`): at most `max_switched_bytes`, 256 MiB, for
-  every filter prepared and the kept input, worked out at no Latency, so that
-  a change of Latency never turns it off. In a larger bank only the two that
+  (`HostFilter::host_switching()`): at most `max_switched_bytes`, 256 MiB an
+  instance, for every filter prepared and the kept input, worked out at no
+  Latency, so that a change of Latency never turns it off. It is the only
+  limit, on neither length nor what a switch resets, and it bounds that
+  prepared memory, not all that the instance uses. In a larger bank only the two that
   run are prepared, and a choice in the window prepares the one chosen, as a
   load does.
 - **Lags** ([Match timing](#comparing-from-the-window)) are measured for the

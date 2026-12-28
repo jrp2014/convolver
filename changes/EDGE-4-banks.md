@@ -33,3 +33,19 @@
 
 - [x] **VST3-2 — Switch filters from the host without an editor.** 28 December
   2026 ([the host's Filter Slot](../docs/develop/plugin-contract.md#the-hosts-filter-slot)).
+
+## Decisions: Plug-in behaviour
+
+- **28 December 2026.** The host may switch the filters of an instance while
+  all of them, prepared, take at most 256 MiB; there is no limit on their
+  length, nor on what a switch resets. This settles the limits left open on 12
+  and 13 December, from
+  [measurements](../docs/archive/reviews/2026-12-28-banks-of-filters.md). A
+  limit on length "penalises the wrong workloads", as dense matrices cost more
+  while playing than long reverbs, and a smaller budget "unnecessarily
+  restricts useful configurations". A filter that does not run keeps catching
+  up at the measured pace, with "no additional complexity"; the dense 8 × 8
+  matrix is investigated apart (PERF-87). The guide says that the budget is
+  for each instance and not for all its memory, how long a switch can wait,
+  and that the 64 MiB limit on saved filters stands. See
+  [switch from the host](../docs/use/compare-two-filters.md#switch-from-the-host-or-among-more-than-two).

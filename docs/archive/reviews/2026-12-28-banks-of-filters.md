@@ -55,7 +55,9 @@ switch opens within the
 filters). These machines pass those limits with some banks well inside
 256 MiB. The memory limit stands alone all the same: a second limit would turn
 host switching off without making the two filters of the window any faster to
-open, and few banks come near it.
+open, and few banks come near it. A limit on length would also refuse the long
+reverbs, which cost less while playing than the matrices. jrp agreed on
+28 December 2026: 256 MiB for each instance, and no other limit.
 
 Before this change a bank measured, at each opening, how much later every
 filter arrives than the first, which took most of the time: about 90 ms for
@@ -96,7 +98,9 @@ of 64 paths then took 3.0 ms (median) of the 1.33 ms available on the Linux
 machine for the whole time it caught up, which would have been heard as
 dropouts. So a filter of more than eight paths catches up slower, down to 2
 frames for each from 64 paths on; its wait is longer instead, 1.4 s for that
-matrix.
+matrix. Even so, one callback in a hundred took 96% of the time available there
+at 64 frames, which leaves little for anything else in the project: PERF-87 in
+[TODO](../../../TODO.md) looks for a cheaper way.
 
 ## The reset
 
