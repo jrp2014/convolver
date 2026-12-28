@@ -34,11 +34,14 @@ for the versions tested, failures and successful retests.
   with a filter for each rate your music uses.
 - Qtractor 1.5.11 crashed when Convolver 1.4.14's VST3 plug-in was
   inserted. Use LV2, Convolver 1.4.31 or Qtractor 1.7.1.
+- In [hosts built on JUCE](#hosts-built-on-juce), VST3's **Gain** can stay at
+  an earlier value if Status changes just as automation ends.
 
 Contents: [Audacity](#audacity) · [GarageBand](#garageband) ·
 [REAPER](#reaper) · [Ardour](#ardour) · [Carla](#carla) ·
 [VSTHost](#vsthost) · [ZestBay](#zestbay) · [foobar2000](#foobar2000) ·
-[Qtractor](#qtractor) · [Pedalboard](#pedalboard)
+[Qtractor](#qtractor) · [Pedalboard](#pedalboard) ·
+[hosts built on JUCE](#hosts-built-on-juce)
 
 ## Audacity
 
@@ -324,6 +327,21 @@ passed all 36 on both.
   as the longest call that follows.
 - **`reset=False`** keeps the filter's tail from one `process()` call to the
   next, as it should.
+
+## Hosts built on JUCE
+
+JUCE is a framework that many plug-in hosts are built on.
+
+**In such a host, the VST3 plug-in's Gain can stay at an earlier value after
+automation.** It happens when Convolver's Status changes, for example because
+a filter has loaded or **Bypass** was switched, within a few hundredths of a
+second of the automation's last change to **Gain**. The host then goes on
+showing the earlier value, usually while the sound has the right one. Rarely,
+the sound keeps the earlier Gain too.
+
+The next change to **Gain** puts both right: play the automation again, or set
+**Gain** yourself. **Mix** and **Bypass** can do the same when they are
+automated. To avoid it, load filters before you play.
 
 <!-- VST trademark notice: written by scripts/trademarks.py from packaging/trademarks/vst.json -->
 
