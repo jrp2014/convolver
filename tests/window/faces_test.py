@@ -187,6 +187,11 @@ def run(command, env, **more):
     return subprocess.run(command, env=env, capture_output=True, text=True, check=False, **more)
 
 
+def run_bytes(command, env):
+    """What a command writes, as bytes."""
+    return subprocess.run(command, env=env, capture_output=True, check=False).stdout
+
+
 def children_of(pid):
     found = []
     for status in Path('/proc').glob('[0-9]*/status'):
@@ -610,7 +615,7 @@ def xlib(env):
     return x11, display
 
 
-def told(program, env, screen):
+def told(program, env, screen, scale):
     """A face told what to show by a stand-in for the plug-in, in a plain window of the test's.
 
     For what the real plug-in in the journey's host cannot be made to say.
@@ -619,7 +624,9 @@ def told(program, env, screen):
     is not UTF-8, which a name on Linux need not be, in the heading, a
     tooltip and a refusal: the face shows it with a mark in place of the
     byte, and stays (the GTK 4 face ended, at the name or as soon as a
-    screen reader read it). And with the plug-in gone, the face ends.
+    screen reader read it). The status's symbol is drawn for each status, in
+    its colour, with the word there for a screen reader. And with the plug-in
+    gone, the face ends.
     """
 
     def put(number, width=4):
@@ -628,7 +635,7 @@ def told(program, env, screen):
     def text(utf8):
         return put(len(utf8)) + utf8
 
-    def summary(request, *, bypass=False, **texts):
+    def summary(request, *, bypass=False, mark=1, tone=1, **texts):
         said = {
             'filter': b'room.wav',
             'description': b'2 in',
@@ -637,7 +644,7 @@ def told(program, env, screen):
             'bypass_help': b'Plays.',
         }
         said.update(texts)
-        payload = put(request, 8) + bytes([bypass])
+        payload = put(request, 8) + bytes([bypass, mark, tone])
         # plugins/window/messages.hpp's Summary, in its order.
         for part in (
             'filter',
@@ -687,13 +694,14 @@ def told(program, env, screen):
         return put(2) + payload
 
     x11, display = xlib(env)
+    width = round(700 * scale)
     parent = x11.XCreateSimpleWindow(
         display,
         ctypes.c_ulong(x11.XDefaultRootWindow(display)),
         200,
         200,
-        700,
-        300,
+        width,
+        round(300 * scale),
         0,
         ctypes.c_ulong(0),
         ctypes.c_ulong(0),
@@ -703,7 +711,7 @@ def told(program, env, screen):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(7))  # hello, and the messages' version.
+        ours.send(put(1) + put(8))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],
@@ -742,10 +750,67 @@ def told(program, env, screen):
         back = sent(0.5)
         require(not back, f"told Bypass by the plug-in, the face sent messages of kinds {back}: not the user's changes")
 
+        def top_line():
+            """What is drawn along the window's top, where the status is: a colour for each pixel."""
+            size = f'{width}x{round(50 * scale)}+0+0'
+            taken = run_bytes(['import', '-window', str(parent), '-crop', size, '+repage', '-depth', '8', 'rgb:-'], env)
+            return [tuple(taken[at : at + 3]) for at in range(0, len(taken) - 2, 3)]
+
+        # What stands out as a colour, and not as a shade of grey.
+        hues = {
+            'green': lambda r, g, b: g > r + 60 and g > b + 40,
+            'red': lambda r, g, b: r > g + 100 and r > b + 90 and abs(g - b) < 40,
+            'orange': lambda r, g, b: r > g + 60 and g > b + 25,
+        }
+
+        def coloured(line):
+            return {name: sum(is_it(*pixel) for pixel in line) for name, is_it in hues.items()}
+
+        def settled(before):
+            """What is drawn once it is no longer `before` and has stopped changing."""
+            found = top_line()
+            time.sleep(0.2)
+            return found if found != before and found == top_line() else None
+
+        # More than half of a filled symbol's square is its colour (at its
+        # edges and where it is cut out it is mixed with the background),
+        # and less of one drawn in lines (the clock). Each is counted beyond
+        # the colours of the same words with no symbol: text smoothed for an
+        # LCD screen (Qt 6.10 on Ubuntu 26.04) has orange and blue edges.
+        filled, lines = 60 * scale * scale, 24 * scale * scale
+        picture, drawn = top_line(), []
+        for number, (mark, tone, word, hue) in enumerate(
+            (
+                (1, 1, 'Active', 'green'),
+                (3, 3, 'Mismatch', 'orange'),
+                (2, 2, 'Load failed', 'red'),
+                (4, 3, 'Silent', 'orange'),
+                (3, 0, 'Status', ''),
+                (5, 0, 'Status', ''),
+                (6, 0, 'Status', ''),
+            )
+        ):
+            named = word.encode()
+            ours.send(summary(10 + 2 * number, bypass=True, mark=0, tone=0, status=named))
+            wait_for(lambda word=word: screen.find(face, LABELS, word), f'the status "{word}" for a screen reader')
+            picture = wait_for(lambda: settled(picture), f'"{word}" to be drawn with no symbol')  # noqa: B023
+            words = coloured(picture)
+            ours.send(summary(11 + 2 * number, bypass=True, mark=mark, tone=tone, status=named))
+            picture = wait_for(lambda: settled(picture), f'"{word}" to be drawn with symbol {mark}')  # noqa: B023
+            added = {name: count - words[name] for name, count in coloured(picture).items()}
+            enough = lines if mark == 3 else filled
+            # (An edge of orange on a light background can pass for red.)
+            require(
+                all((count >= enough) if name == hue else (count < filled / 4) for name, count in added.items()),
+                f'the symbol of "{word}" is not in {hue or "no colour"}: it adds the pixels {added} to {words}',
+            )
+            require(picture not in drawn, f'symbol {mark} with "{word}" looks like an earlier one')
+            drawn.append(picture)
+
         odd, shown = b'sal\xf3n.wav', 'sal\ufffdn.wav'
         ours.send(
             summary(
-                5,
+                30,
                 filter=odd,
                 status_help=b'Plays ' + odd,
                 bypass_help=b'Plays the input, not ' + odd,
@@ -1151,7 +1216,7 @@ def check(args, env, scratch, notes, host_libraries):
         [kind for kind, _ in said] == [1, 19] and 'DISPLAY is not set' in said[1][1],
         f'with no display named, the face sent {said}',
     )
-    told(program, env, screen)
+    told(program, env, screen, scale)
 
     host_program = args.host
     if args.passed_over:

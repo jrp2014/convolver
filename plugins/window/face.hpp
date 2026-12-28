@@ -36,6 +36,8 @@ struct Shown {
     std::string description; // "2 in → 2 out · 48000 Hz · 1.37 s long"; empty without a filter.
     std::string status;      // The status word, "Active".
     std::string status_help; // Its tooltip: what it means and when it clears.
+    Mark mark = Mark::none;  // The symbol beside it (mark.hpp).
+    Tone tone = Tone::plain;
     // The problems area: "Problem: Could not load “a.wav”." (the kind as a
     // screen reader should hear it, then the headline), and under it what
     // plays, why, the fix and the cause, a line each. Both empty when
