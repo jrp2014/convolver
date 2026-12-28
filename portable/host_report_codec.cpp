@@ -14,7 +14,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 12; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 13; // The first number; bump on any change.
 
 class ReportWriter {
   public:
