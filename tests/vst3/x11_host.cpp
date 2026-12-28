@@ -30,7 +30,8 @@
 //   save       keep the plug-in's state, as a host saves a project
 //   restore    give the kept state back, as a host reopens the project
 //   set NAME PLAIN
-//              set gain, mode, mix or latency to this value, as a host's
+//              set gain, mode, mix, latency, width, match (Match loudness)
+//              or delay (Report filter delay) to this value, as a host's
 //              own control or its automation does
 //   speaker OUT mute 0|1
 //   speaker OUT trim DB
@@ -71,7 +72,7 @@
 //                          "dock"
 //   asked W H              the view asked for this size (and got it)
 //   state bypass=0 status=Active filter=room.wav gain=0.0 mode=0 mix=100.0
-//         latency=0 changes=0/0 refused=...
+//         latency=0 width=100.0 match=0 delay=0 changes=0/0 refused=...
 //                          whenever the plug-in's own state changes: the
 //                          settings' values, and how many changes the
 //                          view began and ended
@@ -310,8 +311,9 @@ std::string state(PlugIn& plug) {
          << " filter=" << (report ? report->filter_name : "") << std::fixed << std::setprecision(1)
          << " gain=" << plain(gain_id) << " mode=" << std::lround(plain(gain_mode_id))
          << " mix=" << plain(mix_id) << " latency=" << std::lround(plain(latency_id))
-         << " changes=" << begun << '/' << ended
-         << " refused=" << (report ? report->filter_refused : "");
+         << " width=" << plain(width_id) << " match=" << std::lround(plain(match_loudness_id))
+         << " delay=" << std::lround(plain(report_filter_delay_id)) << " changes=" << begun << '/'
+         << ended << " refused=" << (report ? report->filter_refused : "");
     return line.str();
 }
 std::string speakers(PlugIn& plug) {
@@ -467,10 +469,13 @@ struct Instance {
             std::string name;
             double value = 0;
             words >> name >> value;
-            const ParamID id = name == "gain"   ? gain_id
-                               : name == "mode" ? gain_mode_id
-                               : name == "mix"  ? mix_id
-                                                : latency_id;
+            const ParamID id = name == "gain"    ? gain_id
+                               : name == "mode"  ? gain_mode_id
+                               : name == "mix"   ? mix_id
+                               : name == "width" ? width_id
+                               : name == "match" ? match_loudness_id
+                               : name == "delay" ? report_filter_delay_id
+                                                 : latency_id;
             Parameter* setting = plug.c.getParameterObject(id);
             require(setting != nullptr, "the setting to set");
             const ParamValue normalized = setting->toNormalized(value);

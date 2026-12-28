@@ -295,16 +295,19 @@ Beside the ranks:
 - **Importing BruteFIR configurations** stays in CFG-2, starting with those
   that translate faithfully into Convolver's routing.
 - **Not placed by the revision:** importing IR collections (EDGE-19, added
-  by the positioning review), a reverb's loudness match (EDGE-14),
+  by the positioning review),
   HOST-17's host checks and the savings in today's engine (EDGE-11, ranked
   fifth by the positioning review) wait for jrp to place them; meanwhile
   EDGE-11 and EDGE-10 are tried only when a workload falls short, as their
   entries say. EDGE-15 waits for his decision; IO-2's conversion for a rate no filter was made for is still
   his decision ([a filter for every sample rate](#1-a-filter-for-every-sample-rate)).
+- **Agreed on 28 December 2026 and built as one set:** a reverb's loudness match
+  (EDGE-14), its stereo width (EDGE-26) and the filter's own delay (EDGE-13), to
+  [their design](2026-12-28-loudness-width-and-delay.md), which replaces what
+  this page proposes for them.
 - **Proposed on 15 December 2026, not placed:** [SOFA
-  import](#20-sofa-import-for-binaural-listening) (EDGE-25) and [stereo
-  width for reverb](#21-stereo-width-for-reverb) (EDGE-26) wait for jrp's
-  decision on whether to support them.
+  import](#20-sofa-import-for-binaural-listening) (EDGE-25) waits for jrp's
+  decision on whether to support it.
 - **Deferred:** [decay and damping](#12-decay-and-damping) (EDGE-7):
   elaborate decay shaping and modulation are well served by specialist
   reverbs.
@@ -483,6 +486,8 @@ stereo, and an exact match always wins
 one true-stereo filter still need a `.cfg`; that waits until a user asks.
 
 ### 5. Report a filter's own delay
+
+Built to the [design of 28 December 2026](2026-12-28-loudness-width-and-delay.md#report-filter-delay).
 
 **Approach.** An opt-in setting adds the filter's delay to the latency
 reported to the host, as linear-phase equalisers report theirs, so a host
@@ -858,7 +863,8 @@ conventions give a clear error.
 ### 21. Stereo width for reverb
 
 Proposed on 15 December 2026, after the zita-convolver comparison
-(PERF-79), and not placed by jrp (EDGE-26).
+(PERF-79; EDGE-26). Built to the [design of 28 December
+2026](2026-12-28-loudness-width-and-delay.md).
 
 **Approach.** A control that narrows or widens the wet stereo image of a
 stereo or true-stereo reverb while leaving the dry signal unchanged. Its

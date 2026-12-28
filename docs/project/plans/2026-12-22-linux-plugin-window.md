@@ -352,8 +352,9 @@ in front of it, which is also what a screen reader calls it. The window
 has no workspace, so its height is fixed by these rows: every note has a
 slot as tall as its tallest text at the window's least width, and a change
 of mode, of the dry signal or of Latency moves no control. The window
-opens 560 by 540 at a desktop scale of 100% (560 by 420 before
-the speakers' rows and 560 by 500 before the two filters' rows, below), which keeps room under the
+opens 560 by 620 at a desktop scale of 100% (560 by 420 before
+the speakers' rows, 560 by 500 before the two filters' rows and 560 by 540
+before the reverb settings, below), which keeps room under the
 top line for three lines of a problem's explanation whether or not there
 is one; a longer explanation scrolls. The status word is drawn as plain
 text, which a tester took for a button in the prototype.
@@ -485,7 +486,7 @@ and so are the rules for the keyboard and for what is announced.
   both need width. Beside each other in one row they fit at 560; the name is
   shortened in its middle.
 - **Their room is always kept,** so that a second filter moves nothing outside
-  the window: the opening size is 560 by 540 for them.
+  the window: the opening size became 560 by 540 for them.
 - **The menu has a button of its own** beside **Choose Filter…**, which stays
   one click. The plug-in gives the menu's items. An item, a side and a box
   each carry their act: bytes that only the plug-in reads (an encoded
@@ -498,6 +499,23 @@ and so are the rules for the keyboard and for what is announced.
   program, which keeps the text; it is asked for no longer once the filters
   change, the project is restored, the host hides the window or the plug-in has
   a question of its own.
+
+### The reverb settings in the small window
+
+This window has no Show entries, so the three settings of 28 December 2026
+([design](2026-12-28-loudness-width-and-delay.md)) stand beside the settings
+they belong with.
+
+- **Match loudness** is a box beside Gain mode, with a few words of what it
+  does now (such as "adds 15.2 dB"); the box's tooltip has the whole sentence.
+  Gain's note is on a row of its own under it, at the window's full width.
+- **Width** is a row under Mix. When either has a note, the note takes the
+  place of the words under its slider: a setting that does nothing needs no
+  scale, and the window stays short.
+- **Report filter delay** is a box beside the Latency menu, with what it adds
+  or why it cannot under it.
+- **The rows are always there,** in slots as tall as their tallest text, for a
+  crossover as for a reverb. That is what the 80 points more are for.
 
 ## Trial of 22 December 2026
 

@@ -51,7 +51,7 @@ and it always opens at the first size. After that the window
 changes size only when you or the host resize it: nothing it shows makes
 it grow or shrink. The top line, with **Bypass**, stays at the top, and
 Gain, Gain mode, Mix and Latency stay at the bottom. Between them,
-Response, Speakers or Details scrolls when it holds more than fits, with a
+Response, Speakers, Reverb or Details scrolls when it holds more than fits, with a
 scrollbar in view, and each keeps its place when you switch to another.
 Its text fades out at the bottom while there is more below, and at the top
 while there is more above. With high contrast on, and in some older Windows
@@ -291,7 +291,7 @@ otherwise it has the current layout. From the top, the window has:
   Auto-Reload is on, sits at the end of the same line, so turning it on or
   off moves nothing. While Bypass is on and a speaker is adjusted, the
   note there says that the alignment still applies.
-- **Show: Response · Speakers · Details**, a bar under the
+- **Show: Response · Speakers · Reverb · Details**, a bar under the
   filter's line that chooses what the lower part of the window shows; a
   problem arriving or clearing never moves it. The first window opens on Response; after that,
   each window opens on the one shown last, in any Convolver window the
@@ -299,7 +299,7 @@ otherwise it has the current layout. From the top, the window has:
   button carries a warning sign, and while a speaker is muted a dot, so both
   show from the others too; its tooltip says which.
 - **The problems area**, under the Show bar, with a line below it to set it
-  apart from Response, Speakers or Details, shown only when there is
+  apart from Response, Speakers, Reverb or Details, shown only when there is
   something to say and gone again once resolved, so normal playback leaves
   no empty gap. It shows the problem whole, in a box with a symbol: red with
   a cross for a refused file, Load failed or a plug-in that gives the window
@@ -449,7 +449,8 @@ otherwise it has the current layout. From the top, the window has:
   - Words appear directly under the plot only while what you hear differs
     from it: when the plot shows **Filter only**, while Bypass is on, and while Mix lets
     the dry signal through, with the level of each. They also say when some
-    speakers have no curve.
+    speakers have no curve, and that the plot leaves out **Width** while it is
+    not 100%: what Width does depends on both inputs, and a curve has one.
   - With **Show Cursor** on, a line under the plot reads each curve's
     value where the cursor stands, such as `Cursor at 63.0 Hz: Out 1
     −1.8 dB · Out 2 −28.4 dB`. The line's room is always there, so
@@ -536,6 +537,18 @@ otherwise it has the current layout. From the top, the window has:
   second after the audio stops, like a peak meter. A two-in, six-out crossover
   without speaker labels shows **Outputs** and **Out 1** to **Out 6** even on a
   5.1 track.
+- **Reverb**, for two settings that suit a reverb rather than a correction:
+  - **Match loudness**, a tick box, and under it what it does to the filter that
+    plays: "Old church.wav is turned down 27.9 dB to play as loud as the sound
+    going in". A second line says what follows for Gain. Ticking it sets Gain
+    mode to Manual and Gain to 0 dB, where the filter is as loud as its input;
+    clearing it in Manual moves what it added into Gain, so that the sound stays
+    as loud as it was. The note under Gain then says what Gain was. A filter that
+    it does not match, such as a `.cfg`, keeps its Gain and Gain mode
+    ([settings](plugin-settings.md#match-loudness)).
+  - **Width**, a slider and a box like Mix's, labelled Mono, As recorded and Wide
+    at 0, 100 and 200%. For a filter that it does nothing to, the row is dimmed
+    and the line under it says why ([settings](plugin-settings.md#width)).
 - **Details**:
   - **A first line** with the Convolver version (the release number; the
     Software line under Technical details also names the source revision
@@ -626,7 +639,7 @@ otherwise it has the current layout. From the top, the window has:
     to discard the edit and see the current setting again. On a Mac,
     1.4.71 and earlier could leave the edit pending. A value beyond
     the range stops at its end. Option-click a slider to put it back to its default
-    (0 dB, 100% wet), as in Logic. Each slider and box says what it does
+    (0 dB, 100% wet, and 100% for Width), as in Logic. Each slider and box says what it does
     when you hold the pointer over it.
     The Gain row starts with the **Gain mode** menu (Manual, Auto (Estimated)
     or Clip-safe (Static), [settings](plugin-settings.md#settings)). With Manual, the slider and box are Gain.
@@ -636,7 +649,8 @@ otherwise it has the current layout. From the top, the window has:
     Manual to set Gain yourself, starting from the gain that was playing
     ([choosing Manual](plugin-settings.md#choosing-manual-in-the-window)).
     A note under the row says what the box cannot: the Manual gain you had
-    before; that Convolver chose Auto because the file would play
+    before; in Manual, what [Match loudness](plugin-settings.md#match-loudness)
+    adds before Gain; that Convolver chose Auto because the file would play
     [far too loud](plugin-settings.md#a-file-that-would-play-far-too-loud); that
     each filter gets its own gain when it loads, while none is loaded; that the
     mode cannot work out a gain from the filter's IR values, so there is no
@@ -672,7 +686,11 @@ otherwise it has the current layout. From the top, the window has:
     ([settings](plugin-settings.md#settings)). While the host has the plug-in stopped, the row
     says the choice "applies when the host next starts the plug-in". The host is told the
     delay, so it can delay
-    other tracks to keep them in time.
+    other tracks to keep them in time. **Report filter's delay**, a tick box at
+    the end of the row, adds the filter's own delay to that ("Reports 85.3 ms:
+    the filter's own delay"); where the filter has none that a host can make up
+    for, a line over the row says why
+    ([settings](plugin-settings.md#report-filter-delay)).
 The text in the problems area and Details can be selected and copied; for the
 speakers' levels and settings, use Copy Diagnostics. The controls are standard macOS ones
 with names for VoiceOver, and they follow the system's light or dark appearance. The
@@ -719,11 +737,11 @@ The VST3 window on Windows is built from
 Windows' own controls, with the same parts in the same order, and behaves
 as the VST3 window above, except:
 
-- Gain and Mix are trackbars: drag one, or use the arrow keys (1% of the
-  travel a step: 1% wet for Mix) and Page Up and Page Down (10%). A drag
+- Gain, Mix and Width are trackbars: drag one, or use the arrow keys (1% of the
+  travel a step: 1% wet for Mix, 2% for Width) and Page Up and Page Down (10%). A drag
   is one change for the host's undo; each key press is one change.
-  Ctrl-click a trackbar to put it back to its default (0 dB, 100% wet), as
-  Option-click does on macOS. The mouse wheel changes Gain, Mix, Gain mode
+  Ctrl-click a trackbar to put it back to its default (0 dB, 100% wet, Width 100%), as
+  Option-click does on macOS. The mouse wheel changes Gain, Mix, Width, Gain mode
   or Latency only once you have clicked it or reached it with Tab;
   otherwise it scrolls the window, so scrolling past them changes
   nothing.
@@ -732,7 +750,7 @@ as the VST3 window above, except:
   window waits while it is open.
 - The problems area's symbol is Windows' own error, warning or
   information icon, in a box of the same red, orange or blue.
-- The **Show** bar's choices are three buttons side by side, one pressed.
+- The **Show** bar's choices are four buttons side by side, one pressed.
 - The status is a dot and a word. The dot is filled where macOS draws a
   filled symbol (Active in green, Load failed in red, Audio fault, Silent
   and Active with a problem of its own in orange) and a ring otherwise: orange for Mismatch, a kept filter that does not suit
@@ -770,7 +788,7 @@ as the VST3 window above, except:
 ## On Linux
 
 The VST3 plug-in's window on Linux is a smaller one: the top line, the
-filter's description, any problem, two filters to compare, the four settings
+filter's description, any problem, two filters to compare, the settings
 and what is set for each speaker, in words. It has no **Show** bar, so it lacks Response,
 Details and the controls of Speakers, and also Recent Filters, Reload,
 Try an Example and Copy Diagnostics. The
@@ -825,18 +843,24 @@ says what a filter does. The LV2 plug-in has no window.
   timing. **Match levels** and **Match timing** are above them. **Rename**
   asks for the name in the window, where the message is: Return enters it
   and Escape leaves it.
-- **Gain, Gain mode, Mix and Latency** follow in that order, with the
+- **Gain, Gain mode, Mix, Width and Latency** follow in that order, with the
   notes the other windows show ([settings](plugin-settings.md)). Drag a
   slider or use the arrow keys; Ctrl-click puts it back to its default
-  (0 dB, 100% wet). In a box, Return or leaving the box enters the
+  (0 dB, 100% wet, Width 100%). In a box, Return or leaving the box enters the
   number, and Escape drops what you typed; text that is not a number is
   refused with the desktop's bell. Gain takes no changes while a Gain
   mode other than Manual sets it. Choosing **Manual** takes over the
   gain that was playing, and a file that would play far too loud is
   played in Auto (Estimated), as in the other windows
   ([Gain mode](plugin-settings.md#choosing-manual-in-the-window)); the
-  note beside Gain mode says which, and a Manual that is refused rings
-  the bell too.
+  note under Gain mode says which, and a Manual that is refused rings
+  the bell too. Where Mix or Width does nothing to the filter, its row is
+  dimmed and the reason stands in place of the words under its slider.
+- **Match loudness** is beside Gain mode, with what it does to the filter in a
+  few words ("takes off 27.9 dB first") and the whole of it in its tooltip.
+  **Report filter's delay** is beside Latency, with the reason under the row when
+  there is no delay to report. Both do what they do in the
+  [other windows](#what-the-window-shows).
 - **Speakers** (named **Outputs** while no output has a name) says what a
   project or preset does with each one, such as
   `Out 3, Left treble: −3.0 dB, 0.46 ms (22 samples), inverted; Out 4: muted`,
@@ -866,7 +890,7 @@ says what a filter does. The LV2 plug-in has no window.
   that fit whole). It also says which filter plays after a switch, and why
   something you did to two filters changed nothing. That needs Orca 44 or later, and in the GTK 4 program
   GTK 4.14 or later.
-- **Size.** The window opens 560 by 540 at a desktop scale of 100%, and
+- **Size.** The window opens 560 by 620 at a desktop scale of 100%, and
   then takes the size the host gives it. Nothing it shows makes it grow
   or shrink. Where a host gives it less room than its controls need, the
   Qt 6 program draws them closer together, and the GTK 4 program keeps

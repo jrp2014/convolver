@@ -31,6 +31,7 @@ Contents: [as one set](#as-one-set) · [Match loudness](#match-loudness) ·
 | VST3 and Audio Unit parameter | 1006 | 1007 | 1008 |
 | LV2 port, on every layout | `match_loudness` | `width` | `report_filter_delay` |
 | Place in the window | The new Show entry, **Reverb** | **Reverb** | Beside the Latency row |
+| On Linux, which has no Show entries | Beside Gain mode | A row under Mix | Beside the Latency menu |
 
 Parameter 1005 and the LV2 port `filter_slot` are kept for choosing among
 filters (EDGE-4). The three LV2 ports come after it, so that work ships first
@@ -64,6 +65,8 @@ as before, and the window says that Match loudness waits for Manual.
 - **Ticking it** sets Gain mode to Manual and Gain to 0 dB, so the filter plays
   as loud as the input. The note under Gain says what they were.
 - **Unticking it** keeps the level that plays, by moving the match into Gain.
+- **A filter it does not match** keeps its Gain and Gain mode at both, so that
+  a crossover that Auto turned down does not play louder.
 - **Choosing Manual while it is on** takes over the level that plays, less the
   match.
 - The rule for a file far too loud for the defaults (PLUG-119), which turns

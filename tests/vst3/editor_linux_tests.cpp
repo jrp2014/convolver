@@ -92,7 +92,7 @@ namespace fs = std::filesystem;
 // plug-in (the area) in it, on a connection of the test's own. The cases
 // that run at once share a screen, so each has a place of its own on it
 // (main() says which), and no case's window covers another's.
-constexpr int place_width = 720, place_height = 540, places_across = 4, places_down = 2;
+constexpr int place_width = 720, place_height = 620, places_across = 4, places_down = 2;
 class HostWindow {
   public:
     // `shown`: false for a host that has not shown its window yet.
@@ -105,7 +105,7 @@ class HostWindow {
         top_ =
             XCreateSimpleWindow(x_, RootWindow(x_, screen), (place % places_across) * place_width,
                                 (place / places_across) * place_height, 560, 460, 0, 0, grey);
-        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 540, 0, 0, grey);
+        area_ = XCreateSimpleWindow(x_, top_, 0, 40, 560, 620, 0, 0, grey);
         XMapWindow(x_, area_);
         if (shown)
             XMapWindow(x_, top_);
@@ -446,7 +446,7 @@ void use() {
         IPlugView* view = open(plug, host);
         ViewRect size;
         require(view->getSize(&size) == kResultOk && size.getWidth() == 560 &&
-                    size.getHeight() == 540,
+                    size.getHeight() == 620,
                 "the opening size");
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         require(host.events.size() == 2 && host.timers.size() == 1,
@@ -457,7 +457,7 @@ void use() {
         // size from the window.
         HostWindow& window = host_window();
         const auto holders = window.inside();
-        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 540U} &&
+        require(holders.size() == 1 && window.size_of(holders[0]) == std::pair{560U, 620U} &&
                     !window.says(),
                 "the view's holder in the host's window");
         require(script.last("start ") == start_line(holders[0]), script.last("start "));
@@ -497,24 +497,24 @@ void use() {
         // The host resizes the window: the view keeps the host's size for
         // the host, corrects one under the least, and sends the program
         // nothing (it follows the host's window itself).
-        ViewRect wanted(0, 0, 700, 540);
+        ViewRect wanted(0, 0, 700, 620);
         require(view->canResize() == kResultTrue &&
                     view->checkSizeConstraint(&wanted) == kResultOk && wanted.getWidth() == 700 &&
-                    wanted.getHeight() == 540,
+                    wanted.getHeight() == 620,
                 "a larger size was changed");
         require(view->onSize(&wanted) == kResultOk && view->getSize(&size) == kResultOk &&
-                    size.getWidth() == 700 && size.getHeight() == 540,
+                    size.getWidth() == 700 && size.getHeight() == 620,
                 "the view does not keep the host's size");
         ViewRect small(0, 0, 100, 50);
         require(view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 560 &&
-                    small.getHeight() == 540,
+                    small.getHeight() == 620,
                 "a size under the least was kept");
         // The holder follows the host's X11 window, whatever the host
         // tells the view.
-        window.resize(700, 540);
-        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 540U}; },
+        window.resize(700, 620);
+        script.wait([&] { return window.size_of(holders[0]) == std::pair{700U, 620U}; },
                     "the holder to take the size of the host's window", turn);
-        window.resize(560, 540);
+        window.resize(560, 620);
         // Nothing changed: the timer sends nothing more.
         const auto summaries = script.count("summary ");
         const auto until = Clock::now() + std::chrono::milliseconds(1200);
@@ -595,7 +595,7 @@ void scaled() {
         host.tells = kind != 1;
         host.refuses = kind == 2;
         const auto turn = [&] { host.turn(); };
-        Scripted script("hello\nshown 1120 560\ngate later\nshown 1200 540\n");
+        Scripted script("hello\nshown 1120 560\ngate later\nshown 1200 620\n");
         IPlugView* view = open(plug, host);
         require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
         script.wait([&] { return host.asked.size() == 1; }, "the view's request for a size", turn);
@@ -605,7 +605,7 @@ void scaled() {
         require(view->getSize(&size) == kResultOk, "getSize");
         // Told by the host or not, the view's size is the host's answer.
         if (host.refuses)
-            require(size.getWidth() == 560 && size.getHeight() == 540,
+            require(size.getWidth() == 560 && size.getHeight() == 620,
                     "the view took a size the host refused");
         else
             require(size.getWidth() == 1120 && size.getHeight() == 560, "the view's size");
@@ -616,7 +616,7 @@ void scaled() {
             [&] {
                 ViewRect small(0, 0, 100, 50);
                 return view->checkSizeConstraint(&small) == kResultOk && small.getWidth() == 1200 &&
-                       small.getHeight() == 540;
+                       small.getHeight() == 620;
             },
             "the least size to follow the program", turn);
         require(host.asked.size() == 1, "the view asked the host for a size a second time");
@@ -664,7 +664,7 @@ void reopens_scaled() {
         script.wait([&] { return plug.c.getParamNormalized(bypass_id) == 0.0; }, "Bypass", turn);
         ViewRect small(0, 0, 100, 50);
         require(host.asked.size() == 1 && view->checkSizeConstraint(&small) == kResultOk &&
-                    small.getWidth() == 560 && small.getHeight() == 540 &&
+                    small.getWidth() == 560 && small.getHeight() == 620 &&
                     view->getSize(&size) == kResultOk && size.getWidth() == 1120,
                 "the least size is still the larger scale's, or the host's size was changed");
     }
@@ -2978,6 +2978,84 @@ void gain_mode_from_host() {
     shut(view, host);
 }
 
+// EDGE-14, EDGE-26, EDGE-13: Match loudness, Width and Report filter's
+// delay from this window. The box takes Gain with it, so that ticked the
+// filter plays as loud as its input and cleared it plays on at the level
+// heard, with a note; Width is a slider like Mix, and takes no changes
+// where it does nothing to the filter; and why a filter's delay is not
+// reported is said.
+void reverb_settings() {
+    PlugIn plug;
+    Host host;
+    Files files;
+    const auto turn = [&] { host.turn(); };
+    const auto preset = [&](const char* name, bool crossed) {
+        convolver::HostState state;
+        state.configuration = convolver::Configuration{48000, 2, 2, 0, {}, {}, {}};
+        for (std::size_t i = 0; i < 2; ++i)
+            state.configuration->paths.push_back({{0.25F}, {{i, 1}}, {{crossed ? 1 - i : i, 1}}});
+        const auto bytes = convolver::presets::vst3_preset(state);
+        const fs::path path = files.folder / name;
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+        return path.string();
+    };
+    const std::string pair = preset("pair.vstpreset", false),
+                      crossed = preset("crossed.vstpreset", true);
+    Scripted script("hello\nshown\nexpect summary\nload " + pair +
+                    "\nuntil pair\nnote loaded\ngate match\n"
+                    "edit match_loudness tick\nuntil adds 12.0 dB first\nnote matched\n"
+                    "gate back\nedit gain typed -6\nuntil gain=-6@\n"
+                    "edit match_loudness untick\nuntil keeps the level\nnote cleared\n"
+                    "gate width\nedit width begin\nedit width move 750000\nedit width end\n"
+                    "until width=150@750000 \nedit width reset\nuntil width=100@500000 \n"
+                    "edit report_filter_delay tick\nuntil delay=1\nnote wide\n"
+                    "gate crossed\nload " +
+                    crossed +
+                    "\nuntil Width is off\nedit width move 250000\nexpect summary\nnote off\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted loaded", 1, turn);
+    require(script.last("reverb ").find("width=100@500000 match=0 delay=0 notes=||") !=
+                std::string::npos,
+            "Width and the boxes as the window opened: " + script.last("reverb "));
+
+    script.open("match");
+    script.wait_for("noted matched", 1, turn);
+    require(plain(plug, match_loudness_id) == 1.0 && edits_of(plug, match_loudness_id) == "bpe" &&
+                plain(plug, gain_id) == 0.0 && plain(plug, gain_mode_id) == 0.0,
+            "Match loudness ticked: Gain " + std::to_string(plain(plug, gain_id)));
+    script.open("back");
+    script.wait_for("noted cleared", 1, turn);
+    const double kept = plain(plug, gain_id);
+    require(plain(plug, match_loudness_id) == 0.0 && std::abs(kept - 6.04) < 0.01 &&
+                edits_of(plug, match_loudness_id) == "bpebpe",
+            "Match loudness cleared did not keep the level heard: Gain " + std::to_string(kept) +
+                ", edits " + edits_of(plug, match_loudness_id));
+
+    script.open("width");
+    script.wait_for("noted wide", 1, turn);
+    require(edits_of(plug, width_id) == "bpebpe" && plain(plug, width_id) == 100.0 &&
+                edits_of(plug, report_filter_delay_id) == "bpe" &&
+                plain(plug, report_filter_delay_id) == 1.0,
+            "Width dragged and put back, and the delay's box: " + edits_of(plug, width_id) +
+                " and " + edits_of(plug, report_filter_delay_id));
+    script.wait(
+        [&] {
+            return script.last("reverb ").find("|This filter has no delay of its own") !=
+                   std::string::npos;
+        },
+        "why no delay is reported", turn);
+
+    script.open("crossed");
+    script.wait_for("noted off", 1, turn);
+    require(script.last("reverb ").find("width=100@500000! ") != std::string::npos &&
+                edits_of(plug, width_id) == "bpebpe",
+            "Width took a change where it does nothing: " + script.last("reverb "));
+    shut(view, host);
+}
+
 // Mix stops taking changes while the window's Mix slider is held (a load
 // fails with no filter kept, so there is no dry signal): the edit ends
 // then, since the window program lets go of the slider when it is told
@@ -3607,6 +3685,7 @@ const std::map<std::string, void (*)()> cases{
     {"gain-as-float", gain_as_float},
     {"gain-mode-from-host", gain_mode_from_host},
     {"mix-held-without-dry", mix_held_without_dry},
+    {"reverb-settings", reverb_settings},
     {"bad-edit",
      [] {
          // An edit packet whose setting and action are neither's.

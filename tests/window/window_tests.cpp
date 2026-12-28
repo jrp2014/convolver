@@ -171,7 +171,7 @@ void starts_and_stops() {
         require(program->send(Kind::hello, number(protocol_version)) == Sent::sent,
                 "hello to the program");
         script.wait([&] { return program->receive(got) == Received::message; }, "shown");
-        require(got == Message{Kind::shown, size({560, 540})}, "shown");
+        require(got == Message{Kind::shown, size({560, 620})}, "shown");
         Summary shown;
         shown.request = 7;
         shown.bypass = true;

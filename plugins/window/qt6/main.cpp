@@ -78,7 +78,7 @@ unsigned long id_mask() {
 // message, the playback settings and the speakers (the plug-in opens the
 // host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 540;
+constexpr int least_height = 620;
 
 // A tooltip that shows `text` as it is. Qt takes a tooltip that looks like
 // HTML for HTML, and a file may be named "<b>room.wav": the text is given
@@ -483,33 +483,27 @@ class Window final : public QWidget {
         rows->addWidget(gain_mode_.note, 2, 1, 1, 3);
         add_slider(rows, 3, Setting::mix, mix_);
         add_ends(rows, 4, mix_);
-        mix_.note = new Note;
-        rows->addWidget(mix_.note, 5, 1, 1, 3);
-        // EDGE-26: why Width does nothing takes the place of the words under
-        // its slider, which then say nothing either.
-        add_slider(rows, 6, Setting::width, width_);
-        add_ends(rows, 7, width_);
-        width_.note = new Note;
-        rows->addWidget(width_.note, 7, 1, 1, 3, Qt::AlignTop);
+        add_slider(rows, 5, Setting::width, width_);
+        add_ends(rows, 6, width_);
         latency_.note = new Note;
         report_delay_.note = new Note;
-        add_menu(rows, 8, Setting::latency, latency_);
-        beside(rows, 8, latency_.menu, latency_.note,
+        add_menu(rows, 7, Setting::latency, latency_);
+        beside(rows, 7, latency_.menu, latency_.note,
                add_box(Setting::report_filter_delay, report_delay_));
-        rows->addWidget(report_delay_.note, 9, 1, 1, 3);
+        rows->addWidget(report_delay_.note, 8, 1, 1, 3);
         // EDGE-20: what the project does with each speaker, in words, and
         // under it the box and the reset button.
         speakers_ = new QLabel;
         adjusted_ = new Note;
-        rows->addWidget(speakers_, 10, 0, Qt::AlignTop);
-        rows->addWidget(adjusted_, 10, 1, 1, 3);
+        rows->addWidget(speakers_, 9, 0, Qt::AlignTop);
+        rows->addWidget(adjusted_, 9, 1, 1, 3);
         never_ = new QCheckBox;
         reset_ = add_button(Press::What::reset);
         auto* safety = new QHBoxLayout;
         safety->addWidget(never_);
         safety->addStretch(1);
         safety->addWidget(reset_);
-        rows->addLayout(safety, 11, 0, 1, 4);
+        rows->addLayout(safety, 10, 0, 1, 4);
         column->addLayout(rows);
         settling_.setSingleShot(true);
         connect(&settling_, &QTimer::timeout, this, [this] {
@@ -581,10 +575,12 @@ class Window final : public QWidget {
         };
         put(gain_mode_.note, shown.gain_mode, room);
         put(match_.note, shown.match_loudness, left(gain_mode_, match_));
-        put(mix_.note, shown.mix, room);
-        put(width_.note, shown.width, room);
-        for (QLabel* end : {width_.low, width_.middle, width_.high})
-            end->setVisible(shown.width.note.empty());
+        for (const auto& [row, has] :
+             {std::pair{&mix_, &shown.mix}, std::pair{&width_, &shown.width}}) {
+            put(row->note, *has, room);
+            for (QLabel* end : {row->low, row->middle, row->high})
+                end->setVisible(has->note.empty() && !end->text().isEmpty());
+        }
         put(latency_.note, shown.latency, left(latency_, report_delay_));
         put(report_delay_.note, shown.report_filter_delay, room);
         show_comparison(shown);
@@ -712,7 +708,7 @@ class Window final : public QWidget {
         Slide* slider = nullptr;
         QLineEdit* box = nullptr;
         QLabel* unit = nullptr;
-        // Under the slider, where it has them.
+        // Under the slider of a row that has them (add_ends()).
         QLabel* low = nullptr;
         QLabel* middle = nullptr;
         QLabel* high = nullptr;
@@ -1019,7 +1015,8 @@ class Window final : public QWidget {
         }
         rows->addLayout(line, row, 1, 1, 3);
     }
-    // The words under a slider's ends and its middle.
+    // The words under a slider's ends and its middle, and in their place its
+    // note: why it does nothing, when they say nothing either.
     static void add_ends(QGridLayout* rows, int row, Row& made) {
         auto* ends = new QGridLayout;
         made.low = new QLabel;
@@ -1031,6 +1028,8 @@ class Window final : public QWidget {
         ends->setColumnStretch(0, 1);
         ends->setColumnStretch(2, 1);
         rows->addLayout(ends, row, 1, Qt::AlignTop);
+        made.note = new Note;
+        rows->addWidget(made.note, row, 1, 1, 3, Qt::AlignTop);
     }
     static void show_box(const Box& box, const convolver::window::TickBox& shown) {
         box.box->setText(QString::fromStdString(shown.name));

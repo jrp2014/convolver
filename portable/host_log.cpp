@@ -633,7 +633,7 @@ std::string no_filter_delay_reason(const FilterDelay& delay) {
     case FilterDelay::Kind::routes_differ:
         return "it is not the same on every output";
     case FilterDelay::Kind::filters_differ:
-        return "the filters held together do not all have the same one";
+        return "the filters held do not all have the same one";
     case FilterDelay::Kind::too_long:
         return "it is longer than " + setting_text(max_slot_delay_ms / 1000, 0, 1e9) + " seconds";
     case FilterDelay::Kind::shared:

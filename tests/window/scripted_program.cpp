@@ -223,6 +223,7 @@ void describe(const Message& message) {
                << " delay=" << s->report_filter_delay.ticked << " notes=" << s->width.note << '|'
                << s->match_loudness.note << '|' << s->report_filter_delay.note;
         note(reverb.str());
+        settings_line += '\n' + reverb.str();
         // "speakers Out 2: muted resets=1 ticked=0 yes=Reset no=Cancel
         // asks=1": the words, what can be reset, the box, the
         // buttons beside the message and their count.
@@ -386,7 +387,7 @@ int main(int argc, char** argv) {
                 rest.empty() ? protocol_version : static_cast<std::uint32_t>(std::stoul(rest));
             send(fd, Kind::hello, number(version), Wait::for_room);
         } else if (command == "shown") {
-            Size needs{560, 540};
+            Size needs{560, 620};
             if (!rest.empty())
                 std::istringstream(rest) >> needs.width >> needs.height;
             send(fd, Kind::shown, size(needs), Wait::for_room);

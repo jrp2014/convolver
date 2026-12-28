@@ -60,7 +60,7 @@ using Clock = std::chrono::steady_clock;
 // scale of 100% (a program that needs more says so, and the host is asked
 // once).
 constexpr int32 opening_width = static_cast<int32>(view::layout::width);
-constexpr int32 opening_height = 540;
+constexpr int32 opening_height = 620;
 // A program that has not shown its window by then is stopped.
 constexpr auto most_start = std::chrono::seconds(10);
 // A program that has not read for this long is said so in the log, once.

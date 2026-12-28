@@ -46,7 +46,7 @@ using convolver::window::Shown;
 // message, the playback settings and the speakers (the plug-in opens the
 // host's window at this size).
 constexpr int least_width = 560;
-constexpr int least_height = 540;
+constexpr int least_height = 620;
 constexpr int margin = 12;
 constexpr int spacing = 8; // Between a row's controls.
 // How often running the window is put back where it belongs (x_event()).
@@ -68,7 +68,7 @@ struct Row {
     GtkWidget* box = nullptr;
     GtkWidget* unit = nullptr;
     bool typed = false; // The user changed the box's text and has not entered it.
-    // Under the slider, where it has them.
+    // Under the slider of a row that has them (add_ends()).
     GtkWidget* low = nullptr;
     GtkWidget* middle = nullptr;
     GtkWidget* high = nullptr;
@@ -587,10 +587,13 @@ void refresh(Face& face) {
     };
     put(face.gain_mode.note, shown.gain_mode, room);
     put(face.match.note, shown.match_loudness, left(face.gain_mode, face.match));
-    put(face.mix.note, shown.mix, room);
-    put(face.width.note, shown.width, room);
-    for (GtkWidget* end : {face.width.low, face.width.middle, face.width.high})
-        gtk_widget_set_visible(end, shown.width.note.empty());
+    for (const auto& [row, has] :
+         {std::pair{&face.mix, &shown.mix}, std::pair{&face.width, &shown.width}}) {
+        put(row->note, *has, room);
+        for (GtkWidget* end : {row->low, row->middle, row->high})
+            gtk_widget_set_visible(end, has->note.empty() &&
+                                            *gtk_label_get_text(GTK_LABEL(end)) != '\0');
+    }
     put(face.latency.note, shown.latency, left(face.latency, face.report_delay));
     put(face.report_delay.note, shown.report_filter_delay, room);
     show_comparison(face, shown);
@@ -1168,7 +1171,8 @@ void beside(GtkWidget* rows, int at, GtkWidget* menu, GtkWidget* first, GtkWidge
     gtk_widget_set_valign(note.label, GTK_ALIGN_CENTER);
     gtk_grid_attach(GTK_GRID(rows), line, 1, at, 3, 1);
 }
-// The words under a slider's ends and its middle.
+// The words under a slider's ends and its middle, and in their place its
+// note: why it does nothing, when they say nothing either.
 void add_ends(GtkWidget* rows, int at, Row& row) {
     GtkWidget* ends = gtk_center_box_new();
     row.low = line(false);
@@ -1179,6 +1183,7 @@ void add_ends(GtkWidget* rows, int at, Row& row) {
     gtk_center_box_set_end_widget(GTK_CENTER_BOX(ends), row.high);
     gtk_widget_set_valign(ends, GTK_ALIGN_START);
     gtk_grid_attach(GTK_GRID(rows), ends, 1, at, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), add_note(row.note), 1, at, 3, 1);
 }
 GtkWidget* add_note(Note& note) {
     note.label = gtk_label_new(nullptr);
@@ -1363,23 +1368,19 @@ void build(Face& face) {
     gtk_grid_attach(GTK_GRID(rows), add_note(face.gain_mode.note), 1, 2, 3, 1);
     add_slider(face, rows, 3, Setting::mix, face.mix);
     add_ends(rows, 4, face.mix);
-    gtk_grid_attach(GTK_GRID(rows), add_note(face.mix.note), 1, 5, 3, 1);
-    // EDGE-26: why Width does nothing takes the place of the words under its
-    // slider, which then say nothing either.
-    add_slider(face, rows, 6, Setting::width, face.width);
-    add_ends(rows, 7, face.width);
-    gtk_grid_attach(GTK_GRID(rows), add_note(face.width.note), 1, 7, 3, 1);
-    add_menu(face, rows, 8, face.latency);
+    add_slider(face, rows, 5, Setting::width, face.width);
+    add_ends(rows, 6, face.width);
+    add_menu(face, rows, 7, face.latency);
     GtkWidget* latency_note = add_note(face.latency.note);
-    beside(rows, 8, face.latency.menu, latency_note, add_box(face, face.report_delay),
+    beside(rows, 7, face.latency.menu, latency_note, add_box(face, face.report_delay),
            face.latency.note);
-    gtk_grid_attach(GTK_GRID(rows), add_note(face.report_delay.note), 1, 9, 3, 1);
+    gtk_grid_attach(GTK_GRID(rows), add_note(face.report_delay.note), 1, 8, 3, 1);
     // EDGE-20: what the project does with each speaker, in words, and under
     // it the box and the reset button.
     face.speakers = line(false);
     gtk_widget_set_valign(face.speakers, GTK_ALIGN_START);
-    gtk_grid_attach(GTK_GRID(rows), face.speakers, 0, 10, 1, 1);
-    gtk_grid_attach(GTK_GRID(rows), add_note(face.adjusted), 1, 10, 3, 1);
+    gtk_grid_attach(GTK_GRID(rows), face.speakers, 0, 9, 1, 1);
+    gtk_grid_attach(GTK_GRID(rows), add_note(face.adjusted), 1, 9, 3, 1);
     GtkWidget* safety = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
     face.never = gtk_check_button_new_with_label("");
     face.reset = add_button(face);
@@ -1387,7 +1388,7 @@ void build(Face& face) {
     gtk_widget_set_halign(face.reset, GTK_ALIGN_END);
     gtk_box_append(GTK_BOX(safety), face.never);
     gtk_box_append(GTK_BOX(safety), face.reset);
-    gtk_grid_attach(GTK_GRID(rows), safety, 0, 11, 4, 1);
+    gtk_grid_attach(GTK_GRID(rows), safety, 0, 10, 4, 1);
     gtk_box_append(GTK_BOX(column), rows);
     // A host can give the window less room than its controls need: a
     // single pixel during a resize, half the width at 200% as REAPER 7.86

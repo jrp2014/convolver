@@ -63,7 +63,7 @@ from pathlib import Path
 LAUNCHERS = ('/usr/libexec/at-spi-bus-launcher', '/usr/lib/at-spi2-core/at-spi-bus-launcher')
 WAIT = 20.0
 # The window's least size at a desktop scale of 100%, as the programs and the plug-in have it.
-LEAST = (560, 540)
+LEAST = (560, 620)
 # How long after its file dialog closes the window takes the keyboard back
 # (KeyboardWait::apart in plugins/window/embed_x11.hpp), in seconds.
 KEYBOARD_BACK = 0.1
@@ -1462,7 +1462,7 @@ def check(args, env, scratch, notes, host_libraries):
         start = wait_for(with_focus, 'a control with the keyboard after a click on Bypass')
         require('Bypass' in start, f'after a click on Bypass the keyboard is with {start}')
         stops = []
-        for _ in range(16):
+        for _ in range(24):
             before = with_focus()
             xdo('key', 'Tab')
             stops.append(
@@ -1536,6 +1536,7 @@ def check(args, env, scratch, notes, host_libraries):
 
         gain, gain_box = setting(('slider',), 'Gain'), setting(('text',), 'Gain value')
         mix, mix_box = setting(('slider',), 'Mix'), setting(('text',), 'Mix value')
+        width_slider, width_box = setting(('slider',), 'Width'), setting(('text',), 'Width value')
         gain_mode, latency = menu('Gain mode'), menu('Latency')
         require(
             (one.state('gain'), one.state('mode'), one.state('mix'), one.state('latency'))
@@ -1678,7 +1679,7 @@ def check(args, env, scratch, notes, host_libraries):
             wait_for(lambda: not set(root_children(env)) - windows, f"the {what} menu's list to go")
             return node
 
-        choose_in(latency, mix_box, 'Down', 'Latency')
+        choose_in(latency, width_box, 'Down', 'Latency')
         wait_for(lambda: one.state('latency') == '1', lambda: f'Latency chosen in its menu: {one.last("state ")}')
 
         # A menu opened with the pointer, in a host that takes the keyboard back after the click, at the
@@ -1764,7 +1765,9 @@ def check(args, env, scratch, notes, host_libraries):
         # starts the longer ones at the same place.) Where the text starts is read, not how wide it is drawn:
         # the box may have the keyboard, and its caret blinks at the text's end.
         def starts_in_box(value):
-            edge = round(3 * units)  # The box's own frame, which is not text.
+            # The box's own frame, which is not text: its round corners reach further in where the box
+            # stands on half a pixel (150%).
+            edge = round(4 * units)
 
             def start():
                 left, top, width, height = pixels(gain_box)
@@ -1958,6 +1961,86 @@ def check(args, env, scratch, notes, host_libraries):
             lambda: one.state('filter') == 'room.wav' and one.state('mode') == '0' and one.state('gain') == '0.0',
             lambda: f'the first filter again, in Manual at 0 dB: {one.last("state ")}',
         )
+
+        # EDGE-14, EDGE-26, EDGE-13: Match loudness, with a few words beside
+        # it, and Gain that keeps the level heard once it is cleared; Width,
+        # by its box, a drag and the host; the box beside Latency, with why
+        # no delay is reported. Nothing moves and the window keeps its size.
+        match_box, delay_box = (
+            wait_for(lambda name=name: screen.find(face, CHECKS, name), f'the box "{name}"')
+            for name in ('Match loudness', "Report filter's delay")
+        )
+
+        def places_now():
+            return [pixels(node) for node in (gain, gain_mode, match_box, mix, width_slider, latency, delay_box)]
+
+        rows_at, rows_asked, rows_size = places_now(), one.count('asked '), fills(area)
+        click(match_box)
+        wait_for(lambda: one.state('match') == '1', lambda: f'Match loudness ticked: {one.last("state ")}')
+        wait_for(
+            lambda: screen.find(face, LABELS, 'adds 6.0 dB first'),
+            lambda: f'what Match loudness does to room.wav\n{screen.listing(face)}',
+        )
+        wait_for(lambda: screen.checked(match_box), 'the box to be ticked')
+        require(one.state('gain') == '0.0', f'Match loudness changed Gain: {one.last("state ")}')
+        click(match_box)
+        wait_for(
+            lambda: one.state('match') == '0' and one.state('gain') == '6.0',
+            lambda: f'Match loudness cleared, with Gain at the level heard: {one.last("state ")}',
+        )
+        wait_for(
+            lambda: screen.find(face, LABELS, starts='Gain is 6.0 dB, which keeps the level you heard'),
+            lambda: f'the note that Gain keeps the level\n{screen.listing(face)}',
+        )
+        one.done('set gain 0', 'host-set ')
+        enter(width_box, '140')
+        wait_for(lambda: one.state('width') == '140.0', lambda: f'Width typed in its box: {one.last("state ")}')
+        wait_for(
+            lambda: 690 <= screen.along(width_slider) <= 710,
+            lambda: f"Width's slider at 140%: {screen.along(width_slider)}",
+        )
+        left, upper, across, height = pixels(width_slider)
+        xdo('mousemove', str(left + across // 4), str(upper + height // 2), 'keydown', 'ctrl', 'click', '1')
+        xdo('keyup', 'ctrl', 'mousemove', '5', '5')
+        wait_for(lambda: one.state('width') == '100.0', lambda: f'Ctrl-click to put Width back: {one.last("state ")}')
+        one.done('set width 60', 'host-set ')
+        wait_for(lambda: says(width_box, 60), lambda: f"Width's box to show the host's 60: {screen.typed(width_box)!r}")
+        one.done('set width 100', 'host-set ')
+        click(delay_box)
+        wait_for(lambda: one.state('delay') == '1', lambda: f"Report filter's delay ticked: {one.last('state ')}")
+        wait_for(
+            lambda: screen.find(face, LABELS, 'This filter has no delay of its own to report.'),
+            lambda: f'why no delay is reported\n{screen.listing(face)}',
+        )
+        one.done('set delay 0', 'host-set ')
+        wait_for(lambda: not screen.checked(delay_box), "the box to follow the host's own control")
+
+        # Where Width does nothing to the filter, its controls take no
+        # changes and the reason stands in place of the words under it.
+        def words_show(text):
+            node = screen.find(face, LABELS, text)  # Qt lists a hidden one too, as not showing.
+            return node is not None and node.get_state_set().contains(screen.atspi.StateType.SHOWING)
+
+        require(words_show('As recorded'), "the words under Width's slider")
+        crossed = scratch / 'crossed.cfg'
+        crossed.write_text('48000 2 2 0\n0 0\n0 0\nroom.wav\n0\n0\n1\nroom.wav\n1\n1\n0\n', encoding='utf-8')
+        choose(crossed)
+        wait_for(
+            lambda: (
+                screen.find(face, LABELS, starts='Width is off for this filter')
+                and not screen.enabled(width_slider)
+                and not screen.editable(width_box)
+                and not words_show('As recorded')
+            ),
+            lambda: f'why Width does nothing to a filter that crosses the channels\n{screen.listing(face)}',
+        )
+        require(
+            (places_now(), one.count('asked '), fills(area)) == (rows_at, rows_asked, rows_size),
+            f'the notes moved the settings: from {rows_at} to {places_now()}',
+        )
+        notes.append("Match loudness, Width and Report filter's delay: ticked, typed, reset, set by the host, refused.")
+        choose(good)
+        wait_for(lambda: one.state('filter') == 'room.wav', 'the first filter once more')
 
         # EDGE-20: what the project does with each speaker, in words, with
         # the box and the reset button. Each question is asked in the

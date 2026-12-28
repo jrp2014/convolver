@@ -167,7 +167,9 @@ on), take it that Convolver does not recognise the filter.
 
 ## Stay safe
 
-- Tick **Never play unfiltered sound**. Where you can't, keep Bypass off and
+- Tick **Never play unfiltered sound**. It also turns
+  [Width](plugin-settings.md#width) off, which could mix one speaker's sound
+  into another's. Where you can't, keep Bypass off and
   Mix at 100%, and don't automate either or put them on a control surface.
 - To silence the speakers, mute the track or turn the amplifiers down. Don't
   switch the effect off or take it offline: some hosts then route the music
