@@ -205,6 +205,8 @@ int main(int argc, char** argv) {
     RegisterClassW(&c);
     HWND window = CreateWindowW(c.lpszClassName, L"Narrator try", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 100, 100, 500, 300, nullptr, nullptr, c.hInstance, nullptr);
+    // Over the machine's own first-run windows, which the mouse must not reach.
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     const auto button = [&](const wchar_t* text, int y) {
         return CreateWindowW(L"BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP, 20, y, 200, 30,
                              window, nullptr, c.hInstance, nullptr);
