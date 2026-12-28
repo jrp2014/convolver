@@ -25,10 +25,10 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 8;
+inline constexpr std::uint32_t protocol_version = 9;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
-inline constexpr std::size_t most_payload = 112 * 1024;
+inline constexpr std::size_t most_payload = 124 * 1024;
 
 enum class Kind : std::uint32_t {
     // Both ways, first. Payload: protocol_version (number()).
@@ -120,16 +120,33 @@ inline constexpr std::size_t most_items = 12;
 inline constexpr const char* fix_label = "Fix: ";
 inline constexpr const char* cause_label = "Cause: ";
 
-// The playback settings, in the order the window lists them.
-enum class Setting : std::uint8_t { gain = 0, gain_mode = 1, mix = 2, latency = 3 };
+// The playback settings. The last two are tick boxes: Match loudness beside
+// the Gain mode menu and Report filter's delay beside Latency's.
+enum class Setting : std::uint8_t {
+    gain = 0,
+    gain_mode = 1,
+    mix = 2,
+    latency = 3,
+    width = 4,
+    match_loudness = 5,
+    report_filter_delay = 6,
+};
+inline constexpr std::size_t setting_count = 7;
+constexpr bool is_menu(Setting s) noexcept {
+    return s == Setting::gain_mode || s == Setting::latency;
+}
+constexpr bool is_box(Setting s) noexcept {
+    return s == Setting::match_loudness || s == Setting::report_filter_delay;
+}
 // A slider's position: millionths along it, 0 to `whole`, so that what is
 // sent is what arrives.
 inline constexpr std::uint32_t whole = 1'000'000;
-// Gain or Mix as the window shows it.
+// Gain, Mix or Width as the window shows it.
 struct Slider {
     std::string name;      // "Gain"
     std::string unit;      // " dB", "% wet"
     std::string low, high; // Under the slider's ends ("Dry", "Wet"); empty for none.
+    std::string middle;    // And under its middle ("As recorded").
     std::uint32_t position = 0;
     // False while the setting takes no changes (Gain, while a Gain mode
     // sets it): the slider and box show a value the user cannot change.
@@ -153,6 +170,17 @@ struct Menu {
     std::string note;         // Beside or under the menu; empty for none.
     std::string note_room;    // As a slider's.
     bool operator==(const Menu&) const = default;
+};
+
+// EDGE-14, EDGE-13: Match loudness or Report filter's delay as the window
+// shows it.
+struct TickBox {
+    std::string name; // "Match loudness"
+    std::string help; // Its tooltip.
+    bool ticked = false;
+    std::string note;      // "takes off 27.9 dB first"; empty for none.
+    std::string note_room; // As a slider's.
+    bool operator==(const TickBox&) const = default;
 };
 
 // EDGE-20: what the project does with each speaker, as the window shows it:
@@ -264,8 +292,9 @@ struct Summary {
     std::string bypass_help; // Bypass's tooltip: what bypass plays.
     // The playback settings (the plan's "The small window's settings"),
     // each as the window shows it: the plug-in works out every text.
-    Slider gain, mix;
+    Slider gain, mix, width;
     Menu gain_mode, latency;
+    TickBox match_loudness, report_filter_delay;
     Speakers speakers;
     Compared compared;
     FilterMenu filter_menu;
@@ -282,9 +311,10 @@ struct Summary {
     bool operator==(const Summary&) const = default;
 };
 static_assert(3 * most_name + 8 * most_text + 11 * 4 + 11                 // The top line.
-                      + 2 * (6 * most_short + 4 * most_name + 10 * 4 + 5) // The sliders.
+                      + 3 * (7 * most_short + 4 * most_name + 11 * 4 + 5) // The sliders.
                       + 2 * ((1 + most_entries) * most_short + 3 * most_name +
                              (4 + most_entries) * 4 + 8)                        // The menus.
+                      + 2 * (most_short + 3 * most_name + 4 * 4 + 1)            // The tick boxes.
                       + 5 * most_short + 4 * most_name + most_text + 10 * 4 + 6 // The speakers.
                       + 1 + most_short + 4                                      // The comparison:
                       + 2 * (2 + 4 * most_name + most_act + 5 * 4)              // its sides
@@ -323,6 +353,8 @@ struct Edit {
         reset = 4,  // The slider is to have its default again.
         choose = 5, // The menu's entry `entry` was chosen.
         typed = 6,  // `text` was entered in the slider's box.
+        tick = 7,   // The tick box was ticked,
+        untick = 8, // and cleared.
     };
     Setting setting = Setting::gain;
     Action action = Action::begin;
@@ -331,8 +363,8 @@ struct Edit {
     std::string text;           // For typed: `most_short` bytes or fewer.
     bool operator==(const Edit&) const = default;
 };
-// Nothing for bytes that are not an edit: an action a slider or a menu
-// does not have, a position past the slider's end, or a text too long.
+// Nothing for bytes that are not an edit: an action a slider, a menu or a
+// tick box does not have, a position past the slider's end, or a text too long.
 std::string edit(const Edit&);
 std::optional<Edit> read_edit(std::string_view what);
 

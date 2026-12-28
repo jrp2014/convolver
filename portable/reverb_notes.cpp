@@ -161,11 +161,15 @@ ReverbNoteTexts reverb_note_texts() {
                 auto note = loudness_note(s, true, gains, name);
                 texts.match.push_back(std::move(note.text));
                 texts.advice.push_back(std::move(note.advice));
+                texts.brief.push_back(std::move(note.brief));
             }
         }
     }
-    texts.match.push_back(loudness_note(s, true, {}, name).text);
-    texts.match.push_back(loudness_note(s, false, {}, name).text);
+    for (const bool sound_file : {true, false}) {
+        auto note = loudness_note(s, sound_file, {}, name);
+        texts.match.push_back(std::move(note.text));
+        texts.brief.push_back(std::move(note.brief));
+    }
     texts.width = {width_off(16, 16), width_off(2, 2), width_protected};
     for (const auto kind :
          {FilterDelay::Kind::shared, FilterDelay::Kind::uneven, FilterDelay::Kind::routes_differ,

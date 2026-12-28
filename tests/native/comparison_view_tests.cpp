@@ -215,7 +215,7 @@ void names_and_notes() {
     // Under Gain, as the window reads its settings before and after.
     ManualGainNote gain;
     const auto read = [&](std::uint64_t filter, GainMode mode, double db) {
-        gain.read(filter, mode, std::nullopt, static_cast<double>(mode), db);
+        gain.read(filter, mode, std::nullopt, static_cast<double>(mode), db, false);
     };
     read(1, GainMode::set, 0);
     gain.ending();

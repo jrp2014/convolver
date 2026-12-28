@@ -21,7 +21,7 @@ HostReverb reverb_notes(const HostSettings&, const HostFilter&, const std::optio
 // Every text a window keeps room for, with the longest figures and a file's
 // name of ordinary length.
 struct ReverbNoteTexts {
-    std::vector<std::string> match, advice, width, delay;
+    std::vector<std::string> match, advice, brief, width, delay;
 };
 ReverbNoteTexts reverb_note_texts();
 

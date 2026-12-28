@@ -795,7 +795,7 @@ void frame_tests() {
 
     // The notes' slots hold every text they can show.
     const auto gains = gain_note_texts();
-    require(gains.size() == 11 && std::ranges::any_of(gains,
+    require(gains.size() == 14 && std::ranges::any_of(gains,
                                                       [](const std::string& t) {
                                                           return t.find("Plays far quieter") == 0 &&
                                                                  t.find("199.9 dB.") !=

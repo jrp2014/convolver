@@ -660,17 +660,20 @@ def told(program, env, screen, scale):
             'bypass_help',
         ):
             payload += text(said.get(part, b''))
-        # Its settings: two sliders (position in millionths, whether it
-        # takes changes, ten texts), two menus, then what to say, the
+        # Its settings: three sliders (position in millionths, whether it
+        # takes changes, eleven texts), two menus, two tick boxes (whether
+        # ticked, four texts), then what to say, the
         # counts of things said and of entries refused, and the request
         # number the plug-in takes changes from.
-        for name, unit, shown in ((b'Gain', b' dB', b'0.0'), (b'Mix', b'% wet', b'100')):
+        for name, unit, shown in ((b'Gain', b' dB', b'0.0'), (b'Mix', b'% wet', b'100'), (b'Width', b'%', b'100')):
             payload += put(500000) + bytes([1])
-            for part in (name, unit, b'', b'', shown, shown + unit, b'Drag.', b'Type.', b'', b''):
+            for part in (name, unit, b'', b'', b'', shown, shown + unit, b'Drag.', b'Type.', b'', b''):
                 payload += text(part)
         for name, entries in ((b'Gain mode', (b'Manual', b'Auto')), (b'Latency', (b'Zero', b'Low'))):
             payload += text(name) + text(b'Choose.') + text(b'') + text(b'')
             payload += put(len(entries)) + b''.join(text(entry) for entry in entries) + put(0)
+        for name in (b'Match loudness', b"Report filter's delay"):
+            payload += bytes([0]) + text(name) + text(b'') + text(b'') + text(b'')
         # The speakers' rows: whether there is something to reset, whether
         # the box is ticked, the count of questions, and ten texts.
         payload += bytes([1, 0]) + put(0)
@@ -711,7 +714,7 @@ def told(program, env, screen, scale):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     process = None
     try:
-        ours.send(put(1) + put(8))  # hello, and the messages' version.
+        ours.send(put(1) + put(9))  # hello, and the messages' version.
         ours.send(summary(1))
         process = subprocess.Popen(
             [program, '--parent', str(parent), '--socket', str(theirs.fileno())],

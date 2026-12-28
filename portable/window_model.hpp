@@ -384,6 +384,7 @@ std::vector<std::string> latency_note_texts();
 std::vector<std::string> filter_delay_note_texts();
 std::vector<std::string> match_note_texts();
 std::vector<std::string> match_advice_texts();
+std::vector<std::string> match_brief_texts();
 std::vector<std::string> width_note_texts();
 
 // PLUG-52: tooltips both windows give. slider_help() is for the Gain, Mix or

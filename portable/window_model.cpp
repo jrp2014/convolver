@@ -461,6 +461,9 @@ std::vector<std::string> match_note_texts() {
 std::vector<std::string> match_advice_texts() {
     return reverb_note_texts().advice;
 }
+std::vector<std::string> match_brief_texts() {
+    return reverb_note_texts().brief;
+}
 std::vector<std::string> width_note_texts() {
     auto texts = reverb_note_texts().width;
     texts.emplace_back(words::dry_unchanged);

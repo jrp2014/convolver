@@ -470,37 +470,46 @@ class Window final : public QWidget {
         message->addLayout(answers);
         column->addLayout(message, 1);
         column->addStretch(0); // Takes the room when there is nothing to explain.
-        // The playback settings, in the other windows' order: Gain, Gain
-        // mode, Mix, Latency. The plug-in gives every text. A menu's note
-        // is beside it, Mix's under its slider.
+        // The playback settings: Gain, Gain mode, Mix, Width, Latency. The
+        // plug-in gives every text. Beside a menu are its tick box and a
+        // short note, under them a longer one, in slots of their own.
         auto* rows = new QGridLayout;
         rows->setColumnStretch(1, 1);
         add_slider(rows, 0, Setting::gain, gain_);
+        gain_mode_.note = new Note;
+        match_.note = new Note;
         add_menu(rows, 1, Setting::gain_mode, gain_mode_);
-        add_slider(rows, 2, Setting::mix, mix_);
-        auto* ends = new QHBoxLayout;
-        mix_low_ = new QLabel;
-        mix_high_ = new QLabel;
-        ends->addWidget(mix_low_);
-        ends->addStretch(1);
-        ends->addWidget(mix_high_);
-        rows->addLayout(ends, 3, 1);
-        mix_note_ = new Note;
-        rows->addWidget(mix_note_, 4, 1, 1, 3);
-        add_menu(rows, 5, Setting::latency, latency_);
+        beside(rows, 1, gain_mode_.menu, add_box(Setting::match_loudness, match_), match_.note);
+        rows->addWidget(gain_mode_.note, 2, 1, 1, 3);
+        add_slider(rows, 3, Setting::mix, mix_);
+        add_ends(rows, 4, mix_);
+        mix_.note = new Note;
+        rows->addWidget(mix_.note, 5, 1, 1, 3);
+        // EDGE-26: why Width does nothing takes the place of the words under
+        // its slider, which then say nothing either.
+        add_slider(rows, 6, Setting::width, width_);
+        add_ends(rows, 7, width_);
+        width_.note = new Note;
+        rows->addWidget(width_.note, 7, 1, 1, 3, Qt::AlignTop);
+        latency_.note = new Note;
+        report_delay_.note = new Note;
+        add_menu(rows, 8, Setting::latency, latency_);
+        beside(rows, 8, latency_.menu, latency_.note,
+               add_box(Setting::report_filter_delay, report_delay_));
+        rows->addWidget(report_delay_.note, 9, 1, 1, 3);
         // EDGE-20: what the project does with each speaker, in words, and
         // under it the box and the reset button.
         speakers_ = new QLabel;
         adjusted_ = new Note;
-        rows->addWidget(speakers_, 6, 0, Qt::AlignTop);
-        rows->addWidget(adjusted_, 6, 1, 1, 3);
+        rows->addWidget(speakers_, 10, 0, Qt::AlignTop);
+        rows->addWidget(adjusted_, 10, 1, 1, 3);
         never_ = new QCheckBox;
         reset_ = add_button(Press::What::reset);
         auto* safety = new QHBoxLayout;
         safety->addWidget(never_);
         safety->addStretch(1);
         safety->addWidget(reset_);
-        rows->addLayout(safety, 7, 0, 1, 4);
+        rows->addLayout(safety, 11, 0, 1, 4);
         column->addLayout(rows);
         settling_.setSingleShot(true);
         connect(&settling_, &QTimer::timeout, this, [this] {
@@ -546,8 +555,7 @@ class Window final : public QWidget {
         showing_ = true;
         show_slider(gain_, shown.gain);
         show_slider(mix_, shown.mix);
-        mix_low_->setText(text(shown.mix.low));
-        mix_high_->setText(text(shown.mix.high));
+        show_slider(width_, shown.width);
         // The notes' slots are for the window's least width, where each
         // note's longest text is tallest.
         gain_mode_.label->setText(text(shown.gain_mode.name));
@@ -555,14 +563,30 @@ class Window final : public QWidget {
         speakers_->setText(text(shown.speakers.name));
         const int names =
             std::max({gain_.label->sizeHint().width(), gain_mode_.label->sizeHint().width(),
-                      mix_.label->sizeHint().width(), latency_.label->sizeHint().width(),
-                      speakers_->sizeHint().width()});
+                      mix_.label->sizeHint().width(), width_.label->sizeHint().width(),
+                      latency_.label->sizeHint().width(), speakers_->sizeHint().width()});
         const int room =
             least_width - 2 * layout()->contentsMargins().left() - names - layout()->spacing();
-        show_menu(gain_mode_, shown.gain_mode, room);
-        show_menu(latency_, shown.latency, room);
+        show_menu(gain_mode_, shown.gain_mode);
+        show_menu(latency_, shown.latency);
+        show_box(match_, shown.match_loudness);
+        show_box(report_delay_, shown.report_filter_delay);
         showing_ = false;
-        mix_note_->show_note(text(shown.mix.note), text(shown.mix.note_room), room);
+        const auto left = [&](const Choice& choice, const Box& box) {
+            return room - choice.menu->sizeHint().width() - box.box->sizeHint().width() -
+                   2 * layout()->spacing();
+        };
+        const auto put = [&](Note* note, const auto& has, int width) {
+            note->show_note(text(has.note), text(has.note_room), width);
+        };
+        put(gain_mode_.note, shown.gain_mode, room);
+        put(match_.note, shown.match_loudness, left(gain_mode_, match_));
+        put(mix_.note, shown.mix, room);
+        put(width_.note, shown.width, room);
+        for (QLabel* end : {width_.low, width_.middle, width_.high})
+            end->setVisible(shown.width.note.empty());
+        put(latency_.note, shown.latency, left(latency_, report_delay_));
+        put(report_delay_.note, shown.report_filter_delay, room);
         show_comparison(shown);
         show_speakers(shown, room);
     }
@@ -688,11 +712,21 @@ class Window final : public QWidget {
         Slide* slider = nullptr;
         QLineEdit* box = nullptr;
         QLabel* unit = nullptr;
+        // Under the slider, where it has them.
+        QLabel* low = nullptr;
+        QLabel* middle = nullptr;
+        QLabel* high = nullptr;
+        Note* note = nullptr;
     };
-    // A menu's row: its name, the menu and the note beside it.
+    // A menu's row: its name, the menu and its note.
     struct Choice {
         QLabel* label = nullptr;
         QComboBox* menu = nullptr;
+        Note* note = nullptr;
+    };
+    // A tick box beside a menu, and its note.
+    struct Box {
+        QCheckBox* box = nullptr;
         Note* note = nullptr;
     };
     QPushButton* add_button(Press::What what) {
@@ -956,18 +990,52 @@ class Window final : public QWidget {
         // What a screen reader calls the menu: on Linux Qt names a menu by
         // its choice, and by the label that goes with it.
         made.label->setBuddy(made.menu);
-        made.note = new Note;
-        made.note->setAlignment(Qt::AlignLeft | Qt::AlignVCenter); // Beside its menu.
-        auto* beside = new QHBoxLayout;
-        beside->addWidget(made.menu);
-        beside->addWidget(made.note, 1);
         rows->addWidget(made.label, row, 0);
-        rows->addLayout(beside, row, 1, 1, 3);
         // activated(): the user's choice only, not refresh() showing the plug-in's.
         connect(made.menu, &QComboBox::activated, this, [this, setting](int entry) {
             if (!showing_ && entry >= 0)
                 session_.chosen(setting, static_cast<std::uint32_t>(entry));
         });
+    }
+    QCheckBox* add_box(Setting setting, Box& made) {
+        made.box = new QCheckBox;
+        connect(made.box, &QCheckBox::toggled, this, [this, setting](bool on) {
+            if (!showing_)
+                session_.ticked(setting, on);
+        });
+        return made.box;
+    }
+    // A menu's row: the menu, then its tick box and a note in either order.
+    // The note has what width is left, and is level with the others' middle.
+    static void beside(QGridLayout* rows, int row, QComboBox* menu, QWidget* first,
+                       QWidget* second) {
+        auto* line = new QHBoxLayout;
+        line->addWidget(menu);
+        for (QWidget* one : {first, second}) {
+            auto* note = qobject_cast<QLabel*>(one);
+            if (note)
+                note->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            line->addWidget(one, note ? 1 : 0);
+        }
+        rows->addLayout(line, row, 1, 1, 3);
+    }
+    // The words under a slider's ends and its middle.
+    static void add_ends(QGridLayout* rows, int row, Row& made) {
+        auto* ends = new QGridLayout;
+        made.low = new QLabel;
+        made.middle = new QLabel;
+        made.high = new QLabel;
+        ends->addWidget(made.low, 0, 0, Qt::AlignLeft);
+        ends->addWidget(made.middle, 0, 1, Qt::AlignHCenter);
+        ends->addWidget(made.high, 0, 2, Qt::AlignRight);
+        ends->setColumnStretch(0, 1);
+        ends->setColumnStretch(2, 1);
+        rows->addLayout(ends, row, 1, Qt::AlignTop);
+    }
+    static void show_box(const Box& box, const convolver::window::TickBox& shown) {
+        box.box->setText(QString::fromStdString(shown.name));
+        box.box->setChecked(shown.ticked);
+        tell(box.box, QString::fromStdString(shown.help));
     }
     void show_slider(Row& row, const convolver::window::Slider& shown) {
         const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
@@ -992,8 +1060,13 @@ class Window final : public QWidget {
             row.box->setText(text(shown.text));
             row.box->setModified(false);
         }
+        if (!row.low)
+            return;
+        row.low->setText(text(shown.low));
+        row.middle->setText(text(shown.middle));
+        row.high->setText(text(shown.high));
     }
-    void show_menu(Choice& choice, const convolver::window::Menu& shown, int room) {
+    void show_menu(Choice& choice, const convolver::window::Menu& shown) {
         const auto text = [](const std::string& utf8) { return QString::fromStdString(utf8); };
         QComboBox* menu = choice.menu;
         QStringList entries;
@@ -1009,8 +1082,6 @@ class Window final : public QWidget {
         menu->setCurrentIndex(entries.isEmpty() ? -1 : static_cast<int>(shown.chosen));
         menu->setAccessibleName(text(shown.name));
         tell(menu, text(shown.help));
-        choice.note->show_note(text(shown.note), text(shown.note_room),
-                               room - menu->sizeHint().width() - layout()->spacing());
     }
     void choose(bool beside = false) {
         settling_.stop();
@@ -1139,11 +1210,9 @@ class Window final : public QWidget {
     Name* asks_ = nullptr;
     QLineEdit* name_ = nullptr;
     QString offered_; // The name in the box as it opened.
-    Row gain_, mix_;
+    Row gain_, mix_, width_;
     Choice gain_mode_, latency_;
-    QLabel* mix_low_ = nullptr;
-    QLabel* mix_high_ = nullptr;
-    Note* mix_note_ = nullptr;
+    Box match_, report_delay_;
     // EDGE-20.
     QPushButton* yes_ = nullptr; // Beside the message.
     QPushButton* no_ = nullptr;
