@@ -46,7 +46,8 @@ std::vector<Response> responses(const Configuration& c, bool last) {
     std::size_t total = 0;
     visit_kernels(c, [&](std::size_t o, std::size_t i, std::size_t length, const auto& tap) {
         // One path may join every input to every output.
-        if ((total += length) > max_decoded_samples)
+        total += length;
+        if (total > max_decoded_samples)
             too_many_taps(result.size() + 1, length);
         Response r{i, o, delay(c.input_delays, i) + (last ? 0 : delay(c.output_delays, o)), {}};
         r.taps.reserve(length);
