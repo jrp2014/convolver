@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cli_files.hpp"
+#include "advice.hpp"
+#include "utf8.hpp"
 #include <charconv>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -11,6 +14,19 @@
 #endif
 
 namespace convolver::cli {
+std::size_t count(std::string_view s, std::size_t limit, std::string_view option,
+                  std::string_view example, std::size_t least) {
+    std::size_t n = 0;
+    const auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), n);
+    if (error != std::errc{} || end != s.data() + s.size() || n < least || n > limit)
+        detail::bad_option(std::string(option) + " " + std::string(s) +
+                               " is not a whole number from " + std::to_string(least) + " to " +
+                               std::to_string(limit),
+                           {},
+                           "Write a whole number in that range, such as " + std::string(option) +
+                               " " + std::string(example) + ".");
+    return n;
+}
 bool is_stream(const std::filesystem::path& path) {
 #ifdef _WIN32
     (void)path;
@@ -80,5 +96,23 @@ std::filesystem::path readable_path(const std::filesystem::path& path) {
         return real;
 #endif
     return path;
+}
+void note_raw_filters(const std::vector<std::filesystem::path>& raw_filters,
+                      const std::filesystem::path& filter, RawEncoding encoding, int sample_rate,
+                      bool chosen, bool from_pipe) {
+    for (const auto& raw_filter : raw_filters) {
+        std::error_code ec;
+        auto shown = std::filesystem::relative(
+            raw_filter,
+            filter.parent_path().empty() ? std::filesystem::path(".") : filter.parent_path(), ec);
+        // A configuration from a pipe names raw filters by full path.
+        if (ec || shown.empty() || from_pipe)
+            shown = raw_filter;
+        std::cerr << "convolver: raw filter '" << detail::utf8_generic_string(shown)
+                  << "' read as mono " << raw_encoding_name(encoding) << " at " << sample_rate
+                  << " Hz"
+                  << (chosen ? "" : " (choose another sample type with --raw-filter-format)")
+                  << '\n';
+    }
 }
 } // namespace convolver::cli

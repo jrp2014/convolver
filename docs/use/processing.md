@@ -142,9 +142,9 @@ share of a core for twelve common filters, from stereo room correction to a
 5. **Play at the filter's lowest useful rate.** A 96 kHz filter cost two
    to four times as much as the same filter at 48 kHz
    ([measurements](supported-workloads.md)).
-6. **Cascade nothing.** Convolver has no filter-after-filter routing; to
-   play two filters in series, convolve their IRs into one in the program
-   that designed them.
+6. **Combine filters in series.** Two instances one after the other cost
+   the work of both. `convolver --combine` makes one filter of them, for one
+   instance ([combining filters](command-line.md#combining-filters)).
 
 ## Measuring on your computer
 

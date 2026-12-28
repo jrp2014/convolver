@@ -4,6 +4,7 @@
 #include "bounded_read.hpp"
 #include "cli_entry.hpp"
 #include "cli_files.hpp"
+#include "combine_cli.hpp"
 #include "compare_cli.hpp"
 #include "config_parse.hpp"
 #include "convolver/engine.hpp"
@@ -54,6 +55,7 @@ Usage: convolver --filter FILTER --input FILE --output FILE [options]
        convolver --tune-fft NEW_WISDOM_FILE [--fft-plan MODE] [--fft-time-limit S]
        convolver --inspect FILTER | --validate FILTER [options]  (see --inspect --help)
        convolver --compare OUTPUT EXPECTED  (see --compare --help)
+       convolver --combine FILTER FILTER... --output NEW.cfg  (see --combine --help)
 FILTER is an IR file (an impulse response in a WAV or other sound file), a .cfg
 or a configuration list.
   --block-size N       Engine latency in frames; the output is aligned with the
@@ -691,6 +693,8 @@ void use_wisdom(const std::filesystem::path& path) {
 int run(int argc, char** argv) {
     if (convolver::cli::is_comparison(argc, argv))
         return convolver::cli::run_comparison(argc, argv);
+    if (convolver::cli::is_combination(argc, argv))
+        return convolver::cli::run_combination(argc, argv);
     if (convolver::cli::is_inspection(argc, argv))
         return convolver::cli::run_inspection(argc, argv);
     try {
@@ -892,6 +896,10 @@ int run(int argc, char** argv) {
                 bad_option("--compare must be the first argument",
                            "A comparison takes two files and nothing else.",
                            "Write convolver --compare OUTPUT EXPECTED.");
+            else if (option == "--combine")
+                bad_option("--combine must be the first argument",
+                           "Combining takes filters and writes one, with no audio.",
+                           "Write convolver --combine room.cfg crossover.cfg --output new.cfg.");
             else
                 bad_option("unknown option: " + option, {},
                            "Check its spelling; convolver --help lists every option.");
@@ -1071,26 +1079,8 @@ int run(int argc, char** argv) {
                      .fix =
                          "Check that the right IR files are named, and how they were exported or "
                          "scaled."}));
-        // A raw filter's sample type is an assumption, so say which one was used.
-        // Names are relative to the configuration's folder, so two filters with
-        // the same file name in different folders can be told apart.
-        for (const auto& raw_filter : raw_filters) {
-            std::error_code ec;
-            auto shown = std::filesystem::relative(
-                raw_filter,
-                filter.parent_path().empty() ? std::filesystem::path(".") : filter.parent_path(),
-                ec);
-            // A configuration from a pipe names raw filters by full path.
-            if (ec || shown.empty() || piped_filter)
-                shown = raw_filter;
-            std::cerr << "convolver: raw filter '" << convolver::detail::utf8_generic_string(shown)
-                      << "' read as mono " << convolver::raw_encoding_name(raw_filter_encoding)
-                      << " at " << config.sample_rate << " Hz"
-                      << (raw_filter_format ? ""
-                                            : " (choose another sample type with "
-                                              "--raw-filter-format)")
-                      << '\n';
-        }
+        convolver::cli::note_raw_filters(raw_filters, filter, raw_filter_encoding,
+                                         config.sample_rate, raw_filter_format, piped_filter);
         if (raw_filter_format && raw_filters.empty())
             std::cerr << "convolver: --raw-filter-format has no effect: the configuration "
                          "has no headerless .pcm or .raw filters\n";
