@@ -60,6 +60,7 @@ and what only a person can check afterwards joins the
 | --- | --- | --- | --- |
 | Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
 | Linux window in pluginval | **TEST-32** | pluginval's editor tests on Linux CI | Now |
+| Unattended smoke test | **HOST-31** | The trial, then the Mac smoke test's questions replaced by scripts a step at a time ([plan](docs/project/plans/2026-12-28-unattended-smoke-test.md#steps)) | Now; each step after the trial waits for jrp's run of the one before |
 
 **One after another:** these share the macOS and Windows windows, where only
 one pull request is open at a time (jrp, 24 December 2026).
@@ -228,6 +229,15 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   VST3-48, PLUG-76, PLUG-102, PLUG-110, PERF-2, HOST-4, HOST-17 and EDGE-8).
   **Done when** each check passes or jrp narrows it, recorded per
   [every report](docs/develop/host-testing.md#every-report).
+- [ ] **HOST-31 — An unattended release smoke test.** Replace the Mac
+  smoke test's questions that a script can answer with scripts, and have a
+  person look only at what a release changed
+  ([plan](docs/project/plans/2026-12-28-unattended-smoke-test.md#steps)).
+  **Remains:** jrp's one run of the
+  [trial](docs/develop/host-testing.md#trial-of-an-unattended-run), then
+  steps 2 to 6. **Done when** `scripts/mac_smoke.sh` asks only what a
+  script cannot measure, and the production gate and host-testing guide say
+  the same.
 - [ ] **LV2-4 — Linux desktop host and sound-card checks.** Record real
   Linux desktop runs (Jalv and Carla windows, REAPER on Linux, PipeWire on a
   physical sound card) in

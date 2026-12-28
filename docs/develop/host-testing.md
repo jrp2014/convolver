@@ -478,6 +478,58 @@ December 2026) or adds (Response); a capture that is skipped or refused never fa
 An automatic pass alone does not sign off a host. Send the Dark captures
 from M2 as well when checking the window.
 
+### Trial of an unattended run
+
+HOST-31 is replacing the smoke test's questions with scripts
+([plan](../project/plans/2026-12-28-unattended-smoke-test.md)). Until its
+steps land, the smoke test above is unchanged, and
+[`scripts/smoke_trial.sh`](../../scripts/smoke_trial.sh) tries the method
+once on a Mac that has REAPER and a release of Convolver installed. It asks
+nothing, installs nothing, and takes about ten minutes, during which the
+Mac must be left alone, since its key presses go to whichever window is in
+front. Quit REAPER first, then, with COMMIT the commit the tools come from:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jrp2014/convolver/COMMIT/scripts/smoke_trial.sh -o /tmp/smoke_trial.sh
+bash /tmp/smoke_trial.sh COMMIT
+```
+
+It needs Xcode's command-line tools, to compile its two Swift tools, and
+two permissions for the program it runs under (Terminal): Accessibility
+and Screen Recording. When one is missing it has macOS offer it and
+stops; allow it in System Settings > Privacy & Security and run the same
+command again. It downloads the release whose plug-in is installed, for
+its examples and `bin/convolver`, and writes everything into a dated
+folder in the home folder, with a ZIP of the results beside it to send
+back: `results/trial-results.tsv` (one line a finding), `pictures/` and
+`trees/` (the window as captured and as accessibility describes it), the
+Convolver log's new lines and the transcript. The parts:
+
+- **REAPER by script** ([`scripts/smoke/trial.py`](../../scripts/smoke/trial.py)
+  with [`scripts/reaper/serve.lua`](../../scripts/reaper/serve.lua)): the
+  48 kHz echo rendered and compared with `bin/convolver`'s render, silent
+  in a 96 kHz render and the same again at 48 kHz; the 96 kHz repeat
+  against REAPER's own resampling of the clip; the project saved and
+  reopened; the crossover on a six-channel track; and what REAPER's Undo
+  offers after a parameter set by a script. This part also runs on Linux
+  (`python3 scripts/smoke/trial.py --package FOLDER --folder NEW --reaper PROGRAM`).
+- **Convolver's window in REAPER**
+  ([`scripts/smoke/window_tool.swift`](../../scripts/smoke/window_tool.swift)):
+  a picture of the window alone, its accessibility text, each view of the
+  Show bar, the Gain box with real key presses (Return, Escape and a
+  second Escape), Gain mode chosen and undone, a configuration list chosen
+  through Choose File… and rendered at 48, 96 and 44.1 kHz, then reopened
+  with its files moved away, and the window resized.
+- **The Audio Unit's window as GarageBand hosts it**
+  ([`scripts/smoke/au_host.swift`](../../scripts/smoke/au_host.swift)): out
+  of process through Apple's own hosting, with a filter chosen from the
+  installed examples and from a new folder in Downloads, which the trial
+  removes.
+
+`CONVOLVER_TRIAL=script-only` before the command leaves the window parts
+out. `tests/smoke_trial_tests.py` runs the whole trial against stand-ins
+for REAPER and the Mac tools.
+
 ### The same smoke test by hand
 
 For a host, system or package the script does not cover, such as Windows,

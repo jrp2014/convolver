@@ -291,6 +291,13 @@ MANUAL = (
     'tests/reaper_check_tests.py',
     'scripts/mac_smoke.sh',
     'tests/mac_smoke_tests.py',
+    # The trial of an unattended smoke test (HOST-31), run once on jrp's Mac.
+    'scripts/reaper/serve.lua',
+    'scripts/smoke_trial.sh',
+    'scripts/smoke/trial.py',
+    'scripts/smoke/window_tool.swift',
+    'scripts/smoke/au_host.swift',
+    'tests/smoke_trial_tests.py',
     'scripts/maintenance/delete_merged_branches.py',
     'scripts/maintenance/workspace.sh',
     'tests/maintenance_tests.py',

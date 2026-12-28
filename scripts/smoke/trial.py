@@ -1,0 +1,908 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""A trial of the unattended release smoke test (HOST-31), for one run on a Mac.
+
+It asks nothing. It records whether a script can do what the smoke test's
+questions ask a person to do:
+
+1. In REAPER, through scripts/reaper/serve.lua (one REAPER, a command at a
+   time): a filter rendered at its own rate and compared with the
+   command-line tool's render, silence at another rate, the same sound once
+   the rate is back, a 96 kHz filter against REAPER's own resampling of the
+   clip, the project reopened, the crossover on six outputs, and what
+   REAPER's Undo holds after a parameter set from a script.
+2. With --window-tool (a Mac): Convolver's window in REAPER captured by its
+   window number, read and worked through accessibility (the Show bar, the
+   Gain box with real key presses, Gain mode and REAPER's Undo), a
+   configuration list chosen through Choose File… and then rendered at
+   three rates, and the window resized.
+3. With --au-tool too: the Audio Unit's window hosted out of process, as
+   GarageBand hosts it, with a filter chosen from the installed examples
+   and from a new folder in Downloads.
+
+Everything goes into FOLDER: trial-results.tsv (one line a finding), the
+renders, pictures/, trees/ and the Convolver log's new lines. Exit status 0
+when the run finished, whatever it found; 2 when it could not start.
+
+    python3 trial.py --package UNZIPPED_PACKAGE --folder NEW_FOLDER [--reaper PROGRAM]
+"""
+
+import argparse
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import reaper_check
+
+CLIP = Path('examples/host-audio/transients-48000-stereo.wav')
+ECHO = Path('examples/echo-48000-stereo')
+ECHO_44 = Path('examples/echo-44100-stereo')
+REPEAT = Path('examples/repeat-96000-stereo')
+CROSSOVER = Path('examples/first-use/crossover')
+CLI = Path('bin/convolver')
+FX_NAMES = ('VST3:Convolver', 'VST3: Convolver')
+AU_CODES = 'aufx,Conv,CONV'
+INSTALLED_EXAMPLES = Path.home() / 'Library/Application Support/Convolver/examples'
+SCREENCAPTURE = '/usr/sbin/screencapture'
+SIPS = '/usr/bin/sips'
+# The settings a check may change, put back before sound is compared again.
+SETTINGS = ('Gain', 'Gain mode', 'Mix', 'Bypass')
+
+
+def convolver_log():
+    given = os.environ.get('CONVOLVER_LOG')
+    return Path(given) if given else reaper_check.LOG
+
+
+class Results:
+    """trial-results.tsv: one line a finding, written as it happens."""
+
+    def __init__(self, path):
+        self.path = path
+        self.counts = {}
+
+    def add(self, key, result, detail=''):
+        detail = ' '.join(str(detail).split())
+        self.counts[result] = self.counts.get(result, 0) + 1
+        print(f'{result.upper():5} {key}: {detail}'[:400], flush=True)
+        with self.path.open('a', encoding='utf-8') as file:
+            file.write(f'{key}\t{result}\t{detail}\n')
+        return result != 'fail'
+
+    def check(self, key, passed, detail=''):
+        return self.add(key, 'pass' if passed else 'fail', detail)
+
+
+class RefusedError(Exception):
+    """REAPER's script answered a command with an error."""
+
+
+class Session:
+    """One REAPER process running serve.lua, which does a command at a time."""
+
+    def __init__(self, reaper, folder, name='serve', arguments=('-new',)):
+        self.folder = folder
+        self.command = folder / f'{name}-command.txt'
+        self.answer = folder / f'{name}-answer.txt'
+        self.project = folder / f'{name}-at-quit.rpp'
+        config = {
+            'results': str(folder / f'{name}-results.txt'),
+            'command': str(self.command),
+            'answer': str(self.answer),
+            'project': str(self.project),
+        }
+        script = folder / f'{name}.lua'
+        parts = (reaper_check.lua_config(config), reaper_check.lua_text('common'), reaper_check.lua_text('serve'))
+        script.write_text('-- SPDX-License-Identifier: GPL-2.0-or-later\n' + '\n'.join(parts), encoding='utf-8')
+        for stale in (self.command, self.answer):
+            stale.unlink(missing_ok=True)
+        self.number = 0
+        self.log = (folder / f'reaper-{name}.log').open('wb')
+        self.process = subprocess.Popen(
+            [reaper, '-newinst', '-nosplash', '-ignoreerrors', *map(str, arguments), str(script)],
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+        )
+        try:
+            self._wait(0, 90)
+        except RefusedError:
+            self.close(ask=False)
+            raise
+
+    def _wait(self, number, timeout):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            try:
+                fields = self.answer.read_text(encoding='utf-8').rstrip('\n').split('\t')
+            except FileNotFoundError:
+                fields = []
+            if fields and fields[0] == str(number):
+                values = [reaper_check.unescape(field) for field in fields[2:]]
+                if fields[1] != 'ok':
+                    raise RefusedError('; '.join(values))
+                return values
+            if self.process.poll() is not None:
+                raise RefusedError(f'REAPER exited (status {self.process.returncode}) before answering')
+            time.sleep(0.05)
+        raise RefusedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
+
+    def call(self, verb, *arguments, timeout=30):
+        self.number += 1
+        fields = [str(self.number), verb, *(str(argument) for argument in arguments)]
+        escaped = [
+            f.replace('\\', '\\\\').replace('\t', '\\t').replace('\n', '\\n').replace('\r', '\\r') for f in fields
+        ]
+        partial = self.command.with_suffix('.partial')
+        partial.write_text('\t'.join(escaped) + '\n', encoding='utf-8')
+        partial.replace(self.command)
+        return self._wait(self.number, timeout)
+
+    def values(self, verb, *arguments, timeout=30):
+        """An answer of NAME=VALUE fields as a dictionary."""
+        return dict(field.split('=', 1) for field in self.call(verb, *arguments, timeout=timeout) if '=' in field)
+
+    def settled(self, track, timeout=20):
+        """Status once it is past "No filter" and any waiting text."""
+        end = time.monotonic() + timeout
+        text = ''
+        while time.monotonic() < end:
+            text = self.call('status', track)[0]
+            if not text.startswith('No filter') and 'aiting' not in text:
+                return text
+            time.sleep(0.2)
+        return text
+
+    def close(self, *, ask=True):
+        """Has REAPER save its project and quit (`ask`), stops it if it does
+        not, and says whether it quit when asked."""
+        quit_by_itself = False
+        try:
+            if ask and self.process.poll() is None:
+                self.call('save', self.project)
+                self.call('quit')
+                self.process.wait(timeout=30)
+                quit_by_itself = True
+        except (RefusedError, subprocess.TimeoutExpired):
+            pass
+        finally:
+            if self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait()
+            self.log.close()
+        return quit_by_itself
+
+
+def wav_peaks(path):
+    """(rate, channels, frames, [peak of each channel]) of a PCM or float WAV."""
+    data = Path(path).read_bytes()
+    if data[:4] != b'RIFF' or data[8:12] != b'WAVE':
+        raise ValueError(f'{path} is not a RIFF WAVE file')
+    position, form, samples = 12, None, None
+    while position + 8 <= len(data):
+        name, size = data[position : position + 4], struct.unpack_from('<I', data, position + 4)[0]
+        body = data[position + 8 : position + 8 + size]
+        if name == b'fmt ':
+            tag, channels, rate, _, _, bits = struct.unpack_from('<HHIIHH', body)
+            if tag == 0xFFFE:
+                tag = struct.unpack_from('<H', body, 24)[0]
+            form = (tag, channels, rate, bits)
+        elif name == b'data':
+            samples = body
+        position += 8 + size + (size & 1)
+    if form is None or samples is None:
+        raise ValueError(f'{path} has no format or no samples')
+    tag, channels, rate, bits = form
+    width = bits // 8
+    frames = len(samples) // (width * channels)
+    peaks = []
+    for channel in range(channels):
+        column = b''.join(
+            samples[offset : offset + width]
+            for offset in range(channel * width, frames * channels * width, channels * width)
+        )
+        if tag == 3 and width == 4:
+            values = struct.unpack(f'<{frames}f', column)
+            peak = max(map(abs, values), default=0.0)
+        elif tag == 1 and width in (2, 3, 4):
+            scale = float(1 << (bits - 1))
+            if width == 3:
+                peak = max(
+                    (abs(int.from_bytes(column[i : i + 3], 'little', signed=True)) for i in range(0, len(column), 3)),
+                    default=0,
+                )
+            else:
+                values = struct.unpack(f'<{frames}{"h" if width == 2 else "i"}', column)
+                peak = max(map(abs, values), default=0)
+            peak /= scale
+        else:
+            raise ValueError(f'{path}: format {tag} with {bits} bits is not read here')
+        peaks.append(peak)
+    return rate, channels, frames, peaks
+
+
+def decibels(value):
+    return f'{20 * math.log10(value):.1f} dB' if value > 0 else 'silent'
+
+
+def run(command, timeout=120):
+    """(exit status, output) of a program; 127 with the reason when it cannot be started."""
+    try:
+        finished = subprocess.run(list(map(str, command)), capture_output=True, text=True, check=False, timeout=timeout)
+    except OSError as error:
+        return 127, f'{command[0]} did not start: {error}'
+    except subprocess.TimeoutExpired:
+        return 124, f'{command[0]} did not finish within {timeout} s'
+    return finished.returncode, (finished.stdout + finished.stderr).strip()
+
+
+def preset_of(example):
+    return example / f'{example.name}.vstpreset'
+
+
+class Window:
+    """A host's windows through window_tool: pictures, accessibility, keys."""
+
+    def __init__(self, tool, pid, results, folder, prefix):
+        self.program, self.pid, self.results, self.folder, self.prefix = tool, pid, results, folder, prefix
+
+    def tool(self, *arguments, timeout=60):
+        return run([self.program, *arguments], timeout=timeout)
+
+    def numbers(self):
+        """The host's windows as window_tool lists them: {number: fields}."""
+        status, text = self.tool('windows', self.pid)
+        found = {}
+        if status == 0:
+            for line in text.splitlines():
+                fields = line.split('\t')
+                if len(fields) >= 4 and fields[0].isdigit():
+                    found[fields[0]] = fields
+        return found
+
+    def largest(self):
+        """The number of the host's largest ordinary window on screen."""
+        best, area = None, 0
+        for number, fields in self.numbers().items():
+            try:
+                width, height = (int(value) for value in fields[3].split(',')[2:4])
+            except ValueError:
+                continue
+            if fields[1] == '0' and fields[2] == 'on-screen' and width * height > area:
+                best, area = number, width * height
+        return best
+
+    def picture(self, number, name):
+        pictures = self.folder / 'pictures'
+        pictures.mkdir(exist_ok=True)
+        path = pictures / f'{self.prefix}-{name}.png'
+        status, text = run([SCREENCAPTURE, '-x', '-o', '-l', number, path])
+        size = path.stat().st_size if path.exists() else 0
+        detail = f'{path.name}: {size} bytes'
+        if size:
+            _, sips = run([SIPS, '-g', 'pixelWidth', '-g', 'pixelHeight', path])
+            detail += ', ' + ' '.join(sips.split()[-4:])
+        self.results.check(
+            f'{self.prefix}.picture.{name}', status == 0 and size > 0, detail + (f'; {text}' if text else '')
+        )
+
+    def new_pictures(self, before, name):
+        """A picture of each window the host has gained since `before`."""
+        for index, number in enumerate(number for number in self.numbers() if number not in before):
+            self.picture(number, f'{name}-{index + 1}')
+
+    def tree(self, name, title='Convolver'):
+        trees = self.folder / 'trees'
+        trees.mkdir(exist_ok=True)
+        status, text = self.tool('tree', self.pid, title)
+        (trees / f'{self.prefix}-{name}.txt').write_text(text + '\n', encoding='utf-8')
+        lines = text.count('\n') + 1 if text else 0
+        self.results.check(
+            f'{self.prefix}.tree.{name}', status == 0 and lines > 5, f'{lines} lines in trees/{self.prefix}-{name}.txt'
+        )
+        return text
+
+    def act(self, key, *arguments):
+        status, text = self.tool(*arguments)
+        self.results.check(f'{self.prefix}.{key}', status == 0, text or 'done')
+        return status == 0
+
+    def value(self, label):
+        status, text = self.tool('value', self.pid, label)
+        return text.strip() if status == 0 else f'(not read: {text})'
+
+    def views(self, number):
+        """Each view of the Show bar, chosen through accessibility."""
+        for view in ('Speakers', 'Details', 'Response'):
+            names = (view, 'Outputs') if view == 'Speakers' else (view,)
+            if self.act(f'show.{view}', 'choose', self.pid, 'Show', *names):
+                time.sleep(1.5)
+                self.picture(number, f'show-{view.lower()}')
+                self.tree(f'show-{view.lower()}')
+
+    def choose_file(self, key, path):
+        """Choose Filter > Choose File…, then the path typed into the dialog."""
+        before = self.numbers()
+        if not self.act(f'{key}.menu', 'choose', self.pid, 'Choose Filter', 'Choose File…', 'Choose File...'):
+            return False
+        time.sleep(2.0)
+        self.new_pictures(before, f'{key}-dialog')
+        typed = self.act(f'{key}.path', 'path', self.pid, path)
+        time.sleep(3.0)
+        left = [
+            fields for number, fields in self.numbers().items() if number not in before and fields[2] == 'on-screen'
+        ]
+        self.results.check(f'{self.prefix}.{key}.dialog-closed', not left, f'{len(left)} window(s) still open: {left}')
+        if left:
+            # A dialog left open would take every later key: Escape closes it.
+            self.new_pictures(before, f'{key}-left-open')
+            self.tool('key', self.pid, 'escape')
+            time.sleep(1.0)
+        return typed and not left
+
+    def gain_keys(self, gain, after_second_escape=None):
+        """The Gain box: Return sets what was typed, Escape puts the old value
+        back, and a second Escape is the host's to answer. `gain` reads the
+        gain where the host keeps it."""
+        results, prefix, pid = self.results, self.prefix, self.pid
+        results.add(f'{prefix}.keys.before', 'info', f'box {self.value("Gain (dB)")!r}, host {gain()!r}')
+        if not self.act('keys.focus', 'focus', pid, 'Gain (dB)'):
+            return
+        self.act('keys.type-12', 'type', pid, '-12')
+        self.act('keys.return', 'key', pid, 'return')
+        time.sleep(0.8)
+        results.check(
+            f'{prefix}.keys.return-sets',
+            gain().startswith('-12') and self.value('Gain (dB)').startswith('-12'),
+            f'after -12 and Return the box holds {self.value("Gain (dB)")!r} and the host reads {gain()!r}',
+        )
+        self.act('keys.focus-again', 'focus', pid, 'Gain (dB)')
+        self.act('keys.type-3', 'type', pid, '-3')
+        time.sleep(0.3)
+        pending = self.value('Gain (dB)')
+        self.act('keys.escape', 'key', pid, 'escape')
+        time.sleep(0.8)
+        results.check(
+            f'{prefix}.keys.escape-restores',
+            gain().startswith('-12') and self.value('Gain (dB)').startswith('-12'),
+            f'the box held {pending!r}; after Escape it holds {self.value("Gain (dB)")!r}, the host reads {gain()!r}',
+        )
+        self.act('keys.escape-again', 'key', pid, 'escape')
+        time.sleep(0.8)
+        if after_second_escape:
+            results.add(f'{prefix}.keys.second-escape', 'info', after_second_escape())
+
+
+class Trial:
+    def __init__(self, args):
+        self.package = Path(args.package).resolve() if args.package else None
+        self.folder = Path(args.folder).resolve()
+        self.reaper = None if args.skip_reaper else reaper_check.find_reaper(args.reaper)
+        self.window_tool = args.window_tool
+        self.au_tool = args.au_tool
+        self.au_filter = Path(args.au_filter).resolve() if args.au_filter else None
+        self.results = Results(self.folder / 'trial-results.tsv')
+        self.cli = self.package / CLI if self.package else None
+        self.session = None
+
+    # -- helpers ---------------------------------------------------------
+
+    def render(self, name, rate, channels=2):
+        written = self.session.call('render', self.folder, name, rate, channels, timeout=300)[0]
+        return self.folder / f'{name}.wav' if written == 'yes' else None
+
+    def expected(self, name, filter_file, source):
+        """The command-line tool's render of `source` through `filter_file`."""
+        if source is None:
+            return 'REAPER wrote no render of the clip alone'
+        output = self.folder / f'{name}.wav'
+        status, text = run([self.cli, '--filter', filter_file, '--input', source, '--output', output])
+        return output if status == 0 else text
+
+    def matches(self, key, render, expected, what):
+        if render is None:
+            return self.results.add(key, 'fail', f'{what}: REAPER wrote no render')
+        if not isinstance(expected, Path):
+            return self.results.add(key, 'fail', f'{what}: nothing to compare with: {expected}')
+        outcome = reaper_check.compare(self.cli, render, expected)
+        return self.results.check(key, outcome['match'], f'{what}: {outcome["output"]}')
+
+    def silent(self, key, wet, dry, what):
+        if not (wet and dry):
+            return self.results.add(key, 'fail', f'{what}: REAPER wrote no render')
+        wet_peak, dry_peak = max(wav_peaks(wet)[3]), max(wav_peaks(dry)[3])
+        return self.results.check(
+            key,
+            wet_peak == 0 and dry_peak > 0,
+            f"{what}: the render's peak is {decibels(wet_peak)} (the clip alone {decibels(dry_peak)})",
+        )
+
+    def wet_and_dry(self, track, name, rate):
+        """REAPER's render with Convolver, then with REAPER's own switch for
+        the effect off: the clip as REAPER resamples it to `rate`."""
+        wet = self.render(f'{name}-wet', rate)
+        self.session.call('enable', track, 0)
+        dry = self.render(f'{name}-dry', rate)
+        self.session.call('enable', track, 1)
+        return wet, dry
+
+    def new_track(self, channels=2):
+        session = self.session
+        session.call('new', 48000)
+        track = session.call('track', self.package / CLIP, channels)[0]
+        name, kind, count = session.call('fx', track, *FX_NAMES)
+        return track, f'{name} ({kind}), {count} parameters'
+
+    def restore(self, track, settings):
+        for name in SETTINGS:
+            if name in settings:
+                self.session.call('set', track, name, settings[name].rsplit('|', 1)[1])
+
+    # -- part 1: sound and state through REAPER's scripting --------------
+
+    def facts(self):
+        info = self.session.values('info')
+        self.results.add('reaper.version', 'info', f'{info.get("reaper")} on {info.get("os")}')
+        self.results.add(
+            'reaper.device',
+            'info',
+            f'{info.get("device_rate")} Hz, block {info.get("device_block")}, output {info.get("device_output")}',
+        )
+
+    def rates(self):
+        """One filter at its own rate, at another and back; a 96 kHz filter
+        against REAPER's resampling of the 48 kHz clip; the project reopened."""
+        results, session, clip = self.results, self.session, self.package / CLIP
+        track, plug_in = self.new_track()
+        results.add('rates.plug-in', 'info', plug_in)
+        applied = session.call('preset', track, self.package / preset_of(ECHO))[0]
+        text = session.settled(track)
+        results.check(
+            'rates.loaded',
+            applied == 'true' and text.startswith('Filter loaded'),
+            f'preset applied {applied}; Status: {text}',
+        )
+        wet48 = self.render('rates-48000-wet', 48000)
+        self.matches(
+            'rates.48000',
+            wet48,
+            self.expected('rates-48000-expected', self.package / ECHO / 'filter.cfg', clip),
+            'echo at 48 kHz',
+        )
+        wet96, dry96 = self.wet_and_dry(track, 'rates-96000', 96000)
+        self.silent('rates.96000-silent', wet96, dry96, 'the 48 kHz echo in a 96 kHz render')
+        results.add('rates.96000-status', 'info', session.call('status', track)[0])
+        self.matches('rates.48000-again', self.render('rates-48000-again', 48000), wet48, 'echo again at 48 kHz')
+        project = self.folder / 'rates.rpp'
+        saved = session.call('save', project)[0]
+
+        applied = session.call('preset', track, self.package / preset_of(REPEAT))[0]
+        results.add(
+            'rates.repeat-status',
+            'info',
+            f'preset applied {applied}; Status at 48 kHz: {session.call("status", track)[0]}',
+        )
+        wet, dry = self.wet_and_dry(track, 'rates-repeat-96000', 96000)
+        self.matches(
+            'rates.repeat-96000',
+            wet,
+            self.expected('rates-repeat-96000-expected', self.package / REPEAT / 'filter.cfg', dry),
+            "repeat at 96 kHz, against REAPER's own resampling of the clip",
+        )
+
+        opened = session.call('open', project, timeout=60)
+        text = session.settled(track)
+        results.check(
+            'rates.reopened',
+            saved == 'yes' and text.startswith('Filter loaded'),
+            f'{opened[0]}: {opened[1]} track(s); Status: {text}',
+        )
+        self.matches(
+            'rates.reopened-48000',
+            self.render('rates-reopened-48000', 48000),
+            wet48,
+            'echo at 48 kHz from the reopened project',
+        )
+
+    def six_outputs(self):
+        results, session = self.results, self.session
+        track, _ = self.new_track(6)
+        applied = session.call('preset', track, self.package / CROSSOVER / 'first-use-crossover.vstpreset')[0]
+        text = session.settled(track)
+        results.check(
+            'six.loaded', applied == 'true' and '2 in, 6 out' in text, f'preset applied {applied}; Status: {text}'
+        )
+        wet = self.render('six-wet', 48000, 6)
+        self.matches(
+            'six.render',
+            wet,
+            self.expected('six-expected', self.package / CROSSOVER / 'filter.cfg', self.package / CLIP),
+            'the crossover on six outputs',
+        )
+        if wet:
+            results.add('six.peaks', 'info', ', '.join(decibels(peak) for peak in wav_peaks(wet)[3]))
+
+    def undo_from_script(self):
+        """What REAPER's Undo holds after its own parameter calls (the route
+        automation and its generic controls take), for comparison with a
+        choice made in Convolver's window."""
+        results, session = self.results, self.session
+        track, _ = self.new_track()
+        session.call('preset', track, self.package / preset_of(ECHO))
+        text = session.settled(track)
+        results.check('echo.loaded', text.startswith('Filter loaded'), text)
+        before = session.values('parameters', track)
+        results.add('parameters', 'info', '; '.join(f'{name}={value}' for name, value in before.items()))
+        offered = session.call('undo_name')[0]
+        shown = session.call('set', track, 'Gain', 0.25)[0]
+        then = session.call('undo_name')[0]
+        if then == offered:
+            # Undo now would take back an earlier step (the preset or the plug-in itself).
+            results.add(
+                'undo.script-gain',
+                'info',
+                f'Gain {before.get("Gain")} set to {shown} by a script; REAPER added no Undo step '
+                f'(it still offers {offered!r})',
+            )
+        else:
+            undone = session.call('undo')[0]
+            after = session.values('parameters', track)
+            results.add(
+                'undo.script-gain',
+                'info',
+                f'Gain {before.get("Gain")} set to {shown} by a script; Undo offered {then!r} (before: {offered!r}), '
+                f'returned {undone}, Gain then {after.get("Gain")}',
+            )
+        self.restore(track, before)
+        session.call('play', 3)
+        time.sleep(3.2)
+        played = session.values('stop')
+        peak = max((float(value) for value in played.get('master', '0').split(',')), default=0.0)
+        results.check('play.echo', peak > 0.001, f'three seconds played: {played}')
+        return track, before
+
+    # -- part 2: Convolver's window in REAPER, on a Mac --------------------
+
+    def window(self, track, settings):
+        results, session = self.results, self.session
+        window = Window(self.window_tool, session.process.pid, results, self.folder, 'window')
+        _, text = window.tool('permissions')
+        results.add('window.permissions', 'info', text)
+        before = window.numbers()
+        session.call('show', track, 1)
+        time.sleep(2.5)
+        after = window.numbers()
+        new = [number for number in after if number not in before]
+        results.check(
+            'window.found',
+            len(new) >= 1,
+            f'{len(before)} REAPER window(s) before; new: {[after[number] for number in new]}',
+        )
+        if not new:
+            results.add('window.all', 'info', ' | '.join(' '.join(fields) for fields in after.values()))
+            return
+        number = max(new, key=lambda candidate: len(after[candidate][3]))
+        window.picture(number, 'opened')
+        window.tree('opened')
+        window.views(number)
+
+        def gain():
+            return session.values('parameters', track).get('Gain', '')
+
+        def open_now():
+            shown = repr(session.call('shown', track))
+            session.call('show', track, 1)
+            time.sleep(1.5)
+            offered = session.call('undo_name')[0]
+            return f'after a second Escape REAPER says of the window: {shown}; Undo offers {offered!r}'
+
+        window.gain_keys(gain, open_now)
+
+        # Gain mode chosen in the window, then REAPER's Undo, a step at a time (E3).
+        def tracked():
+            return {name: value for name, value in session.values('parameters', track).items() if name in SETTINGS}
+
+        base = session.call('undo_name')[0]
+        results.add('window.mode.before', 'info', f'{tracked()}; Undo offers {base!r}')
+        chosen = 0
+        for mode in ('Auto (Estimated)', 'Manual'):
+            if window.act(f'mode.choose.{mode}', 'choose', session.process.pid, 'Gain mode', mode):
+                chosen += 1
+                time.sleep(1.0)
+                results.add(
+                    f'window.mode.after.{mode}', 'info', f'{tracked()}; Undo offers {session.call("undo_name")[0]!r}'
+                )
+        window.picture(number, 'after-gain-mode')
+        for step in range(1, chosen + 1):
+            offered = session.call('undo_name')[0]
+            if offered == base:
+                results.add(
+                    f'window.mode.undo.{step}', 'info', f'stopped: Undo offers {offered!r}, as before the choices'
+                )
+                break
+            session.call('undo')
+            time.sleep(0.8)
+            results.add(f'window.mode.undo.{step}', 'info', f'undid {offered!r}: {tracked()}')
+        self.restore(track, settings)
+
+        # A filter for another rate, by preset: what the window then shows.
+        applied = session.call('preset', track, self.package / preset_of(ECHO_44))[0]
+        time.sleep(2.0)
+        results.add(
+            'window.wrong-rate', 'info', f'preset applied {applied}; Status: {session.call("status", track)[0]}'
+        )
+        window.picture(number, 'wrong-rate')
+        window.tree('wrong-rate')
+
+        # The window made small and large through accessibility.
+        for label, width, height in (('small', 560, 420), ('large', 1400, 900)):
+            if window.act(f'size.{label}', 'resize', session.process.pid, 'Convolver', width, height):
+                time.sleep(1.5)
+                window.picture(number, f'size-{label}')
+
+        self.list_in_window(window, number, track, settings)
+
+    def list_in_window(self, window, number, track, settings):
+        """A configuration list chosen through Choose File… (only the window
+        keeps a whole list), then heard at each rate it names (F1 to F3)."""
+        results, session, clip = self.results, self.session, self.package / CLIP
+        work = self.folder / 'audible-list'
+        work.mkdir()
+        for example in (ECHO, REPEAT):
+            shutil.copytree(self.package / example, work / example.name)
+        listing = work / 'echo-48k-repeat-96k.txt'
+        listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
+        session.call('render', self.folder, 'list-before', 48000, 2, timeout=300)  # the project back at 48 kHz
+        chosen = window.choose_file('list.choose', listing)
+        time.sleep(2.0)
+        text = session.settled(track)
+        window.picture(number, 'list-chosen')
+        tree = window.tree('list-chosen')
+        loaded = results.check(
+            'list.loaded',
+            chosen and text.startswith('Filter loaded') and listing.name in tree,
+            f'Status: {text}; the window names the list: {listing.name in tree}',
+        )
+        if not loaded:
+            return
+        self.restore(track, settings)
+        wet48 = self.render('list-48000-wet', 48000)
+        self.matches(
+            'list.48000',
+            wet48,
+            self.expected('list-48000-expected', work / ECHO.name / 'filter.cfg', clip),
+            "the list's echo at 48 kHz",
+        )
+        wet96, dry96 = self.wet_and_dry(track, 'list-96000', 96000)
+        self.matches(
+            'list.96000',
+            wet96,
+            self.expected('list-96000-expected', work / REPEAT.name / 'filter.cfg', dry96),
+            "the list's repeat at 96 kHz, against REAPER's own resampling of the clip",
+        )
+        wet44, dry44 = self.wet_and_dry(track, 'list-44100', 44100)
+        self.silent('list.44100', wet44, dry44, 'no entry for 44.1 kHz')
+        results.add('list.44100-status', 'info', session.call('status', track)[0])
+        window.picture(number, 'list-44100')
+        self.matches(
+            'list.48000-again',
+            self.render('list-48000-again', 48000),
+            wet48,
+            'echo again at 48 kHz without choosing the list again',
+        )
+
+        # The project reopened with the list's files moved away (F3).
+        project = self.folder / 'list.rpp'
+        saved = session.call('save', project)[0]
+        moved = work.with_name(work.name + '-moved-away')
+        work.rename(moved)
+        try:
+            opened = session.call('open', project, timeout=60)
+            text = session.settled(track)
+            results.check(
+                'list.reopened',
+                saved == 'yes' and text.startswith('Filter loaded'),
+                f'{opened[0]}: {opened[1]} track(s); Status: {text}',
+            )
+            self.matches(
+                'list.reopened-96000',
+                self.render('list-reopened-96000', 96000),
+                wet96,
+                'repeat at 96 kHz from the project, the files moved away',
+            )
+            self.matches(
+                'list.reopened-48000',
+                self.render('list-reopened-48000', 48000),
+                wet48,
+                'echo at 48 kHz from the project, the files moved away',
+            )
+        finally:
+            moved.rename(work)
+
+    # -- part 3: the Audio Unit's window through Apple's hosting, on a Mac --
+
+    def audio_unit(self):
+        results = self.results
+        example = INSTALLED_EXAMPLES / ECHO_44.name / 'filter.cfg'
+        source = self.au_filter or (example if example.exists() else self.package / ECHO_44 / 'filter.cfg')
+        output = self.folder / 'au-host.txt'
+        with output.open('wb') as log:
+            host = subprocess.Popen([self.au_tool, AU_CODES, '--seconds', '420'], stdout=log, stderr=subprocess.STDOUT)
+            try:
+                end = time.monotonic() + 100
+                while (
+                    time.monotonic() < end
+                    and host.poll() is None
+                    and 'READY' not in output.read_text(encoding='utf-8', errors='replace')
+                ):
+                    time.sleep(0.25)
+                text = output.read_text(encoding='utf-8', errors='replace')
+                if not results.check('au.window-opened', 'READY' in text, text):
+                    return
+                window = Window(self.window_tool, host.pid, results, self.folder, 'au')
+                number = window.largest()
+                if not results.check(
+                    'au.window-found', number is not None, f'windows: {list(window.numbers().values())}'
+                ):
+                    return
+                window.picture(number, 'opened')
+                window.tree('opened')
+                results.add('au.status.opened', 'info', window.value('Status'))
+
+                window.choose_file('installed', source)
+                results.add(
+                    'au.status.installed',
+                    'info',
+                    f'{source}: {window.value("Status")}; Filter: {window.value("Filter")}',
+                )
+                window.picture(number, 'installed')
+                window.tree('installed')
+
+                downloads = Path.home() / 'Downloads' / f'convolver-trial-{os.getpid()}'
+                try:
+                    shutil.copytree(source.parent, downloads / source.parent.name)
+                except OSError as error:
+                    results.add(
+                        'au.downloads', 'skip', f'could not copy the example into a new folder in Downloads: {error}'
+                    )
+                else:
+                    try:
+                        window.choose_file('downloads', downloads / source.parent.name / source.name)
+                        results.add(
+                            'au.status.downloads',
+                            'info',
+                            f'Status: {window.value("Status")}; Filter: {window.value("Filter")}',
+                        )
+                        window.picture(number, 'downloads')
+                        window.tree('downloads')
+                    finally:
+                        shutil.rmtree(downloads, ignore_errors=True)
+
+                window.gain_keys(lambda: window.value('Gain (dB)'))
+                window.views(number)
+                if window.act('size.large', 'resize', host.pid, 'Convolver', 1000, 800):
+                    time.sleep(1.5)
+                    window.picture(number, 'size-large')
+            finally:
+                if host.poll() is None:
+                    host.terminate()
+                    try:
+                        host.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        host.kill()
+                        host.wait()
+
+    # -- the run ----------------------------------------------------------
+
+    def part(self, name, action):
+        try:
+            return action()
+        except RefusedError as error:
+            self.results.add(f'{name}.stopped', 'fail', f'REAPER refused or did not answer: {error}')
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            self.results.add(f'{name}.stopped', 'fail', f'{type(error).__name__}: {error}')
+        return None
+
+    def in_reaper(self):
+        self.session = Session(self.reaper, self.folder)
+        try:
+            self.part('facts', self.facts)
+            self.part('rates', self.rates)
+            self.part('six', self.six_outputs)
+            made = self.part('undo', self.undo_from_script)
+            if not self.window_tool:
+                self.results.add('window', 'skip', 'no --window-tool given')
+            elif made:
+                self.part('window', lambda: self.window(*made))
+        finally:
+            quit_by_itself = self.session.close()
+        self.results.check(
+            'reaper.quit', quit_by_itself, 'REAPER quit when asked' if quit_by_itself else 'REAPER had to be stopped'
+        )
+
+    def main(self):
+        log = convolver_log()
+        try:
+            start = log.stat().st_size
+        except OSError:
+            start = 0
+        if self.reaper:
+            self.in_reaper()
+        else:
+            self.results.add('reaper', 'skip', 'left out with --skip-reaper')
+        if self.au_tool and self.window_tool:
+            self.part('au', self.audio_unit)
+        else:
+            self.results.add('au', 'skip', 'needs --au-tool and --window-tool')
+        try:
+            data = log.read_bytes()
+            new = data[start if len(data) >= start else 0 :]
+            (self.folder / 'convolver-log.txt').write_bytes(new)
+            lines = new.decode('utf-8', 'replace').splitlines()
+            faults = sum(1 for line in lines if 'Audio fault' in line)
+            self.results.check(
+                'log.no-audio-fault',
+                faults == 0,
+                f'{faults} Audio fault line(s) among {len(lines)} new log lines',
+            )
+        except OSError as error:
+            self.results.add('log', 'skip', f'no Convolver log at {log}: {error}')
+        counts = ', '.join(f'{count} {result}' for result, count in sorted(self.results.counts.items()))
+        print(f'trial: finished ({counts}). Results: {self.results.path}')
+        return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
+    parser.add_argument('--package', help='the unzipped package folder, holding bin/ and examples/')
+    parser.add_argument('--folder', required=True, help='a new folder for everything the trial writes')
+    parser.add_argument('--reaper', help='the REAPER program (default: /Applications/REAPER.app)')
+    parser.add_argument(
+        '--skip-reaper', action='store_true', help='leave out the REAPER parts (with --au-filter, no package is needed)'
+    )
+    parser.add_argument('--window-tool', help='the compiled scripts/smoke/window_tool.swift (a Mac)')
+    parser.add_argument('--au-tool', help='the compiled scripts/smoke/au_host.swift (a Mac)')
+    parser.add_argument(
+        '--au-filter', help='the filter the Audio Unit part chooses (default: the installed 44.1 kHz echo)'
+    )
+    args = parser.parse_args(argv)
+    if not args.skip_reaper or not args.au_filter:
+        if not args.package:
+            parser.error('--package is needed (all but --skip-reaper with --au-filter use it)')
+        package = Path(args.package)
+        needed = (CLI, CLIP, preset_of(ECHO), preset_of(REPEAT), preset_of(ECHO_44), CROSSOVER / 'filter.cfg')
+        missing = [str(path) for path in needed if not (package / path).exists()]
+        if missing:
+            print(f'trial: {package} is not an unzipped package folder; missing: {", ".join(missing)}')
+            return 2
+    if not args.skip_reaper:
+        if not reaper_check.find_reaper(args.reaper):
+            print('trial: REAPER not found; give its program with --reaper')
+            return 2
+        if reaper_check.reaper_running():
+            print('trial: REAPER is running. Save your work, quit REAPER, and run this again.')
+            return 2
+    folder = Path(args.folder)
+    if folder.exists() and any(folder.iterdir()):
+        print(f'trial: {folder} is not empty; give a new folder')
+        return 2
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        return Trial(args).main()
+    except RefusedError as error:
+        print(f'trial: REAPER did not start the script: {error}')
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// HOST-31: works another program's windows from a script, for the release
+// smoke test's trial: lists and names a host's windows so that
+// screencapture can take one, prints what accessibility says of them, and
+// does what a person does with the pointer and the keys. It reaches
+// Convolver's window in whatever hosts it (REAPER, or au_host.swift's
+// window with the Audio Unit's view out of process), since the system's
+// accessibility crosses into a plug-in's view.
+//
+// Usage: window_tool COMMAND ...
+//   permissions [ask]         "screen=yes|no accessibility=yes|no" for the
+//                             program this runs under (Terminal); with ask,
+//                             macOS shows its request for each one missing
+//   windows PID               the program's windows, one a line:
+//                             NUMBER<TAB>LAYER<TAB>ON-SCREEN<TAB>X,Y,W,H<TAB>NAME
+//                             (NUMBER is what screencapture -l takes)
+//   tree PID [TITLE]          every accessibility element of the windows
+//                             whose title contains TITLE (all without it, or
+//                             when none does)
+//   choose PID LABEL ITEM...  in the control named LABEL (a menu button or
+//                             a row of segments), the first ITEM it has
+//   press PID LABEL           the button named LABEL
+//   focus PID LABEL           puts the keys in the text box named LABEL and
+//                             selects its text
+//   value PID LABEL           the value of the element named LABEL
+//   type PID TEXT             TEXT as key presses to the program
+//   key PID NAME [MODIFIERS]  one key: return, escape, tab, space, delete or
+//                             a letter; MODIFIERS as "cmd,shift"
+//   path PID PATH             in an open file dialog: Go to Folder
+//                             (Command-Shift-G), PATH typed, Return twice
+//   resize PID TITLE W H      gives the window whose title contains TITLE
+//                             that size, in points
+// The key commands bring the program to the front first and post real key
+// events, which reach whichever window has the keys, as typing does.
+// Reading and working another program needs the Accessibility permission,
+// window names and pictures the Screen Recording permission.
+// Exits 0 when the command did its work, 1 when it could not (the reason on
+// standard error), 2 for a wrong command line.
+
+import AppKit
+import ApplicationServices
+import Foundation
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data(("window_tool: " + message + "\n").utf8))
+    exit(code)
+}
+
+func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var value: AnyObject?
+    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+
+// An attribute as text: a string, a number or a truth value; empty otherwise.
+func word(_ element: AXUIElement, _ name: String) -> String {
+    guard let value = attribute(element, name) else { return "" }
+    if let text = value as? String { return text }
+    if let number = value as? NSNumber { return number.stringValue }
+    return ""
+}
+
+func kids(_ element: AXUIElement) -> [AXUIElement] {
+    (attribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+}
+
+// In screen points from the main screen's top left, as the system gives it.
+func frame(_ element: AXUIElement) -> CGRect {
+    var position = CGPoint.zero
+    var extent = CGSize.zero
+    if let value = attribute(element, kAXPositionAttribute) {
+        AXValueGetValue(value as! AXValue, .cgPoint, &position)
+    }
+    if let value = attribute(element, kAXSizeAttribute) {
+        AXValueGetValue(value as! AXValue, .cgSize, &extent)
+    }
+    return CGRect(origin: position, size: extent)
+}
+
+func application(_ pid: pid_t) -> AXUIElement {
+    guard AXIsProcessTrusted() else {
+        fail(
+            "the program this runs under has no Accessibility permission: allow it in System Settings > "
+                + "Privacy & Security > Accessibility, then run this again")
+    }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 5)
+    return app
+}
+
+func windows(_ pid: pid_t) -> [AXUIElement] {
+    (attribute(application(pid), kAXWindowsAttribute) as? [AXUIElement]) ?? []
+}
+
+// Every element under `roots`, parents before children, with its depth.
+func walk(_ roots: [AXUIElement], depth limit: Int = 60, count: Int = 20000) -> [(AXUIElement, Int)] {
+    var found: [(AXUIElement, Int)] = []
+    var stack: [(AXUIElement, Int)] = roots.reversed().map { ($0, 0) }
+    while let next = stack.popLast(), found.count < count {
+        found.append(next)
+        let (element, depth) = next
+        if depth < limit { stack += kids(element).reversed().map { ($0, depth + 1) } }
+    }
+    return found
+}
+
+func named(_ element: AXUIElement, _ wanted: String) -> Bool {
+    word(element, kAXDescriptionAttribute) == wanted || word(element, kAXTitleAttribute) == wanted
+}
+
+// The element named `wanted` in the program's windows, a control before a
+// line of text with the same words, waiting up to `seconds` for it.
+func find(_ pid: pid_t, _ wanted: String, within seconds: Double = 5) -> AXUIElement {
+    let end = Date().addingTimeInterval(seconds)
+    repeat {
+        let matches = walk(windows(pid)).map { $0.0 }.filter { named($0, wanted) }
+        if let control = matches.first(where: { word($0, kAXRoleAttribute) != "AXStaticText" }) ?? matches.first {
+            return control
+        }
+        usleep(200_000)
+    } while Date() < end
+    fail("no element named \"\(wanted)\" in the windows of process \(pid)")
+}
+
+func describe(_ element: AXUIElement) -> String {
+    var parts = [word(element, kAXRoleAttribute)]
+    let subrole = word(element, kAXSubroleAttribute)
+    if !subrole.isEmpty { parts[0] += "/" + subrole }
+    for (label, name) in [
+        ("title", kAXTitleAttribute), ("desc", kAXDescriptionAttribute), ("value", kAXValueAttribute),
+        ("id", kAXIdentifierAttribute), ("help", kAXHelpAttribute),
+    ] {
+        var text = word(element, name)
+        if text.isEmpty { continue }
+        if text.count > 300 { text = String(text.prefix(300)) + "…" }
+        text = text.replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: " ")
+        parts.append("\(label)=\"\(text)\"")
+    }
+    let box = frame(element)
+    parts.append(String(format: "at %.0f,%.0f,%.0f,%.0f", box.minX, box.minY, box.width, box.height))
+    if word(element, kAXFocusedAttribute) == "1" { parts.append("focused") }
+    if word(element, kAXEnabledAttribute) == "0" { parts.append("disabled") }
+    if word(element, kAXSelectedAttribute) == "1" { parts.append("selected") }
+    return parts.joined(separator: " ")
+}
+
+func front(_ pid: pid_t) {
+    let app = application(pid)
+    _ = AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+    usleep(300_000)
+}
+
+// Key codes of the keys as an ANSI keyboard has them; the characters this
+// types sit at the same places on a British one.
+let keyCodes: [Character: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
+    "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
+    "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34,
+    "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47,
+    " ": 49,
+]
+let shifted: [Character: Character] = ["_": "-", "+": "="]
+let namedKeys: [String: CGKeyCode] = ["return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53]
+
+// One key down and up, as the keyboard sends it. `text` replaces the
+// characters the key would give (for one no key code above gives).
+func post(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
+    let source = CGEventSource(stateID: .hidSystemState)
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else {
+            fail("macOS made no key event (the Accessibility permission allows them)")
+        }
+        event.flags = flags
+        if let text = text {
+            let units = Array(text.utf16)
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+        }
+        event.post(tap: .cghidEventTap)
+        usleep(25_000)
+    }
+}
+
+func typeText(_ text: String) {
+    for character in text {
+        let lower = character.lowercased().first ?? character
+        if let code = keyCodes[character] {
+            post(code)
+        } else if character.isUppercase, let code = keyCodes[lower] {
+            post(code, flags: .maskShift)
+        } else if let plain = shifted[character], let code = keyCodes[plain] {
+            post(code, flags: .maskShift)
+        } else {
+            post(0, text: String(character))
+        }
+    }
+}
+
+func modifiers(_ names: String) -> CGEventFlags {
+    var flags: CGEventFlags = []
+    for name in names.split(separator: ",") {
+        switch name {
+        case "cmd": flags.insert(.maskCommand)
+        case "shift": flags.insert(.maskShift)
+        case "option": flags.insert(.maskAlternate)
+        case "control": flags.insert(.maskControl)
+        default: fail("no modifier named \(name): cmd, shift, option or control", code: 2)
+        }
+    }
+    return flags
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+guard let command = arguments.first else {
+    fail("usage: window_tool COMMAND ... (the commands are at the top of window_tool.swift)", code: 2)
+}
+
+func argument(_ index: Int, _ what: String) -> String {
+    guard arguments.count > index else { fail("\(command) needs \(what)", code: 2) }
+    return arguments[index]
+}
+
+func process() -> pid_t {
+    guard let pid = pid_t(argument(1, "a process number")) else { fail("\(arguments[1]) is not a process number", code: 2) }
+    return pid
+}
+
+setvbuf(stdout, nil, _IOLBF, 0)
+switch command {
+case "permissions":
+    let ask = arguments.count > 1 && arguments[1] == "ask"
+    var screen = CGPreflightScreenCaptureAccess()
+    var accessibility = AXIsProcessTrusted()
+    if ask {
+        if !screen { screen = CGRequestScreenCaptureAccess() }
+        if !accessibility {
+            let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            accessibility = AXIsProcessTrustedWithOptions(prompt)
+        }
+    }
+    print("screen=\(screen ? "yes" : "no") accessibility=\(accessibility ? "yes" : "no")")
+    exit(screen && accessibility ? 0 : 1)
+
+case "windows":
+    let pid = process()
+    let all = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? []
+    for window in all where (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid {
+        let bounds = (window[kCGWindowBounds as String] as? [String: Any]) ?? [:]
+        func number(_ key: String) -> Int { (bounds[key] as? NSNumber)?.intValue ?? 0 }
+        let fields: [String] = [
+            String((window[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0),
+            String((window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0),
+            ((window[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false) ? "on-screen" : "hidden",
+            "\(number("X")),\(number("Y")),\(number("Width")),\(number("Height"))",
+            (window[kCGWindowName as String] as? String) ?? "",
+        ]
+        print(fields.joined(separator: "\t"))
+    }
+
+case "tree":
+    let all = windows(process())
+    let wanted = arguments.count > 2 ? arguments[2] : ""
+    let chosen = all.filter { wanted.isEmpty || word($0, kAXTitleAttribute).contains(wanted) }
+    if chosen.isEmpty { print("(no window's title contains \"\(wanted)\": all \(all.count) follow)") }
+    for (element, depth) in walk(chosen.isEmpty ? all : chosen) {
+        print(String(repeating: "  ", count: depth) + describe(element))
+    }
+
+case "choose":
+    let pid = process()
+    let label = argument(2, "the control's name")
+    let items = Array(arguments.dropFirst(3))
+    guard !items.isEmpty else { fail("choose needs an item's name", code: 2) }
+    let control = find(pid, label)
+    let role = word(control, kAXRoleAttribute)
+    if role == "AXPopUpButton" || role == "AXMenuButton" {
+        // The press can wait for the menu to close; the menu is open by then.
+        AXUIElementSetMessagingTimeout(control, 1.5)
+        let opened = AXUIElementPerformAction(control, kAXPressAction as CFString)
+        print("opened \"\(label)\" (\(role)): \(opened.rawValue)")
+    }
+    func item() -> AXUIElement? {
+        for wanted in items {
+            for (element, depth) in walk([control], depth: 8) where depth > 0 {
+                if named(element, wanted) || word(element, kAXValueAttribute) == wanted { return element }
+            }
+        }
+        return nil
+    }
+    let end = Date().addingTimeInterval(4)
+    var sought = item()
+    while sought == nil && Date() < end {
+        usleep(200_000)
+        sought = item()
+    }
+    guard let found = sought else {
+        let has = walk([control], depth: 8).dropFirst().map { describe($0.0) }.joined(separator: "\n  ")
+        if role == "AXPopUpButton" || role == "AXMenuButton" { post(53) }  // Escape closes the menu.
+        fail("\"\(label)\" (\(role)) has none of \(items); it has:\n  \(has)")
+    }
+    AXUIElementSetMessagingTimeout(found, 3)
+    let result = AXUIElementPerformAction(found, kAXPressAction as CFString)
+    print("chose \(describe(found)): \(result.rawValue)")
+    // A menu item that opens a dialog answers late (-25204, cannot complete).
+    exit(result == .success || result == .cannotComplete ? 0 : 1)
+
+case "press":
+    let control = find(process(), argument(2, "the button's name"))
+    AXUIElementSetMessagingTimeout(control, 3)
+    let result = AXUIElementPerformAction(control, kAXPressAction as CFString)
+    print("pressed \(describe(control)): \(result.rawValue)")
+    exit(result == .success || result == .cannotComplete ? 0 : 1)
+
+case "focus":
+    let pid = process()
+    front(pid)
+    let field = find(pid, argument(2, "the text box's name"))
+    if let window = attribute(field, kAXWindowAttribute) {
+        _ = AXUIElementPerformAction(window as! AXUIElement, kAXRaiseAction as CFString)
+    }
+    let result = AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    usleep(300_000)
+    var range = CFRange(location: 0, length: (word(field, kAXValueAttribute) as NSString).length)
+    var selected = AXError.failure
+    if let value = AXValueCreate(.cfRange, &range) {
+        selected = AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value)
+    }
+    print("focus \(result.rawValue), select \(selected.rawValue): \(describe(field))")
+    exit(result == .success ? 0 : 1)
+
+case "value":
+    print(word(find(process(), argument(2, "the element's name")), kAXValueAttribute))
+
+case "type":
+    front(process())
+    typeText(argument(2, "the text"))
+
+case "key":
+    front(process())
+    let name = argument(2, "the key's name")
+    guard let code = namedKeys[name] ?? (name.count == 1 ? keyCodes[Character(name)] : nil) else {
+        fail("no key named \(name): return, escape, tab, space, delete or a letter", code: 2)
+    }
+    post(code, flags: arguments.count > 3 ? modifiers(arguments[3]) : [])
+
+case "path":
+    front(process())
+    post(5, flags: [.maskCommand, .maskShift])  // Go to Folder
+    usleep(1_200_000)
+    typeText(argument(2, "the file's path"))
+    usleep(800_000)
+    post(36)  // Return: go to it
+    usleep(1_800_000)
+    post(36)  // Return: open it
+
+case "resize":
+    let pid = process()
+    let wanted = argument(2, "part of the window's title")
+    guard let width = Double(argument(3, "a width")), let height = Double(argument(4, "a height")) else {
+        fail("the width and height are numbers of points", code: 2)
+    }
+    guard let window = windows(pid).first(where: { word($0, kAXTitleAttribute).contains(wanted) }) else {
+        fail("no window of process \(pid) has \"\(wanted)\" in its title")
+    }
+    var size = CGSize(width: width, height: height)
+    guard let value = AXValueCreate(.cgSize, &size) else { fail("macOS made no size value") }
+    let result = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value)
+    usleep(500_000)
+    let now = frame(window)
+    print(String(format: "resize %d: now %.0f by %.0f", result.rawValue, now.width, now.height))
+    exit(result == .success ? 0 : 1)
+
+default:
+    fail("no command named \(command) (the commands are at the top of window_tool.swift)", code: 2)
+}

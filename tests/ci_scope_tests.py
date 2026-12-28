@@ -1083,6 +1083,7 @@ FORMAT_REFERENCES = {
         'tests/release/source_build.py': 'a local check of the source archive; CI does not run it',
         'scripts/release/responsiveness.py': "times the candidate source's Audio Unit, on manual tag runs (REL-44)",
         'plugins/window/messages.hpp': 'a comment',
+        'scripts/smoke/au_host.swift': 'a comment; jrp runs the trial by hand (HOST-31)',
     },
     'editor': {
         'plugins/vst3/CMakeLists.txt': 'compiles the window on macOS; editor changes run VST3',
