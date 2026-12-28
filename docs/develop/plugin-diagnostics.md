@@ -430,7 +430,7 @@ format.
   processor that plays sets `hold_fault_signal(failure_shown())` itself (an
   accepted load before the snapshot, `start()`, `fail_request()` after any
   refusal, `confirm()` and `fail_activation()`), so no adapter passes it by
-  hand (PLUG-86); LV2's status port puts Load failed first itself. When an
+  hand (PLUG-86); LV2's status port puts Load failed and Mismatch first itself. When an
   empty instance's first load fails, the processor that plays is silenced
   with `HostProcessor::silence()` (ROBUST-3), by
   `HostFilter::fail_request()`, which every adapter calls with that
@@ -554,7 +554,7 @@ format.
   property).
 
 LV2 keeps its own routes (the `status` port, whose values are Active, No
-filter, Load failed, Loading and Audio fault, and `log:log`) and does not write
+filter, Load failed, Loading, Audio fault and Mismatch, and `log:log`) and does not write
 the file. An editor (HOST-2) would show the same text.
 
 VST3's controller reaches the processor of its own instance directly
@@ -605,7 +605,9 @@ in it:
   2.5.10's JUCE host keeps such a copy and refreshes it only on a reload.
   A restart during setup can re-enter a host still building its instance
   (Qtractor 1.5.11, HOST-24), which reads no read-only parameter and so is
-  never asked. A delayed reload of Status can overwrite a host edit, so a
+  never asked. A reload can undo automation in a JUCE host
+  ([why, and why it stays](plugin-testing.md#pluginval-in-a-random-order), VST3-54).
+  A delayed reload of Status can overwrite a host edit, so a
   lifecycle change that the controller finds at a later call (a message
   that arrived off the UI thread) still asks nothing for Status. Pending
   edits to other values and latency changes still reach the host at the

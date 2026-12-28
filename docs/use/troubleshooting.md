@@ -111,7 +111,7 @@ To see why, read the message in [Convolver's window](plugin-window.md)
 parameter in the host's generic plug-in window or parameter list (VST3 and
 Audio Unit), then the
 [Convolver log](plugin-status.md#the-convolver-log), which says what
-differs and what to change. The LV2 plug-in shows Load failed on its `status`
+differs and what to change. The LV2 plug-in shows Mismatch or Load failed on its `status`
 output and writes the reason to the host's log.
 
 <img src="images/window-rate-mismatch.jpg" alt="Convolver 1.4.53 in REAPER shows Mismatch for echo-48k-repeat-96k.txt. The host runs at 44100 Hz with two inputs and two outputs. The orange box says No entry in the list fits 44100 Hz with 2 inputs and 2 outputs. Convolver plays silence. This track can use 48000 or 96000 Hz, and its Fix is to set the host's project or audio device to 48000 Hz to play echo-48000-stereo/filter.cfg. Details shows Host sample rate 44100 Hz, flagged: the filter is for 48000 or 96000 Hz." width="560">

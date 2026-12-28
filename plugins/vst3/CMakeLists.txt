@@ -660,10 +660,24 @@ if(CONVOLVER_BUILD_IO)
         endif()
         # Tracktion pluginval: an independent (JUCE) host, downloaded separately.
         if(CONVOLVER_PLUGINVAL)
-            add_test(NAME vst3.pluginval COMMAND "${Python3_EXECUTABLE}"
-                "${PROJECT_SOURCE_DIR}/tests/vst3/pluginval_tests.py" validate
-                "${CONVOLVER_PLUGINVAL}" "${vst3_bundle}" ${CONVOLVER_PLUGINVAL_ARGS})
-            set_tests_properties(vst3.pluginval PROPERTIES LABELS "vst3;real-libraries;pluginval" TIMEOUT 600)
+            # TEST-32: a bundle with the Linux window is validated with each
+            # window program in turn, pluginval's editor tests included; the
+            # test also requires the program's window to have been shown.
+            if(CONVOLVER_BUILD_LINUX_WINDOW AND convolver_window_faces)
+                foreach(face IN LISTS convolver_window_faces)
+                    string(REPLACE "convolver_window_" "" face_name "${face}")
+                    add_test(NAME vst3.pluginval.${face_name} COMMAND "${Python3_EXECUTABLE}"
+                        "${PROJECT_SOURCE_DIR}/tests/vst3/pluginval_tests.py" window
+                        "${CONVOLVER_PLUGINVAL}" "${vst3_bundle}" ${face_name} ${CONVOLVER_PLUGINVAL_ARGS})
+                    set_tests_properties(vst3.pluginval.${face_name} PROPERTIES
+                        LABELS "vst3;window;real-libraries;pluginval" TIMEOUT 600)
+                endforeach()
+            else()
+                add_test(NAME vst3.pluginval COMMAND "${Python3_EXECUTABLE}"
+                    "${PROJECT_SOURCE_DIR}/tests/vst3/pluginval_tests.py" validate
+                    "${CONVOLVER_PLUGINVAL}" "${vst3_bundle}" ${CONVOLVER_PLUGINVAL_ARGS})
+                set_tests_properties(vst3.pluginval PROPERTIES LABELS "vst3;real-libraries;pluginval" TIMEOUT 600)
+            endif()
             if(TARGET convolver_preset_tool)
                 add_test(NAME vst3.pluginval.acceptance COMMAND "${Python3_EXECUTABLE}"
                     "${PROJECT_SOURCE_DIR}/tests/vst3/pluginval_tests.py" acceptance

@@ -380,7 +380,7 @@ struct Instance {
         played = 0;
     }
     // PLUG-39 step 4: the record's status in the shared order, mapped to the
-    // port's values (port_status(), which shows Mismatch as Load failed).
+    // port's values (port_status()).
     // LV2 always knows its rate and ports, and its host owns bypass, which
     // the port does not show.
     void update_status() noexcept {
@@ -1294,8 +1294,9 @@ Status shown_status(const Instance& p) {
     if (p.answered && p.refused_here == p.answered)
         return Status::load_failed;
     const auto shown = static_cast<Status>(p.shown.load(std::memory_order_relaxed));
-    // A load failure comes first, as host_status() orders them.
-    if (shown != Status::load_failed && p.playing && p.playing->faults_since_clear())
+    // A load failure or Mismatch comes first, as host_status() orders them.
+    if (shown != Status::load_failed && shown != Status::mismatch && p.playing &&
+        p.playing->faults_since_clear())
         return Status::fault;
     return shown;
 }
@@ -1738,7 +1739,7 @@ LV2_State_Status restore_locked(Instance& p, LV2_State_Retrieve_Function retriev
     // PLUG-84 (jrp, 7 December 2026): restored state that is well formed is
     // kept even when it does not suit this instance's rate or ports, as in
     // VST3 and the Audio Unit: it plays silence with the reason (the port
-    // shows Load failed) and is saved, so saving a session opened at
+    // shows Mismatch) and is saved, so saving a session opened at
     // another rate never loses its filter. An embedded copy that does not
     // suit gives way first to the saved file, whose list may hold an entry
     // that does; only if the file gives none is the copy kept.

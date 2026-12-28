@@ -96,25 +96,33 @@ inline constexpr std::uint32_t atom_buffer_bytes = 8192;
 // What the status port shows. Loading: a filter file is being loaded.
 // Audio fault (DIAG-1, named so by DIAG-28): the audio met a problem while playing (HostFaults),
 // until a filter is loaded again or the host activates the plug-in again; the log explains.
-enum class Status : int { running = 0, no_filter = 1, load_failed = 2, loading = 3, fault = 4 };
+// Mismatch (LV2-12): a kept filter waits, silent, for a session with its rate and channels.
+// Hosts and sessions may know the numbers, so a new value goes at the end.
+enum class Status : int {
+    running = 0,
+    no_filter = 1,
+    load_failed = 2,
+    loading = 3,
+    fault = 4,
+    mismatch = 5
+};
 
 // The port's value for a shared status (host_status_value()): Active,
-// Waiting for host and Bypassed are all "running", and Mismatch is "Load
-// failed", as the port has no others.
+// Waiting for host, Silent and Bypassed are all "running", as the port has no
+// others.
 // Loading is the port's own, set while a chosen file is outstanding.
 constexpr Status port_status(convolver::HostStatus s) noexcept {
     switch (s) {
     case convolver::HostStatus::no_filter:
         return Status::no_filter;
     case convolver::HostStatus::load_failed:
-    // DIAG-28: a kept filter the host's settings do not suit plays silence,
-    // and the port has no value of its own for it (PLUG-44).
-    case convolver::HostStatus::mismatch:
         return Status::load_failed;
+    case convolver::HostStatus::mismatch:
+        return Status::mismatch;
     case convolver::HostStatus::fault:
         return Status::fault;
     case convolver::HostStatus::active:
-    // DIAG-40: the port has no value for it either; the log and the
+    // DIAG-40: the port has no value for it; the log and the
     // status text say why the outputs are silent.
     case convolver::HostStatus::silent:
     case convolver::HostStatus::unchecked:

@@ -15,13 +15,14 @@ to one workload:
   replace  preparing a replacement while the first filter plays, and the
            crossfade's callbacks: two engines are alive, so this is the peak
            memory of a live replacement
+  state    the size of the plug-in state that saves the filter (once for each
+           workload, in the first round)
 
 The benchmark builds its filters at 48 kHz; the engine's work does not depend
 on the rate, so a 96 kHz workload is the same filter with twice the taps, and
 its share of a core and its callback period are given at 96 kHz. Each
-workload also gives the plug-in state its samples need (four bytes a sample,
-plus a few hundred bytes of routes and settings) against the 64 MiB limit:
-workloads over it are measured as command-line work only.
+workload's saved state is held against the 64 MiB limit: workloads over it
+are measured as command-line work only.
 
   python3 tests/native/benchmarks/workloads.py BUILD/convolver_callback_benchmark \\
       --rounds 3 --csv raw.csv > summary.md
@@ -58,8 +59,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-
-MAX_STATE_BYTES = 64 * 1024 * 1024
 
 # name, layout, inputs, outputs, seconds of filter or None for taps, taps at 48 kHz
 # Room correction and crossovers use 65,536-tap filters (1.4 s at 48 kHz,
@@ -126,8 +125,6 @@ def cases(*, quick=False, budget=False):
                 'paths': n,
                 'taps': taps,
                 'filter_seconds': round(taps / rate, 3),
-                'state_bytes': 4 * taps * n,
-                'fits_plugin_state': 4 * taps * n + 4096 <= MAX_STATE_BYTES,
             }
 
 
@@ -435,6 +432,9 @@ def main():
         # machine does not fall on the same workloads each time.
         ordered = all_cases if number % 2 else list(reversed(all_cases))
         for case in ordered:
+            if number == 1:
+                size, _ = run(command(args.benchmark, case, 'state', 0, 64, 1))
+                case.update(state_bytes=int(size['state_bytes']), fits_plugin_state=size['fits'] == '1')
             if args.budget:
                 runs = [('warm', *BUDGET_SETTING[1:])]
             else:

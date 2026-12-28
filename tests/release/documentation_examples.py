@@ -53,8 +53,9 @@ def check(package):
     examples = []
     for page in sorted((docs / 'use').glob('*.md')):
         text = page.read_text(encoding='utf-8')
-        # A refused example is a render the guide says is refused: the
-        # ```text block after it is the start of the message it prints.
+        # A refused example is a render the guide says is refused, or a
+        # comparison it says finds a difference: the ```text block after it
+        # is part of the message it prints.
         examples += [
             (page.name, textwrap.dedent(match[2]), match[1] == 'refused', ' '.join((match[3] or '').split()))
             for match in re.finditer(EXAMPLE, text)
@@ -75,10 +76,16 @@ def check(package):
             if name == 'convolver':
                 # convolver --filter F --input I --output O renders O, and
                 # convolver --compare OUTPUT EXPECTED must find a match.
+                # A render may also set --block-size and --gain-db.
                 options = dict(zip(tokens[1::2], tokens[2::2]))
-                if tokens[1:2] == ['--compare'] and len(tokens) == 4:
+                compare = tokens[1:2] == ['--compare'] and len(tokens) == 4
+                rendered = {'--filter', '--input', '--output'}
+                if compare:
                     outputs = []
-                elif len(tokens) == 7 and set(options) == {'--filter', '--input', '--output'}:
+                elif len(tokens) == 1 + 2 * len(options) and rendered <= set(options) <= rendered | {
+                    '--block-size',
+                    '--gain-db',
+                }:
                     outputs = [options['--output']]
                 else:
                     raise ValueError(f'{page}: convolver examples render or compare: {command}')
@@ -88,13 +95,17 @@ def check(package):
             else:
                 outputs = tokens[2:]
             if refused:
-                if name != 'convolver' or not outputs or not message:
-                    raise ValueError(f'{page}: a refused example renders and quotes its message: {command}')
+                if name != 'convolver' or not message:
+                    raise ValueError(f'{page}: a refused example renders or compares and quotes its message: {command}')
                 result = subprocess.run([str(tool), *tokens[1:]], cwd=root, capture_output=True, text=True, check=False)
-                printed = ' '.join(result.stderr.split())
-                assert result.returncode == 1, f'{page}: {command} was not refused: {result.stderr}'
-                assert message in printed, f'{page}: {command} printed {result.stderr!r}, not {message!r}'
-                assert not (root / outputs[0]).exists(), f'{page}: {command} wrote {outputs[0]}'
+                # A refused render says why on standard error; a comparison
+                # that finds a difference reports it on standard output.
+                said = result.stdout if compare else result.stderr
+                printed = ' '.join(said.split())
+                assert result.returncode == 1, f'{page}: {command} was not refused: {result.stdout}{result.stderr}'
+                assert message in printed, f'{page}: {command} printed {said!r}, not {message!r}'
+                for output in outputs:
+                    assert not (root / output).exists(), f'{page}: {command} wrote {output}'
                 continue
             subprocess.run([str(tool), *tokens[1:]], cwd=root, check=True)
             for output in outputs:
