@@ -139,12 +139,62 @@ device (`coreaudiobs`, `coreaudioindevnew`, `coreaudiooutdevnew`, read
 from REAPER 7.86's own program); and it floats a plug-in's window one
 level above its main window.
 
+### What the trial showed
+
+jrp ran it on 28 December 2026 (macOS 27.3.1, Apple silicon, REAPER 7.86,
+Convolver 1.5.0, tools from commit 6dcbafa, no permission given to
+Terminal). It took one minute after its downloads: 66 checks passed, none
+failed, and three were skipped, the pictures of other programs' windows,
+since Terminal may not record the screen there. Two rehearsals of the
+same commit's method on a macOS 26 runner without the permission to
+control other programs (runs 52407919948 and 52410207304) passed all 69,
+pictures included.
+
+| Mechanism | On jrp's Mac |
+| --- | --- |
+| REAPER does a script's commands with settings of its own | Yes. It asked nothing, scanned only the installed `Convolver.vst3`, and left his settings alone |
+| Renders measured against `bin/convolver` | The 48 kHz echo and the six-output crossover matched to -124 and -120 dB of the peak; silent in a 96 kHz render; the same samples again at 48 kHz and from the reopened project |
+| The window read and worked without a permission | Yes, in the trial's own host: three views, a dropped filter, Return and Escape in the Gain box, Gain mode, a list at 48, 96 and 44.1 kHz, 12 pictures and 7 accessibility texts |
+| The window in REAPER pictured | Not tried there (no Screen Recording for Terminal); taken on the runner |
+| What it leaves alone | Recent Filters put back; the sound output stayed at 48 kHz; no `REAPER Media` made; no Audio fault in the 46 new log lines |
+
+What the steps take from it:
+
+- **The host must not come to the front.** On his Mac it was the front
+  program and its window the key window while the keys were typed, where
+  on the runner it never was: macOS brings a regular application to the
+  front as it starts. It is now an accessory application, which macOS
+  does not. Whether macOS 27 then acts on the keys by way of the window,
+  or needs them handed straight to the box, the first run of step 3 on
+  his Mac will show; the runner needs only the first way and both work
+  there.
+- **The host does not play.** It starts the unit and pulls no sound, so
+  the window says "Waiting for host" where a playing host has it say
+  what plays or why it is silent (the 44.1 kHz filter at 48 kHz, the list
+  at 44.1 kHz). Step 3's host renders blocks, so that Status, the meters
+  and the mismatch texts are the ones a person sees.
+- **Pictures by the host itself are enough to review.** They show the
+  window as drawn, in his dark appearance and at his display's scale,
+  with no permission. They carried no background of their own, so light
+  text read wrongly in a viewer that puts white behind it; the host now
+  draws the window's background first.
+- **REAPER's Undo after a parameter set by a script** is not a check:
+  REAPER added no step for it there, and on the runner it offered the
+  step of the preset loaded before. Undo of what a person does in the
+  window stays with the person, since a script cannot do that in
+  REAPER's window without the permission.
+- **For jrp to look at, none of it filed:** at 560 by 420 points the
+  plot's lowest axis label is cut off; and `first-use-formats.vstpreset`
+  loads as its first entry only, where the changelog calls it the whole
+  list as a preset (`convolver-preset` writes one entry; only a list
+  given to the window is kept whole).
+
 ## Steps
 
 Each is its own pull request, and the questions leave `mac_smoke.sh` only
 when the script that replaces them has passed on jrp's Mac.
 
-1. The trial (this pull request), and its results.
+1. The trial, and its results (done, 28 December 2026).
 2. The REAPER scenarios in `mac_smoke.sh` in place of parts D to F and H's
    questions that a script can answer.
 3. The window in the run's own host and the pictures, with the review of

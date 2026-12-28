@@ -420,6 +420,20 @@ static NSString* take_picture(NSString* path) {
     NSBitmapImageRep* drawn = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
     if (!drawn)
         return @"the window gave nothing to draw into";
+    // The window's own background first, in its light or dark appearance:
+    // the views draw none, and a picture with nothing behind light text reads
+    // wrongly wherever it is shown.
+    NSGraphicsContext* context = [NSGraphicsContext graphicsContextWithBitmapImageRep:drawn];
+    if (context) {
+        [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+          [NSGraphicsContext saveGraphicsState];
+          NSGraphicsContext.currentContext = context;
+          [(gWindow.backgroundColor ?: NSColor.windowBackgroundColor) setFill];
+          NSRectFill(NSMakeRect(0, 0, drawn.pixelsWide, drawn.pixelsHigh));
+          [context flushGraphics];
+          [NSGraphicsContext restoreGraphicsState];
+        }];
+    }
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:drawn];
     NSData* png = [drawn representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     if (!png || ![png writeToFile:path atomically:YES])
@@ -607,7 +621,10 @@ int main(int argc, const char** argv) {
         }
 
         [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        // An accessory: no Dock icon, and macOS does not bring it to the front
+        // as it starts, which a regular application started from Terminal is
+        // (seen on macOS 27.3.1, where it then had the keys for a minute).
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         AudioComponentDescription description = {0};
         description.componentType = four_character_code(codes[0]);
         description.componentSubType = four_character_code(codes[1]);

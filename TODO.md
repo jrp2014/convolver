@@ -114,7 +114,7 @@ One sitting on each machine clears a row. The steps are in
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Any computer with FFmpeg and headphones | **EDGE-21** | Music through `convolver-stream` while its page changes settings and switches between two filters ([command](docs/develop/build.md#live-pcm-and-local-control)) |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
-| Mac, with REAPER, left alone for ten minutes | **HOST-31** | One run of the [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) of the unattended smoke test, which asks nothing; its steps after that are built unattended |
+| Mac, with REAPER, left alone for a few minutes | **HOST-31** | One run of each step of the unattended smoke test as it is built, which asks nothing, before that step's questions leave the smoke test (the [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed on 28 December 2026) |
 
 ### Order after 1.0
 
@@ -243,9 +243,11 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
   smoke test's questions that a script can answer with scripts, and have a
   person look only at what a release changed
   ([plan](docs/project/plans/2026-12-28-unattended-smoke-test.md#steps)).
-  **Remains:** jrp's one run of the
-  [trial](docs/develop/host-testing.md#trial-of-an-unattended-run), then
-  steps 2 to 6. **Done when** `scripts/mac_smoke.sh` asks only what a
+  **Remains:** steps 2 to 6; the
+  [trial](docs/develop/host-testing.md#trial-of-an-unattended-run) passed
+  on jrp's Mac on 28 December 2026
+  ([what it showed](docs/project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)).
+  **Done when** `scripts/mac_smoke.sh` asks only what a
   script cannot measure, and the production gate and host-testing guide say
   the same.
 - [ ] **LV2-4 — Linux desktop host and sound-card checks.** Record real

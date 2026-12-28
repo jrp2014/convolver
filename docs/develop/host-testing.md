@@ -484,9 +484,11 @@ HOST-31 is replacing the smoke test's questions with scripts
 ([plan](../project/plans/2026-12-28-unattended-smoke-test.md)). Until its
 steps land, the smoke test above is unchanged, and
 [`scripts/smoke_trial.sh`](../../scripts/smoke_trial.sh) tries the method
-once on a Mac that has REAPER and a release of Convolver installed. It asks
+once on a Mac that has REAPER and a release of Convolver installed
+([what it showed](../project/plans/2026-12-28-unattended-smoke-test.md#what-the-trial-showed)
+on 28 December 2026). It asks
 you nothing, asks macOS for no permission, installs nothing, and takes
-under ten minutes. REAPER opens and closes by itself, then a window of the
+a few minutes. REAPER opens and closes by itself, then a window of the
 trial's own, which floats above the others for about a minute and takes
 no keys: leave it where it is, and carry on with other work if you like.
 Run it from an ordinary Terminal window, not a full-screen one, over
