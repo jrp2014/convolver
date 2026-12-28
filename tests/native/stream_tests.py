@@ -330,6 +330,90 @@ class Stream(unittest.TestCase):
             self.assertAlmostEqual(x, before, places=5)
         self.assertEqual(self.ask(status=True)['gain_mode'], 'manual')
 
+    def test_a_group_straight_after_a_removal(self):
+        # It is in force from its first block, whatever it asks for. The filter
+        # that stays is the one matching had turned down, and Gain with it: the
+        # Gain of before the removal is a change too.
+        for gain in [-DECIBELS, 0, -4 * DECIBELS]:
+            for removed, stays, kept in [('B', 0, 0.25), ('A', 0, 0.25), ('A', 1, -0.125)]:
+                with self.subTest(gain=gain, removed=removed, kept=kept):
+                    first = stays if removed == 'B' else stays ^ 1
+                    self.start()
+                    self.assertTrue(self.ask(load=first, gain_db=-DECIBELS)['ok'])
+                    self.last(2)
+                    self.assertTrue(self.ask(load=first ^ 1, slot='B')['ok'])
+                    self.last(2)
+                    self.assertTrue(self.ask(remove=removed)['ok'])
+                    self.assertAlmostEqual(self.last(), math.copysign(0.0625, kept), places=6)
+                    self.assertTrue(self.ask(gain_db=gain)['ok'])
+                    self.assertAlmostEqual(self.last(), kept * 10 ** (gain / 20), places=5)
+                    self.finish()
+                    self.player = None
+
+    def test_remove_without_matching_changes_nothing(self):
+        self.start()
+        self.assertTrue(self.ask(gain_mode='estimated', match_levels=False)['ok'])
+        self.block()
+        self.assertTrue(self.ask(load=1, slot='B')['ok'])
+        before = self.last(2)
+        self.assertGreater(before, 0)
+        self.assertTrue(self.ask(remove='B')['ok'])
+        for x in [*self.block(), *self.block()]:
+            self.assertAlmostEqual(x, before, places=6)
+        status = self.ask(status=True)
+        self.assertEqual((status['gain_db'], status['gain_mode']), (0, 'estimated'))
+
+    def test_remove_where_gain_cannot_go_so_low(self):
+        # The filter keeps what matching took off, through a reload too, until
+        # another file takes its place.
+        self.write_filter('faint', [8])
+        self.start()
+        self.assertTrue(self.ask(gain_db=-60)['ok'])
+        self.block()
+        self.assertTrue(self.ask(load=3, slot='B')['ok'])
+        self.last(2)
+        self.assertTrue(self.ask(remove='B')['ok'])
+        self.assertAlmostEqual(self.last(2) * 1e3, 0, places=2)
+        status = self.ask(status=True)
+        self.assertEqual((status['gain_db'], status['gain_mode']), (-60, 'manual'))
+        self.assertAlmostEqual(status['slots']['A']['plays_at_db'], -60 - 66.227, places=3)
+        faint = 0.5 * 8 / 32768
+        self.assertTrue(self.ask(gain_db=0)['ok'])
+        self.assertAlmostEqual(self.block()[-1] / faint, 1, places=4)
+        self.assertTrue(self.ask(load=0)['ok'])
+        self.assertAlmostEqual(self.block()[-1] / faint, 1, places=4)
+        self.assertAlmostEqual(self.ask(status=True)['slots']['A']['plays_at_db'], -66.227, places=3)
+        self.assertTrue(self.ask(load=1)['ok'])
+        self.assertEqual(self.last(), -0.125)
+
+    def test_removal_of_what_plays_while_the_other_waits(self):
+        # It plays as it did until the other has heard its tail, which then
+        # plays as loud as it was matched to.
+        self.write_filter('long', [-16384] + [0] * 2000 + [1])
+        self.start()
+        self.assertEqual(self.last(), 0.25)
+        self.assertTrue(self.ask(load=1)['ok'])
+        self.assertEqual(self.last(), -0.125)
+        self.assertTrue(self.ask(load=3, slot='B')['ok'])
+        self.assertEqual(self.last(), -0.125)
+        self.assertTrue(self.ask(remove='A')['ok'])
+        for _ in range(4):
+            self.assertEqual(self.last(), -0.125)
+        self.assertAlmostEqual(self.last(8), -0.125, places=4)
+        self.assertTrue(self.ask(gain_db=0)['ok'])
+        self.assertAlmostEqual(self.last(), -0.25, places=4)
+        # A louder Gain sent meanwhile is for the filter that stays alone.
+        self.assertTrue(self.ask(load=1, slot='A', play='A')['ok'])
+        self.assertEqual(self.last(2), -0.125)
+        self.assertTrue(self.ask(load=3, slot='B')['ok'])
+        self.assertEqual(self.last(), -0.125)
+        self.assertTrue(self.ask(remove='A')['ok'])
+        self.assertEqual(self.last(), -0.125)
+        self.assertTrue(self.ask(gain_db=0)['ok'])
+        for _ in range(4):
+            self.assertEqual(self.last(), -0.125)
+        self.assertAlmostEqual(self.last(8), -0.25, places=4)
+
     def write_filter(self, name, taps):
         path = self.files[0].with_name(f'{name}.wav')
         with wave.open(str(path), 'wb') as f:
@@ -375,6 +459,54 @@ class Stream(unittest.TestCase):
         self.assertTrue(self.ask(load=3, slot='A', outputs=[])['ok'])
         self.assertAlmostEqual(self.last(2), -0.25, places=4)
 
+    def test_a_cancelled_switch(self):
+        self.write_filter('long', [-16384] + [0] * 2000 + [1])
+        self.start()
+        self.assertTrue(self.ask(gain_db=-DECIBELS, outputs=[{'muted': True}])['ok'])
+        self.assertEqual(self.last(2), 0)
+        for cancel in [{'play': 'A'}, {'remove': 'B'}]:
+            # What else came with the switch stays in force.
+            self.assertTrue(self.ask(load=3, slot='B', play='B', gain_db=0, outputs=[])['ok'])
+            self.assertEqual(self.last(2), 0)
+            self.assertTrue(self.ask(**cancel)['ok'])
+            self.assertAlmostEqual(self.last(2), 0.25, places=4)
+            # Unless the old settings come first.
+            self.assertTrue(self.ask(gain_db=-DECIBELS, outputs=[{'muted': True}])['ok'])
+            self.assertEqual(self.last(2), 0)
+            self.assertTrue(self.ask(load=3, slot='B', play='B', gain_db=0, outputs=[])['ok'])
+            self.assertEqual(self.last(2), 0)
+            self.assertTrue(self.ask(gain_db=-DECIBELS, outputs=[{'muted': True}])['ok'])
+            self.assertEqual(self.last(), 0)
+            self.assertTrue(self.ask(**cancel)['ok'])
+            self.assertEqual([x for _ in range(10) for x in self.block()], [0] * 2560)
+            status = self.ask(status=True)
+            self.assertEqual(status['playing'], 'A')
+            self.assertAlmostEqual(status['gain_db'], -DECIBELS, places=4)
+
+    def test_mutes_of_a_filter_replaced_while_another_waits(self):
+        # The filter still heard is the one replaced, not the one chosen: it
+        # keeps its mute until both have made way.
+        self.write_filter('long', [-16384] + [0] * 2000 + [1])
+        self.start()
+        self.assertTrue(self.ask(outputs=[{'muted': True}])['ok'])
+        self.assertEqual(self.last(2), 0)
+        self.assertTrue(self.ask(load=3, slot='B')['ok'])
+        self.block()
+        self.assertTrue(self.ask(play='B')['ok'])
+        self.block()
+        self.assertTrue(self.ask(load=1, slot='A', outputs=[], match_levels=False)['ok'])
+        out = [x for _ in range(12) for x in self.block()]
+        self.assertLessEqual(max(out), 0)
+        self.assertAlmostEqual(out[-1], -0.25, places=4)
+
+    def test_settings_with_a_filter_only_compared(self):
+        # They act on what plays at once, not when the other is ready.
+        self.write_filter('long', [-16384] + [0] * 2000 + [1])
+        self.start()
+        self.assertEqual(self.last(), 0.25)
+        self.assertTrue(self.ask(load=3, slot='B', gain_db=-DECIBELS)['ok'])
+        self.assertAlmostEqual(self.last(), 0.125, places=4)
+
     def test_refused_comparisons(self):
         self.start()
         self.block()
@@ -418,16 +550,29 @@ class Stream(unittest.TestCase):
         self.assertLessEqual(max(abs(a - b) for a, b in zip(out, out[1:])), 0.25 / 64 + 1e-6)
 
     def test_faults(self):
+        def faulty():
+            self.player.stdin.write(BLOCK.pack(math.nan, *([0.5] * 255)))
+            self.player.stdin.flush()
+            return BLOCK.unpack(self.player.stdout.read(BLOCK.size))
+
         self.start()
-        self.player.stdin.write(BLOCK.pack(math.nan, *([0.5] * 255)))
-        self.player.stdin.flush()
-        self.assertEqual(BLOCK.unpack(self.player.stdout.read(BLOCK.size)), (0, *([0.25] * 255)))
+        self.assertEqual(faulty(), (0, *([0.25] * 255)))
+        # Neither filter is prepared again, whichever goes, and the settings
+        # that follow a removal are in force at once.
         self.assertTrue(self.ask(load=1, slot='B')['ok'])
         self.assertEqual(self.last(), 0.125)
+        self.assertTrue(self.ask(remove='B')['ok'])
+        self.assertAlmostEqual(self.last(2), 0.125, places=6)
+        self.assertTrue(self.ask(load=1, gain_db=0)['ok'])
+        self.assertEqual(self.last(), -0.125)
+        self.assertTrue(self.ask(load=0, slot='B')['ok'])
+        self.block()
         self.assertTrue(self.ask(remove='A')['ok'])
-        self.assertEqual(self.last(2), -0.125)
+        self.assertAlmostEqual(faulty()[-1], 0.125, places=6)
+        self.assertTrue(self.ask(gain_db=0)['ok'])
+        self.assertEqual(self.last(), 0.25)
         status = self.ask(status=True)
-        self.assertEqual((status['input_faults'], status['output_faults'], status['playing']), (1, 0, 'B'))
+        self.assertEqual((status['input_faults'], status['output_faults'], status['playing']), (2, 0, 'B'))
 
     def test_a_mute_lifted_with_a_filter(self):
         # The filter before keeps its mute, and its delay's worth after it,

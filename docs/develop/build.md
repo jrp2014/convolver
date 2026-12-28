@@ -402,7 +402,7 @@ off too, or use the `core-only` preset.
 | `convolver_core`, `convolver_io` | The static libraries the package installs |
 | `convolver_host` | The plug-ins' host layer, a static library used inside the source build only |
 | `convolver_cli` | The `convolver` executable |
-| `convolver_stream` | [Live PCM and local control](#live-pcm-and-local-control) on Unix, built with the CLI, excluded from installation |
+| `convolver_stream` | [Live PCM and local control](#live-pcm-and-local-control), built with the CLI, excluded from installation |
 | `convolver_preset_tool`, `convolver_equalizer_apo` | The `convolver-preset` and `convolver-equalizer-apo` tools; built with the CLI |
 | `convolver_callback_peaks_benchmark` | [Compare callback schedules](fft-measurements.md#callback-peaks) (PERF-68) with `CONVOLVER_BUILD_BENCHMARKS=ON` |
 | `check` | The native tests, then runs CTest |
@@ -507,8 +507,9 @@ escapes. Each line gets one reply, in order.
   unfiltered sound**. The [plug-ins' rules](plugin-contract.md#output-settings)
   apply: settings belong to the output, not the filter, and a mute that a
   group lifts with a `load` stays until the filter before has gone, from the
-  output's delay too. The player keeps no names for the outputs and saves
-  nothing.
+  output's delay too, or until [the switch to it is
+  cancelled](#cancelling-a-switch). The player keeps no names for the outputs
+  and saves nothing.
 - **Two filters to compare.** The player holds up to two, in slots `A`
   and `B`, both running all the time at twice the work
   ([two filters in one processor](plugin-contract.md#two-filters-in-one-processor)).
@@ -517,16 +518,18 @@ escapes. Each line gets one reply, in order.
     that slot, and the other plays on.
   - `play` switches to a slot, in a 5.33 ms crossfade. A filter that has not
     yet heard its whole tail is heard once it has. The newest switch wins, so
-    playing the old slot again cancels one that waits.
+    playing the old slot again [cancels](#cancelling-a-switch) one that waits.
   - `match_levels`, on at first, turns the louder of two down to the
     quieter by their loudness for pink noise, as
     [Match levels](../use/compare-two-filters.md#2-switch-between-them) does.
   - `remove` empties a slot. The filter that stays plays on as loud as it
-    was: `gain_db` takes over what matching took off, and `gain_mode`
-    becomes `manual`, as in
-    [the window](plugin-contract.md#comparing-from-the-window). Where
-    `gain_db` cannot go so low, the filter keeps the rest as an offset of its
-    own, which `plays_at_db` includes.
+    was. If matching had turned it down, `gain_db` takes that over and
+    `gain_mode` becomes `manual`, as in
+    [the window](plugin-contract.md#comparing-from-the-window); otherwise
+    neither changes. Where that would take `gain_db` out of its range, neither
+    changes either: the filter keeps what matching took off as an offset of its
+    own, whatever `gain_db` is set to later, until another file is loaded in
+    its place. `plays_at_db` includes it.
   - Settings act on both filters. So `remove` goes alone in its group, and so
     does a `play` that switches, unless the same group loads that slot: the
     group's settings then come with the new filter, and the old one keeps its
@@ -534,10 +537,18 @@ escapes. Each line gets one reply, in order.
   - The status reply adds `playing`, the slot chosen; `waiting_frames`, how
     long it still waits, or 0 once it is heard; `match_levels`; and `slots`,
     with each slot's `filter`, the `matched_db` that matching takes off it and
-    the gain it `plays_at_db` (`null` for silence), or `null` for an empty
-    slot.
+    the gain it `plays_at_db`, or `null` for an empty slot. Those are for the
+    settings in force, also while a filter that waits leaves the one before
+    playing with its own. `plays_at_db` is `null` where `gain_mode` finds no
+    gain for the filter, which is then silent.
   - The windows' Match timing and No filter are not offered: filters that
     arrive at different times skip or repeat a little at a switch.
+  <a id="cancelling-a-switch"></a>
+  - Cancelling a switch, by a `play` or `remove` before the new filter is
+    heard, cancels only the switch. The other settings of its group stay in
+    force and now act on the filter that plays on: its gain moves to theirs,
+    and mutes they lift are lifted. To return to the old settings, send them
+    in a group of their own before the cancel.
 - A reply such as `{"ok":true,"queued":1}` accepts the entire update.
   The pump applies it immediately before the next block. The revision
   advances after that block, with the processor's ordinary ramps and

@@ -53,6 +53,7 @@ class StreamControl {
     std::optional<HostProcessor::Replacement> replacement_;
     std::size_t replaced_ = 0;               // The slot it is for.
     std::optional<HostPlayback> left_alone_; // What stays when the other is removed.
+    std::optional<HostPlayback> settled_;    // The same from the next group on.
     std::atomic<bool> pending_{false};
     bool applying_ = false;
     std::string status();

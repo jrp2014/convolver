@@ -109,7 +109,7 @@ async function refresh(){
    el('gain').value=s.gain_db;el('mix').value=s.mix*100;el('bypass').checked=s.bypass;el('mode').value=s.gain_mode;
   }
   // The filter kept takes over the level it was compared at, in Gain.
-  if(!s.pending && s.revision===removal){el('gain').value=s.gain_db;el('mode').value=s.gain_mode}
+  if(!s.pending && s.revision!==shown && s.revision===removal){el('gain').value=s.gain_db;el('mode').value=s.gain_mode}
   if(!s.pending)shown=s.revision;
   el('apply').disabled=s.pending;showPair(s);
   if(!s.pending && el('message').textContent==='Queued revision '+s.revision)

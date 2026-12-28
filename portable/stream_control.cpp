@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <map>
 #include <sstream>
+#include <utility>
 
 namespace convolver {
 namespace {
@@ -382,18 +383,32 @@ void StreamControl::begin_block() noexcept {
     if (!applying_)
         return;
     // First, and with the filter that comes with them, so that the one before
-    // it keeps its mutes until it has gone (HostProcessor::set_outputs()).
-    if (queued_.outputs != active_.outputs)
+    // it keeps its mutes until it has gone (HostProcessor::set_outputs()). That
+    // one is in the slot to be heard or, while another waits, in the one heard.
+    if (queued_.outputs != active_.outputs) {
+        const bool replaces =
+            replacement_ && (replaced_ == queued_.plays || replaced_ == processor_.playing_slot());
         detail::give_outputs(processor_, queued_.outputs, active_.outputs,
-                             processor_.publications() +
-                                 (replacement_ && replaced_ == queued_.plays ? 1 : 0));
+                             processor_.publications() + (replaces ? 1 : 0));
+    }
     processor_.set_match_levels(queued_.match_levels);
+    if (settled_) {
+        // The processor holds the filter left alone at its level until it sees
+        // the settings that go with it, for up to a second. They came with the
+        // removal: what this group says is new, also when it is the old Gain.
+        processor_.clear_faults();
+        processor_.keep(*settled_);
+        settled_.reset();
+    }
     if (left_alone_) {
         // keep() has a filter that met a fault prepared again. Here it plays
         // on: status() counts the faults, and nothing else shows them.
         processor_.clear_faults();
         processor_.keep(*left_alone_);
-        left_alone_.reset();
+        settled_ = std::exchange(left_alone_, std::nullopt);
+        settled_->settings.reset();
+        settled_->playing = true;
+        settled_->compared = settled_->left_alone = false;
     }
     if (replacement_) {
         processor_.publish(std::move(*replacement_));
