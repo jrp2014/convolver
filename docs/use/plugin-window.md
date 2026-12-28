@@ -207,7 +207,8 @@ otherwise it has the current layout. From the top, the window has:
     the same by itself while the window is open, as described below.
   - **Save Aligned Copy…** writes the `.cfg` that plays to a new file beside it
     with the trims, delays and polarities set in Speakers, and offers to use
-    it. It is dimmed, and says why, when no `.cfg` plays or none of them is set
+    it. It is dimmed, and says why, when none of them is set or no `.cfg` has
+    been chosen since the project was opened
     ([take the alignment to another program](line-up-speakers.md#4-take-the-alignment-to-another-program)).
   - **Compare With Another Filter…** and **Compare With No Filter** add a
     second filter to switch to. With two, the menu also names, marks and

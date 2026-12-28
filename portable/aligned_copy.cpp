@@ -186,8 +186,13 @@ std::string aligned_copy_path(const std::string& original) {
     else
         name += word;
     for (int n = 1;; ++n) {
-        auto next = file.parent_path() /
-                    detail::utf8_path(name + (n > 1 ? " " + std::to_string(n) : "") + ".cfg");
+        auto numbered = name;
+        if (n > 1) {
+            numbered += ' ';
+            numbered += std::to_string(n);
+        }
+        numbered += ".cfg";
+        const auto next = file.parent_path() / detail::utf8_path(numbered);
         std::error_code ignored;
         if (n == 1000 || !std::filesystem::exists(next, ignored))
             return detail::utf8_string(next);

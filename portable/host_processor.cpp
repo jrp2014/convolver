@@ -738,12 +738,10 @@ struct HostProcessor::Impl {
     float share(std::size_t frames) const noexcept {
         return static_cast<float>(frames) / static_cast<float>(setting_ramp);
     }
-    bool muted = false, previous_muted = false;
-    // EDGE-20: HostPlayback::apart: whether the current filter's level waits
-    // for the one before to go, then `rest` frames more for its delays and
-    // settings, or ramps up. No other filter takes over meanwhile.
-    bool apart = false;
+    // EDGE-20: while `apart` and once the filter before has gone, the frames
+    // left for the outputs' delays and settings to change in silence.
     std::size_t rest = 0;
+    bool muted = false, previous_muted = false;
     // Here to keep the padding low. EDGE-4: the outgoing filter keeps its
     // settings, or its mix alone (HostPlayback::unknown_settings);
     // the meters start again when the waiting filter is first heard.
@@ -773,6 +771,10 @@ struct HostProcessor::Impl {
     std::atomic<std::uint64_t> heard_alone{0};
     bool bypass = false;
     bool started = false; // Audio processed since construction or reset.
+    // EDGE-20: HostPlayback::apart: whether the current filter's level waits
+    // for the one before to go, then for `rest`, or ramps up. No other filter
+    // takes over meanwhile. Here to keep the padding low.
+    bool apart = false;
     // PERF-50: `started`, for the control side. A filter published while
     // no audio plays is installed at the first callback, retiring the one
     // it replaces then, so only one published while audio plays is retired
@@ -1272,8 +1274,14 @@ struct HostProcessor::Impl {
     void leave_previous() noexcept {
         if (previous && !stays(previous))
             retire(previous);
-        if (previous && apart)
-            rest = stage->changing();
+        if (previous) {
+            if (apart)
+                rest = stage->changing();
+            // It has its settings from here on, and later only switches.
+            for (auto* const p : slots)
+                if (p)
+                    p->apart = false;
+        }
         previous = nullptr;
         previous_level_frames = setting_ramp;
         previous_muted = false;
@@ -1507,7 +1515,13 @@ struct HostProcessor::Impl {
         // EDGE-20: after the pending filter, never before it: what the control
         // side set before publishing a filter is then in place when that
         // filter first plays.
-        stage->adopt(!started, alone);
+        // One to play apart takes its own set along: a newer one waits until its
+        // outputs have changed, and with the filter of a newer one on its way
+        // it does not start.
+        if (!apart || (previous ? !fade : !rest))
+            stage->adopt(!started, alone, (waiting() ? previous : current)->number);
+        if (apart && previous && !fade && stage->awaited() > taken)
+            current->left = std::max(current->left, frames + 1);
         const auto allowed_after = unfiltered_after.load(std::memory_order_relaxed);
         if (!started) {
             // Before any audio since construction or reset there is nothing

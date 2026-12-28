@@ -82,45 +82,82 @@ bool is_aligned_copy(const Configuration& copy, const Configuration& original,
         });
 }
 
-AlignmentTaken take_alignment(const HostFilter& filter, const Configuration& next,
+AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
                               const HostRequest& request, const std::optional<HostLayout>& host) {
     AlignmentTaken taken;
-    const auto copies = [&](const Configuration* held) {
+    const auto copies = [&](const Configuration& now, const Configuration* held) {
         // One output on several channels has no place for the settings of each.
         if (!held || (held->output_channels == 1 && host && host->outputs > 1))
             return false;
         const auto plays = alignment_of(filter.outputs(), held->output_channels, held->sample_rate);
-        return aligns(plays) && is_aligned_copy(next, *held, plays);
+        // Settings that no route plays leave the original as it is.
+        return aligns(plays) && is_aligned_copy(now, *held, plays) &&
+               !is_aligned_copy(now, *held, {});
     };
-    taken.copy = copies(filter.filter().get());
-    if (const auto compared = filter.bank(); !taken.copy && compared)
-        taken.copy = std::ranges::any_of(
-            compared->slots, [&](const HostSlot& slot) { return copies(slot.filter.get()); });
+    const auto compared = filter.bank();
+    const auto copy = [&](const Configuration* now) {
+        return now && (copies(*now, filter.filter().get()) ||
+                       (compared && std::ranges::any_of(compared->slots, [&](const HostSlot& slot) {
+                            return copies(*now, slot.filter.get());
+                        })));
+    };
+    const auto listed = [&](const HostList* list) {
+        return list && std::ranges::any_of(
+                           *list, [&](const auto& entry) { return copy(entry.filter.get()); });
+    };
+    // What comes alone, and what is one of several.
+    const Configuration* one = next.configuration ? &*next.configuration : nullptr;
+    bool among = listed(next.list.get());
+    if (next.bank)
+        for (const auto& slot : next.bank->slots) {
+            if (next.bank->slots.size() == 1)
+                one = slot.filter.get();
+            else
+                among = among || copy(slot.filter.get());
+            among = among || listed(slot.list.get());
+        }
+    const bool chosen = request.kind == HostRequestKind::chosen_file;
+    taken.copy = copy(one) || (chosen && among);
     if (!taken.copy)
         return taken;
     const auto refuse = [&](std::string cause, std::string fix) {
-        taken.refused = {.problem = "it is an aligned copy, which holds the trims, delays and "
+        taken.refused = {.problem = std::string(among ? "it holds" : "it is") +
+                                    " an aligned copy, which has the trims, delays and "
                                     "polarities set in Speakers already",
                          .cause = std::move(cause),
                          .fix = std::move(fix)};
         return taken;
     };
-    if (request.beside || filter.partner())
+    if (among)
+        return refuse("Its other filters may need the settings, so they cannot go back to "
+                      "neutral for all.",
+                      "Choose the copy itself, or reset the alignment first.");
+    if (chosen && (request.beside || filter.partner()))
         return refuse("Speakers' settings apply to both filters compared, so in this one they "
                       "would apply twice.",
                       filter.partner()
                           ? "Keep one filter alone, then choose the copy with Choose Filter."
                           : "Choose the copy with Choose Filter, or reset the alignment first.");
-    if (!request.before)
+    if (chosen && !request.before)
         return refuse("This plug-in format cannot take the settings back, so they would apply "
                       "twice.",
                       "Choose the copy in a new instance of Convolver.");
-    const auto& now = *request.before;
+    const auto name = filter_file_name(request);
+    taken.note = "The alignment is now in " + (name.empty() ? "the filter" : "“" + name + "”") +
+                 ", so Trim, Delay and Polarity are back to neutral here.";
+    taken.outputs = without_alignment(filter.outputs(), one->output_channels);
+    // A preset from the host is obeyed, whatever it plays at.
+    if (!chosen)
+        return taken;
+    const auto& now = next.settings ? *next.settings : *request.before;
     if (dry_signal_rule(filter, host) == HostDrySignal::present &&
         !filter.outputs().never_unfiltered.value_or(false) && (request.bypassed || now.mix < 1))
         return refuse("Unfiltered sound is playing, and it would lose the alignment.",
                       request.bypassed ? "Turn Bypass off, then choose the copy again."
                                        : "Set Mix to 100% wet, then choose the copy again.");
+    // So is one that brings a Gain of its own.
+    if (next.settings)
+        return taken;
     // What it plays at now, whatever its Gain mode would work out for the copy.
     const auto gain =
         filter.levels(now, host ? host->inputs : filter.filter()->input_channels)[0].total_db();
@@ -130,11 +167,8 @@ AlignmentTaken take_alignment(const HostFilter& filter, const Configuration& nex
                            : "The filter that plays is silent.",
                       "Reset the alignment, then choose the copy again.");
     taken.settings = now;
-    taken.settings.gain_db = *gain;
-    taken.settings.gain_mode = GainMode::set;
-    taken.outputs = without_alignment(filter.outputs(), next.output_channels);
-    taken.note = "The alignment is now in “" + filter_file_name(request) +
-                 "”, so Trim, Delay and Polarity are back to neutral here.";
+    taken.settings->gain_db = *gain;
+    taken.settings->gain_mode = GainMode::set;
     if (now.gain_mode != GainMode::set)
         taken.note += " Gain is Manual at " + detail::signed_text(detail::fixed_text(*gain, 1)) +
                       " dB, the level you aligned at: " + gain_mode_name(now.gain_mode) +

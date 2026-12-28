@@ -97,7 +97,8 @@ reads `.cfg` files, or in another project, put it in a `.cfg`:
 
 1. Open the menu of **Choose Filter** (on Windows, its arrow) and choose
    **Save Aligned Copy…**. It is dimmed until a `.cfg` plays and a trim, delay
-   or polarity is set.
+   or polarity is set. A reopened project knows its filter but not the file: choose
+   the `.cfg` again first, and the settings stay.
 2. Keep the folder that the dialog offers, because the copy names the same IR
    files as the original, and change the name if you like (`main aligned.cfg`).
    Convolver never replaces a file: a name already taken is refused.
@@ -119,11 +120,13 @@ Choosing the copy later with **Choose File…** does the same while the settings
 it was made from are still set, so an alignment never applies twice. Where that
 cannot be done without changing the sound, the copy is refused, what plays
 stays, and the message says what to do first. That is so while you compare two
-filters, while Bypass or Mix lets unfiltered sound through, and in LV2, where
-the copy plays in a new instance.
+filters, while Bypass or Mix lets unfiltered sound through, when a
+configuration list or a preset of two filters holds the copy, and in LV2,
+where the copy plays in a new instance. A preset of the copy from the host's
+own menu also puts the settings back to neutral, but plays at the preset's Gain.
 
-A `.cfg` that joins several others (a configuration list), an IR file, and a
-filter whose file has changed since it was loaded cannot be copied.
+A configuration list, an IR file, and a `.cfg` that has changed since it was
+loaded cannot be copied.
 
 ## 5. Start again
 

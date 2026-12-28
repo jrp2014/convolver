@@ -27,16 +27,18 @@ HostOutputs without_alignment(HostOutputs outputs, std::size_t count);
 bool is_aligned_copy(const Configuration& copy, const Configuration& original,
                      std::span<const HostOutputPlay> plays) noexcept;
 
-// What an instance does with a file the user chose, `next`, that is an aligned
-// copy of a filter it holds, made with the settings it has now.
+// What an instance does with `next`, a file the user chose or a preset from the
+// host, that is an aligned copy of a filter it holds, made with the settings it
+// has now. A chosen list, or preset of two filters, with one in it is refused.
 struct AlignmentTaken {
-    bool copy = false; // Otherwise nothing below applies.
-    Advice refused{};  // Why it cannot play the copy as it plays now.
-    HostSettings settings{};
+    bool copy = false;                      // Otherwise nothing below applies.
+    Advice refused{};                       // Why it cannot play the copy as it plays now.
+    std::optional<HostSettings> settings{}; // Unless `next` brings its own.
     HostOutputs outputs{};
     std::string note{}; // What changed, for the window and the log.
 };
-// Off the audio thread; `request.before` holds the settings in use.
-AlignmentTaken take_alignment(const HostFilter& filter, const Configuration& next,
+// Off the audio thread; `request.before` holds the settings in use. `next`
+// records no output settings.
+AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
                               const HostRequest& request, const std::optional<HostLayout>& host);
 } // namespace convolver

@@ -766,6 +766,8 @@ std::shared_ptr<const HostBank> HostFilter::in_its_slot(HostState& state,
     HostSlot s;
     if (request.reloaded)
         static_cast<HostSlotHead&>(s) = held_.slot;
+    if (request.aligned)
+        s.offset_db = 0; // In its Gain already.
     const bool pair = partner_ || request.beside;
     s.letter = !request.beside ? held_.slot.letter
                : partner_      ? partner_->slot.letter
@@ -1312,15 +1314,15 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // EDGE-20: what the file holds of the output settings does not apply
         // again. A preset that records its own is obeyed.
         AlignmentTaken taken;
-        if (request.kind == HostRequestKind::chosen_file && state.configuration && !state.outputs)
-            taken = take_alignment(*this, *state.configuration, request, host);
+        if (request.kind != HostRequestKind::session && !state.outputs)
+            taken = take_alignment(*this, state, request, host);
         if (taken.copy) {
             if (!taken.refused.empty())
                 refuse(HostFailureKind::filter_file, std::move(taken.refused), request, carried,
                        std::nullopt);
-            request.aligned = true;
+            request.aligned = request.kind == HostRequestKind::chosen_file;
             state.outputs = std::move(taken.outputs.settings);
-            if (!state.settings)
+            if (taken.settings)
                 state.settings = change.settings = taken.settings;
         }
         // EDGE-4: whether the file came into a slot of what this instance holds.

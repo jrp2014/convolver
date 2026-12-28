@@ -1182,18 +1182,25 @@ the VST3 plug-in and the Audio Unit also take their window's edits
   the project changed, as after a file is chosen, but not for a solo or for
   an edit that changed nothing. The report carries the settings back
   (`HostWindowFacts::speaker_settings`).
-- **An alignment never applies twice.** A chosen file (`chosen_file`) whose
-  filter is one held here with the present trims, delays and polarities
-  written in (`is_aligned_copy()`: delays equal, gains within the rounding of a
-  route number) is an aligned copy, however it was chosen. `take_alignment()`
-  then puts those settings back to neutral, sets the Gain mode to Manual at the
-  gain that plays, and has the processor play the two apart: the old filter
-  fades to silence with its settings, the outputs' delays run empty, and the
-  copy fades in with neutral ones (`HostPlayback::apart`). A preset that
-  records output settings is obeyed instead. It is refused, and what plays
-  stays, beside or with a second filter, where unfiltered sound is heard, where
-  the gain is out of Gain's range, and in LV2, whose host cannot be given a new
-  Gain (`HostRequest::before` is empty). **Save Aligned Copy…**
+- **An alignment never applies twice.** A file or preset whose filter is one
+  held here with the present trims, delays and polarities written in
+  (`is_aligned_copy()`: delays equal, gains within the rounding of a route
+  number) is an aligned copy. `take_alignment()` then puts those settings back
+  to neutral and has the processor play the two apart: the old filter fades to
+  silence with its settings, the outputs' delays run empty, and the copy fades
+  in with neutral ones (`HostPlayback::apart`). Nothing else takes over in
+  between: a set given meanwhile waits until the copy has its own, and the copy
+  does not start once a newer request's set has come. For a chosen file the
+  Gain mode also becomes Manual at the gain that plays, unless a preset brings
+  its own settings. A state that records output settings is obeyed instead.
+- **A chosen copy is refused,** and what plays stays, beside or with a second
+  filter, inside a list or a preset of two filters (whose others may need the
+  settings), where unfiltered sound is heard, where the gain is out of Gain's
+  range, and in LV2, whose host cannot be given a new Gain
+  (`HostRequest::before` is empty). A preset from the host is never refused for
+  this, so one that holds the copy in a list or beside another filter leaves
+  the settings as they are.
+- **Save Aligned Copy…**
   (`save_aligned_copy()` in [`aligned_copy.hpp`](../../portable/aligned_copy.hpp))
   writes one: `Controller::save_aligned_copy()` in VST3 and
   `save_aligned_copy_property` in the Audio Unit. It reads the original again,

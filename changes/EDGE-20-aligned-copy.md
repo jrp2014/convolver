@@ -10,8 +10,9 @@
   sound: the settings go back to neutral, and Gain stays as loud, in Manual. See
   [take the alignment to another program](../docs/use/line-up-speakers.md#4-take-the-alignment-to-another-program).
 - Plug-ins (EDGE-20): a `.cfg` that is such a copy of the filter playing is
-  recognised however it is chosen, so its alignment never applies twice. Where
-  it cannot take over at the same sound, it is refused with what to do first.
+  recognised when you choose it later too, so its alignment does not apply
+  twice. Where it cannot take over at the same sound, it is refused with what
+  to do first.
 
 ## For contributors
 

@@ -501,6 +501,9 @@ Built: every step.
   same, it is refused as any file is, with the reason and the way on.
 - One notice, above the rows, says that the settings went back to neutral and
   what Gain is now; nothing more is written under Gain.
+- A chosen configuration list, or preset of two filters, that holds the copy is
+  refused, as its other filters may need the settings. One that arrives from
+  the host's own preset menu is not recognised, and the settings stay.
 - LV2 refuses the copy beside the settings it holds, because its host cannot be
   given a new Gain. It plays the copy in a new instance.
 - The Linux window has no **Save Aligned Copy…** until it has the panel; a copy
