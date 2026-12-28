@@ -525,7 +525,8 @@ inside its own column and apart from the others, down to the width where both
 just fit (on Windows at five display scales), one selection in both, the focus
 and the scroll position across that width and back, the sign on the bar, the
 input's peak and the next window. It keeps pictures (`…-beside`,
-`…-beside-least` and `…-beside-over`), and the macOS test prints that width.
+`…-beside-least` and `…-beside-over`, and `…-wide` for what a wide plot
+marks), and the macOS test prints that width.
 `au.editor` takes the same window through sizes of the host's own. Where the
 words on a wide plot go is `wide_mark_places()`, tested in
 `native.response_view`.

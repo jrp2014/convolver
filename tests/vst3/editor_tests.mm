@@ -2626,6 +2626,22 @@ void speakers_beside(const std::filesystem::path& picture) {
                 std::abs(NSMaxX(at(r.plot)) - NSMaxX(alone)) <= 1 &&
                 labels() == "Response* Outputs Details ",
             "beside: cleared: " + labels());
+    // A plot this wide marks the other speakers too, and says their settings.
+    convolver::OutputEdit trim;
+    trim.kind = convolver::OutputEdit::Kind::trim;
+    trim.output = 0;
+    trim.value = -3;
+    require(session.c.edit_outputs(trim).empty(), "beside: Trim");
+    [shown refresh];
+    {
+        std::string marks;
+        for (const auto& m : r.content.panels.at(0).wide_marks)
+            marks += m.text + "; ";
+        require(marks.starts_with("Out 1: largest cut \u22123.0 dB at ") &&
+                    marks.ends_with("; Out 1: trim \u22123.0 dB; "),
+                "beside: on the wide plot: " + marks);
+    }
+    keep("-wide");
     [shown showWorkspace:1];
     [shown.besideButton performClick:nil];
     require(both() && labels() == "Response* Details ", "beside: ticked from Speakers");

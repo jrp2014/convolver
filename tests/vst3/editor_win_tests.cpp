@@ -4540,6 +4540,15 @@ void speakers_beside(const fs::path& picture) {
     require(!checked(box) && visible(win::response_plot) && !visible(win::outputs_list) &&
                 std::abs(at(win::response_plot).right - alone.right) <= 1 && visible(speakers),
             "beside: cleared");
+    // A plot this wide marks the other speakers too, and says their settings.
+    convolver::OutputEdit lower;
+    lower.kind = convolver::OutputEdit::Kind::trim;
+    lower.output = 0;
+    lower.value = -3;
+    require(session.c.edit_outputs(lower).empty(), "beside: Trim");
+    tick(shown, win::refresh_timer);
+    if (!picture.empty())
+        keep_picture(host, beside(picture, "-wide"));
     click(item(shown, speakers));
     click(box);
     require(both() && checked(item(shown, response)), "beside: ticked from Speakers");
