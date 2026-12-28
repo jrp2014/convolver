@@ -16,6 +16,7 @@
 // stable interface. Each side says hello with protocol_version first and
 // stops when the other's differs.
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,10 +25,10 @@
 #include <vector>
 
 namespace convolver::window {
-inline constexpr std::uint32_t protocol_version = 6;
+inline constexpr std::uint32_t protocol_version = 7;
 // The longest payload: well under what a socket's default buffer holds, so
 // a packet this long can always be queued for a peer that is reading.
-inline constexpr std::size_t most_payload = 72 * 1024;
+inline constexpr std::size_t most_payload = 112 * 1024;
 
 enum class Kind : std::uint32_t {
     // Both ways, first. Payload: protocol_version (number()).
@@ -70,6 +71,13 @@ enum class Kind : std::uint32_t {
     // button beside the message (EDGE-20). Payload: request(), the newest
     // request number the program has and press().
     press = 23,
+    // From the program: what the user did to the filters compared, or chose
+    // in the filter menu (EDGE-4). Payload: request(), the newest request
+    // number the program has and act().
+    act = 24,
+    // From the program: as `load`, for a file to compare with the filter
+    // that plays.
+    load_beside = 25,
 };
 
 struct Message {
@@ -104,6 +112,9 @@ inline constexpr std::size_t most_name = 1024;
 inline constexpr std::size_t most_text = 4096;
 inline constexpr std::size_t most_short = 128;
 inline constexpr std::size_t most_entries = 32;
+// And for an `act`, and for the filter menu.
+inline constexpr std::size_t most_act = 32;
+inline constexpr std::size_t most_items = 12;
 // What stands before a problem's fix and its cause, as the window shows
 // them and as a screen reader is given them.
 inline constexpr const char* fix_label = "Fix: ";
@@ -165,6 +176,56 @@ struct Speakers {
     bool operator==(const Speakers&) const = default;
 };
 
+// EDGE-4: the two filters compared, as the window shows them, and the menu
+// beside Choose Filter…. An `act` says what a control does: bytes that only
+// the plug-in reads, which the program sends back as they came (Kind::act).
+// They name the filters they were made for, so that one from an older
+// summary is never taken for another filter's.
+struct ComparedSide {
+    bool plays = false;        // Shown as a status, not as a button.
+    bool enabled = false;      // The button can be pressed.
+    std::string title, detail; // "Play A · one.wav"; "matched −1.6 dB" under it.
+    std::string help, spoken;  // The tooltip, and what a screen reader calls it.
+    std::string act;           // Plays it.
+    bool operator==(const ComparedSide&) const = default;
+};
+struct ComparedBox {
+    std::string name, help; // "Match levels"
+    bool shown = false, enabled = false, ticked = false;
+    std::string tick, untick; // An act each.
+    bool operator==(const ComparedBox&) const = default;
+};
+struct Compared {
+    bool shown = false;   // Two filters are held; nothing else here applies otherwise.
+    std::string question; // "Which do you prefer?"
+    std::array<ComparedSide, 2> sides;
+    ComparedBox levels, timing;
+    bool operator==(const Compared&) const = default;
+};
+struct FilterItem {
+    enum class Does : std::uint8_t {
+        act = 0,    // Sends `act`.
+        choose = 1, // Opens the file dialog, as Choose Filter… does,
+        beside = 2, // or for a filter to compare with (Kind::load_beside).
+        name = 3,   // Asks for a name, and sends `act` with it.
+    };
+    Does does = Does::act;
+    std::string title, help; // The title says why, for one that is not enabled.
+    bool enabled = true, checked = false;
+    bool separated = false; // A line before it.
+    std::string act;
+    bool operator==(const FilterItem&) const = default;
+};
+struct FilterMenu {
+    std::string name, help; // What a screen reader calls it, and its tooltip.
+    std::vector<FilterItem> items;
+    std::string beside_title; // The title of the file dialog for one to compare with.
+    // What asks for a name: "Name for A:", the name to start from, what the
+    // text box's tooltip says, and the buttons.
+    std::string asks, now, asks_help, yes, no;
+    bool operator==(const FilterMenu&) const = default;
+};
+
 struct Summary {
     // Changes on opening, hiding the editor, restoring the project or
     // handling a file choice. Each request carries the number it saw.
@@ -190,6 +251,8 @@ struct Summary {
     Slider gain, mix;
     Menu gain_mode, latency;
     Speakers speakers;
+    Compared compared;
+    FilterMenu filter_menu;
     // What a screen reader is to say once (a finished load's outcome, or
     // a problem with all that the window shows under it), and how many
     // there have been: the program says it when the count goes up.
@@ -207,6 +270,11 @@ static_assert(3 * most_name + 8 * most_text + 11 * 4 + 9                  // The
                       + 2 * ((1 + most_entries) * most_short + 3 * most_name +
                              (4 + most_entries) * 4 + 8)                        // The menus.
                       + 5 * most_short + 4 * most_name + most_text + 10 * 4 + 6 // The speakers.
+                      + 1 + most_short + 4                                      // The comparison:
+                      + 2 * (2 + 4 * most_name + most_act + 5 * 4)              // its sides
+                      + 2 * (3 + most_short + most_name + 2 * most_act + 4 * 4) // and boxes.
+                      + most_items * (4 + 2 * most_name + most_act + 3 * 4) + 4 // The filter menu.
+                      + 4 * most_short + 4 * most_name + 8 * 4                  //
                       + most_name + 4 + 8                                       // What is said.
                   <= most_payload,
               "a summary must fit one packet whatever its texts");
@@ -269,6 +337,14 @@ struct Press {
 };
 std::string press(const Press&);
 std::optional<Press> read_press(std::string_view what);
+// Kind::act: an act of the newest summary, with the name the user typed for
+// one that asks for a name.
+struct Act {
+    std::string act, name;
+    bool operator==(const Act&) const = default;
+};
+std::string act(const Act&);
+std::optional<Act> read_act(std::string_view what);
 
 // A message as its packet, and back: nothing for a packet shorter than a
 // kind, with a kind this version does not know, or longer than most_payload
