@@ -1964,8 +1964,8 @@ void files() {
     require(second.alignedCopy(@(copy.c_str())).empty() && std::filesystem::exists(copy),
             "the copy was not saved");
     why = second.alignedCopy(@(copy.c_str()));
-    require(why.problem.find("already exists") != std::string::npos,
-            "a copy over a file: " + why.problem);
+    require(why.cause.find("already exists") != std::string::npos,
+            "a copy over a file: " + why.problem + ": " + why.cause);
     [other_host close];
     [second removeFromSuperview];
     other.uninitialize();
