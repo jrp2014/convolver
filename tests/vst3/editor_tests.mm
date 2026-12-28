@@ -3414,40 +3414,6 @@ void bringing_filters_in(const std::filesystem::path& picture) {
             says("a step while comparing: " + compared().sides[0].title + ", " +
                  compared().sides[1].title));
 
-    { // Temporary: the arrows from the keyboard and by accessibility.
-        std::cout << "PROBE start " << name() << std::endl;
-        const auto key = [&](unsigned short code, NSString* characters) {
-            [steps keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown
-                                                  location:NSZeroPoint
-                                             modifierFlags:0
-                                                 timestamp:NSProcessInfo.processInfo.systemUptime
-                                              windowNumber:host.windowNumber
-                                                   context:nil
-                                                characters:characters
-                               charactersIgnoringModifiers:characters
-                                                 isARepeat:NO
-                                                   keyCode:code]];
-        };
-        std::cout << "PROBE focus " << [host makeFirstResponder:steps] << std::endl;
-        key(49, @" ");
-        std::cout << "PROBE space " << name() << " | " << note() << std::endl;
-        key(124, @"\uF703");
-        key(49, @" ");
-        std::cout << "PROBE right, space " << name() << " | " << note() << std::endl;
-        key(123, @"\uF702");
-        key(49, @" ");
-        std::cout << "PROBE left, space " << name() << " | " << note() << std::endl;
-        for (id child in steps.accessibilityChildren) {
-            std::cout << "PROBE child " << text([child className]) << " "
-                      << [child respondsToSelector:@selector(accessibilityPerformPress)];
-            if ([child respondsToSelector:@selector(accessibilityPerformPress)])
-                std::cout << " pressed " << [child accessibilityPerformPress];
-            std::cout << " " << name() << " | " << note() << std::endl;
-        }
-        choose_files({(filters / "Hall.wav").string()});
-        std::cout << "PROBE end " << name() << std::endl;
-    }
-
     // The window closed under a question: nothing is loaded.
     require(!choose_files({"Hall R.wav"}), says("one side, to close under"));
     answer("Use both files of this pair?", nil);
