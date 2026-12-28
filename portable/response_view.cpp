@@ -1723,15 +1723,17 @@ std::string copy_data(const ResponseContent& c) {
             continue;
         const bool hz = panel.x.logarithmic;
         out += std::string(hz ? "Frequency (Hz)" : "Time (s)");
-        for (const auto& k : panel.curves)
+        for (const auto& k : panel.curves) {
+            out += '\t'; // On its own: GCC 12 warns falsely of "\t" + a string that moves.
             out +=
-                "\t" + (panel.y.title.starts_with(k.label) ? "" : k.label + " ") +
+                (panel.y.title.starts_with(k.label) ? "" : k.label + " ") +
                 panel.y.title.substr(0, panel.y.title.find(' ')) + " (" +
                 (panel.y.title.find('(') != std::string::npos
                      ? panel.y.title.substr(panel.y.title.find('(') + 1,
                                             panel.y.title.find(')') - panel.y.title.find('(') - 1)
                      : std::string("value")) +
                 ")";
+        }
         out += "\n";
         // Rows at the selected speaker's points (its curve is drawn last);
         // others by their point at or before each, blank outside their span.
