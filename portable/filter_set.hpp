@@ -63,7 +63,7 @@ struct StepStart {
 };
 StepStart step_start(const HostFilter&, const std::string& asked);
 // With no state and no failure's message, there is no other filter to step
-// to: HostFilter::stepped() then takes the request's step.
+// to: HostFilter::stepped() then takes the request.
 ChosenFile read_step(const StepStart&, bool forward, const ChosenFileCheck& check,
                      const detail::SoundFiles& reader);
 

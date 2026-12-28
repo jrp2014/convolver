@@ -452,7 +452,7 @@ OSStatus Effect::load_file(const std::string& path, FileLoad how) {
         // No other filter to step to: the window says so, and nothing changed.
         {
             const Locked lock(*this);
-            core_.filter.stepped(std::move(request.step));
+            core_.filter.stepped(std::move(request));
         }
         notify_status();
         return kAudioUnitErr_InvalidPropertyValue;

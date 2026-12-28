@@ -108,7 +108,7 @@ class ReportWriter {
             text(k.name);
             text(k.reason);
         }
-        return true;
+        return flag(s.chosen);
     }
     bool rows(const std::vector<HostListRow>& list) {
         number(list.size());
@@ -270,7 +270,8 @@ class ReportReader {
         s.count = static_cast<std::size_t>(total);
         s.skipped.assign(static_cast<std::size_t>(n), {});
         return std::ranges::all_of(s.skipped,
-                                   [&](auto& k) { return text(k.name) && text(k.reason); });
+                                   [&](auto& k) { return text(k.name) && text(k.reason); }) &&
+               flag(s.chosen);
     }
     bool rows(std::vector<HostListRow>& list) {
         std::uint64_t n = 0;

@@ -2207,7 +2207,8 @@ void encoding() {
     r.speaker_settings = {
         {{{"Left treble", -3.5, .25, true, false}, {}, {"", 0, 0, false, true}}}, {1, 2}, true};
     r.outputs_note = "The project or preset unmuted Out 1.";
-    r.step = {5, 24, "Reverbs", {{"Six.wav", "has 6 inputs and 6 outputs"}, {"a\tb.wav", ""}}};
+    r.step = {
+        5, 24, "Reverbs", {{"Six.wav", "has 6 inputs and 6 outputs"}, {"a\tb.wav", ""}}, true};
     r.step_refused = "Choose a filter first.";
     r.list = {{"48.wav", "48000 Hz", "2 in, 2 out", "5.3 ms", true}, {}};
     r.list_rates = 2;

@@ -439,10 +439,10 @@ TopLineFit top_line_fit(double room, double choose, double steps, double status,
     const double end = bypass > 0 ? layout::before_bypass + bypass : 0;
     TopLineFit f;
     f.choose = choose > 0 && choose + end <= room;
-    f.steps = steps > 0 && f.choose && choose + steps + end <= room;
-    const double start = f.choose ? choose + (f.steps ? steps : 0) + layout::after_choose : 0;
-    f.status = status > 0 && (f.choose || !(choose > 0)) && (f.steps || !(steps > 0)) &&
-               start + status + end <= room;
+    const double start = f.choose ? choose + layout::after_choose : 0;
+    f.status = status > 0 && (f.choose || !(choose > 0)) && start + status + end <= room;
+    f.steps = steps > 0 && f.choose && (f.status || !(status > 0)) &&
+              start + steps + (f.status ? layout::least_name + status : 0) + end <= room;
     return f;
 }
 
@@ -583,7 +583,7 @@ StepNote step_note(const HostWindowFacts& facts) {
     note.text += " · " + std::to_string(step.skipped.size()) + " skipped";
     // A tooltip as long as the folder would not fit the screen.
     constexpr std::size_t most = 12;
-    note.help = "Skipped, as they do not suit the track:";
+    note.help = note.text + "\nSkipped, as they do not suit the track:"; // A narrow line cuts it.
     for (std::size_t i = 0; i < std::min(step.skipped.size(), most); ++i)
         note.help += "\n" + step.skipped[i].name + ": " + step.skipped[i].reason;
     if (step.skipped.size() > most)
@@ -605,7 +605,7 @@ std::optional<HostLayout> host_layout(const HostWindowFacts& facts) {
                       .outputs = static_cast<std::size_t>(facts.host_outputs)};
 }
 std::string last_step(const HostWindowFacts& facts) {
-    return facts.step.position ? facts.filter_path : std::string();
+    return facts.step.position && !facts.step.chosen ? facts.filter_path : std::string();
 }
 
 GainDisplay gain_display(double choice, GainMode reported) {

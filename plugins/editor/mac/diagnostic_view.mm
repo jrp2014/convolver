@@ -1432,7 +1432,7 @@ bool buttons_under(const TopMessage& m) {
 }
 
 // PLUG-110: what of the top line a window `width` wide has room for, Bypass
-// always: the status, then Previous and Next, then Choose Filter, hidden while they do not fit
+// always: Previous and Next, then the status, then Choose Filter, hidden while they do not fit
 // (top_line_fit()).
 - (void)fitTopLine:(CGFloat)width {
     const CGFloat room = std::max<CGFloat>(width - 2 * margin, 0);
@@ -2683,6 +2683,8 @@ bool buttons_under(const TopMessage& m) {
 // EDGE-19: the next filter in its folder, or the one before; the first or
 // last of `folder` where one is given.
 - (BOOL)step:(BOOL)next in:(NSString*)folder {
+    // A host told of the new filter may close the window: as sendComparison:.
+    CFAutorelease(CFBridgingRetain(self));
     const std::string last = shown_ ? last_step(*shown_) : std::string();
     const BOOL stepped = loader_ && loader_(folder, next ? convolver::FileLoad::next
                                                          : convolver::FileLoad::previous);
@@ -2691,6 +2693,8 @@ bool buttons_under(const TopMessage& m) {
         NSBeep(); // The window says why, and the next press goes past it.
         return NO;
     }
+    if (shown_->filter_path.empty()) // Closed: its report is gone with it.
+        return YES;
     if (!is_try_example(shown_->filter_path, [self examplesFolderPath]))
         convolver::remember_recent_step(shown_->filter_path, last);
     say(_stepButtons, ns(shown_->filter_name + ", " + step_note(*shown_).text),
@@ -2898,6 +2902,7 @@ bool buttons_under(const TopMessage& m) {
 }
 
 - (BOOL)loadFile:(NSString*)path how:(convolver::FileLoad)how {
+    CFAutorelease(CFBridgingRetain(self)); // As step:in:.
     const BOOL accepted = loader_ && path.length > 0 && loader_(path, how);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && path.UTF8String && !is_try_example(path.UTF8String, [self examplesFolderPath]))

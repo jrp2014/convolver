@@ -2133,9 +2133,12 @@ HostFaultReport HostFilter::observe(const HostFaults& totals) noexcept {
     return report;
 }
 
-void HostFilter::stepped(HostStep step) noexcept {
+void HostFilter::stepped(HostRequest asked) noexcept {
+    if (asked.path != accepted_.path)
+        return;
     touch();
-    accepted_.step = std::move(step);
+    asked.step.chosen = accepted_.step.chosen || !accepted_.step.position;
+    accepted_.step = std::move(asked.step);
 }
 
 void HostFilter::touch() noexcept {

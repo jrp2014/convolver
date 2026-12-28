@@ -244,7 +244,7 @@ a sample rate after it. Convolver asks when something is left open:
 | --- | --- | --- |
 | **Which file is the left side?** | The two names do not say | Either file. Neither is suggested |
 | **Use both files of this pair?** | You chose one side, the other is beside it and the track is stereo | **Use Both**, or **Only This File** |
-| **Play one side on both channels?** | You chose a mono file whose name says it is one side, and no matching other side is beside it | **Play on Both Channels** (**Every Channel** on a track with more than two) |
+| **Play one side on both channels?** | You chose a mono file whose name says it is one side, and the matching other side is not beside it, or the track is not stereo | **Play on Both Channels** (**Every Channel** on a track with more than two) |
 
 **Cancel** loads nothing, and what plays plays on. A mono file whose name says
 no side plays on every channel without a question. More than two files, or a

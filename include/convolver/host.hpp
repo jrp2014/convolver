@@ -740,7 +740,7 @@ enum class FileLoad : std::uint8_t { chosen, beside, reload, follow, next, previ
 // EDGE-19: the place a filter reached by stepping through its folder has
 // there, among the filters of its kind.
 struct HostStep {
-    std::size_t position = 0, count = 0; // From 1; 0 for one not reached so.
+    std::size_t position = 0, count = 0; // From 1; 0 for one never stepped from or to.
     std::string folder;                  // Its name, without the folders it is in.
     // The ones passed over on the way, which do not suit the host.
     struct Skipped {
@@ -748,6 +748,9 @@ struct HostStep {
         bool operator==(const Skipped&) const = default;
     };
     std::vector<Skipped> skipped;
+    // Not reached by a step: the filter the user chose, from which a step
+    // found no other to go to.
+    bool chosen = false;
     bool operator==(const HostStep&) const = default;
 };
 struct HostRequest {
@@ -1335,8 +1338,9 @@ class HostFilter {
     const std::optional<HostFailure>& rejection() const noexcept {
         return load_failure_;
     }
-    // EDGE-19: stepping found no other filter: `step` says so of the accepted one.
-    void stepped(HostStep step) noexcept;
+    // EDGE-19: `asked`, a step, found no other filter: its place says so of the
+    // accepted one, unless it went from another file (a refused one).
+    void stepped(HostRequest asked) noexcept;
     // The request that supplied the accepted filter (or the saved failure);
     // number 0 before any was accepted.
     const HostRequest& accepted() const noexcept {

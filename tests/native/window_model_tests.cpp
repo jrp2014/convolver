@@ -593,14 +593,13 @@ void frame_tests() {
     require(top_line_fit(120 + layout::after_choose + 90, 120, 0, 90, 0) ==
                 TopLineFit{true, false, true},
             "no Bypass parameter");
-    // EDGE-19: Previous and Next (60) give way after the status, before
-    // Choose Filter; without them the status stands for itself, as above.
-    require(top_line_fit(whole_line + 60, 120, 60, 90, 80) == TopLineFit{true, true, true} &&
-                top_line_fit(whole_line + 59, 120, 60, 90, 80) == TopLineFit{true, true, false} &&
-                top_line_fit(180 + layout::before_bypass + 80, 120, 60, 90, 80) ==
-                    TopLineFit{true, true, false} &&
-                top_line_fit(180 + layout::before_bypass + 79, 120, 60, 90, 80) ==
-                    TopLineFit{true, false, false} &&
+    // EDGE-19: Previous and Next (60) give way before the status, to leave the
+    // filter's name some room; the rest then goes as without them.
+    const double with_steps = whole_line + 60 + layout::least_name;
+    require(top_line_fit(with_steps, 120, 60, 90, 80) == TopLineFit{true, true, true} &&
+                top_line_fit(with_steps - 1, 120, 60, 90, 80) == TopLineFit{true, false, true} &&
+                top_line_fit(whole_line, 120, 60, 90, 80) == TopLineFit{true, false, true} &&
+                top_line_fit(whole_line - 1, 120, 60, 90, 80) == TopLineFit{true, false, false} &&
                 top_line_fit(120 + layout::before_bypass + 79, 120, 60, 90, 80) ==
                     TopLineFit{false, false, false},
             "Previous and Next");

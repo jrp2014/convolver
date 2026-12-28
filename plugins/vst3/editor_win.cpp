@@ -5704,6 +5704,7 @@ void Editor::command(int id, int code, HWND control) {
 }
 
 bool Editor::load(const std::string& path, FileLoad how) {
+    const Held held{*this}; // A host told of the new filter may close the window.
     const bool accepted = controller && !path.empty() && owner().load_file(path, how);
     // PLUG-45: not the examples, which Try an Example always lists.
     if (accepted && !is_try_example(path, examples_))
@@ -5714,17 +5715,21 @@ bool Editor::load(const std::string& path, FileLoad how) {
 }
 
 void Editor::step(bool next, const std::string& folder) {
+    const Held held{*this}; // As load().
     const std::string last = last_step(content_);
     const bool stepped =
         controller && owner().load_file(folder, next ? FileLoad::next : FileLoad::previous);
+    if (stepped)
+        if (const auto now = owner().report(); now && !is_try_example(now->filter_path, examples_))
+            remember_recent_step(now->filter_path, last);
     shown_.reset();
     refresh();
     if (!stepped) {
         MessageBeep(MB_OK); // The window says why, and the next press goes past it.
         return;
     }
-    if (!is_try_example(content_.filter_path, examples_))
-        remember_recent_step(content_.filter_path, last);
+    if (!hwnd_)
+        return;
     screen_readers_.announce(name_, wide(content_.filter_name + ", " + step_note(content_).text),
                              true);
 }

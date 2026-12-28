@@ -1124,6 +1124,7 @@ void window(const fs::path& picture) {
     examples_there.fill();
     const fs::path& examples = examples_there.path;
     require(c.createView("other") == nullptr, "a view for another name");
+    const auto tips_before = tip_windows().size();
     IPlugView* view = c.createView(ViewType::kEditor);
     require(view != nullptr, "no editor view");
     require(view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultTrue &&
@@ -2397,9 +2398,9 @@ void window(const fs::path& picture) {
                 FindWindowExW(host, nullptr, win::window_class, nullptr) == nullptr,
             "remove");
     // PLUG-67: closing the view takes its tooltips with it; they belong to
-    // the host's window, which stays. Two: the window's, and the one the
-    // Routing table makes for its cut-short cells (EDGE-2).
-    require(tip_windows().size() + 2 == tips_open,
+    // the host's window, which stays: the window's, and those the tables
+    // make for their cut-short cells (EDGE-2, EDGE-19).
+    require(tip_windows().size() == tips_before && tips_open > tips_before,
             "closing the window left its tooltips: " + std::to_string(tip_windows().size()) +
                 " tooltip windows, " + std::to_string(tips_open) + " while open");
     // Attached again, the same view makes everything afresh: the Audio rows,
@@ -4888,7 +4889,8 @@ void file_versions(const fs::path& picture) {
 }
 
 // Answers the dialogs this thread shows, one after another: the file dialog
-// with the name it offers, or `typed`, a message with the button given. One with no answer
+// with the name it offers, or `typed`, a message with the button given, or
+// with Return for its default button (`press_return`). One with no answer
 // left closes the view `Closing::open`, as a host may. A dialog that stays
 // would hold the whole test, so it ends with what is on the screen.
 struct Dialogs {
@@ -4930,6 +4932,8 @@ struct Dialogs {
         // Again until it closes: it may not have been ready.
         if (seen.size() > answers.size())
             Closing::close(nullptr, 0, 0, 0);
+        else if (seen.back().second == L"Convolver" && answers[seen.size() - 1] == press_return)
+            PostMessageW(GetFocus() ? GetFocus() : dialog, WM_KEYDOWN, VK_RETURN, 0);
         else if (seen.back().second == L"Convolver")
             PostMessageW(dialog, TDM_CLICK_BUTTON, static_cast<WPARAM>(answers[seen.size() - 1]),
                          0);
@@ -4949,6 +4953,7 @@ struct Dialogs {
             PostMessageW(dialog, WM_COMMAND, IDOK, 0);
         }
     }
+    static constexpr int press_return = 0;
     [[noreturn]] static void stuck() {
         std::cerr << "a dialog stayed for 30 s, after " << seen.size() << " of " << answers.size()
                   << " answers. This thread's windows:\n";
@@ -5169,13 +5174,15 @@ void bringing_filters_in(const fs::path& picture) {
             says("a pair"));
     dropped({sides / "Hall R.wav"}, {101}, 1);
     require(name() == L"Hall R.wav", says("Only This File"));
-    dropped({sides / "Hall R.wav"}, {100}, 1);
+    dropped({sides / "Hall R.wav"}, {Dialogs::press_return}, 1);
     require(name() == L"Hall (L + R).wav", says("Use Both"));
     dropped({sides / "Alone L.wav"}, {IDCANCEL}, 1);
     require(name() == L"Hall (L + R).wav", says("Cancel"));
+    dropped({sides / "a.wav", sides / "b.wav"}, {Dialogs::press_return}, 1);
+    require(name() == L"Hall (L + R).wav", says("Return took a side"));
     dropped({sides / "a.wav", sides / "b.wav"}, {101}, 1);
     const auto pair = session.c.report()->filter_path;
-    require(name() == L"b + a.wav" || pair.ends_with("a.wav"), says("b on the left: " + pair));
+    require(pair.ends_with("b.wav + a.wav"), says("b on the left: " + pair));
     dropped({sides / "a.wav", sides / "b.wav", sides / "Hall L.wav"}, {IDCANCEL}, 1);
     require(session.c.report()->filter_path == pair, says("three files"));
     {
@@ -5263,8 +5270,56 @@ void bringing_filters_in(const fs::path& picture) {
     require(name() == L"Church.wav" && note() == L"1 of 3 in Filters" && !IsWindowVisible(fix) &&
                 !IsWindowVisible(other) && !IsWindowVisible(list) && IsWindowEnabled(next),
             says("Step Through Them"));
-    require(view->removed() == kResultOk, "imports: remove");
-    view->release();
+
+    // While two are compared, a step replaces the one that plays.
+    {
+        const FilterMenu menu(shown);
+        const auto* found = menu.find(L"Compare With No Filter");
+        require(found && found->enabled, says("Compare With No Filter"));
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(found->id), 0);
+    }
+    play(session.p, .25f, 40, 2);
+    tick(shown, win::refresh_timer);
+    const auto compared = [&] { return session.c.report()->comparison; };
+    require(compared().active && compared().sides[0].plays, says("two filters"));
+    const auto beside_it = compared().sides[1].title;
+    click(next);
+    play(session.p, .25f, 40, 2);
+    require(compared().active && compared().sides[0].title == "Hall.wav" &&
+                compared().sides[1].title == beside_it && !beside_it.empty(),
+            says("a step while comparing: " + compared().sides[0].title + ", " +
+                 compared().sides[1].title));
+
+    // The host may close the window as it is told of a step, and under a
+    // question, which then loads nothing.
+    const auto attached = [&] {
+        view = session.c.createView(ViewType::kEditor);
+        require(view && view->attached(host, kPlatformTypeHWND) == kResultOk,
+                "imports: attach again");
+        shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+        tick(shown, win::refresh_timer);
+    };
+    uint32 left = 0;
+    session.handler.on_dirty = [&] {
+        require(view->removed() == kResultOk, "imports: remove in a step");
+        left = view->release();
+    };
+    SendMessageW(item(shown, win::next_step), BM_CLICK, 0, 0);
+    require(!session.handler.on_dirty && left > 0 && !IsWindow(shown),
+            "imports: the view went under its own step");
+    const auto stepped = (filters / "Plate.wav").string();
+    require(session.c.report()->filter_path == stepped &&
+                convolver::recent_files().front() == stepped,
+            "imports: the step that closed the window was lost");
+    attached();
+    {
+        Closing::open = view;
+        const Dialogs unanswered({});
+        drop(shown, {sides / "Hall R.wav"});
+        require(!Closing::open && Dialogs::seen.size() == 1 && !IsWindow(shown) &&
+                    session.c.report()->filter_path == stepped,
+                "imports: the window closed under a question");
+    }
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);
     session.close();

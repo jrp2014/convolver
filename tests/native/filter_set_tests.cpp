@@ -720,7 +720,7 @@ struct Instance {
         auto next =
             read_step(from, forward, {host, host.has_value(), false}, detail::libsndfile_files());
         if (!next.state && next.failure.message.empty()) {
-            filter.stepped(next.request.step);
+            filter.stepped(std::move(next.request));
             return false;
         }
         return take(std::move(next), forward ? FileLoad::next : FileLoad::previous);
@@ -751,7 +751,9 @@ void window(const fs::path& root) {
     require(i.step(), "the first step");
     shows(i, "C.wav", "3 of 4 in Window · 1 skipped");
     same(view::step_note(i.window()).help,
-         "Skipped, as they do not suit the track:\nB.wav: made for 44100 Hz", "the tooltip");
+         "3 of 4 in Window · 1 skipped\nSkipped, as they do not suit the track:\nB.wav: made for "
+         "44100 Hz",
+         "the tooltip");
     same(view::last_step(i.window()), text_of(dir / "C.wav"), "the last step");
     // The damaged one says what is wrong, what played plays on, and the next
     // press goes past it, either way round.
@@ -774,6 +776,7 @@ void window(const fs::path& root) {
     require(!i.step() && i.filter.accepted().number == number && i.window().filter_refused.empty(),
             "stepped with nowhere to go");
     shows(i, "C.wav", "2 of 2 in Window · 1 skipped");
+    require(view::last_step(i.window()).empty(), "a file chosen by hand is taken for a step's");
     // A folder that has gone is refused by its own name.
     fs::rename(dir, root / "Moved");
     require(!i.step(), "stepped in a folder that has gone");
@@ -852,8 +855,17 @@ void window(const fs::path& root) {
     slow.host = HostLayout{32000, 2, 2};
     require(!slow.step(true, text_of(several)), "stepped to a filter for another rate");
     require(has(slow.window().problem, "none of its 3 filters suits the host") &&
-                has(slow.window().cause, "Church.wav is made for 48000 Hz"),
+                has(slow.window().cause, "For example, Church.wav: made for 48000 Hz."),
             "none suits: " + slow.window().problem + " " + slow.window().cause);
+    // Nowhere to go from a refused file in another folder says nothing of the
+    // place of the filter that plays.
+    const auto other = root / "Other";
+    write(other / "1.wav", "damaged");
+    sound(other / "2.wav", 44100, {.5f, .5f});
+    require(!i.step(true, text_of(other)), "the damaged file loaded");
+    shows(i, "Church.wav", "1 of 3 in Several");
+    require(!i.step() && !i.window().filter_refused.empty(), "stepped to 2.wav");
+    shows(i, "Church.wav", "1 of 3 in Several");
 }
 
 // Recent Filters keeps one path a line, and a pair or a folder is one path.

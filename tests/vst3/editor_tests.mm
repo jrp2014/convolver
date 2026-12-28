@@ -772,7 +772,8 @@ void window(const std::filesystem::path& picture) {
                 " / " + text(shown.descriptionField.toolTip));
 
     // PLUG-50: the file is now first under Recent in the Choose Filter menu
-    // (after its title, Choose File…, Try an Example (PLUG-45), Reload, the
+    // (after its title, Choose File…, EDGE-19's folder, Previous and Next, Try
+    // an Example (PLUG-45), Reload, the
     // automatic reload and what can be compared), and Reload, named for it, reads it
     // again.
     [shown updateFilterMenu];
@@ -781,7 +782,7 @@ void window(const std::filesystem::path& picture) {
     require(heading > 5 && menu.numberOfItems > heading + 1 &&
                 [menu itemWithTitle:@"Compare With Another Filter…"] &&
                 [menu.itemArray[1].title isEqualToString:@"Choose File…"] &&
-                menu.itemArray[2] == shown.tryItem &&
+                menu.itemArray[2] == shown.folderItem && menu.itemArray[5] == shown.tryItem &&
                 [[menu itemAtIndex:heading + 1].title hasPrefix:@"room.wav — "] &&
                 [[menu itemAtIndex:heading + 1].toolTip isEqualToString:@(file.c_str())] &&
                 [menu.itemArray.lastObject.title isEqualToString:@"Clear Recent Filters"],
@@ -3016,6 +3017,11 @@ void bringing_filters_in(const std::filesystem::path& picture) {
         require(item.enabled && item.action && item.target, says("a menu item that cannot be"));
         [NSApp sendAction:item.action to:item.target from:item];
     };
+    const auto click = [&](NSInteger segment) {
+        require([steps isEnabledForSegment:segment], says("an arrow that cannot be pressed"));
+        steps.selectedSegment = segment; // As a press leaves it.
+        [steps sendAction:steps.action to:steps.target];
+    };
     const auto places = [&] {
         [shown layoutSubtreeIfNeeded];
         return std::array{[steps convertRect:steps.bounds toView:shown],
@@ -3032,7 +3038,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
                 NSMaxX(at[0]) < NSMinX(at[1]) && NSWidth(at[0]) < 80 &&
                 note() == "Reloads when one.wav changes.",
             says("the buttons, " + std::to_string(NSWidth(at[0])) + " wide"));
-    press(true);
+    click(1);
     require(!shown.problemsArea.hidden &&
                 text(shown.problemHeadlineField.stringValue) == "Could not load “three.wav”." &&
                 name() == "one.wav",
@@ -3042,7 +3048,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
     require(name() == "two.wav" && note() == "4 of 4 in Reverbs" && shown.problemsArea.hidden &&
                 NSEqualRects(at[0], after[0]) && NSMinX(at[1]) == NSMinX(after[1]),
             says("past it"));
-    press(false);
+    click(0);
     press(false);
     require(name() == "one.wav" && note() == "1 of 4 in Reverbs · 1 skipped" &&
                 text(shown.watchNoteField.toolTip).find("other rate.wav: ") != std::string::npos,
@@ -3176,10 +3182,55 @@ void bringing_filters_in(const std::filesystem::path& picture) {
     require(name() == "Church.wav" && note() == "1 of 3 in Filters" && shown.problemsArea.hidden &&
                 list.hiddenOrHasHiddenAncestor && [steps isEnabledForSegment:1],
             says("Step Through Them"));
+
+    // While two are compared, a step replaces the one that plays.
+    [shown updateFilterMenu];
+    NSMenuItem* none = [menu itemWithTitle:@"Compare With No Filter"];
+    require(none.enabled && none.action, says("Compare With No Filter"));
+    [NSApp sendAction:none.action to:none.target from:none];
+    play(session.p, .25f, 40, 2);
+    [shown refresh];
+    const auto compared = [&] { return c.report()->comparison; };
+    require(compared().active && compared().sides[0].plays, says("two filters"));
+    const auto beside_it = compared().sides[1].title;
+    click(1);
+    play(session.p, .25f, 40, 2);
+    require(compared().active && compared().sides[0].title == "Hall.wav" &&
+                compared().sides[1].title == beside_it && !beside_it.empty(),
+            says("a step while comparing: " + compared().sides[0].title + ", " +
+                 compared().sides[1].title));
+
     // The window closed under a question: nothing is loaded.
     require(!choose_files({"Hall R.wav"}), says("one side, to close under"));
     answer("Use both files of this pair?", nil);
-    require(c.report()->filter_name == "Church.wav", "imports: loaded by a window that closed");
+    require(c.report()->filter_name == "Hall.wav", "imports: loaded by a window that closed");
+    // The host may close it, too, as it is told of a step. Nothing here holds
+    // the view then, only the window.
+    view = c.createView(ViewType::kEditor);
+    require(view &&
+                view->attached((__bridge void*)host.contentView, kPlatformTypeNSView) == kResultOk,
+            "imports: attach again");
+    __weak CONVOLVER_DIAGNOSTIC_VIEW* again = nil;
+    NSSegmentedControl* steps_again = nil;
+    @autoreleasepool {
+        CONVOLVER_DIAGNOSTIC_VIEW* next = find_view(host.contentView);
+        [next refresh];
+        again = next;
+        steps_again = next.stepButtons;
+    }
+    bool alive = false;
+    session.handler.on_dirty = [&] {
+        @autoreleasepool {
+            require(view->removed() == kResultOk, "imports: remove in a step");
+            view->release();
+        }
+        alive = again != nil;
+    };
+    steps_again.selectedSegment = 1;
+    [steps_again sendAction:steps_again.action to:steps_again.target];
+    require(!session.handler.on_dirty && alive &&
+                c.report()->filter_path == (filters / "Plate.wav").string(),
+            "imports: a step that closed the window");
     [host close];
     session.close();
     std::filesystem::remove_all(folder);

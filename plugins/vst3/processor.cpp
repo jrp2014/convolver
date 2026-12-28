@@ -1022,7 +1022,7 @@ bool Processor::install_chosen(const ChosenLoad& load, LoadAnswer& answer) {
     if (!chosen.state) {
         const auto& why = chosen.failure;
         if (step && why.message.empty()) {
-            core_.filter.stepped(std::move(chosen.request.step));
+            core_.filter.stepped(std::move(chosen.request));
             answer.nowhere = true;
             return false;
         }

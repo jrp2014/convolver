@@ -57,6 +57,7 @@ inline constexpr double after_choose = 10;
 // EDGE-19: Previous and Next, joined, between Choose Filter and the name.
 inline constexpr double before_steps = 8;
 inline constexpr double step_button = 26; // Each one's width.
+inline constexpr double least_name = 40;  // Beside them.
 inline constexpr double before_bypass = 14;
 // The body's, top to bottom: under the filter's description (one line,
 // its room kept while there is no filter, so the bar never moves), under
@@ -292,9 +293,10 @@ double least_height(const LeastParts& parts);
 
 // What of the top line a window has room for, from the parts' measured
 // widths (0: not shown) and the room inside its margins: Bypass always,
-// at the end; the status (with the filter's name before it) gives way
-// first, then Previous and Next (`steps`, their gap included, EDGE-19), then
-// Choose Filter, each back as the window widens. A host that
+// at the end; Previous and Next (`steps`, their gap included, EDGE-19) give
+// way first, to leave the filter's name layout::least_name, then the status
+// (with the name before it), then Choose Filter, each back as the window
+// widens. A host that
 // keeps the window narrower than layout::width never has it widened.
 struct TopLineFit {
     bool choose = false;

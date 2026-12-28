@@ -638,8 +638,8 @@ ChosenFile read_step(const StepStart& start, bool forward, const ChosenFileCheck
         if (into)
             refuse({.problem = start.from + ": none of its " + std::to_string(step.count) +
                                " filters suits the host",
-                    .cause = step.skipped.front().name + " is " + step.skipped.front().reason +
-                             (step.count > 1 ? ", for example." : "."),
+                    .cause = (step.count > 1 ? "For example, " : "") + step.skipped.front().name +
+                             ": " + step.skipped.front().reason + ".",
                     .fix = "Choose a folder with filters made for the host's sample rate and "
                            "channels."});
         none.request.step = std::move(step);

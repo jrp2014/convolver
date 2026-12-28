@@ -199,6 +199,10 @@ void run(const fs::path& dir) {
                 recent_files() == std::vector<std::string>{"/filters/d.cfg", "/filters/other.cfg",
                                                            "/filters/c.cfg", "/filters/a.cfg"},
             "two windows: " + joined(recent_files()));
+    // A run through another folder leaves the one before its entry.
+    require(remember_recent_step("/more/a.cfg", "/filters/d.cfg") &&
+                recent_files()[0] == "/more/a.cfg" && recent_files()[1] == "/filters/d.cfg",
+            "a step into another folder: " + joined(recent_files()));
     require(!remember_recent_step("", "/filters/d.cfg"), "a step to no file");
     // Nothing left beside the list from its replacement.
     std::size_t entries = 0;

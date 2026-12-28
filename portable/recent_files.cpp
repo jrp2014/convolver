@@ -189,7 +189,10 @@ bool remember_recent_step(const std::string& path, const std::string& last) noex
         return false;
     try {
         auto files = read_recent(true);
-        if (!last.empty() && !files.empty() && files.front() == last)
+        // A run stays in one folder: into another, it is a new one.
+        const bool goes_on = !last.empty() && detail::utf8_path(last).parent_path() ==
+                                                  detail::utf8_path(path).parent_path();
+        if (goes_on && !files.empty() && files.front() == last)
             files.erase(files.begin());
         else // Its one entry, wherever it is, unless this run has just added it.
             files = read_recent();
