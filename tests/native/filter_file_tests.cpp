@@ -15,6 +15,7 @@
 #include "filter_file.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_codec.hpp"
 #include "require.hpp"
 #include "sound_files.hpp"
 #include "temp_path.hpp"

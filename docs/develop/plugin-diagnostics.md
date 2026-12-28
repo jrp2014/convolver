@@ -246,11 +246,14 @@ format.
   failure records use the same parts; the adapters log them on one line
   (`advice_line()`), so `host_log()` and the LV2 log only join any other
   lines with " / ".
-  `encode_report()` gives the whole report as bytes for a format's
-  transport, which `decode_report()` reads back whole or not at all
-  (PLUG-39 step 5: one codec, so no window parses text lines back),
-  `report_text()` gives it as plain text, and `diagnostics_text()` adds
-  the output meters (`meters_text()`, PLUG-10, below) and
+  `encode_report()` in
+  [`host_report_codec.hpp`](../../portable/host_report_codec.hpp) gives the
+  whole report as bytes for a format's transport, which `decode_report()`
+  reads back whole or not at all (PLUG-39 step 5: one codec, so no window
+  parses text lines back). In
+  [`host_report_text.hpp`](../../portable/host_report_text.hpp),
+  `report_text()` gives it as plain text, and `diagnostics_text()` adds the
+  output meters (`meters_text()`, PLUG-10, below) and
   this instance's recent log lines (`host_log_recent()`, at most the last
   64 KiB of the file). Built on the control side; reading the log happens
   only when diagnostics are asked for. Audio Unit (AU-6): global custom

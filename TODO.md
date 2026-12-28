@@ -90,7 +90,6 @@ Fitted alongside the phases above without resuming cosmetic deduplication
 
 | Item | What remains | Waits for / note |
 | --- | --- | --- |
-| **PLUG-104** | Split `host_report.cpp` (assembly, codec, text) | A genuine boundary fix from the 19 December review |
 | **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
 | **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31** | Passive flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`) | Close at the end of March 2027 if none recurs with its new diagnostics |
 
@@ -314,9 +313,6 @@ Remaining genuine boundary and lifetime items from the
 (cosmetic deduplication is frozen after #857 to #866, jrp, 26 December 2026),
 plus active CI checks and passive flake watches.
 
-- [ ] **PLUG-104 — Report assembly, codec and text apart.** Separate
-  `host_report.cpp`'s report assembly, Audio Unit byte codec and text
-  formatting with audio, state and messages unchanged.
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Compare
   macOS runner-minutes and post-merge platform failures after a few weeks
   under CI-84 (from 6 December 2026) so jrp can keep, widen or drop the scope.

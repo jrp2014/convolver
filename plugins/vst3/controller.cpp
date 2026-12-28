@@ -3,6 +3,7 @@
 #include "editor.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
+#include "host_report_text.hpp"
 #include "pluginterfaces/base/ibstream.h"
 #include "processor.hpp"
 #include "text.hpp"

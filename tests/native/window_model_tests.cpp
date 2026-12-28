@@ -7,6 +7,7 @@
 #include "convolver/host.hpp"
 #include "file_stamp.hpp"
 #include "host_report.hpp"
+#include "host_report_text.hpp"
 #include "require.hpp"
 #include "temp_path.hpp"
 #include "window_model.hpp"

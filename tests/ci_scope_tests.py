@@ -1936,6 +1936,7 @@ class CarryForward(unittest.TestCase):
             ['plugins/editor/mac/setting_rows.mm'],
             ['portable/window_model.cpp'],
             ['portable/host_report.cpp'],
+            ['portable/host_report_codec.cpp'],
             ['portable/config_parse.cpp'],
             # CI-122: native tests the AU suite does not build.
             ['tests/native/fft_tests.cpp'],

@@ -622,7 +622,7 @@ chosen by jrp on 18 November 2026):
   which the state decoder's call to `validate_configuration()` brings in, and
   the `.vstpreset` reader (`presets.cpp`, with the plug-in identities it
   includes and the host code its object file brings in: `host.cpp`,
-  `host_log.cpp`, `host_report.cpp`, `host_processor.cpp` and the figure cache),
+  `host_log.cpp`, `host_report_text.cpp`, `host_processor.cpp` and the figure cache),
   which the filter changes' harness (ROBUST-1) drives directly;
 - the build configuration: the top-level `CMakeLists.txt` and `cmake/`;
 - the fuzz workflow itself.

@@ -7,6 +7,7 @@
 #include "convolver_sdk.hpp"
 #include "editor.hpp"
 #include "host_log.hpp"
+#include "host_report_text.hpp"
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/vst/ivstattributes.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
