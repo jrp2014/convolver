@@ -985,6 +985,63 @@ void compared_routing() {
     require(c.heard == "Now and Before have the same routes and impulse responses." &&
                 c.routing.cells[1][1] == "Path 2",
             c.heard);
+
+    // The same sound 10 ms later, in a file as long.
+    const auto after = [&](int milliseconds) {
+        std::vector<float> taps(8192);
+        taps[static_cast<std::size_t>(rate / 1000 * milliseconds)] = 0.5f;
+        return two(1, std::move(taps), false);
+    };
+    const auto early = after(10), late = after(20);
+    s.response = &late;
+    s.other_response = &early;
+    c = response_content(s, ch);
+    require(c.routing.cells[0][0] == "Path 1" && c.routing.cells[1][1] == "\u2260 Path 2" &&
+                c.summary.starts_with("Where Now and Before differ:\n"
+                                      "In 2 to Out 2: another impulse response, path 2\n"),
+            "an impulse response that starts later: " + c.heard);
+
+    // A quieter sound between two equal ones, moved: the same length, level,
+    // start and magnitude, since each is the other backwards.
+    const auto between = [&](int milliseconds) {
+        std::vector<float> taps(static_cast<std::size_t>(rate / 1000 * 300 + 1));
+        taps.front() = taps.back() = 0.5f;
+        taps[static_cast<std::size_t>(rate / 1000 * milliseconds)] = 0.25f;
+        return two(1, std::move(taps), false);
+    };
+    const auto sooner = between(100), later = between(200);
+    s.response = &later;
+    s.other_response = &sooner;
+    c = response_content(s, ch);
+    require(c.routing.cells[1][1] == "\u2260 Path 2", "a sound moved long after the first");
+
+    // More pairs than are analysed: nothing is said of the rest.
+    const auto matrix = [](std::size_t first_input, float last_tap) {
+        Configuration m;
+        m.sample_rate = rate;
+        m.input_channels = m.output_channels = 9;
+        for (std::size_t in = first_input; in < 9; ++in) {
+            m.paths.push_back({{in == 8 ? last_tap : 1}, {{in, 1}}, {}});
+            for (std::size_t out = 0; out < 9; ++out)
+                m.paths.back().outputs.push_back({out, 1});
+        }
+        return analyse_response(m);
+    };
+    const auto whole = matrix(0, 1), last_differs = matrix(0, 0.5f), no_first = matrix(1, 1);
+    s.response = &whole;
+    s.other_response = &last_differs;
+    c = response_content(s, ch);
+    require(
+        c.heard.ends_with("Now and Before have the same routes and impulse responses in the pairs "
+                          "analysed; the others are not compared."),
+        c.heard);
+    s.other_response = &no_first;
+    c = response_content(s, ch);
+    require(c.heard.ends_with("\u2260 marks the routes where Now and Before differ in the pairs "
+                              "analysed; the others are not compared.") &&
+                c.routing.cells[0][8] == "\u2260 Path 1" && c.routing.cells[7][0] == "Path 8" &&
+                c.routing.cells[7][1].empty() && c.routing.cells[8][0].empty(),
+            "pairs only one analysis reached: " + c.heard + c.routing.cells[7][1]);
 }
 
 // The words and the figures behind them, on levels written out by hand.

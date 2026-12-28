@@ -244,7 +244,7 @@ the processor time of one. Keep an instance on each track when you need a
 separate reverb for each track (to print stems, say), automation of the
 reverb for each track, a different filter for each track, or further
 processing of each track's reverb: each instance costs its own processor
-time ([limits](limits.md#filter-length-channels-and-processor-load)).
+time ([processor load](supported-workloads.md)).
 
 ## Latency and tail
 
@@ -256,15 +256,13 @@ correction) still plays, as it would in any convolver. The [Latency setting](#se
 can add one, from 64 to 4096 samples, and the plug-in reports it so the host
 can line the audio up.
 
-Zero added delay costs some processor time. On the maintainer's Apple M5 Max
-(0.22.17 built with PFFFT, November 2026), Latency 256 used about 30 to
-40% less processor time than Latency 0 for room correction and crossovers,
-and up to about 20% less for 30- and 60-second reverbs, whose cost is
-mostly in their tail. These filters cost little either way (under 3% of
-one core at Latency 0), so
-the difference matters only when the processor is busy. Other machines
-and filters give other figures
-([processor load](limits.md#latency-and-processor-time)). Keep 0 when you play, sing or monitor through the plug-in, where
+Zero added delay costs some processor time. Latency 256 used about a fifth
+to a third less than Latency 0 for room correction and crossovers, and up to
+18% less for reverbs of 30 seconds and more, whose cost is mostly in their
+tail ([measurements](supported-workloads.md#latency-and-processor-time)).
+These filters cost little either way, so the difference matters only when the
+processor is busy.
+Keep 0 when you play, sing or monitor through the plug-in, where
 any delay is heard. When you only play back recorded tracks and need the
 processor time, a larger Latency can save some. The host's delay
 compensation then keeps the tracks lined up, but it cannot remove the delay

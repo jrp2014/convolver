@@ -880,6 +880,8 @@ class Runner {
             int want_status = 1;
             if (!m.jobs.empty() && m.jobs.back().generation == m.requests)
                 want_status = 3;
+            else if (m.activation_failure && !m.load_failure)
+                want_status = 5; // Kept, unsuited, with nothing refused since (LV2-12).
             else if (want || m.failed)
                 want_status = 2;
             else if (m.filter)
