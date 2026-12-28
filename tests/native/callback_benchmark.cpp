@@ -10,7 +10,9 @@
 // leave it; processing should cost the same either way. PERF-35: --layout
 // each plays one mono filter on every channel, as a host does for a mono
 // filter on a wider track, and prepared_mib is the heap the processor holds
-// after preparation where the platform reports it (glibc, macOS).
+// after preparation where the platform reports it (glibc, macOS). EDGE-5: the
+// state scenario encodes what a project would save for the filter and gives
+// its size, in a run of its own so that no other run's peak memory holds it.
 #include "convolver/engine.hpp"
 #include "convolver/host.hpp"
 #include "convolver/io.hpp"
@@ -58,7 +60,7 @@ struct Options {
     double seconds = 2;
 };
 const char* usage =
-    "usage: convolver_callback_benchmark [--scenario warm|startup|reset|replace|load]\n"
+    "usage: convolver_callback_benchmark [--scenario warm|startup|reset|replace|load|state]\n"
     "  [--taps N] [--inputs N] [--outputs N] [--layout diagonal|matrix|crossover|each]\n"
     "  [--block B] [--callback FRAMES] [--seconds S] [--filter noise|decaying]\n"
     "  [--thread-denormals gradual|flush]\n"
@@ -67,6 +69,7 @@ const char* usage =
     "the callbacks after it. Each costly-moment scenario times the callbacks that cover\n"
     "the filter length plus two blocks, repeated for the given seconds. load: decode a\n"
     "crossover whose paths each name a channel of one outputs-channel WAV file.\n"
+    "state: the size in bytes of the plug-in state that saves the filter.\n"
     "each: one mono filter on every channel (inputs and outputs equal).\n"
     "decaying: noise fading at 35 dB a second. --thread-denormals: the calling thread's\n"
     "subnormal mode while it runs (gradual: IEEE gradual underflow, the default; flush: flush "
@@ -256,6 +259,19 @@ int main(int argc, char** argv) {
             std::filesystem::remove_all(dir);
             // ns_per_frame here is per decoded path tap; p50..max are whole loads.
             report(o, paths, loads, 0, 0, repetitions, 0);
+            return 0;
+        }
+        if (o.scenario == "state") {
+            convolver::HostState state;
+            state.configuration = configuration(o, .02f);
+            state.settings = convolver::HostSettings{};
+            // Encoded where it fits, so the size is that of real bytes; the
+            // command line alone plays a filter whose state is too large.
+            const auto size = convolver::encoded_host_state_size(state);
+            const bool fits = size <= convolver::max_host_state_bytes;
+            std::cout << "state_bytes,fits\n"
+                      << (fits ? convolver::encode_host_state(state).size() : size) << ',' << fits
+                      << '\n';
             return 0;
         }
         // Built once, outside the timed preparation, as an adapter's
