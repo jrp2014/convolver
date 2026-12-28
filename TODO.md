@@ -56,13 +56,16 @@ below that needs no outside person is attempted this week. The groups that
 share the macOS and Windows windows no longer wait for each other's merge:
 they are built in their order on one branch and reach jrp as
 [one pull request a day](docs/develop/workflow.md#full-ci-runs), and window
-work from the decisions joins the same queue. jrp answers the
-[decision groups](#decisions-that-start-the-next-groups) in one sitting and
-merges in rounds. A group whose design he has not agreed by the evening of
+work from the decisions joins the same queue. jrp has answered the
+[decision groups](#decisions-that-start-the-next-groups) and merges in
+rounds. A group whose design he has not agreed by the evening of
 Thursday 31 December, or whose build is not in review by the evening of
 Friday 1 January, moves to the following week. One release follows at the
 weekend, and its smoke test shares jrp's sittings with the
-[checks by a person](#checks-by-a-person).
+[checks by a person](#checks-by-a-person). That release leaves out the filter
+banks and the three new settings (Match loudness, Width and Report filter
+delay), which make the next feature release
+([decision](docs/project/decisions.md#releases)).
 
 ### Groups that can be built unattended
 
@@ -70,12 +73,9 @@ These need no decision, host or hardware to build. jrp still merges each,
 and what only a person can check afterwards joins the
 [checks by a person](#checks-by-a-person).
 
-**Side by side:** these touch different files, so they can run at once.
-
-| Group | Items | What is taken together | Starts |
-| --- | --- | --- | --- |
-| Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
-| Gain in JUCE hosts | **VST3-54** | Whether a real host's automation meets it, then the fix or the limit in the guide | Now |
+**Side by side:** nothing waits here. The groups jrp has
+[decided](#decisions-that-start-the-next-groups) are built side by side
+where they touch different files.
 
 **One after another:** these share the macOS and Windows windows, where only
 one pull request is open at a time (jrp, 24 December 2026).
@@ -89,17 +89,18 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 ### Decisions that start the next groups
 
-Each row is one question to jrp, or a few that belong together because one
-answer settles the saved settings, the window and the guide for all of them.
+jrp has answered every row ([decisions](docs/project/decisions.md)). Each
+group is its own pull request; a new setting is built once its one-page
+design is agreed.
 
-| Group | Items | What jrp decides |
+| Group | Items | What jrp decided |
 | --- | --- | --- |
-| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Designed. The size limits come from measurements he confirms; best started once the pair has been heard in a real host |
-| Reverb controls | **EDGE-14**, **EDGE-6**, **EDGE-26** | Which of loudness matching, shaping and width to offer, with their parameter IDs, ranges and saving, so that saved projects change once |
-| Bringing filters in | **EDGE-19**, **EDGE-12** | Which imports to build and what the window writes; how a filter above 64 MiB is stored |
-| A filter's own delay | **EDGE-13** | Whether to report it to the host, and for which filters |
-| Command line and evidence | **EDGE-22**, **EDGE-5** | The form of the tool that combines filters; which measured claims the guides make |
-| How far Linux and LV2 go | **EDGE-20** (full Linux panel), **LV2-12** | Whether the Linux window stays compact ([proposal](docs/project/plans/2026-12-22-linux-plugin-window.md#a-compact-window-as-the-stopping-point)); whether LV2's status port gains Mismatch |
+| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Built now, as designed, before the pair has been heard in a real host. The size limits come from measurements he confirms. Released after the weekend's release |
+| Reverb controls | **EDGE-14**, **EDGE-26** | Match loudness and stereo width are offered, each designed first. Released after the weekend's release |
+| Reverb shaping | **EDGE-6** | Waits for the week of 4 January 2027, with pictures of the window agreed first |
+| Bringing filters in | **EDGE-19** | Three imports: stepping through a folder's files, a left and a right file as one true-stereo filter, and a folder of rates as one list; kept in the saved state, with nothing written beside the files |
+| A filter's own delay | **EDGE-13** | Reported to the host by one tick box, off by default, for filters whose paths share one linear-phase delay. Released after the weekend's release |
+| Command line and evidence | **EDGE-22**, **EDGE-5** | A new `--combine` mode of `convolver` writes a new `.cfg` with one WAV beside it; the guides make two measured claims, and the timings beside other open-source convolvers wait |
 
 ### Checks by a person
 
@@ -125,11 +126,10 @@ groups that are ready together:
 1. The independent newcomer walkthrough (REL-3) and the host checks.
 2. Filter banks: the pair, then blind comparison, then three to eight
    (EDGE-4, VST3-2).
-3. Filters above the saved-state limit (EDGE-12).
-4. The Outputs panel (EDGE-20), then the Response display (EDGE-2).
-5. Browsing and importing impulse responses (EDGE-19).
-6. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5, EDGE-22 and EDGE-21.
-7. Held platform work (HOST-2, LV2-12).
+3. The Outputs panel (EDGE-20), then the Response display (EDGE-2).
+4. Browsing and importing impulse responses (EDGE-19).
+5. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5, EDGE-22 and EDGE-21.
+6. Held platform work (HOST-2).
 
 Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 
@@ -145,7 +145,7 @@ Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 <a id="parked"></a>
 
 Parked, dormant, unrequested and conditional items have moved to
-[deferred items](docs/project/deferred.md) (48 items, including FFMPEG-2 to
+[deferred items](docs/project/deferred.md) (49 items, including FFMPEG-2 to
 FFMPEG-5, HOST-3, IO-2, REL-42, REL-59, API-5, CI-91, CI-112 and the
 conditional PERF/EDGE optimisation studies).
 
@@ -204,19 +204,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
-- [ ] **VST3-54 — A Gain change lost in a JUCE host when Status changes.**
-  Found by pluginval 1.0.4 with `--randomise --random-seed 0x6a2c5a9`, with or
-  without the window: `Plugin state restoration` says Gain was not restored,
-  in most runs, because the host shows a Gain that the plug-in is not playing.
-  **Cause shown:** it needs Convolver's `restartComponent(kParamValuesChanged)`,
-  made when Status changes; with that call ignored in pluginval it passed 18
-  of 18 runs. JUCE 8.0.3 reads every value again on that call, but passes a
-  change made off its main thread to the controller up to 1/60 s late, so it
-  takes the old Gain back. Not known: whether a real JUCE host's automation
-  meets this, and whether Convolver should ask for less. (Seed 0x1818499 fails
-  the same check for a reason of pluginval's own; the SDK's `adelay` sample
-  does too.) **Done when** the host and the plug-in agree on that seed, or the
-  reason it stays is a documented limitation.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
   Its Gain part (Manual takes over the calculated gain, and a file that is far
@@ -287,12 +274,6 @@ and preserves its
 - [ ] **VST3-2 — Switch filters from the host without an editor.** Program
   list (`IUnitInfo`, `IProgramListData`) named Filter Bank over the Filter
   Slot parameter, paired with EDGE-4.
-- [ ] **EDGE-12 — Filters larger than the saved-state limit and compact
-  packing.** Compact lossless or narrow-width sample encoding in CNVS 7 so
-  multi-rate lists and filter banks fit comfortably under 64 MiB, plus
-  storage for filters above the limit if needed. The packing is built, and
-  the plug-ins use it for what would not fit otherwise. **Remains:** storage
-  above the limit needs jrp's decision.
 - [ ] **EDGE-20 — An Outputs panel: mute, solo, trim, delay, polarity and
   meters.** Per-output controls after the filter (ramped, tweeter-safe,
   allocation-free, tested against an independent computation) paired with
@@ -301,9 +282,8 @@ and preserves its
   words, **Reset All Alignment…** and the box
   ([design](docs/project/plans/2026-12-26-outputs-panel.md)). **Save Aligned
   Copy…** writes the settings into a new `.cfg`, on macOS and Windows.
-  **Remains:** an input peak/clip indicator and the full panel in the
-  Linux window (with step 5 of its
-  [plan](docs/project/plans/2026-12-22-linux-plugin-window.md#steps)).
+  **Remains:** an input peak/clip indicator. The full panel in the Linux
+  window is parked ([EDGE-28](docs/project/deferred.md#parked-platform-and-format-work)).
 - [ ] **EDGE-2 — Finish the filter display.** `--inspect --response` and
   both windows' Response views are built. **Remains:** Speakers beside
   Response where both fit (decision 21), multi-speaker annotations in wider
@@ -314,28 +294,32 @@ and preserves its
   dialogs, plus dropping split true-stereo pairs (`_L`/`_R`), `left.wav`/
   `right.wav` pairs or folders of rates onto the window without writing a
   `.cfg` or list (asking before guessing ambiguous layouts and warning before
-  applying a single channel file to stereo). Needs jrp's decision on scope.
+  applying a single channel file to stereo). The result is kept in the saved
+  state, with no conversion to another rate and no export.
 - [ ] **EDGE-13 — Report a filter's own delay, as an option.** Opt-in
-  filter delay added to reported latency with matching dry delay; needs jrp's
-  decision.
+  filter delay added to reported latency with matching dry delay: one tick
+  box, off by default, for filters whose paths share one linear-phase delay,
+  with no typed delay yet.
 - [ ] **EDGE-14 — Match the loudness of a reverb response, as an option.**
   Opt-in fixed K-weighted load-time gain, rate-invariant, leaving `.cfg`
-  filters unchanged; needs jrp's decision on ID and saving.
+  filters unchanged. Its design, agreed before it is built, says whether it
+  is a tick box or a fourth Gain mode.
 - [ ] **EDGE-6 — A reverb's pre-delay, start, length, fades and Mix Lock.**
   Load-time IR shaping matching an independent computation and bit-identical
-  at defaults, plus optional Mix Lock across presets; needs jrp's decision on
-  parameter IDs.
+  at defaults, plus optional Mix Lock across presets. Waits for the week of
+  4 January 2027, with pictures of the window agreed first.
 - [ ] **EDGE-26 — Optional stereo width for reverb.** Wet-only stereo width
-  with true-stereo mapping, click-free changes and neutral passthrough; needs
-  jrp's decision on range and saved settings.
-- [ ] **EDGE-5 — Publish the workloads and the evidence.** Publish PERF-3
-  workloads beside open-source convolvers (including real-world BruteFIR
-  comparisons) and a `--compare` null test in `docs/use/`, with jrp's
-  approval.
+  with true-stereo mapping, click-free changes and neutral passthrough. Its
+  design, agreed before it is built, gives the range and the saved form.
+- [ ] **EDGE-5 — Publish the workloads and the evidence.** The user guides
+  have a `--compare` null test anyone can run and the supported plug-in
+  workloads on named machines. **Remains:** the supported workloads timed
+  beside open-source convolvers (real-world BruteFIR comparisons included),
+  on the same machines; it waits.
 - [ ] **EDGE-22 — Combine filters offline.** Cascade filters in series into
   one equivalent filter or configuration, verified against double-precision
-  reference convolution; needs jrp's decision on the tool's form and what it
-  writes. Also keep `convolver-preset` (whole-list embedding) and
+  reference convolution: a new `--combine` mode of `convolver` writes a new
+  `.cfg` with one WAV beside it, never over an input. Also keep `convolver-preset` (whole-list embedding) and
   `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
   The experimental `convolver-stream` loads filters, compares two of them and
@@ -356,10 +340,6 @@ and in [load timing](docs/develop/load-timing.md).
 - [ ] **HOST-2 — CLAP plug-in adapter.** Held in draft (#766) until EDGE-4
   and EDGE-20 land, then carried through windows, packages and REAPER checks
   ([CLAP plan](docs/project/plans/2026-12-21-clap-adapter.md)).
-- [ ] **LV2-12 — Mismatch on the LV2 status port.** Decide whether to add a
-  sixth value (`Mismatch`) to the LV2 status port, which today reports
-  `Load failed` for a kept mismatched filter
-  ([LV2 ports](docs/use/plugin-lv2.md#lv2-ports)).
 
 ## Engineering hygiene and CI watches
 
@@ -420,6 +400,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | A preset from `convolver-preset`, or state moved between formats, carries the filter, not the settings | None | [Settings](docs/use/plugin-settings.md#settings) |
 | Changing the Audio Unit's or LV2's Latency while playing leaves a gap and cuts a tail | None | [Latency and tail](docs/use/plugin-settings.md#latency-and-tail) |
 | Closing LV2 in a JUCE-based host can still let queued work reach the freed instance | Upstream (JUCE) | [Format notes](docs/develop/plugin-contract.md#format-notes) |
+| In a host built on JUCE, VST3's Gain can stay at an earlier value when Status changes just as automation ends | Upstream (JUCE) | [Hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce) |
 | Bypass, and Mix below 100%, send unfiltered sound through a crossover that sums its inputs into every output, or a filter that feeds each driver from its own input: the filter alone does not show that it protects a driver. **Never play unfiltered sound** stops both, but LV2, which has no window, cannot tick it | LV2-6 | [The tick box](docs/use/crossovers-and-bypass.md#never-play-unfiltered-sound) |
 | On Linux, and in LV2, each speaker's mute, trim, delay and polarity play as a project or preset holds them, but nothing there can change one; the VST3 window on Linux lists them and can clear them all | EDGE-20 (Linux window), LV2-6 | [Line up speakers while listening](docs/use/line-up-speakers.md) |
 | In LV2, which has no window, two filters to compare play as a project or preset holds them, but nothing there switches between them | LV2-6, VST3-2 (host switching) | [Compare two filters by ear](docs/use/compare-two-filters.md) |
@@ -438,7 +419,7 @@ detail; change one only for an explicit need, with compatibility tests.
 | Core processing takes interleaved float buffers that must not overlap | None | [Engine API](docs/develop/library.md#engine-api) |
 | Latency and filter replacement are not instantaneous | None | [Replacement](docs/develop/plugin-contract.md#replacement-and-threads) |
 | Callback safety depends on the thread contract | None | [Invariants](docs/develop/architecture.md#invariants-to-preserve) |
-| Resource limits cap channels, paths, delays, text, IRs and state | EDGE-12 | [Core limits](docs/develop/library.md#resource-limits) |
+| Resource limits cap channels, paths, delays, text, IRs and state | None | [Core limits](docs/develop/library.md#resource-limits) |
 | The configuration format is not identical across consumers | CFG-1 | [What Convolver accepts](docs/use/other-programs.md#what-convolver-accepts) |
 | Path portability checks are partial | None | [Check that a configuration will travel](docs/use/other-programs.md#check-that-a-configuration-will-travel) |
 | Output formats are limited; speaker labels in WAV and RF64 only; no FLAC or Ogg in the packages | IO-1 | [Output formats](docs/use/command-line-formats.md#output-formats) |
@@ -470,6 +451,22 @@ request's [change fragment](changes/README.md), and the lines of items
 finished since the last fold are still there
 ([change fragments](docs/develop/workflow.md#change-fragments)).
 
+- [x] **EDGE-12 — Filters larger than the saved-state limit and compact
+  packing.** 28 December 2026: the packing is built and the plug-ins use it
+  for what would not fit otherwise; the 64 MiB limit and its refusal stay
+  ([when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit)).
+- [x] **DOC-114 — Record the decisions that start the rest of the list.**
+  28 December 2026 ([decisions](docs/project/decisions.md)).
+- [x] **LV2-12 — Mismatch on the LV2 status port.** 28 December 2026
+  ([LV2 ports](docs/use/plugin-lv2.md#lv2-ports)).
+- [x] **VST3-54 — A Gain change lost in a JUCE host when Status changes.**
+  28 December 2026: the cause is JUCE's, shown in 8.0.3 and 9.0.7, and it
+  stays as a documented limitation
+  ([hosts built on JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce)).
+- [x] **TEST-32 — pluginval's editor tests on Linux.** 28 December 2026: they
+  run in CI's Linux window job with the Qt 6 and the GTK 4 program, and
+  found no fault in the window
+  ([pluginval](docs/develop/plugin-testing.md#pluginval)).
 - [x] **DOC-113 — Pull requests leave TODO.md alone, merges go in rounds and
   the windows take one pull request a day.** 28 December 2026
   ([recording progress](docs/develop/workflow.md#recording-progress-in-todo)).
