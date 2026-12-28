@@ -70,6 +70,9 @@ std::string told(Window& w, bool bypassed) {
     auto r = host_report(w.filter(), f);
     require(r.comparison.blind && r.filter_files.empty() && r.filter_path.empty(),
             "a file to watch or reload");
+    require(!r.step.position && r.list.empty() && r.step_refused == step_refusal(w.filter()) &&
+                r.step_refused.starts_with("A blind comparison is going on. "),
+            "a step through the folder: " + r.step_refused);
     require(view::comparison_items(r).empty(), "a menu item");
     r.filter_identity.clear();
     r.filter_saved_name.clear();

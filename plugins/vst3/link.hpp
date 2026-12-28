@@ -95,6 +95,9 @@ struct LoadAnswer {
     // PLUG-119: the file is far too loud for the default Gain, so Gain mode
     // is Estimated now (HostInstance::LoudFile).
     bool turned_down = false;
+    // EDGE-19: a step with no other filter to go to, or not allowed now:
+    // nothing changed, and the report says why.
+    bool nowhere = false;
 };
 
 // EDGE-4: what came of an edit of the filters compared: why it was refused, or

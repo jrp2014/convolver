@@ -14,7 +14,7 @@ namespace {
 // same order by the two classes below, so the encoding cannot drift from
 // the decoding. Numbers are 8 bytes, least significant first; a text is its
 // length then its bytes; a list is its count then its items.
-constexpr std::uint64_t report_encoding = 13; // The first number; bump on any change.
+constexpr std::uint64_t report_encoding = 14; // The first number; bump on any change.
 
 class ReportWriter {
   public:
@@ -98,6 +98,28 @@ class ReportWriter {
             number(c);
         flag(o.never_unfiltered.has_value());
         return flag(o.never_unfiltered.value_or(false));
+    }
+    bool step(const HostStep& s) {
+        number(s.position);
+        number(s.count);
+        text(s.folder);
+        number(s.skipped.size());
+        for (const auto& k : s.skipped) {
+            text(k.name);
+            text(k.reason);
+        }
+        return flag(s.chosen);
+    }
+    bool rows(const std::vector<HostListRow>& list) {
+        number(list.size());
+        for (const auto& r : list) {
+            text(r.file);
+            text(r.rate);
+            text(r.channels);
+            text(r.length);
+            flag(r.plays);
+        }
+        return true;
     }
     bool pairs(const std::vector<std::pair<std::string, std::string>>& list) {
         number(list.size());
@@ -239,6 +261,28 @@ class ReportReader {
             o.never_unfiltered = on;
         return true;
     }
+    bool step(HostStep& s) {
+        std::uint64_t position = 0, total = 0, n = 0;
+        if (!number(position) || !number(total) || position > total ||
+            !std::in_range<std::size_t>(total) || !text(s.folder) || !count(n, 2 * 8))
+            return false;
+        s.position = static_cast<std::size_t>(position);
+        s.count = static_cast<std::size_t>(total);
+        s.skipped.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(s.skipped,
+                                   [&](auto& k) { return text(k.name) && text(k.reason); }) &&
+               flag(s.chosen);
+    }
+    bool rows(std::vector<HostListRow>& list) {
+        std::uint64_t n = 0;
+        if (!count(n, 5 * 8)) // Four lengths and a flag.
+            return false;
+        list.assign(static_cast<std::size_t>(n), {});
+        return std::ranges::all_of(list, [&](HostListRow& r) {
+            return text(r.file) && text(r.rate) && text(r.channels) && text(r.length) &&
+                   flag(r.plays);
+        });
+    }
     bool pairs(std::vector<std::pair<std::string, std::string>>& list) {
         std::uint64_t n = 0;
         if (!count(n, 2 * 8)) // Two lengths.
@@ -292,14 +336,16 @@ template <class Io, class Report> bool report_io(Io& io, Report& r) {
            io.number(r.filter_request) && io.number(r.filter_watched) &&
            io.stamps(r.filter_stamps) &&
            (r.filter_stamps.empty() || r.filter_stamps.size() == r.filter_files.size()) &&
-           io.facts(r.audio) && io.text(r.settings) && io.rate(r.sample_rate) &&
-           io.flag(r.latency_waits) && io.flag(r.latency_next_start) && io.text(r.mix_note) &&
-           io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) && io.text(r.gain_note) &&
-           io.text(r.gain_played) && io.decibels(r.gain_played_db) && io.pairs(r.reference) &&
-           io.outputs(r.outputs) && io.speakers(r.speaker_settings) && io.text(r.outputs_note) &&
-           comparison_io(io, r.comparison) && io.decibels(r.manual_gain_db) &&
-           io.text(r.log_path) && io.flag(r.log_written) && io.status(r.playback_status) &&
-           io.text(r.refusal_advice);
+           io.step(r.step) && io.text(r.step_refused) && io.rows(r.list) &&
+           io.number(r.list_rates) && io.text(r.several_filters) && io.number(r.host_inputs) &&
+           io.number(r.host_outputs) && io.facts(r.audio) && io.text(r.settings) &&
+           io.rate(r.sample_rate) && io.flag(r.latency_waits) && io.flag(r.latency_next_start) &&
+           io.text(r.mix_note) && io.text(r.bypass_silence) && io.mode(r.reported_gain_mode) &&
+           io.text(r.gain_note) && io.text(r.gain_played) && io.decibels(r.gain_played_db) &&
+           io.pairs(r.reference) && io.outputs(r.outputs) && io.speakers(r.speaker_settings) &&
+           io.text(r.outputs_note) && comparison_io(io, r.comparison) &&
+           io.decibels(r.manual_gain_db) && io.text(r.log_path) && io.flag(r.log_written) &&
+           io.status(r.playback_status) && io.text(r.refusal_advice);
 }
 } // namespace
 

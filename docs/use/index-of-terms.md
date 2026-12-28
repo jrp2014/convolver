@@ -52,6 +52,7 @@ of their own.
 | FFT library | [FFT libraries](processing.md#fft-libraries) |
 | `fft-plan`, `fft-time-limit`, `fft-wisdom` | [FFTW plan tuning](command-line-fft-tuning.md) |
 | FLAC and Ogg | [FLAC and Ogg](command-line-formats.md#flac-and-ogg) |
+| Folder of sample rates | [A folder of sample rates](plugin-filters.md#a-folder-of-sample-rates) |
 | Gain, `gain-db` | [Gain and attenuation](command-line.md#gain-and-attenuation), [plug-in settings](plugin-settings.md#settings) |
 | Gain above 1 in a route | [A gain above 1](configuration-examples.md#a-gain-above-1) |
 | Gain mode | [Gain mode](plugin-settings.md#gain-mode), [choosing Manual](plugin-settings.md#choosing-manual-in-the-window) |
@@ -65,6 +66,7 @@ of their own.
 | `json`, JSON report | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | `keep-latency` | [File rendering](command-line.md#file-rendering) |
 | Latency | [Latency and tail](plugin-settings.md#latency-and-tail), [latency and processor time](processing.md#latency-and-processor-time) |
+| Left and right IR files | [A left and a right file](plugin-filters.md#a-left-and-a-right-file) |
 | Limits | [Limits](command-line.md#limits), [what Convolver does not do](limits.md) |
 | Linux, the plug-in window on | [On Linux](plugin-window.md#on-linux), [what it needs](install.md#linux) |
 | LV2 | [The LV2 plug-in](plugin-lv2.md) |
@@ -92,6 +94,7 @@ of their own.
 | PipeWire, `pipewire-config` | [System-wide filtering with PipeWire](pipewire.md), [PipeWire configuration](command-line.md#pipewire-configuration) |
 | Polarity | [Route numbers](configuration.md#route-numbers-combine-a-channel-and-a-gain), [invert one channel's polarity](configuration-examples.md#invert-one-channels-polarity), [in the window](line-up-speakers.md#2-set-level-time-and-polarity) |
 | Precision | [Precision](processing.md#precision), [test that the output is correct](null-test.md) |
+| Previous and Next | [Stepping through a folder](plugin-filters.md#stepping-through-a-folder) |
 | Preset | [Plug-in presets](presets.md), [preset folders](presets.md#preset-folders) |
 | `profile`, `portable-paths` | [Check that a configuration will travel](other-programs.md#check-that-a-configuration-will-travel) |
 | Projects from earlier versions | [Projects from earlier versions](plugins.md#projects-from-earlier-versions) |

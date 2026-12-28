@@ -72,9 +72,9 @@ on the system's text size, not on what the window shows. A host that keeps
 the window smaller than that still lets you reach everything: the window
 scrolls under the top line, and sideways when it is narrower, with Bypass
 always in view. REAPER on Windows does otherwise: it puts
-[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, then the status
-(which the problems area also gives), then Choose Filter make way for
-Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
+[scroll bars of its own](plugin-hosts.md#reaper) around the window. In a very narrow window the filter's name, the **Previous**
+and **Next** arrows (the menu has them too), then the status (which the
+problems area also gives), then Choose Filter make way for Bypass, and come back as the window widens. A size the host or the screen limits the window to is not
 remembered for the next one.
 
 ## What the window shows
@@ -146,7 +146,9 @@ otherwise it has the current layout. From the top, the window has:
   **Choose File…** opens the file dialog for an IR file, a `.cfg`, a
   configuration list or a Convolver `.vstpreset`
   ([a preset in the window](plugin-filters.md#a-preset-in-the-window)); dropping the file anywhere on the
-  window does the same. The Audio Unit reads sound files with macOS's own reader, so
+  window does the same. Select or drop
+  [a left and a right file](plugin-filters.md#a-left-and-a-right-file) together to load them as
+  one filter. The Audio Unit reads sound files with macOS's own reader, so
   it needs nothing installed beside it: WAV, AIFF, CAF, W64, RF64, FLAC and
   the other formats macOS reads, and headerless `.pcm` or `.raw` filters
   named in a `.cfg`, as the command-line tool reads them. (A `.pcm` or
@@ -185,6 +187,11 @@ otherwise it has the current layout. From the top, the window has:
 
   The rest of the menu:
 
+  - **Choose Folder of Rates…** loads a folder that holds one filter at
+    several sample rates, as dropping the folder does
+    ([a folder of sample rates](plugin-filters.md#a-folder-of-sample-rates)).
+  - **Previous Filter File** and **Next Filter File** do what the two arrows
+    beside Choose Filter do.
   - **Try an Example**, a submenu of nine examples: Echo, Ping-pong, Small room, Concert hall, Cathedral,
     Reservoir (stereo only), Reverse swell, Telephone and Identity, each with what it does to the sound
     ([try an example](first-sound-in-a-host.md#try-an-example)). Each is a
@@ -278,6 +285,13 @@ otherwise it has the current layout. From the top, the window has:
   the project and plays once the host's sample rate and channels call for
   it, and an entry that plays and has not changed plays on, its tail
   unbroken.
+- **Previous and Next**, two small arrows after Choose Filter, load the
+  previous or the next filter in the folder of the one that plays. After a
+  step, the end of the line under the name says where you are
+  (`5 of 24 in Reverbs · 2 skipped`), and for the skipped ones, which and why
+  when you hold the pointer over it. They stay in place, dimmed when
+  there is nothing to step through: hold the pointer over them for the reason
+  ([stepping through a folder](plugin-filters.md#stepping-through-a-folder)).
 - **The filters compared**, only while you compare two: a question, the
   **Match levels** box, and for each filter a button that plays it, or
   **✓ Playing** on the one you hear, with a line under each that says how it is
@@ -289,7 +303,8 @@ otherwise it has the current layout. From the top, the window has:
 - **The filter in one line**, under the top line (blank with no filter):
   `2 in → 2 out · 48000 Hz · 1.37 s long`, then the speakers its outputs
   are labelled for, when the filter names them. Hold the pointer over it
-  for the length in taps. These are the filter's values; Host and signal
+  for the length in taps. For a list with several sample rates it also says how
+  many (`48000 Hz, 1 of 4 rates`). These are the filter's values; Host and signal
   (in Details) gives the host's, which need not be the same: a filter made
   for 2 inputs on a host track with 6, say. On **Mismatch**, the line starts
   with **Filter**. When the sample rate rules out every entry in a list,
@@ -297,7 +312,8 @@ otherwise it has the current layout. From the top, the window has:
   before listing the entries. Convolver keeps the list and tries it again
   when the host next starts the plug-in. The watch note, while
   Auto-Reload is on, sits at the end of the same line, so turning it on or
-  off moves nothing. While Bypass is on and a speaker is adjusted, the
+  off moves nothing; after a step through a folder, your place in the folder
+  is there instead. While Bypass is on and a speaker is adjusted, the
   note there says that the alignment still applies.
 - **Show: Response · Speakers · Details**, a bar under the
   filter's line that chooses what the lower part of the window shows; a
@@ -341,7 +357,9 @@ otherwise it has the current layout. From the top, the window has:
 
   When a button carries out the fix, it is in the box and
   highlighted: **Choose File…** when a different filter puts it right,
-  **Copy Diagnostics** for a fault in Convolver itself. A screen reader
+  **Copy Diagnostics** for a fault in Convolver itself, or **Step Through
+  Them**, with **Choose File…** beside it, for a folder that holds several
+  filters. A screen reader
   announces a new problem once, as it appears.
 
   **Could not load** names the file or preset you chose. **Still playing**
@@ -554,6 +572,9 @@ otherwise it has the current layout. From the top, the window has:
     as in the log) and the program that runs the plug-in, except when the host
     runs plug-ins in Apple's separate service, as GarageBand does (the Software
     line names that process).
+  - **Rates in this list**, only for a configuration list or a folder of
+    sample rates: a line for each file, with its sample rate, channels and
+    length, and a tick at the one that plays.
   - **Host and signal**: the host's values and what plays, each a short value. The
     filter's own rate, channels, length and speakers are in its description, so
     these lines say what the host gives, which need not be the same. Hold the
@@ -785,8 +806,10 @@ as the VST3 window above, except:
   Text in the problems area and the technical details
   can be selected and copied; other labels cannot.
 - Where Convolver asks before a change (**Reset Alignment…**, or unticking
-  **Never play unfiltered sound**), Return cancels; on macOS Return does
-  nothing. Escape cancels on both.
+  **Never play unfiltered sound**) or which of two files is the left side,
+  Return cancels; on macOS Return does nothing. Escape cancels on both.
+- A dimmed item of the Choose Filter menu says why in the item itself, as
+  Windows' menus show no tooltips.
 - The technical details fold away under a **Show technical details**
   checkbox. Scroll down to read a long report.
 - Tab and Shift+Tab move between the window's controls, unless the host
@@ -816,7 +839,9 @@ The VST3 plug-in's window on Linux is a smaller one: the top line, the
 filter's description, any problem, two filters to compare, the four settings
 and what is set for each speaker, in words. It has no **Show** bar, so it lacks Response,
 Details and the controls of Speakers, and also Recent Filters, Reload,
-Try an Example and Copy Diagnostics. The
+Previous and Next, Try an Example and Copy Diagnostics. It loads one file at a
+time: a left and a right file, or a folder of sample rates, need a `.cfg` or a
+[configuration list](configuration.md#paths-and-configuration-lists). The
 [Convolver log](plugin-status.md#the-convolver-log) has what Details
 shows, and [`convolver --inspect FILTER --response`](command-line-checks.md#what-a-filter-does)
 says what a filter does. The LV2 plug-in has no window.

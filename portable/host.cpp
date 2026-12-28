@@ -8,6 +8,7 @@
 #include "convolver_identities.hpp"
 #include "decimal_text.hpp"
 #include "figure_cache.hpp"
+#include "file_pair.hpp"
 #include "host_common.hpp"
 #include "host_log.hpp"
 #include "list_selection.hpp"
@@ -675,8 +676,7 @@ std::string HostFilter::error() const {
 
 std::string filter_file_name(const HostRequest& r) {
     if (r.source == HostFilterSource::file && !r.path.empty())
-        return r.preset.empty() ? detail::utf8_string(detail::utf8_path(r.path).filename())
-                                : r.name;
+        return r.preset.empty() ? detail::chosen_name(r.path) : r.name;
     return r.source == HostFilterSource::state ? r.name : std::string();
 }
 
@@ -1594,6 +1594,8 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
                 origin.number = request.number;
         } else {
             origin = request;
+            if (origin.reloaded && origin.path == accepted_.path)
+                origin.step = accepted_.step;
             origin.before.reset();
             // The slot says which file it came from; a host names the project's.
             if (state.bank && !in_place && request.source == HostFilterSource::state &&
@@ -2171,6 +2173,14 @@ HostFaultReport HostFilter::observe(const HostFaults& totals) noexcept {
     return report;
 }
 
+void HostFilter::stepped(HostRequest asked) noexcept {
+    if (asked.path != accepted_.path)
+        return;
+    touch();
+    asked.step.chosen = accepted_.step.chosen || !accepted_.step.position;
+    accepted_.step = std::move(asked.step);
+}
+
 void HostFilter::touch() noexcept {
     // Shared by every HostFilter, so a copy's revision is never another
     // state's. Not on the audio thread: only control calls change one.
@@ -2315,6 +2325,8 @@ std::string short_reason(const HostFailure& f, const std::optional<HostLayout>& 
     switch (f.kind) {
     case HostFailureKind::filter_file:
         return "the filter file could not be read.";
+    case HostFailureKind::several_filters:
+        return "the folder holds several filters.";
     case HostFailureKind::state_unreadable:
         return "the saved project or preset could not be read.";
     case HostFailureKind::state_newer:

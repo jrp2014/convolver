@@ -5548,6 +5548,8 @@ void window_comparison_edits(bool offers_dirty) {
     require(p.process(block.data) == kResultOk, "comparison edits render in the silence");
     require(!send({.kind = Kind::rename, .letter = 1, .name = "Day"}).empty(),
             "a name during a blind comparison");
+    require(!c.load_file({}, convolver::FileLoad::next) && now().blind,
+            "a step through the folder during a blind comparison");
     require(send({.kind = Kind::play, .letter = 1}).empty() && now().sides[1].plays, "2");
     const auto during = saved_state(p, "save a blind comparison");
     require(during.bank && during.bank->slots.size() == 2 && during.bank->slots[1].name == "Night",

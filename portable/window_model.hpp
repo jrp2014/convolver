@@ -54,6 +54,10 @@ inline constexpr double value_box = 56;   // A setting's typed value.
 inline constexpr double unit_width = 40;  // Its unit after it.
 // PLUG-110: the top line's gaps, after Choose Filter and before Bypass.
 inline constexpr double after_choose = 10;
+// EDGE-19: Previous and Next, joined, between Choose Filter and the name.
+inline constexpr double before_steps = 8;
+inline constexpr double step_button = 26; // Each one's width.
+inline constexpr double least_name = 40;  // Beside them.
 inline constexpr double before_bypass = 14;
 // The body's, top to bottom: under the filter's description (one line,
 // its room kept while there is no filter, so the bar never moves), under
@@ -90,7 +94,16 @@ enum class StatusSymbol { none, active, failed, waiting, fault, bypassed, empty 
 // so Return still goes to the host.
 // EDGE-20: the last two are what the user did in Speakers, and what a load did
 // to that (outputs_message(), outputs_view.hpp).
-enum class WindowAction { none, choose_filter, copy_diagnostics, clear_solo, show_speakers };
+// EDGE-19: step_through is for a folder of several filters, and stands beside
+// Choose File… (WindowContent::several_filters is the folder).
+enum class WindowAction {
+    none,
+    choose_filter,
+    copy_diagnostics,
+    clear_solo,
+    show_speakers,
+    step_through
+};
 
 // PLUG-45: what a window's Try an Example has: no such menu (the Linux
 // window, which takes no dropped file either), a menu whose examples are
@@ -280,15 +293,18 @@ double least_height(const LeastParts& parts);
 
 // What of the top line a window has room for, from the parts' measured
 // widths (0: not shown) and the room inside its margins: Bypass always,
-// at the end; the status (with the filter's name before it) gives way
-// first, then Choose Filter, each back as the window widens. A host that
+// at the end; Previous and Next (`steps`, their gap included, EDGE-19) give
+// way first, to leave the filter's name layout::least_name, then the status
+// (with the name before it), then Choose Filter, each back as the window
+// widens. A host that
 // keeps the window narrower than layout::width never has it widened.
 struct TopLineFit {
     bool choose = false;
+    bool steps = false;
     bool status = false;
     bool operator==(const TopLineFit&) const = default;
 };
-TopLineFit top_line_fit(double room, double choose, double status, double bypass);
+TopLineFit top_line_fit(double room, double choose, double steps, double status, double bypass);
 
 // PLUG-116 (jrp's review of 1.4.70, 23 December 2026): every word the top
 // line's status shows in ordinary use: the Status parameter's names and the
@@ -404,6 +420,8 @@ extern const char* const clear_peaks_help;
 std::string log_help(std::string_view file_manager);
 extern const char* const reload_help;
 extern const char* const watch_help;
+extern const char* const folder_help; // EDGE-19: Choose Folder of Rates….
+extern const char* const step_through_help;
 // The file dialog's message on macOS, without a full stop, and the button
 // that loads the chosen file.
 extern const char* const choose_prompt;
@@ -414,10 +432,40 @@ extern const char* const choose_button;
 std::string reload_title(const std::string& path);
 // A path's file name ("room.cfg"), or the path itself when it has none.
 std::string file_name(const std::string& path);
+// EDGE-19: whether a path chosen as a filter is a left and a right file
+// together, or a folder, so that no one file has it.
+bool pair_or_folder(const std::string& path);
 
 // PLUG-52, PLUG-76: beside Choose Filter while Auto-Reload While Window Is Open
-// is on for a file: "Reloads when room.cfg changes."; empty otherwise.
-std::string watch_note(const std::string& path, bool watching);
+// is on for a file: "Reloads when room.cfg changes."; empty otherwise. `files`:
+// the ones watched (FileWatch::files()), without the path itself for a pair or
+// a folder of rates (EDGE-19), whose own files' changes count.
+std::string watch_note(const std::string& path, const std::vector<std::string>& files,
+                       bool watching);
+
+// EDGE-19: Previous and Next beside Choose Filter, and their menu items:
+// always there, and dimmed with the reason (HostWindowFacts::step_refused).
+struct StepControls {
+    bool enabled = false;
+    std::string previous_help, next_help;
+    std::string reason; // Why not, in few words, for a menu that shows no tooltips.
+    bool operator==(const StepControls&) const = default;
+};
+StepControls step_controls(const HostWindowFacts&);
+// In place of the watch note once a step has reached the filter that plays:
+// "5 of 24 in Reverbs · 2 skipped", with which were skipped and why as its
+// tooltip; empty otherwise.
+struct StepNote {
+    std::string text, help;
+    bool operator==(const StepNote&) const = default;
+};
+StepNote step_note(const HostWindowFacts&);
+// Under Details' table: what its tick means; empty while no entry plays.
+std::string list_note(const HostWindowFacts&);
+// The host's settings, for choose_filter_files(); none before it starts.
+std::optional<HostLayout> host_layout(const HostWindowFacts&);
+// The path to give remember_recent_step() for a step from `facts`.
+std::string last_step(const HostWindowFacts& facts);
 
 // A host parameter can reach the menu before the corresponding report.
 // Never pair one mode's figure or advice with another mode.
@@ -555,6 +603,17 @@ inline constexpr const char* speakers = "Speakers";
 inline constexpr const char* outputs = "Outputs";
 inline constexpr const char* choose_filter = "Choose Filter";
 inline constexpr const char* choose_file = "Choose File…";
+// EDGE-19.
+inline constexpr const char* choose_folder = "Choose Folder of Rates…";
+inline constexpr const char* choose_folder_title = "Choose Folder of Rates"; // Its dialog's.
+inline constexpr const char* choose_folder_prompt =
+    "Choose a folder that holds the same filter at several sample rates.";
+inline constexpr const char* previous_filter = "Previous Filter File";
+inline constexpr const char* next_filter = "Next Filter File";
+inline constexpr const char* step_through = "Step Through Them";
+inline constexpr const char* rates_in_list = "Rates in this list"; // Details' table.
+inline constexpr std::array<const char*, 4> list_columns{"File", "Sample rate", "Channels",
+                                                         "Length"};
 inline constexpr const char* auto_reload = "Auto-Reload While Window Is Open";
 inline constexpr const char* recent_filters = "Recent Filters";
 inline constexpr const char* no_recent_filters = "No Recent Filters";

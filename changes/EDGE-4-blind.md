@@ -13,7 +13,7 @@
 
 - EDGE-4: a blind comparison is kept with the filters held and in no saved state,
   and `host_report()` itself hides what would tell the two apart. The encoding of
-  a comparison's edits is 3 and the report's is 13. See
+  a comparison's edits is 3, the report's is 14 and the levels' is 4. See
   [comparing from the window](../docs/develop/plugin-contract.md#comparing-from-the-window).
 - Tests (EDGE-4): `native.blind_comparison`, and `blind_comparison` in both
   windows' tests.

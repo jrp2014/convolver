@@ -2,6 +2,7 @@
 #include "window_model.hpp"
 #include "convolver/host.hpp"
 #include "decimal_text.hpp"
+#include "file_pair.hpp"
 #include "file_stamp.hpp"
 #include "gain_rules.hpp"
 #include "host_log.hpp"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -177,6 +179,8 @@ WindowContent window_content(const HostReport* report, bool can_load, Examples e
         }
         if (r.action == "choose filter" && can_load)
             c.action = WindowAction::choose_filter;
+        else if (r.action == "step through" && can_load)
+            c.action = WindowAction::step_through;
         else if (r.action == "copy diagnostics")
             c.action = WindowAction::copy_diagnostics;
         if (silent && r.filter_rate.empty())
@@ -431,12 +435,14 @@ double least_height(const LeastParts& p) {
     return p.top_line + top + p.three_lines + least_workspace + p.playback;
 }
 
-TopLineFit top_line_fit(double room, double choose, double status, double bypass) {
+TopLineFit top_line_fit(double room, double choose, double steps, double status, double bypass) {
     const double end = bypass > 0 ? layout::before_bypass + bypass : 0;
     TopLineFit f;
     f.choose = choose > 0 && choose + end <= room;
     const double start = f.choose ? choose + layout::after_choose : 0;
     f.status = status > 0 && (f.choose || !(choose > 0)) && start + status + end <= room;
+    f.steps = steps > 0 && f.choose && (f.status || !(status > 0)) &&
+              start + steps + (f.status ? layout::least_name + status : 0) + end <= room;
     return f;
 }
 
@@ -511,23 +517,99 @@ const char* const reload_help = "Reads the filter file again, for example after 
                                 "not for a filter from the saved project or a preset.";
 const char* const watch_help = "While this window is open, reads the filter again when its file, "
                                "or a file a .cfg or list names, changes.";
+const char* const folder_help =
+    "Loads a folder that holds the same filter at several sample rates. The file for the host's "
+    "rate plays, as from a configuration list.";
+const char* const step_through_help =
+    "Loads the first filter in the folder. Next and Previous beside Choose Filter then go through "
+    "the others.";
 const char* const choose_prompt = "Choose an IR file, .cfg, configuration list or Convolver "
                                   ".vstpreset to use as the filter";
 const char* const choose_button = "Load";
 
 std::string file_name(const std::string& path) {
-    const auto name = detail::utf8_string(detail::utf8_path(path).filename());
+    const auto name = detail::chosen_name(path);
     return name.empty() ? path : name;
+}
+
+bool pair_or_folder(const std::string& path) {
+    const auto file = detail::utf8_path(path);
+    std::error_code error;
+    return std::filesystem::is_directory(file, error) ||
+           (detail::split_pair(path) && !std::filesystem::exists(file, error));
 }
 
 std::string reload_title(const std::string& path) {
     return path.empty() ? "Reload" : "Reload " + file_name(path);
 }
 
-std::string watch_note(const std::string& path, bool watching) {
+std::string watch_note(const std::string& path, const std::vector<std::string>& files,
+                       bool watching) {
     if (!watching || path.empty())
         return {};
+    // A pair or a folder is none of its files. By name, as a file's folder can
+    // be spelled in two ways (a short name on Windows, a link).
+    if (!files.empty() && std::ranges::none_of(files, [name = file_name(path)](const auto& file) {
+            return file_name(file) == name;
+        }))
+        return "Reloads when its files change.";
     return "Reloads when " + file_name(path) + " changes.";
+}
+
+StepControls step_controls(const HostWindowFacts& facts) {
+    const auto& why = facts.step_refused;
+    if (!why.empty()) {
+        // Its first sentence, as the menus write the others' reasons.
+        auto reason = why.substr(0, why.find(". "));
+        if (reason.ends_with('.'))
+            reason.pop_back();
+        reason[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(reason[0])));
+        return {false, why, why, std::move(reason)};
+    }
+    const char* const rest = " filter in this folder and loads it. Files that do not suit the "
+                             "track are skipped.";
+    return {true,
+            std::string("Goes to the previous") + rest,
+            std::string("Goes to the next") + rest,
+            {}};
+}
+StepNote step_note(const HostWindowFacts& facts) {
+    const auto& step = facts.step;
+    if (!step.position)
+        return {};
+    StepNote note{std::to_string(step.position) + " of " + std::to_string(step.count) +
+                      (step.folder.empty() ? "" : " in " + step.folder),
+                  {}};
+    if (step.skipped.empty()) {
+        note.help = note.text;
+        return note;
+    }
+    note.text += " · " + std::to_string(step.skipped.size()) + " skipped";
+    // A tooltip as long as the folder would not fit the screen.
+    constexpr std::size_t most = 12;
+    note.help = note.text + "\nSkipped, as they do not suit the track:"; // A narrow line cuts it.
+    for (std::size_t i = 0; i < std::min(step.skipped.size(), most); ++i)
+        note.help += "\n" + step.skipped[i].name + ": " + step.skipped[i].reason;
+    if (step.skipped.size() > most)
+        note.help += "\nand " + std::to_string(step.skipped.size() - most) + " more";
+    return note;
+}
+std::string list_note(const HostWindowFacts& facts) {
+    if (std::ranges::none_of(facts.list, &HostListRow::plays))
+        return {};
+    return facts.list_rates > 1 ? "✓ plays now. If the host changes to another of these rates, "
+                                  "its file plays instead."
+                                : "✓ plays now.";
+}
+std::optional<HostLayout> host_layout(const HostWindowFacts& facts) {
+    if (!facts.host_inputs || !facts.host_outputs || facts.sample_rate <= 0)
+        return std::nullopt;
+    return HostLayout{.sample_rate = facts.sample_rate,
+                      .inputs = static_cast<std::size_t>(facts.host_inputs),
+                      .outputs = static_cast<std::size_t>(facts.host_outputs)};
+}
+std::string last_step(const HostWindowFacts& facts) {
+    return facts.step.position && !facts.step.chosen ? facts.filter_path : std::string();
 }
 
 GainDisplay gain_display(double choice, GainMode reported) {
@@ -613,12 +695,16 @@ std::vector<RecentEntry> recent_entries(const std::vector<std::string>& files) {
     std::vector<std::string> shown;
     std::vector<std::filesystem::path> paths;
     for (const auto& file : files) {
-        auto path = detail::utf8_path(file);
-        std::error_code error;
-        if (file.empty() || !std::filesystem::exists(path, error))
+        const auto exists = [](const std::string& path) {
+            std::error_code error;
+            return !path.empty() && std::filesystem::exists(detail::utf8_path(path), error);
+        };
+        // EDGE-19: a pair's path names two files.
+        const auto pair = detail::split_pair(file);
+        if (!exists(file) && !(pair && exists(pair->left) && exists(pair->right)))
             continue;
         shown.push_back(file);
-        paths.push_back(std::move(path));
+        paths.push_back(detail::utf8_path(exists(file) ? file : detail::shown_path(file)));
     }
     // PLUG-100: the file's name and its folder's, and for files whose two
     // would match (copies of a filter.cfg in an installed and a downloaded
@@ -1195,6 +1281,8 @@ const char* fix_title(WindowAction action) {
         return words::choose_file;
     case WindowAction::copy_diagnostics:
         return words::copy_diagnostics;
+    case WindowAction::step_through:
+        return words::step_through;
     case WindowAction::clear_solo:
         return words::clear_solo;
     case WindowAction::show_speakers:
@@ -1214,7 +1302,11 @@ bool message_announced(const std::optional<TopMessage>& before, const TopMessage
 std::string filter_description(const WindowContent& c) {
     if (!c.facts_shown)
         return {};
-    auto text = c.filter_channels + " · " + c.filter_rate + " · " + c.filter_length + " long";
+    // EDGE-19: the entry of a list that plays, and how many rates it has.
+    const auto of = c.list_rates > 1 && std::ranges::any_of(c.list, &HostListRow::plays)
+                        ? ", 1 of " + std::to_string(c.list_rates) + " rates"
+                        : std::string();
+    auto text = c.filter_channels + " · " + c.filter_rate + of + " · " + c.filter_length + " long";
     if (c.status == HostStatus::mismatch)
         text = "Filter: " + text;
     if (!c.filter_speakers.empty())

@@ -436,6 +436,69 @@ format changes without being chosen again.
   `vst3.adapter` and `au.editor` `list_follows_host`; `lv2.adapter`
   `restored_list`; `native.presets` (no LV2 preset from a list).
 
+### Pairs and folders
+
+EDGE-19 (jrp, 28 December 2026): a window can load a left and a right IR file
+as one filter, and a folder of sample rates as one list. Both are read
+through the loader every file takes, so what is kept, played and saved is
+what the same channels in one file, or a list of the same files, gives, and
+the state format has nothing new. LV2 and the command line take one file.
+
+- **One path each.** A pair's path is the left file's, ` + ` and the right
+  file's name (`/irs/Hall L.wav + Hall R.wav`; its whole path where the two
+  are in different folders), and a folder's is its own. The request, the
+  log, Reload and Recent Filters carry it as any file's. A file that really
+  has a pair's path is that file. Versions before this one leave such an
+  entry out of Recent Filters, as they do any file that is not there.
+- **A pair** (`chosen_reader()`): the left file's channels, then the right
+  file's, with silence after the shorter one. Two mono files are a stereo IR.
+  Two stereo files are a four-channel one in the order of true stereo: what
+  the left input sends to left and right, then what the right input sends.
+  Different sample rates or channel counts, more than two channels each, or
+  a file with no samples are refused. A `.cfg` or a list cannot name a pair.
+- **A folder**: its configuration list where it has one, otherwise its
+  `.cfg` files, otherwise its IR files, pairs included, in order of sample
+  rate, which is read from the files. A `.txt` or `.cfg` file is a list or a
+  configuration by its text, as when it is chosen. Folders inside the folder,
+  hidden files and a `.txt` file that is no list are passed over: one that
+  names no file that is there, or that cannot be read as a list or a
+  configuration. The names must be alike but for the sample rate in them (a sample's
+  size, such as `32bit`, is not one). Different names, two files for
+  the same rate and channels, a file that cannot be read and a mono side
+  without its other side each refuse the folder, naming the files.
+- **Reloading.** `HostRequest::files` has the files themselves, both of a
+  pair, and never the folder, so Auto-Reload watches the files already
+  taken; Reload reads the folder again and finds a new one.
+- **Stepping** (`step_in_folder()`) goes through the files of the same kind
+  in the order of their names, and round at the end; a pair is one. For a
+  host whose settings are known it passes over the files that do not suit
+  them, and a mono side without its other side on a track with more channels,
+  and says which and why. It never passes over a file that cannot be read, so
+  that its load says what is wrong.
+- **Asking first** (`choose_filter_files()`): whether to use both files when
+  one side was chosen and the other matches it on a stereo track, which of two
+  files is the left one when their names do not say, and before one mono
+  side plays on every channel, only when its name says that it is a side.
+- **In the windows.** Previous and Next are `FileLoad::previous` and
+  `FileLoad::next`, sent the way a chosen file is: in VST3 through the
+  controller's `load_file()`, in the Audio Unit through properties 64017 and
+  64016. Both adapters read the step with `read_step()` and refuse it by
+  `step_refusal()`, the same words that dim the buttons
+  (`HostReport::step_refused`), so a window and its adapter never disagree.
+  A step with nowhere to go changes nothing; the note under the name
+  (`HostReport::step`) says what was passed over. A run of steps keeps one
+  Recent Filters entry. What a folder of several filters offers,
+  `WindowAction::step_through`, is a step into that folder's path.
+- **The table of rates** (`HostReport::list`) is the kept list's entries, for a
+  hand-written list too.
+- **Questions** are the window's own sheet or dialog. "Which file is the left
+  side?" has no likely answer (`FilterChoice::preset`), so Return takes
+  neither: on macOS no button is the default; Windows' task dialogs always
+  have one, so there it is Cancel.
+- Tests: `native.filter_set`; `bringing_filters_in` in `vst3.editor` goes
+  through both windows as a user does, and `window_steps` in `au.adapter`
+  through the Audio Unit's properties.
+
 ### States and transitions
 
 PLUG-36 (20 November 2026) defines the four states and what each request
@@ -1538,8 +1601,8 @@ draws it.
     and the faults start afresh (`HostFilter::count_afresh()`).
   - `HostProcessor::pause()` fades to half a second of silence at the start of
     each round, whether or not the side changes behind it.
-  - Every other edit is refused with "Click Reveal first." Loading another filter
-    ends the test. A file refused before or during it stops nothing
+  - Every other edit is refused with "Click Reveal first.", and so is a step
+    through the folder (`step_refusal()`). Loading another filter ends the test. A file refused before or during it stops nothing
     (`blind_stopped()`), and its reason waits for Reveal. The Convolver log keeps
     the truth.
   - Match timing is on during it, and Match levels if the user chose so. Reveal,
@@ -1779,8 +1842,8 @@ How each adapter meets the contract where its format differs:
   narrower than the least width it scrolls sideways, a control the keyboard
   moves the focus to scrolling into view (AppKit does not do it, so the view
   follows its window's `firstResponder`; a click scrolls nothing), the top line keeping
-  Bypass in the window (the name gives way first, then the status, then
-  Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
+  Bypass in the window (the name gives way first, then Previous and Next, then the
+  status, then Choose Filter: never widening the window the host set). Each workspace keeps its scroll position and the
   control it had focused. EDGE-2: the user can resize it where the host
   allows (`canResize` is true): `checkSizeConstraint` keeps a size to 560
   points wide or more (no widest, jrp's rule of 21 December 2026; the plot,

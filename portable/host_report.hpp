@@ -90,6 +90,15 @@ struct HostOutput {
     bool operator==(const HostOutput&) const = default;
 };
 
+// EDGE-19: one entry of the configuration list, or of the folder of rates,
+// that plays, for the window's table: its file, "48000 Hz", "2 in, 2 out" and
+// "682.7 ms".
+struct HostListRow {
+    std::string file, rate, channels, length;
+    bool plays = false; // The host's settings chose it.
+    bool operator==(const HostListRow&) const = default;
+};
+
 // EDGE-4: one of the two filters compared.
 struct HostCompared {
     std::uint64_t letter = 0; // HostSlotHead::letter.
@@ -181,6 +190,18 @@ struct HostWindowFacts {
     // watches: of two versions of a file the one read last, whichever plays.
     std::uint64_t filter_watched = 0;
     std::vector<HostFileStamp> filter_stamps;
+    // EDGE-19: how stepping through its folder reached the filter that plays
+    // (its position is 0 otherwise), and why the window cannot step from it
+    // now (step_refusal()), or empty.
+    HostStep step;
+    std::string step_refused;
+    // EDGE-19: a list's entries, of which `list_rates` is the number of
+    // different sample rates; none for a single filter.
+    std::vector<HostListRow> list;
+    std::uint64_t list_rates = 0;
+    // EDGE-19: the folder that was refused as it holds several filters, which
+    // can be stepped through; otherwise empty.
+    std::string several_filters;
     // The Audio section, in the order the window lists it: host sample
     // rate, host channels, routing, ring-out, loudest peak, host block size
     // (each only when known).
@@ -191,6 +212,9 @@ struct HostWindowFacts {
     // with no processor (the host has the plug-in stopped), selected for the
     // next start (AU-19, jrp's review of 22 November 2026).
     int sample_rate = 0;
+    // EDGE-19: and its channels, 0 before it starts, for the questions about
+    // a file chosen in the window (choose_filter_files()).
+    std::uint64_t host_inputs = 0, host_outputs = 0;
     bool latency_waits = false;
     bool latency_next_start = false;
     // PLUG-23: for the window's Mix row, empty when Mix applies: why there
@@ -234,7 +258,7 @@ struct HostReport : HostWindowFacts {
     // own: the problem as a sentence (empty when nothing is wrong), what
     // plays (unless already in filter_playing), then the cause, the fix and a note (each may be
     // empty), and the window's action for the fix: "choose filter" (Choose Filter), "copy
-    // diagnostics" (Copy Diagnostics) or empty.
+    // diagnostics" (Copy Diagnostics), "step through" (Step Through Them) or empty.
     std::string problem, plays, cause, fix, note, action;
     // All of it as text: the problem and what plays, then "Cause: ", "Fix: "
     // and "Note: " lines (advice.hpp), for the text report. DIAG-39: for a
@@ -272,6 +296,10 @@ struct HostReport : HostWindowFacts {
     bool operator==(const HostReport&) const = default;
 };
 
+// EDGE-19: why no other filter of the folder can be stepped to from the one
+// that plays, or empty. The one rule: the window dims its buttons by it, and
+// the adapters refuse a step by it.
+std::string step_refusal(const HostFilter&);
 // PLUG-23: the Mix row's note for `dry` (HostReport::mix_note).
 std::string mix_note(HostDrySignal dry);
 // EDGE-4: that note while No filter is the one of the two that plays.
