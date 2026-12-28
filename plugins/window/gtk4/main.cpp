@@ -367,8 +367,10 @@ void show_speakers(Face& face, const Shown& all, int room) {
     if (asks) {
         gtk_widget_set_visible(face.no, TRUE);
         gtk_widget_set_visible(face.naming, all.naming);
-        if (fresh)
+        if (opens)
             gtk_widget_grab_focus(face.name); // Which selects all of it.
+        else if (fresh)
+            gtk_entry_grab_focus_without_selecting(GTK_ENTRY(face.name));
         else if (shown.asks != face.asked)
             gtk_widget_grab_focus(face.no);
     } else if (goes) {

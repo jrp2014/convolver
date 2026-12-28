@@ -2142,10 +2142,11 @@ def check(args, env, scratch, notes, host_libraries):
         no_question('at Escape in the box for a name')
         wait_for(lambda: 'Filter menu' in (with_focus() or ''), lambda: f'the keyboard back, not {with_focus()}')
         naming()
-        xdo('type', '--delay', '8', '<b>Night')
-        wait_for(lambda: screen.typed(screen.focused_entry(face)) == '<b>Night', 'the name typed')
-        # Chosen again, it has the keyboard again and what was typed.
-        naming('<b>Night')
+        xdo('type', '--delay', '8', '<b>Nig')
+        wait_for(lambda: screen.typed(screen.focused_entry(face)) == '<b>Nig', 'the name typed')
+        # Chosen again, it has the keyboard again, and typing goes on.
+        naming('<b>Nig')
+        xdo('type', '--delay', '8', 'ht')
         xdo('key', 'Return')
         no_question('once named')
         comparing('A=room.wav B=<b>Night plays=B levels=0 timing=0')
