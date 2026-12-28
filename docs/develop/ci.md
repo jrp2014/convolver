@@ -387,8 +387,12 @@ platform branch of a portable file, such as the Windows path handling under
 kernels. Such a change is platform-specific all the same: before marking the
 pull request ready, start that platform's workflows by hand on the branch
 and link the runs in the pull request
-([full CI runs](workflow.md#full-ci-runs)). CI-85 measures, after a few weeks, the pull requests'
-macOS runner-minutes and the platform failures first found on `main`.
+([full CI runs](workflow.md#full-ci-runs)).
+
+In its first three weeks the scope saved about 36 macOS runner-minutes on
+each portable pull request, and none of the 47 merged brought a macOS or
+Windows fault to `main`
+([CI-85's count](../archive/reviews/2026-12-28-ci-85-portable-scope.md)).
 
 ### Documentation-only pull requests
 

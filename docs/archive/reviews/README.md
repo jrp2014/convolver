@@ -81,6 +81,7 @@ historical path text, not working checkout links. Those private working artifact
 are not imported here. Use the tracked reconciliation, regression harnesses and
 provenance records for reproducible checks of the merged source. The branch
 review's Python model/results remain at their original tracked paths.
+| [Three weeks of the portable pull request scope, 28 December 2026](2026-12-28-ci-85-portable-scope.md) | CI-85: macOS runner-minutes of pull requests with portable code only, before and after CI-84, and the failures first found on `main` after such merges | [Portable code on a ready pull request](../../develop/ci.md#portable-code-on-a-ready-pull-request) |
 
 Archive copies retain the old assessments, including superseded recommendations
 and limitations. Only the archive notice, link locations and personal-name
