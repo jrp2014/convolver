@@ -151,6 +151,32 @@ std::unique_ptr<detail::SoundFile> open_pair(const FilePair& pair,
 }
 
 enum class Kind { list, configuration, sound, preset };
+// A list or a .cfg by its text; none for any other text, or for a list in
+// which no name leads to a file.
+std::optional<Kind> kind_by_text(const fs::path& path) {
+    detail::ParsedDocument document;
+    try {
+        const auto text = detail::read_configuration_text(path, true);
+        if (detail::not_configuration_text(text))
+            return std::nullopt;
+        document = detail::parse_configuration_text(text, path);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    if (document.kind == detail::ParsedDocument::Kind::configuration)
+        return Kind::configuration;
+    const auto owner = detail::real_owner(path);
+    for (const auto& entry : document.entries)
+        try {
+            std::error_code ec;
+            if (fs::is_regular_file(detail::resolve_from(owner, entry), ec))
+                return Kind::list;
+        } catch (const std::exception&) {
+            // Such as another system's path: the load refuses it by its line.
+            continue;
+        }
+    return std::nullopt;
+}
 // Whether a file in a folder is a filter, and of which kind: a sound file or a
 // preset by its name, and a .cfg or .txt file by its text, as the loader tells
 // a list from a .cfg. A list has a name in it that leads to a file, so that a
@@ -164,23 +190,16 @@ std::optional<Kind> kind_of(const fs::path& path) {
         return Kind::sound;
     if (extension != ".cfg" && extension != ".txt")
         return std::nullopt;
-    const auto unread = extension == ".cfg" ? std::optional(Kind::configuration) : std::nullopt;
-    try {
-        const auto text = detail::read_configuration_text(path, true);
-        if (detail::not_configuration_text(text))
-            return unread;
-        const auto document = detail::parse_configuration_text(text, path);
-        if (document.kind == detail::ParsedDocument::Kind::configuration)
-            return Kind::configuration;
-        const auto owner = detail::real_owner(path);
-        for (const auto& entry : document.entries) {
-            std::error_code ec;
-            if (fs::is_regular_file(detail::resolve_from(owner, entry), ec))
-                return Kind::list;
-        }
-    } catch (const std::exception&) {
-    }
-    return unread;
+    const auto kind = kind_by_text(path);
+    return kind || extension == ".txt" ? kind : Kind::configuration;
+}
+// The kind of the filter that is playing, which can have any ending, or have gone.
+Kind kind_playing(const fs::path& path) {
+    if (const auto kind = kind_of(path))
+        return *kind;
+    if (lowered(utf8_string(path.extension())) == ".txt")
+        return Kind::list;
+    return kind_by_text(path).value_or(Kind::sound);
 }
 
 // Digits by their value and letters without regard to case (ASCII, whatever
@@ -510,8 +529,7 @@ FolderStep step_in_folder(const std::string& current, bool forward, const Chosen
     if (into) {
         keep_one_kind(filters);
     } else {
-        // A file with another ending that is playing is a sound file.
-        const auto kind = pair ? Kind::sound : kind_of(at).value_or(Kind::sound);
+        const auto kind = pair ? Kind::sound : kind_playing(at);
         std::erase_if(filters, [&](const Filter& f) { return f.kind != kind; });
     }
     if (filters.empty())

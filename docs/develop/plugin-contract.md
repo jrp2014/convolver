@@ -460,8 +460,9 @@ the state format has nothing new. LV2 and the command line take one file.
   `.cfg` files, otherwise its IR files, pairs included, in order of sample
   rate, which is read from the files. A `.txt` or `.cfg` file is a list or a
   configuration by its text, as when it is chosen. Folders inside the folder,
-  hidden files and a `.txt` file that names no file that is there are passed
-  over. The names must be alike but for the sample rate in them (a sample's
+  hidden files and a `.txt` file that is no list are passed over: one that
+  names no file that is there, or that cannot be read as a list or a
+  configuration. The names must be alike but for the sample rate in them (a sample's
   size, such as `32bit`, is not one). Different names, two files for
   the same rate and channels, a file that cannot be read and a mono side
   without its other side each refuse the folder, naming the files.

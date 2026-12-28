@@ -51,11 +51,12 @@ std::string_view stem(std::string_view name) {
 
 // A number in a name, with its unit: a usual sample rate ("48000", "48k",
 // "44.1 kHz", "44k1", "44"), the size of a sample ("24bit", "32 bit float",
-// "32f"), or something else.
+// "float32"), or something else.
 struct Number {
     enum class Kind { rate, sample_size, other };
     std::size_t at = 0, end = 0;
     Kind kind = Kind::other;
+    bool bare_size = false; // 16, 24, 32 or 64 with nothing that says which.
 };
 bool usual_rate(double value) { // As written: in kHz below 1000, otherwise in Hz.
     constexpr std::array rates{32000,  44100,  48000,  88200,  96000, 176400,
@@ -80,6 +81,17 @@ std::vector<Number> numbers_in(std::string_view name) {
                     return at + w.size();
         return std::nullopt;
     };
+    // Where a sample type begins that ends at `end`, or one mark before it:
+    // "float32", "PCM_24", "s32".
+    const auto type_before = [&](std::size_t end) -> std::optional<std::size_t> {
+        if (end && mark(text[end - 1]))
+            --end;
+        for (const std::string_view w : {"float", "pcm", "int", "fp", "f", "s"})
+            if (std::string_view(text).substr(0, end).ends_with(w) &&
+                (end == w.size() || mark(text[end - w.size() - 1])))
+                return end - w.size();
+        return std::nullopt;
+    };
     std::vector<Number> numbers;
     for (std::size_t i = 0; i < text.size();) {
         if (!digit(text[i])) {
@@ -91,23 +103,36 @@ std::vector<Number> numbers_in(std::string_view name) {
         for (; digit_at(i); ++i)
             value = std::min(value * 10 + (text[i] - '0'), 1e9);
         const bool size = value == 16 || value == 24 || value == 32 || value == 64;
-        if (const auto bits =
-                size ? word(i, std::array{"bits", "bit", "float", "f"}) : std::nullopt) {
-            i = word(*bits, std::array{"float", "fp"}).value_or(*bits);
+        if (const auto type = size ? type_before(number.at) : std::nullopt) {
+            number.at = *type;
+            number.kind = Number::Kind::sample_size;
+            i = word(i, std::array{"bits", "bit", "b"}).value_or(i);
+        } else if (const auto bits =
+                       size ? word(i, std::array{"bits", "bit", "b", "float", "fp", "f", "int"})
+                            : std::nullopt) {
+            i = word(*bits, std::array{"float", "fp", "int"}).value_or(*bits);
             number.kind = Number::Kind::sample_size;
         } else {
+            const auto digits = i;
             const bool point = i < text.size() && (text[i] == '.' || text[i] == 'k');
             if (point && digit_at(i + 1) && !digit_at(i + 2)) {
                 value += (text[i + 1] - '0') / 10.0;
                 i += 2;
             }
             i = word(i, std::array{"khz", "hz", "k"}).value_or(i);
+            number.bare_size = size && i == digits;
             if (usual_rate(value))
                 number.kind = Number::Kind::rate;
         }
         number.end = i;
         numbers.push_back(number);
     }
+    // "48000_32": beside a rate, a 32 alone is a sample's size, not 32 kHz.
+    if (std::ranges::any_of(
+            numbers, [](const Number& n) { return n.kind == Number::Kind::rate && !n.bare_size; }))
+        for (auto& number : numbers)
+            if (number.bare_size)
+                number.kind = Number::Kind::sample_size;
     return numbers;
 }
 // `text` without the spaces and marks it ends with.
@@ -150,11 +175,15 @@ SideWord side_in(std::string_view name) {
         if (found.side != Side::none) {
             // One of the four mono files of a true-stereo response ("L-R",
             // "LtoR", "L2R"): which side it plays on is not the whole of it.
-            auto before = trimmed(text.substr(0, found.at));
+            const auto whole = text.substr(0, found.at);
+            auto before = trimmed(whole);
             const auto words = lowered(before);
             for (const std::string_view to : {"to", "2"})
                 if (words.ends_with(to)) {
-                    before = trimmed(before.substr(0, before.size() - to.size()));
+                    const auto first = before.substr(0, before.size() - to.size());
+                    // Apart from both sides or from neither: "R2 L" is room 2.
+                    if ((trimmed(first).size() < first.size()) == (before.size() < whole.size()))
+                        before = trimmed(first);
                     break;
                 }
             return side_at_end(before).side == Side::none ? found : SideWord{};
@@ -205,13 +234,23 @@ std::string other_side(std::string_view filename) {
 }
 std::string filter_name(std::string_view filename, bool pair) {
     std::string name(stem(filename));
-    // The rate first: what is left may only then end with the side.
     const auto numbers = numbers_in(name);
     const auto rate =
         std::ranges::find(numbers.rbegin(), numbers.rend(), Number::Kind::rate, &Number::kind);
-    if (rate != numbers.rend())
-        name = without(name, rate->at, rate->end);
-    return pair ? without_side(name) : name;
+    const auto side = pair ? side_in(name) : SideWord{};
+    // The later of the two first, so that the other stays where it is.
+    const auto take_rate = [&] {
+        if (rate != numbers.rend())
+            name = without(name, rate->at, rate->end);
+    };
+    const bool rate_first = rate != numbers.rend() && rate->at > side.at;
+    if (rate_first)
+        take_rate();
+    if (side.side != Side::none)
+        name = without(name, side.at, side.at + side.size);
+    if (!rate_first)
+        take_rate();
+    return name;
 }
 bool sound_file_name(std::string_view filename) {
     constexpr std::array<std::string_view, 17> endings{

@@ -72,10 +72,11 @@ void save(const fs::path& path, int rate, std::size_t channels, const std::vecto
     writer.write(data);
     writer.close();
 }
-// At most 999 frames a read, as a reader may.
+// At most `most` frames a read, as a reader may.
 class ShortReads final : public detail::SoundFile {
   public:
-    explicit ShortReads(std::unique_ptr<SoundFile> file) : file_(std::move(file)) {}
+    ShortReads(std::unique_ptr<SoundFile> file, std::size_t most)
+        : file_(std::move(file)), most_(most) {}
     AudioInfo info() const noexcept override {
         return file_->info();
     }
@@ -86,7 +87,8 @@ class ShortReads final : public detail::SoundFile {
         return file_->ambisonic();
     }
     std::size_t read(std::span<float> interleaved) override {
-        return file_->read(interleaved.first(std::min(interleaved.size(), 999 * info().channels)));
+        return file_->read(
+            interleaved.first(std::min(interleaved.size(), most_ * info().channels)));
     }
     void close() override {
         file_->close();
@@ -94,6 +96,7 @@ class ShortReads final : public detail::SoundFile {
 
   private:
     std::unique_ptr<SoundFile> file_;
+    std::size_t most_;
 };
 ChosenFile read(const std::string& path, const ChosenFileCheck& check = playing) {
     return read_chosen_request(path, check, detail::libsndfile_files());
@@ -140,6 +143,10 @@ void names() {
              Name{"Hall L 48k.wav", "Hall R 48k.wav", "Hall", Side::left},
              Name{"Hall L 48k 24bit.wav", "Hall R 48k 24bit.wav", "Hall 24bit", Side::left},
              Name{"Hall_L_32f_48000.wav", "Hall_R_32f_48000.wav", "Hall_32f", Side::left},
+             Name{"Hall_L_48000_float32.wav", "Hall_R_48000_float32.wav", "Hall_float32",
+                  Side::left},
+             Name{"Hall_L_48000_24.wav", "Hall_R_48000_24.wav", "Hall_24", Side::left},
+             Name{"Studio R2 L.wav", "Studio R2 R.wav", "Studio R2", Side::left},
              Name{"Hall 44.1kHz R.wav", "Hall 44.1kHz L.wav", "Hall", Side::right},
              Name{"Hall 2.0 L.wav", "Hall 2.0 R.wav", "Hall 2.0", Side::left},
              Name{"Cor1L44.wav", "Cor1R44.wav", "Cor1", Side::left},
@@ -161,6 +168,7 @@ void names() {
              Name{"Hall L-R.wav", "", "Hall L-R", Side::none},
              Name{"Hall_LtoL.wav", "", "Hall_LtoL", Side::none},
              Name{"Hall R2L.wav", "", "Hall R2L", Side::none},
+             Name{"Hall R 2 L.wav", "", "Hall R 2 L", Side::none},
          }) {
         const std::string name = n.name;
         require(detail::side_of(name) == n.side, name + ": the wrong side");
@@ -192,6 +200,16 @@ void names() {
              Rate{"Hall 44100 32 bit float", "Hall 32 bit float"},
              Rate{"Hall 32f", "Hall 32f"},
              Rate{"Hall 32", "Hall"},
+             Rate{"Hall_44100_32", "Hall_32"},
+             Rate{"Hall_32_44100", "Hall_32"},
+             Rate{"Hall_44100_float32", "Hall_float32"},
+             Rate{"Hall_44100_f32", "Hall_f32"},
+             Rate{"Hall_44100_32b", "Hall_32b"},
+             Rate{"Hall_44100_32fp", "Hall_32fp"},
+             Rate{"Hall_44100_32int", "Hall_32int"},
+             Rate{"Hall_44100_s32", "Hall_s32"},
+             Rate{"Hall_44100_PCM32", "Hall_PCM32"},
+             Rate{"Hall_PCM_24_44100", "Hall_PCM_24"},
          })
         same(detail::filter_name(std::string(r.name) + ".wav", false), r.filter, r.name);
 
@@ -271,7 +289,9 @@ void pairs(const fs::path& root) {
     // reader that gives fewer frames than it is asked for.
     auto short_reads = detail::libsndfile_files();
     short_reads.open = [](const fs::path& path) -> std::unique_ptr<detail::SoundFile> {
-        return std::make_unique<ShortReads>(detail::libsndfile_files().open(path));
+        // The two sides never in step with each other.
+        return std::make_unique<ShortReads>(detail::libsndfile_files().open(path),
+                                            path.filename() == "Long L.wav" ? 999 : 700);
     };
     for (const std::size_t each : {1u, 2u})
         for (const auto& [left, right] :
@@ -424,6 +444,7 @@ void folders(const fs::path& root) {
 
     // Names as programs write them: sample sizes, no separators, and none at all.
     for (const auto& names : {std::vector{"Hall_44100_32bit.wav", "Hall_48000_32bit.wav"},
+                              {"Hall_44100_32.wav", "Hall_48000_32.wav"},
                               {"Cor1L44.wav", "Cor1R44.wav", "Cor1L48.wav", "Cor1R48.wav"},
                               {"L 44.wav", "R 44.wav", "L.wav", "R.wav"}}) {
         const auto named = root / ("Named " + std::string(names.front()));
@@ -460,6 +481,11 @@ void folders(const fs::path& root) {
         write(mixed / "broken.txt", text);
         refused_with(text_of(mixed), {"missing.cfg", "included from " + text_of(mixed) + "\n"});
     }
+#ifndef _WIN32
+    // Another system's path does not hide the list.
+    write(mixed / "broken.txt", "C:\\irs\\a.wav\nir48.wav\n");
+    refused_with(text_of(mixed), {"C:\\irs\\a.wav"});
+#endif
     // A list is known by its text, whatever its ending, as when it is chosen.
     const auto endings = root / "Endings";
     sound(endings / "a.wav", 48000, {.5f, .25f});
@@ -554,6 +580,13 @@ void steps(const fs::path& root) {
     fs::copy_file(dir / "Hall 2.wav", dir / "Hall 2.dat");
     goes(step(dir / "Hall 2.dat", true, {}), "Hall 2.wav", 2, {});
     fs::remove(dir / "Hall 2.dat");
+    // From a list with an ending of its own, or one that has gone, to the lists.
+    write(dir / "all.txt", "church.wav\n");
+    write(dir / "own.lst", "church.wav\n");
+    goes(step(dir / "own.lst", true, {}), "all.txt", 1, {}, 1);
+    goes(step(dir / "gone.txt", true, {}), "all.txt", 1, {}, 1);
+    fs::remove(dir / "all.txt");
+    fs::remove(dir / "own.lst");
     // One of its kind: nowhere to go.
     goes(step(dir / "Desk.cfg", true), "", 0, {}, 1);
     // Into a folder: its first and its last, of the kind a folder is taken for.

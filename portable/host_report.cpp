@@ -64,7 +64,8 @@ std::string short_paths(std::string text, const HostFailure& failure) {
     if (failure.request.source != HostFilterSource::file || path.empty())
         return text;
     const auto name = detail::chosen_name(path);
-    if (name.empty() || name == path)
+    // A disk's root ("D:\\") has no shorter name.
+    if (name.empty() || name == path || path.ends_with('/') || path.ends_with('\\'))
         return text;
     for (auto at = text.find(path); at != std::string::npos; at = text.find(path, at + name.size()))
         text.replace(at, path.size(), name);
