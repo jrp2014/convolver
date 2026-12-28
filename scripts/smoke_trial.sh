@@ -5,12 +5,19 @@
 # and its tools from COMMIT, compiles the two Swift tools, downloads the
 # release whose plug-in is installed (for its examples and bin/convolver),
 # runs the trial in REAPER and with the installed Audio Unit, and leaves a
-# ZIP of what it found. It installs and removes nothing but its own folder.
+# ZIP of what it found. It installs nothing. Everything it writes is in a
+# folder it makes itself, but for one copy of an example in a new folder in
+# Downloads, which the trial removes again. REAPER runs with settings of its
+# own in that folder, not yours (scripts/smoke/trial.py says what else the
+# trial leaves alone).
 #
 # Usage:  bash smoke_trial.sh COMMIT [FOLDER]
-# COMMIT is the commit of this repository the tools come from. FOLDER is a new
-# folder for everything (default: a dated folder in your home folder, which
-# an Audio Unit hosted out of process can read, unlike Downloads).
+# COMMIT is the commit of this repository the tools come from. FOLDER is the
+# folder for everything, which must not exist yet (default: a dated folder
+# in your home folder, which an Audio Unit hosted out of process can read,
+# unlike Downloads). The ZIP is FOLDER.zip and holds only the files named at
+# the end of this script: the log, the results, REAPER's projects and
+# output, and the pictures and accessibility trees of Convolver's window.
 #
 # The window parts need two macOS permissions for the program this runs
 # under (Terminal): Accessibility, to read and work another program's
@@ -20,7 +27,9 @@
 # CONVOLVER_TRIAL=script-only leaves the window parts out instead.
 # CONVOLVER_TRIAL_REAPER names REAPER's program when it is not in
 # /Applications, and CONVOLVER_TRIAL_VERSION the release to download when
-# it is not the installed plug-in's.
+# it is not the installed plug-in's. CONVOLVER_TRIAL_ALL_PICTURES=1 is for
+# a test machine: it adds pictures of file dialogs, and of the whole screen
+# when REAPER does not answer, which can show other folders and windows.
 #
 # Do not use the Mac while it runs (about ten minutes): the key presses go
 # to whichever window is in front. Quit REAPER first.
@@ -33,9 +42,25 @@ if [ -z "$COMMIT" ]; then
   exit 2
 fi
 DIR=${2:-$HOME/convolver-smoke-trial-$(date +%Y%m%d-%H%M%S)}
+DIR=${DIR%/}
+# Made here and new, so that nothing in the folder or the ZIP is anyone else's.
+if [ -e "$DIR" ] || [ -L "$DIR" ]; then
+  echo "smoke_trial: $DIR exists already. Name a folder that does not exist. Nothing was run." >&2
+  exit 2
+fi
+if ! mkdir "$DIR" || ! DIR=$(cd "$DIR" && pwd -P); then
+  echo "smoke_trial: could not make $DIR. Nothing was run." >&2
+  exit 2
+fi
+ZIP="$DIR.zip"
+if [ -e "$ZIP" ] || [ -L "$ZIP" ]; then
+  rmdir "$DIR"
+  echo "smoke_trial: $ZIP exists already. Name a folder without a ZIP of its name. Nothing was run." >&2
+  exit 2
+fi
 TOOLS="$DIR/tools"
 if ! mkdir -p "$TOOLS/reaper" "$TOOLS/smoke"; then
-  echo "smoke_trial: could not make $DIR" >&2
+  echo "smoke_trial: could not make $TOOLS" >&2
   exit 2
 fi
 LOG="$DIR/trial-log.txt"
@@ -127,18 +152,30 @@ arguments=(--package "$DIR/$PACKAGE" --folder "$DIR/results" --reaper "$REAPER")
 if [ -n "$WINDOW_TOOL" ]; then
   arguments+=(--window-tool "$WINDOW_TOOL" --au-tool "$AU_HOST")
 fi
+if [ "${CONVOLVER_TRIAL_ALL_PICTURES:-}" = 1 ]; then
+  arguments+=(--all-pictures)
+fi
 say ""
 say "Running the trial. Leave the Mac alone until it says it has finished."
 run caffeinate -dims python3 "$TOOLS/smoke/trial.py" "${arguments[@]}"
 STATUS=$?
 say "The trial ended with status $STATUS."
 
-# Everything but the sound files, the package and the compiled tools.
-ZIP="$DIR.zip"
-if (cd "$DIR" && zip -qr "$ZIP" . -x '*.wav' -x "$PACKAGE/*" -x "$PACKAGE.zip" -x tools/window_tool -x tools/au_host); then
-  say "Results: $ZIP"
+# The ZIP holds these files of the trial's and nothing else: no sound, no
+# package, none of REAPER's settings, and nothing that is in the folder
+# without being named here.
+cd "$DIR" || exit 2
+files=(trial-log.txt)
+for path in results/trial-results.tsv results/convolver-log.txt results/au-host.txt \
+  results/reaper-serve.log results/*.rpp results/pictures/*.png results/trees/*.txt; do
+  if [ -f "$path" ] && [ ! -L "$path" ]; then
+    files+=("$path")
+  fi
+done
+say "Results: $ZIP, holding ${#files[@]} file(s)"
+if zip -q "$ZIP" "${files[@]}"; then
   open -R "$ZIP" 2>/dev/null
 else
-  say "Could not write $ZIP; the results are in $DIR/results."
+  echo "Could not write $ZIP; the results are in $DIR/results."
 fi
 [ "$STATUS" -eq 0 ] || exit 2

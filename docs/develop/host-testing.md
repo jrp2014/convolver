@@ -485,25 +485,47 @@ HOST-31 is replacing the smoke test's questions with scripts
 steps land, the smoke test above is unchanged, and
 [`scripts/smoke_trial.sh`](../../scripts/smoke_trial.sh) tries the method
 once on a Mac that has REAPER and a release of Convolver installed. It asks
-nothing, installs nothing, and takes about ten minutes, during which the
-Mac must be left alone, since its key presses go to whichever window is in
-front. Quit REAPER first, then, with COMMIT the commit the tools come from:
+nothing, installs nothing, and takes about ten minutes. Leave the Mac
+alone meanwhile: the trial presses real keys, and a part ends, failed, when
+another program comes to the front. Quit REAPER first, then, with COMMIT
+the commit the tools come from:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jrp2014/convolver/COMMIT/scripts/smoke_trial.sh -o /tmp/smoke_trial.sh
-bash /tmp/smoke_trial.sh COMMIT
+D=$(mktemp -d) && curl -fsSL https://raw.githubusercontent.com/jrp2014/convolver/COMMIT/scripts/smoke_trial.sh -o "$D/smoke_trial.sh" && bash "$D/smoke_trial.sh" COMMIT
 ```
+
+What it leaves alone:
+
+- **Your files.** Everything is written into a folder the script makes
+  itself, dated, in the home folder; it stops if that folder or a ZIP of
+  its name exists. The one thing written elsewhere is a copy of an example
+  in a new folder in Downloads, of which the trial removes only the files
+  it copied and then the folder, when empty.
+- **REAPER's settings.** REAPER runs with settings of its own inside that
+  folder (`-cfgfile`), where the installed `Convolver.vst3` is the one VST
+  plug-in it is shown, through a link. Your REAPER settings, recent
+  projects and other plug-ins are neither read nor changed; the trial
+  fails its `reaper.profile` check if REAPER lists another VST3 plug-in.
+- **Other programs.** A key is pressed only while the host under test is
+  the program in front; otherwise `window_tool` presses none and that part
+  ends. When REAPER gives no answer in time, the trial stops the REAPER it
+  started, keeps what it had found, and runs no further part in REAPER;
+  the Audio Unit part, which needs no REAPER, still runs.
+- **The ZIP.** It holds only files the script names: the transcript,
+  `trial-results.tsv`, REAPER's projects and output, the Convolver log's
+  new lines, and the pictures and accessibility trees of Convolver's
+  window. No sound, none of REAPER's settings, and no picture of a file
+  dialog, which would show other folders.
 
 It needs Xcode's command-line tools, to compile its two Swift tools, and
 two permissions for the program it runs under (Terminal): Accessibility
 and Screen Recording. When one is missing it has macOS offer it and
 stops; allow it in System Settings > Privacy & Security and run the same
 command again. It downloads the release whose plug-in is installed, for
-its examples and `bin/convolver`, and writes everything into a dated
-folder in the home folder, with a ZIP of the results beside it to send
-back: `results/trial-results.tsv` (one line a finding), `pictures/` and
-`trees/` (the window as captured and as accessibility describes it), the
-Convolver log's new lines and the transcript. The parts:
+its examples and `bin/convolver`, and leaves a ZIP of the results beside
+its folder to send back: `results/trial-results.tsv` (one line a finding),
+`pictures/` and `trees/` (the window as captured and as accessibility
+describes it), the Convolver log's new lines and the transcript. The parts:
 
 - **REAPER by script** ([`scripts/smoke/trial.py`](../../scripts/smoke/trial.py)
   with [`scripts/reaper/serve.lua`](../../scripts/reaper/serve.lua)): the
@@ -512,7 +534,10 @@ Convolver log's new lines and the transcript. The parts:
   against REAPER's own resampling of the clip; the project saved and
   reopened; the crossover on a six-channel track; and what REAPER's Undo
   offers after a parameter set by a script. This part also runs on Linux
-  (`python3 scripts/smoke/trial.py --package FOLDER --folder NEW --reaper PROGRAM`).
+  (`python3 scripts/smoke/trial.py --package FOLDER --folder NEW --reaper PROGRAM`;
+  on a machine without a sound device add
+  `--reaper-setting linux_audio_mode=2 --reaper-setting linux_audio_srate=48000`
+  for REAPER's dummy device).
 - **Convolver's window in REAPER**
   ([`scripts/smoke/window_tool.swift`](../../scripts/smoke/window_tool.swift)):
   a picture of the window alone, its accessibility text, each view of the
@@ -523,15 +548,16 @@ Convolver log's new lines and the transcript. The parts:
 - **The Audio Unit's window as GarageBand hosts it**
   ([`scripts/smoke/au_host.swift`](../../scripts/smoke/au_host.swift)): out
   of process through Apple's own hosting, with a filter chosen from the
-  installed examples and from a new folder in Downloads, which the trial
-  removes.
+  installed examples and from the copy in Downloads.
 
 `CONVOLVER_TRIAL=script-only` before the command leaves the window parts
 out, `CONVOLVER_TRIAL_REAPER` names REAPER's program when it is not in
 `/Applications`, and `CONVOLVER_TRIAL_VERSION` the release to download
-when it is not the installed plug-in's. `tests/smoke_trial_tests.py` runs
-the script and the whole trial against stand-ins for REAPER and the Mac
-tools.
+when it is not the installed plug-in's. `CONVOLVER_TRIAL_ALL_PICTURES=1`
+is for a test machine: it adds pictures of file dialogs, and of the whole
+screen when REAPER does not answer. `tests/smoke_trial_tests.py` runs the
+script and the whole trial against stand-ins for REAPER and the Mac tools,
+with a case for each of the rules above.
 
 ### The same smoke test by hand
 

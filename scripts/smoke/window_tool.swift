@@ -31,11 +31,15 @@
 //   resize PID TITLE W H      gives the window whose title contains TITLE
 //                             that size, in points
 // The key commands bring the program to the front first and post real key
-// events, which reach whichever window has the keys, as typing does.
+// events, which reach whichever window has the keys, as typing does. So
+// each key is pressed only while the program is the one in front: when
+// another is (someone clicked elsewhere, or a dialog of another program
+// came up), no key is pressed and the command exits 4.
 // Reading and working another program needs the Accessibility permission,
 // window names and pictures the Screen Recording permission.
 // Exits 0 when the command did its work, 1 when it could not (the reason on
-// standard error), 2 for a wrong command line.
+// standard error), 2 for a wrong command line, 4 when a key was not pressed
+// because another program was in front.
 
 import AppKit
 import ApplicationServices
@@ -150,11 +154,51 @@ func describe(_ element: AXUIElement) -> String {
     return parts.joined(separator: " ")
 }
 
+// The process that owns the frontmost ordinary window on screen.
+func frontWindowOwner() -> pid_t? {
+    let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+    guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return nil }
+    for window in list where (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 {
+        return (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+    }
+    return nil
+}
+
+// Whether `pid` is the program in front, and how that was told. The
+// system says which program has the keys; when it names a helper that is
+// not a program of its own (a plug-in's view or a file dialog shown from
+// another process), the owner of the frontmost window decides.
+func inFront(_ pid: pid_t) -> (Bool, String) {
+    var focused: pid_t = 0
+    if let app = attribute(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute),
+        AXUIElementGetPid(app as! AXUIElement, &focused) == .success
+    {
+        if focused == pid { return (true, "it has the keys") }
+        if let other = NSRunningApplication(processIdentifier: focused), other.activationPolicy == .regular {
+            return (false, "\(other.localizedName ?? "process \(focused)") has the keys")
+        }
+    }
+    guard let owner = frontWindowOwner() else { return (false, "no window is in front") }
+    if owner == pid { return (true, "its window is in front") }
+    let name = NSRunningApplication(processIdentifier: owner)?.localizedName ?? "process \(owner)"
+    return (false, "a window of \(name) is in front")
+}
+
+// Checked before each key: `pid` must be the program in front.
+func requireFront(_ pid: pid_t) {
+    let (yes, how) = inFront(pid)
+    if !yes { fail("process \(pid) is not in front (\(how)): no key was pressed", code: 4) }
+}
+
 func front(_ pid: pid_t) {
     let app = application(pid)
     _ = AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+    let end = Date().addingTimeInterval(3)
     usleep(300_000)
+    while !inFront(pid).0 && Date() < end { usleep(100_000) }
+    requireFront(pid)
+    print("in front: \(inFront(pid).1)")
 }
 
 // Key codes of the keys as an ANSI keyboard has them; the characters this
@@ -169,9 +213,11 @@ let keyCodes: [Character: CGKeyCode] = [
 let shifted: [Character: Character] = ["_": "-", "+": "="]
 let namedKeys: [String: CGKeyCode] = ["return": 36, "tab": 48, "space": 49, "delete": 51, "escape": 53]
 
-// One key down and up, as the keyboard sends it. `text` replaces the
-// characters the key would give (for one no key code above gives).
-func post(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
+// One key down and up, as the keyboard sends it, once `pid` is seen to be
+// the program in front. `text` replaces the characters the key would give
+// (for one no key code above gives).
+func post(_ pid: pid_t, _ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
+    requireFront(pid)
     let source = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else {
@@ -187,17 +233,17 @@ func post(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) {
     }
 }
 
-func typeText(_ text: String) {
+func typeText(_ pid: pid_t, _ text: String) {
     for character in text {
         let lower = character.lowercased().first ?? character
         if let code = keyCodes[character] {
-            post(code)
+            post(pid, code)
         } else if character.isUppercase, let code = keyCodes[lower] {
-            post(code, flags: .maskShift)
+            post(pid, code, flags: .maskShift)
         } else if let plain = shifted[character], let code = keyCodes[plain] {
-            post(code, flags: .maskShift)
+            post(pid, code, flags: .maskShift)
         } else {
-            post(0, text: String(character))
+            post(pid, 0, text: String(character))
         }
     }
 }
@@ -301,7 +347,8 @@ case "choose":
     }
     guard let found = sought else {
         let has = walk([control], depth: 8).dropFirst().map { describe($0.0) }.joined(separator: "\n  ")
-        if role == "AXPopUpButton" || role == "AXMenuButton" { post(53) }  // Escape closes the menu.
+        // Escape closes the menu, which only a host that is in front still shows.
+        if (role == "AXPopUpButton" || role == "AXMenuButton") && inFront(pid).0 { post(pid, 53) }
         fail("\"\(label)\" (\(role)) has none of \(items); it has:\n  \(has)")
     }
     AXUIElementSetMessagingTimeout(found, 3)
@@ -338,26 +385,29 @@ case "value":
     print(word(find(process(), argument(2, "the element's name")), kAXValueAttribute))
 
 case "type":
-    front(process())
-    typeText(argument(2, "the text"))
+    let pid = process()
+    front(pid)
+    typeText(pid, argument(2, "the text"))
 
 case "key":
-    front(process())
+    let pid = process()
+    front(pid)
     let name = argument(2, "the key's name")
     guard let code = namedKeys[name] ?? (name.count == 1 ? keyCodes[Character(name)] : nil) else {
         fail("no key named \(name): return, escape, tab, space, delete or a letter", code: 2)
     }
-    post(code, flags: arguments.count > 3 ? modifiers(arguments[3]) : [])
+    post(pid, code, flags: arguments.count > 3 ? modifiers(arguments[3]) : [])
 
 case "path":
-    front(process())
-    post(5, flags: [.maskCommand, .maskShift])  // Go to Folder
+    let pid = process()
+    front(pid)
+    post(pid, 5, flags: [.maskCommand, .maskShift])  // Go to Folder
     usleep(1_200_000)
-    typeText(argument(2, "the file's path"))
+    typeText(pid, argument(2, "the file's path"))
     usleep(800_000)
-    post(36)  // Return: go to it
+    post(pid, 36)  // Return: go to it
     usleep(1_800_000)
-    post(36)  // Return: open it
+    post(pid, 36)  // Return: open it
 
 case "resize":
     let pid = process()

@@ -12,6 +12,7 @@ import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -33,7 +34,11 @@ SPEC.loader.exec_module(trial)
 # is given, answers "ready" and then each command as REAPER would. A render
 # is silent when the preset's name carries another rate than the render's
 # (at 44.1 kHz once the stand-in window tool has chosen a list), unless the
-# effect is switched off. FAKE_REAPER=exit quits before answering.
+# effect is switched off. Given -cfgfile, it lists the plug-ins in the
+# folder that reaper.ini names in a cache beside it, as REAPER does (and one
+# more with FAKE_REAPER_SCANS=more). FAKE_REAPER=exit quits before
+# answering; FAKE_REAPER_HANGS and FAKE_REAPER_DIES name a command at which
+# it stops answering or exits.
 FAKE_REAPER = textwrap.dedent(
     r"""
     #!/usr/bin/env python3
@@ -42,6 +47,12 @@ FAKE_REAPER = textwrap.dedent(
         sys.exit(3)
     text = open(sys.argv[-1], encoding='utf-8').read()
     config = dict(re.findall(r'^  (\w+) = "(.*)",$', text, re.MULTILINE))
+    if '-cfgfile' in sys.argv:
+        ini = sys.argv[sys.argv.index('-cfgfile') + 1]
+        scanned = re.search(r'^vstpath64=(.*)$', open(ini, encoding='utf-8').read(), re.MULTILINE).group(1)
+        names = sorted(os.listdir(scanned)) + (['Other.vst3'] if os.environ.get('FAKE_REAPER_SCANS') == 'more' else [])
+        with open(os.path.join(os.path.dirname(ini), 'reaper-vstplugins64.ini'), 'w', encoding='utf-8') as cache:
+            cache.write('[vstcache]\n' + ''.join(name + '=00,1{ID,' + name[:-5] + ' (Convolver)\n' for name in names))
     assert 'function commands.render' in text, 'serve.lua is not in the script'
 
     def answer(number, state, *values):
@@ -73,6 +84,10 @@ FAKE_REAPER = textwrap.dedent(
             continue
         os.remove(config['command'])
         number, verb, *arguments = line.split('\t')
+        if verb == os.environ.get('FAKE_REAPER_DIES'):
+            sys.exit(9)
+        if verb == os.environ.get('FAKE_REAPER_HANGS'):
+            time.sleep(600)
         if verb == 'info':
             answer(number, 'ok', 'reaper=7.0/fake', 'os=Fake', 'device_rate=48000', 'device_block=512',
                    'device_output=None')
@@ -147,12 +162,17 @@ FAKE_CLI = textwrap.dedent(
 # stays open, with FAKE_NO_DIALOG none opens, and FAKE_ACCESSIBILITY=no is a
 # missing permission); the tree names the
 # list, and the Gain box takes what is typed: Return sets it, where the
-# stand-in REAPER reads it, and Escape drops it.
+# stand-in REAPER reads it, and Escape drops it. With FAKE_NOT_IN_FRONT
+# the commands that press keys press none and exit 4, as the tool does when
+# another program is in front.
 FAKE_WINDOW_TOOL = textwrap.dedent(
     """
     #!/usr/bin/env python3
     import os, sys
     command = sys.argv[1]
+    if command in ('focus', 'type', 'key', 'path') and 'FAKE_NOT_IN_FRONT' in os.environ:
+        print('process 1 is not in front (Other has the keys): no key was pressed')
+        sys.exit(4)
     if command == 'permissions':
         allowed = os.environ.get('FAKE_ACCESSIBILITY', 'yes')
         print('screen=yes accessibility=' + allowed)
@@ -231,6 +251,25 @@ FAKE_XCRUN = textwrap.dedent(
     name = os.path.basename(sys.argv[5]).replace('.swift', '')
     shutil.copyfile(os.path.join(os.environ['FAKE_TOOLS'], name), sys.argv[4])
     os.chmod(sys.argv[4], 0o755)
+    """
+).lstrip()
+
+# caffeinate runs the trial; with FAKE_STRAY, files that are not the trial's
+# are in its folder once it has run.
+FAKE_CAFFEINATE = textwrap.dedent(
+    """
+    #!/bin/sh
+    shift
+    "$@"
+    status=$?
+    if [ -n "$FAKE_STRAY" ]; then
+      echo stray >"$FAKE_STRAY/stray.txt"
+      mkdir -p "$FAKE_STRAY/results/pictures"
+      echo stray >"$FAKE_STRAY/results/pictures/stray.txt"
+      ln -s "$FAKE_STRAY/stray.txt" "$FAKE_STRAY/results/pictures/link.png"
+      ln -s "$FAKE_STRAY/stray.txt" "$FAKE_STRAY/results/link.rpp"
+    fi
+    exit $status
     """
 ).lstrip()
 
@@ -325,9 +364,11 @@ class EntryRun(unittest.TestCase):
             ('sw_vers', '#!/bin/sh\necho ProductVersion: 26.0\n'),
             ('pgrep', '#!/bin/sh\nexit 1\n'),
             ('open', '#!/bin/sh\nexit 0\n'),
-            ('caffeinate', '#!/bin/sh\nshift\nexec "$@"\n'),
+            ('caffeinate', FAKE_CAFFEINATE),
         ):
             executable(base / 'stubs' / name, text)
+        (base / 'home' / '.vst3' / 'Convolver.vst3').mkdir(parents=True)
+        (base / 'Convolver.log').write_text('before the run\n', encoding='utf-8')
         executable(base / 'tools' / 'window_tool', FAKE_WINDOW_TOOL)
         executable(base / 'tools' / 'au_host', FAKE_AU_HOST)
         self.environment = {
@@ -351,19 +392,55 @@ class EntryRun(unittest.TestCase):
             check=False,
         )
 
-    def test_a_run_leaves_a_zip_of_the_results_without_the_sound_or_the_package(self):
-        result = self.run_script(CONVOLVER_TRIAL='script-only')
+    def test_a_run_leaves_a_zip_of_its_own_results_and_nothing_else(self):
+        result = self.run_script(CONVOLVER_TRIAL='script-only', FAKE_STRAY=str(self.base / 'out'))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('The trial ended with status 0.', result.stdout)
         with zipfile.ZipFile(self.base / 'out.zip') as archive:
-            names = archive.namelist()
+            names = sorted(archive.namelist())
             results = archive.read('results/trial-results.tsv').decode('utf-8')
-        self.assertIn('trial-log.txt', names)
-        self.assertIn('tools/smoke/trial.py', names)
-        self.assertEqual([name for name in names if name.endswith('.wav') or 'Convolver-0.0.0' in name], [])
+            log = archive.read('trial-log.txt').decode('utf-8')
+        # Neither the sound, the package, the tools, REAPER's settings nor
+        # what something else left in the folder.
+        self.assertEqual(
+            names,
+            [
+                'results/convolver-log.txt',
+                'results/rates.rpp',
+                'results/reaper-serve.log',
+                'results/serve-at-quit.rpp',
+                'results/trial-results.tsv',
+                'trial-log.txt',
+            ],
+        )
+        self.assertIn(f'holding {len(names)} file(s)', log)
         self.assertIn('rates.48000\tpass', results)
+        self.assertIn('reaper.profile\tpass', results)
         self.assertIn('window\tskip', results)
         self.assertTrue(any(self.base.glob('out/results/*.wav')))
+        self.assertTrue((self.base / 'out' / 'stray.txt').exists())
+        self.assertTrue((self.base / 'out' / 'results' / 'reaper-profile' / 'reaper.ini').exists())
+        # REAPER was given settings of its own, and the home folder has none.
+        self.assertFalse((self.base / 'home' / 'Library' / 'Application Support' / 'REAPER').exists())
+        self.assertFalse((self.base / 'home' / '.config').exists())
+
+    def test_a_folder_or_a_zip_that_exists_is_left_alone(self):
+        out = self.base / 'out'
+        out.mkdir()
+        (out / 'mine.txt').write_text('mine', encoding='utf-8')
+        result = self.run_script(CONVOLVER_TRIAL='script-only')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('exists already', result.stderr)
+        self.assertEqual([path.name for path in out.iterdir()], ['mine.txt'])
+        self.assertFalse((self.base / 'out.zip').exists())
+        (out / 'mine.txt').unlink()
+        out.rmdir()
+        (self.base / 'out.zip').write_bytes(b'mine')
+        result = self.run_script(CONVOLVER_TRIAL='script-only')
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('out.zip exists already', result.stderr)
+        self.assertEqual((self.base / 'out.zip').read_bytes(), b'mine')
+        self.assertFalse(out.exists())
 
     def test_a_missing_permission_stops_it_before_reaper_starts(self):
         result = self.run_script(FAKE_ACCESSIBILITY='no')
@@ -377,6 +454,7 @@ class EntryRun(unittest.TestCase):
         result = self.run_script(commit='other')
         self.assertEqual(result.returncode, 2)
         self.assertIn('Could not fetch scripts/reaper_check.py from other. Nothing was run.', result.stdout)
+        shutil.rmtree(self.base / 'out')
         result = self.run_script(CONVOLVER_TRIAL='script-only', CONVOLVER_TRIAL_VERSION='9.9.9')
         self.assertEqual(result.returncode, 2)
         self.assertIn('from the releases page. Nothing was run.', result.stdout)
@@ -437,8 +515,39 @@ class Exchange(unittest.TestCase):
 
     def test_a_reaper_that_exits_is_reported(self):
         exits = mock.patch.dict(os.environ, {'FAKE_REAPER': 'exit'})
-        with exits, self.assertRaisesRegex(trial.RefusedError, 'REAPER exited \\(status 3\\)'):
+        with exits, self.assertRaisesRegex(trial.StoppedError, 'REAPER exited \\(status 3\\)'):
             trial.Session(str(self.reaper), self.base)
+
+    def test_no_answer_is_not_a_refusal(self):
+        session = trial.Session(str(self.reaper), self.base)
+        self.addCleanup(session.close, ask=False)
+        with self.assertRaisesRegex(trial.StoppedError, 'no answer within 0.2 s'):
+            session.wait(99, 0.2)
+
+    def test_reaper_gets_settings_of_its_own_that_name_only_the_installed_plug_in(self):
+        bundle = self.base / 'installed' / 'Convolver.vst3'
+        bundle.mkdir(parents=True)
+        (self.base / 'installed' / 'Other.vst3').mkdir()
+        with mock.patch.object(trial, 'BUNDLES', (self.base / 'none' / 'Convolver.vst3', bundle)):
+            ini, found = trial.private_profile(self.base / 'out')
+        self.assertEqual(found, bundle)
+        scanned = self.base / 'out' / 'reaper-profile' / 'vst3'
+        self.assertEqual([path.name for path in scanned.iterdir()], ['Convolver.vst3'])
+        self.assertEqual((scanned / 'Convolver.vst3').resolve(), bundle.resolve())
+        text = ini.read_text(encoding='utf-8')
+        for key in ('vstpath', 'vstpath64', 'vstpath_arm64'):
+            self.assertIn(f'\n{key}={scanned}\n', text)
+        self.assertIn('\nverchk=0\n', text)
+        self.assertIn('\nvstfullstate=9029\n', text)
+        _, _ = trial.private_profile(self.base / 'more', ('linux_audio_mode=2',))
+        more = (self.base / 'more' / 'reaper-profile' / 'reaper.ini').read_text(encoding='utf-8')
+        self.assertTrue(more.startswith('[REAPER]\n'))
+        self.assertTrue(more.endswith('\nverchk=0\nlinux_audio_mode=2\n'))
+        session = trial.Session(str(self.reaper), self.base / 'out', profile=ini)
+        self.assertTrue(session.close())
+        cache = (ini.parent / 'reaper-vstplugins64.ini').read_text(encoding='utf-8')
+        self.assertIn('Convolver.vst3=', cache)
+        self.assertNotIn('Other', cache)
 
 
 class Run(unittest.TestCase):
@@ -451,11 +560,13 @@ class Run(unittest.TestCase):
         self.reaper = executable(base / 'REAPER', FAKE_REAPER)
         self.log = base / 'Convolver.log'
         self.log.write_text('before the run\n', encoding='utf-8')
+        (base / 'installed' / 'Convolver.vst3').mkdir(parents=True)
         patches = [
             mock.patch.object(trial.reaper_check, 'reaper_running', lambda: False),
             mock.patch.object(trial, 'SCREENCAPTURE', str(executable(base / 'screencapture', FAKE_SCREENCAPTURE))),
             mock.patch.object(trial, 'SIPS', str(executable(base / 'sips', FAKE_SIPS))),
             mock.patch.object(trial, 'INSTALLED_EXAMPLES', base / 'none'),
+            mock.patch.object(trial, 'BUNDLES', (base / 'installed' / 'Convolver.vst3',)),
             mock.patch.object(trial.time, 'sleep', lambda seconds: None),
             mock.patch.object(trial.Path, 'home', lambda: base),
             mock.patch.dict(os.environ, {'CONVOLVER_LOG': str(self.log), 'FAKE_COUNTER': str(base / 'counter')}),
@@ -524,6 +635,9 @@ class Run(unittest.TestCase):
         self.assertTrue((self.base / 'out' / 'pictures' / 'window-opened.png').exists())
         self.assertTrue((self.base / 'out' / 'trees' / 'au-installed.txt').exists())
         self.assertEqual(list((self.base / 'Downloads').iterdir()), [])
+        self.assertEqual(results['reaper.profile'][0], 'pass', results['reaper.profile'][1])
+        # File dialogs can show other folders: no picture of one without --all-pictures.
+        self.assertEqual([path.name for path in (self.base / 'out' / 'pictures').glob('*dialog*')], [])
 
     def test_a_dialog_that_stays_open_is_closed_and_the_list_not_counted(self):
         with mock.patch.dict(os.environ, {'FAKE_WINDOWS': '99'}):
@@ -532,6 +646,7 @@ class Run(unittest.TestCase):
                 str(self.reaper),
                 '--window-tool',
                 str(executable(self.base / 'window_tool', FAKE_WINDOW_TOOL)),
+                '--all-pictures',
             )
         self.assertEqual(status, 0)
         self.assertEqual([key for key in results if key.endswith('.stopped')], [])
@@ -575,7 +690,145 @@ class Run(unittest.TestCase):
         self.assertIn('reaper\tskip', text)
         self.assertIn('au.window-opened\tpass', text)
 
-    def test_nothing_starts_without_a_package_reaper_or_an_empty_folder(self):
+    def mac_tools(self):
+        return (
+            '--window-tool',
+            str(executable(self.base / 'window_tool', FAKE_WINDOW_TOOL)),
+            '--au-tool',
+            str(executable(self.base / 'au_host', FAKE_AU_HOST)),
+        )
+
+    def test_the_copy_in_downloads_is_in_a_new_folder_and_nothing_else_is_removed(self):
+        downloads = self.base / 'Downloads'
+        # A folder under the name an earlier version would have used, and one like the new names.
+        for name in (f'convolver-trial-{os.getpid()}', 'convolver-trial-abc12345'):
+            (downloads / name / trial.ECHO_44.name).mkdir(parents=True)
+            (downloads / name / trial.ECHO_44.name / 'filter.cfg').write_text('mine', encoding='utf-8')
+            (downloads / name / 'mine.txt').write_text('mine', encoding='utf-8')
+        before = sorted(str(path.relative_to(downloads)) for path in downloads.rglob('*'))
+        seen = []
+        original = trial.Window.choose_file
+
+        def choose_file(window, key, path):
+            if key == 'downloads':
+                seen.append(sorted(item.name for item in path.parent.iterdir()))
+                seen.append(path)
+            return original(window, key, path)
+
+        with mock.patch.object(trial.Window, 'choose_file', choose_file):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['au.downloads.path'][0], 'pass')
+        # The copy held the example's files, the filter under another name, in a folder of its own.
+        self.assertEqual(seen[0], ['echo-44100-stereo.vstpreset', 'in-downloads.cfg'])
+        self.assertEqual(seen[1].parent.parent.parent, downloads)
+        self.assertNotIn(seen[1].parent.parent.name, (f'convolver-trial-{os.getpid()}', 'convolver-trial-abc12345'))
+        self.assertEqual(sorted(str(path.relative_to(downloads)) for path in downloads.rglob('*')), before)
+        self.assertNotIn('au.downloads-left', results)
+
+    def test_what_appears_in_the_copy_is_left_and_reported(self):
+        downloads = self.base / 'Downloads'
+        downloads.mkdir()
+        original = trial.Window.choose_file
+
+        def choose_file(window, key, path):
+            if key == 'downloads':
+                (path.parent / 'added-by-someone.txt').write_text('theirs', encoding='utf-8')
+            return original(window, key, path)
+
+        with mock.patch.object(trial.Window, 'choose_file', choose_file):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        left = [path.name for path in downloads.rglob('*') if path.is_file()]
+        self.assertEqual(left, ['added-by-someone.txt'])
+        self.assertEqual(results['au.downloads-left'][0], 'info')
+
+    def test_a_folder_that_is_more_than_an_example_is_not_copied(self):
+        (self.base / 'Downloads').mkdir()
+        with mock.patch.object(trial, 'COPY_FILES', 1):
+            status, results = self.run_trial('--skip-reaper', *self.mac_tools())
+        self.assertEqual(status, 0)
+        self.assertEqual(results['au.downloads'][0], 'skip')
+        self.assertIn('more than an example', results['au.downloads'][1])
+        self.assertEqual(list((self.base / 'Downloads').iterdir()), [])
+        self.assertEqual(results['au.keys.return-sets'][0], 'pass')
+
+    def stopped_run(self, **environment):
+        wait = trial.Session.wait
+        quick = mock.patch.object(
+            trial.Session, 'wait', lambda session, number, timeout: wait(session, number, min(timeout, 1.5))
+        )
+        (self.base / 'Downloads').mkdir()
+        with quick, mock.patch.dict(os.environ, environment):
+            return self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+
+    def test_a_reaper_that_stops_answering_is_stopped_and_asked_nothing_more(self):
+        for environment, said in (
+            ({'FAKE_REAPER_HANGS': 'enable'}, 'no answer within 1.5 s'),
+            ({'FAKE_REAPER_DIES': 'enable'}, 'REAPER exited (status 9)'),
+        ):
+            with self.subTest(environment):
+                status, results = self.stopped_run(**environment)
+                self.assertEqual(status, 0)
+                self.assertEqual(results['reaper.stopped'][0], 'fail')
+                self.assertIn('stopped answering in the part "rates"', results['reaper.stopped'][1])
+                self.assertIn(said, results['reaper.stopped'][1])
+                # What it had found is kept; nothing after the part that stopped was tried in REAPER.
+                self.assertEqual(results['rates.48000'][0], 'pass')
+                later = [key for key in results if key.split('.')[0] in ('six', 'undo', 'window', 'list', 'play')]
+                self.assertEqual(later, [])
+                self.assertNotIn('reaper.quit', results)
+                # The stand-in was stopped, and the part that needs no REAPER still ran.
+                self.assertFalse(self.trial_reaper_runs())
+                self.assertEqual(results['au.keys.return-sets'][0], 'pass')
+                shutil.rmtree(self.base / 'out')
+                shutil.rmtree(self.base / 'Downloads')
+                pathlib.Path(os.environ['FAKE_COUNTER']).unlink(missing_ok=True)
+                for name in ('.gain', '.typed', '.list', '.dialog'):
+                    pathlib.Path(os.environ['FAKE_COUNTER'] + name).unlink(missing_ok=True)
+
+    def trial_reaper_runs(self):
+        listing = subprocess.run(['ps', '-eo', 'args'], capture_output=True, text=True, check=False).stdout
+        return any(str(self.reaper) in line for line in listing.splitlines())
+
+    def test_a_reaper_that_does_not_start_the_script_leaves_the_audio_unit_part(self):
+        status, results = self.stopped_run(FAKE_REAPER='exit')
+        self.assertEqual(status, 0)
+        self.assertEqual(results['reaper.started'][0], 'fail')
+        self.assertNotIn('rates.48000', results)
+        self.assertEqual(results['au.keys.return-sets'][0], 'pass')
+
+    def test_no_key_is_pressed_while_another_program_is_in_front(self):
+        (self.base / 'Downloads').mkdir()
+        with mock.patch.dict(os.environ, {'FAKE_NOT_IN_FRONT': '1'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools())
+        self.assertEqual(status, 0)
+        for part in ('window', 'au'):
+            self.assertEqual(results[f'{part}.stopped'][0], 'fail')
+            self.assertIn('no key was pressed and the rest of this part was not run', results[f'{part}.stopped'][1])
+        # The window part ended at its first key; REAPER itself still answered and quit.
+        self.assertIn('window.show.Details', results)
+        self.assertNotIn('window.keys.return-sets', results)
+        self.assertNotIn('list.loaded', results)
+        self.assertEqual(results['reaper.quit'][0], 'pass')
+        self.assertEqual(list((self.base / 'Downloads').iterdir()), [])
+        self.assertFalse(pathlib.Path(os.environ['FAKE_COUNTER'] + '.typed').exists())
+
+    def test_a_reaper_that_lists_another_plug_in_fails_the_profile_check(self):
+        with mock.patch.dict(os.environ, {'FAKE_REAPER_SCANS': 'more'}):
+            status, results = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 0)
+        self.assertEqual(results['reaper.profile'][0], 'fail')
+        self.assertIn('1 other VST3 plug-in(s)', results['reaper.profile'][1])
+
+    def test_without_an_installed_plug_in_reaper_is_not_started(self):
+        with mock.patch.object(trial, 'BUNDLES', (self.base / 'none' / 'Convolver.vst3',)):
+            status, results = self.run_trial('--reaper', str(self.reaper))
+        self.assertEqual(status, 0)
+        self.assertEqual(results['reaper'][0], 'fail')
+        self.assertNotIn('rates.48000', results)
+
+    def test_nothing_starts_without_a_package_reaper_or_a_new_folder(self):
         with mock.patch('sys.stdout'):
             self.assertEqual(trial.main(['--package', str(self.base), '--folder', str(self.base / 'out')]), 2)
             self.assertEqual(
@@ -586,6 +839,11 @@ class Run(unittest.TestCase):
             )
             arguments = ['--package', str(self.package), '--folder', str(self.package), '--reaper', str(self.reaper)]
             self.assertEqual(trial.main(arguments), 2)
+            # An empty folder that exists is not the trial's either.
+            (self.base / 'empty').mkdir()
+            arguments[3] = str(self.base / 'empty')
+            self.assertEqual(trial.main(arguments), 2)
+            self.assertEqual(list((self.base / 'empty').iterdir()), [])
             with mock.patch.object(trial.reaper_check, 'reaper_running', lambda: True):
                 arguments[3] = str(self.base / 'out')
                 self.assertEqual(trial.main(arguments), 2)

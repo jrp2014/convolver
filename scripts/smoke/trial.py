@@ -20,9 +20,19 @@ questions ask a person to do:
    GarageBand hosts it, with a filter chosen from the installed examples
    and from a new folder in Downloads.
 
-Everything goes into FOLDER: trial-results.tsv (one line a finding), the
-renders, pictures/, trees/ and the Convolver log's new lines. Exit status 0
-when the run finished, whatever it found; 2 when it could not start.
+Everything goes into FOLDER, which the trial makes and which must not exist
+yet: trial-results.tsv (one line a finding), the renders, pictures/, trees/
+and the Convolver log's new lines. Exit status 0 when the run finished,
+whatever it found; 2 when it could not start.
+
+What it leaves alone. REAPER runs with settings of its own, in
+FOLDER/reaper-profile, where the installed Convolver.vst3 is the one VST
+plug-in it is shown: REAPER's ordinary settings, its recent projects and its
+other plug-ins are neither read nor changed. A key is pressed only while
+the host under test is the program in front. When REAPER stops answering,
+the trial stops it and runs no further part in it. The one thing written
+outside FOLDER is a copy of an example in a new folder in Downloads, which
+the Audio Unit part removes again, file by file.
 
     python3 trial.py --package UNZIPPED_PACKAGE --folder NEW_FOLDER [--reaper PROGRAM]
 """
@@ -34,6 +44,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -53,6 +64,22 @@ SCREENCAPTURE = '/usr/sbin/screencapture'
 SIPS = '/usr/bin/sips'
 # The settings a check may change, put back before sound is compared again.
 SETTINGS = ('Gain', 'Gain mode', 'Mix', 'Bypass')
+# Where an installed Convolver.vst3 is, in the order a host looks.
+BUNDLES = (
+    Path.home() / 'Library/Audio/Plug-Ins/VST3/Convolver.vst3',
+    Path('/Library/Audio/Plug-Ins/VST3/Convolver.vst3'),
+    Path.home() / '.vst3/Convolver.vst3',
+    Path('/usr/local/lib/vst3/Convolver.vst3'),
+    Path('/usr/lib/vst3/Convolver.vst3'),
+)
+# REAPER's vstfullstate: what a new installation holds (837, seen with
+# 7.86) and 8192, which REAPER sets once it has added its usual plug-in
+# folders to the path.
+VST_SETTINGS = 837 | 8192
+# window_tool's exit status when another program is in front: it sent no key.
+NOT_IN_FRONT = 4
+# What the copy in Downloads may hold: an example folder is a few small files.
+COPY_FILES, COPY_BYTES = 32, 64 << 20
 
 
 def convolver_log():
@@ -83,10 +110,42 @@ class RefusedError(Exception):
     """REAPER's script answered a command with an error."""
 
 
+class StoppedError(Exception):
+    """REAPER gave no answer in time, or exited: nothing more is asked of it."""
+
+
+class NotInFrontError(Exception):
+    """Another program was in front when a key was to be pressed: none was."""
+
+
+def private_profile(folder, settings=()):
+    """Settings of REAPER's own for this run, in a new folder: (its
+    reaper.ini, the bundle REAPER is shown or None). The one folder REAPER
+    scans for VST plug-ins holds a link to the installed Convolver.vst3, so
+    that it loads the installed plug-in and looks at no other. `settings`
+    are further KEY=VALUE lines (a sound device for a machine without one)."""
+    profile = folder / 'reaper-profile'
+    plug_ins = profile / 'vst3'
+    plug_ins.mkdir(parents=True)
+    bundle = next((path for path in BUNDLES if path.exists()), None)
+    if bundle:
+        (plug_ins / bundle.name).symlink_to(bundle, target_is_directory=True)
+    # REAPER names the setting by processor; the others are ignored.
+    lines = [f'{key}={plug_ins}' for key in ('vstpath', 'vstpath64', 'vstpath_arm64')]
+    # REAPER adds its usual plug-in folders to a path it has not yet added
+    # them to, and would then scan every plug-in in them: this says it has.
+    lines.append(f'vstfullstate={VST_SETTINGS}')
+    # No look on the network for a newer REAPER, which can end in a dialog.
+    lines.append('verchk=0')
+    ini = profile / 'reaper.ini'
+    ini.write_text('\n'.join(['[REAPER]', *lines, *settings]) + '\n', encoding='utf-8')
+    return ini, bundle
+
+
 class Session:
     """One REAPER process running serve.lua, which does a command at a time."""
 
-    def __init__(self, reaper, folder, name='serve', arguments=('-new',)):
+    def __init__(self, reaper, folder, name='serve', arguments=('-new',), profile=None):
         self.folder = folder
         self.command = folder / f'{name}-command.txt'
         self.answer = folder / f'{name}-answer.txt'
@@ -105,18 +164,26 @@ class Session:
         self.number = 0
         self.log = (folder / f'reaper-{name}.log').open('wb')
         self.process = subprocess.Popen(
-            [reaper, '-newinst', '-nosplash', '-ignoreerrors', *map(str, arguments), str(script)],
+            [
+                reaper,
+                *(['-cfgfile', str(profile)] if profile else []),
+                '-newinst',
+                '-nosplash',
+                '-ignoreerrors',
+                *map(str, arguments),
+                str(script),
+            ],
             stdout=self.log,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
         )
         try:
-            self._wait(0, 90)
-        except RefusedError:
+            self.wait(0, 90)
+        except (RefusedError, StoppedError):
             self.close(ask=False)
             raise
 
-    def _wait(self, number, timeout):
+    def wait(self, number, timeout):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             try:
@@ -129,9 +196,9 @@ class Session:
                     raise RefusedError('; '.join(values))
                 return values
             if self.process.poll() is not None:
-                raise RefusedError(f'REAPER exited (status {self.process.returncode}) before answering')
+                raise StoppedError(f'REAPER exited (status {self.process.returncode}) before answering')
             time.sleep(0.05)
-        raise RefusedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
+        raise StoppedError(f'no answer within {timeout} s: REAPER did not run the script, or stopped at a dialog')
 
     def call(self, verb, *arguments, timeout=30):
         self.number += 1
@@ -142,7 +209,7 @@ class Session:
         partial = self.command.with_suffix('.partial')
         partial.write_text('\t'.join(escaped) + '\n', encoding='utf-8')
         partial.replace(self.command)
-        return self._wait(self.number, timeout)
+        return self.wait(self.number, timeout)
 
     def values(self, verb, *arguments, timeout=30):
         """An answer of NAME=VALUE fields as a dictionary."""
@@ -169,7 +236,7 @@ class Session:
                 self.call('quit')
                 self.process.wait(timeout=30)
                 quit_by_itself = True
-        except (RefusedError, subprocess.TimeoutExpired):
+        except (RefusedError, StoppedError, subprocess.TimeoutExpired):
             pass
         finally:
             if self.process.poll() is None:
@@ -246,6 +313,17 @@ def run(command, timeout=120):
     return finished.returncode, (finished.stdout + finished.stderr).strip()
 
 
+def remove_if_empty(folder):
+    """Removes a folder that holds nothing; says why when it could not."""
+    try:
+        folder.rmdir()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        return str(error)
+    return None
+
+
 def preset_of(example):
     return example / f'{example.name}.vstpreset'
 
@@ -253,8 +331,11 @@ def preset_of(example):
 class Window:
     """A host's windows through window_tool: pictures, accessibility, keys."""
 
-    def __init__(self, tool, pid, results, folder, prefix, *, own_dialogs=True):
+    def __init__(self, tool, pid, results, folder, prefix, *, own_dialogs=True, all_pictures=False):
         self.program, self.pid, self.results, self.folder, self.prefix = tool, pid, results, folder, prefix
+        # Pictures of file dialogs too: they show whichever folder the dialog
+        # opened at and Finder's sidebar, so only a test machine takes them.
+        self.all_pictures = all_pictures
         # Whether a file dialog is a window of the host itself (REAPER), where
         # it can be seen before a path is typed; a unit hosted in another
         # process shows its dialog from there.
@@ -263,7 +344,10 @@ class Window:
         self.known = {}
 
     def tool(self, *arguments, timeout=60):
-        return run([self.program, *arguments], timeout=timeout)
+        status, text = run([self.program, *arguments], timeout=timeout)
+        if status == NOT_IN_FRONT:
+            raise NotInFrontError(text)
+        return status, text
 
     def numbers(self):
         """The host's windows as window_tool lists them: {number: fields}."""
@@ -349,7 +433,8 @@ class Window:
         if not self.act(f'{key}.menu', 'choose', self.pid, 'Choose Filter', 'Choose File…', 'Choose File...'):
             return False
         time.sleep(2.0)
-        self.new_pictures(before, f'{key}-dialog')
+        if self.all_pictures:
+            self.new_pictures(before, f'{key}-dialog')
         if self.own_dialogs:
             # Typed without a dialog, the path would go to the host as shortcuts.
             opened = [number for number in self.numbers() if number not in before]
@@ -363,7 +448,8 @@ class Window:
         self.results.check(f'{self.prefix}.{key}.dialog-closed', not left, f'{len(left)} window(s) still open: {left}')
         if left:
             # A dialog left open would take every later key: Escape closes it.
-            self.new_pictures(before, f'{key}-left-open')
+            if self.all_pictures:
+                self.new_pictures(before, f'{key}-left-open')
             self.tool('key', self.pid, 'escape')
             time.sleep(1.0)
         return typed and not left
@@ -409,6 +495,8 @@ class Trial:
         self.window_tool = args.window_tool
         self.au_tool = args.au_tool
         self.au_filter = Path(args.au_filter).resolve() if args.au_filter else None
+        self.all_pictures = args.all_pictures
+        self.reaper_settings = tuple(args.reaper_setting)
         self.results = Results(self.folder / 'trial-results.tsv')
         self.cli = self.package / CLI if self.package else None
         self.session = None
@@ -416,7 +504,7 @@ class Trial:
     # -- helpers ---------------------------------------------------------
 
     def render(self, name, rate, channels=2):
-        written = self.session.call('render', self.folder, name, rate, channels, timeout=300)[0]
+        written = self.session.call('render', self.folder, name, rate, channels, timeout=120)[0]
         return self.folder / f'{name}.wav' if written == 'yes' else None
 
     def expected(self, name, filter_file, source):
@@ -593,7 +681,9 @@ class Trial:
 
     def window(self, track, settings):
         results, session = self.results, self.session
-        window = Window(self.window_tool, session.process.pid, results, self.folder, 'window')
+        window = Window(
+            self.window_tool, session.process.pid, results, self.folder, 'window', all_pictures=self.all_pictures
+        )
         _, text = window.tool('permissions')
         results.add('window.permissions', 'info', text)
         before = window.numbers()
@@ -680,7 +770,7 @@ class Trial:
             shutil.copytree(self.package / example, work / example.name)
         listing = work / 'echo-48k-repeat-96k.txt'
         listing.write_text(f'{ECHO.name}/filter.cfg\n{REPEAT.name}/filter.cfg\n', encoding='utf-8')
-        session.call('render', self.folder, 'list-before', 48000, 2, timeout=300)  # the project back at 48 kHz
+        session.call('render', self.folder, 'list-before', 48000, 2, timeout=120)  # the project back at 48 kHz
         chosen = window.choose_file('list.choose', listing)
         time.sleep(2.0)
         text = session.settled(track)
@@ -749,6 +839,54 @@ class Trial:
 
     # -- part 3: the Audio Unit's window through Apple's hosting, on a Mac --
 
+    def in_downloads(self, window, source):
+        """The filter chosen from a copy in Downloads, which a unit hosted out
+        of process may not read. The copy is in a folder this makes new, under
+        another name so that the window shows which file it holds, and only
+        what was copied is removed again."""
+        results = self.results
+        try:
+            files = [item for item in sorted(source.parent.iterdir()) if item.is_file() and not item.is_symlink()]
+            size = sum(item.stat().st_size for item in files)
+            if len(files) > COPY_FILES or size > COPY_BYTES:
+                results.add(
+                    'au.downloads',
+                    'skip',
+                    f'{source.parent} holds {len(files)} files of {size} bytes: more than an example, so not copied',
+                )
+                return
+            made = Path(tempfile.mkdtemp(prefix='convolver-trial-', dir=Path.home() / 'Downloads'))
+        except OSError as error:
+            results.add('au.downloads', 'skip', f'could not make a new folder in Downloads: {error}')
+            return
+        inner = made / source.parent.name
+        copy = inner / f'in-downloads{source.suffix}'
+        copied = []
+        try:
+            inner.mkdir()
+            for item in files:
+                target = copy if item == source else inner / item.name
+                copied.append(target)
+                shutil.copyfile(item, target)
+            window.choose_file('downloads', copy)
+            results.add(
+                'au.status.downloads',
+                'info',
+                f'{copy.name}: Status: {window.value("Status")}; Filter: {window.value("Filter")}',
+            )
+            window.picture('downloads')
+            window.tree('downloads')
+        except OSError as error:
+            results.add('au.downloads', 'skip', f'could not copy the example into {made}: {error}')
+        finally:
+            for target in copied:
+                target.unlink(missing_ok=True)
+            for folder in (inner, made):
+                left = remove_if_empty(folder)
+                if left:
+                    # Something this did not put there: left where it is.
+                    results.add('au.downloads-left', 'info', f'{folder} was not removed: {left}')
+
     def audio_unit(self):
         results = self.results
         example = INSTALLED_EXAMPLES / ECHO_44.name / 'filter.cfg'
@@ -767,7 +905,15 @@ class Trial:
                 text = output.read_text(encoding='utf-8', errors='replace')
                 if not results.check('au.window-opened', 'READY' in text, text):
                     return
-                window = Window(self.window_tool, host.pid, results, self.folder, 'au', own_dialogs=False)
+                window = Window(
+                    self.window_tool,
+                    host.pid,
+                    results,
+                    self.folder,
+                    'au',
+                    own_dialogs=False,
+                    all_pictures=self.all_pictures,
+                )
                 found = results.check('au.window-found', window.shown(), f'windows: {list(window.numbers().values())}')
                 if not found:
                     return
@@ -784,28 +930,7 @@ class Trial:
                 window.picture('installed')
                 window.tree('installed')
 
-                # A copy under another name, so that the window shows which file it holds.
-                downloads = Path.home() / 'Downloads' / f'convolver-trial-{os.getpid()}'
-                copy = downloads / source.parent.name / f'in-downloads{source.suffix}'
-                try:
-                    shutil.copytree(source.parent, copy.parent)
-                    (copy.parent / source.name).rename(copy)
-                except OSError as error:
-                    results.add(
-                        'au.downloads', 'skip', f'could not copy the example into a new folder in Downloads: {error}'
-                    )
-                else:
-                    try:
-                        window.choose_file('downloads', copy)
-                        results.add(
-                            'au.status.downloads',
-                            'info',
-                            f'{copy.name}: Status: {window.value("Status")}; Filter: {window.value("Filter")}',
-                        )
-                        window.picture('downloads')
-                        window.tree('downloads')
-                    finally:
-                        shutil.rmtree(downloads, ignore_errors=True)
+                self.in_downloads(window, source)
 
                 window.gain_keys(lambda: window.value('Gain (dB)'))
                 window.views()
@@ -824,30 +949,96 @@ class Trial:
     # -- the run ----------------------------------------------------------
 
     def part(self, name, action):
+        """One part. A refusal or a fault ends that part; REAPER not
+        answering (StoppedError) is for in_reaper, which ends them all."""
         try:
             return action()
         except RefusedError as error:
-            self.results.add(f'{name}.stopped', 'fail', f'REAPER refused or did not answer: {error}')
+            self.results.add(f'{name}.stopped', 'fail', f'REAPER refused: {error}')
+        except NotInFrontError as error:
+            self.results.add(
+                f'{name}.stopped',
+                'fail',
+                f'another program was in front, so no key was pressed and the rest of this part was not run: {error}',
+            )
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             self.results.add(f'{name}.stopped', 'fail', f'{type(error).__name__}: {error}')
         return None
 
+    def profile_facts(self, profile, bundle):
+        """What REAPER made of its own settings folder: the plug-ins it
+        found there (a count of any that are not Convolver, not their names)."""
+        found, others = [], 0
+        for cache in sorted(profile.parent.glob('reaper-vstplugins*.ini')):
+            for line in cache.read_text(encoding='utf-8', errors='replace').splitlines():
+                if line.startswith('['):
+                    continue
+                if line.startswith('Convolver'):
+                    found.append(f'{cache.name}: {line}')
+                elif '.vst3' in line.split('=')[0]:
+                    others += 1
+        kept = [
+            line
+            for line in profile.read_text(encoding='utf-8', errors='replace').splitlines()
+            if line.startswith(('vstpath', 'vstfullstate', 'verchk'))
+        ]
+        self.results.check(
+            'reaper.profile',
+            bool(found) and others == 0,
+            f'REAPER was shown {bundle}; it lists {found or "no Convolver"} and {others} other VST3 plug-in(s); '
+            f'its settings now: {kept}',
+        )
+
     def in_reaper(self):
-        self.session = Session(self.reaper, self.folder)
+        results = self.results
+        profile, bundle = private_profile(self.folder, self.reaper_settings)
+        if not bundle:
+            results.add('reaper', 'fail', f'no installed Convolver.vst3 among {[str(path) for path in BUNDLES]}')
+            return
         try:
-            self.part('facts', self.facts)
-            self.part('rates', self.rates)
-            self.part('six', self.six_outputs)
+            self.session = Session(self.reaper, self.folder, profile=profile)
+        except (RefusedError, StoppedError) as error:
+            results.add('reaper.started', 'fail', f'REAPER did not start the script, and was stopped: {error}')
+            self.whole_screen('reaper-not-started')
+            return
+        parts = [('facts', self.facts), ('rates', self.rates), ('six', self.six_outputs)]
+        answering, running = True, ''
+        try:
+            for running, action in parts:
+                self.part(running, action)
+            running = 'undo'
             made = self.part('undo', self.undo_from_script)
             if not self.window_tool:
-                self.results.add('window', 'skip', 'no --window-tool given')
+                results.add('window', 'skip', 'no --window-tool given')
             elif made:
+                running = 'window'
                 self.part('window', lambda: self.window(*made))
+        except StoppedError as error:
+            answering = False
+            results.add(
+                'reaper.stopped',
+                'fail',
+                f'REAPER stopped answering in the part "{running}"; it was stopped and no later part was run in it: '
+                f'{error}',
+            )
+            self.whole_screen('reaper-stopped')
         finally:
-            quit_by_itself = self.session.close()
-        self.results.check(
-            'reaper.quit', quit_by_itself, 'REAPER quit when asked' if quit_by_itself else 'REAPER had to be stopped'
-        )
+            quit_by_itself = self.session.close(ask=answering)
+        if answering:
+            results.check(
+                'reaper.quit',
+                quit_by_itself,
+                'REAPER quit when asked' if quit_by_itself else 'REAPER had to be stopped',
+            )
+        self.part('profile', lambda: self.profile_facts(profile, bundle))
+
+    def whole_screen(self, name):
+        """With --all-pictures, the whole screen when a host does not answer:
+        what is in the way is often a dialog of another program."""
+        if self.all_pictures and Path(SCREENCAPTURE).exists():
+            pictures = self.folder / 'pictures'
+            pictures.mkdir(exist_ok=True)
+            run([SCREENCAPTURE, '-x', pictures / f'screen-{name}.png'])
 
     def main(self):
         log = convolver_log()
@@ -884,7 +1075,9 @@ class Trial:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     parser.add_argument('--package', help='the unzipped package folder, holding bin/ and examples/')
-    parser.add_argument('--folder', required=True, help='a new folder for everything the trial writes')
+    parser.add_argument(
+        '--folder', required=True, help='the folder for everything the trial writes; it must not exist yet'
+    )
     parser.add_argument('--reaper', help='the REAPER program (default: /Applications/REAPER.app)')
     parser.add_argument(
         '--skip-reaper', action='store_true', help='leave out the REAPER parts (with --au-filter, no package is needed)'
@@ -893,6 +1086,19 @@ def main(argv=None):
     parser.add_argument('--au-tool', help='the compiled scripts/smoke/au_host.swift (a Mac)')
     parser.add_argument(
         '--au-filter', help='the filter the Audio Unit part chooses (default: the installed 44.1 kHz echo)'
+    )
+    parser.add_argument(
+        '--reaper-setting',
+        action='append',
+        default=[],
+        metavar='KEY=VALUE',
+        help="a line more for REAPER's own settings, such as a sound device on a machine that has none",
+    )
+    parser.add_argument(
+        '--all-pictures',
+        action='store_true',
+        help='also take file dialogs, and the whole screen when REAPER does not answer; these can show other '
+        'folders and windows, so this is for a test machine',
     )
     args = parser.parse_args(argv)
     if not args.skip_reaper or not args.au_filter:
@@ -912,15 +1118,16 @@ def main(argv=None):
             print('trial: REAPER is running. Save your work, quit REAPER, and run this again.')
             return 2
     folder = Path(args.folder)
-    if folder.exists() and any(folder.iterdir()):
-        print(f'trial: {folder} is not empty; give a new folder')
-        return 2
-    folder.mkdir(parents=True, exist_ok=True)
     try:
-        return Trial(args).main()
-    except RefusedError as error:
-        print(f'trial: REAPER did not start the script: {error}')
+        # Made here and new, so that nothing in it is anyone else's.
+        folder.mkdir(parents=True)
+    except FileExistsError:
+        print(f'trial: {folder} exists already; name a folder that does not, and the trial makes it')
         return 2
+    except OSError as error:
+        print(f'trial: could not make {folder}: {error}')
+        return 2
+    return Trial(args).main()
 
 
 if __name__ == '__main__':
