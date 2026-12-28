@@ -127,6 +127,9 @@ jobs:
           mkdir -p "$HOME/Downloads" "$HOME/Library/Application Support/Convolver"
           echo mine >"$HOME/Downloads/mine.txt"
           echo /music/mine.cfg >"$HOME/Library/Application Support/Convolver/recent-filters.txt"
+          ls -la "$HOME/Documents"
+          sleep 2
+          touch "$RUNNER_TEMP/before-the-trial"
       - name: The trial, by its one command
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -147,6 +150,11 @@ jobs:
             echo "== $cache"
             cut -c1-120 "$cache"
           done
+          echo "== changed in the home folder since the trial began, but for the runner's work and caches"
+          find "$HOME" \( -path "$HOME/work" -o -path "$HOME/hostedtoolcache" -o -path "$HOME/Library/Caches" \
+            -o -path "$HOME/Library/Developer" -o -path "$HOME/actions-runner" \) -prune \
+            -o -newer "$RUNNER_TEMP/before-the-trial" -print 2>/dev/null | cut -c1-200 | sed -n 1,150p || true
+          echo "== Documents"; find "$HOME/Documents" | sed -n 1,30p
           echo "== the home folder"; ls -la "$HOME/Downloads"
           find "$HOME/Library/Application Support" -maxdepth 1 -iname '*reaper*'
           echo "(REAPER's settings in the home folder are listed above, if it made any)"
@@ -199,39 +207,29 @@ jobs:
             echo "== $1: the device the script saw"; cat "$B/device.txt" || true
             echo "== $1: the last start-up messages"; tail -4 "$B/start.log" || true
             echo "== $1: reaper.ini"; cat "$B/reaper.ini" || true
+            echo "== $1: Documents"; find "$HOME/Documents" | sed -n 1,30p || true
           }
-          # Asked for a sound device, answered Yes, then OK in the settings REAPER opens.
-          start yes
-          for _ in $(seq 1 20); do
-            sleep 2
-            kill -0 "$pid" 2>/dev/null || break
-            if "$TOOL" answer "$pid" "$ASKS" Yes; then
-              sleep 4
-              echo "== after Yes"
-              "$TOOL" windows "$pid" || true
-              "$TOOL" tree "$pid" Preferences | cut -c1-300 || true
-              screencapture -x "$B/pictures/screen-after-yes.png" || true
-              "$TOOL" answer "$pid" Preferences OK || echo "no OK pressed in a Preferences window: status $?"
-              sleep 3
-              screencapture -x "$B/pictures/screen-after-ok.png" || true
-              "$TOOL" windows "$pid" || true
-            fi
-          done
-          finish yes
-          # New settings again, holding only the lines about sound that the first run wrote.
-          mkdir -p "$RUNNER_TEMP/bare-seeded"
-          awk '/^\[/ || tolower($0) ~ /audio/' "$RUNNER_TEMP/bare-yes/reaper.ini" \
-            >"$RUNNER_TEMP/bare-seeded/reaper.ini" || true
-          echo "== seeded with"; cat "$RUNNER_TEMP/bare-seeded/reaper.ini"
-          start seeded
-          asked=no
-          for _ in $(seq 1 10); do
-            sleep 2
-            kill -0 "$pid" 2>/dev/null || break
-            if "$TOOL" answer "$pid" "$ASKS" No; then asked=yes; fi
-          done
-          echo "seeded: REAPER asked for a sound device: $asked"
-          finish seeded
+          # Asked for a sound device, answered No, as the trial does.
+          answer_no() {
+            for _ in $(seq 1 10); do
+              sleep 2
+              kill -0 "$pid" 2>/dev/null || break
+              "$TOOL" answer "$pid" "$ASKS" No || true
+            done
+          }
+          # Whether REAPER makes its REAPER Media folder in Documents again, with and without paths of its own.
+          rmdir "$HOME/Documents/REAPER Media" || true
+          start plain
+          answer_no
+          finish plain
+          rmdir "$HOME/Documents/REAPER Media" || true
+          P="$RUNNER_TEMP/bare-paths"
+          mkdir -p "$P/media"
+          printf '[reaper]\ndefrecpath=%s\ndefsavepath=%s\ndefrenderpath=%s\n' "$P/media" "$P/media" "$P/media" \
+            >"$P/reaper.ini"
+          start paths
+          answer_no
+          finish paths
       - name: Pictures
         if: always() && github.event_name == 'workflow_dispatch'
         run: |

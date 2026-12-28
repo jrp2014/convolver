@@ -164,7 +164,8 @@ FAKE_CLI = textwrap.dedent(
 ).lstrip()
 
 # A stand-in window tool: each "windows" call lists one window more than the
-# last, up to FAKE_WINDOWS (2: the host's own and the one it then shows), and
+# last, up to FAKE_WINDOWS (2: the host's own and the one it then shows), at
+# the level REAPER floats a plug-in's window on a Mac (1, or FAKE_LEVEL), and
 # a dialog from Choose Filter until a path is typed (with FAKE_WINDOWS=99 it
 # stays open, with FAKE_NO_DIALOG none opens, and FAKE_ACCESSIBILITY=no is a
 # missing permission); the tree names the
@@ -195,7 +196,7 @@ FAKE_WINDOW_TOOL = textwrap.dedent(
         count = min(count, int(os.environ.get('FAKE_WINDOWS', '2')))
         open(counter, 'w').write(str(count))
         for number in range(1, count + 1):
-            print(f'{number}\\t0\\ton-screen\\t0,0,{600 + number},400\\tConvolver')
+            print(f'{number}\\t{os.environ.get("FAKE_LEVEL", "1")}\\ton-screen\\t0,0,{600 + number},400\\tConvolver')
         if os.path.exists(counter + '.dialog'):
             print('900\\t0\\ton-screen\\t0,0,500,300\\tOpen')
     elif command == 'choose' and sys.argv[3] == 'Choose Filter':
@@ -697,6 +698,12 @@ class Run(unittest.TestCase):
         self.assertFalse((self.base / 'out' / 'serve-at-quit.rpp').exists())
         self.assertFalse(self.trial_reaper_runs())
         self.assertTrue((self.base / 'out' / 'pictures' / 'window-list.choose-left-open-1.png').exists())
+
+    def test_an_alert_is_not_taken_for_convolvers_window(self):
+        with mock.patch.dict(os.environ, {'FAKE_LEVEL': '8'}):
+            status, results = self.run_trial('--reaper', str(self.reaper), *self.mac_tools()[:2])
+        self.assertEqual(status, 0)
+        self.assertEqual(results['window.picture.opened'], ('fail', 'the host shows no window to take'))
 
     def test_no_path_is_typed_into_reaper_without_a_dialog(self):
         with mock.patch.dict(os.environ, {'FAKE_NO_DIALOG': '1'}):

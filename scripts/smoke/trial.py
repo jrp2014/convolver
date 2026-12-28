@@ -28,7 +28,9 @@ whatever it found; 2 when it could not start.
 What it leaves alone. REAPER runs with settings of its own, in
 FOLDER/reaper-profile, where the installed Convolver.vst3 is the one VST
 plug-in it is shown: REAPER's ordinary settings, its recent projects and its
-other plug-ins are neither read nor changed. A key is pressed only while
+other plug-ins are neither read nor changed. What REAPER asks on a first
+start with new settings (which sound device) is answered by its own
+button. A key is pressed only while
 the host under test is the program in front. When REAPER stops answering,
 or a file dialog stays open after its path was typed, the trial sends it
 nothing more, stops it without asking it to save, and runs no further part
@@ -87,6 +89,9 @@ VST_SETTINGS = 837 | 8192 | 32768
 WINDOW_SETTINGS = ('recent-filters.txt', 'response-view.txt')
 # window_tool's exit status when another program is in front: it sent no key.
 NOT_IN_FRONT = 4
+# The window level of a program's alerts and modal panels on a Mac (its
+# main window is at 0, floating windows at 1 to 3).
+ALERT_LEVEL = 8
 # window_tool's exit status when no window asks what `answer` was given.
 NOT_ASKED = 3
 # What REAPER asks on a first start with new settings, by words of the
@@ -467,16 +472,19 @@ class Window:
         return found
 
     def shown(self):
-        """The number of the largest ordinary window on screen that the host
-        has gained since `known`: Convolver's, whichever number it has now
-        (a host that closes it on Escape gives it a new one when it reopens)."""
+        """The number of the largest window on screen that the host has
+        gained since `known`, below the level of its alerts: Convolver's,
+        whichever number it has now (a host that closes it on Escape gives it
+        a new one when it reopens). REAPER on a Mac floats a plug-in's window
+        one level above its main window."""
         best, area = None, 0
         for number, fields in self.numbers().items():
             try:
                 width, height = (int(value) for value in fields[3].split(',')[2:4])
             except ValueError:
                 continue
-            new = number not in self.known and fields[1] == '0' and fields[2] == 'on-screen'
+            below_alerts = fields[1].isdigit() and int(fields[1]) < ALERT_LEVEL
+            new = number not in self.known and below_alerts and fields[2] == 'on-screen'
             if new and width * height > area:
                 best, area = number, width * height
         return best

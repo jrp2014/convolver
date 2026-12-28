@@ -97,7 +97,11 @@ case for each on the trial's side; the rule in `window_tool.swift` that
 decides which program is in front runs only on a Mac. Found on the way:
 REAPER adds its usual plug-in folders to a path it has not yet added them
 to, and scans them, unless its `vstfullstate` setting says it has (8192 on
-Linux, 32768 on macOS, seen with REAPER 7.86).
+Linux, 32768 on macOS, seen with REAPER 7.86); with new settings on a Mac
+it asks whether to choose a sound device before it runs a script, plays
+through the default output once that is answered No, and writes nothing
+about sound to its settings; and it floats a plug-in's window one level
+above its main window.
 
 ## Steps
 

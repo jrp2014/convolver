@@ -515,8 +515,12 @@ What it leaves alone:
   projects are neither read nor changed, and REAPER scans no other VST
   plug-in: the trial fails its `reaper.profile` check if REAPER lists one,
   or makes its list of another format, which it does only when its effects
-  browser is opened. macOS itself remembers, for REAPER, the folder its
-  file dialog last showed.
+  browser is opened. With new settings REAPER asks on a Mac, as on a first
+  start, whether to choose a sound device: the trial answers No with that
+  question's own button, and REAPER plays through the Mac's default output.
+  REAPER itself makes a `REAPER Media` folder in Documents when there is
+  none, and macOS remembers, for REAPER, the folder its file dialog last
+  showed.
 - **Other programs.** A key is pressed only while the host under test is
   the program in front; otherwise `window_tool` presses none and that part
   ends. When REAPER gives no answer in time, or a file dialog is open and
