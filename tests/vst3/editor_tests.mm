@@ -3414,40 +3414,6 @@ void bringing_filters_in(const std::filesystem::path& picture) {
             says("a step while comparing: " + compared().sides[0].title + ", " +
                  compared().sides[1].title));
 
-    { // Temporary: the arrows from the keyboard and by accessibility.
-        std::cout << "PROBE start " << name() << std::endl;
-        const auto key = [&](unsigned short code, NSString* characters) {
-            [steps keyDown:[NSEvent keyEventWithType:NSEventTypeKeyDown
-                                                  location:NSZeroPoint
-                                             modifierFlags:0
-                                                 timestamp:NSProcessInfo.processInfo.systemUptime
-                                              windowNumber:host.windowNumber
-                                                   context:nil
-                                                characters:characters
-                               charactersIgnoringModifiers:characters
-                                                 isARepeat:NO
-                                                   keyCode:code]];
-        };
-        std::cout << "PROBE focus " << [host makeFirstResponder:steps] << std::endl;
-        key(49, @" ");
-        std::cout << "PROBE space " << name() << " | " << note() << std::endl;
-        key(124, @"\uF703");
-        key(49, @" ");
-        std::cout << "PROBE right, space " << name() << " | " << note() << std::endl;
-        key(123, @"\uF702");
-        key(49, @" ");
-        std::cout << "PROBE left, space " << name() << " | " << note() << std::endl;
-        for (id child in steps.accessibilityChildren) {
-            std::cout << "PROBE child " << text([child className]) << " "
-                      << [child respondsToSelector:@selector(accessibilityPerformPress)];
-            if ([child respondsToSelector:@selector(accessibilityPerformPress)])
-                std::cout << " pressed " << [child accessibilityPerformPress];
-            std::cout << " " << name() << " | " << note() << std::endl;
-        }
-        choose_files({(filters / "Hall.wav").string()});
-        std::cout << "PROBE end " << name() << std::endl;
-    }
-
     // The window closed under a question: nothing is loaded.
     require(!choose_files({"Hall R.wav"}), says("one side, to close under"));
     answer("Use both files of this pair?", nil);
@@ -3486,7 +3452,6 @@ void bringing_filters_in(const std::filesystem::path& picture) {
 
 // `argv[1]`, when given, is where to keep the window's picture.
 int main(int argc, char** argv) {
-    int bad = 0;               // Temporary: goes on after a step that fails.
     std::cout << std::unitbuf; // What a run that is stopped had reached.
     // CTest stops the test at 300 s: shortly before, where every thread is.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 240 * NSEC_PER_SEC),
@@ -3514,110 +3479,40 @@ int main(int argc, char** argv) {
                                                  }];
             require([icon setName:NSImageNameApplicationIcon], "no icon for the alerts");
             step("audio_rows_follow_report_changes");
-            try {
-                audio_rows_follow_report_changes();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            audio_rows_follow_report_changes();
             step("output_section_follows_meters");
-            try {
-                output_section_follows_meters();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            output_section_follows_meters();
             const auto picture =
                 argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path();
             step("window");
-            try {
-                window(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            window(picture);
             step("first_view");
-            try {
-                first_view(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            first_view(picture);
             step("curve_names");
-            try {
-                curve_names();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            curve_names();
             step("mix_note");
-            try {
-                mix_note();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            mix_note();
             step("outputs_panel");
-            try {
-                outputs_panel(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            outputs_panel(picture);
             step("comparison");
-            try {
-                comparison(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            comparison(picture);
             step("file_versions");
-            try {
-                file_versions(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            file_versions(picture);
             step("blind_comparison");
-            try {
-                blind_comparison(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            blind_comparison(picture);
             step("aligned_copy");
-            try {
-                aligned_copy();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            aligned_copy();
             step("bringing_filters_in");
-            try {
-                bringing_filters_in(picture);
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            bringing_filters_in(picture);
             step("host_keys");
-            try {
-                host_keys();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            host_keys();
             step("window_freed_with_the_view_in_it");
-            try {
-                convolver::test::window_freed_with_the_view_in_it();
-            } catch (const std::exception& e) {
-                std::cerr << "PROBE failed: " << e.what() << std::endl;
-                bad = 1;
-            }
+            convolver::test::window_freed_with_the_view_in_it();
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             return 1;
         }
     }
-    std::cout << "PROBE all steps ran, bad " << bad << std::endl;
-    return 1; // Temporary: so that CTest prints this.
+    std::cout << "VST3 window checks passed\n";
+    return 0;
 }
