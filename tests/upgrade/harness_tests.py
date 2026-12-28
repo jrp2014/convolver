@@ -307,7 +307,7 @@ class ReaperProject(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('capture_reaper', HERE / 'capture_reaper.py')
         capture_reaper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(capture_reaper)
-        self.assertEqual(capture_reaper.settings(state), (self.CASE['filter_name'], self.CASE['settings']))
+        self.assertEqual(capture_reaper.settings(state), (self.CASE['filter_name'], self.CASE['settings'], None))
 
     def test_a_damaged_block_is_refused(self):
         project = self.project()
@@ -363,6 +363,36 @@ class ReaperProject(unittest.TestCase):
         chunk, offset, size = struct.unpack_from('<4sqq', preset, list_at + 8)
         self.assertEqual((chunk, preset[offset : offset + size]), (b'Comp', state))
         self.assertEqual(len(preset), list_at + 8 + 20)
+
+
+class SpeakersReaperProject(unittest.TestCase):
+    """EDGE-20: 1.5.0's project with settings for the speakers (state version 7)."""
+
+    FOLDER = HERE / '1.5.0'
+    CASE = json.loads((FOLDER / 'reaper-speakers.json').read_text(encoding='utf-8'))['cases'][0]
+
+    def test_it_holds_the_settings_recorded_and_plays_them(self):
+        spec = importlib.util.spec_from_file_location('capture_reaper', HERE / 'capture_reaper.py')
+        capture_reaper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(capture_reaper)
+        store = run_upgrade.store
+        project = store.resolve_file(self.FOLDER, self.CASE['project']).read_text(encoding='utf-8')
+        (state,) = run_upgrade.reaper_states(project)
+        self.assertEqual(struct.unpack_from('<4sI', state, 4), (b'CNVS', 7))
+        speakers = self.CASE['speakers']
+        self.assertEqual(capture_reaper.settings(state), (self.CASE['filter_name'], self.CASE['settings'], speakers))
+        # Each kind of setting is there, so that losing one changes the audio.
+        for kind in ('trim_db', 'delay_ms', 'inverted', 'muted'):
+            self.assertTrue(any(output[kind] for output in speakers['outputs']), kind)
+        # The release's render is the crossover's, with those settings applied.
+        manifest = json.loads((self.FOLDER / 'manifest.json').read_text(encoding='utf-8'))
+        crossover = next(c for c in manifest['cases'] if c['name'] == 'first-use-crossover')
+        plain = run_upgrade.fixtures.read_float_wav(store.resolve_file(self.FOLDER, crossover['checks'][0]['expected']))
+        gain = 10.0 ** (self.CASE['settings']['gain_db'] / 20.0)
+        wanted = capture_reaper.with_speakers([[v * gain for v in c] for c in plain], self.CASE['rate'], speakers)
+        kept = run_upgrade.fixtures.read_float_wav(store.resolve_file(self.FOLDER, self.CASE['check']['expected']))
+        self.assertIsNone(run_upgrade.compare('kept render', kept, wanted, {}))
+        self.assertIsNotNone(run_upgrade.compare('without them', kept, [[v * gain for v in c] for c in plain], {}))
 
 
 class EstimatedReaperProject(unittest.TestCase):

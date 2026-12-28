@@ -102,7 +102,7 @@ repos:
         language: python
         pass_filenames: false
         files: >-
-          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|tests/user_site_tests\.py|\.pre-commit-config\.yaml)
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|scripts/helpers\.py|tests/user_site_tests\.py|\.pre-commit-config\.yaml)
       - id: user-site
         name: User-guide website builds (DOC-64, latest stable MkDocs NG)
         entry: python scripts/build_user_site.py --check
@@ -111,7 +111,7 @@ repos:
           - mkdocs-ng
         pass_filenames: false
         files: >-
-          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|\.pre-commit-config\.yaml)
+          ^(docs/use/|docs/site/|scripts/build_user_site\.py|scripts/release/package_docs\.py|scripts/helpers\.py|\.pre-commit-config\.yaml)
       - id: repository-rules
         name: Repository rules (TODO IDs, docs index, plans, paths, SPDX, layout)
         entry: python scripts/check_repository.py

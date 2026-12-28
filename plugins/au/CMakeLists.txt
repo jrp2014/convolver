@@ -234,7 +234,8 @@ if(CONVOLVER_BUILD_TESTS)
         add_dependencies(convolver_au_suite convolver_cli)
     endif()
     # DIAG-1: each test's Convolver log, and the recent filters beside it, in a
-    # folder of its own in the build folder (CI-76), au.lifecycle's included.
+    # folder of its own in the build folder (CI-76); au.lifecycle writes none
+    # (CI-82).
     # au.adapter and au.editor read what their log gained (CI-27); au.editor
     # counts the recent filters. Deferred to the end of this folder.
     cmake_language(DEFER CALL convolver_test_logs)

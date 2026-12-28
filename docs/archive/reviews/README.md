@@ -67,6 +67,8 @@ how the project reached its present state.
 | [Test audit, 25 December 2026](2026-12-25-test-audit.md) | TEST-11, CI timing and regression coverage | [Testing](../../develop/testing.md) |
 | [CI's intermittent failures, 25 December 2026](2026-12-25-flake-hunt.md) | TEST-12: every CI job that failed and passed on one commit from 1 November to 25 December 2026, and the survey's likely flakes, each with its cause and fix, or why it lies outside Convolver | [CI: intermittent failures](../../develop/ci.md#intermittent-failures) |
 | [Two filters side by side, 27 December 2026](2026-12-27-two-filters-side-by-side.md) | EDGE-4: processing time of one filter against two in `HostProcessor`, and the time taken to find each filter's loudness and the delay between them | [FFT and engine measurements](../../develop/fft-measurements.md) |
+| [Three weeks of the portable pull request scope, 28 December 2026](2026-12-28-ci-85-portable-scope.md) | CI-85: macOS runner-minutes of pull requests with portable code only, before and after CI-84, and the failures first found on `main` after such merges | [Portable code on a ready pull request](../../develop/ci.md#portable-code-on-a-ready-pull-request) |
+| [Where the macOS tests spend their time, 28 December 2026](2026-12-28-ci-82-macos-test-time.md) | CI-82: the log file in the lifecycle tests, now off, and AddressSanitizer's start on macOS, which stays | [Lifecycle sequences](../../develop/plugin-testing.md#lifecycle-sequences-plug-7) |
 
 The first two reports describe different intermediate patches, not the final
 merged implementation. The [reconciliation](../../review-2026-10/reconciliation.md)

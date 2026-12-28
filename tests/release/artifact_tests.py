@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/release'))
-from contract import libsndfile_licence_problems, load_policy, sha256, version_lines  # noqa: E402
+from contract import libsndfile_licence_problems, load_policy, macos_target, sha256, version_lines  # noqa: E402
 
 
 class ArtifactTests(unittest.TestCase):
@@ -425,6 +425,23 @@ class ArtifactTests(unittest.TestCase):
     def test_source_archive_required(self):
         with tempfile.TemporaryDirectory() as temporary, self.assertRaisesRegex(ValueError, 'source archive'):
             self.verifier.source_record(Path(temporary) / 'missing.tar.gz')
+
+    def test_macos_target_comes_from_cmake(self):
+        # CI-114: CMakeLists.txt is its one home, and the policy's words for
+        # the release notes agree with it.
+        major = macos_target().partition('.')[0]
+        for platform in self.policy['platforms']:
+            if platform['os'] == 'Darwin':
+                self.assertEqual(platform['baseline_candidate'], f'macOS {major}')
+        with tempfile.TemporaryDirectory() as temporary:
+            lists = Path(temporary) / 'CMakeLists.txt'
+            line = 'set(CMAKE_OSX_DEPLOYMENT_TARGET "26.2" CACHE STRING "Oldest macOS")\n'
+            lists.write_text('if(APPLE)\n    ' + line + 'endif()\n', encoding='utf-8')
+            self.assertEqual(macos_target(temporary), '26.2')
+            for text in ('', '# ' + line, line * 2, line.replace('26.2', '${TARGET}')):
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, 'CMAKE_OSX_DEPLOYMENT_TARGET once'):
+                    lists.write_text(text, encoding='utf-8')
+                    macos_target(temporary)
 
     def test_macos_deployment_target(self):
         platform = next(p for p in self.policy['platforms'] if p['id'] == 'macos-arm64')

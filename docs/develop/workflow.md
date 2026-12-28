@@ -228,8 +228,8 @@ merge's run has finished saves a full re-run (CI-91). Under these rules
 pull requests spent about half as many macOS runner-minutes a day on
 cancelled full runs as before them
 ([CI-59's count](../archive/reviews/2026-12-13-ci-59-cancelled-macos-minutes.md)),
-and CI-82 aims to spend fewer macOS minutes
-([the Linux split trial](../archive/reviews/2026-12-05-linux-split-trial.md)).
+and CI-82 shortened the longest macOS plug-in tests
+([where their time went](../archive/reviews/2026-12-28-ci-82-macos-test-time.md)).
 
 ## Handoff note
 

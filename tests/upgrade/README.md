@@ -36,7 +36,8 @@ python3 tests/upgrade/run_upgrade.py --au-render ./avaudioengine_render
 ## What each folder holds
 
 Each version folder (`tests/upgrade/X.Y.Z/`) keeps that release's JSON records
-(`manifest.json`, and where captured `lv2.json`, `au.json` and `reaper.json`).
+(`manifest.json`, and where captured `lv2.json`, `au.json`, `reaper.json` and
+`reaper-speakers.json`).
 Because published releases share many byte-identical filters, presets, inputs,
 saved states and renders, every unique payload is stored once by its SHA-256
 under `objects/<aa>/<sha256>` (TEST-27, managed by [`store.py`](store.py)),
@@ -84,6 +85,20 @@ LV2 state trees into a temporary directory on demand:
   1.4.71's was saved in part B of the 1.4.99 smoke test, on 26 December
   2026, the preset loaded through REAPER's API, and falls 1.1e-8 from
   1.4.71's echo render at that gain.
+- `reaper-speakers.json` (1.5.0): the same for a project saved with settings
+  for the speakers (EDGE-20), which 1.5.0 was the first release to save, as
+  version 7 of the [state](../../docs/develop/plugin-state-format.md#version-7).
+  It has a record of its own so that a project from a smoke test can still
+  join 1.5.0's folder. The project holds the packaged crossover example at
+  Gain −3.05 dB, with a name for each of its six outputs, two trimmed and
+  delayed, two inverted, one trimmed and delayed by less and one muted, and
+  **Never play unfiltered sound** ticked. No person saved it: on 28 December
+  2026 a script drove REAPER 7.86 for Linux with the published 1.5.0 Linux
+  package's plug-in, which read the settings from a `.vstpreset` made for
+  this from the package's own preset, as that plug-in's window on Linux
+  cannot set them, and wrote the state the project holds. The release's
+  render falls 1.1e-8 from 1.5.0's crossover render with the gain and those
+  settings applied to it by calculation.
 - `manifest.json`: how each file was made. The packages' names and SHA-256,
   the tag, source commit and candidate run; the capture's date, machine, the
   release CLI's `--version` lines and build; every retained file's SHA-256;
@@ -177,7 +192,7 @@ For each case, `run_upgrade.py`:
   repeated), and renders the input, dropping the latency the plug-in
   reports, which must be the latency the release reported (a host delays
   the other tracks by it);
-- takes the Convolver state out of each REAPER project in `reaper/`, as
+- takes the Convolver state out of each REAPER project, as
   REAPER stores it (base64 inside the plug-in's `<VST` block, after REAPER's
   own header), wraps it in a `.vstpreset` and restores and renders that as
   it does a case's preset, against the release's render of the same state;
@@ -280,8 +295,9 @@ project apart; a GCC 13.3 Release build with Ooura of `main` at a9298a36
 1.4.71's included) and `lv2.upgrade` on them, the largest difference again
 1.8% of the bound (the same render).
 Every file of 1.5.0's, its Audio Unit state and the examples' README
-included, matches 1.4.99's byte for byte, its records apart: none of the
-kept cases sets anything for the speakers, so none is saved as version 7. A
+included, matches 1.4.99's byte for byte, its records and its REAPER project
+apart: only that project sets anything for the speakers, so only it is saved
+as version 7. A
 GCC 13.3 Release build with Ooura of `main` at 5ef4f399 (1.5.3) passed
 `upgrade.cli`, `vst3.upgrade` and `lv2.upgrade` on them, the largest
 difference again 1.8% of the bound (the same render).
