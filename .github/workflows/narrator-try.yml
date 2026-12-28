@@ -29,6 +29,7 @@ jobs:
           $k = 'HKCU:\Software\Microsoft\Narrator'
           New-Item -Force $k, "$k\NoRoam", "$k\QuickStart" | Out-Null
           Set-ItemProperty "$k\QuickStart" SkipQuickStart 1 -Type DWord
+          Get-Process wsl, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Process narrator.exe
           Start-Sleep 12
           Get-Process | Where-Object ProcessName -match 'narrator' | Format-Table Id, SessionId, ProcessName

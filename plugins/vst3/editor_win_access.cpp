@@ -405,6 +405,16 @@ void ScreenReaders::focus_again(HWND control) {
         UiaRaiseAutomationEvent(own, UIA_AutomationFocusChangedEventId);
 }
 
+void ScreenReaders::raise(HWND control, const std::wstring& words, int kind, int processing) {
+    BSTR said = SysAllocString(words.c_str());
+    BSTR activity = SysAllocString(L"Convolver");
+    raise_notification()(control ? element(control) : announcing_,
+                         static_cast<NotificationKind>(kind),
+                         static_cast<NotificationProcessing>(processing), said, activity);
+    SysFreeString(said);
+    SysFreeString(activity);
+}
+
 void ScreenReaders::name(HWND control, const std::wstring& words) {
     if (!control)
         return;
