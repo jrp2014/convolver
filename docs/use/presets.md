@@ -164,7 +164,8 @@ add a second filter without a preset
   others stay. To go back to one filter alone, remove the others in the window,
   or load a preset that holds one.
 - **Older versions:** Convolver 1.5.0 and earlier refuse such a preset, and
-  a project saved with one, as made by a newer version.
+  a project saved with one, as made by a newer version. Convolver 1.6 and
+  earlier refuse one with more than two filters.
 
 ## Convert a VST3 preset
 

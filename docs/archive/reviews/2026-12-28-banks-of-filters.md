@@ -12,10 +12,10 @@ rest on it: how large a bank the host may switch, and what a switch may reset.
 
 **In short:**
 
-- **Opening** a bank grows with its memory, by about 1 to 2.5 ms for each MiB:
-  eight stereo corrections in 29 to 34 ms, five 30-second reverbs, just under
-  the 256 MiB limit, in 0.3 to 0.4 s. Two such reverbs, which Convolver's
-  window needs ready in any case, take 0.19 s, about half of that.
+- **Opening** a bank grows with its memory, by about 0.5 to 2.5 ms for each
+  MiB: eight stereo corrections in 12 to 34 ms, five 30-second reverbs, just
+  under the 256 MiB limit, in 0.1 to 0.4 s. Two such reverbs, which Convolver's
+  window needs ready in any case, take 0.1 to 0.2 s.
 - **A switch** raises the cost of a callback while the new filter catches up.
   The dearest bank took 0.75 ms (median) of the 1.33 ms that 64 frames last,
   where the same bank at rest took 0.58.
@@ -23,28 +23,31 @@ rest on it: how large a bank the host may switch, and what a switch may reset.
   quarter of a millisecond for the largest possible.
 
 Machines: a Linux cloud machine (Xeon at 2.1 GHz, Clang 23) and GitHub's
-Windows runner (MSVC), both with PFFFT, as the plug-ins ship it there. Each
-bank's filters are distinct seeded noise at 48 kHz. Raw data:
-[Linux](../../benchmarks/2026-12-28-banks-cloud.csv),
-[Windows](../../benchmarks/2026-12-28-banks-windows.csv).
+Linux, Windows (MSVC) and Apple silicon macOS runners, each with the FFT the
+plug-ins ship there: Accelerate on macOS, PFFFT on the others. Each bank's
+filters are distinct seeded noise at 48 kHz. Raw data:
+[Linux, cloud](../../benchmarks/2026-12-28-banks-cloud.csv),
+[Linux, GitHub](../../benchmarks/2026-12-28-banks-linux-runner.csv),
+[Windows](../../benchmarks/2026-12-28-banks-windows.csv),
+[macOS](../../benchmarks/2026-12-28-banks-macos.csv).
 
 ## Opening
 
-Medians of five in milliseconds, for a project Convolver saved and for one
-whose filters nobody has measured for loudness yet, as `convolver-preset`
+Medians of five in milliseconds, first for a project Convolver saved, then for
+one whose filters nobody has measured for loudness yet, as `convolver-preset`
 makes. The time is `HostInstance::install()`, while the host waits.
 
-| Bank | Prepared | Linux: saved / first | Windows: saved / first |
-| --- | ---: | ---: | ---: |
-| 8 stereo corrections, 65,536 taps | 19 MiB | 29 / 65 | 34 / 68 |
-| 8 crossovers, 2 in and 6 out | 54 MiB | 74 / 156 | 76 / 148 |
-| 8 corrections of 8 channels | 73 MiB | 102 / 209 | 109 / 200 |
-| 8 corrections of 16 channels | 145 MiB | 199 / 399 | 207 / 374 |
-| 3 matrices, 8 × 8 with 64 paths | 201 MiB | 492 / 787 | 392 / 632 |
-| 3 stereo reverbs, 10 s | 52 MiB | 63 / 147 | 84 / 196 |
-| 8 stereo reverbs, 10 s | 134 MiB | 117 / 339 | 155 / 459 |
-| 2 stereo reverbs, 30 s | 90 MiB | 186 / 527 | 186 / 449 |
-| 5 stereo reverbs, 30 s | 237 MiB | 386 / 1169 | 315 / 979 |
+| Bank | Prepared | Linux, cloud | Linux, GitHub | Windows | macOS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 stereo corrections, 65,536 taps | 19 MiB | 29 / 65 | 12 / 29 | 34 / 68 | 15 / 39 |
+| 8 crossovers, 2 in and 6 out | 54 MiB | 74 / 156 | 30 / 67 | 76 / 148 | 46 / 105 |
+| 8 corrections of 8 channels | 73 MiB | 102 / 209 | 40 / 88 | 109 / 200 | 60 / 134 |
+| 8 corrections of 16 channels | 145 MiB | 199 / 399 | 77 / 166 | 207 / 374 | 121 / 289 |
+| 3 matrices, 8 × 8 with 64 paths | 201 MiB | 492 / 787 | 206 / 336 | 392 / 632 | 280 / 488 |
+| 3 stereo reverbs, 10 s | 52 MiB | 63 / 147 | 33 / 85 | 84 / 196 | 42 / 112 |
+| 8 stereo reverbs, 10 s | 134 MiB | 117 / 339 | 55 / 195 | 155 / 459 | 74 / 241 |
+| 2 stereo reverbs, 30 s | 90 MiB | 186 / 527 | 93 / 237 | 186 / 449 | 98 / 335 |
+| 5 stereo reverbs, 30 s | 237 MiB | 386 / 1169 | 119 / 522 | 315 / 979 | 170 / 744 |
 
 The design also proposed a limit on samples, so that every bank the host may
 switch opens within the
@@ -82,6 +85,11 @@ up** in those after it.
 | | 64 | 19 / 116 | 147 / 191 | 154 / 309 | 20 / 120 | 156 / 204 | 177 / 322 |
 | 30 s reverbs, 5 | 32 | 8 / 114 | 132 / 213 | 109 / 217 | 9 / 109 | 137 / 180 | 115 / 226 |
 | | 64 | 39 / 122 | 149 / 180 | 203 / 331 | 37 / 137 | 170 / 215 | 232 / 380 |
+
+GitHub's Linux and macOS machines were faster: at 64 frames the dearest bank,
+the matrices, took at most 0.40 and 0.41 ms (median) while catching up. The
+macOS one is a shared virtual machine, where one callback in a hundred of the
+matrices at 32 frames took longer than the 0.67 ms it had even at rest.
 
 A first version let every filter hear 16 frames for each it played. A matrix
 of 64 paths then took 3.0 ms (median) of the 1.33 ms available on the Linux

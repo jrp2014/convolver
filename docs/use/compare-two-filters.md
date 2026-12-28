@@ -119,7 +119,9 @@ automation.
 - **Where it is:** among the plug-in's parameters. In VST3 it is also a
   program list, **Filter Bank**, for hosts that offer programs. In LV2 it is
   the control `filter_slot`. LV2 starts with **As saved**, which plays the
-  filter the project or preset was saved with.
+  filter the project or preset was saved with. Going back to **As saved**
+  after choosing a letter leaves that letter's filter playing, and a project
+  saved then records it.
 - **More than two filters:** a preset can hold up to eight, which
   [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset)
   makes. The window shows the one that plays and the one it is compared with.
@@ -160,7 +162,7 @@ automation.
   filters.
 - The project saves both filters, the one that plays, their names, the mark and
   the two boxes. Convolver 1.5.0 and earlier cannot open such a project's
-  filters. The two together must fit in the
+  filters, nor 1.6 and earlier those of more than two. The two together must fit in the
   [64 MiB a project can hold](plugin-filters.md#when-a-filter-does-not-fit).
 - To make such a preset without a window, use
   [`convolver-preset --bank`](presets.md#two-or-more-filters-in-one-preset).

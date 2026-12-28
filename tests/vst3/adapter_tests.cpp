@@ -1459,6 +1459,14 @@ void filter_slot_names() {
     restore(1);
     require(shown_slot() == 1 && play({}) == .25f && shown_slot() == 1,
             "a project restored while it plays");
+    // One opened while nothing plays has its own slot, not the host's last.
+    require(play(2) == 1, "the host's slot before a stop");
+    deactivate(p);
+    restore(0);
+    require(shown_slot() == 0 && saved_state(p, "save stopped").bank->playing == 0,
+            "a project restored while stopped");
+    start_processing(p, setup, "slot names activate again");
+    require(play({}) == .5f, "a project restored while stopped plays another slot");
     deactivate(p);
     disconnect_and_terminate(p, c);
 }

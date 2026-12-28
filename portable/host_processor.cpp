@@ -412,12 +412,26 @@ struct HostProcessor::Impl {
     std::size_t slot_at(std::size_t place) const noexcept {
         return slot_in(slot_map.load(std::memory_order_acquire), place);
     }
-    std::size_t place_for(std::size_t slot) const noexcept {
-        const auto map = slot_map.load(std::memory_order_acquire);
+    static std::size_t place_in(std::uint32_t map, std::size_t slot) noexcept {
         std::size_t place = 0;
         while (slot_in(map, place) != slot)
             ++place;
         return place;
+    }
+    std::size_t place_for(std::size_t slot) const noexcept {
+        return place_in(slot_map.load(std::memory_order_acquire), slot);
+    }
+    // Control side, of a bank whose slots then have the places of `map`: the
+    // place of the slot the host chose since request `asked`
+    // (HostPlayback::asked), or none if it did not or may not choose it there.
+    std::optional<std::size_t> chosen_since(const std::optional<std::uint64_t>& asked,
+                                            std::uint32_t map,
+                                            unsigned offered_then) const noexcept {
+        const auto last = choice.load(std::memory_order_acquire);
+        if (!asked || number_of(last) == *asked)
+            return std::nullopt;
+        const auto place = place_in(map, slot_at(place_of(last)));
+        return offered_then >> place & 1 ? std::optional(place) : std::nullopt;
     }
     // Control side: remove() empties the place of what was published before
     // this number. Which places are then filled, which of those can play, and
@@ -1115,11 +1129,11 @@ struct HostProcessor::Impl {
             return nullptr;
         return std::make_unique<History>(inputs, frames);
     }
-    void publish(std::unique_ptr<History> longer) noexcept {
-        if (!longer)
+    void publish(std::unique_ptr<History> next) noexcept {
+        if (!next)
             return;
-        history_frames.store(longer->frames, std::memory_order_relaxed);
-        delete new_history.exchange(longer.release(), std::memory_order_acq_rel);
+        history_frames.store(next->frames, std::memory_order_relaxed);
+        delete new_history.exchange(next.release(), std::memory_order_acq_rel);
     }
     // The lowest place but `other` whose filter can play, or no_place.
     static std::size_t lowest(unsigned of, std::size_t other) noexcept {
@@ -1324,15 +1338,16 @@ struct HostProcessor::Impl {
         watch();
     }
     // Control side: empties the places `gone`, a bit each, of those filled,
-    // while another filter that can play is held.
-    bool remove(unsigned gone) noexcept {
+    // while another filter that can play is held. If the one that plays goes,
+    // that of place `next` is heard, or the one beside it.
+    bool remove(unsigned gone, std::size_t next = no_place) noexcept {
         const auto before = filled.load(std::memory_order_relaxed);
         gone &= before;
         const auto left = playable.load(std::memory_order_relaxed) & ~gone;
         if (!gone || !left)
             return false;
         collect();
-        const auto with = to_compare();
+        const auto with = next < places ? next : to_compare();
         // First, so that select() on another thread refuses them.
         playable.fetch_and(~gone);
         offered.fetch_and(~gone);
@@ -1356,6 +1371,12 @@ struct HostProcessor::Impl {
         if (kept)
             pending.store(kept);
         ++handing;
+        // Two filters both hear everything, so the input kept can go.
+        if (std::popcount(left) < 3 && history_frames.load(std::memory_order_relaxed))
+            try {
+                publish(std::make_unique<History>(inputs, 0));
+            } catch (...) { // Out of memory: it stays.
+            }
         watch();
         return true;
     }
@@ -1485,8 +1506,10 @@ struct HostProcessor::Impl {
         }
         const auto needs = std::min(p.tail + block, input_frames);
         p.behind = std::min(needs, history_held);
-        // What was not kept has to come and go first.
-        p.left = std::max(caught_up_after(p.behind, p.catch_up), needs - p.behind);
+        p.left = caught_up_after(p.behind, p.catch_up);
+        // Input that was not kept has to leave the tail first.
+        if (p.behind < needs)
+            p.left = std::max(p.left, p.tail + block - p.behind);
     }
     // EDGE-4, audio thread, after `current` or what is held changed: what runs
     // beside it. The one a request names, or the one heard before, or as it was.
@@ -1720,7 +1743,7 @@ struct HostProcessor::Impl {
     // EDGE-4, audio thread: keeps the chunk's input for start().
     void keep_input(std::size_t n) noexcept {
         input_frames = std::min(input_frames + n, all_silent);
-        if (!history)
+        if (!history || !history->frames)
             return;
         const auto size = history->frames;
         const auto first = std::min(n, size - history_at);
@@ -1754,8 +1777,8 @@ struct HostProcessor::Impl {
             more -= part;
         }
     }
-    // EDGE-4, audio thread: a longer history, once nothing reads the one before
-    // and that can be given back.
+    // EDGE-4, audio thread: a longer history, or an empty one (remove()), once
+    // nothing reads the one before and that can be given back.
     void take_history() noexcept {
         if (!new_history.load(std::memory_order_relaxed) ||
             old_history.load(std::memory_order_acquire) ||
@@ -2393,15 +2416,18 @@ void HostProcessor::publish(Replacement&& r) noexcept {
         impl_->publish(std::move(data.history));
         std::uint64_t chooses = 0;
         if (data.whole) {
+            // What the host chose while this was prepared stands.
+            const auto since = impl_->chosen_since(data.asked, data.slot_map, data.offered);
             impl_->slot_map.store(data.slot_map, std::memory_order_release);
             impl_->offered.store(data.offered, std::memory_order_release);
-            // One the host made while this was prepared stands.
-            if (!data.asked || requests() == *data.asked)
+            if (!since)
                 chooses = impl_->request(data.plays, data.beside, Impl::brought_choice);
+            else if (*since != Impl::place_of(impl_->choice.load(std::memory_order_relaxed)))
+                chooses = impl_->request(*since, Impl::no_place, Impl::brought_choice);
         }
         impl_->publish(data.prepared, chooses);
         if (data.whole)
-            impl_->remove(~data.filled);
+            impl_->remove(~data.filled, data.plays);
     }
     r.data_.reset();
 }
@@ -2545,8 +2571,9 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     const auto kept = std::span<const Impl::Kept>(found).first(count);
     const auto place = kept[0].place;
     const auto beside = p.partner && !p.partner->unprepared ? kept[1].place : Impl::no_place;
-    const bool stale = p.asked && requests() != *p.asked;
-    const bool switches = place != impl_->to_play() && !stale;
+    const auto since = impl_->chosen_since(p.asked, map, offered);
+    const auto plays = since.value_or(place);
+    const bool switches = plays != impl_->to_play();
     if (p.left_alone) {
         // Beside others, what is left keeps the level it was matched to.
         if (!p.partner)
@@ -2573,9 +2600,9 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     const bool pairs = beside < Impl::places && beside != impl_->to_compare();
     impl_->slot_map.store(map, std::memory_order_release);
     impl_->offered.store(offered, std::memory_order_release);
-    if (!stale && (switches || pairs))
-        impl_->request(place, beside, 0);
-    impl_->remove(~filled); // The filter left takes over if it did not play.
+    if (switches || (!since && pairs))
+        impl_->request(plays, since ? Impl::no_place : beside, 0);
+    impl_->remove(~filled, plays); // The filter left takes over if it did not play.
     return true;
 }
 void HostProcessor::play(const HostPlayback& playback) {

@@ -1404,7 +1404,10 @@ are given no input until one is asked for.
   its paths: a switch then costs a callback about as much whatever the filter
   ([measurements](../archive/reviews/2026-12-28-banks-of-filters.md)). The
   wait is a number of frames that the filter, the Latency and the input heard
-  so far decide, never the callback size or the machine.
+  so far decide, never the callback size or the machine. A bank loaded while
+  music plays has kept no input from before it: a filter asked for then waits
+  until everything it missed has left its tail.
+- **The input kept goes** when fewer than three filters that can play are left.
 - **The one that played becomes the partner,** so going back is immediate.
   A request during a wait replaces the one waiting, and the wait starts
   again (jrp, 26 December 2026).
@@ -1420,6 +1423,9 @@ are given no input until one is asked for.
   two that run, and for a new pair by the control side after a switch
   (`HostFilter::measure_lags()`), as measuring every filter took most of the
   time a saved bank needed to open. Match timing itself measures them all.
+  A filter that does not suit the host is not measured or delayed, and the
+  delays are then saved as not worked out, so that a host it suits works them
+  all out again.
 
 ### The host's Filter Slot
 
@@ -1430,7 +1436,12 @@ filters come and go.
 - **There is one record of what was asked for:** the host's parameter, kept in
   `HostInstance` (`asked_slot()`). A restored project's own slot decides what
   plays, and the parameter then follows it, as it does after a load or an edit
-  in the window that is accepted. Only a later change by the host switches.
+  in the window that is accepted. Only a later change by the host switches,
+  and choosing the slot it was at before the load is such a change: requests
+  are counted.
+- **A choice made while a load is prepared stands** if the new bank has that
+  slot and the host may choose it. Otherwise the slot the load says plays, and
+  the choice is refused as below.
 - **The audio thread chooses** (`HostProcessor::host_select()`), and the
   control side follows at the next control call (`HostFilter::follow()`),
   which moves the names, the report, the log and what is saved. A project

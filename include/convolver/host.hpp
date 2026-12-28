@@ -191,7 +191,8 @@ struct HostBankHead {
     // The letter it is compared with; absent exactly when there is one slot.
     std::optional<std::uint32_t> partner = std::nullopt;
     bool match_levels = false, match_timing = false; // Never with one slot.
-    bool delays_known = false; // False: each delay is 0, for the load to work out.
+    // False: the load works each delay out, and a bank says 0 for them all.
+    bool delays_known = false;
     bool operator==(const HostBankHead&) const = default;
 };
 struct HostBank : HostBankHead {
@@ -417,7 +418,6 @@ std::size_t largest_host_state_size(const HostStateView&) noexcept;
 bool storable_host_list(const HostList&, bool validated = false);
 // Throws NewerHostState for state from a newer Convolver, std::length_error
 // above the size limit, and std::invalid_argument for anything else malformed.
-// `banks`: a bank is NewerHostState too, unless the caller plays one.
 HostState decode_host_state(std::span<const std::byte>);
 // PERF-53: a state of `size` bytes read through `read`, which fills each
 // span it is given with the next bytes or throws (a truncated stream), so
@@ -1618,12 +1618,15 @@ class HostFilter {
     void mark_held(HostPlayback&, std::span<const HeldFilter* const> all, const HostLayout&) const;
     // Measures what comparing filters needs and no state gave: the loudness of
     // each, the lags of the first two and, for Match timing, every lag and
-    // delay. `timed`: all suit the host.
+    // delay. `one_suits`: the first suits the host; the others say themselves,
+    // and one that does not is neither measured nor delayed.
     static void compare(std::span<HeldFilter* const> all, HostBankHead&, const HostLayout&,
-                        bool timed);
+                        bool one_suits);
+    static bool measurable(const HeldFilter&, std::span<HeldFilter* const> all,
+                           bool one_suits) noexcept;
     // HeldFilter::lag of `which` of a bank's filters, where not known already.
     static void measure_lags(std::span<HeldFilter* const> which, std::span<HeldFilter* const> all,
-                             const HostLayout&);
+                             const HostLayout&, bool one_suits);
     // The loudness of a held filter on `inputs` channels, or none.
     static std::optional<double> level_db(const HeldFilter&, std::size_t inputs) noexcept;
     // host_switching() for these.

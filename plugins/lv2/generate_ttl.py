@@ -249,7 +249,7 @@ def plugin(base, layout, vendor, version):
     )
     slot_comment = (
         'Which filter plays, for a preset or project that holds several to compare. As saved plays the one it was '
-        'saved with. Choosing an empty slot changes nothing.'
+        'saved with, or goes on with the one chosen last. Choosing an empty slot changes nothing.'
     )
     settings = [
         f"""\t[
