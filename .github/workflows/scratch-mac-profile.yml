@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Temporary (CI-82): where the slowest macOS tests spend their time.
+---
+name: Scratch macOS profile
+"on":
+  push:
+    branches: [claude/project-thread-bgtxmw]
+permissions:
+  contents: read
+jobs:
+  profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/use-every-cpu
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - uses: ./.github/actions/newest-compiler
+        with:
+          compiler: xcode
+      - name: Build
+        run: |
+          brew install fftw libsndfile
+          git clone -q --depth 1 --branch v3.8.1_build_84 \
+            https://github.com/steinbergmedia/vst3sdk "$RUNNER_TEMP/vst3sdk"
+          git -C "$RUNNER_TEMP/vst3sdk" submodule -q update --init --depth 1 base cmake pluginterfaces public.sdk
+          git clone -q --depth 1 https://github.com/apple/AudioUnitSDK "$RUNNER_TEMP/ausdk"
+          cmake -S . -B build-p -DCMAKE_BUILD_TYPE=Release -DCONVOLVER_BUILD_VST3=ON -DCONVOLVER_BUILD_AU=ON \
+            "-DCONVOLVER_VST3_SDK=$RUNNER_TEMP/vst3sdk" "-DCONVOLVER_AU_SDK=$RUNNER_TEMP/ausdk" \
+            -DCONVOLVER_LEGACY_TESTS=OFF > configure.txt || { tail -30 configure.txt; exit 1; }
+          cmake --build build-p --target convolver_vst3_lifecycle convolver_au_lifecycle | tail -3
+          if [ '${{ matrix.os }}' = macos-26 ]; then
+            cmake -S . -B build-s -DCMAKE_BUILD_TYPE=Debug -DCONVOLVER_SANITIZERS=ON -DCONVOLVER_FFT_BACKEND=FFTW \
+              -DCONVOLVER_LEGACY_TESTS=OFF > configure.txt || { tail -30 configure.txt; exit 1; }
+            cmake --build build-s --target convolver_cli convolver_preset_tool | tail -3
+          fi
+      - name: Lifecycle with and without the log file
+        run: |
+          mkdir -p logs
+          for f in vst3 au; do
+            program=build-p/plugins/$f/convolver_${f}_lifecycle
+            echo "== $f, log to a file"
+            ( time CONVOLVER_LOG="$PWD/logs/$f.log" "$program" 3 ) 2>&1 | tail -6
+            echo "== $f, log file off"
+            ( time CONVOLVER_LOG="" "$program" 3 ) 2>&1 | tail -6
+            CONVOLVER_LOG="$PWD/logs/$f.log" "$program" 4 > /dev/null &
+            pid=$!
+            sleep 1
+            sample "$pid" 6 -mayDie -file "$f.txt" > /dev/null 2>&1 || true
+            kill "$pid" || true
+            wait "$pid" 2> /dev/null || true
+            sed -n '/Sort by top of stack/,/Binary Images/p' "$f.txt" | head -40
+            grep -E 'host_log|os_log|open|close|fopen' "$f.txt" | sort -k2 -n -r | cut -c1-200 | head -20
+          done
+      - name: Starting a sanitized program
+        if: matrix.os == 'macos-26'
+        run: |
+          printf 'int main(void){return 0;}\n' > empty.c
+          clang -fsanitize=address,undefined empty.c -o empty-asan
+          clang empty.c -o empty-plain
+          cat > many.py <<'P'
+          import os, statistics, subprocess, sys, time
+          def runs(label, command, env=None, n=30):
+              took = []
+              for _ in range(n):
+                  t = time.perf_counter()
+                  subprocess.run(command, stdout=subprocess.DEVNULL, env={**os.environ, **(env or {})}, check=False)
+                  took.append(time.perf_counter() - t)
+              print(f'{label:46} median {1000 * statistics.median(took):7.1f} ms, worst {1000 * max(took):7.1f}')
+          runs('empty', ['./empty-plain'])
+          runs('empty, sanitized', ['./empty-asan'])
+          cli = ['build-s/convolver', '--version']
+          runs('convolver --version, sanitized', cli)
+          runs('convolver --version, Release', ['build-p/convolver', '--version'])
+          for name, value in [('ASAN_OPTIONS', 'symbolize=0'), ('ASAN_OPTIONS', 'detect_odr_violation=0'),
+                              ('ASAN_OPTIONS', 'check_initialization_order=0:strict_init_order=0'),
+                              ('ASAN_OPTIONS', 'quarantine_size_mb=16'), ('ASAN_OPTIONS', 'handle_segv=0'),
+                              ('ASAN_OPTIONS', 'poison_heap=0'), ('MallocNanoZone', '0')]:
+              runs(f'  with {name}={value}', cli, {name: value})
+          P
+          cmake --build build-p --target convolver_cli | tail -1
+          python many.py
+          ( time python tests/native/cli_tests.py build-s/convolver ) 2>&1 | tail -5
+          ( time python tests/native/cli_tests.py build-p/convolver ) 2>&1 | tail -5
+          python tests/native/cli_tests.py build-s/convolver > /dev/null 2>&1 &
+          sudo spindump -notarget 8 200 -file spin.txt > /dev/null 2>&1 || true
+          grep -nE '^Process: +convolver' spin.txt | head -5
+          line=$(grep -nE '^Process: +convolver' spin.txt | head -1 | cut -d: -f1)
+          sed -n "${line:-1},$((${line:-1} + 90))p" spin.txt | cut -c1-180
