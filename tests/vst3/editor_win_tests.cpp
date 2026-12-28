@@ -4467,11 +4467,13 @@ void comparison(const fs::path& picture) {
 
 // Answers the dialogs this thread shows, one after another: the file dialog
 // with the name it offers, a message with the button given. One with no answer
-// left closes the view `Closing::open`, as a host may.
+// left closes the view `Closing::open`, as a host may. A dialog that stays
+// would hold the whole test, so it ends with what is on the screen.
 struct Dialogs {
     explicit Dialogs(std::vector<int> buttons) {
         answers = std::move(buttons);
         seen.clear();
+        since = GetTickCount64();
         timer = SetTimer(nullptr, 0, 50, answer);
     }
     ~Dialogs() {
@@ -4492,20 +4494,46 @@ struct Dialogs {
                 return FALSE;
             },
             reinterpret_cast<LPARAM>(&dialog));
+        if (GetTickCount64() - since > 30'000)
+            stuck();
         if (!dialog)
             return;
-        if (seen.empty() || seen.back().first != dialog)
-            seen.emplace_back(dialog, text(dialog));
+        if (seen.empty() || seen.back().first != dialog) {
+            seen.emplace_back(dialog, std::wstring{});
+            since = GetTickCount64();
+        }
+        // A file dialog can be on the screen before it has its title.
+        seen.back().second = text(dialog);
         // Again until it closes: it may not have been ready.
         if (seen.size() > answers.size())
             Closing::close(nullptr, 0, 0, 0);
-        else if (seen.back().second == L"Save Aligned Copy")
-            PostMessageW(dialog, WM_COMMAND, IDOK, 0);
-        else
+        else if (seen.back().second == L"Convolver")
             PostMessageW(dialog, TDM_CLICK_BUTTON, static_cast<WPARAM>(answers[seen.size() - 1]),
                          0);
+        else
+            PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+    }
+    [[noreturn]] static void stuck() {
+        std::cerr << "a dialog stayed for 30 s, after " << seen.size() << " of " << answers.size()
+                  << " answers. This thread's windows:\n";
+        const auto print = [](HWND window, LPARAM inside) -> BOOL {
+            wchar_t kind[64] = {};
+            GetClassNameW(window, kind, 64);
+            if (inside == 0 || IsWindowVisible(window))
+                std::cerr << (inside ? "    " : "  ") << utf8(kind) << " \"" << utf8(text(window))
+                          << "\"" << (IsWindowVisible(window) ? "" : " hidden")
+                          << (IsWindowEnabled(window) ? "" : " disabled") << '\n';
+            return TRUE;
+        };
+        EnumThreadWindows(GetCurrentThreadId(), print, 0);
+        if (!seen.empty())
+            EnumChildWindows(seen.back().first, print, 1);
+        std::cerr.flush();
+        std::cout.flush();
+        std::_Exit(1);
     }
     UINT_PTR timer = 0;
+    static inline ULONGLONG since = 0; // When the last dialog came.
     static inline std::vector<int> answers;
     static inline std::vector<std::pair<HWND, std::wstring>> seen; // Each with its title.
 };
