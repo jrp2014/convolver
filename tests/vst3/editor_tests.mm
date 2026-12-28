@@ -3440,6 +3440,7 @@ void bringing_filters_in(const std::filesystem::path& picture) {
 
 // `argv[1]`, when given, is where to keep the window's picture.
 int main(int argc, char** argv) {
+    int bad = 0;               // Temporary: goes on after a step that fails.
     std::cout << std::unitbuf; // What a run that is stopped had reached.
     // CTest stops the test at 300 s: shortly before, where every thread is.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 240 * NSEC_PER_SEC),
@@ -3467,40 +3468,110 @@ int main(int argc, char** argv) {
                                                  }];
             require([icon setName:NSImageNameApplicationIcon], "no icon for the alerts");
             step("audio_rows_follow_report_changes");
-            audio_rows_follow_report_changes();
+            try {
+                audio_rows_follow_report_changes();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("output_section_follows_meters");
-            output_section_follows_meters();
+            try {
+                output_section_follows_meters();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             const auto picture =
                 argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path();
             step("window");
-            window(picture);
+            try {
+                window(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("first_view");
-            first_view(picture);
+            try {
+                first_view(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("curve_names");
-            curve_names();
+            try {
+                curve_names();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("mix_note");
-            mix_note();
+            try {
+                mix_note();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("outputs_panel");
-            outputs_panel(picture);
+            try {
+                outputs_panel(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("comparison");
-            comparison(picture);
+            try {
+                comparison(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("file_versions");
-            file_versions(picture);
+            try {
+                file_versions(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("blind_comparison");
-            blind_comparison(picture);
+            try {
+                blind_comparison(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("aligned_copy");
-            aligned_copy();
+            try {
+                aligned_copy();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("bringing_filters_in");
-            bringing_filters_in(picture);
+            try {
+                bringing_filters_in(picture);
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("host_keys");
-            host_keys();
+            try {
+                host_keys();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
             step("window_freed_with_the_view_in_it");
-            convolver::test::window_freed_with_the_view_in_it();
+            try {
+                convolver::test::window_freed_with_the_view_in_it();
+            } catch (const std::exception& e) {
+                std::cerr << "PROBE failed: " << e.what() << std::endl;
+                bad = 1;
+            }
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             return 1;
         }
     }
-    std::cout << "VST3 window checks passed\n";
-    return 0;
+    std::cout << "PROBE all steps ran, bad " << bad << std::endl;
+    return 1; // Temporary: so that CTest prints this.
 }
