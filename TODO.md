@@ -59,7 +59,6 @@ Check the open pull requests for an ID before starting anything.
 | **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
 | **PLUG-132** | Whole curve names beside the plot | Small; seen in 1.5.0's smoke test |
 | **VST3-53**, **PLUG-133** | Narrator after Copy Data, and REAPER's scroll bars around a small window | Found on Windows in 1.5.0's host checks; each needs its cause shown first |
-| **TEST-32** | Open Convolver's window in pluginval on Linux | The window is in the package since 1.5.0 |
 | **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
 
 ### Order after 1.0
@@ -158,11 +157,6 @@ and the Outputs panel. Native AppKit and Win32 controls stay.
 - [ ] **TEST-8 — Window tests that check usability, not only size.**
   `usable_everywhere` runs at 1x on macOS CI and 100–250% on Windows.
   **Remains:** macOS at 2x on a 2x display. **Done when** that runs too.
-- [ ] **TEST-32 — pluginval's editor tests on Linux.** `vst3.pluginval` passes
-  `--skip-gui-tests` on Linux, from before the VST3 window there; on macOS and
-  Windows pluginval opens the window and changes parameters while it is open.
-  **Done when** it does so on Linux in CI, on a virtual display with the
-  Qt 6 and the GTK 4 program, or the reason it cannot is recorded.
 - [ ] **PLUG-119 — Simpler first use, Response and playback ergonomics.**
   jrp agreed the pictures on 26 December 2026 ([plan](docs/project/plans/2026-12-26-simpler-first-use.md)).
   Its Gain part (Manual takes over the calculated gain, and a file that is far

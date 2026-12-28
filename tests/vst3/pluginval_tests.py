@@ -8,8 +8,16 @@ share.
   validate   <pluginval> <bundle> [extra pluginval options...]
              Host conformance: lifecycle, state, buses, parameter fuzzing and
              allocations during processing, at strictness level 10. On
-             macOS, where the plug-in has a window (VST3-11), pluginval's
-             editor tests open and close it too; elsewhere they are skipped.
+             macOS and Windows, where the plug-in has a window, pluginval's
+             editor tests open and close it too; on Linux they are skipped.
+  window     <pluginval> <bundle> <qt6|gtk4> [extra pluginval options...]
+             TEST-32: the same on Linux with the editor tests, for a bundle
+             built with the Linux window. The plug-in may start only the
+             window program named, and the test also requires what pluginval
+             does not look at: that program's window on the screen while
+             pluginval changes parameters and while it restores a state, no
+             trouble with the window in the Convolver log, and no window
+             program left when pluginval has ended. Needs xdotool.
   acceptance <pluginval> <bundle> <preset-tool>
              Loads real filters through the host's state call, renders audio
              at awkward block sizes, and compares the result with a direct
@@ -20,13 +28,19 @@ pluginval 1 and 2 take different command lines; tests/plugins/pluginval.py,
 which the other formats use too, reads the version from `pluginval --version`.
 """
 
+import contextlib
 import json
 import math
+import os
 import pathlib
+import re
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'plugins'))
@@ -40,7 +54,7 @@ from fixtures import (  # noqa: E402
     sparse_ir,
     write_float_wav,
 )
-from pluginval import major_version, run_pluginval, validate  # noqa: E402
+from pluginval import major_version, run_pluginval, validate, validate_command  # noqa: E402
 
 SKIPPED = 77  # CTest's SKIP_RETURN_CODE for this test.
 
@@ -156,8 +170,110 @@ def acceptance(pluginval, bundle, preset_tool):
     print(f'pluginval acceptance: worst error against direct convolution {worst_overall:.3g}')
 
 
+# pluginval's tests that keep the window open while its message loop runs: the
+# parameters change for 10 s in the first, and a state is restored in the
+# second. pluginval's other editor tests run on the message thread, where on
+# Linux it does not let the loop run (createAndShowEditorOnMessageThread() in
+# its TestUtilities.h), so they open the view and close it again some 20 ms
+# later, before a window program has a window to show.
+SHOWN_DURING = ('Editor Automation', 'Background thread state')
+
+
+def programs_running(program):
+    """The processes that run `program`, a window program in the bundle."""
+    found = set()
+    for process in pathlib.Path('/proc').glob('[0-9]*'):
+        with contextlib.suppress(OSError):  # Ended meanwhile, or another user's.
+            if os.readlink(process / 'exe') == str(program):
+                found.add(int(process.name))
+    return found
+
+
+def window_on_screen(program):
+    """Whether a window that `program` made is on the screen (viewable)."""
+
+    def xdotool(*arguments):
+        # A window that closes during the search fails it; the next look counts.
+        return subprocess.run(['xdotool', *arguments], capture_output=True, text=True, check=False).stdout.split()
+
+    processes = programs_running(program)
+    return bool(processes) and any(
+        {int(process) for process in xdotool('getwindowpid', window)} & processes
+        for window in xdotool('search', '--onlyvisible', '--name', '^Convolver$')
+    )
+
+
+def validate_window(pluginval, bundle, face, extra):
+    """TEST-32: validation with the editor tests, and that they had a window to test.
+
+    pluginval passes a plug-in whose view opens and stays empty, so its own
+    result does not show that a window program ran.
+    """
+    if not shutil.which('xdotool'):
+        sys.exit('the window test needs xdotool')
+    if not os.environ.get('DISPLAY'):
+        # pluginval and the look at its screen need the same display.
+        xvfb = shutil.which('xvfb-run') or sys.exit('the window test needs DISPLAY or xvfb-run')
+        sys.exit(subprocess.run([xvfb, '--auto-servernum', sys.executable, *sys.argv], check=False).returncode)
+    programs = list(pathlib.Path(bundle).resolve().glob(f'Contents/*/convolver-window-{face}'))
+    if len(programs) != 1:
+        sys.exit(f'{bundle} holds {len(programs)} window programs for {face}, not one')
+    program = programs[0]
+    problems = []
+    with tempfile.TemporaryDirectory() as directory:
+        # The log CTest gives this test (CI-76), or one of its own by hand.
+        log = pathlib.Path(os.environ.setdefault('CONVOLVER_LOG', f'{directory}/convolver.log'))
+        before = log.stat().st_size if log.exists() else 0
+        os.environ['CONVOLVER_WINDOW_FACE'] = face  # This program alone, with no other in its place.
+        command = [pluginval, *validate_command(major_version(pluginval), str(bundle), extra, window=True)]
+        print('+', ' '.join(command), flush=True)
+        now, seen, ended = [''], set(), threading.Event()
+
+        def watch():
+            while not ended.wait(0.1):
+                during = now[0]
+                if during in SHOWN_DURING and during not in seen and window_on_screen(program) and now[0] == during:
+                    seen.add(during)
+
+        watcher = threading.Thread(target=watch)
+        watcher.start()
+        try:
+            with subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace'
+            ) as run:
+                for line in run.stdout:
+                    print(line, end='', flush=True)
+                    if started := re.match(r'Starting tests in: pluginval / (.+?)\.\.\.', line):
+                        now[0] = started[1]
+        finally:
+            ended.set()
+            watcher.join()
+        if run.returncode:
+            problems.append(f'pluginval ended with status {run.returncode}')
+        problems += [
+            f'no {program.name} window on the screen during "{test}"' for test in SHOWN_DURING if test not in seen
+        ]
+        # The plug-in's log names its window only when something went wrong with it.
+        said = log.read_bytes()[before:].decode(errors='replace') if log.exists() else ''
+        if not said:
+            problems.append(f'the plug-in wrote nothing to its log, {log}')
+        problems += [line for line in said.splitlines() if "Convolver's window" in line]
+        deadline = time.monotonic() + 5
+        while (left := programs_running(program)) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if left:
+            problems.append(f'{program.name} still runs after pluginval ended: processes {sorted(left)}')
+    if problems:
+        sys.exit('\n'.join(['The window did not pass in pluginval:', *problems]))
+    print(f'{program.name} had its window on the screen during {" and ".join(SHOWN_DURING)}.')
+
+
 def main():
     mode = sys.argv[1]
+    if mode == 'window':
+        pluginval, bundle, face, *extra = sys.argv[2:]
+        validate_window(pluginval, bundle, face, extra)
+        return
     if mode == 'validate':
         pluginval, bundle, *extra = sys.argv[2:]
         sys.exit(validate(pluginval, bundle, extra))

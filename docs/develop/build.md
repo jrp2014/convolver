@@ -751,6 +751,11 @@ Linux:
   each takes about three times as long as the plain journey, which
   waits for Orca to finish reading after every file dialog.
 
+With `CONVOLVER_PLUGINVAL` set as well, CTest has `vst3.pluginval.qt6` and
+`vst3.pluginval.gtk4` in place of `vst3.pluginval`: pluginval opens the
+window with each program ([pluginval](plugin-testing.md#pluginval)). It
+cannot load a build with sanitizers.
+
 Who owns each piece of the window's state, the states of one opening and
 what the two processes send each other are in the plan's
 [who owns what](../project/plans/2026-12-22-linux-plugin-window.md#who-owns-what);
