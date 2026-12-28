@@ -1053,7 +1053,6 @@ class Workflows(unittest.TestCase):
 # the weekly run and manual runs still do.
 FORMAT_REFERENCES = {
     'vst3': {
-        '.github/workflows/temporary-beside.yml': 'Temporary (EDGE-2), taken out again',
         'CMakeLists.txt': 'adds plugins/vst3 only with CONVOLVER_BUILD_VST3',
         'CMakePresets.json': 'local presets; CI uses only core-only (checked below)',
         'cmake/ConvolverDebugSymbols.cmake': 'a comment',
@@ -1075,7 +1074,6 @@ FORMAT_REFERENCES = {
         'tests/window/desktop_try.sh': "builds the VST3 plug-in with the Linux window on a person's desktop (PLUG-112)",
     },
     'au': {
-        '.github/workflows/temporary-beside.yml': 'Temporary (EDGE-2), taken out again',
         'CMakeLists.txt': 'adds plugins/au only with CONVOLVER_BUILD_AU',
         'cmake/ConvolverPluginPackaging.cmake': 'packages the Audio Unit on macOS, in the candidates (CI-34)',
         'scripts/release/candidate.py': 'the candidates (CI-34: main, weekly, by hand)',

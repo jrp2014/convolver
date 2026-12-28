@@ -4847,7 +4847,7 @@ void Editor::show_outputs() {
         InvalidateRect(o_.summary, nullptr, TRUE);
         set_text(o_.input, (c.input_over ? L"\u26A0 " : L"") + wide(c.input));
         colours_[o_.input] = c.input_over ? warning_colour : grey_;
-        set_tip(o_.input, wide(c.input + "\n" + c.input_help));
+        set_tip(o_.input, c.input.empty() ? L"" : wide(c.input + "\n" + c.input_help));
         InvalidateRect(o_.input, nullptr, TRUE);
         set_text(beside_, wide(beside_title(c.named)));
         enable(o_.clear_solo, c.soloed);
