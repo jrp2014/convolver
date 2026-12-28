@@ -379,6 +379,13 @@ void show_speakers(Face& face, const Shown& all, int room) {
                                                                                   : face.never);
         g_clear_weak_pointer(&face.before);
     }
+    // VST3-55: the box lets go of its selection as it closes, not as it next
+    // opens, where it selects the name at once. GTK 4.6 hands the selection
+    // back to the X server and takes it again there, and within the same
+    // millisecond it takes the first for the loss of the second: nothing was
+    // selected, and what the user typed was added to the old name.
+    if (!all.naming && gtk_widget_get_visible(face.naming))
+        gtk_editable_select_region(GTK_EDITABLE(face.name), 0, 0);
     gtk_widget_set_visible(face.naming, all.naming);
     const bool says = std::any_of(std::begin(face.parts), std::end(face.parts),
                                   [](const std::string& part) { return !part.empty(); });
