@@ -967,8 +967,15 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     if (const auto* last = filter.put_back()) {
         const auto& slots = last->bank->slots;
         const auto gone = std::ranges::find(slots, last->removed, &HostSlot::letter);
-        if (gone != slots.end())
+        if (gone != slots.end()) {
             to.put_back = slot_title(*gone);
+            if (const auto before = last->bank->before) {
+                const bool plays_before = last->bank->playing == *before;
+                const auto names = version_names(last->sources[plays_before ? 0 : 1].changed,
+                                                 last->sources[plays_before ? 1 : 0].changed);
+                to.put_back = gone->letter == *before ? names.before : names.now;
+            }
+        }
     }
     if (!filter.filter())
         return;
@@ -984,6 +991,12 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
             const auto total = levels[0].total_db();
             to.clearing_is_louder = !total || *total < min_gain_db || *total > max_gain_db;
         }
+        if (const auto& kept = filter.accepted(); kept.newer) {
+            auto names = version_names(kept.changed, *kept.newer);
+            to.newer = true;
+            to.kept_title = std::move(names.before);
+            to.newer_at = std::move(names.now_time);
+        }
         return;
     }
     to.active = true;
@@ -994,14 +1007,22 @@ void fill_comparison(HostComparison& to, const HostFilter& filter, const HostRep
     to.match_levels = filter.comparison().match_levels;
     to.match_timing = filter.comparison().match_timing;
     const auto lag = filter.partner_lag_ms();
+    to.versions = filter.versions();
+    const auto before = filter.comparison().before.value_or(0);
+    auto names = to.versions
+                     ? version_names(filter.version_before().changed, filter.version_now().changed)
+                     : VersionNames{};
+    to.changed_at = names.now_time;
     for (std::size_t i = 0; i < 2; ++i) {
         const auto& slot = i ? *other : plays;
-        auto& side = to.sides[(plays.letter < other->letter) == (i == 0) ? 0 : 1];
+        const bool first =
+            to.versions ? slot.letter == before : (plays.letter < other->letter) == (i == 0);
+        auto& side = to.sides[first ? 0 : 1];
         side.letter = slot.letter;
         side.none = no_filter(slot);
-        side.title = slot_title(slot);
+        side.title = to.versions ? std::move(first ? names.before : names.now) : slot_title(slot);
         // A filter that came from a preset, or a project without its name.
-        if (!i && !side.none && slot.name.empty() && slot.source.empty())
+        if (!i && !to.versions && !side.none && slot.name.empty() && slot.source.empty())
             if (auto name = filter_file_name(filter.accepted()); !name.empty())
                 side.title = std::move(name);
         side.plays = i == 0;
@@ -1106,9 +1127,11 @@ HostReport host_report(const HostFilter& filter, const HostReportFacts& given) {
     }
     r.filter_request = accepted.number;
     if (c && accepted.source == HostFilterSource::file) {
+        const auto& watched = filter.version_now();
+        r.filter_watched = watched.read_as ? watched.read_as : watched.number;
         r.filter_path = accepted.path;
-        r.filter_files = accepted.files;
-        r.filter_stamps = accepted.stamps;
+        r.filter_files = watched.files;
+        r.filter_stamps = watched.stamps;
     }
     // A refused request (not a failure found when the host started the
     // accepted filter, which names no new file). Named even while a kept

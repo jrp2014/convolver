@@ -1046,8 +1046,8 @@ void Editor::handle(const window::Message& message) {
         // refusal and what still plays.
         // Loading tells the host of each setting a chosen preset changes,
         // and the host may remove the view while it is told.
-        const auto loaded =
-            controller_.load_file(asked->what, false, message.kind == Kind::load_beside);
+        const auto loaded = controller_.load_file(
+            asked->what, message.kind == Kind::load_beside ? FileLoad::beside : FileLoad::chosen);
         if (!opening_)
             return;
         o.loaded = loaded;

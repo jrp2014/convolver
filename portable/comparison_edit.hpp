@@ -64,6 +64,16 @@ std::optional<HostSettings> into_gain(double& own_offset_db, const HostSideLevel
 // Why the filter that plays cannot be the uncorrected reference, or empty.
 Advice reference_refusal(const HostFilter& filter);
 
+// What the two versions of a file are called (HostFilter::versions()), by when
+// each was changed (HostRequest::changed): "Before (19:42)" and "Now (19:47)",
+// to the second when both are of one minute, with the date of another day, and
+// the word alone when it is not known. The times alone as well.
+struct VersionNames {
+    std::string before = "Before", now = "Now";
+    std::string before_time, now_time;
+};
+VersionNames version_names(std::int64_t before, std::int64_t now);
+
 // "A" to "H".
 std::string slot_letter(std::uint32_t letter);
 // What a window calls a slot: the name the user gave it, its file's, or

@@ -199,6 +199,8 @@ COLORREF ResponsePlot::colour(CurveColour c, std::size_t shade) const {
         return RGB(142, 86, 46);
     case CurveColour::grey:
         return RGB(105, 112, 120);
+    case CurveColour::text:
+        return GetSysColor(COLOR_WINDOWTEXT);
     case CurveColour::band:
         break;
     }
@@ -229,11 +231,15 @@ std::vector<RECT> ResponsePlot::panel_rects(HDC dc, const RECT& all) const {
         for (const auto& t : p.y.ticks)
             left = std::max(left, text_width(dc, wide(t.label)));
         for (const auto& k : p.curves)
-            if (k.output || k.colour == CurveColour::band)
+            if (k.named)
                 right = std::max(right, text_width(dc, wide(k.label)));
     }
     left += round_px(12 * scale_);
-    right = std::min(right, round_px(110 * scale_)) + round_px((12 + end_label_sample) * scale_);
+    // Up, and with the spaces paint() leaves rounded as it rounds them, so
+    // that a name given its own width is never a pixel short of it.
+    right = static_cast<int>(std::ceil(
+                end_label_room(right / scale_, (all.right - all.left) / scale_) * scale_ - 1e-6)) +
+            2 * round_px(6 * scale_) + round_px(end_label_sample * scale_);
     const int gap = round_px(10 * scale_), top = round_px(4 * scale_),
               bottom = text_line + round_px(6 * scale_);
     const RECT inside{all.left + left, all.top + top, all.right - right, all.bottom - bottom};
@@ -366,7 +372,7 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
                     end = y;
                 }
                 flush();
-                if (end && !k.label.empty() && (k.output || k.colour == CurveColour::band)) {
+                if (end && !k.label.empty() && k.named) {
                     ends.push_back(*end - text_line / 2);
                     labelled.push_back(&k);
                 }
@@ -384,7 +390,12 @@ void ResponsePlot::paint(HDC dc, const RECT& all) const {
             // draw_swatch() leaves a pixel each side: the line is 12 units.
             draw_swatch(dc, RECT{x - 1, y, x + round_px(12 * scale_) + 1, y + text_line}, k.colour,
                         k.dash, k.shade);
-            label(wide(k.label), x + round_px(end_label_sample * scale_), y, text_colour, false);
+            // PLUG-132: whole, or ending in an ellipsis before the plot's edge.
+            RECT room{x + round_px(end_label_sample * scale_), y, all.right - round_px(6 * scale_),
+                      y + text_line};
+            SetTextColor(dc, text_colour);
+            DrawTextW(dc, wide(k.label).c_str(), -1, &room,
+                      DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
         // The landmarks: a dashed line with its words at the top for a
         // crossover; a ring at the point with its words beside it.
@@ -463,6 +474,12 @@ LRESULT ResponsePlot::handle(UINT message, WPARAM w, LPARAM l) {
         if (off)
             DeleteDC(off);
         EndPaint(hwnd_, &ps);
+        return 0;
+    }
+    case WM_PRINTCLIENT: { // A picture of the window (WM_PRINT).
+        RECT all;
+        GetClientRect(hwnd_, &all);
+        paint(reinterpret_cast<HDC>(w), all);
         return 0;
     }
     case WM_GETDLGCODE:

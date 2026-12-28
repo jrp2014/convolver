@@ -5,10 +5,10 @@
 // what is refused.
 #include "cases.hpp"
 #include "comparison_edit.hpp"
+#include "comparison_window.hpp"
 #include "host_log.hpp"
 #include "host_report.hpp"
 #include "host_report_codec.hpp"
-#include "pair_instance.hpp"
 #include "require.hpp"
 #include "response_view.hpp"
 #include <algorithm>
@@ -28,42 +28,6 @@ namespace {
 using ::convolver::test::require;
 using Do = ComparisonEdit::Kind;
 
-struct Window : Instance {
-    using Instance::Instance;
-    // Chosen with Compare With Another Filter….
-    HostChange beside(HostState s, const std::string& path) {
-        HostRequest r;
-        r.kind = Kind::chosen_file;
-        r.source = HostFilterSource::file;
-        r.path = path;
-        r.beside = true;
-        return load(std::move(s), r);
-    }
-    HostInstance::Compared edit(Do kind, std::uint32_t letter = 0, bool on = false,
-                                std::string name = {}) {
-        return core.edit_comparison({kind, letter, on, std::move(name), filter().filters_number()},
-                                    settings, false, host);
-    }
-    // An edit that must change something, without its settings given yet.
-    std::optional<HostSettings> does(Do kind, std::uint32_t letter = 0, bool on = false,
-                                     std::string name = {}) {
-        const auto done = edit(kind, letter, on, std::move(name));
-        require(done.refused.empty(), "refused: " + detail::advice_line(done.refused));
-        require(done.installed.has_value(), "nothing changed");
-        return done.installed->change.settings;
-    }
-    HostReport report() {
-        HostReportFacts f;
-        f.format = "Test #1";
-        f.host = host;
-        f.settings = settings;
-        f.running = true;
-        return host_report(filter(), f);
-    }
-    HostComparison compared() {
-        return report().comparison;
-    }
-};
 Configuration crossover(float gain = .5f) {
     // Out 1 gets the sum, as no input of its own number feeds it alone.
     auto c = level(gain);
@@ -79,10 +43,6 @@ std::unique_ptr<Window> two(HostSettings s = {}, float a = .5f, float b = .25f) 
     w->beside(state(level(b)), "/music/two.wav");
     w->settled();
     return w;
-}
-void is(double value, double expected, const std::string& what, double within = .01) {
-    require(near_db(value, expected, within),
-            what + ": " + std::to_string(value) + ", not " + std::to_string(expected));
 }
 double gain_from(double db) {
     return std::pow(10, db / 20);

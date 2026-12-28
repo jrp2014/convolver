@@ -62,6 +62,8 @@
 #include <utility>
 #include <vector>
 
+#include "editor_win_plot.hpp" // After the SDK, which asks for wide characters.
+
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 using namespace convolver::vst3;
@@ -705,15 +707,17 @@ class OpenMenu {
 }
 
 // VST3-48: the UI Automation notifications the window raises, as Narrator
-// hears them. The handler runs on a thread of its own, as a screen
-// reader's would: UI Automation's client asks the window's thread for its
-// elements, which the test keeps pumping meanwhile (wait()).
+// hears them, and (VST3-53) where it hears the focus go. The handler runs on
+// a thread of its own, as a screen reader's would: UI Automation's client
+// asks the window's thread for its elements, which the test keeps pumping
+// meanwhile (wait()).
 //
 // TEST-6: a listener that is slow to start, or cannot, says which
 // operation it was in and for how long. The thread is always stopped and
 // joined: a running std::thread that is destroyed ends the program without
 // a message (std::terminate).
-class Heard final : public IUIAutomationNotificationEventHandler {
+class Heard final : public IUIAutomationNotificationEventHandler,
+                    public IUIAutomationFocusChangedEventHandler {
   public:
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::milliseconds;
@@ -767,6 +771,11 @@ class Heard final : public IUIAutomationNotificationEventHandler {
         std::lock_guard lock(mutex_);
         return said_;
     }
+    // The names of what took the focus, in order.
+    std::vector<std::wstring> focused() {
+        std::lock_guard lock(mutex_);
+        return focused_;
+    }
     bool listening() const {
         return listening_;
     }
@@ -809,6 +818,10 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             *out = static_cast<IUIAutomationNotificationEventHandler*>(this);
             return S_OK;
         }
+        if (id == __uuidof(IUIAutomationFocusChangedEventHandler)) {
+            *out = static_cast<IUIAutomationFocusChangedEventHandler*>(this);
+            return S_OK;
+        }
         *out = nullptr;
         return E_NOINTERFACE;
     }
@@ -823,6 +836,17 @@ class Heard final : public IUIAutomationNotificationEventHandler {
                                                       BSTR) override {
         std::lock_guard lock(mutex_);
         said_.emplace_back(words ? words : L"");
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE HandleFocusChangedEvent(IUIAutomationElement* element) override {
+        BSTR name = nullptr;
+        if (element)
+            element->get_CurrentName(&name);
+        {
+            std::lock_guard lock(mutex_);
+            focused_.emplace_back(name ? name : L"");
+        }
+        SysFreeString(name);
         return S_OK;
     }
 
@@ -879,11 +903,15 @@ class Heard final : public IUIAutomationNotificationEventHandler {
                       const HRESULT found = automation->ElementFromHandle(window, &element);
                       return SUCCEEDED(found) && !element ? E_POINTER : found;
                   }) &&
-            start("AddNotificationEventHandler", [&] {
-                return automation->AddNotificationEventHandler(
-                    element, static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants),
-                    cache, this);
-            });
+            start("AddNotificationEventHandler",
+                  [&] {
+                      return automation->AddNotificationEventHandler(
+                          element,
+                          static_cast<TreeScope>(TreeScope_Element | TreeScope_Descendants), cache,
+                          this);
+                  }) &&
+            start("AddFocusChangedEventHandler",
+                  [&] { return automation->AddFocusChangedEventHandler(nullptr, this); });
         if (listening_)
             doing_ = "listening";
         started_ = true;
@@ -891,9 +919,9 @@ class Heard final : public IUIAutomationNotificationEventHandler {
             std::unique_lock lock(mutex_);
             stop_.wait(lock, [&] { return stopping_; });
         }
-        if (listening_) {
-            doing_ = "RemoveNotificationEventHandler";
-            automation->RemoveNotificationEventHandler(element, this);
+        if (automation) { // Whichever were added.
+            doing_ = "RemoveAllEventHandlers";
+            automation->RemoveAllEventHandlers();
         }
         doing_ = "letting go of UI Automation";
         if (element)
@@ -918,7 +946,7 @@ class Heard final : public IUIAutomationNotificationEventHandler {
     std::atomic<bool> held_ = false, started_ = false, stopped_ = false;
     bool listening_ = false; // Set before started_, as problem_ is.
     std::string problem_;
-    std::vector<std::wstring> said_;
+    std::vector<std::wstring> said_, focused_;
     inline static int running_ = 0; // Only the test's own thread counts.
     std::thread worker_;            // Last: it uses the rest.
 };
@@ -3578,6 +3606,7 @@ void plot_options(const fs::path& picture) {
     {
         const auto items = reads(L"Plot shows: Effective response, submenu\n"
                                  L"Smoothing: 1/6 octave, submenu\nShow Cursor\n"
+                                 L"Show Difference, checked, unavailable\n"
                                  L"Show Paths, unavailable\n-\nCopy Data\n");
         OpenMenu menu(
             [&](HWND window) {
@@ -3606,6 +3635,7 @@ void plot_options(const fs::path& picture) {
     {
         OpenMenu menu(reads(L"Plot shows: Effective response, submenu\n"
                             L"Smoothing: 1/3 octave, submenu\nShow Cursor\n"
+                            L"Show Difference, checked, unavailable\n"
                             L"Show Paths, unavailable\n-\nCopy Data\n"),
                       {VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN});
         require(view->onKeyDown(u' ', KEY_SPACE, 0) == kResultTrue &&
@@ -3620,6 +3650,7 @@ void plot_options(const fs::path& picture) {
     // changes nothing.
     const std::wstring ticked = L"Plot shows: Effective response, submenu\n"
                                 L"Smoothing: 1/3 octave, submenu\nShow Cursor, checked\n"
+                                L"Show Difference, checked, unavailable\n"
                                 L"Show Paths, unavailable\n-\nCopy Data\n";
     {
         OpenMenu menu(reads(ticked), {VK_ESCAPE});
@@ -3664,7 +3695,8 @@ void plot_options(const fs::path& picture) {
     {
         OpenMenu menu(reads(L"Plot shows: Effective response, submenu, unavailable\n"
                             L"Smoothing: 1/3 octave, submenu, unavailable\n"
-                            L"Show Cursor, checked, unavailable\nShow Paths, unavailable\n-\n"
+                            L"Show Cursor, checked, unavailable\n"
+                            L"Show Difference, checked, unavailable\nShow Paths, unavailable\n-\n"
                             L"Copy Data\n"),
                       {VK_UP, VK_RETURN});
         click(options);
@@ -3690,6 +3722,19 @@ void plot_options(const fs::path& picture) {
         require(said.size() == 1 && said.front() == answer,
                 "options: Copy Data's answer was said " + std::to_string(said.size()) +
                     " times: " + (said.empty() ? "" : utf8(said.front())));
+        // VST3-53: the focus is heard back on the button too. The desktop's
+        // other windows are heard as well.
+        const auto back = [&] {
+            const auto focused = heard->focused();
+            const auto chosen = std::ranges::find(focused, L"Copy Data");
+            return std::find(chosen, focused.end(), L"Plot options") != focused.end();
+        };
+        if (!Heard::wait(back, std::chrono::seconds(30))) {
+            const auto focused = heard->focused();
+            throw std::runtime_error(
+                "options: the focus was not heard back on the button, last at " +
+                (focused.empty() ? "nothing" : utf8(focused.back())));
+        }
         heard.reset();
     }
     tick(shown, win::data_copied_timer);
@@ -3702,6 +3747,117 @@ void plot_options(const fs::path& picture) {
     DestroyWindow(host);
     std::filesystem::remove(convolver::view::response_preferences_path(), ignored);
     session.close();
+}
+
+// PLUG-132: the name beside a plot's curve, as Decay's Show Bands draws it for
+// a named output. At every width and scale it ends before the plot's edge,
+// drawn as Windows draws the name alone where its room is enough, and
+// otherwise cut, ending in an ellipsis.
+void curve_names() {
+    const HMODULE module = GetModuleHandleW(nullptr);
+    win::ResponsePlot::register_class(module);
+    HWND host = host_window(1300, 300);
+    // The columns `draw` leaves dark in a picture of `size`.
+    const auto inked = [&](SIZE size, auto draw) {
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof info.bmiHeader;
+        info.bmiHeader.biWidth = size.cx;
+        info.bmiHeader.biHeight = -size.cy; // Top down.
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr; // Read here: GetPixel() is slow.
+        const HDC memory = CreateCompatibleDC(nullptr);
+        const HBITMAP bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        require(bitmap != nullptr, "curve names: no picture");
+        const auto old = SelectObject(memory, bitmap);
+        const RECT all{0, 0, size.cx, size.cy};
+        FillRect(memory, &all, GetSysColorBrush(COLOR_WINDOW));
+        draw(memory);
+        GdiFlush();
+        const auto* pixels = static_cast<const RGBQUAD*>(bits);
+        std::vector<bool> columns(static_cast<std::size_t>(size.cx));
+        for (int y = 2; y < size.cy - 2; ++y)
+            for (int x = 0; x < size.cx; ++x) {
+                const RGBQUAD& c = pixels[y * size.cx + x];
+                if (c.rgbRed + c.rgbGreen + c.rgbBlue < 3 * 160)
+                    columns[static_cast<std::size_t>(x)] = true;
+            }
+        SelectObject(memory, old);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        return columns;
+    };
+    for (const std::wstring name : {L"Right", L"Front left, all frequencies"}) {
+        convolver::view::ResponseContent content;
+        convolver::view::PlotPanel panel;
+        panel.y.from = -60;
+        panel.y.to = 0;
+        convolver::view::PlotCurve curve;
+        curve.label = utf8(name);
+        curve.colour = convolver::view::CurveColour::band;
+        curve.x = {0, 1};
+        curve.y = {-30, -30};
+        panel.curves.push_back(std::move(curve));
+        content.panels.push_back(std::move(panel));
+        for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0, 2.25}) {
+            const auto units = [&](double n) { return static_cast<int>(std::lround(n * scale)); };
+            const HFONT font = CreateFontW(-units(11), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                           ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            SIZE needs{};
+            const auto alone = inked({units(300), units(40)}, [&](HDC dc) {
+                const auto old = SelectObject(dc, font);
+                GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &needs);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+                TextOutW(dc, 0, units(10), name.c_str(), static_cast<int>(name.size()));
+                SelectObject(dc, old);
+            });
+            // Narrower than any window's plot, the least window's, a wide one.
+            for (const int width : {400, 520, 1200}) {
+                HWND window =
+                    CreateWindowExW(0, win::plot_class, L"", WS_CHILD | WS_VISIBLE, 0, 0,
+                                    units(width), units(200), host, nullptr, module, nullptr);
+                require(window != nullptr, "curve names: no plot");
+                win::ResponsePlot plot;
+                plot.attach(window, {});
+                plot.set_style(font, scale, false);
+                plot.show(content);
+                // As it paints, whatever part of it the screen shows.
+                const auto drawn = inked({units(width), units(200)}, [&](HDC dc) {
+                    SendMessageW(window, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
+                });
+                plot.detach();
+                DestroyWindow(window);
+                // A name with room for all of it starts its own width, and 6
+                // units of space, before the edge: clear of its line's sample.
+                const bool fits =
+                    convolver::view::end_label_room(needs.cx / scale, width) * scale > needs.cx - 1;
+                const int edge = units(width) - units(6), from = edge - needs.cx;
+                int last = units(width) - 3;
+                while (last > 0 && !drawn[static_cast<std::size_t>(last)])
+                    --last;
+                const std::string at = "curve names: '" + utf8(name) + "' at " +
+                                       std::to_string(width) + " wide and " +
+                                       std::to_string(scale) + ", needing " +
+                                       std::to_string(needs.cx) + (fits ? ", whole" : ", cut");
+                std::cout << at << '\n';
+                require(last < edge && last > edge - units(14), at + ": its last column is " +
+                                                                    std::to_string(last) + " of " +
+                                                                    std::to_string(units(width)));
+                require(fits || (width < 1200 && name != L"Right"), at + ": cut where it has room");
+                bool same = true;
+                for (int x = 0; fits && x < needs.cx; ++x)
+                    same = same && drawn[static_cast<std::size_t>(from + x)] ==
+                                       alone[static_cast<std::size_t>(x)];
+                require(same, at + ": not drawn as the whole name is");
+            }
+            DeleteObject(font);
+        }
+    }
+    DestroyWindow(host);
+    win::ResponsePlot::unregister_class(module);
 }
 
 // PLUG-125: Tab reaches every radio button, the ones not chosen included. A
@@ -4266,7 +4422,8 @@ void comparison(const fs::path& picture) {
 
     // The second, beside the first, which plays on.
     const auto two = session.two.u8string();
-    require(c.load_file({two.begin(), two.end()}, false, true), "comparison: the second");
+    require(c.load_file({two.begin(), two.end()}, convolver::FileLoad::beside),
+            "comparison: the second");
     settle();
     require(IsWindowVisible(question) && session.plays() == "A" &&
                 text(question) == L"Which do you prefer?" &&
@@ -4378,7 +4535,8 @@ void comparison(const fs::path& picture) {
     // One that cannot be read is refused: both filters stay.
     const auto broken = fs::path("vst3-window-comparison") / "broken.wav";
     std::ofstream(broken) << "no sound";
-    require(!c.load_file(broken.string(), false, true), "comparison: a broken file was taken");
+    require(!c.load_file(broken.string(), convolver::FileLoad::beside),
+            "comparison: a broken file was taken");
     tick(shown, win::refresh_timer);
     require(IsWindowVisible(item(shown, win::problem_headline)) && session.plays() == "A" &&
                 session.held().sides[1].title == "two.wav",
@@ -4488,6 +4646,224 @@ void comparison(const fs::path& picture) {
         require(!Closing::open && !IsWindow(shown) && session.held().own_offset_db == -12.,
                 "comparison: the window closed under Clear Matching");
     }
+    DestroyWindow(host);
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    session.close();
+}
+
+// EDGE-4: a file saved again while the window is open. Auto-Reload plays the
+// new version and keeps the one before: each is heard by pressing its side and
+// kept by the button under it, and the version set aside can be compared again.
+// file_versions() in editor_tests.mm is the Mac window's.
+void file_versions(const fs::path& picture) {
+    std::error_code ignored;
+    fs::remove(convolver::view::response_preferences_path(), ignored);
+    TwoFilters session(fs::path("vst3-window-versions"));
+    IPlugView* view = session.c.createView(ViewType::kEditor);
+    ViewRect size;
+    require(view && view->getSize(&size) == kResultTrue &&
+                view->setFrame(&session.frame) == kResultTrue,
+            "versions: view");
+    HWND host = host_window(size.getWidth(), size.getHeight());
+    require(view->attached(host, kPlatformTypeHWND) == kResultOk, "versions: attach");
+    HWND shown = FindWindowExW(host, nullptr, win::window_class, nullptr);
+    require(shown != nullptr, "versions: no window");
+    const auto settle = [&] {
+        play(session.p, .25f, 40, 2);
+        tick(shown, win::refresh_timer);
+    };
+    const auto both = [&](int first) {
+        return std::array<HWND, 2>{item(shown, first), item(shown, first + 1)};
+    };
+    const auto play_side = both(win::compare_play_first);
+    const auto playing = both(win::compare_playing_first);
+    const auto detail = both(win::compare_detail_first);
+    const auto kept = both(win::compare_keep_first);
+    const auto line = [&] { return text(item(shown, win::description)); };
+    const auto says = [&](const std::string& what) {
+        return "versions: " + what + ": " + utf8(text(playing[0])) + " | " +
+               utf8(text(play_side[0])) + " | " + utf8(text(playing[1])) + " | " +
+               utf8(text(play_side[1])) + " | " + utf8(line());
+    };
+    const auto keep = [&](const char* part) {
+        if (!picture.empty())
+            keep_picture(host, beside(picture, part));
+    };
+    const auto command = [&](int id) {
+        SendMessageW(shown, WM_COMMAND, static_cast<WPARAM>(id), 0);
+        pump();
+        settle();
+    };
+    // Saved, and read once it has stayed the same for one check.
+    const auto save = [&](int held, int minutes) {
+        const auto before = session.c.report()->filter_watched;
+        session.save_again(held, minutes);
+        for (int i = 0; i < 500 && session.c.report()->filter_watched == before; ++i) {
+            Sleep(2);
+            tick(shown, win::files_timer);
+        }
+        require(session.c.report()->filter_watched != before, says("not read again"));
+        settle();
+    };
+    // An earlier step can have left another workspace chosen.
+    show_workspace(shown, convolver::view::Workspace::response);
+    settle();
+    HWND bar = item(shown, win::workspace_first);
+    save(4, 1);
+    require(session.held().versions && text(playing[1]).starts_with(L"\u2713 Playing Now (") &&
+                IsWindowVisible(playing[1]) && text(play_side[0]).starts_with(L"Play Before (") &&
+                IsWindowVisible(play_side[0]) && IsWindowEnabled(play_side[0]),
+            says("saved"));
+    require(text(kept[0]) == L"Keep Before" && text(kept[1]) == L"Keep Now" &&
+                IsWindowVisible(kept[0]) && IsWindowVisible(kept[1]) &&
+                !tip_text(shown, kept[0]).empty(),
+            says("the buttons that keep one"));
+    require(line().starts_with(L"Changed at ") && line().ends_with(L"Each save replaces Now."),
+            says("why there are two"));
+    require(checked(item(shown, win::match_levels)) &&
+                text(detail[1]).starts_with(L"matched \u2212"),
+            says("matched: " + utf8(text(detail[1]))));
+    // Response draws both, and says how they differ in the same words
+    // whichever plays.
+    const auto headline = [&] { return text(item(shown, win::response_headline)); };
+    HWND plot = item(shown, win::response_plot);
+    const auto compared = [&] {
+        for (int i = 0; i < 500 && headline().find(L"than Before") == std::wstring::npos; ++i) {
+            Sleep(10);
+            tick(shown, win::refresh_timer);
+        }
+        return headline();
+    };
+    const auto differs = compared();
+    require(differs.starts_with(L"Front left: Now is ") &&
+                differs.find(L" than Before at ") != std::wstring::npos &&
+                text(item(shown, win::response_more_toggle)) == L"More about this difference" &&
+                text(item(shown, win::response_try))
+                    .starts_with(L"Try: Switch between Now and Before during "),
+            "versions: how they differ: " + utf8(differs));
+    keep("-versions");
+    {
+        const RECT plot_at = own_rect(plot);
+        const auto difference = [] {
+            return convolver::view::read_response_preferences(
+                       convolver::view::response_preferences_path())
+                .difference;
+        };
+        command(win::plot_difference);
+        keep("-versions-no-difference");
+        require(!difference(), "versions: Show Difference did nothing");
+        require(same_rect(own_rect(plot), plot_at) && headline() == differs,
+                "versions: Show Difference moved the plot");
+        command(win::plot_difference);
+        require(difference() && same_rect(own_rect(plot), plot_at), "versions: and back");
+        for (int view_at = 0; view_at < 5; ++view_at) {
+            select_response_view(shown, item(shown, win::response_view),
+                                 static_cast<WPARAM>(view_at));
+            settle();
+            keep(("-versions-view" + std::to_string(view_at)).c_str());
+        }
+        select_response_view(shown, item(shown, win::response_view), 1);
+        settle();
+        require(same_rect(own_rect(plot), plot_at) && headline() == differs, "versions: Frequency");
+    }
+    // Everything has its room, in the least window too, without scrolling.
+    const auto room = [&] {
+        std::vector<HWND> parts{item(shown, win::compare_question), item(shown, win::match_levels),
+                                item(shown, win::description), bar};
+        for (std::size_t i = 0; i < 2; ++i) {
+            parts.push_back(IsWindowVisible(playing[i]) ? playing[i] : play_side[i]);
+            parts.push_back(detail[i]);
+            parts.push_back(kept[i]);
+        }
+        for (HWND part : parts) {
+            const RECT at = own_rect(part), whole = own_rect(shown);
+            require(at.left >= whole.left && at.right <= whole.right && at.bottom <= whole.bottom &&
+                        needs(part).cx <= at.right - at.left,
+                    "versions: cut: " + utf8(text(part)));
+            for (HWND other : parts) {
+                const RECT next = own_rect(other);
+                RECT shared{};
+                require(part == other || !IntersectRect(&shared, &at, &next),
+                        "versions: overlap: " + utf8(text(part)) + " and " + utf8(text(other)));
+            }
+        }
+    };
+    room();
+    const RECT bar_at = own_rect(bar), keep_at = own_rect(kept[0]);
+    {
+        ViewRect least(0, 0, size.getWidth(), 10);
+        require(view->checkSizeConstraint(&least) == kResultTrue &&
+                    view->onSize(&least) == kResultTrue,
+                "versions: the least height");
+        pump();
+        room();
+        require(!scrolls(item(shown, win::body_pane)), "versions: the least window scrolls");
+        keep("-versions-least");
+        require(view->onSize(&size) == kResultTrue && same_rect(own_rect(bar), bar_at),
+                "versions: the height back");
+        pump();
+    }
+
+    // Before, which plays on as the file is saved again; nothing moves.
+    click(play_side[0]);
+    settle();
+    require(text(playing[0]).starts_with(L"\u2713 Playing Before (") &&
+                text(play_side[1]).starts_with(L"Play Now (") && GetFocus() == play_side[1],
+            says("Before"));
+    require(headline() == differs, "versions: a switch changed the words: " + utf8(headline()));
+    const auto now = text(play_side[1]);
+    save(8, 3);
+    require(IsWindowVisible(playing[0]) && text(play_side[1]) != now, says("saved as it plays"));
+    require(same_rect(own_rect(bar), bar_at) && same_rect(own_rect(kept[0]), keep_at),
+            says("moved"));
+    {
+        const FilterMenu menu(shown);
+        const auto* add = menu.find(L"Compare With Another Filter\u2026");
+        require(add && !add->enabled && menu.find(L"Choose File\u2026") && !menu.find(L"Rename") &&
+                    !menu.find(L"Remove"),
+                says("the menu"));
+    }
+    command(win::menu_watch); // Off.
+    require(line().ends_with(L"Each reload replaces Now."), says("without Auto-Reload"));
+    command(win::menu_watch);
+
+    // Kept with the keyboard. The focus goes where the file can be read again.
+    SetFocus(kept[0]);
+    SendMessageW(kept[0], WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(kept[0], WM_KEYUP, VK_SPACE, 1);
+    settle();
+    require(!session.held().active && !IsWindowVisible(kept[0]) && !IsWindowVisible(kept[1]) &&
+                line().starts_with(L"Playing Before (") &&
+                line().ends_with(L" is on disk: Reload compares it again.") &&
+                GetFocus() == item(shown, win::choose),
+            says("Keep Before"));
+    keep("-versions-kept");
+    // Not read again by itself, and compared again when asked.
+    const auto loads = session.handler.dirty;
+    for (int i = 0; i < 3; ++i)
+        tick(shown, win::files_timer);
+    require(session.handler.dirty == loads, says("the version set aside came back"));
+    command(win::menu_reload);
+    require(session.held().versions && IsWindowVisible(playing[1]) && IsWindowVisible(kept[0]),
+            says("Reload"));
+    click(kept[1]);
+    settle();
+    require(!session.held().active && !session.held().newer &&
+                line().starts_with(L"The version now plays on."),
+            says("Keep Now"));
+    {
+        const FilterMenu menu(shown);
+        require(menu.find(L"Put Back Before ("), says("Put Back"));
+    }
+    // Another filter chosen ends a comparison.
+    save(2, 5);
+    require(session.held().versions, says("saved after Keep Now"));
+    const auto two = session.two.u8string();
+    require(session.c.load_file({two.begin(), two.end()}), "versions: another filter");
+    settle();
+    require(!session.held().active && !IsWindowVisible(kept[0]) && !line().starts_with(L"Changed"),
+            says("another filter"));
+    require(view->removed() == kResultOk && view->release() == 0, "versions: remove");
     DestroyWindow(host);
     fs::remove(convolver::view::response_preferences_path(), ignored);
     session.close();
@@ -5091,10 +5467,12 @@ int main(int argc, char** argv) {
         step("closed_window_lets_go", closed_window_lets_go);
         step("host_keys", host_keys);
         step("plot_options", [&] { plot_options(picture); });
+        step("curve_names", curve_names);
         step("radio_keys", radio_keys);
         step("outputs_panel", [&] { outputs_panel(picture); });
         step("outputs_closed_by_the_host", outputs_closed_by_the_host);
         step("comparison", [&] { comparison(picture); });
+        step("file_versions", [&] { file_versions(picture); });
         step("aligned_copy", [&] { aligned_copy(picture); });
         step("gain_note_in_opening_size", gain_note_in_opening_size);
         step("gain_from_the_window", gain_from_the_window);

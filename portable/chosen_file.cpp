@@ -161,6 +161,7 @@ ChosenFile read_chosen_request(const std::string& path, const ChosenFileCheck& c
         for (const auto& file : r.files) {
             const auto found = first.find(file);
             r.stamps.push_back(found != first.end() ? found->second : HostFileStamp{});
+            r.changed = std::max(r.changed, detail::modified_seconds(r.stamps.back()));
         }
     }
     return chosen;

@@ -173,7 +173,7 @@ OSStatus Effect::SaveState(CFPropertyListRef* out) {
                 update_status();
             // PERF-26: the filter shared, not copied; the preset's own name
             // (PLUG-53) and the filter file's from the same moment.
-            state = core_.filter.snapshot();
+            state = core_.filter.snapshot(settings(), layout_.inputs);
             if (state.configuration || state.list || state.bank)
                 filter_name = filter_file_name(core_.filter.accepted());
             if (host())
@@ -411,7 +411,7 @@ Advice Effect::copy_refused() {
 // brings them, and one without them (from convolver-preset) leaves them. The file is read before
 // the control lock is taken; preparing the filter runs under it, on the host's thread that set the
 // property, as a state restore does.
-OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) {
+OSStatus Effect::load_file(const std::string& path, FileLoad how) {
     // PLUG-27: a file that does not suit the unit's formats is refused only
     // while the host renders audio through it; otherwise a single filter is
     // read as it is and kept until an initialization checks it, and a list
@@ -424,14 +424,15 @@ OSStatus Effect::load_file(const std::string& path, bool reloaded, bool beside) 
         const Locked lock(*this);
         check = chosen_file_check(core_.filter, core_.settling.check(HostRequestKind::chosen_file),
                                   known_layout());
-        beside = beside && core_.filter.filter(); // As HostFilter::load() has it.
+        if (how == FileLoad::beside && !core_.filter.filter())
+            how = FileLoad::chosen; // As HostFilter::load() has it.
     }
     // PLUG-53: a chosen .vstpreset's filter file name, shown beside the
     // preset's own name (HostState::preset_name).
     auto chosen = read_chosen_request(path, check, sound_files());
     auto& request = chosen.request;
-    request.reloaded = reloaded;
-    request.beside = beside;
+    request.loaded_as(how);
+    const bool beside = request.beside;
     auto& next = chosen.state;
     const auto& why = chosen.failure;
     std::string preset_name;

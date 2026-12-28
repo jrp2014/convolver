@@ -184,6 +184,8 @@ double reading_width(double wide, double extra, double character);
 inline constexpr double opening_height =
     640;                                  // The first window's, with opening width layout::width.
 inline constexpr double least_plot = 110; // The plot gives up height down to this.
+// EDGE-4: more with the difference between two filters under it.
+inline constexpr double least_difference_plot = 160;
 // The workspace's visible height that the least window height leaves, and
 // the least below which everything under the top line scrolls instead.
 inline constexpr double least_workspace = 120;
@@ -206,8 +208,9 @@ struct FrameNeeds {
     double explanation = 0;
     double keep = 0;
     double least_keep = 0;
-    double workspace = 0; // The shown workspace's whole height, its plot at `plot`.
-    double plot = 0;      // The plot's own height in it (0: no plot).
+    double workspace = 0;           // The shown workspace's whole height, its plot at `plot`.
+    double plot = 0;                // The plot's own height in it (0: no plot).
+    double plot_least = least_plot; // The height it gives up down to.
     // EDGE-20: in Speakers, the list of outputs stands in the plot's place:
     // no taller than its rows, as it scrolls them itself. False for a plot,
     // which takes all the room there is.

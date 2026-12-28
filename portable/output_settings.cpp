@@ -367,6 +367,15 @@ Advice HostFilter::take_outputs(HostOutputs next, HostProcessor* playing) {
     saved.never_unfiltered = next.never_unfiltered;
     if (auto why = host_state_size_error(saved.view()); !why.empty())
         return why;
+    // EDGE-4: the other version of a file may be the one a later save holds.
+    if (versions()) {
+        HostState both;
+        both.bank = bank();
+        both.outputs = next.settings;
+        both.never_unfiltered = next.never_unfiltered;
+        if (auto why = size_error(both); !why.empty())
+            return why;
+    }
     commit_outputs(std::move(next), playing);
     return {};
 }

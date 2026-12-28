@@ -33,13 +33,11 @@ typedef std::optional<convolver::HostReport> (^ConvolverReportSource)(void);
 typedef NSString* _Nullable (^ConvolverDiagnosticsSource)(void);
 // Loads the filter file at `path` (a .cfg, a configuration list or a sound
 // file); returns whether the plug-in accepted it. Either way the report then
-// says what plays and why. `reloaded`: PLUG-119, Reload or Auto-Reload reads
-// the file again, which never changes Gain mode.
-typedef BOOL (^ConvolverFileLoader)(NSString* path, BOOL reloaded);
-// EDGE-4: loads the file at `path` beside the filter that plays, to compare
-// them; and does what the user did to the filters compared, answering why it
+// says what plays and why. `how`: whether the user chose it, to play or to
+// compare with (EDGE-4), or Reload or Auto-Reload reads it again.
+typedef BOOL (^ConvolverFileLoader)(NSString* path, convolver::FileLoad how);
+// EDGE-4: does what the user did to the filters compared, answering why it
 // did not, or empty.
-typedef BOOL (^ConvolverCompareLoader)(NSString* path);
 typedef convolver::Advice (^ConvolverComparisonEdit)(const convolver::ComparisonEdit& edit);
 // EDGE-20: writes the .cfg that plays to `path`, a new file, with the
 // alignment set in Speakers in it; for an empty one, only finds out whether it
@@ -81,9 +79,8 @@ typedef BOOL (^ConvolverMeterReset)(void);
 @property(copy, nonatomic, nullable) ConvolverOutputEdit outputEdit;
 // The Choose Filter menu's Save Aligned Copy…; a format sets it after init.
 @property(copy, nonatomic, nullable) ConvolverAlignedCopy alignedCopy;
-// EDGE-4: with both, the Choose Filter menu offers to compare the filter with
-// another, and the window shows the two; a format sets them after init.
-@property(copy, nonatomic, nullable) ConvolverCompareLoader compareLoader;
+// EDGE-4: with it and a loader, the Choose Filter menu offers to compare the
+// filter with another, and the window shows the two; a format sets it after init.
 @property(copy, nonatomic, nullable) ConvolverComparisonEdit comparisonEdit;
 // EDGE-2 step 7: where Response reads the analysis of the playing filter,
 // at each refresh while it is shown, and what stops an analysis once it is

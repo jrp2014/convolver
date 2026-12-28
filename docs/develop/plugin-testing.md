@@ -605,6 +605,11 @@ elapsed time, and the listener's thread is stopped and joined first; a
 listener started late on purpose checks that message. The test names each
 step as it begins and says when `std::terminate` ends it, so a crash shows
 the step it was in.
+VST3-53: after Plot options' menu closes the listener hears the focus back on
+the button, and Copy Data's answer once. PLUG-132: a short and a long name beside
+the plot's curve, at three widths and six scales, end before the plot's edge,
+drawn as the name alone is wherever they have room; macOS draws the long one
+at three widths.
 VST3-51: Gain's Value, held by a reader on another thread, is
 refused once the window has closed, as UI Automation has let go of the
 element.

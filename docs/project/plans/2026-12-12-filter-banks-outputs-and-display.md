@@ -600,6 +600,28 @@ window's `loadFile:`, the Audio Unit's `load_property` with a path, VST3's
 Auto-Reload. The property's encoding is private between our window and our
 plug-in, which always ship together, so this is no saved or permanent format.
 
+**Built** (EDGE-4, 28 December 2026) for one watched filter on macOS and
+Windows ([contract](../../develop/plugin-contract.md#comparing-from-the-window)),
+except in these details:
+
+- The flag is a property of its own, `follow_property`, in the Audio Unit, and
+  an argument in VST3.
+- The line under the pair leaves out the file's name, which is at the top of
+  the window: "Changed at 19:47; the version before is kept to compare. Each
+  save replaces Now." After Keep Before: "Playing Before (19:42). The 19:47
+  version is on disk: Reload compares it again."
+- A save that leaves the filter the same starts no comparison. Nor does a
+  preset that brings settings, a copy saved by Save Aligned Copy, a filter the
+  track's rate or channels had silenced, or one too large for a project to hold
+  with an offset: each loads as a reload does today.
+- A host's restore of either version brings the comparison back with that one
+  playing. One from before the save ends it where Match levels has turned that
+  version down since, so that it plays as loud as it was saved.
+- With Auto-Reload off, Reload replaces the filter, as before, unless two
+  versions are being compared or one was set aside.
+- Pausing Auto-Reload in a blind round comes with blind comparison, and
+  versions inside a bank with step 4.
+
 ### What switching sounds like
 
 **Within the pair.** Both filters receive every input sample from the
@@ -1302,6 +1324,16 @@ by default); **Impulse** and **Decay** overlay both; **Routing** marks the
 cells whose file, gain or delay differ. The summary becomes a comparison:
 "Now vs Before: +1.8 dB at 63 Hz, within ±0.3 dB above 200 Hz; first
 arrival 0.21 ms later; T30 at 1 kHz 1.92 s → 2.05 s."
+
+**Built** (EDGE-2 with EDGE-4, 28 December 2026) in both windows
+([contract](../../develop/plugin-contract.md#comparing-from-the-window)), with
+the comparison in the form [What the window says](#what-the-window-says) gives
+every finding: one sentence for the view shown ("Left: Now is 1.8 dB louder
+than Before at 63 Hz, and within 0.3 dB of it above 200 Hz."), the other views'
+behind **More about this difference**, and the decay times of both by band. The
+names at the curves' ends are "Left, Now" and "Left, Before". The words and the
+strip's sign stay the same when the user switches. The least plot is 160 points
+high with the strip, its axes' labels included, and 110 without.
 
 ### Computing the analysis
 
@@ -2263,15 +2295,14 @@ eight slots with replaced filters, then matching, then prepared switching.
 That would have released a comparison with holes in it, then one without
 matched levels, before the version worth using. They are now cut by what a
 user can finish: two filters compared properly, then blind, then the rest
-of the bank and the host's controls. Steps 0, 1 and 6 to 9 are done, but
-for EDGE-2's comparison overlay, which needs step 2. Step 5 has
+of the bank and the host's controls. Steps 0 to 2 and 6 to 9 are done. Step 5 has
 [its own plan](#the-outputs-panel).
 
 | Step | What | Audio path | Effort | Verified by |
 | --- | --- | --- | --- | --- |
 | 0. Validate the window's design (PLUG-101) | **Done 19 December 2026** (pull request #663). Layouts A, B and C reviewed by jrp on 12 December 2026; Option E adopted on 13 December 2026 and agreed on 19 December 2026 (decision 23). Native mock-ups of the complete window on macOS (Light and Dark) and Windows (100% to 200%), laid out with each system's own controls: today's controls beside the new ones, every everyday state, legitimate extremes, each workspace, accessible names, how many controls Tab reaches (no keyboard order was recorded), contrast and every word as drawn; and an interactive mock-up whose 63 scripted checks repeat the walkthrough's journeys. Two walkthroughs on 19 December 2026 were run for jrp by an agent, not by a listener new to Convolver, so that walkthrough moves to step 1. The measurements, pictures and checks are in the [archived record](../../archive/test-results/2026-12-19-option-e-design/README.md); the probes and their CI steps were removed | None: no plug-in code | M | jrp's agreement of the measured design (decision 23) |
 | 1. Today's window in the agreed layout (PLUG-102) | Both windows rebuilt to the agreed layout with today's functionality only: Choose Filter, the name and Status on one line, problems in the agreed form, the filter described from what `HostFilter` already knows (rate, channels, length, true stereo, the list's entry: the crossover points wait for the analysis in step 6), the workspace bar with each output's speaker, route and level in Speakers and today's Host and signal and Technical details in Details, playback with today's controls; nothing removed, no bank or display feature yet. Kept lean (decision 25): what is deferred to later steps and what is superseded is listed there. The editor tests check that the meters move nothing, the bottom edge, long messages, many outputs and a host that keeps the window short. The window still fits its content, as today: the larger sizes and resizing arrive with the plot and the table, so no step leaves an empty space to fill | None | M | `vst3.editor`, `au.editor` and the Windows editor tests; accessible names; Light and Dark screenshots; jrp's REAPER and GarageBand checks with VoiceOver; a Windows tester's check; the usability walkthrough with a listener new to Convolver, without coaching, on the real window ([step 0's record](../../archive/test-results/2026-12-19-option-e-design/README.md#the-walkthroughs)); the sizes and pictures checked against that record |
-| 2. Two filters, compared properly (EDGE-4, with EDGE-12's packing) | The pair in `HostProcessor`; version 7 of the state; slots A and B with names and the uncorrected-reference mark; the comparison in both windows and in the Linux window if it has shipped; **No filter**; **Match levels** and **Match timing**; Before and Now for a single watched filter; the exceptions that need no analysis; `convolver-preset --bank`. Four pull requests, in this order: replacements that wait for the new filter, which users get at once; the running pair with its loudness, lag and tail; the state and the preset tool; then the windows (as built, 27 December 2026: a state with three or more slots is refused as newer until the windows can choose among them; Before and Now, the overlay in Response and the Linux window's rows are still to come) | A second engine while two filters are loaded, a fixed gain and a whole-sample delay per filter; bit-identical with one | L | A render of each switch within 0.1 dB of an uninterrupted processor for corrections, reverbs and linear phase; a replacement during playback likewise, for a reverb past three seconds and for requests that arrive during the wait and the fade; the switch on the same sample at several callback sizes; an export after a switch to the longer filter keeps its whole tail; a restore of the running pair interrupts nothing; removing a filter changes no level; adding, replacing and removing B while A's tail rings on unbroken; matched filters within 0.1 dB and never raised; the oracle tests with the worst error reported; `engine_tests.cpp`'s allocation check; [version 7's tests](#version-7-byte-by-byte); `native.comparison_edit` (add, switch, replace, refuse an unsuited one, remove and put back) and, when they are built, Before and Now through several saves; the window tests at every size; jrp's REAPER and GarageBand checks |
+| 2. Two filters, compared properly (EDGE-4, with EDGE-12's packing) | The pair in `HostProcessor`; version 7 of the state; slots A and B with names and the uncorrected-reference mark; the comparison in both windows and in the Linux window if it has shipped; **No filter**; **Match levels** and **Match timing**; Before and Now for a single watched filter; the exceptions that need no analysis; `convolver-preset --bank`. Four pull requests, in this order: replacements that wait for the new filter, which users get at once; the running pair with its loudness, lag and tail; the state and the preset tool; then the windows (as built, 27 December 2026: a state with three or more slots is refused as newer until the windows can choose among them) | A second engine while two filters are loaded, a fixed gain and a whole-sample delay per filter; bit-identical with one | L | A render of each switch within 0.1 dB of an uninterrupted processor for corrections, reverbs and linear phase; a replacement during playback likewise, for a reverb past three seconds and for requests that arrive during the wait and the fade; the switch on the same sample at several callback sizes; an export after a switch to the longer filter keeps its whole tail; a restore of the running pair interrupts nothing; removing a filter changes no level; adding, replacing and removing B while A's tail rings on unbroken; matched filters within 0.1 dB and never raised; the oracle tests with the worst error reported; `engine_tests.cpp`'s allocation check; [version 7's tests](#version-7-byte-by-byte); `native.comparison_edit` (add, switch, replace, refuse an unsuited one, remove and put back) and, when they are built, Before and Now through several saves; the window tests at every size; jrp's REAPER and GarageBand checks |
 | 3. Blind comparison (EDGE-4) | Blind rounds over the pair with their labels, **No Preference**, **Again** and the tally at Reveal, matching offered first, the settings they changed put back | None | S | Nothing in the window, the Status, the report the Linux window reads or a screen reader's names tells the filters apart during a test; a repeated draw is even and independent of the last; the silence between rounds hides every change of side; the settings return after it |
 | 4. Three to eight, and the host's controls (EDGE-4, VST3-2) | Idle prepared slots beside the pair and **Compare with…**; Before and Now inside a bank; the Filter Slot parameter and its recall, the Filter Bank program list, the `filter_slot` port and their identities; the size rule's constants and the shorter warm-up settled by measurement; the bank's tail; labelled `version:minor` for LV2 | Reset and warm-up of a new partner only | L | A switch lands at its format's precision (the sample on VST3) in renders at several callback sizes, real-time and offline sample-identical; the playing filter at full level while a new partner warms up; delayed impulses, identical linear-phase corrections and rapid requests during warm-up and the fade; the reset's time at the size rule's limit; a bounce switching by automation to the longest-tailed slot renders its whole tail; refused selections keep playing and recall correctly; `vst3.unload` and lifecycle tests; jrp's REAPER program-change check |
 | 5. Outputs panel (EDGE-20) | The output stage, its saved settings and the Speakers panel in both windows ([its own plan](#the-outputs-panel)) | A per-output gain and delay, skipped at neutral | M | The tests in the Outputs plan |

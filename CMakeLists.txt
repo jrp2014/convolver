@@ -334,8 +334,8 @@ if(CONVOLVER_BUILD_NATIVE)
         portable/comparison_edit.cpp portable/comparison_view.cpp
         portable/output_settings.cpp portable/alignment.cpp
         portable/recent_files.cpp portable/state.cpp portable/window_model.cpp portable/file_stamp.cpp
-        portable/outputs_view.cpp portable/response_view.cpp portable/gain_rules.cpp
-        portable/file_pair.cpp)
+        portable/outputs_view.cpp portable/response_view.cpp
+        portable/response_comparison.cpp portable/gain_rules.cpp portable/file_pair.cpp)
     add_library(Convolver::host ALIAS convolver_host)
     set_target_properties(convolver_host PROPERTIES EXPORT_NAME host POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(convolver_host PUBLIC Convolver::core)
@@ -704,6 +704,8 @@ if(CONVOLVER_BUILD_NATIVE)
             SOURCES tests/native/saved_pair_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_edit convolver_comparison_edit_tests
             SOURCES tests/native/comparison_edit_tests.cpp LIBRARIES Convolver::host)
+        convolver_native_test(native.file_versions convolver_file_versions_tests
+            SOURCES tests/native/file_versions_tests.cpp LIBRARIES Convolver::host)
         convolver_native_test(native.comparison_view convolver_comparison_view_tests
             SOURCES tests/native/comparison_view_tests.cpp LIBRARIES Convolver::host)
         # EDGE-20: each output's trim, polarity, mute, solo and delay.

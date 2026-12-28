@@ -55,6 +55,8 @@ typedef void (^ConvolverResponseStop)(void);
 @property(nonatomic) double cursorX;
 // The labels drawn under the plot: those with room (axis_label_places()).
 @property(readonly, nonatomic) NSArray<NSString*>* axisLabels;
+// The names beside the curves that end in an ellipsis, whole (PLUG-132).
+@property(readonly, nonatomic) NSArray<NSString*>* cutNames;
 // A click on a speaker's curve.
 @property(copy, nonatomic, nullable) void (^selected)(std::size_t output);
 // The cursor moved or was shown or hidden.
@@ -109,6 +111,7 @@ typedef void (^ConvolverResponseStop)(void);
 @property(readonly, nonatomic) NSMenuItem* showsItem;
 @property(readonly, nonatomic) NSMenuItem* smoothingItem;
 @property(readonly, nonatomic) NSMenuItem* cursorItem;
+@property(readonly, nonatomic) NSMenuItem* differenceItem;
 @property(readonly, nonatomic) NSMenuItem* pathsItem;
 @property(readonly, nonatomic) NSMenuItem* dataCopyItem;
 @property(readonly, nonatomic) NSTextField* captionField;

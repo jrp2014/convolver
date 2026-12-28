@@ -138,13 +138,15 @@ enum Control : int {
     adjust_delay_other,
     // EDGE-4: the two filters compared, over the description: the question with
     // its boxes, then for each side its button, the status shown in its place
-    // while its filter plays, and the line under both (+ 0 and + 1).
+    // while its filter plays, the line under both and, of two versions of a
+    // file, the button that keeps it (+ 0 and + 1).
     compare_question = 900,
     match_levels,
     match_timing,
     compare_play_first,
     compare_playing_first = 905,
     compare_detail_first = 907,
+    compare_keep_first = 909,
     outputs_first = 2000,
 };
 enum OutputPart : int { output_select = 0, output_mute, output_solo };
@@ -172,7 +174,8 @@ enum MenuCommand : int {
 // PLUG-111: Plot options' menu's commands, which the window also takes as
 // WM_COMMAND (so a test need not open the menu): the smoothings from
 // plot_smoothing_first in smoothings order, Show Cursor, Show Paths, Copy
-// Data, and Plot shows' two (PLUG-119). A greyed item's command does nothing.
+// Data, Plot shows' two (PLUG-119) and Show Difference (EDGE-4). A greyed item's command does
+// nothing.
 enum PlotCommand : int {
     plot_smoothing_first = 1200,
     plot_cursor = 1210,
@@ -180,6 +183,7 @@ enum PlotCommand : int {
     plot_copy,
     plot_effective,
     plot_filter_only,
+    plot_difference,
 };
 
 // Timers: the report twice a second while the window is on screen, and the
