@@ -40,6 +40,9 @@ std::string overs_words(std::uint64_t);
 // summary and Copy Diagnostics give it ("+3.5 dBFS on Out 2"); empty while
 // every output is silent.
 std::string loudest_words(const HostMeters&);
+// EDGE-20: "Input peak 0.0 dBFS on In 2; 14 samples at full scale, so it may
+// already be clipped", or that no audio came in; empty without inputs.
+std::string input_words(const HostMeters&);
 // PLUG-10: how long the meters measured, from their frames and rate: "0.5 s",
 // "12 s", "3 min 5 s", "2 h 4 min"; empty without a rate.
 std::string measured_time(const HostMeters&);

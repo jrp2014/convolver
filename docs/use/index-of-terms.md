@@ -60,6 +60,7 @@ of their own.
 | `help`, `version` | [Options](command-line.md#options) |
 | Header line | [File layout](configuration.md#file-layout) |
 | `input`, input files | [Input files](command-line.md#input-files) |
+| Input peak | [In the window](plugin-window.md#input-peak) |
 | `input-channels` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | `inspect` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |
 | IR channel | [File layout](configuration.md#file-layout) |
@@ -110,6 +111,7 @@ of their own.
 | Size of a saved project | [What one plug-in can handle](supported-workloads.md), [size limit](plugin-filters.md#when-a-filter-does-not-fit) |
 | Solo | [Find each speaker](line-up-speakers.md#1-find-each-speaker) |
 | Speaker mask, `speaker-map` | [Speaker labels](command-line-formats.md#speaker-labels) |
+| Speakers beside Response | [In the window](plugin-window.md#speakers-beside-response) |
 | Status | [The Status parameter](plugin-status.md#the-status-parameter) |
 | Subwoofer | [A subwoofer fed from both sides](configuration-examples.md#a-subwoofer-fed-from-both-sides-21) |
 | `syntax-only` | [Inspecting and validating](command-line-checks.md#inspecting-and-validating-configurations) |

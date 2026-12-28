@@ -76,7 +76,9 @@ A usual order for a crossover, with a measurement microphone:
    up. Then set it back to **Normal**.
 
 **Response** draws each speaker with its trim, delay and polarity, and a muted
-one faintly, so you can watch the curves as you change them.
+one faintly. In a wide window, tick **Speakers beside Response** at the end
+of the **Show** bar to watch the curves as you change them
+([how it works](plugin-window.md#speakers-beside-response)).
 
 ## 3. Keep a speaker silent
 

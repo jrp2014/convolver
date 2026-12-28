@@ -188,6 +188,7 @@ class HostInstance {
         if (filter.blind()) {
             m.hidden = true;
             m.outputs.clear();
+            m.inputs.clear();
             m.waiting.reset();
         }
         return m;

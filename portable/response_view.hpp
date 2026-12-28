@@ -60,6 +60,7 @@ struct ResponsePreferences {
     bool difference = true;   // Show Difference, of two filters compared (Frequency).
     bool bands = false;       // Show Bands (Decay).
     bool decay_times = false; // ▸ Decay times by band, open.
+    bool beside = false;      // Speakers beside Response, where both fit.
     // EDGE-2: the window's width and height when the user last resized it,
     // in points (1/96 inch on Windows); 0 for none (a drag that changed
     // only the width keeps no height). Windows open at them, the height as
@@ -147,6 +148,9 @@ struct PlotPanel {
     PlotAxis x, y;
     std::vector<PlotCurve> curves; // Drawn in order: the selected one last, on top.
     std::vector<PlotMark> marks;
+    // EDGE-2: those a plot of wide_marks_width has room for besides: points,
+    // and with no `y` a line of words, which stand together in a corner.
+    std::vector<PlotMark> wide_marks;
     double share = 1; // Of the plot's height, with the other panels.
     bool operator==(const PlotPanel&) const = default;
 };
@@ -282,6 +286,13 @@ struct ResponseContent {
 inline constexpr const char* effective_response = "Effective response";
 inline constexpr const char* filter_only = "Filter only";
 ResponseContent response_content(const ResponseSource&, const ResponseChoices&);
+// EDGE-2: the Input that shows `output` once its row is chosen in Speakers:
+// `input` where it reaches that output, else the first that does, else `input`.
+std::size_t input_reaching(const ResponseSource&, std::size_t input, std::size_t output);
+// EDGE-2: the speaker for both views as Speakers comes beside Response, which
+// has `input` chosen: `output` where that input reaches it or none does, else
+// the first it reaches, the one Response shows.
+std::size_t output_reached(const ResponseSource&, std::size_t input, std::size_t output);
 // PLUG-119: a pair's decay in one plain sentence ("Fades by 60 dB in 1.9
 // s."): the time from its first arrival to where its Decay curve crosses
 // -60 dB, when a decay time is given and the filter falls that far above
@@ -345,6 +356,19 @@ std::vector<double> spread_labels(const std::vector<double>& wanted, double gap,
 std::vector<std::optional<double>> axis_label_places(const std::vector<double>& centres,
                                                      const std::vector<double>& widths, double gap,
                                                      double low, double high);
+// EDGE-2: where the words of a panel's wide_marks go in a plot drawn at `plot`,
+// `widths` wide and `line` high: beside a point, or together in a corner, where
+// they cover the least of the curves and none of `taken` (the words and rings
+// drawn already). Nothing where there is no such place; its point is left out
+// too. Returned in the marks' order.
+struct PlotBox {
+    double left = 0, top = 0, width = 0, height = 0;
+};
+inline constexpr double wide_marks_width = 700; // Points.
+std::vector<std::optional<PlotBox>> wide_mark_places(const PlotPanel& panel, const PlotBox& plot,
+                                                     std::vector<PlotBox> taken,
+                                                     const std::vector<double>& widths, double line,
+                                                     double gap);
 // PLUG-132: the room for the names beside the curves of a plot `width` wide
 // (in points): the widest name's, up to 110 points or a quarter of the plot,
 // whichever is more, so a wide window shows a long name whole and a small

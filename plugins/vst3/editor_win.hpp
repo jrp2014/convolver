@@ -48,12 +48,13 @@ enum Control : int {
     message,
     problem_fix,
     problem_fix_copied,
-    problem_example,   // PLUG-119: Try an Example, beside Choose File… with nothing loaded.
-    problem_choose,    // EDGE-19: Choose File…, beside Step Through Them.
-    description = 120, // The filter in one line.
-    watch_note,        // PLUG-76: at the end of the description's line while Auto-Reload is on.
-    show_label = 130,  // "Show:" before the bar.
-    workspace_first,   // The bar's buttons, workspace_first + i in workspaces' order.
+    problem_example,       // PLUG-119: Try an Example, beside Choose File… with nothing loaded.
+    problem_choose,        // EDGE-19: Choose File…, beside Step Through Them.
+    description = 120,     // The filter in one line.
+    watch_note,            // PLUG-76: at the end of the description's line while Auto-Reload is on.
+    show_label = 130,      // "Show:" before the bar.
+    workspace_first,       // The bar's buttons, workspace_first + i in workspaces' order.
+    speakers_beside = 135, // EDGE-2: at the bar's end where both fit.
     // Speakers (PLUG-10, EDGE-20): the summary and Clear Peaks; the box for
     // unfiltered sound, Clear Solo and Reset All Alignment…; the list of
     // outputs (its buttons are outputs_first + output_stride * i + an
@@ -66,6 +67,7 @@ enum Control : int {
     reset_all,
     outputs_list,
     output_line,
+    output_input, // The input's peak, under the summary.
     // Details: which instance this is; then Host and signal (audio_heading,
     // audio_rows) and Technical details (reference_toggle on).
     title = 150,
