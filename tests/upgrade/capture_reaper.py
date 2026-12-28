@@ -27,9 +27,13 @@ DIR is the unpacked Linux ZIP, whose SHA-256 must be the folder's record.
 --reference names the folder's case whose filter the project holds: the
 script reports how far the render falls from that case's expected audio at
 the project's gain, as evidence that the state holds what the person chose.
+A state with settings for the speakers (version 7, EDGE-20) also has its trims,
+delays, polarities and mutes applied to that case's audio before the two are
+compared, and is recorded in `reaper-speakers.json` instead of `reaper.json`,
+so that a release can have a project of each kind.
 The script stores the project and render in `tests/upgrade/objects/` and writes
-`reaper.json`, and refuses to write if `reaper/` or `reaper.json` exists: a
-retained file is never regenerated (tests/upgrade/README.md).
+the record, and refuses to write if it exists: a retained file is never
+regenerated (tests/upgrade/README.md).
 """
 
 import argparse
@@ -57,16 +61,65 @@ SPEC.loader.exec_module(run_upgrade)
 GAIN_MODES = ('Manual', 'Estimated', 'Clip-safe')
 
 
+class Reader:
+    """A state's fields in order (docs/develop/plugin-state-format.md)."""
+
+    def __init__(self, state):
+        self.state, self.at = state, 4  # After the VST3 adapter's length.
+
+    def values(self, form):
+        found = struct.unpack_from('<' + form, self.state, self.at)
+        self.at += struct.calcsize('<' + form)
+        return found
+
+    def text(self):
+        (size,) = self.values('I')
+        text = self.state[self.at : self.at + size].decode('utf-8')
+        self.at += (size + 3) // 4 * 4
+        return text
+
+
 def settings(state):
-    """The filter's name and the settings a version 5 state holds (portable/state.cpp)."""
-    magic, version, flags = struct.unpack_from('<4sII', state, 4)
-    if magic != b'CNVS' or version != 5 or not flags & 8:
-        raise SystemExit(f'expected a version 5 state with settings, found {magic!r} version {version}')
-    size = struct.unpack_from('<I', state, 16)[0]
-    name = state[20 : 20 + size].decode('utf-8')
-    at = 20 + (size + 3) // 4 * 4
-    gain_db, mix, latency, mode = struct.unpack_from('<ddII', state, at)
-    return name, {'gain_db': gain_db, 'mix': mix, 'latency_frames': latency, 'gain_mode': GAIN_MODES[mode]}
+    """The filter's name, the settings and the speakers' settings that a
+    version 5 or 7 state holds (portable/state.cpp); None for the last when
+    it holds none, as version 5 always does."""
+    reader = Reader(state)
+    magic, version, flags = reader.values('4sII')
+    if magic != b'CNVS' or version not in (5, 7) or not flags & 8:
+        raise SystemExit(f'expected a version 5 or 7 state with settings, found {magic!r} version {version}')
+    name = reader.text()
+    gain_db, mix, latency, mode = reader.values('ddII')
+    chosen = {'gain_db': gain_db, 'mix': mix, 'latency_frames': latency, 'gain_mode': GAIN_MODES[mode]}
+    if version == 5 or not flags & 64:
+        return name, chosen, None
+    if flags & 32:
+        slots, _, _, _ = reader.values('4I')
+        if slots != 1:
+            raise SystemExit(f'the project holds {slots} filters to compare; this script keeps one with one')
+        reader.values('4Idd')
+        reader.text(), reader.text()  # The slot's name and its source.
+    outputs = []
+    for _ in range(reader.values('I')[0]):
+        label = reader.text()
+        trim, delay, marks = reader.values('ddI')
+        outputs.append(
+            {'name': label, 'trim_db': trim, 'delay_ms': delay, 'inverted': bool(marks & 1), 'muted': bool(marks & 2)}
+        )
+    return name, chosen, {'outputs': outputs, 'never_unfiltered': bool(flags & 256)}
+
+
+def with_speakers(audio, rate, speakers):
+    """Planar audio with each output's trim, delay, polarity and mute applied."""
+    played = []
+    for number, channel in enumerate(audio):
+        output = speakers['outputs'][number] if number < len(speakers['outputs']) else None
+        if output is None:
+            played.append(channel)
+            continue
+        scale = 0.0 if output['muted'] else 10.0 ** (output['trim_db'] / 20.0) * (-1.0 if output['inverted'] else 1.0)
+        frames = round(output['delay_ms'] * rate / 1000.0)
+        played.append(([0.0] * frames + [v * scale for v in channel])[: len(channel)])
+    return played
 
 
 def main():
@@ -89,8 +142,6 @@ def main():
     manifest = json.loads((args.package / 'artifact-manifest.json').read_text(encoding='utf-8'))
     if manifest['version'] != args.version or manifest['source_commit'] != record['source_commit']:
         sys.exit('the package is not the version and commit the folder was captured from')
-    if (out / 'reaper').exists() or (out / 'reaper.json').exists():
-        sys.exit(f'{out} already holds a REAPER project: retained files are never regenerated')
     file_map = store.load_file_map(out)
     reference = next(c for c in record['cases'] if c['name'] == args.reference)
     expected_reference = fixtures.read_float_wav(store.resolve_file(out, reference['checks'][0]['expected'], file_map))
@@ -108,8 +159,11 @@ def main():
     channels = re.findall(r'\n\s*NCHAN (\d+)', kept[: kept.find('<VST "VST3: Convolver')])
     if not channels or int(channels[-1]) < max(reference['inputs'], reference['outputs']):
         sys.exit(f"Convolver's track has fewer channels than {args.reference} uses")
-    name, chosen = settings(states[0])
+    name, chosen, speakers = settings(states[0])
+    record_path = out / ('reaper.json' if speakers is None else 'reaper-speakers.json')
     stem = args.project.stem
+    if record_path.exists() or f'reaper/{stem}.rpp' in file_map:
+        sys.exit(f'{out} already holds that REAPER project: retained files are never regenerated')
     case = {
         'name': f'reaper-{stem}',
         'project': f'reaper/{stem}.rpp',
@@ -122,6 +176,9 @@ def main():
         'input': reference['input'],
         'check': {'renderer': 'vst3', 'expected': f'expected/reaper-{stem}.wav'},
     }
+    if speakers is not None:
+        case['speakers'] = speakers
+        expected_reference = with_speakers(expected_reference, reference['rate'], speakers)
     bundle = args.package / 'VST3' / 'Convolver.vst3'
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
@@ -167,8 +224,8 @@ def main():
         },
         'cases': [case],
     }
-    (out / 'reaper.json').write_text(json.dumps(reaper, indent=2) + '\n', encoding='utf-8')
-    print(f'wrote {out / "reaper.json"}')
+    record_path.write_text(json.dumps(reaper, indent=2) + '\n', encoding='utf-8')
+    print(f'wrote {record_path}')
 
 
 if __name__ == '__main__':
