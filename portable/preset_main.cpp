@@ -38,7 +38,7 @@ constexpr const char* program = "convolver-preset: ";
 constexpr const char* usage =
     "Usage: convolver-preset [--sample-rate HZ] [--input-channels N] [--output-channels N]\n"
     "                        [--name NAME] INPUT NEW_PRESET [NEW_PRESET...]\n"
-    "       convolver-preset --bank --slot LETTER=FILE --slot LETTER=FILE\n"
+    "       convolver-preset --bank --slot LETTER=FILE --slot LETTER=FILE...\n"
     "                        [the options above] NEW_PRESET [NEW_PRESET...]\n"
     "Writes a self-contained plug-in preset: the filter is embedded, so the preset\n"
     "keeps working if the original files move or are deleted. A .vstpreset and an\n"
@@ -57,11 +57,12 @@ constexpr const char* usage =
     "               (at most 200 bytes of UTF-8; default: the first AU or LV2 file\n"
     "               name, or with only .vstpreset outputs the first one's, without\n"
     "               its extension)\n"
-    "  --bank       a preset of two filters to compare: both play all the time, and a\n"
-    "               switch between them has no gap. Match levels is on\n"
+    "  --bank       a preset of two to eight filters to compare, which the window, or\n"
+    "               the host's Filter Slot control, switches between with no gap.\n"
+    "               Match levels is on\n"
     "  --slot LETTER=FILE\n"
-    "               one of the two, in slot A to H; FILE is as INPUT. The first one\n"
-    "               given plays\n"
+    "               one of them, in slot A to H; FILE is as INPUT. The first one given\n"
+    "               plays, compared with the second\n"
     "  --help, -h   show this help\n"
     "  --version    show this program's version\n"
     "Options may come before or after the file names.\n"
@@ -218,24 +219,25 @@ Input compared(const std::vector<Slot>& slots, const convolver::ConfigurationSel
         }
         bank.slots.push_back(std::move(slot));
     }
-    // No host plays both unless one filter suits the other's rate and channels.
+    // No host plays two unless one suits the other's rate and channels.
     const auto beside = [](const convolver::HostSlot& one, const convolver::HostSlot& other) {
         const auto& c = *one.filter;
         return convolver::suits_host(*other.filter,
                                      {c.sample_rate, c.input_channels, c.output_channels});
     };
-    if (const auto &a = bank.slots[0], &b = bank.slots[1];
-        a.filter && b.filter && !beside(a, b) && !beside(b, a)) {
-        const auto made_for = [](const convolver::HostSlot& s) {
-            return std::string(1, letter_of(s)) + " is for " +
-                   std::to_string(s.filter->sample_rate) + " Hz with " +
-                   convolver::detail::counts(s.filter->input_channels, s.filter->output_channels);
-        };
-        throw convolver::detail::AdvisedError<std::invalid_argument>(
-            {.problem = "the two filters cannot play on the same track",
-             .cause = made_for(a) + ", and " + made_for(b) + ".",
-             .fix = "Choose two filters for the same sample rate and channels."});
-    }
+    const auto made_for = [](const convolver::HostSlot& s) {
+        return std::string(1, letter_of(s)) + " is for " + std::to_string(s.filter->sample_rate) +
+               " Hz with " +
+               convolver::detail::counts(s.filter->input_channels, s.filter->output_channels);
+    };
+    for (const auto& a : bank.slots)
+        for (const auto& b : bank.slots)
+            if (a.filter && b.filter && !beside(a, b) && !beside(b, a))
+                throw convolver::detail::AdvisedError<std::invalid_argument>(
+                    {.problem = std::string("filters ") + letter_of(a) + " and " + letter_of(b) +
+                                " cannot play on the same track",
+                     .cause = made_for(a) + ", and " + made_for(b) + ".",
+                     .fix = "Choose filters for the same sample rate and channels."});
     bank.playing = bank.slots[0].letter;
     bank.partner = bank.slots[1].letter;
     bank.match_levels = true;
@@ -440,10 +442,10 @@ int convolver::cli::native_run(int argc, std::filesystem::path::value_type** arg
             selection.output_channels = value;
         selected = true;
     }
-    if (bank ? slots.size() != 2 : !slots.empty())
+    if (bank ? slots.size() < 2 : !slots.empty())
         return usage_error(
-            {.problem = bank ? "--bank needs two --slot options" : "--slot needs --bank",
-             .fix = "Give the two filters to compare, such as --bank --slot A=reference.cfg "
+            {.problem = bank ? "--bank needs two or more --slot options" : "--slot needs --bank",
+             .fix = "Give the filters to compare, such as --bank --slot A=reference.cfg "
                     "--slot B=corrected.cfg comparison.vstpreset."});
     const std::size_t first = bank ? 0 : 1;
     if (positional.size() <= first) {

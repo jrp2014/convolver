@@ -15,11 +15,16 @@ ComparisonEdited refused(std::string problem, std::string fix) {
 }
 // The slots called 1 and 2 in a round, each draw independent of the others.
 std::array<std::uint32_t, 2> drawn(const HostBank& bank) {
-    std::array letters{bank.slots.at(0).letter, bank.slots.at(1).letter};
+    std::array letters{bank.playing, *bank.partner};
     std::random_device random;
     if (std::uniform_int_distribution(0, 1)(random))
         std::swap(letters[0], letters[1]);
     return letters;
+}
+Advice too_far_apart() {
+    return {.problem = "the filters are more than 2 seconds apart, which would tell which "
+                       "is which",
+            .fix = "Compare filters that are closer together."};
 }
 void play(HostBank& bank, std::uint32_t letter) {
     if (bank.playing != letter)
@@ -31,6 +36,7 @@ void HostBlind::put_back(HostBankHead& head) const noexcept {
     head.delays_known = head.delays_known && head.match_timing == match_timing;
     head.match_levels = match_levels;
     head.match_timing = match_timing;
+    head.blind.reset();
 }
 void HostBlind::put_back(HostBank& bank) const noexcept {
     put_back(static_cast<HostBankHead&>(bank));
@@ -55,9 +61,7 @@ Advice blind_refusal(const HostFilter& filter) {
         if (auto why = filter.no_filter_refusal(); !why.empty())
             return why;
     if (std::abs(filter.partner_lag_ms().value_or(0)) > max_slot_delay_ms)
-        return {.problem = "the filters are more than 2 seconds apart, which would tell which "
-                           "is which",
-                .fix = "Compare filters that are closer together."};
+        return too_far_apart();
     return {};
 }
 
@@ -81,6 +85,11 @@ Advice blind_trouble(const HostFilter& filter) {
 ComparisonEdited blind_start(const HostFilter& filter, bool match_levels) {
     if (auto why = blind_refusal(filter); !why.empty())
         return {.refused = std::move(why)};
+    // Match timing delays all of a bank to its latest; a report does not say
+    // so, as finding that takes long.
+    if (filter.others() && !filter.comparison().match_timing &&
+        filter.widest_lag_ms() > max_slot_delay_ms)
+        return {.refused = too_far_apart()};
     auto bank = *filter.bank();
     HostBlind blind;
     blind.match_levels = bank.match_levels;
@@ -91,6 +100,7 @@ ComparisonEdited blind_start(const HostFilter& filter, bool match_levels) {
         bank.match_timing = true;
         bank.delays_known = false;
     }
+    bank.blind = blind.letters;
     play(bank, blind.letters[0]);
     auto r = holding(std::move(bank), filter.accepted().preset);
     r.blind = blind;
@@ -178,7 +188,7 @@ ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& ed
         blind.answered = true;
         ++blind.rounds;
         if (edit.kind == Kind::blind_prefer)
-            ++blind.preferred[bank.playing == bank.slots[0].letter ? 0 : 1];
+            ++blind.preferred[bank.playing < *bank.partner ? 0 : 1];
         break;
     case Kind::blind_again:
         if (!blind.answered)
@@ -187,6 +197,7 @@ ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& ed
             return {.refused = std::move(why)};
         blind.answered = false;
         blind.letters = drawn(bank);
+        bank.blind = blind.letters;
         // A load whether or not the side changes, so that what follows one,
         // such as the host being told, never says which it was.
         play(bank, blind.letters[0]);
@@ -194,10 +205,9 @@ ComparisonEdited blind_edited(const HostFilter& filter, const ComparisonEdit& ed
         r.pause = true;
         break;
     case Kind::blind_reveal: {
-        if (bank.match_levels != blind.match_levels || bank.match_timing != blind.match_timing) {
-            blind.put_back(bank);
-            r = holding(std::move(bank), preset);
-        }
+        // A load in any case: Filter Slot has the letters as they were.
+        blind.put_back(bank);
+        r = holding(std::move(bank), preset);
         r.revealed = revealed(filter, blind);
         return r;
     }

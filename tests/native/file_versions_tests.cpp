@@ -439,6 +439,39 @@ void its_name() {
     require(unknown.before == "Before" && unknown.now == "Now" && unknown.now_time.empty(),
             unknown.now);
 }
+// To the host both versions are the slot the file was chosen for.
+void one_filter_slot() {
+    const auto w = two();
+    const auto host_asks = [&](std::uint32_t number) {
+        w->core.host_slot(w->playing(), number);
+        w->settled();
+        const HostInstance::Locked lock(w->core);
+    };
+    const auto shows = [&](const std::string& what) {
+        require(w->core.shown_slot() == A, what + ": the slot");
+        const auto labels = w->report().slot_labels;
+        require(labels[A] == "A · room.cfg" && labels[B] == "B · (empty)",
+                what + ": " + labels[A] + ", " + labels[B]);
+    };
+    for (const bool before : {false, true}) {
+        play(*w, before);
+        const std::string what = before ? "Before" : "Now";
+        shows(what);
+        host_asks(A); // What it shows already.
+        versions(*w, before, noon, noon + 60, what + ", the slot repeated");
+        host_asks(B);
+        versions(*w, before, noon, noon + 60, what + ", an empty slot");
+        require_text(slot_refusal(w->filter()), "Filter Slot chose B, which is empty; A plays");
+        host_asks(A);
+        require(!w->filter().refused_slot(), what + ": still refused");
+        versions(*w, false, noon, noon + 60, what + ", the slot again");
+        shows(what + ", again");
+    }
+    play(*w, true);
+    keep(*w, true);
+    shows("Before kept");
+    alone(*w, .25, "Before kept"); // As loud as it was matched to be.
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -456,6 +489,7 @@ int main(int argc, char** argv) {
             {"restored_from_before_the_save", restored_from_before_the_save},
             {"timing", timing},
             {"its_name", its_name},
+            {"one_filter_slot", one_filter_slot},
         },
         argc, argv);
     if (failed)

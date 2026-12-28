@@ -753,7 +753,7 @@ void refuses(const Folder& f) {
     {
         Instance i;
         ready(i);
-        require_refused(i.choose(copy, true), "both filters compared");
+        require_refused(i.choose(copy, true), "every filter compared");
         unchanged(i);
         // LV2, which has no way to give the host its settings back.
         require_refused(i.choose(copy, false, false), "new instance of Convolver");

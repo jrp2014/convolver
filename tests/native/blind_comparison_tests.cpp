@@ -54,6 +54,9 @@ void does(Window& w, Do kind, std::uint32_t letter = 0, bool on = false) {
 void redrawn(Window& w) {
     auto other = test_of(w);
     std::swap(other.letters[0], other.letters[1]);
+    auto bank = *w.filter().bank();
+    bank.blind = other.letters;
+    w.load(*holding(std::move(bank), w.filter().accepted().preset).state, Kind::edited);
     w.filter().set_blind(other);
 }
 // All a window, a host or a copied report is told, but for what a saved state
@@ -554,6 +557,57 @@ void trouble() {
     static_cast<void>(other->edit(Do::blind_reveal));
     require(!other->filter().blind(), "Reveal ends that too");
 }
+// Of a bank of three, the two compared; and what the host's Filter Slot says
+// and may choose meanwhile.
+void in_a_bank() {
+    auto w = two();
+    auto bank = *w->filter().bank();
+    bank.slots.push_back(slot(F, level(.4f), "third.wav"));
+    w->load(state(std::move(bank)));
+    w->settled();
+    const auto host_asks = [&](std::uint32_t number) {
+        w->core.host_slot(w->playing(), number);
+        w->settled();
+        const HostInstance::Locked lock(w->core);
+    };
+    const auto labels = [&] { return w->report().slot_labels; };
+    require(labels()[B] == "B · reference.wav" && labels()[F] == "F · third.wav", labels()[F]);
+    does(*w, Do::blind_start, 0, true);
+    for (int round = 0; round < 8; ++round) {
+        const auto letters = test_of(*w).letters;
+        require(std::max(letters[0], letters[1]) == B, "the third is drawn");
+        for (const std::uint32_t number : {0U, 1U}) {
+            does(*w, Do::play, number);
+            require(w->core.shown_slot() == number, "Filter Slot tells them apart");
+            require(labels()[A] == "A · Blind 1" && labels()[B] == "B · Blind 2" &&
+                        labels()[F] == "F · third.wav",
+                    labels()[A] + ", " + labels()[B]);
+        }
+        host_asks(A);
+        require(w->filter().slot().letter == letters[0] && w->compared().sides[0].plays,
+                "the host chooses 1");
+        host_asks(F);
+        require(w->filter().slot().letter == letters[0] && w->filter().refused_slot() == F,
+                "the host ends it");
+        require_text(slot_refusal(w->filter()), "a blind comparison is going on; A plays");
+        does(*w, Do::blind_no_preference);
+        does(*w, Do::blind_again);
+        w->settled();
+    }
+    does(*w, Do::blind_reveal);
+    require(w->core.shown_slot() == w->filter().slot().letter && labels()[A] == "A · revised.wav",
+            "the letters after Reveal: " + labels()[A]);
+    host_asks(F);
+    require(w->filter().slot().letter == F, "the host chooses again");
+
+    // One too late for Match timing, which would delay all of them.
+    w = two();
+    bank = *w->filter().bank();
+    bank.slots.push_back(slot(F, level(.4f, 48000, 100000), "late.wav"));
+    w->load(state(std::move(bank)));
+    require_text(detail::advice_line(w->edit(Do::blind_start, 0, true).refused),
+                 "more than 2 seconds apart");
+}
 void refused() {
     const auto why = [](Window& w, const std::string& part) {
         const auto done = w.edit(Do::blind_start, 0, true);
@@ -583,6 +637,7 @@ int main(int argc, char** argv) {
                                                        {"refused_file", refused_file},
                                                        {"replaced_after", replaced_after},
                                                        {"trouble", trouble},
+                                                       {"in_a_bank", in_a_bank},
                                                        {"refused", refused}},
                                                       argc, argv);
     if (failed)

@@ -87,6 +87,27 @@ void HostLines::write(const char* tag) noexcept {
 HostInstance::HostInstance(int max_channels, std::string tag)
     : filter(static_cast<std::size_t>(max_channels)), tag_(std::move(tag)) {}
 
+void HostInstance::follow_host(const HostProcessor* processor) noexcept {
+    followed_ = asked_.load(std::memory_order_acquire);
+    const auto asked = shown_slot();
+    const auto refused = filter.refused_slot();
+    const bool moved = filter.follow(processor, settling.last_start(), asked);
+    if (moved || (filter.refused_slot() && filter.refused_slot() != refused))
+        lines.add([&] { return slot_line(filter); }, false);
+}
+
+void HostInstance::ask_for_what_plays(const HostProcessor* processor) noexcept {
+    auto asked = followed_;
+    if (!asked_.compare_exchange_strong(
+            asked, next_request(asked, filter.playing_number(), filter.shown_number()),
+            std::memory_order_acq_rel, std::memory_order_acquire))
+        while (!asked_.compare_exchange_weak(asked,
+                                             next_request(asked, slot_of(asked), slot_of(asked)),
+                                             std::memory_order_acq_rel, std::memory_order_acquire))
+            ;
+    follow_host(processor); // Nothing it asked for before is refused now.
+}
+
 HostFaultReport HostInstance::observe_faults() noexcept {
     if (!host())
         return {};
@@ -225,6 +246,7 @@ HostInstance::Installed HostInstance::install(HostState next, const HostRequest&
     if (filter.filter() && !filter.accepted().aligned)
         turn_down(filter.gains().estimate_db);
     turned_down_db_ = installed.too_loud_db;
+    ask_for_what_plays(built && *built ? built->get() : host());
     if (built && *built) {
         // Accepted: nothing from here on can fail. As HostFilter::start()
         // starts a processor, and the fault count starts again for it.

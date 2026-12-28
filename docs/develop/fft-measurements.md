@@ -116,6 +116,11 @@
   machine) cost about twice one: 13 µs instead of 6.5 for each 64-frame
   callback with 65,536-tap stereo corrections, of 1,333 µs available
   ([two filters](../archive/reviews/2026-12-27-two-filters-side-by-side.md)).
+- Banks of filters (EDGE-4, 28 December 2026, a Linux cloud machine): eight
+  65,536-tap stereo corrections saved in a project opened in about 30 ms, and
+  a switch to one that did not run cost 90 µs of a 64-frame callback's 1,333
+  while it caught up
+  ([banks](../archive/reviews/2026-12-28-banks-of-filters.md)).
 - Measure again on the target machine before a speed claim
   ([reproduce](#reproduce)).
 

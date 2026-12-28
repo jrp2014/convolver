@@ -427,7 +427,9 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
         };
         const auto shown = Globals()->GetParameter(status_parameter);
         const bool bypassed = bypass_.load();
-        if ((wakes & status_wake) ||
+        if (wakes & slot_wake) // EDGE-4: taken over with the lock, or refused.
+            changed = publish_timing() || changed;
+        if ((wakes & (status_wake | slot_wake)) ||
             (shown != status_for(bypassed) && shown == status_for(!bypassed))) {
             // After any faults the old processor counted above.
             observe_faults();
@@ -438,7 +440,7 @@ void Effect::apply_latency(std::uintptr_t wakes) noexcept {
             hook(GetComponentInstance());
     }
     core_.write_log();
-    if (changed)
+    if (changed || (wakes & slot_wake)) // Its filter may have another tail.
         timing_changed();
     // `changed`: uninitialized, the Latency the next initialization uses,
     // which the Status line and report show (AU-19).
@@ -465,6 +467,9 @@ void Effect::deliver_notices(std::uintptr_t notices) noexcept {
     for (const auto& [id, notice] : told_on_main)
         if (notices & notice)
             PropertyChanged(id, kAudioUnitScope_Global, 0);
+    if (notices & notice_slot_names) // EDGE-4: the names of one parameter's values.
+        PropertyChanged(kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global,
+                        filter_slot_parameter);
 }
 
 void Effect::PropertyChanged(AudioUnitPropertyID id, AudioUnitScope scope,
@@ -560,6 +565,8 @@ OSStatus Effect::Render(AudioUnitRenderActionFlags& flags, const AudioTimeStamp&
     host->set_gain_mode(gain_mode_at(Globals()->GetParameterRT(gain_mode_parameter)));
     host->set_gain_db(Globals()->GetParameterRT(gain_parameter));
     host->set_mix(Globals()->GetParameterRT(mix_parameter) / 100.0);
+    if (core_.take_slot(*host)) // EDGE-4: from this render on.
+        request_slot();
     processed = host->process(std::span(in).first(inputs), std::span(out).first(outputs), frames);
     quiet = host->silent_outputs();
     AUSDK_RT_UNSAFE_END

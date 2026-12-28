@@ -197,13 +197,6 @@ inline std::optional<AccessAdvice> open_failure(const std::filesystem::path& pat
                         .fix = std::string(permissions_fix)};
 }
 
-// EDGE-4: a comparison this version does not play (plays_bank()).
-inline Advice newer_bank() {
-    return {.problem = "it holds more filters to compare than this version of Convolver plays",
-            .cause = "This version compares two filters.",
-            .fix = "Update Convolver to load it."};
-}
-
 // DIAG-29: a saved project or preset that ends before all of its data, as
 // every reader of the saved state reports it (state_read_message() names
 // what was being read).

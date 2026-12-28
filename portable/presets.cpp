@@ -687,7 +687,7 @@ void check_writable(Format format, const HostState& state, std::string_view name
                         "they cannot become one LV2 preset",
              .cause = "Each LV2 preset belongs to the LV2 plug-in for its channel counts, which "
                       "never change.",
-             .fix = "Choose two filters for the same rate and channels."});
+             .fix = "Choose filters for the same rate and channels."});
 }
 
 PresetData::PresetData(const HostState& state, std::span<const Format> formats,

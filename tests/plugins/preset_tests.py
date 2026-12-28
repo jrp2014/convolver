@@ -479,7 +479,7 @@ def main():
 
 
 def bank_tests(root):
-    """EDGE-4: one preset of two filters, in every format."""
+    """EDGE-4: one preset of two to eight filters, in every format."""
     work = root / 'bank'
     work.mkdir()
     write_pcm16(work / 'reference.wav', 48000, [[16384, 8192], [16384, 0]])
@@ -518,11 +518,19 @@ def bank_tests(root):
     slots = decode_bank(read_lv2(mixed, 'Mixed', 'discrete-2-2'))['slots']
     assert (slots['H']['name'], slots['H']['marks'], slots['H']['source']) == ('Old one', 2, 'reference.wav'), slots
     assert (slots['C']['name'], slots['C']['inputs']) == ('', 1), slots
+    # Up to eight: the first two given are compared first.
+    full = [work / n for n in ('Eight.vstpreset', 'Eight.aupreset', 'Eight.preset.lv2')]
+    eight = [x for letter in 'DBACEFGH' for x in ('--slot', f'{letter}={work / "reference.wav"}')]
+    run('--bank', *eight, *full)
+    state = read_vstpreset(full[0])
+    assert read_aupreset(full[1], 'Eight', 'reference.wav') == state
+    assert read_lv2(full[2], 'Eight', 'discrete-2-2') == state
+    bank = decode_bank(state)
+    assert (bank['playing'], bank['partner'], ''.join(bank['slots'])) == (3, 1, 'ABCDEFGH'), bank
     before = sorted(p.name for p in work.iterdir())
     a, new = pair[:2], work / 'new.vstpreset'
     for args, status, text in (
-        (('--bank', *a, new), 2, '--bank needs two --slot options'),
-        (('--bank', *pair, '--slot', f'C={work / "mono.wav"}', new), 2, '--bank needs two --slot options'),
+        (('--bank', *a, new), 2, '--bank needs two or more --slot options'),
         ((*pair, new), 2, '--slot needs --bank'),
         (('--bank', *a, *a, new), 2, 'two --slot options have the same letter'),
         (('--bank', *a, '--slot', 'I=x.wav', new), 2, '--slot needs a letter from A to H and a file'),
@@ -531,14 +539,25 @@ def bank_tests(root):
         (('--bank', *pair), 2, 'Usage: convolver-preset'),
         (('--bank', *a, '--slot', f'B={names[0]}', new), 1, 'holds filters to compare already'),
         (('--bank', *a, '--slot', f'B={work / "none.wav"}', new), 1, 'none.wav'),
-        (('--bank', *a, '--slot', f'B={work / "cd.wav"}', new), 1, 'cannot play on the same track'),
+        (
+            ('--bank', *a, '--slot', f'C={work / "cd.wav"}', new),
+            1,
+            'filters A and C cannot play on the same track',
+        ),
+        (('--bank', *pair, '--slot', f'C={work / "cd.wav"}', new), 1, 'A and C cannot play on the same track'),
+        # Each beside a mono filter, but not beside each other.
+        (
+            ('--bank', '--slot', f'A={work / "mono.wav"}', *pair[2:], '--slot', f'C={work / "three.wav"}', new),
+            1,
+            'filters B and C cannot play on the same track',
+        ),
         (('--bank', *a, '--slot', f'B={work / "three.wav"}', new), 1, 'cannot play on the same track'),
     ):
         message = run(*args, ok=False, status=status).stderr
         assert text in message, (args, text, message)
     assert sorted(p.name for p in work.iterdir()) == before, 'refusals wrote nothing'
     shutil.rmtree(work)
-    print('Two filters in one preset: the same state in every format, converted, and refusals')
+    print('Two to eight filters in one preset: the same state in every format, converted, and refusals')
 
 
 def default_name_tests(root):
