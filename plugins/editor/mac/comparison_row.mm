@@ -3,6 +3,7 @@
 #import "view_layout.h"
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 using namespace convolver::view;
 using Kind = convolver::ComparisonEdit::Kind;
@@ -26,11 +27,15 @@ void show_button(NSButton* button, const BlindButton& b) {
 }
 } // namespace
 
+@interface CONVOLVER_COMPARISON_ROW () <NSMenuDelegate>
+@end
+
 @implementation CONVOLVER_COMPARISON_ROW {
     NSLayoutConstraint* width_;
     NSArray<NSLayoutConstraint*>* sideWidths_;
     NSArray<NSBox*>* outlines_;
-    NSArray<NSView*>* keepRows_; // The keep buttons, each in its side's width.
+    NSArray<NSView*>* keepRows_;               // The buttons under a side, in its width.
+    std::vector<CompareWith::Choice> choices_; // As the open menu lists them.
     NSStackView* roundsRow_;
     CGFloat wide_;
 }
@@ -67,6 +72,7 @@ void show_button(NSButton* button, const BlindButton& b) {
     NSMutableArray<NSTextField*>* details = [NSMutableArray array];
     NSMutableArray<NSBox*>* outlines = [NSMutableArray array];
     NSMutableArray<NSButton*>* keeps = [NSMutableArray array];
+    NSMutableArray<NSPopUpButton*>* withs = [NSMutableArray array];
     NSMutableArray<NSView*>* keepRows = [NSMutableArray array];
     NSMutableArray<NSView*>* sides = [NSMutableArray array];
     NSMutableArray<NSLayoutConstraint*>* widths = [NSMutableArray array];
@@ -115,6 +121,14 @@ void show_button(NSButton* button, const BlindButton& b) {
         keepRow.translatesAutoresizingMaskIntoConstraints = NO;
         keepRow.hidden = YES;
         [keepRow addSubview:keep];
+        NSPopUpButton* with = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+        with.translatesAutoresizingMaskIntoConstraints = NO;
+        [with addItemWithTitle:@(compare_with_title)]; // A pull-down's first item is its title.
+        with.menu.delegate = self;
+        with.menu.autoenablesItems = NO;
+        // The one there now is ticked, not the one chosen last.
+        static_cast<NSPopUpButtonCell*>(with.cell).altersStateOfSelectedItem = NO;
+        [keepRow addSubview:with];
         NSStackView* side =
             stack(@[ place, detail, keepRow ], NSUserInterfaceLayoutOrientationVertical, 2);
         [side setCustomSpacing:6 afterView:detail];
@@ -128,9 +142,13 @@ void show_button(NSButton* button, const BlindButton& b) {
                 constraintGreaterThanOrEqualToConstant:ceil(detail.fittingSize.height)],
             [place.heightAnchor constraintEqualToConstant:high],
             [keepRow.widthAnchor constraintEqualToAnchor:side.widthAnchor],
-            [keepRow.heightAnchor constraintEqualToConstant:ceil(keep.fittingSize.height)],
+            [keepRow.heightAnchor
+                constraintEqualToConstant:ceil(std::max(keep.fittingSize.height,
+                                                        with.fittingSize.height))],
             [keep.centerXAnchor constraintEqualToAnchor:keepRow.centerXAnchor],
             [keep.centerYAnchor constraintEqualToAnchor:keepRow.centerYAnchor],
+            [with.centerXAnchor constraintEqualToAnchor:keepRow.centerXAnchor],
+            [with.centerYAnchor constraintEqualToAnchor:keepRow.centerYAnchor],
             [button.leadingAnchor constraintEqualToAnchor:place.leadingAnchor],
             [button.trailingAnchor constraintEqualToAnchor:place.trailingAnchor],
             [button.centerYAnchor constraintEqualToAnchor:place.centerYAnchor],
@@ -149,6 +167,7 @@ void show_button(NSButton* button, const BlindButton& b) {
         [details addObject:detail];
         [outlines addObject:outline];
         [keeps addObject:keep];
+        [withs addObject:with];
         [keepRows addObject:keepRow];
         [sides addObject:side];
         [widths addObject:across];
@@ -158,6 +177,7 @@ void show_button(NSButton* button, const BlindButton& b) {
     _detailFields = details;
     outlines_ = outlines;
     _keepButtons = keeps;
+    _withButtons = withs;
     keepRows_ = keepRows;
     sideWidths_ = widths;
     NSStackView* pair = stack(sides, NSUserInterfaceLayoutOrientationHorizontal, between_sides);
@@ -232,7 +252,12 @@ void show_button(NSButton* button, const BlindButton& b) {
     else if (content.blind && !began)
         for (NSUInteger i = 0; i < _roundButtons.count; ++i)
             if (focus == _roundButtons[i] && !content.rounds[i].enabled)
-                next = _roundButtons[i < 2 ? 2 : 0]; // An answer, then Again.
+                next = _roundButtons[i < 2 ? 2 : 0];          // An answer, then Again.
+    const NSUInteger beside = content.sides[0].plays ? 1 : 0; // The side that does not play.
+    const bool chooses = content.compare_with.shown;
+    if (!next && [_withButtons containsObject:static_cast<id>(focus)] &&
+        (!chooses || focus != _withButtons[beside]))
+        next = chooses ? _withButtons[beside] : _playButtons[beside];
     _levelsButton.hidden = _blindButton.hidden = content.blind;
     roundsRow_.hidden = !content.blind;
     show_button(_blindButton, content.start);
@@ -269,7 +294,17 @@ void show_button(NSButton* button, const BlindButton& b) {
         _detailFields[i].accessibilityElement = side.plays && !side.detail.empty();
         for (NSView* view in @[ button, _playingFields[i], _detailFields[i] ])
             view.toolTip = ns(side.help);
-        keepRows_[i].hidden = !content.versions;
+        // Both, so that neither side is higher.
+        keepRows_[i].hidden = !content.versions && !chooses;
+        _keepButtons[i].hidden = !content.versions;
+        NSPopUpButton* with = _withButtons[i];
+        with.hidden = !chooses || side.plays;
+        if (chooses) {
+            with.toolTip = ns(content.compare_with.help);
+            with.accessibilityLabel = ns(content.compare_with.spoken);
+            // Its cell is what VoiceOver reads.
+            with.cell.accessibilityLabel = ns(content.compare_with.spoken);
+        }
         if (content.versions) {
             const auto& keep = content.keep[i];
             if (![_keepButtons[i].title isEqualToString:ns(keep.title)])
@@ -303,6 +338,33 @@ void show_button(NSButton* button, const BlindButton& b) {
 - (void)keepClicked:(NSButton*)button {
     if (_content && _content->versions && _edited)
         _edited(_content->keeping(static_cast<std::size_t>(button.tag)));
+}
+
+// Its items, as it opens: they stay as they are while it is open.
+- (void)menuNeedsUpdate:(NSMenu*)menu {
+    while (menu.numberOfItems > 1)
+        [menu removeItemAtIndex:1];
+    choices_.clear();
+    if (_content && _content->compare_with.shown)
+        choices_ = _content->compare_with.choices;
+    for (std::size_t i = 0; i < choices_.size(); ++i) {
+        const auto& choice = choices_[i];
+        NSMenuItem* item = [menu addItemWithTitle:ns(choice.title)
+                                           action:@selector(withChosen:)
+                                    keyEquivalent:@""];
+        item.target = self;
+        item.tag = static_cast<NSInteger>(i);
+        item.toolTip = ns(choice.help);
+        item.state = choice.checked ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}
+
+- (void)withChosen:(NSMenuItem*)item {
+    const auto i = static_cast<std::size_t>(item.tag);
+    if (item.tag < 0 || i >= choices_.size() || !_edited)
+        return;
+    const auto edit = choices_[i].edit;
+    _edited(edit);
 }
 
 - (void)blindClicked:(NSButton*)button {
