@@ -2005,8 +2005,10 @@ def check(args, env, scratch, notes, host_libraries):
         # What is selected in a box to type over stays selected while the
         # host changes that setting, or another one.
         enter(width_box, '140')
+        # Several times: GTK lost it in one try of two.
         for command, box, shows, typed in (
             ('set mix 40', mix_box, 40, '130'),
+            *(('set width 60', width_box, 60, typed) for typed in ('140', '130') * 3),
             ('set width 60', width_box, 60, '140'),
         ):
             xdo('key', 'ctrl+a')
