@@ -814,7 +814,8 @@ bool HostFilter::follow_slots(std::size_t playing, std::optional<std::size_t> co
         for (auto& other : others_)
             all.push_back(&other);
         if (host)
-            measure_lags(std::span(all).first(2), all, *host, held_.unsuited.empty());
+            measure_lags(std::span(all).first(2), all, *host,
+                         moves ? held_.unsuited.empty() : plays_suiting());
     } catch (...) { // Out of memory: the window shows no lag.
     }
     std::ranges::sort(others_, {}, [](const HeldFilter& h) { return h.slot.letter; });

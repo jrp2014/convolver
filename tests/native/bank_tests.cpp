@@ -222,6 +222,43 @@ void bank_shrinks() {
           "a bank that shrank");
 }
 
+// The input kept takes as long as the longest tail, so it goes once fewer than
+// three filters can play: one removed, or one that suits no longer.
+void input_kept() {
+#ifndef CONVOLVER_ALLOCATION_TSAN
+    const std::vector<float> ones(256, 1.f);
+    const auto late = [] {
+        std::vector<float> h(400000);
+        h.back() = .5f;
+        return mono(std::move(h));
+    }();
+    const auto bank = bank_of({mono({.1f}), mono({.2f}), late});
+    for (const bool removed : {true, false}) {
+        HostProcessor host(bank_of({mono({.1f}), mono({.2f})}), 64);
+        play(host, ones, 64);
+        watched_bytes = 400000 * sizeof(float);
+        auto next = host.prepare(bank);
+        const auto prepared = watched_now();
+        host.publish(std::move(next));
+        play(host, ones, 64);
+        if (removed) {
+            require(host.remove(2), "C was not removed");
+        } else {
+            auto without = bank;
+            without.idle[0].unprepared = true;
+            without.idle[0].offered = false;
+            host.publish(host.prepare(without));
+        }
+        play(host, ones, 64);
+        host.collect();
+        const auto left = watched_now();
+        watched_bytes = 0;
+        require(prepared > 0 && left == 0,
+                "the input kept stays with two filters: " + std::to_string(left));
+    }
+#endif
+}
+
 // What the host may choose, and what it may not.
 void host_choices() {
     auto bank = bank_of({mono({.5f}), mono({.25f}), mono({.125f}), mono({1.f})});
@@ -237,6 +274,49 @@ void host_choices() {
     bank.idle[1].unprepared = true;
     HostProcessor other(bank, 64);
     require(!other.select(3), "a filter was chosen that is not prepared");
+}
+
+// A bank prepared while the host chooses: its choice stands if the new bank has
+// it for the host, whether its filters are held already or all new.
+void choice_while_prepared() {
+    const std::vector<float> ones(2000, 1.f);
+    const auto level = [](std::size_t slot, bool fresh) {
+        return .1f * static_cast<float>(slot + 1) + (fresh ? .05f : 0.f);
+    };
+    // A bank of the slots `letters`, the first of which plays.
+    const auto bank = [&](const std::vector<std::size_t>& letters, bool fresh) {
+        std::vector<Configuration> filters;
+        for (const auto letter : letters)
+            filters.push_back(mono({level(letter, fresh)}));
+        auto b = bank_of(filters);
+        auto partner = *b.partner;
+        std::vector<HostPlayback*> each{&b, &partner};
+        for (auto& p : b.idle)
+            each.push_back(&p);
+        for (std::size_t i = 0; i < each.size(); ++i) {
+            each[i]->slot = letters[i];
+            if (!fresh)
+                each[i]->held = letters[i];
+        }
+        b.partner = std::make_shared<const HostPlayback>(std::move(partner));
+        return b;
+    };
+    for (const bool fresh : {false, true})
+        for (const std::size_t chosen : {std::size_t{1}, std::size_t{2}}) {
+            HostProcessor host(bank_of({mono({level(0, false)}), mono({level(1, false)}),
+                                        mono({level(2, false)}), mono({level(3, false)})}),
+                               64);
+            play(host, ones, 64);
+            auto next = bank({3, 0, 1}, fresh); // Without C.
+            next.asked = host.requests();
+            require(host.host_select(chosen), "the host's choice was refused");
+            if (!host.keep(next)) // As the adapters do.
+                host.publish(host.prepare(next));
+            const std::size_t plays = chosen == 1 ? 1 : 3;
+            require(host.slots().plays == plays &&
+                        std::abs(play(host, ones, 64).back() - level(plays, fresh)) < 1e-6f,
+                    "what plays after a choice while a bank was prepared");
+        }
 }
 
 HostBank bank_of_levels(std::initializer_list<float> gains, bool match = false) {
@@ -414,6 +494,62 @@ void chosen_while_loading() {
         }
 }
 
+// What plays keeps its own Gain until a filter of the project opened over it is
+// heard, whichever of them the host chooses, and whenever.
+void gain_of_a_project_opened() {
+    const auto project = [](float scale, std::size_t taps, double gain_db) {
+        HostBank b = bank_of_levels({scale, .9f * scale, .8f * scale});
+        for (auto& s : b.slots) {
+            auto c = *s.filter;
+            for (auto& path : c.paths) {
+                path.impulse.resize(taps);
+                path.impulse.back() = path.impulse.front() *= .5f;
+            }
+            s.filter = std::make_shared<const Configuration>(std::move(c));
+        }
+        auto s = pairs::state(std::move(b));
+        s.settings = pairs::with_gain(gain_db);
+        return s;
+    };
+    enum { never, while_loading, before_a_call, a_call_later };
+    for (const int when : {never, while_loading, before_a_call, a_call_later})
+        for (const std::uint32_t slot : {1u, 2u}) {
+            pairs::Instance i(pairs::with_gain(-20));
+            i.load(project(1, 100, -20));
+            require(pairs::near_db(i.settled(), .1), "before the project");
+            if (when == while_loading) {
+                loading = &i;
+                asked_then = slot;
+                preparing_filter_for_tests = [] {
+                    if (auto* const now = std::exchange(loading, nullptr)) {
+                        ask(*now, asked_then);
+                        now->heard(64);
+                    }
+                };
+            }
+            const auto change = i.load(project(.1f, 20000, 0));
+            preparing_filter_for_tests = nullptr;
+            require(change.settings.has_value(), "the project's settings");
+            i.give(*change.settings);
+            if (when == a_call_later)
+                i.heard(64);
+            if (when >= before_a_call)
+                ask(i, slot);
+            float most = 0;
+            for (int calls = 0; calls < 100; ++calls) {
+                i.core.take_slot(i.playing());
+                i.heard();
+                most = std::max(most, *std::ranges::max_element(i.last));
+            }
+            require(most < .11f, "what played before was heard at the project's Gain: " +
+                                     std::to_string(most) + ", choice " + std::to_string(when));
+            require(pairs::near_db(i.heard(), when == never ? .1
+                                              : slot == 1   ? .09
+                                                            : .08),
+                    "the project's filter");
+        }
+}
+
 // Filter Slot chosen while nothing plays, as a host does before it starts.
 void chosen_before_playing() {
     pairs::Instance i;
@@ -586,6 +722,9 @@ int main(int argc, char** argv) {
         {"restored_while_stopped", restored_while_stopped},
         {"chosen_while_loading", chosen_while_loading},
         {"timing_beside_unsuited", timing_beside_unsuited},
+        {"input_kept", input_kept},
+        {"choice_while_prepared", choice_while_prepared},
+        {"gain_of_a_project_opened", gain_of_a_project_opened},
         {"host_choices", host_choices},
         {"bank_restored", bank_restored},
         {"bank_refused", bank_refused},

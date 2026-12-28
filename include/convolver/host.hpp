@@ -2026,7 +2026,8 @@ class HostProcessor {
     // nothing and returns false, and the adapter calls replace(). Adapters
     // call it where a restored state or preset may hold the filter already
     // playing (docs/develop/plugin-contract.md#scope-of-each-change). Does
-    // not allocate or block.
+    // not block, and allocates only to let go of the input kept for a bank
+    // that had three filters or more.
     // EDGE-4: it refuses to change which one plays when `playback` changes a
     // level or brings settings other than those in use: they would act on the
     // one that plays now, until the other is heard. Nor does it change anything
