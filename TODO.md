@@ -69,11 +69,10 @@ one pull request is open at a time (jrp, 24 December 2026).
 
 | Order | Group | Items | What is taken together | Starts after |
 | --- | --- | --- | --- | --- |
-| 1 | Aligned copy | **EDGE-20** (Save Aligned Copy…) | Speaker settings written into a new `.cfg` | Open as #918 |
-| 2 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | #918 |
-| 3 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 2 and PLUG-104 |
-| 4 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 3, whose curves it hides |
-| 5 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 4 |
+| 1 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | Now |
+| 2 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 1 and PLUG-104 |
+| 3 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 2, whose curves it hides |
+| 4 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 3 |
 
 ### Decisions that start the next groups
 
@@ -97,7 +96,7 @@ One sitting on each machine clears a row. The steps are in
 | Where | Items | What to check |
 | --- | --- | --- |
 | Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
-| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 2, and the rest of HOST-1's Windows list |
+| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 1, and the rest of HOST-1's Windows list |
 | Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
 | Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
 
