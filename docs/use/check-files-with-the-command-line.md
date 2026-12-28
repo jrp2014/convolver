@@ -194,6 +194,9 @@ where it clips; `--gain-db no-clip` lowers the level so that full-scale
 input cannot clip ([gain](command-line.md#gain-and-attenuation)). Every option is in the
 [command-line reference](command-line.md).
 
+To compare a render with an exact answer worked out without Convolver, run
+the [null test](null-test.md).
+
 ## If something went wrong
 
 - **macOS says the tool cannot be opened**, or that it is from an

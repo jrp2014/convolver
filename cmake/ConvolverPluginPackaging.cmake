@@ -183,6 +183,18 @@ add_custom_command(OUTPUT "${host_audio}/transients-44100-stereo.wav"
 add_custom_target(convolver_host_audio ALL DEPENDS "${host_audio}/transients-44100-stereo.wav")
 install(FILES "${PROJECT_SOURCE_DIR}/examples/host-audio/transients-48000-stereo.wav"
     "${host_audio}/transients-44100-stereo.wav" DESTINATION examples/host-audio COMPONENT PluginDistribution)
+# EDGE-5: the null test's recording, response and exact expected output, which
+# the build works out with whole-number arithmetic, and the script that does,
+# so a reader can work them out again.
+set(null_test_source "${PROJECT_SOURCE_DIR}/examples/null-test")
+set(null_test "${CMAKE_CURRENT_BINARY_DIR}/null-test")
+add_custom_command(OUTPUT "${null_test}/expected.wav"
+    COMMAND "${Python3_EXECUTABLE}" "${null_test_source}/reference.py" --write "${null_test}"
+    DEPENDS "${null_test_source}/reference.py"
+    VERBATIM)
+add_custom_target(convolver_null_test ALL DEPENDS "${null_test}/expected.wav")
+install(FILES "${null_test_source}/README.md" "${null_test_source}/reference.py" "${null_test}/input.wav"
+    "${null_test}/reverb.wav" "${null_test}/expected.wav" DESTINATION examples/null-test COMPONENT PluginDistribution)
 # Every user page (docs/use/), with links to other pages pointing at the source
 # repository's copy at the packaged commit.
 file(GLOB guide_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/docs/use/*.md")
@@ -249,11 +261,11 @@ if(CONVOLVER_BUILD_TESTS)
     # The probe loads every staged list. Its dependency generates the files
     # even where no bundle copy builds them first (PLUG-94).
     add_dependencies(check convolver_plugin_examples convolver_first_use_presets convolver_host_audio
-        convolver_packaged_guides ${convolver_packaged_plugins} ${convolver_packaged_tools}
+        convolver_null_test convolver_packaged_guides ${convolver_packaged_plugins} ${convolver_packaged_tools}
         convolver_vst3_package_probe convolver_try_examples_tests)
     # release.stage carries the vst3 label and installs the whole distribution.
     add_dependencies(convolver_vst3_suite convolver_vst3_package_probe convolver_plugin_examples
-        convolver_first_use_presets convolver_host_audio convolver_packaged_guides ${convolver_packaged_plugins}
+        convolver_first_use_presets convolver_host_audio convolver_null_test convolver_packaged_guides ${convolver_packaged_plugins}
         ${convolver_packaged_tools} convolver_try_examples_tests)
 endif()
 set(CPACK_PACKAGE_NAME Convolver)

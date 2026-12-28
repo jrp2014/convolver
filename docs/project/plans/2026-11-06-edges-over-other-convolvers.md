@@ -635,9 +635,13 @@ open convolvers (CamillaDSP, BruteFIR, mcfx) on the same machines (M); and
 a user page saying the output is correct, with a null test anyone can run
 with `--compare` against a shipped reference render (S).
 
-**Gap.** The evidence exists only in test logs.
+**Done (28 December 2026).** The two claims jrp chose for the user guides:
+[a null test](../../use/null-test.md) against an exact reference in every
+package, and [what one plug-in can handle](../../use/supported-workloads.md),
+with processor time, memory and saved size on four named machines
+([record](../../archive/reviews/2026-12-28-edge-5-workloads.md)).
 
-**jrp decides first.** Which claims the user guides make.
+**Left.** The same workloads timed beside open convolvers, which waits.
 
 ### 11. Pre-delay, start, length and fades
 

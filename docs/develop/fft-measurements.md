@@ -56,6 +56,11 @@
   [on the x86-64 runners](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#largest-block-on-the-x86-64-runners)), and room correction
   costs about half as much as on 21 November, on runners with other CPUs
   ([again at 0.22.17](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#again-at-02217-with-pffft)).
+  At 1.5.12 (28 December 2026) that matrix is over the ceiling on all three
+  runners (EPYC 7763 and the virtual M1) and within it on jrp's M5 Max, where
+  room correction costs 19 to 23% less than in November and reverbs 31 to 45%
+  less
+  ([with the saved state](../archive/reviews/2026-12-28-edge-5-workloads.md)).
 - A mono filter on each channel (PERF-35, 7 December 2026): prepared
   once instead of once per channel, a 30 s filter on eight channels
   prepared in about half the time and held 43% less memory, with output
@@ -216,6 +221,7 @@ arrive here.
 - <a id="supported-workloads"></a>[Supported workloads](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#supported-workloads):
   [The everyday budget](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#the-everyday-budget),
   <a id="again-at-02217-with-pffft"></a>[Again at 0.22.17, with PFFFT](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#again-at-02217-with-pffft),
+  [again at 1.5.12, with the saved state](../archive/reviews/2026-12-28-edge-5-workloads.md),
   <a id="32-bit-x86-against-x86-64"></a>[32-bit x86 against x86-64](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#32-bit-x86-against-x86-64)
 - <a id="performance-then-and-now"></a>[Performance then and now](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#performance-then-and-now):
   <a id="old-computer-versus-new-computer"></a>[Old computer versus new computer](../archive/reviews/2026-10-24-fft-and-engine-measurements.md#old-computer-versus-new-computer),

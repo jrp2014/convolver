@@ -37,8 +37,8 @@ host's controls.
    with `convolver --compare`, checks a host's render against the
    command-line tool's.
 3. **Play a 30-second reverb.** On the maintainer's Apple M5 Max, a
-   30-second stereo reverb took 0.9% of one processor core at 48 kHz in
-   64-sample buffers, with no added delay, measured with 0.22.17
+   30-second stereo reverb took 0.54% of one processor core at 48 kHz in
+   64-sample buffers, with no added delay, measured with 1.5.12
    ([measured load](#measured-load)).
    VST® 3 and the Audio Unit tell the host how long the tail is, so an export
    can include all of it
@@ -74,18 +74,20 @@ one choice plays them at every rate, and how to check the package first.
   plug-in format gives the command-line tool's samples for the bundled
   examples, and `convolver --compare` checks a host's render against the
   expected file ([check a stereo filter in a host](check-a-stereo-filter.md)).
+  You can [run a null test yourself](null-test.md): every package holds a
+  recording, a reverb and their exact convolution.
 - **Processor load.** By default Convolver adds no processing delay:
   it sums a filter's first taps directly and spreads the work of its larger
   blocks over the audio buffers in between, so no buffer has to carry a
   large block's work at once
   ([latency and tail](plugin-settings.md#latency-and-tail)). On the
-  maintainer's Apple M5 Max a stereo room correction took 0.35% of one processor core
-  and a 30-second stereo reverb 0.9%, and on every machine measured the
-  slowest buffers stayed far inside their time
+  maintainer's Apple M5 Max a stereo room correction took 0.28% of one processor core
+  and a 30-second stereo reverb 0.54%, and no
+  buffer timed there took more than a third of the time it had
   ([measured load](#measured-load)). A Latency of 256 frames
-  (5.3 ms at 48 kHz) uses about 20 to 40% less processor time for room
-  correction and crossovers, and up to about 20% less for long reverbs,
-  when you are not monitoring live. Once the input has been silent for
+  (5.3 ms at 48 kHz) uses about a fifth to a third less processor time
+  for room correction and crossovers, and up to 18% less for reverbs of 30
+  seconds and more, when you are not monitoring live. Once the input has been silent for
   longer than the filter's tail, an instance costs 93 to 99% less
   ([idle after the tail](../develop/fft-measurements.md#idle-after-the-tail)).
   A reverb fading into the tiny numbers (subnormals) that slow some
@@ -165,38 +167,19 @@ collections to download, what their files hold and how to play each.
 
 ### Measured load
 
-One plug-in instance's processing, measured on 29 November 2026 (0.22.17)
-at 48 kHz with no added delay (Latency 0) in 64-sample audio buffers, a
-demanding setting. **Apple M5 Max** is the maintainer's Mac, with Accelerate, the FFT
-the Mac plug-ins use. **Test machines** are GitHub's shared servers: Linux
-and Windows with 4 virtual processors on AMD EPYC servers, with PFFFT, and
-macOS on an Apple M1 virtual machine with 3; each of their figures is the
-highest of the three. The slowest buffers are the slowest 1 in 100, as a
-share of the buffer's time, over Latency 0 and 256 and buffers of 64 and
-512 samples. Preparing is the time to get a loaded filter ready to play.
-Memory is what the filter adds while it plays, on the Windows test
-machine; it about doubles for a moment while a newly chosen filter
-replaces it.
+One Convolver, on the maintainer's Apple M5 Max, with the Mac plug-ins' FFT,
+at 48 kHz in 64-sample buffers with no added delay, a demanding setting. The
+memory is what the filter adds to the host while it plays, measured on
+Windows; the last column is what it adds to a saved project:
 
-| Filter | Core, Apple M5 Max | Core, test machines | Slowest buffers, test machines | Preparing, test machines | Memory, Windows test machine |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Stereo room correction (1.4 s) | 0.35% | 0.5% | 1% | 2 ms | Under 10 MiB |
-| 2→6 crossover (1.4 s per output) | 0.75% | 1.4% | 3% | 4 ms | Under 10 MiB |
-| 7.1 room correction (1.4 s per channel) | 1.3% | 2.0% | 4% | 7 ms | 9 MiB |
-| 30 s stereo reverb | 0.9% | 1.6% | 4% | 26 ms | 54 MiB |
-| 30 s true-stereo reverb | 1.6% | 2.8% | 9% | 85 ms | 87 MiB |
-| 60 s stereo reverb | 1.4% | 2.6% | 8% | 53 ms | 109 MiB |
+| Filter | Share of one core | Memory | In the project |
+| --- | ---: | ---: | ---: |
+| Stereo room correction (1.4 s) | 0.28% | Under 10 MiB | 0.5 MiB |
+| 2→6 crossover (1.4 s per output) | 0.60% | Under 10 MiB | 1.5 MiB |
+| 30 s stereo reverb | 0.54% | 55 MiB | 11 MiB |
 
-Since these measurements, Convolver sums reverbs of 10 s and more in larger
-blocks, which cost 16 to 47% less of a core on the Linux and Windows test
-machines at 96 kHz; the slowest buffers of a 10 s reverb take a little
-longer, still well within their time.
-
-Your computer, host and other plug-ins differ, so treat these as a guide.
-[Limits](limits.md#filter-length-channels-and-processor-load)
-gives 96 kHz, the larger multichannel filters and what does not fit, and
-the [measurements](../develop/fft-measurements.md#again-at-02217-with-pffft)
-give every figure.
+[What one plug-in can handle](supported-workloads.md) gives twelve filters at
+48 and 96 kHz, on four named machines, and how they were measured.
 
 ## What to expect
 
@@ -207,8 +190,8 @@ playing for hours with the window closed. Convolver is built for that:
   REW or Audiolense wrote, with its routing, gains and per-driver delays, up
   to 16 inputs and 16 outputs in VST3 and the Audio Unit. In tests up to
   8 channels, a correction or crossover with a 1.4-second filter per output
-  took at most 2% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
-  ([processor load](limits.md#filter-length-channels-and-processor-load)).
+  took under 3% of one core at 48 kHz (under 6% at 96 kHz), with no added delay
+  ([processor load](supported-workloads.md)).
   The window (in the Audio Unit, and in VST3 on macOS and Windows; the
   VST3 window on Linux is a [smaller one](plugin-window.md#on-linux)) shows
   the filter that plays, its rate and channels, and which
