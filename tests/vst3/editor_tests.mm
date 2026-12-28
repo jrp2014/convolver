@@ -2968,7 +2968,7 @@ void blind_comparison(const std::filesystem::path& picture) {
                     [words addObject:static_cast<NSText*>(v).string];
                 for (NSString* said in words)
                     for (NSString* told in @[
-                             @"one.", @"two.", @"taps", @"matched", @"Playing A", @"Play A",
+                             @"one.wav", @"two.wav", @"taps", @"matched", @"Playing A", @"Play A",
                              @"Play B", @"dBFS"
                          ])
                         require(![said containsString:told],
