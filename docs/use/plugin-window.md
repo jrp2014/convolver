@@ -799,7 +799,13 @@ says what a filter does. The LV2 plug-in has no window.
   open loads and plays there.
 - **The top line** has **Choose Filter…**, the filter's name (shortened
   in the middle where it does not fit, and whole in its tooltip), the
-  status word and **Bypass**. Under it are the filter's description
+  status and **Bypass**. The status is a symbol and a word, as on macOS:
+  a green tick for Active, a red cross for Load failed, a warning sign for
+  Silent, an Audio fault and Active with a problem of its own, a clock for Waiting for host and Mismatch, a
+  pause sign for Bypassed and a broken ring for No filter. A symbol is
+  orange where something needs attention. The colours suit a light or a
+  dark desktop, and the word is in the ordinary text colour. Under the top
+  line are the filter's description
   (`2 in → 2 out · 48000 Hz · 1.37 s long`) and, when there is a
   problem, its headline in bold with what still plays, the reason and the
   fix, as in the problems area above. A long explanation scrolls, and the

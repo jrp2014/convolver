@@ -10,6 +10,7 @@
 // copy and is loaded into this process only, never the host's.
 #include "../embed_x11.hpp"
 #include "../face.hpp"
+#include "../mark.hpp"
 #include <X11/Xlib-xcb.h>
 #include <algorithm>
 #include <chrono>
@@ -93,6 +94,7 @@ struct Face {
     GtkWidget* window = nullptr;
     GtkWidget* choose = nullptr;
     GtkWidget* filter = nullptr;
+    GtkWidget* mark = nullptr; // The status's symbol, in front of its word.
     GtkWidget* status = nullptr;
     GtkWidget* bypass = nullptr;
     GtkWidget* details = nullptr;        // The description, a problem and its explanation.
@@ -458,6 +460,74 @@ void show_comparison(Face& face, const Shown& all) {
     }
 }
 
+// The status's symbol in its colour (mark.hpp).
+void draw_mark(GtkDrawingArea* area, cairo_t* cairo, int width, int height, gpointer data) {
+    const auto& shown = static_cast<const Face*>(data)->session->shown();
+    const auto shape = convolver::window::mark_shape(shown.mark);
+    GtkStyleContext* style = gtk_widget_get_style_context(GTK_WIDGET(area));
+    const auto parts = [](const GdkRGBA& c) {
+        return convolver::window::Colour{c.red, c.green, c.blue};
+    };
+    GdkRGBA text{}, behind{};
+    gtk_style_context_get_color(style, &text);
+    // GTK's themes name the window's background; for one that does not, the
+    // far end from its text.
+    if (!gtk_style_context_lookup_color(style, "theme_bg_color", &behind)) {
+        const bool dark = convolver::window::contrast(parts(text), {0, 0, 0}) >
+                          convolver::window::contrast(parts(text), {1, 1, 1});
+        behind = dark ? GdkRGBA{0, 0, 0, 1} : GdkRGBA{1, 1, 1, 1};
+    }
+    const auto background = parts(behind);
+    const auto colour = convolver::window::mark_colour(shown.tone, parts(text), background);
+    const auto paint = [cairo](const convolver::window::Colour& c) {
+        cairo_set_source_rgb(cairo, c.red, c.green, c.blue);
+    };
+    const auto through = [cairo](const std::vector<convolver::window::Point>& points) {
+        for (const auto& point : points)
+            cairo_line_to(cairo, point.x, point.y);
+    };
+    const int side = std::min(width, height);
+    cairo_translate(cairo, (width - side) / 2.0, (height - side) / 2.0);
+    cairo_scale(cairo, side, side);
+    cairo_set_line_width(cairo, convolver::window::mark_line);
+    cairo_set_line_cap(cairo, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cairo, CAIRO_LINE_JOIN_ROUND);
+    paint(colour);
+    if (shape.circle > 0)
+        cairo_arc(cairo, 0.5, 0.5, shape.circle, 0, 2 * G_PI);
+    else
+        through(shape.corners);
+    cairo_close_path(cairo);
+    if (shape.filled) {
+        cairo_fill(cairo);
+        paint(background);
+    } else {
+        cairo_stroke(cairo);
+    }
+    for (const auto& stroke : shape.strokes) {
+        through(stroke);
+        cairo_stroke(cairo);
+    }
+}
+
+// The symbol, a little larger than the word's letters, and the word.
+void show_status(Face& face, const Shown& shown) {
+    gtk_label_set_text(GTK_LABEL(face.status), valid(shown.status).c_str());
+    const std::string help = valid(shown.status_help);
+    tell(face.status, help);
+    // One tooltip over both; a screen reader is offered the word alone.
+    gtk_widget_set_tooltip_text(face.mark, help.empty() ? nullptr : help.c_str());
+    PangoContext* context = gtk_widget_get_pango_context(face.status);
+    const PangoFontDescription* font = pango_context_get_font_description(context);
+    double size = pango_font_description_get_size(font) / static_cast<double>(PANGO_SCALE);
+    if (!pango_font_description_get_size_is_absolute(font))
+        size *= text_scale() * 96 / 72;
+    const int side = static_cast<int>(std::lround(size * 1.2));
+    gtk_widget_set_size_request(face.mark, side, side);
+    gtk_widget_set_visible(face.mark, !convolver::window::mark_shape(shown.mark).empty());
+    gtk_widget_queue_draw(face.mark);
+}
+
 void refresh(Face& face) {
     const Shown& shown = face.session->shown();
     // The filter's name on one line, as it is. One that does not fit is
@@ -467,8 +537,7 @@ void refresh(Face& face) {
     const std::string filter = valid(shown.filter);
     gtk_label_set_text(GTK_LABEL(face.filter), filter.c_str());
     tell(face.filter, filter);
-    gtk_label_set_text(GTK_LABEL(face.status), valid(shown.status).c_str());
-    tell(face.status, valid(shown.status_help));
+    show_status(face, shown);
     face.showing = true;
     gtk_check_button_set_active(GTK_CHECK_BUTTON(face.bypass), shown.bypass);
     face.showing = false;
@@ -1142,7 +1211,15 @@ void build(Face& face) {
     // keyboard stops Tab at the control before it, in GTK 4.14).
     gtk_label_set_selectable(GTK_LABEL(face.filter), TRUE);
     gtk_widget_set_hexpand(face.filter, TRUE);
-    face.status = line(false);
+    face.mark = GTK_WIDGET(g_object_new(GTK_TYPE_DRAWING_AREA, "accessible-role",
+                                        GTK_ACCESSIBLE_ROLE_PRESENTATION, nullptr));
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(face.mark), draw_mark, &face, nullptr);
+    gtk_widget_set_valign(face.mark, GTK_ALIGN_CENTER);
+    face.status = line(true);
+    GtkWidget* status = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+    gtk_box_append(GTK_BOX(status), face.mark);
+    gtk_box_append(GTK_BOX(status), face.status);
+    gtk_widget_set_margin_end(status, spacing); // So that the word is not read as Bypass's.
     face.bypass = gtk_check_button_new_with_label("Bypass");
     // EDGE-4: the filter menu, on a button of its own: Choose Filter… stays
     // one click.
@@ -1151,7 +1228,7 @@ void build(Face& face) {
     gtk_box_append(GTK_BOX(top), face.choose);
     gtk_box_append(GTK_BOX(top), face.more);
     gtk_box_append(GTK_BOX(top), face.filter);
-    gtk_box_append(GTK_BOX(top), face.status);
+    gtk_box_append(GTK_BOX(top), status);
     gtk_box_append(GTK_BOX(top), face.bypass);
 
     face.details = gtk_text_view_new();
