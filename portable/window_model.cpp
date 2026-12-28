@@ -547,7 +547,11 @@ std::string watch_note(const std::string& path, const std::vector<std::string>& 
                        bool watching) {
     if (!watching || path.empty())
         return {};
-    if (!files.empty() && std::ranges::find(files, path) == files.end())
+    // A pair or a folder is none of its files. By name, as a file's folder can
+    // be spelled in two ways (a short name on Windows, a link).
+    if (!files.empty() && std::ranges::none_of(files, [name = file_name(path)](const auto& file) {
+            return file_name(file) == name;
+        }))
         return "Reloads when its files change.";
     return "Reloads when " + file_name(path) + " changes.";
 }

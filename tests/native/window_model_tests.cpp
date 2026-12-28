@@ -876,6 +876,15 @@ void watch_note_tests() {
             "long watch note");
     require(watch_note("/filters/room.cfg", {}, false).empty() && watch_note("", {}, true).empty(),
             "no watch note");
+    // EDGE-19: a pair and a folder have files of their own; a file's folder
+    // can be spelled in another way there (a short name on Windows, a link).
+    require(watch_note("/short~1/room.wav", {"/short folder/room.wav"}, true) ==
+                    "Reloads when room.wav changes." &&
+                watch_note("/irs/Hall L.wav + Hall R.wav", {"/irs/Hall L.wav", "/irs/Hall R.wav"},
+                           true) == "Reloads when its files change." &&
+                watch_note("/irs/Hall", {"/irs/Hall/44k.wav", "/irs/Hall/48k.wav"}, true) ==
+                    "Reloads when its files change.",
+            "watch note of a file, a pair and a folder");
 }
 
 // PLUG-73: what both windows take from the model rather than writing
