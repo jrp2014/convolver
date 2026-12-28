@@ -126,7 +126,8 @@ the [faster-rebuild options](docs/develop/build.md#faster-rebuilds). The configu
   push. It formats the C++ and Python, and lint CI fails on any
   difference; it also runs the [lint checks](CONTRIBUTING.md#lint-checks), the
   [repository rules](docs/develop/workflow.md#automated-checks) included.
-  Changed portable C++ sources must also pass clang-tidy
+  Changed portable C++ sources, and the plug-in sources Linux compiles,
+  must also pass clang-tidy
   ([formatting and analysis](CONTRIBUTING.md#formatting-and-analysis)).
 - Do not claim something builds or passes unless you ran it.
 
