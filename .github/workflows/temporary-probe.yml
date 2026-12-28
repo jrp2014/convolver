@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Temporary (EDGE-19): how the real folder dialog takes a typed path.
+---
+name: Temporary probe
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches: [claude/project-thread-6b7916]
+    paths: [.github/workflows/temporary-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          base64 -d <<'P' | gunzip > p.cpp
+          H4sICOSfMmsCA3AuY3BwALVWbW+bSBD+7l8xpZK7OLRy0l7by1vlAE5RsIkMqXtKIgubTbwXzFqwjptr899vdhds7EujnnRXKRWM
+          Z555f4aXLJuki4TC4ZJlCV8Wb6bHjZcrYTHl4z9Zkm5JRc6y27qEcZTReFaXTQqRpGx83ChELNgEWCZgxhNqAb7dFQdQylFtf3+p
+          MUE8zGliQRbP6Erhwg/6p/IPxvQ2zg4adcPSbkEmPCvEBlgTlub3DS10esNzIMvJNM5HAib7qAIF7BzBBA5hd+8jfAL5G5mYsA+v
+          Pr06gJyKRZ5J08fGkxHTb4J8HvYdmKK3Cnl8+dvu3jUcwffHAwhplvRoUcS3dEimFgx7o1M3ityvkQWoZgHxzzuDTs8cmyt/45o/
+          hX6D/dF+EvSjHijiZ4s0nYv8ANxsMbOnLE2GupEEy3h5rS2WFmgPkJrw+hhOgsCHdbB3lx+rUE+psNO4KPrYgCFBuzsLPmJU7AZI
+          PW1yZ8LREfiGmzBhQLMJXqEdf2EFG6eULE0TXbRUAC0zRfzlKrluxw9dTLB6jwYX8nVdiCZdV4JuV2KM/flvCyGzU31cmm9yVWjf
+          6CRJjj3bB8OCtkq2/T8kdM9ZAnbH90869plaDIVvwYXXj/T/o/NoYIEzDAYOBtAA/KezryWtpDLxaIpruMpcdnOR5zQTWu4lxPwX
+          U7H7/rmx2H3/k7l4Iefi5du9Dx/aBvz4AS+eGo2NQj1f1FoVE1OnKt2+SCqUmkwxhKmJAsEw7ghravNFJt6/I6X1amZUqxMsSYwv
+          cqwqfJXShC8EHB6CAYAjjg/baPC6dKSUxvwbXBlKkVDkkYUeKWpKKjEynlHDVJpXBsRipRqvVeMnVJWSCgdJJF1n+tNYjuH3dluN
+          6jmS8op2EkU7dtDrdeR4eY7d6duuL2e7Krgcy1Uh6WZxd3Y0aa8UJJOrpZAdVr/Jt11zk+yo8hpWZNdet1IR/ZvJCMeGmGXVaVrQ
+          DfC9X4bzDeNnIG9/GURena2Q6kDvtoCwBU566wk6k9X1nOAMJ+kEi+x79pkCbtdjer4dwZlWf2yoOxmzjOCDpa5RqwX31errYPRE
+          xIIzcn+5e40t1OdP8gXQe5o/bOnsXZehVNs9pTlVN0ovt2YJh+V0Inj+MCTqLkml0k7WBuRi++xenr2c85lxoO915aviAGUGO6h8
+          dZXHghZXOPI7+qgrMBvJSNCaN/K8vWFWbbEqysOU/4GyMVM1Te2TexkTLE7ZX9T9RsofLbADr+9Fow6OQNRz+1H0eeB2HNcpzbwu
+          S2kwp5mDpvy2BTf1W2NzHYSHxY+zCSW2H3rOaNNmFQk680M7+jry+ueDwMYZHHxxkds9NPG2bYg8Da2W2bwpI1EXADi6b+NnzOtj
+          bFswFwz7TprcVKJwLeLwA7pBOOoGA9vter4b/hFGbq+Unneiz70LFHz1wqiS4dR2A99xB2HpUSNGTCBn+4Y95RzHuMvThObAb2Cg
+          W7PyfHeyEIJnfjymKer7PE6qpVQwM5qvy47boeZUfw1WxDxwwws/glxyM4JO+ZJsdrH+NXfLBeohXYopvhrrhQ0vbNt1sYckVx8h
+          XjilaSoXtQWs3j5dxQEtFqkgTYapnA/DaADzuhJTSg4r5mn8IA8gCb1Tpz8qiypLaUFzjsY6oAWRz49P3JEyO7XCitfVkzoeemeV
+          UD9K6b4WSFilFN8IrPwvnKJZYWk1TcxKNpdfM9ivrXvy2PgbzTJxQgMMAAA=
+          P
+          g++ -std=c++20 p.cpp -static -lole32 -luuid -lshell32 -o p.exe
+          for mode in 0 1 2 3 4; do echo "MODE $mode"; ./p.exe $mode 500; done
+          echo "MODE 0 fast"; ./p.exe 0 50 | tail -3
+          echo "MODE 1 fast"; ./p.exe 1 50 | tail -3
