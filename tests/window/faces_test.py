@@ -2002,6 +2002,26 @@ def check(args, env, scratch, notes, host_libraries):
             lambda: 690 <= screen.along(width_slider) <= 710,
             lambda: f"Width's slider at 140%: {screen.along(width_slider)}",
         )
+        # What is selected in a box to type over stays selected while the
+        # host changes that setting, or another one.
+        enter(width_box, '140')
+        for command, box, shows, typed in (
+            ('set mix 40', mix_box, 40, '130'),
+            ('set width 60', width_box, 60, '140'),
+        ):
+            xdo('key', 'ctrl+a')
+            time.sleep(0.2)
+            one.done(command, 'host-set ')
+            wait_for(lambda box=box, shows=shows: says(box, shows), f'the box to show what "{command}" set')
+            xdo('type', '--', typed)
+            xdo('key', 'Return')
+            wait_for(
+                lambda typed=typed: float(one.state('width')) == float(typed),
+                lambda command=command, typed=typed: (
+                    f'{typed} typed over what was selected before "{command}": {one.last("state ")}'
+                ),
+            )
+        one.done('set mix 100', 'host-set ')
         left, upper, across, height = pixels(width_slider)
         xdo('mousemove', str(left + across // 4), str(upper + height // 2), 'keydown', 'ctrl', 'click', '1')
         xdo('keyup', 'ctrl', 'mousemove', '5', '5')

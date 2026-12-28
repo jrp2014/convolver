@@ -290,9 +290,19 @@ void show_slider(Face& face, Row& row, const convolver::window::Slider& shown) {
     gtk_editable_set_editable(GTK_EDITABLE(row.box), shown.takes);
     // Text the user is typing stays until it is entered or left.
     if (!row.typed || !shown.takes) {
-        face.showing = true;
-        gtk_editable_set_text(GTK_EDITABLE(row.box), valid(shown.text).c_str());
-        face.showing = false;
+        // What was selected to type over stays selected, whatever comes.
+        auto* const box = GTK_EDITABLE(row.box);
+        const std::string was = gtk_editable_get_text(box), now = valid(shown.text);
+        if (now != was) {
+            int from = 0, to = 0;
+            const bool all = gtk_editable_get_selection_bounds(box, &from, &to) &&
+                             to - from == g_utf8_strlen(was.c_str(), -1);
+            face.showing = true;
+            gtk_editable_set_text(box, now.c_str());
+            face.showing = false;
+            if (all)
+                gtk_editable_select_region(box, 0, -1);
+        }
         row.typed = false;
     }
     if (!row.low)

@@ -84,7 +84,9 @@ std::optional<double> pink_level_db(const Configuration& c, bool validated) {
     // overlap by a quarter, where the squares of their tapers sum to one: a
     // response of up to half a frame is measured whole, and in a longer one
     // only the interference between taps a good part of a frame apart is lost.
-    // Its ripples are so close together that the weights take them in equally.
+    // Its ripples are so close together that the weights take them in equally,
+    // but for a pure tone of seconds within 1 Hz of the band's edge, which is
+    // counted partly in.
     const auto size = std::bit_ceil(static_cast<std::size_t>(c.sample_rate));
     const auto taper = size / 4, step = size - taper;
     std::vector<double> rise(taper);

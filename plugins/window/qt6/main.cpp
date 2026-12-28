@@ -1056,7 +1056,15 @@ class Window final : public QWidget {
         row.box->setReadOnly(!shown.takes);
         // Text the user is typing stays until it is entered or left.
         if (!(row.box->hasFocus() && row.box->isModified()) || !shown.takes) {
-            row.box->setText(text(shown.text));
+            // What was selected to type over stays selected, whatever comes.
+            const auto now = text(shown.text);
+            if (now != row.box->text()) {
+                const bool all = row.box->hasSelectedText() &&
+                                 row.box->selectedText().size() == row.box->text().size();
+                row.box->setText(now);
+                if (all)
+                    row.box->selectAll();
+            }
             row.box->setModified(false);
         }
         if (!row.low)
