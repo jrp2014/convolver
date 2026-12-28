@@ -60,16 +60,16 @@ std::vector<std::string> gain_rule_texts();
 
 // The note a window shows under Gain after Manual was chosen in it, or after
 // a comparison that ended there set Gain. It goes
-// when Gain, Gain mode or the filter changes, and with the window; it is
+// when Gain, Gain mode, Match loudness or the filter changes, and with the window; it is
 // never saved.
 class ManualGainNote {
   public:
     // What the window has just read: the filter's request
     // (HostWindowFacts::filter_request), the mode that gained
-    // `played_db` (HostWindowFacts::manual_gain_db), and the host's Gain mode and Gain parameters
-    // (NaN when they cannot be read).
+    // `played_db` (HostWindowFacts::manual_gain_db), and the host's Gain mode, Gain
+    // (NaN when they cannot be read) and Match loudness parameters.
     void read(std::uint64_t filter, GainMode reported, const std::optional<double>& played_db,
-              double mode, double gain_db);
+              double mode, double gain_db, bool match_loudness);
     // The user chose Manual: what to do, from the values read last. The
     // note shows from now on, for the mode and Gain that result.
     ManualGain choose();
@@ -92,6 +92,7 @@ class ManualGainNote {
     struct Shown {
         std::uint64_t filter = 0;
         double mode = 0, gain_db = 0;
+        bool match_loudness = false;
     };
     Shown now_{};
     Shown for_{};                 // What the note is about.

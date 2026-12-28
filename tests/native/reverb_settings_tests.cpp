@@ -297,16 +297,19 @@ void match_from_the_window() {
 void match_note_under_gain() {
     const auto ticked = [](GainMode mode, double gain, std::optional<double> match, bool on) {
         ManualGainNote note;
-        note.read(3, mode, -31., static_cast<double>(mode), gain);
+        note.read(3, mode, -31., static_cast<double>(mode), gain, !on);
         const auto chosen = note.match_loudness(match, on);
         require(!chosen.refused && chosen.note == note.text() &&
                     chosen.gain_db.has_value() == !chosen.note.empty(),
                 "a note without a change, or a change without one");
         if (chosen.gain_db) {
-            note.read(3, GainMode::set, {}, 0, *chosen.gain_db);
+            note.read(3, GainMode::set, {}, 0, *chosen.gain_db, on);
             require(note.text() == chosen.note, "the note went with its own change");
-            note.read(3, GainMode::set, {}, 0, *chosen.gain_db + 1);
-            require(note.text().empty(), "the note outlived another Gain");
+            auto other = note;
+            other.read(3, GainMode::set, {}, 0, *chosen.gain_db + 1, on);
+            require(other.text().empty(), "the note outlived another Gain");
+            note.read(3, GainMode::set, {}, 0, *chosen.gain_db, !on);
+            require(note.text().empty(), "the note outlived the setting");
         }
         return chosen;
     };

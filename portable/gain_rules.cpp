@@ -142,12 +142,14 @@ std::vector<std::string> gain_rule_texts() {
 }
 
 void ManualGainNote::read(std::uint64_t filter, GainMode reported,
-                          const std::optional<double>& played_db, double mode, double gain_db) {
-    now_ = {filter, mode, gain_db};
+                          const std::optional<double>& played_db, double mode, double gain_db,
+                          bool match_loudness) {
+    now_ = {filter, mode, gain_db, match_loudness};
     reported_ = reported;
     played_db_ = played_db;
-    if (!note_.empty() && !(now_.filter == for_.filter && now_.mode == for_.mode &&
-                            same_gain(now_.gain_db, for_.gain_db)))
+    if (!note_.empty() &&
+        !(now_.filter == for_.filter && now_.mode == for_.mode &&
+          now_.match_loudness == for_.match_loudness && same_gain(now_.gain_db, for_.gain_db)))
         note_.clear();
     const auto before = std::exchange(before_, std::nullopt);
     if (before && std::isfinite(gain_db) && std::isfinite(before->gain_db) &&
@@ -189,7 +191,7 @@ ManualGain ManualGainNote::match_loudness(const std::optional<double>& match_db,
                      : unmatched_note(after.gain_db, after.gain_db - before.gain_db - *match_db,
                                       before.gain_db);
     note_ = chosen.note;
-    for_ = {now_.filter, static_cast<double>(after.gain_mode), after.gain_db};
+    for_ = {now_.filter, static_cast<double>(after.gain_mode), after.gain_db, on};
     return chosen;
 }
 

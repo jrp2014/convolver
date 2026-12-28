@@ -593,7 +593,10 @@ NSStackView* words_under(NSArray<NSString*>* words) {
     _gainPending = display == GainDisplay::pending;
     if (joined_ != NSNotFound)
         manualNote_.read(report.filter_request, report.reported_gain_mode, report.manual_gain_db,
-                         choice, settings_[joined_ - 1].readValue());
+                         choice, settings_[joined_ - 1].readValue(),
+                         _matchButton &&
+                             settings_[static_cast<NSUInteger>(_matchButton.tag)].readValue() >=
+                                 0.5);
     gainNote_ = !manualNote_.text().empty() ? @(manualNote_.text().c_str())
                 // EDGE-14: in Manual, what Match loudness adds first.
                 : display == GainDisplay::automatic ||

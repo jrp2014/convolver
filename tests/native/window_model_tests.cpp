@@ -945,28 +945,28 @@ void manual_gain_tests() {
     ManualGainNote note;
     const auto choose = [&](std::optional<double> played) {
         note = {};
-        note.read(7, safe, played, 2, -6);
+        note.read(7, safe, played, 2, -6, false);
         return note.choose();
     };
     require(choose(-35.5).gain_db == -35.5 && !note.text().empty(), "Manual taken");
-    note.read(7, GainMode::set, std::nullopt, 0, -35.4999);
+    note.read(7, GainMode::set, std::nullopt, 0, -35.4999, false);
     require(!note.text().empty(), "the same Gain, as a host hands it back");
-    note.read(7, GainMode::set, std::nullopt, 0, -35.4);
+    note.read(7, GainMode::set, std::nullopt, 0, -35.4, false);
     require(note.text().empty(), "Gain changed");
     choose(-35.5);
-    note.read(8, GainMode::set, std::nullopt, 0, -35.5);
+    note.read(8, GainMode::set, std::nullopt, 0, -35.5, false);
     require(note.text().empty(), "the filter changed");
     choose(-35.5);
-    note.read(7, safe, -35.5, 2, -35.5);
+    note.read(7, safe, -35.5, 2, -35.5, false);
     require(note.text().empty(), "the mode changed");
     require(choose(-106).refused, "Manual refused");
-    note.read(7, safe, -106.0, 2, -6);
+    note.read(7, safe, -106.0, 2, -6, false);
     require(note.text().find("Still Clip-safe") == 0, "the refusal's note stays with the mode");
-    note.read(7, estimate, -30.0, 1, -6);
+    note.read(7, estimate, -30.0, 1, -6, false);
     require(note.text().empty(), "the refusal's note goes with the mode");
     // A report that still gives another mode's figure is not the gain that
     // plays.
-    note.read(7, safe, -35.5, 1, -6);
+    note.read(7, safe, -35.5, 1, -6, false);
     require(kept(note.choose()) && note.text().empty(), "a figure not of the mode shown");
 }
 
