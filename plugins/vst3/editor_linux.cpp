@@ -227,6 +227,7 @@ class Editor final : public EditorView, public Linux::IEventHandler, public Linu
         // load asked for in the window that the next summary is to say.
         window::Said reader;
         std::optional<bool> loaded;
+        bool loaded_beside = false; // It was a file to compare with.
         // EDGE-20: the question or notice about the speakers.
         window::Asking asking;
         // PLUG-119: the note beside Gain mode after Manual was chosen in
@@ -923,7 +924,10 @@ void Editor::send_summary() {
     summary.refused = o.refused;
     // What a screen reader is to say of this report, and of a load asked
     // for in the window that has just finished.
-    o.reader.next(report ? &*report : nullptr, std::exchange(o.loaded, std::nullopt));
+    const auto loaded = std::exchange(o.loaded, std::nullopt);
+    if (o.loaded_beside && loaded == true)
+        o.reader.also(o.comparison_note.text()); // What to do with the two.
+    o.reader.next(report ? &*report : nullptr, loaded, o.loaded_beside);
     summary.said = o.reader.words();
     summary.said_count = o.reader.count();
     o.gain_takes = summary.gain.takes;
@@ -1047,6 +1051,7 @@ void Editor::handle(const window::Message& message) {
         if (!opening_)
             return;
         o.loaded = loaded;
+        o.loaded_beside = message.kind == Kind::load_beside;
         return send_summary();
     }
     case Kind::set_bypass: {

@@ -1942,14 +1942,20 @@ void late_choice(bool refreshed) {
 // The host closes its window without removing the view. The choice is
 // already in the socket and the host services it before the X11 handler.
 // Even a quick hide and show must retire the old dialog's request.
-void hidden_choice(bool reopen) {
+// `beside`: the choice is of a filter to compare with (EDGE-4).
+void hidden_choice(bool reopen, bool beside = false) {
     Files files;
     PlugIn plug;
+    const fs::path first = files.folder / "first.wav";
+    fs::copy_file(files.good, first);
+    if (beside)
+        require(plug.c.load_file(first.string()), "the filter that plays");
+    const std::string load = beside ? "beside " : "load ";
     Host host;
     HostWindow window;
     const auto turn = [&] { host.turn(); };
-    Scripted script("hello\nshown\nexpect summary\nload " + files.good.string() +
-                    "\nnote queued\nexpect summary\ngate again\nload " + files.good.string() +
+    Scripted script("hello\nshown\nexpect summary\n" + load + files.good.string() +
+                    "\nnote queued\nexpect summary\ngate again\n" + load + files.good.string() +
                     "\nnote fresh\n");
     IPlugView* view = open(plug, host);
     const auto before = saved(plug);
@@ -1975,7 +1981,12 @@ void hidden_choice(bool reopen) {
     HostWindow docked;
     window.dock(docked);
     host.events.back().first->onFDIsSet(host.events.back().second);
-    require(filter_of(plug) == "room one.wav", "docking discarded a fresh choice after reopening");
+    if (beside)
+        require(plug.c.report()->comparison.sides[1].title == "room one.wav",
+                "docking discarded a fresh choice to compare with");
+    else
+        require(filter_of(plug) == "room one.wav",
+                "docking discarded a fresh choice after reopening");
     shut(view, host);
     convolver::forget_recent_files();
 }
@@ -3207,6 +3218,8 @@ void compared() {
          "levels=1 timing=-",
          "a pair");
     line("description ", "Click A or B to hear it.", "a second filter's note");
+    require(script.last("settings ").ends_with(" says=Loaded quiet.wav. Click A or B to hear it."),
+            "what is said of a second filter: " + script.last("settings "));
     line("menu ",
          "Replace This Filter…|Compare With Another Filter…|Compare With No Filter|Rename A…|"
          "Mark A as Uncorrected Reference|Remove A · room one.wav|Remove B · quiet.wav",
@@ -3248,6 +3261,31 @@ void compared() {
          "after a removal");
     reach("put-back");
     require(plug.c.report()->comparison.active, "Put Back");
+    shut(view, host);
+}
+
+// A filter removed leaves the other as loud as it was compared, which sets
+// Gain: the note beside Gain mode says so, and what it was.
+void compared_ends() {
+    const Files files;
+    PlugIn plug;
+    Host host;
+    const auto turn = [&] { host.turn(); };
+    const fs::path half = files.folder / "half.cfg";
+    std::ofstream(half) << "48000 2 2 0\n0 0\n0 0\n"
+                        << files.good.string() << "\n0\n0.5\n0.0\n"
+                        << files.good.string() << "\n1\n1.5\n1.0\n";
+    require(plug.c.load_file(files.good.string()), "the first filter");
+    require(plug.c.load_file(half.string(), false, true), "one to compare with");
+    Scripted script("hello\nshown\nexpect summary\ncompared Play\nact item 6\ncompared none\n"
+                    "until the level you compared at\nnote removed\n");
+    IPlugView* view = open(plug, host);
+    require(view->attached(parent(), kPlatformTypeX11EmbedWindowID) == kResultOk, "attached");
+    script.wait_for("noted removed", 1, turn);
+    require(script.last("settings ")
+                    .find("Gain is −6.0 dB, the level you compared at. It was "
+                          "0.0 dB.") != std::string::npos,
+            "the note of a comparison that ended: " + script.last("settings "));
     shut(view, host);
 }
 
@@ -3298,6 +3336,32 @@ void compared_asks() {
     require(script.last("speakers ").ends_with(" yes= no= asks=2") &&
                 plug.c.report()->comparison.own_offset_db,
             "Cancel, and a late answer: " + script.last("speakers "));
+    // What is done is only what the question said: it is asked again once its
+    // figure is another, and goes once its filter has.
+    auto report = plug.c.report();
+    convolver::ComparisonEdit clear;
+    clear.kind = convolver::ComparisonEdit::Kind::clear_matching;
+    clear.filters = report->comparison.filters;
+    convolver::window::Asking asking;
+    const auto shows = [&] {
+        convolver::window::Summary summary;
+        asking.show(&*report, summary);
+        return summary;
+    };
+    using Press = convolver::window::Press;
+    require(asking.asks_first(clear, &*report), "a question of its own");
+    const auto first = shows();
+    *report->comparison.own_offset_db -= 1;
+    require(!asking.pressed({Press::What::yes, first.speakers.asks}, &*report).filters,
+            "an answer to another figure was taken");
+    const auto second = shows();
+    require(second.speakers.no == "Cancel" && second.speakers.asks != first.speakers.asks &&
+                second.plays != first.plays,
+            "the new figure was not asked about: " + second.plays);
+    ++report->comparison.filters;
+    require(shows().speakers.no.empty(), "a question outlived its filter");
+    --report->comparison.filters;
+    require(shows().speakers.no.empty(), "a question that had gone came back");
     at("yes");
     require(!plug.c.report()->comparison.own_offset_db, "Clear Matching did not clear it");
 
@@ -3519,6 +3583,8 @@ const std::map<std::string, void (*)()> cases{
     {"late-choice-refreshed", [] { late_choice(true); }},
     {"hidden-choice", [] { hidden_choice(false); }},
     {"reopened-choice", [] { hidden_choice(true); }},
+    {"hidden-choice-beside", [] { hidden_choice(false, true); }},
+    {"reopened-choice-beside", [] { hidden_choice(true, true); }},
     {"late-bypass", late_bypass},
     {"settings", settings},
     {"says", says},
@@ -3527,6 +3593,7 @@ const std::map<std::string, void (*)()> cases{
     {"press-removes-view", press_removes_view},
     {"compared", compared},
     {"compared-asks", compared_asks},
+    {"compared-ends", compared_ends},
     {"edit-ends-with-program", [] { edit_ends(0); }},
     {"edit-ends-with-view", [] { edit_ends(1); }},
     {"edit-ends-when-hidden", [] { edit_ends(2); }},

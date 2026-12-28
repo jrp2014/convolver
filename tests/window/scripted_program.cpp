@@ -9,10 +9,18 @@
 // "settings ..." with the playback settings and "speakers ..." with the
 // speakers' rows. Commands:
 //   hello [version]   say hello (this build's version, or another)
-//   shown [W H]       say the window is shown and the size it needs (560 500)
+//   shown [W H]       say the window is shown and the size it needs (560 540)
 //   closed            say the host closed its window
 //   load PATH         ask for a filter file, under the request number of the
 //                     last summary this program has read (0 before any)
+//   beside PATH       ask for a filter file to compare with, the same way
+//   act play 0|1, act levels|timing on|off, act item N [TEXT]
+//                     what the user did to the filters compared, as the last
+//                     summary offers it: a side's Play button, a box, or an
+//                     item of the filter menu, with a name typed for it
+//   keep              remember what the last summary offers
+//   act-kept ...      as act, with what "keep" remembered
+//   compared TEXT     read until the "compared" line holds this text
 //   bypass 0|1        set Bypass, under that number
 //   edit SETTING ACTION [VALUE]
 //                     what the user did to a playback setting, under that
@@ -138,8 +146,14 @@ void describe(const Filters& f) {
         line = "compared " + side(c.sides[0]) + '|' + side(c.sides[1]) +
                " levels=" + box(c.levels) + " timing=" + box(c.timing);
     }
-    for (const auto& item : f.menu.items)
-        menu += (menu.size() > 5 ? "|" : "") + std::string(item.enabled ? "" : "!") + item.title;
+    // Appended piece by piece: GCC 12 warns wrongly of "|" + a temporary.
+    for (const auto& item : f.menu.items) {
+        if (menu.size() > 5)
+            menu += '|';
+        if (!item.enabled)
+            menu += '!';
+        menu += item.title;
+    }
     if (line != compared_line)
         note(line);
     compared_line = line;

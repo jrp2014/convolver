@@ -107,7 +107,8 @@ Session::Update Session::read() {
         // (other filters), the project was restored or the window hidden, or
         // the plug-in asks something itself.
         const auto& items = shown_.filter_menu.items;
-        if (summary->request != naming_request_ || !no_.empty() ||
+        const bool asks = !no_.empty() && asks_ != answered_;
+        if (summary->request != naming_request_ || asks ||
             std::none_of(items.begin(), items.end(), [this](const FilterItem& item) {
                 return item.does == FilterItem::Does::name && item.act == naming_;
             }))
@@ -283,10 +284,20 @@ void Session::buttons() {
     s.asks = shown_.naming ? ~named_ : asks_;
 }
 void Session::name(const FilterItem& item) {
-    if (item.does != FilterItem::Does::name || !item.enabled)
+    // (The menu may have been opened before the filters changed.)
+    const auto& items = shown_.filter_menu.items;
+    if (item.does != FilterItem::Does::name || !item.enabled ||
+        std::none_of(items.begin(), items.end(), [&item](const FilterItem& one) {
+            return one.does == item.does && one.act == item.act;
+        }))
         return;
-    if (!no_.empty()) // The plug-in's question is left for this one.
-        pressed(Press::What::no);
+    // The plug-in's question is left for this one. A summary that still has
+    // it may be on its way.
+    if (!no_.empty() && naming_.empty()) {
+        answered_ = asks_;
+        send(socket_, Kind::press, request(request_, press({Press::What::no, asks_})),
+             Wait::for_room);
+    }
     naming_ = item.act;
     naming_request_ = request_;
     ++named_;

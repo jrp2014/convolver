@@ -366,7 +366,7 @@ std::string as_sentences(const std::string& text) {
 }
 } // namespace
 
-void Said::next(const HostReport* report, std::optional<bool> load) {
+void Said::next(const HostReport* report, std::optional<bool> load, bool beside) {
     const view::WindowContent content = view::window_content(report, true, view::Examples::none);
     const auto top = message_of(content);
     const bool opened = opened_;
@@ -380,8 +380,15 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
     const bool noted = !opened && !note.empty() && note != noted_;
     noted_ = note;
     std::string words;
-    if (load && *load && (!top || notice || top->kind == view::TopKind::notice))
-        words = std::string(view::words::loaded) + " " + content.filter_name + ".";
+    if (load && *load && (!top || notice || top->kind == view::TopKind::notice)) {
+        words = view::words::loaded;
+        words += ' ';
+        if (beside && report && report->comparison.active)
+            words += report->comparison.sides[report->comparison.sides[0].plays ? 1 : 0].title;
+        else
+            words += content.filter_name;
+        words += '.';
+    }
     const auto add = [&words](view::TopKind kind, const std::string& text) {
         if (!words.empty())
             words += ' ';

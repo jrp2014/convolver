@@ -631,8 +631,11 @@ class Window final : public QWidget {
         const bool names = session_.shown().naming && what != Press::What::reset;
         if (!names)
             return session_.pressed(what);
-        session_.named(what == Press::What::yes ? std::optional(name_->text().toStdString())
-                                                : std::nullopt);
+        // A name left as it was offered is not sent: the box may hold less
+        // than the filter's own name (its length, bytes that are no text).
+        session_.named(what == Press::What::yes && name_->text() != offered_
+                           ? std::optional(name_->text().toStdString())
+                           : std::nullopt);
         refresh();
     }
     // EDGE-4: under the top line, a row for each of the two filters compared:
@@ -783,11 +786,14 @@ class Window final : public QWidget {
         showing_ = false;
         tell(never_, text(shown.box_help));
         // EDGE-4: a filter's name asked for takes the message's place.
-        const bool fresh = all.naming && naming_->isHidden();
-        if (fresh) {
+        // Rename chosen again leaves what was typed, and has the keyboard.
+        const bool opens = all.naming && naming_->isHidden();
+        const bool fresh = all.naming && shown.asks != asked_;
+        if (opens) {
             asks_->show_name(text(all.filter_menu.asks));
             name_->setAccessibleName(text(all.filter_menu.asks));
             name_->setText(text(all.filter_menu.now));
+            offered_ = name_->text();
             tell(name_, text(all.filter_menu.asks_help));
             name_->setPlaceholderText(text(all.filter_menu.asks_help));
         }
@@ -819,7 +825,8 @@ class Window final : public QWidget {
         explanation_->setVisible(!all.naming && explanation_->says());
         if (fresh) {
             name_->setFocus(Qt::OtherFocusReason);
-            name_->selectAll();
+            if (opens)
+                name_->selectAll();
         } else if (asks && shown.asks != asked_) {
             no_->setFocus(Qt::OtherFocusReason);
         } else if (goes) {
@@ -1055,6 +1062,7 @@ class Window final : public QWidget {
     QWidget* naming_ = nullptr;
     Name* asks_ = nullptr;
     QLineEdit* name_ = nullptr;
+    QString offered_; // The name in the box as it opened.
     Row gain_, mix_;
     Choice gain_mode_, latency_;
     QLabel* mix_low_ = nullptr;

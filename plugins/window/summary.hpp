@@ -91,7 +91,8 @@ class Said {
   public:
     // `report` as the window is told of it now. `load`: a load asked for
     // in this window has just finished, accepted or not; none otherwise.
-    void next(const HostReport* report, std::optional<bool> load);
+    // `beside`: it was to be compared with the filter that plays (EDGE-4).
+    void next(const HostReport* report, std::optional<bool> load, bool beside = false);
     // Something else that happened, said after what next() finds.
     void also(const std::string& text);
     const std::string& words() const noexcept {

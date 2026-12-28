@@ -152,6 +152,7 @@ class Session {
     // a name was asked for.
     std::string yes_, no_;
     std::uint32_t asks_ = 0, named_ = 0;
+    std::optional<std::uint32_t> answered_; // The question that name() answered.
     void buttons();
     void send_act(const Act& act);
     // The slider the user holds, with where the user has it.

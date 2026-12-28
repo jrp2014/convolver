@@ -1142,6 +1142,25 @@ void session_comparison() {
                 got == Message{Kind::press, request(s.request, press({Press::What::no, 3}))} &&
                 session.shown().naming,
             "asking for a name did not leave the plug-in's question");
+    const auto named = asks();
+    s.filter = "a word more";
+    require(tell().content && session.shown().naming && asks() == named,
+            "a summary sent before the question was left ended the name asked for");
+    // Chosen again, the box is asked for again, and nothing is sent.
+    rename();
+    require(asks() != named && nothing(), "a name asked for twice");
+    s.speakers.asks = 4;
+    tell();
+    require(!session.shown().naming && asks() == 4, "a name asked for hid a newer question");
+    s.speakers.yes = s.speakers.no = {};
+    s.speakers.asks = 5;
+    tell();
+    // From a menu opened before the filters changed.
+    const auto old = session.shown().filter_menu.items[1];
+    s.filter_menu.items[1].act = "nameC";
+    tell();
+    session.name(old);
+    require(!session.shown().naming && nothing(), "a name was asked for of a filter that had gone");
     ::close(ends[0]);
     ::close(ends[1]);
 }

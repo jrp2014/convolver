@@ -2084,7 +2084,7 @@ def check(args, env, scratch, notes, host_libraries):
             wait_for(lambda: set(root_children(env)) - windows, 'the filter menu on the screen')
             if args.face == 'gtk4':
                 wait_for(
-                    lambda: screen.find(face, ('menu item',), title),
+                    lambda: screen.find(face, ('menu item',), starts=title),
                     lambda: f'"{title}" in the filter menu\n{screen.listing(face)}',
                 )
             time.sleep(0.2)
@@ -2128,10 +2128,10 @@ def check(args, env, scratch, notes, host_libraries):
         click(levels)
         comparing('A=room.wav B=half.cfg plays=B levels=0 timing=0')
 
-        def naming():
+        def naming(holds='half.cfg'):
             from_menu('Rename B…', 3)
             box = wait_for(
-                lambda: (found := screen.focused_entry(face)) and screen.typed(found) == 'half.cfg' and found,
+                lambda: (found := screen.focused_entry(face)) and screen.typed(found) == holds and found,
                 lambda: f"the box for the filter's name, not {with_focus()}\n{screen.listing(face)}",
             )
             require(button('Rename') and button('Cancel'), "the name's buttons")
@@ -2143,6 +2143,9 @@ def check(args, env, scratch, notes, host_libraries):
         wait_for(lambda: 'Filter menu' in (with_focus() or ''), lambda: f'the keyboard back, not {with_focus()}')
         naming()
         xdo('type', '--delay', '8', '<b>Night')
+        wait_for(lambda: screen.typed(screen.focused_entry(face)) == '<b>Night', 'the name typed')
+        # Chosen again, it has the keyboard again and what was typed.
+        naming('<b>Night')
         xdo('key', 'Return')
         no_question('once named')
         comparing('A=room.wav B=<b>Night plays=B levels=0 timing=0')
@@ -2157,6 +2160,19 @@ def check(args, env, scratch, notes, host_libraries):
         from_menu('Put Back <b>Night', 3)
         comparing('A=room.wav B=<b>Night plays=B levels=0 timing=0')
         from_menu('Remove B · <b>Night', 6)
+        comparing('none')
+        # A name too long for the box, left as it is, is not cut to the box.
+        long_half = scratch / f'{"h" * 240}.cfg'
+        long_half.write_bytes(half.read_bytes())
+        choose(long_half, lambda: from_menu('Compare With Another Filter…', 1))
+        comparing(f'A=room.wav B={long_half.name} plays=A levels=1 timing=0')
+        click(side('Play B · hhh'))
+        comparing(f'A=room.wav B={long_half.name} plays=B levels=1 timing=0')
+        naming('h' * 200)
+        xdo('key', 'Return')
+        no_question('at a long name left as it was')
+        comparing(f'A=room.wav B={long_half.name} plays=B levels=1 timing=0')
+        from_menu('Remove B', 6)
         comparing('none')
         require(host.count('host-key') == 0, "the host got the comparison's keys")
         require((one.count('asked '), fills(area)) == (room_asked, room_size), "two filters changed the window's size")

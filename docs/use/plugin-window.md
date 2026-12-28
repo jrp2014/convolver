@@ -209,7 +209,7 @@ otherwise it has the current layout. From the top, the window has:
     second filter to switch to. With two, the menu also names, marks and
     removes them, **Choose File…** reads **Replace This Filter…**, and after a
     removal **Put Back** undoes it. An item that does not apply is dimmed and
-    says why: in its tooltip on macOS, in the item itself on Windows
+    says why: in its tooltip on macOS, in the item itself on Windows and Linux
     ([compare two filters by ear](compare-two-filters.md)).
   - Under **Recent Filters**, the filter files last loaded in a Convolver window, in
     any host or format (up to ten, newest first, each with its folder's

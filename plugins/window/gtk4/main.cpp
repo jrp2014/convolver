@@ -110,6 +110,7 @@ struct Face {
     GtkWidget* naming = nullptr;
     GtkWidget* asks = nullptr;
     GtkWidget* name = nullptr;
+    std::string offered; // The name in the box as it opened.
     Row gain, mix;
     Choice gain_mode, latency;
     GtkWidget* mix_low = nullptr;
@@ -331,11 +332,14 @@ void show_speakers(Face& face, const Shown& all, int room) {
     const bool held = now && (now == face.yes || now == face.no || typing);
     const bool goes = held && !(typing ? all.naming : now == face.yes ? answers : asks);
     // EDGE-4: a filter's name asked for takes the message's place.
-    const bool fresh = all.naming && !gtk_widget_get_visible(face.naming);
-    if (fresh) {
+    // Rename chosen again leaves what was typed, and has the keyboard.
+    const bool opens = all.naming && !gtk_widget_get_visible(face.naming);
+    const bool fresh = all.naming && shown.asks != face.asked;
+    if (opens) {
         const std::string name = valid(all.filter_menu.asks);
         gtk_label_set_text(GTK_LABEL(face.asks), name.c_str());
         gtk_editable_set_text(GTK_EDITABLE(face.name), valid(all.filter_menu.now).c_str());
+        face.offered = gtk_editable_get_text(GTK_EDITABLE(face.name));
         gtk_accessible_update_property(GTK_ACCESSIBLE(face.name), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                        name.c_str(), -1);
         const std::string leave = valid(all.filter_menu.asks_help);
@@ -634,9 +638,11 @@ void bypass_toggled(GtkCheckButton* button, gpointer data) {
 void answered(Face& face, Press::What what) {
     if (!face.session->shown().naming || what == Press::What::reset)
         return face.session->pressed(what);
-    face.session->named(what == Press::What::yes ? std::optional<std::string>(gtk_editable_get_text(
-                                                       GTK_EDITABLE(face.name)))
-                                                 : std::nullopt);
+    // A name left as it was offered is not sent: the box may hold less than
+    // the filter's own name (its length, bytes that are no text).
+    const std::string name = gtk_editable_get_text(GTK_EDITABLE(face.name));
+    face.session->named(what == Press::What::yes && name != face.offered ? std::optional(name)
+                                                                         : std::nullopt);
     refresh(face);
 }
 void button_pressed(GtkButton* button, gpointer data) {
