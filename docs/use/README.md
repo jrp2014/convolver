@@ -63,6 +63,7 @@ you need that proof.
 | [Check a stereo filter in a host](check-a-stereo-filter.md) | Tutorial | From download to a host render checked against the expected output |
 | [Check a crossover in a host](check-a-crossover-in-a-host.md) | Tutorial | The same for a filter with 2 inputs and 6 outputs |
 | [Check file rendering with the command line](check-files-with-the-command-line.md) | Tutorial | From download to rendered files checked against the expected output, and a filter that does not fit |
+| [Test that the output is correct](null-test.md) | Tutorial | Comparing a render with the exact answer, which you can work out again yourself |
 | [Install](install.md) | How-to | A package or your own build, for every plug-in format and system |
 | [Add Convolver to a track](add-to-a-track.md) | How-to | Getting a host to list the plug-in and adding it as an effect, with steps for common hosts |
 | [Use Convolver in Audacity](audacity.md) | How-to | Audacity's rate, choosing a filter or preset there, and checking the export |
@@ -77,7 +78,7 @@ you need that proof.
 | [Publish filters for Convolver](publish-filters.md) | How-to | Packaging a collection of filters for other people: one list for every rate, presets, and checks before publishing |
 | [Troubleshooting](troubleshooting.md) | How-to | Symptoms, causes and fixes |
 | [Report a problem](report-a-problem.md) | How-to | What to send when something goes wrong, or to say how it went |
-| [Command-line reference](command-line.md) | Reference | Rendering with `convolver`, gain, input files and streams, and the map of the command-line pages |
+| [Command-line reference](command-line.md) | Reference | Rendering with `convolver`, gain, input files and streams, combining filters, and the map of the command-line pages |
 | [Output formats and dither](command-line-formats.md) | Reference | File and sample types, FLAC, dither and speaker labels |
 | [Inspecting and comparing files](command-line-checks.md) | Reference | Checking a configuration or a render without listening |
 | [FFTW plan tuning](command-line-fft-tuning.md) | Reference | Tuned FFT plans in FFTW builds |
@@ -88,6 +89,7 @@ you need that proof.
 | [Plug-in status and the Convolver log](plugin-status.md) | Reference | What each Status means, and where the log is |
 | [Convolver's window](plugin-window.md) | Reference | Each part of the window in the Audio Unit and in the VST3 plug-in on macOS and Windows, and the smaller VST3 window on Linux |
 | [Notes for particular hosts](plugin-hosts.md) | Reference | Host controls, channels, files and workarounds |
+| [What one plug-in can handle](supported-workloads.md) | Reference | Processor time, memory and saved size of twelve common filters, on named machines |
 | [The LV2 plug-in](plugin-lv2.md) | Reference | Its channel layouts, ports and Filter parameter |
 | [Limits](limits.md) | Reference | What Convolver does not do |
 | [Index](index-of-terms.md) | Reference | Every option, setting, `.cfg` field, message code and term, and the page that explains it |
@@ -113,12 +115,13 @@ Run the tools from the extracted package folder. On Windows add `.exe`
 (`./bin/convolver-preset.exe` in PowerShell). `convolver-preset` and
 `convolver-equalizer-apo` never replace an existing file or folder;
 `convolver` replaces an existing output file without asking
-([output safety](command-line.md#output-safety)). All three print `--help`.
+([output safety](command-line.md#output-safety)), except when it
+[combines filters](command-line.md#combining-filters). All three print `--help`.
 
 ### convolver
 
-Filters files and streams, and compares a render with the output it should
-give ([command-line reference](command-line.md)):
+Filters files and streams, compares a render with the output it should
+give, and combines filters in series into one ([command-line reference](command-line.md)):
 
 <!-- executable-example -->
 

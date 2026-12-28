@@ -228,13 +228,11 @@ void bundle(host::World& world) {
                   lilv_port_is_a(p, port(lv2::status_port), output),
               uri + ": status is a control output");
         LilvScalePoints* points = lilv_port_get_scale_points(p, port(lv2::status_port));
-        check(points && lilv_scale_points_size(points) == 5, uri + ": five status labels");
+        check(points && lilv_scale_points_size(points) == 6, uri + ": six status labels");
         const std::pair<lv2::Status, std::string> labels[] = {
-            {lv2::Status::running, "Active"},
-            {lv2::Status::no_filter, "No filter"},
-            {lv2::Status::load_failed, "Load failed"},
-            {lv2::Status::loading, "Loading"},
-            {lv2::Status::fault, "Audio fault"}};
+            {lv2::Status::running, "Active"},          {lv2::Status::no_filter, "No filter"},
+            {lv2::Status::load_failed, "Load failed"}, {lv2::Status::loading, "Loading"},
+            {lv2::Status::fault, "Audio fault"},       {lv2::Status::mismatch, "Mismatch"}};
         for (const auto& [value, label] : labels) {
             bool found = false;
             LILV_FOREACH(scale_points, i, points) {
@@ -515,15 +513,15 @@ void status_and_log(host::World& world, const Fixture& f) {
     check(silent(render(*p, f.input, 2000, 300)), label + "failed first load plays silence");
 
     // PLUG-84 (jrp, 7 December 2026): a filter that only does not suit the
-    // instance's rate is kept: silent, Load failed on the port (Mismatch),
+    // instance's rate is kept: silent, Mismatch on the port (LV2-12),
     // explained in log:log, and saved, so saving a session opened at
     // another rate keeps its filter.
     p->log.messages.clear();
     check(p->restore(state_of(wrong_rate(a)), chunk(world)) == LV2_STATE_SUCCESS,
           label + "a first load at the wrong rate is kept");
     p->run_empty();
-    check(p->status == static_cast<float>(lv2::Status::load_failed),
-          label + "kept wrong rate: status load failed");
+    check(p->status == static_cast<float>(lv2::Status::mismatch),
+          label + "kept wrong rate: status mismatch");
     {
         const auto r = p->failure();
         check(r && r->kind == HostFailureKind::sample_rate && r->request.number == 2 && r->silent,
@@ -1840,10 +1838,47 @@ void restored_list(host::World& world, const fs::path& work) {
     q->activate();
     check(q->failure() && q->failure()->list && q->failure()->silent &&
               q->failure()->kind == HostFailureKind::sample_rate &&
-              status_of(*q) == as_float(lv2::Status::load_failed) &&
-              silent(play_constant(*q, 1024)) &&
+              status_of(*q) == as_float(lv2::Status::mismatch) && silent(play_constant(*q, 1024)) &&
               list_of(decode_host_state(q->save().bytes)) == encode_host_state(other),
           "a list with no entry for the instance: kept, silent, and saved");
+}
+
+// LV2-12: the status port shows Mismatch for a filter kept although it does
+// not suit the instance: after a restart too, and before Audio fault, as the
+// log says. A request refused meanwhile shows Load failed, and a filter that
+// suits clears both.
+void mismatch_status(host::World& world, const fs::path& work) {
+    using lv2::Status;
+    const auto files = worker_files(work);
+    HostState state;
+    state.configuration = load_configuration(files.wrong_rate);
+    auto p = worker_instance(world, host::Worker::threaded);
+    p->activate();
+    check(status_of(*p) == as_float(Status::no_filter), "mismatch: No filter first");
+    check(p->restore(encode_host_state(state), chunk(world)) == LV2_STATE_SUCCESS &&
+              status_of(*p) == as_float(Status::mismatch) && silent(play_constant(*p, 1024)),
+          "mismatch: a filter for another rate restored while active is kept, silent");
+    p->deactivate();
+    p->activate();
+    check(status_of(*p) == as_float(Status::mismatch) && silent(play_constant(*p, 1024)),
+          "mismatch: shown again after a restart");
+    p->log.messages.clear();
+    std::vector<float> invalid(2 * 256);
+    invalid[0] = std::numeric_limits<float>::quiet_NaN();
+    static_cast<void>(render(*p, invalid, 256, 256));
+    settle(*p);
+    check(p->status == as_float(Status::mismatch) &&
+              p->log.contains(LV2_LOG__Error, "The status shows Mismatch instead of Audio fault"),
+          "mismatch: shown before Audio fault, as the log says");
+    p->set_filter(files.missing.string());
+    settle(*p);
+    check(p->status == as_float(Status::load_failed) && silent(play_constant(*p, 1024)) &&
+              same(decode_host_state(p->save().bytes).configuration, *state.configuration),
+          "mismatch: a refused file shows Load failed; the kept filter is still saved");
+    p->set_filter(files.a.string());
+    settle(*p);
+    check(near(play_constant(*p, 4096).back(), .25f) && p->status == as_float(Status::running),
+          "mismatch: a filter that suits plays and shows Active");
 }
 
 // PLUG-53 (jrp, 26 November 2026: one shared field): a restored state's
@@ -2344,7 +2379,7 @@ void path_state(host::World& world, const fs::path& work) {
               "a copy and a file both for another rate: restores");
         q->activate();
         check(q->failure() && q->failure()->kind == HostFailureKind::sample_rate &&
-                  q->failure()->silent && status_of(*q) == as_float(lv2::Status::load_failed) &&
+                  q->failure()->silent && status_of(*q) == as_float(lv2::Status::mismatch) &&
                   silent(play_constant(*q, 1024)) &&
                   same(decode_host_state(q->save().bytes).configuration, other_rate),
               "a copy and a file both for another rate: the copy is kept, silent, and saved");
@@ -2664,7 +2699,7 @@ void estimate_offline(host::World& world, const fs::path& work) {
           "estimate offline: Estimated played Clip-safe's level, " + std::to_string(cold.back()));
 }
 
-// DIAG-10 (jrp, 21 November 2026): the status port keeps its five values.
+// DIAG-10 (jrp, 21 November 2026): a pending setting has no value on the status port.
 // With a filter playing, a Latency being applied leaves it at Active, as the
 // filter plays on, and the host's log says what is happening. The worker
 // pauses there, after logging. A new Gain mode plays at once (PLUG-87).
@@ -2890,6 +2925,7 @@ int main(int argc, char** argv) {
             {"pair_state", [&] { pair_state(world, work); }},
             {"output_settings_state", [&] { output_settings_state(world, work); }},
             {"restored_list", [&] { restored_list(world, work); }},
+            {"mismatch_status", [&] { mismatch_status(world, work); }},
             {"empty_state_resets", [&] { empty_state_resets(world, work); }},
         };
         for (const auto& f : fixtures)

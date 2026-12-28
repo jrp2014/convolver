@@ -31,4 +31,5 @@ a guide to the window's **Try an Example** filters in `examples/try/README.md`. 
 listening clip for checks by ear in a host is in `examples/host-audio/`, at
 48000 Hz (`transients-48000-stereo.wav`) and 44100 Hz
 (`transients-44100-stereo.wav`): input audio to play through Convolver, not
-an impulse response.
+an impulse response. The null test, which checks that the output is correct,
+is in `examples/null-test/`, with a README of its own.

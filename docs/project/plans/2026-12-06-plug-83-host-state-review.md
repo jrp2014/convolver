@@ -218,7 +218,7 @@ window show it, without one a waiting filter found at a start; and
 while a failure found at a start comes first. LV2's status port has no
 Mismatch value, so a kept LV2 filter that does not suit still shows Load
 failed there while the log says it is kept; whether to add a value is
-LV2-12, for jrp.
+LV2-12, for jrp (added on 28 December 2026).
 
 ## PLUG-89 outcome
 

@@ -65,7 +65,7 @@ with `run_cases()` from [`tests/native/cases.hpp`](../../tests/native/cases.hpp)
 case's name and reason and goes on, and the program fails at the end, so one
 failure does not hide the next. Give `run_cases()` a function to undo what a
 failed case can leave set, such as an allocation guard. `native.engine`,
-`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.aligned_copy`, `native.host_settling`,
+`native.host`, `native.host_settings`, `native.output_stage`, `native.output_settings`, `native.replacement`, `native.pair`, `native.saved_pair`, `native.comparison_edit`, `native.aligned_copy`, `native.combine`, `native.host_settling`,
 `native.host_instance`, `native.playing_processor`,
 `native.host_report`, `native.outputs_view`, `native.comparison_view`,
 `native.denormals`, `native.io`, `native.utilities`, `native.filter_file`,
@@ -309,6 +309,9 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   each output's settings and a mute lifted with a new filter included, a
   second filter is matched, switched to, waited for and removed without a
   click or a louder sample,
+  two browser pages at once never undo what the other changed (ROBUST-65; the
+  page's own script, run by `stream_page.mjs`, which needs Node.js: without it
+  the two page cases are skipped),
   NDJSON framing and limits, stereo PCM, ten seconds of audio under 160
   queued groups ending bit-exact, a controller, browser or launcher that
   goes away while audio keeps playing, a partial last frame, 100 exits
@@ -347,6 +350,28 @@ python3 tests/native/cli_tests.py build/convolver dither option_error
   and silent output, a -6 dB level and reversed polarity; finds swapped
   channels different with no simpler cause; refuses another rate or channel
   count; exit codes 0/1/2.
+- `native.combine` (EDGE-22): filters combined in series against a cascade
+  worked out in double precision by direct summation, written independently
+  of `portable/combine.cpp`: a delayed two-tap filter and another delayed
+  filter over every N + M − 1 taps, a crossover, matrices with fractional
+  gains, filters long enough for the FFT, and two long routes that meet at
+  one output; the output of one engine with
+  the combined filter against two engines in series; and what is refused. The
+  worst error is printed relative to the cascade's peak and held to 32-bit
+  float rounding.
+- `native.combine_cli`: `--combine` writes a `.cfg` and WAV whose decoded
+  taps and routes match a cascade computed in Python and whose render
+  matches rendering through both filters in turn; it leaves the filters
+  unchanged, never replaces a file, keeps neither file when one cannot be
+  written, chooses a list's entry by rate, and refuses filters whose rates
+  or channels do not fit; exit codes 0/1/2.
+- `native.null_test` (EDGE-5): the [null test](../use/null-test.md)'s
+  reference script, `examples/null-test/reference.py`. Its whole-number
+  convolution matches direct sums on small cases and at spot frames of the
+  real files, its check of the files catches one changed bit, the reverb is
+  split as the page says (four paths, the largest block), renders at three
+  latencies match the reference within 1e-5 of the output's peak, and one
+  0.01 dB too quiet does not.
 - `native.torture` (ROBUST-10): filters that real IRs rarely reach, generated
   by the test rather than kept as files. A 60 s noise tail (2,880,000 taps)
   under three impulses reproduces every frame of the shifted filter, its last
@@ -916,7 +941,7 @@ queries, a tail that ends exactly at the reported length (latency included),
 input flagged silent that is still read, the Bypass parameter's text
 conversions, automation offsets and failed state restore rollback.
 `vst3.harness` runs the [PLUG-2 comparisons](plugin-testing.md#plug-in-comparisons).
-Given `-DCONVOLVER_PLUGINVAL=/path/to/pluginval`, two more load the bundle in
+Given `-DCONVOLVER_PLUGINVAL=/path/to/pluginval`, more tests load the bundle in
 [pluginval](plugin-testing.md#pluginval), a host that does not share
 the SDK's hosting code. None of these establishes compatibility in a particular
 commercial DAW.

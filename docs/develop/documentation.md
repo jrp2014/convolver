@@ -150,8 +150,9 @@ can act on it without a separate copy of the rules:
 | Navigation and vocabulary | [Index](../README.md), [using Convolver](../use/README.md), [concepts](../use/concepts.md), and the users' A to Z [index](../use/index-of-terms.md), which holds links only: add a line when a page gains an option, setting, field or message code | Current entry points; avoid unexplained abbreviations; the A to Z index has a line for every option in `convolver --help` and one for the message codes |
 | First successes | [Your first filter](../use/first-filter.md), [your first sound in a host](../use/first-sound-in-a-host.md) | `examples.first_use` runs the first; the release examples check the second |
 | Configuration grammar | [Configuration](../use/configuration.md) | `config_parse.cpp`, `config.cpp`, corpus |
-| CLI options, output formats and inspection | [Command-line reference](../use/command-line.md), with [output formats and dither](../use/command-line-formats.md), [inspecting and comparing files](../use/command-line-checks.md) and [FFTW plan tuning](../use/command-line-fft-tuning.md); `scripts/check_repository.py` checks that one of them names each option | `main.cpp`, `inspection_cli.cpp`, `compare_cli.cpp`, `dither_advice.cpp` and tests |
-| How Convolver processes audio, what it costs and how to lower it, for users | [How Convolver processes audio](../use/processing.md); the measured load on [limits](../use/limits.md#filter-length-channels-and-processor-load) | `partitions.hpp`, `engine.cpp`, the [implementation map](architecture.md#processing-data-flow), [FFT and engine measurements](fft-measurements.md) |
+| CLI options, output formats and inspection | [Command-line reference](../use/command-line.md), with [output formats and dither](../use/command-line-formats.md), [inspecting and comparing files](../use/command-line-checks.md) and [FFTW plan tuning](../use/command-line-fft-tuning.md); `scripts/check_repository.py` checks that one of them names each option | `main.cpp`, `inspection_cli.cpp`, `compare_cli.cpp`, `combine_cli.cpp`, `dither_advice.cpp` and tests |
+| How Convolver processes audio, what it costs and how to lower it, for users | [How Convolver processes audio](../use/processing.md); the measured load, memory and saved size on [what one plug-in can handle](../use/supported-workloads.md) | `partitions.hpp`, `engine.cpp`, the [implementation map](architecture.md#processing-data-flow), [FFT and engine measurements](fft-measurements.md) |
+| A null test anyone can run, and its reference files | [Test that the output is correct](../use/null-test.md); in the package, `examples/null-test/README.md` | `examples/null-test/reference.py`, `native.null_test`, the release examples |
 | What Convolver does not do | [Limits](../use/limits.md) | TODO's documented limitations |
 | Symptoms and fixes | [Troubleshooting](../use/troubleshooting.md) | Diagnostics in `config.cpp`, the tools and the adapters |
 | Reporting a problem or feedback | [Report a problem](../use/report-a-problem.md) | The issue forms in `.github/ISSUE_TEMPLATE/`, the release notes written by `scripts/release/prepare_release.py`, the log locations in [the Convolver log](../use/plugin-status.md#the-convolver-log) |
@@ -199,11 +200,13 @@ other pages into links to the source repository at the packaged commit, so
 write those pages as usual. Commands marked `<!-- executable-example -->` in
 `docs/use/` must run a bundled tool from the package folder, as
 `./bin/TOOL INPUT OUTPUT...`, or as
-`./bin/convolver --filter F --input I --output O` or
+`./bin/convolver --filter F --input I --output O` (with `--block-size N` or
+`--gain-db DB` if the page needs them) or
 `./bin/convolver --compare OUTPUT EXPECTED` (which must find a match). A
 render marked `<!-- refused-example -->` must instead fail with exit status 1,
 write no output and print the message in the next `text` block (compared with
-line breaks ignored). The
+line breaks ignored); a comparison marked so must find a difference and print
+that block. The
 release tests run them in page order (`tests/release/documentation_examples.py`). `VERSION` is the numeric source of
 truth. Version numbers in commands are examples or compatibility requirements,
 not another release metadata source.

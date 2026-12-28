@@ -25,6 +25,378 @@ yet folded in are in [`changes/`](changes/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- A null test anyone can run (EDGE-5): every package now holds, in
+  `examples/null-test/`, a recording, a three-second true-stereo reverb and
+  the exact output the one should give through the other. The new guide
+  [test that the output is correct](docs/use/null-test.md) renders the
+  recording and compares it with `convolver --compare`: the difference is
+  about −130 dB. It then shows the comparison find a render 0.01 dB too
+  quiet, and has the steps for the plug-ins in a host. The exact output does
+  not come from Convolver: a short Python script beside it does the sums in
+  whole numbers, and anyone can run it again.
+- What one plug-in can handle (EDGE-5): a new guide,
+  [what one plug-in can handle](docs/use/supported-workloads.md), gives
+  twelve common filters at 48 and 96 kHz, from stereo room correction to a
+  60-second true-stereo reverb, with the processor time each takes, its
+  slowest buffers, its memory and what it adds to a saved project, on four
+  named machines. Only a full 8 × 8 matrix at 96 kHz is over the project's
+  limit for a supported filter, on three of them. The guide keeps the slowest
+  1 in 100 buffers apart from the single longest one, and says that the
+  figures are budgets, not a promise of uninterrupted playback. The
+  figures replace those of November in [limits](docs/use/limits.md) and
+  [features](docs/use/features.md): on the same Apple M5 Max a
+  30-second stereo reverb now takes 0.54% of a core, against 0.89% then.
+- Plug-ins on macOS and Windows (EDGE-20): **Save Aligned Copy…** in the
+  Choose Filter menu writes the trims, delays and polarities set in Speakers
+  into a new `.cfg` beside the original, for a player or another project. It
+  never replaces a file. **Use the Copy** goes on with it here at the same
+  sound: the settings go back to neutral, and Gain stays as loud, in Manual. See
+  [take the alignment to another program](docs/use/line-up-speakers.md#4-take-the-alignment-to-another-program).
+- Plug-ins (EDGE-20): a `.cfg` that is such a copy of the filter playing is
+  recognised when you choose it later too, so its alignment does not apply
+  twice. Where it cannot take over at the same sound, it is refused with what
+  to do first.
+- `convolver-stream` (EDGE-21, EDGE-4): its control channel and its browser
+  page load a second filter beside the one that plays, switch between the two
+  in one short crossfade, match their levels and remove one, with the other
+  playing on as loud as it was. The status reply also counts blocks with
+  input or output that was not finite. The program is experimental and built
+  from source only. See
+  [live PCM and local control](docs/develop/build.md#live-pcm-and-local-control).
+- `convolver-stream` (EDGE-21): builds and runs on Windows, with the same
+  control channel and page.
+- Plug-in window on Linux (EDGE-4): compare two filters by ear, as on macOS
+  and Windows. The new arrow beside **Choose Filter…** adds a second filter, or
+  **No filter**; two rows then show both, with a **Play** button, **Match
+  levels** and **Match timing**, and the menu renames, marks and removes one.
+  The window opens 560 by 540, 40 taller than before. See
+  [compare two filters by ear](docs/use/compare-two-filters.md).
+- Plug-ins on macOS and Windows (EDGE-4): compare two filters by ear.
+  **Compare With Another Filter…** in the Choose Filter menu puts a second
+  filter beside the one that plays, and a click switches between them with no
+  gap. **Match levels** turns the louder one down so that neither seems better
+  only because it is louder, and **Match timing** lines up filters that arrive
+  apart. **Compare With No Filter** does the same against the unfiltered
+  sound. When you remove one, the other plays on exactly as loud, and **Put
+  Back** undoes it. The project saves both. See
+  [compare two filters by ear](docs/use/compare-two-filters.md).
+- Presets (EDGE-4): `convolver-preset --bank` makes one preset of two filters
+  to compare, such as `--slot A=reference.cfg --slot B=corrected.cfg`, for
+  every format. LV2 plays it, but has no control to switch. Convolver 1.5.0 and
+  earlier refuse such a preset or project as newer. See
+  [two filters in one preset](docs/use/presets.md#two-filters-in-one-preset).
+- Plug-in window on Linux (EDGE-20): the window says what the project or a
+  preset does with each speaker ("Out 5, Left treble: muted; Out 6: −3.0 dB")
+  and has **Reset All Alignment…** and **Never play unfiltered sound**. A
+  notice says when a preset lifts a mute. See
+  [the window on Linux](docs/use/plugin-window.md#on-linux).
+
+### Changed
+
+- LV2 (LV2-12): the `status` output has a sixth value, 5 Mismatch, for a
+  filter that Convolver keeps, silent, because it does not fit the session's
+  sample rate or channels. It showed Load failed before, although nothing
+  had failed to load. The values 0 to 4 keep their meaning, and the sound and
+  saved sessions are unchanged; a host reads the new label from the plug-in's
+  description. If you automate or script on `status`, look for 5 as
+  well as 2. See [LV2 ports](docs/use/plugin-lv2.md#lv2-ports).
+- Plug-ins (EDGE-12): a filter too large to save with the project before is
+  accepted where its impulse responses hold 16-bit or 24-bit samples and fit
+  in 64 MiB at that size. Such a project needs this version or later. See
+  [when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit).
+
+### Fixed
+
+- VST3 plug-in on Windows (EDGE-20): a file dialog of Convolver's window, such
+  as **Choose File…**'s, now closes with the window. When a host closed the
+  window under it, the dialog stayed on the screen.
+- Plug-in window on Linux (VST3-13): when a filter is refused, the Orca
+  screen reader now says the problem as the window shows it: what was
+  refused, what still plays, why, the fix and the cause. It said only
+  "Problem: Could not load …", and the rest had to be looked for in
+  **Details**. See
+  [the window on Linux](docs/use/plugin-window.md#on-linux).
+- Plug-in window on Linux (VST3-13): in a host window with less room than
+  its controls need, the GTK 4 window program keeps the controls' size and
+  shows what fits of them. It laid them out in the room it had, and GTK 4.22
+  wrote a warning each time ("Trying to measure GtkGrid … for width of 258,
+  but it needs at least 286"), as it did in the first second of REAPER 7.86
+  opening the window on a desktop at 125% and at 200%.
+- Building from source (VST3-13): the Qt 6 window program compiles with
+  GCC 16. `plugins/window/qt6/main.cpp` called `_exit` without including
+  `<unistd.h>`, which GCC 15's library happened to bring in and GCC 16's
+  does not.
+
+### For contributors
+
+- `native.null_test` checks the null test's reference script and its files
+  (EDGE-5). A documented command marked as run by the release checks may now
+  set `--block-size` or `--gain-db`, and a comparison may be marked as one
+  that must find a difference.
+- Workload measurements (EDGE-5): `convolver_callback_benchmark --scenario
+  state` gives the size of the plug-in state that saves a filter, and
+  `workloads.py` records it for each workload instead of working it out from
+  the number of samples. The figures of 28 December 2026 are in
+  [their record](docs/archive/reviews/2026-12-28-edge-5-workloads.md).
+- Records (EDGE-12): the item closes on the compact packing already built.
+  A filter above 64 MiB is still refused with the reason, and no storage
+  above the limit is planned
+  ([when a filter does not fit](docs/use/plugin-filters.md#when-a-filter-does-not-fit)).
+- Records (DOC-114): jrp's eleven answers of 28 December 2026 on the items
+  that waited for a decision, and what the weekend's release leaves out,
+  are in the decisions log. The Linux window's
+  Response, Speakers and Details are parked as EDGE-28
+  ([deferred items](docs/project/deferred.md#parked-platform-and-format-work)).
+- VST3 plug-in (VST3-54): the guide now says that a host built on JUCE can go
+  on showing an earlier **Gain**, and rarely play it, when Status changes just
+  as automation ends ([hosts built on
+  JUCE](docs/use/plugin-hosts.md#hosts-built-on-juce)). JUCE reads the
+  plug-in's values again without first delivering those it still holds; one
+  added line in JUCE cures it. Convolver is unchanged
+  ([what was measured](docs/develop/plugin-testing.md#pluginval-in-a-random-order)).
+- Tests (TEST-32): pluginval, an independent plug-in host, now opens the
+  Linux plug-in window in CI, once with the Qt 6 and once with the GTK 4
+  window program, and changes parameters while it is open
+  (`vst3.pluginval.qt6`, `vst3.pluginval.gtk4`). The tests also check that
+  the window was on the screen, which pluginval does not look at
+  ([pluginval](docs/develop/plugin-testing.md#pluginval)).
+- To do (VST3-54): a new item for a Gain change that pluginval, in a random
+  test order, shows being lost when Convolver's Status changes; it does not
+  need the window ([TODO](TODO.md)).
+- Workflow (DOC-113): a pull request no longer edits `TODO.md`. Its fragment's
+  **Done** line finishes an item that is still open there, and
+  `scripts/fold_changes.py` takes the open item out when it folds, then lists
+  what is left to edit by hand: the lines that still name a finished item, and
+  the items a fragment only advanced. Merges go in rounds, with a fold a day,
+  and the macOS and Windows windows take one pull request a day, built group
+  on group. See [recording progress](docs/develop/workflow.md#recording-progress-in-todo),
+  [change fragments](docs/develop/workflow.md#change-fragments),
+  [full CI runs](docs/develop/workflow.md#full-ci-runs) and
+  [merging](docs/develop/workflow.md#merging-and-afterwards).
+- Tests (TEST-36): `fuzz_host_transitions` restores the state Convolver saved,
+  as a host does, with the loudness and delay it worked out for a pair of
+  filters. It restored the state as first given, so every restore measured
+  both filters again, and an overnight input with dozens of restores passed
+  the 2-second limit. That input is now a regression input; under the
+  sanitizers it takes 0.2 s instead of 6.6
+  ([overnight fuzzing](docs/develop/testing.md#overnight-fuzzing)).
+- Tests (TEST-35): `native.engine_stress` judges an error against the peak of
+  the largest part one route gave the output, where that is higher than the
+  output's own peak. The overnight soak of 28 December 2026 failed on a random
+  filter whose path reached one output at 0.176 and again at -0.175: the
+  error, one 32-bit rounding step of what was added up, was 1.4e-5 of the
+  little that was left. The limit is still 1e-5, and three fixed cases of
+  routes that nearly cancel run every time. The engine is unchanged
+  ([native production tests](docs/develop/testing.md#native-production-tests)).
+- CI (CI-144): the overnight soaks build with PFFFT, the backend the Linux and
+  Windows plug-ins ship with, as their documentation said. They had used FFTW,
+  which `AUTO` selects in a build without a plug-in
+  ([overnight soaks](docs/develop/testing.md#overnight-soaks)).
+- EDGE-20: `native.aligned_copy` checks the copy's text, that it sounds as the
+  settings did, and every refusal; `aligned_copy()` in both windows' tests
+  saves and uses one.
+- Plug-in window on Linux (VST3-55): with GTK 4.6, **Rename** chosen a second
+  time could show the filter's name without selecting it, so that what was
+  typed was added to the old name ("xyhalf.cfg" for "xy"). Not in a release:
+  the box came with EDGE-4. As it opened, the box gave the X server its old
+  selection back and took it again for the new one. Where both had the same
+  millisecond, GDK took the first for the loss of the second and selected
+  nothing. The GTK 4 window now lets go of the selection as the box closes.
+- VST3-55: shown with Ubuntu 22.04's GTK 4.6.9. A program of a few lines lost
+  the selection in 506 of 1,500 openings, and in none once it let go first.
+  In the plug-in's window the two were more than a millisecond apart here:
+  with the X server's time read in steps of 20 ms, 9 of 12 openings went
+  wrong before the change and none of 12 after it, also where the box had been
+  closed by a question of the plug-in's (**Reset All Alignment…**). GTK 4.14 did not give the
+  selection back in the same program and never lost it.
+- VST3-55: found through `window.face.gtk4.100`, `.150` and `.after-qt6`, which
+  failed together on GitHub's Ubuntu 22.04 (`c1e1b6e`, 28 December 2026) at
+  "timed out waiting for the name typed". That run did not say what the box
+  held, so that this was its cause fits and is not shown. The step now says
+  what the box holds and which control has the keyboard.
+- The report behind the plug-in windows and Copy Diagnostics is in three
+  parts (PLUG-104): `host_report.cpp` assembles it, `host_report_codec.cpp`
+  turns it and the output meters into bytes for the Audio Unit's window and
+  back, and `host_report_text.cpp` writes both as text. Each has its own
+  header. The code moved without edits, so audio, saved state, the bytes and
+  every message are as they were. The preset reader needs only the text
+  part, so the fuzz targets no longer contain the assembly or the gain
+  rules, and a pull request that changes only those no longer runs them.
+  See the [implementation map](docs/develop/architecture.md).
+- EDGE-4: the messages between the Linux plug-in and its window programs are
+  version 7. The summary carries the two filters' rows and the filter menu.
+  Each control has an act, an encoded `ComparisonEdit` that the program sends
+  back unread (`Kind::act`), and `Kind::load_beside` loads a file to compare
+  with. `window::Asking` keeps Clear Matching's question too
+  ([the plan](docs/project/plans/2026-12-22-linux-plugin-window.md#the-two-filters-in-the-small-window)).
+- EDGE-4: `window.face.*` compares two filters in each window program with the
+  mouse and the keyboard, and `vst3.editor` on Linux works the same against the
+  real plug-in, with late and malformed acts.
+- Tests (TEST-34): on Windows `vst3.editor` and `vst3.pluginval` no longer run
+  at the same time. pluginval's window could take the keyboard focus from the
+  window test's, which failed once in CI with "a smoothing chosen with the
+  keys". Repeated on a Windows runner, the Plot options step failed in 1 of 60
+  rounds beside pluginval, with pluginval's window active, and in none of 120
+  without it. The step now says what has the focus. The plug-in and what the
+  test requires are unchanged
+  ([causes of intermittent failures](docs/develop/ci.md#intermittent-failures)).
+- Tests (TEST-33): `tests/au/remote_view.swift` prints each stage as it starts
+  (making the unit, its view, the window, the controls, the picture, the
+  resizes) with the time, names the stage it waits in when it ends without a
+  result, and says when its own main thread is what stopped. The 90-second
+  limit is unchanged
+  ([the Audio Unit's window](docs/develop/plugin-testing.md#plug-in-format-tests)).
+- Tests (EDGE-20): `vst3.upgrade` also opens a REAPER project that the
+  published 1.5.0 saved with speaker settings (state version 7): names, trims,
+  delays, polarity, a mute and **Never play unfiltered sound**. The current
+  build differs from 1.5.0's own render by 5.2e-08 at most, where 1e-05 is
+  allowed
+  ([files from released builds](tests/upgrade/README.md)).
+- CI (CI-85): three weeks of the reduced scope for pull requests with
+  portable code only, measured. Each used 5.8 macOS runner-minutes on average
+  where one used 41.6 before, and none of the 47 merged brought a macOS or
+  Windows fault to `main`
+  ([the count](docs/archive/reviews/2026-12-28-ci-85-portable-scope.md)).
+- Tests (CI-82): `vst3.lifecycle` and `au.lifecycle` run with the Convolver
+  log's file off, except on Windows. Writing it was most of their time on
+  macOS: the same sequences take 1.3 s instead of 6.8 s, and 2.0 s instead
+  of 6.5 s, on one Apple silicon runner. The largest cost left, in the
+  command-line tests of the sanitizer builds, is AddressSanitizer's own start:
+  0.1 s for each program they run
+  ([where the time goes](docs/archive/reviews/2026-12-28-ci-82-macos-test-time.md)).
+- Release scripts (CI-114): the oldest macOS version the packages support is
+  written once, in `CMakeLists.txt`. `scripts/release/contract.py`'s
+  `macos_target()` reads it there for the dependency builds, the candidates
+  and the check of a finished package, and a test compares the installer's
+  minimum with it.
+- `scripts/helpers.py`'s `image_files()` finds the images of a Markdown page
+  for both `ci_scope.py` and `package_docs.py` (CI-114). An address with a
+  title, a space before it, angle brackets or the other kind of quote inside
+  it is now read the same way by both. The packaged guides refuse an image
+  whose address they cannot read, where they left it out before; no guide
+  has one.
+- Backlog (DOC-112): [TODO](TODO.md#execution-priorities) groups its open
+  items into changes that can be taken together, and says which groups can be
+  built unattended and in what order, which wait for a decision from jrp and
+  which for a check by a person. CI-114, EDGE-21 and EDGE-22 now say what is
+  really left, and TEST-33 records an Audio Unit test that once gave no result
+  in time.
+- VST3-13: the three faults are from jrp's trial of 1.5.0's source on his
+  Ubuntu 26.04 desktop on 27 December 2026 (GNOME on Wayland, Orca 50,
+  GTK 4.22, GCC 16.2, Ardour 9.0 and REAPER 7.86). `window::Said` adds the
+  lines under a problem's headline, each as a sentence, as far as they fit
+  the 1024 bytes the summary gives what is said. What a load did to the
+  speakers closes the text as before, keeps its room there and is said
+  once, also where the window shows it under the problem's own note.
+  `says` in `vst3.editor` has the whole refusal, a text of several lines,
+  a cause that fits to the byte and one a byte too long, and a problem
+  with a note of its own; the Orca journeys require the whole refusal in
+  one go.
+- VST3-13: the GTK warning came here, with GTK 4.22, whenever the window
+  was given less width than its controls need (560 by 420 pixels at a scale
+  of 2, 300 by 420 at a scale of 1), and with the change at none of the
+  sizes tried. That REAPER gives such a window until it has granted the
+  size the view asks for is suspected from the widths in jrp's log (258 and
+  256 are 560 pixels at a scale of 2, less the margins) and was not shown
+  in REAPER. The window journey gives the GTK 4 program a third of its
+  least width and reads what GTK wrote of sizes from the errors of the host
+  and its window programs (`Host.complaints()`). GTK 4.14 writes nothing in
+  that case, so the step tells with GTK 4.22 (the `Linux window prototype` job,
+  whose machine has it today). The check
+  it replaces, for a box given a negative size, read the host's lines,
+  where the programs' errors have not gone since they were given a file of
+  their own: it could not fail.
+- VST3-13: the overnight newest-GCC job builds the native targets and not
+  the Linux window programs, which is why GCC 16 was first met on a
+  desktop. Here both programs, the plug-in and their tests were built with
+  GCC 16 in an Ubuntu 26.04 copy, with warnings as errors.
+- VST3-13: the Qt journeys of one run with Qt 6.2.4 (`candidates
+  (ubuntu-22.04, linux-x86_64)`, on `main` at v1.5.5 and on this change,
+  28 December 2026) each stopped at "the host got the file dialog's keys",
+  with one Tab at the host; the same job passed ten minutes earlier. The
+  window takes the keyboard back a tenth of a second after its file dialog
+  closes, as designed, and a key before that is the host's. The step for
+  the speakers' notice pressed Tab once the toolkit said a control had the
+  keyboard, which Qt 6.2 says while the host still has it. It now waits for
+  the X server to say so, as the step for the keyboard after a dialog does,
+  and requires at once that the host got no key. With the wait taken out
+  and Qt 6.4, a Tab pressed at once went to the host in one run of two.
+  Not shown with Qt 6.2 itself, which no machine here has. The guide and
+  TODO's limitations table now state that a key pressed in that moment
+  goes to the host.
+- Plug-in window on Linux (VST3-13): the published 1.5.0 x86-64 package
+  passed in REAPER 7.86 and Ardour 8.4.0 on a machine with no screen, with
+  the Qt 6 and the GTK 4 window program: the keyboard, files, settings and
+  saved projects. With no display both scanned it, and REAPER rendered. With
+  jrp's trial of its source, built for 64-bit Arm, on an Ubuntu desktop, that
+  is what the item waited for
+  ([record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md#the-linux-window-by-architecture)).
+- Tests (TEST-32): a new item for pluginval's editor tests on Linux, which
+  still pass `--skip-gui-tests` although the plug-in now has a window there.
+- Releases (REL-3): 1.5.0 was published on 27 December 2026. The changelog
+  has its heading, and the README, the status page, TODO, the signing guide,
+  the features page and the
+  [host compatibility](docs/project/host-compatibility.md) page name it.
+  The status page keeps 1.5.0's results; 1.4.99's, and its candidate runs,
+  moved to the
+  [earlier host results](docs/archive/releases/2026-12-08-earlier-host-results.md)
+  and [candidate runs](docs/archive/releases/2026-11-30-candidate-runs.md).
+- Tests (COMPAT-1): the upgrade tests keep the files of the published
+  1.5.0, its LV2 and Audio Unit state included, which match 1.4.99's byte
+  for byte, their records apart
+  ([files from released builds](tests/upgrade/README.md)).
+- Static analysis covers the VST3 adapter and the Linux window (CI-143):
+  the VST3 workflow's address-sanitizer jobs run the checks in `.clang-tidy` on the
+  sources in `plugins/vst3/` and `plugins/window/` that a Linux build
+  compiles, after their tests, as the LV2 workflow does for its adapter.
+  Headers in `plugins/` are analysed through the sources that include them,
+  and each source is analysed once, though the build compiles the adapter a
+  second time for its tests.
+  The sources gave eight reports and none was a defect: one line of the
+  GTK program reads its environment variable once instead of twice, the
+  type thrown inside `write_state()` has `std::exception` as its base, and
+  five lines state why the report does not apply. The Windows and macOS
+  windows and the Audio Unit are still not analysed, as only their own
+  platforms compile them. See
+  [formatting and analysis](CONTRIBUTING.md#formatting-and-analysis).
+- `HostFilter` (EDGE-4): holds a second filter, restores and saves both, and
+  gives `HostProcessor` the pair in one step
+  ([restoring a pair](docs/develop/plugin-contract.md#restoring-and-saving-a-pair)).
+- The window's comparison (EDGE-4): shared in `comparison_view` and
+  `comparison_edit`, drawn by each window
+  ([comparing from the window](docs/develop/plugin-contract.md#comparing-from-the-window)).
+- Releases (REL-3): 1.5.0's release evidence, drafted by `evidence.py`
+  (REL-47) from the tag's candidate run 52166865513, its full CI and jrp's
+  extended run of the guided Mac smoke test, is in
+  `packaging/evidence/1.5.0.json` and its
+  [record](docs/archive/reviews/2026-12-27-release-evidence-1.5.0.md):
+  31 of 31 automatic checks, 57 guided answers ok, twelve skipped and none
+  failed, the published 1.4.99 upgraded and its project reopened. The record
+  also holds jrp's Windows checks in REAPER and Audacity, passed but for one
+  announcement Narrator did not say (VST3-53), and jrp's trial of the tagged source's Linux window on Ubuntu
+  (64-bit Arm), apart from the x86-64 package (VST3-13).
+- EDGE-20: the messages between the Linux plug-in and its window programs are
+  version 6. The summary carries the speakers' words, the box and the buttons
+  beside the message, and `Kind::press` says which was pressed, under the
+  number of the question it answers. `window::Asking` keeps the question in
+  the plug-in, so a late or second answer changes nothing, and a question whose
+  answer would now do something else is asked again.
+- EDGE-20: `window.face.*` works the box, both questions and a load's notice in
+  each window program, and `vst3.editor` on Linux the same against the real
+  plug-in, with late answers, a load, a restored project and a host that
+  removes the view as the project changes
+  ([the plan](docs/project/plans/2026-12-22-linux-plugin-window.md#the-speakers-in-the-small-window)).
+- EDGE-20: the Linux window programs look five times, 60 to 180 ms after a
+  click, for a host that took the keyboard back, where they looked once at
+  60 ms. `window.face.qt6.orca` failed once on GitHub at that step
+  (`5f74658`), and a test host that is 50 ms slower failed in both programs
+  every time; the journey now has that step (`keys later`).
+- EDGE-20: with Qt 6.2 the window journey took the entry of a closed menu for
+  the control with the keyboard, because Qt 6.2 says so of it. It now prefers
+  any other control that says so.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added
