@@ -180,24 +180,28 @@ def acceptance(pluginval, bundle, preset_tool):
 SHOWN_DURING = ('Editor Automation', 'Background thread state')
 
 
-def programs_running(program):
-    """The processes that run `program`, a window program in the bundle."""
+def programs_running(program, display):
+    """The processes on `display` that run `program`, a window program in the
+    bundle: another run of this test, or a host on the desktop, may have its own."""
     found = set()
+    here = f'DISPLAY={display}'.encode()
     for process in pathlib.Path('/proc').glob('[0-9]*'):
         with contextlib.suppress(OSError):  # Ended meanwhile, or another user's.
-            if os.readlink(process / 'exe') == str(program):
+            if os.readlink(process / 'exe') == str(program) and here in (process / 'environ').read_bytes().split(b'\0'):
                 found.add(int(process.name))
     return found
 
 
-def window_on_screen(program):
+def window_on_screen(program, display):
     """Whether a window that `program` made is on the screen (viewable)."""
 
     def xdotool(*arguments):
         # A window that closes during the search fails it; the next look counts.
-        return subprocess.run(['xdotool', *arguments], capture_output=True, text=True, check=False).stdout.split()
+        return subprocess.run(
+            ['xdotool', *arguments], env={**os.environ, 'DISPLAY': display}, capture_output=True, text=True, check=False
+        ).stdout.split()
 
-    processes = programs_running(program)
+    processes = programs_running(program, display)
     return bool(processes) and any(
         {int(process) for process in xdotool('getwindowpid', window)} & processes
         for window in xdotool('search', '--onlyvisible', '--name', '^Convolver$')
@@ -252,8 +256,6 @@ def validate_window(pluginval, bundle, face, extra):
             old.unlink(missing_ok=True)
         # The face named is started alone, with no other in its place.
         env = {**os.environ, 'DISPLAY': display, 'CONVOLVER_LOG': str(log), 'CONVOLVER_WINDOW_FACE': face}
-        os.environ['DISPLAY'] = display  # For xdotool.
-        others = programs_running(program)  # Someone's own, from the same bundle.
         print('+', ' '.join(command), flush=True)
         with subprocess.Popen(
             command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace'
@@ -269,13 +271,18 @@ def validate_window(pluginval, bundle, face, extra):
             follower.start()
             while run.poll() is None:
                 during = now[0]
-                if during in SHOWN_DURING and during not in seen and window_on_screen(program) and now[0] == during:
+                if (
+                    during in SHOWN_DURING
+                    and during not in seen
+                    and window_on_screen(program, display)
+                    and now[0] == during
+                ):
                     seen.add(during)
                 time.sleep(0.1)
             # A window program holds the output open too, so one that was left
             # is looked for, and ended, before the rest of the output is awaited.
             deadline = time.monotonic() + 5
-            while (left := programs_running(program) - others) and time.monotonic() < deadline:
+            while (left := programs_running(program, display)) and time.monotonic() < deadline:
                 time.sleep(0.1)
             for process in left:
                 with contextlib.suppress(ProcessLookupError):

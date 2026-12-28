@@ -13,15 +13,13 @@ finished items are listed under [done](#done).
 
 **In short:** [1.5.0](https://github.com/jrp2014/convolver/releases/tag/v1.5.0)
 (27 December 2026) is the newest release, treated as a beta like those
-before it. On 26 December 2026 jrp reset priorities (DOC-107): freeze
-cosmetic deduplication after the current wave (#857 to #866), finish editor
-stabilisation and simpler first use (PLUG-119, including Gain-mode adoption
-and a quieter Latency row), get a real independent newcomer walkthrough
-(REL-3), hold CLAP (#766)
-until after PLUG-119, EDGE-4 and EDGE-20, and keep resampling (IO-2), Windows signing (REL-42) and scoped
-`main` CI (#818) parked for now. 1.5.0 has simpler first use (PLUG-119), the
-Outputs panel (EDGE-20) and the Linux window (VST3-13); comparing a pair
-of filters (EDGE-4, #909) is on `main` for the release after it.
+before it. It has simpler first use (PLUG-119), the Outputs panel (EDGE-20)
+and the Linux window (VST3-13); comparing a pair of filters (EDGE-4, #909) is
+on `main` for the release after it. The open items are
+[grouped](#execution-priorities) by what they share and what they wait for:
+groups that can be built unattended, decisions for jrp, checks by a person,
+and what is held. CLAP (#766), resampling (IO-2), Windows signing (REL-42) and
+scoped `main` CI (#818) stay parked (jrp, 26 December 2026, DOC-107).
 [Status](docs/project/status.md) tracks host verification and what users can
 run now, [decisions](docs/project/decisions.md) records what jrp has decided,
 and the [limitations table](#documented-limitations) lists current constraints.
@@ -41,58 +39,93 @@ Correctness regressions come first whenever they are found: crashes, lost
 state, wrong audio, compatibility failures and dropouts are fixed at once,
 with a regression test where practical
 ([preview acceptance](docs/develop/releasing.md#what-blocks-a-preview)). Each
-open item here is named in one table below; parked and conditional items live
+open item here is named in a table below; parked and conditional items live
 in [deferred items](docs/project/deferred.md).
 
-Priorities and items rationalised against `main` at `6d7c637` (1.4.103) on
-26 December 2026 (DOC-107).
+The items are grouped into changes that can be taken together, by the code
+and tests they share, and by what they wait for (jrp, 28 December 2026,
+DOC-112, checked against `main` at `4bca515`, 1.5.6). A group is one pull
+request unless its row says otherwise. Before starting one, search the open
+pull requests for its IDs: that is where work in progress shows.
 
-### In progress
+### Groups that can be built unattended
 
-Check the open pull requests for an ID before starting anything.
+These need no decision, host or hardware to build. jrp still merges each,
+and what only a person can check afterwards joins the
+[checks by a person](#checks-by-a-person).
 
-### Ready now (Phase 1: editor stabilisation and first use)
+**Side by side:** these touch different files, so they can run at once.
 
-| Item | What to do | Note |
+| Group | Items | What is taken together | Starts |
+| --- | --- | --- | --- |
+| Diagnostics report split | **PLUG-104** | `host_report.cpp`'s assembly, Audio Unit codec and text apart, with every byte and word unchanged | Now, and before the window groups below, which add to the report |
+| Tests and CI | **CI-114**, **CI-85**, **CI-82**, **TEST-33**, the version 7 fixture of **EDGE-20** | The last duplicated release rules; what the portable scope saves, then fewer macOS minutes; a slow Audio Unit test that names its stage; a project saved by 1.5.0 with speaker settings in `tests/upgrade/` | Now. jrp decides on CI-85's result |
+| Linux window's comparison | **EDGE-4** (Linux part) | Switch between two filters, match them and keep one, in both window programs | Now. Auto-Reload's Before and Now follow with the group below |
+| Streaming player | **EDGE-21** | Two filters and the switch between them on `convolver-stream`'s control channel, and its Windows transport | Now. Built from source only, so nothing published changes |
+| Gain in JUCE hosts | **VST3-54** | Whether a real host's automation meets it, then the fix or the limit in the guide | Now |
+
+**One after another:** these share the macOS and Windows windows, where only
+one pull request is open at a time (jrp, 24 December 2026).
+
+| Order | Group | Items | What is taken together | Starts after |
+| --- | --- | --- | --- | --- |
+| 1 | Aligned copy | **EDGE-20** (Save Aligned Copy…) | Speaker settings written into a new `.cfg` | Open as #918 |
+| 2 | Findings from 1.5.0 | **PLUG-132**, **VST3-53**, **PLUG-133** | Whole curve names, Narrator after Copy Data, REAPER's scroll bars; the last two need their cause shown first | #918 |
+| 3 | Before and Now | **EDGE-4** with **EDGE-2**'s overlay | Auto-Reload keeps the version before to compare with, and Response draws the other filter's curve and the difference ([design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#auto-reload-keeps-the-version-before)) | Group 2 and PLUG-104 |
+| 4 | Blind comparison | **EDGE-4** | Rounds that hide which filter plays, with a tally at the end (step 3 of the [design](docs/project/plans/2026-12-12-filter-banks-outputs-and-display.md#phased-delivery)) | Group 3, whose curves it hides |
+| 5 | Response and Speakers together | **EDGE-2**, **EDGE-20** (input peak) | Speakers beside Response where both fit, annotations for several speakers, the input's peak and clip indicator, Audio Unit resize checks | Group 4 |
+
+### Decisions that start the next groups
+
+Each row is one question to jrp, or a few that belong together because one
+answer settles the saved settings, the window and the guide for all of them.
+
+| Group | Items | What jrp decides |
 | --- | --- | --- |
-| **PLUG-99**, **PLUG-124**, **AU-25** | Host checks for smaller Mac diagnostic buttons and Windows mixed-DPI opening size, plus REAPER Audio Unit keys | PLUG-99 and PLUG-124 code and tests are in; AU-25 needs a REAPER check on a Mac first |
-| **PLUG-119** | Simpler first use, Response disclosure and visually de-emphasised Latency | Gain and layout are done; an undo check in Logic and new guide screenshots remain |
-| **PLUG-132** | Whole curve names beside the plot | Small; seen in 1.5.0's smoke test |
-| **VST3-53**, **PLUG-133** | Narrator after Copy Data, and REAPER's scroll bars around a small window | Found on Windows in 1.5.0's host checks; each needs its cause shown first |
-| **VST3-54** | A Gain change lost in a JUCE host when Status changes | Cause shown in pluginval; whether a real host meets it is not known |
-| **TEST-8** | Finish window usability checks on a 2x macOS screen | Needs a 2x display |
+| Banks of three to eight, switched by the host | **EDGE-4**, **VST3-2** | Designed. The size limits come from measurements he confirms; best started once the pair has been heard in a real host |
+| Reverb controls | **EDGE-14**, **EDGE-6**, **EDGE-26** | Which of loudness matching, shaping and width to offer, with their parameter IDs, ranges and saving, so that saved projects change once |
+| Bringing filters in | **EDGE-19**, **EDGE-12** | Which imports to build and what the window writes; how a filter above 64 MiB is stored |
+| A filter's own delay | **EDGE-13** | Whether to report it to the host, and for which filters |
+| Command line and evidence | **EDGE-22**, **EDGE-5** | The form of the tool that combines filters; which measured claims the guides make |
+| How far Linux and LV2 go | **EDGE-20** (full Linux panel), **LV2-12** | Whether the Linux window stays compact ([proposal](docs/project/plans/2026-12-22-linux-plugin-window.md#a-compact-window-as-the-stopping-point)); whether LV2's status port gains Mismatch |
+
+### Checks by a person
+
+One sitting on each machine clears a row. The steps are in
+[status](docs/project/status.md#checks-left-before-publication).
+
+| Where | Items | What to check |
+| --- | --- | --- |
+| Mac, with REAPER, GarageBand and Logic | **PLUG-99**, **AU-25**, **PLUG-119**, **TEST-8**, **HOST-1** | The two small diagnostic buttons, keys in the Audio Unit window, Logic's undo, new guide pictures, a 2x display, a pair of filters by ear, and the rest of HOST-1's Mac list |
+| Windows, with REAPER and Narrator | **PLUG-124**, **VST3-53**, **PLUG-133**, **HOST-1** | A second monitor at another scale, the fixes of group 2, and the rest of HOST-1's Windows list |
+| Linux desktop with a sound card | **LV2-4** | The LV2 plug-in's hosts, and the window's comparison |
+| Someone new to Convolver | **REL-3**, then **REL-4** | The newest release with only its guides; then the steps that make it findable |
 
 ### Order after 1.0
 
 <a id="order-after-10"></a>
 
-jrp's order (6 December 2026, re-ranked 12 December, stabilised 23 December,
-rationalised 26 December; [decisions](docs/project/decisions.md#direction)):
-finish Phase 1 and run the independent newcomer walkthrough (REL-3), then build
-the core product and ergonomics features one track at a time, holding new
-platforms and formats until the window and feature set settle.
+jrp's ranking of what users gain (6 December 2026, re-ranked 12 and
+26 December; [decisions](docs/project/decisions.md#direction)) decides between
+groups that are ready together:
 
-| Step | Items | What to do | Why here |
-| --- | --- | --- | --- |
-| 1 | **REL-3**, **HOST-1**, **LV2-4**, **REL-4** | Independent newcomer walkthrough right after PLUG-119, consolidated Mac/Windows and Linux host checks in [Status](docs/project/status.md#checks-left-before-publication), then findability steps | Real newcomer feedback before building new UI complexity |
-| 2 | **EDGE-4** with **VST3-2** | Selectable filter banks, level-matched A/B, Before/Now Auto-Reload comparison and host switching | Rank 1 user need; solves level-matched room-correction comparison |
-| 3 | **EDGE-12** | Compact state packing (CNVS 7) and large-filter storage above 64 MiB | Keeps multi-rate lists and filter banks inside the saved-state limit |
-| 4 | **EDGE-20** | Speakers/Outputs panel (mute, solo, trim, delay, polarity), **Never play unfiltered sound**, **Save Aligned Copy…** and graphical level/peak meters | Rank 2 user need; removes `.cfg` round-trips for crossover alignment |
-| 5 | **EDGE-2** | Finish Response display: side-by-side Speakers + Response where both fit, and bank comparison overlay | Completes the Option E display once EDGE-4 and EDGE-20 exist |
-| 6 | **EDGE-19** | Prev/next IR folder stepping and effortless import of `L`/`R` pairs, split true-stereo pairs and rate folders without `.cfg` | Removes everyday browsing and import friction for reverb and room-correction users |
-| 7 | **EDGE-13**, **EDGE-14**, **EDGE-6**, **EDGE-26**, **EDGE-5**, **EDGE-22**, **EDGE-21** | Filter-delay reporting, optional reverb loudness matching, reverb shaping (pre-delay, start, length, fades, Mix Lock) and width, published BruteFIR evidence, offline cascade, remote engine control | Sequenced after the core comparison, alignment and browsing workflows |
-| 8 | **HOST-2**, **LV2-12** | Held platform work: CLAP adapter (#766), and LV2 Mismatch port decision | Held until PLUG-119, EDGE-4 and EDGE-20 settle the window and shared model |
+1. The independent newcomer walkthrough (REL-3) and the host checks.
+2. Filter banks: the pair, then blind comparison, then three to eight
+   (EDGE-4, VST3-2).
+3. Filters above the saved-state limit (EDGE-12).
+4. The Outputs panel (EDGE-20), then the Response display (EDGE-2).
+5. Browsing and importing impulse responses (EDGE-19).
+6. EDGE-13, EDGE-14, EDGE-6, EDGE-26, EDGE-5, EDGE-22 and EDGE-21.
+7. Held platform work (HOST-2, LV2-12).
 
-### Engineering hygiene and passive watches
+Cosmetic deduplication stays frozen (jrp, 26 December 2026).
 
-Fitted alongside the phases above without resuming cosmetic deduplication
-(frozen after #857 to #866, jrp, 26 December 2026).
+### Held and watched
 
-| Item | What remains | Waits for / note |
+| Item | What remains | Waits for |
 | --- | --- | --- |
-| **PLUG-104** | Split `host_report.cpp` (assembly, codec, text) | A genuine boundary fix from the 19 December review |
-| **CI-85**, **CI-82**, **CI-114** | Measure portable PR scope savings, then cut macOS runner-minutes; consolidate `scripts/` GitHub API and release policy | CI-85 after a few weeks of PRs from 6 December 2026 |
-| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31** | Passive flake watches (32-bit Windows window test exit, 32-bit VSTHost silent timeout, Ardour 9.11 startup segfaults, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing`) | Close at the end of March 2027 if none recurs with its new diagnostics |
+| **HOST-2** | CLAP adapter (#766) | EDGE-4 and EDGE-20 to settle the window and shared model |
+| **TEST-7**, **TEST-9**, **TEST-13**, **TEST-28**, **TEST-31** | Nothing to do unless one comes back: a 32-bit Windows window test's exit, 32-bit VSTHost's silent time limit, Ardour 9.11's startup crashes, Linux `vst3.editor` stopped at its time limit, a slow call in macOS `vst3.load_timing` | Close at the end of March 2027 if none recurs with its new diagnostics |
 
 ### Parked
 
@@ -288,11 +321,14 @@ and preserves its
   approval.
 - [ ] **EDGE-22 — Combine filters offline.** Cascade filters in series into
   one equivalent filter or configuration, verified against double-precision
-  reference convolution; also keep `convolver-preset` (whole-list embedding)
-  and `convolver-equalizer-apo` routing consistent across CLI tools.
+  reference convolution; needs jrp's decision on the tool's form and what it
+  writes. Also keep `convolver-preset` (whole-list embedding) and
+  `convolver-equalizer-apo` routing consistent across CLI tools.
 - [ ] **EDGE-21 — Control a running engine from other applications.**
-  Complete the standalone `convolver-stream` control protocol with prepared
-  slots (EDGE-4), Windows transport and listening checks.
+  The experimental `convolver-stream` loads filters and sets gain, mix,
+  bypass and each output. **Remains:** a second filter beside the one that
+  plays and the switch between them (EDGE-4), a Windows transport, and a
+  listening check by a person.
 
 ## Held platform and format work
 
@@ -326,15 +362,19 @@ plus active CI checks and passive flake watches.
   `host_report.cpp`'s report assembly, Audio Unit byte codec and text
   formatting with audio, state and messages unchanged.
 - [ ] **CI-85 — Check what the portable pull request scope saves.** Compare
-  macOS runner-minutes and post-merge platform failures after a few weeks
-  under CI-84 (from 6 December 2026) so jrp can keep, widen or drop the scope.
+  macOS runner-minutes and post-merge platform failures of the weeks since
+  CI-84 (6 December 2026) with those before, so that jrp can keep, widen or
+  drop the scope.
 - [ ] **CI-82 — Spend fewer macOS runner-minutes.** Once CI-85 has measured
   the portable scope, profile and trim macOS CTest runtime (starting with
   `native.kernel_divergence`) without losing coverage.
 - [ ] **CI-114 — One place for GitHub API calls and release policy.**
-  Deduplicate GitHub API calls, macOS deployment target and image regexes in
-  `scripts/`, fix the two `check_repository.py` and `nightly.py` parser bugs,
-  and wrap `collect_candidate.py` and `fetch_nsis.py` in `main()`.
+  The API calls (#875), the parser bugs and the two `main()`s (#905) are done.
+  **Remains:** the macOS deployment target, written in `CMakeLists.txt` and
+  three files of `scripts/release/`, and the image patterns of `ci_scope.py`
+  and `package_docs.py`: the second misses an image with a title or a space
+  before its address, the first cuts a quoted address at the other kind of
+  quote. **Done when** each has one home, with tests of those cases.
 - [ ] **TEST-7 — Watch: 32-bit Windows `vst3.editor` exit `0xc0000409`.**
   Seen once on `main` (22 December 2026); test now logs step, listener start
   time and `std::terminate`. Close if not seen again by the end of March 2027.
@@ -366,6 +406,14 @@ plus active CI checks and passive flake watches.
   ([evidence](https://github.com/jrp2014/convolver/pull/892#issuecomment-8128552371)).
   jrp keeps the limits. Look further if the slow call comes back at the same
   point; close if not seen again by the end of March 2027.
+- [ ] **TEST-33 — A slow Audio Unit window test that names its stage.** On
+  `main` at `89f13b5` (28 December 2026) the `au` job's
+  `tests/au/remote_view.swift` ended out of process with "no result within 90
+  seconds" ([the job](https://github.com/jrp2014/convolver/actions/runs/52191887981/job/161393463642));
+  the next commit passed. The log cannot tell whether macOS did not make the
+  unit or did not give its view, so the cause is not known. **Done when** the
+  test names the stage it waits in; then a watch like those above, closed if
+  not seen again by the end of March 2027.
 
 ## Documented limitations
 
