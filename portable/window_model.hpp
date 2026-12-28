@@ -604,6 +604,8 @@ inline constexpr const char* choose_file = "Choose File…";
 // EDGE-19.
 inline constexpr const char* choose_folder = "Choose Folder of Rates…";
 inline constexpr const char* choose_folder_title = "Choose Folder of Rates"; // Its dialog's.
+inline constexpr const char* choose_folder_prompt =
+    "Choose a folder that holds the same filter at several sample rates.";
 inline constexpr const char* previous_filter = "Previous Filter File";
 inline constexpr const char* next_filter = "Next Filter File";
 inline constexpr const char* step_through = "Step Through Them";
