@@ -1314,7 +1314,9 @@ HostChange HostFilter::load(HostState state, const std::optional<HostLayout>& ho
         // EDGE-20: what the file holds of the output settings does not apply
         // again. A preset that records its own is obeyed.
         AlignmentTaken taken;
-        if (request.kind != HostRequestKind::session && !state.outputs)
+        if ((request.kind == HostRequestKind::chosen_file ||
+             request.kind == HostRequestKind::restore) &&
+            !state.outputs)
             taken = take_alignment(*this, state, request, host);
         if (taken.copy) {
             if (!taken.refused.empty())

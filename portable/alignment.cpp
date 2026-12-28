@@ -154,7 +154,8 @@ AlignmentTaken take_alignment(const HostFilter& filter, const HostState& next,
         !filter.outputs().never_unfiltered.value_or(false) && (request.bypassed || now.mix < 1))
         return refuse("Unfiltered sound is playing, and it would lose the alignment.",
                       request.bypassed ? "Turn Bypass off, then choose the copy again."
-                                       : "Set Mix to 100% wet, then choose the copy again.");
+                      : next.settings ? "The preset sets Mix below 100%: reset the alignment first."
+                                      : "Set Mix to 100% wet, then choose the copy again.");
     // So is one that brings a Gain of its own.
     if (next.settings)
         return taken;

@@ -88,23 +88,31 @@ class OutputStage {
 
     // At the start of a call: the newest set, if there is one. `playing`: the
     // newest publication that plays alone, or the one it replaces. `begun`: the
-    // newest one heard at all. `at_once`, before any audio since construction
-    // or reset(): with nothing to ramp from, its values play from the first
-    // frame.
-    void adopt(bool at_once, std::uint64_t playing, std::uint64_t begun) noexcept {
+    // newest one heard at all, and `next` the one that waits to be, or the
+    // same. `at_once`, before any audio since construction or reset(): with
+    // nothing to ramp from, its values play from the first frame.
+    void adopt(bool at_once, std::uint64_t playing, std::uint64_t begun,
+               std::uint64_t next) noexcept {
         if (at_once)
             alone_ = most_delay_; // The line holds silence.
         if (offered_.load(std::memory_order_relaxed) & fresh) {
             // What the outputs do now is right for what is heard, unless the
             // set for that was missed.
-            const bool known = sets_[front_].after >= begun;
+            const auto before = sets_[front_].after;
+            const bool known = before >= begun;
             front_ = offered_.exchange(front_, std::memory_order_acq_rel) & index;
             const auto& set = sets_[front_];
+            const bool missed = before < next && set.after > next;
             holding_ = false;
             for (std::size_t c = 0; c < channels_.size(); ++c) {
                 auto& channel = channels_[c];
-                const auto held =
-                    known ? quieter({channel.target, channel.wanted}, set.plays[c]) : set.held[c];
+                auto held = set.held[c];
+                if (known) {
+                    held = quieter({channel.target, channel.wanted}, set.plays[c]);
+                    // One missed for the filter that waits may mute it.
+                    if (missed)
+                        held = quieter(held, set.held[c]);
+                }
                 channel.wait = std::max(
                     {channel.delay, channel.next, channel.wanted, held.delay, set.plays[c].delay});
                 channel.held = set.after > playing || (set.after && alone_ < channel.wait);

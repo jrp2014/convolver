@@ -610,6 +610,57 @@ void compared(const Folder& f) {
     }
 }
 
+// Removing one of two filters leaves the other as it was, also where that one
+// holds what is set in Speakers.
+void kept_of_two(const Folder& f) {
+    Instance i;
+    i.start();
+    require(i.choose(f.at("main.cfg")).empty() && i.choose(f.at("main aligned.cfg"), true).empty(),
+            "refused");
+    i.align();
+    const auto input = noise(24000, 5);
+    play(i, input, 512);
+    for (const auto kind : {ComparisonEdit::Kind::play, ComparisonEdit::Kind::remove}) {
+        const unsigned letter = kind == ComparisonEdit::Kind::play ? 1 : 0;
+        require(i.core
+                    .edit_comparison({kind, letter, false, {}, i.core.filter.filters_number()},
+                                     i.settings, false, stereo)
+                    .refused.empty(),
+                "an edit refused");
+        play(i, input, 512);
+    }
+    require(!i.core.filter.partner() && i.core.filter.outputs().settings == aligned(),
+            "removing the other filter reset the speakers");
+}
+
+// A preset that mutes its filter comes and goes while the host plays no audio,
+// so that the audio thread never sees what it set. While the next one is
+// prepared that filter may be heard, and is silent.
+void a_mute_not_seen(const Folder& f) {
+    static std::function<void()> preparing;
+    const auto input = noise(24000, 6);
+    Instance i;
+    i.start();
+    require(i.choose(f.at("left.wav")).empty(), "refused");
+    i.align();
+    play(i, input, 512);
+    const auto preset = [&](bool muted) {
+        HostState state;
+        state.configuration = load_configuration(f.path / (muted ? "main.cfg" : "long.wav"));
+        state.outputs = {{"", 0, 0, false, muted}, {"", 0, 0, false, muted}};
+        i.core.install(std::move(state), HostRequest{HostFilterSource::state, "", 9}, stereo);
+    };
+    preset(true);
+    Sound heard;
+    preparing = [&] { heard = play(i, input, 512); };
+    preparing_filter_for_tests = [] { preparing(); };
+    preset(false);
+    preparing_filter_for_tests = nullptr;
+    for (const auto& channel : heard)
+        require(std::all_of(channel.begin() + 2000, channel.end(), [](float v) { return v == 0; }),
+                "a muted filter is heard");
+}
+
 // The original itself, a list or preset that holds the copy, and a preset of
 // it from the host.
 void other_ways(const Folder& f) {
@@ -723,6 +774,8 @@ int main() {
              never_twice_or_together(f);
              interrupted(f);
              compared(f);
+             kept_of_two(f);
+             a_mute_not_seen(f);
              other_ways(f);
              refuses(f);
          }},
