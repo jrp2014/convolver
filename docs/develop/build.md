@@ -524,7 +524,9 @@ escapes. Each line gets one reply, in order.
   - `remove` empties a slot. The filter that stays plays on as loud as it
     was: `gain_db` takes over what matching took off, and `gain_mode`
     becomes `manual`, as in
-    [the window](plugin-contract.md#comparing-from-the-window).
+    [the window](plugin-contract.md#comparing-from-the-window). Where
+    `gain_db` cannot go so low, the filter keeps the rest as an offset of its
+    own, which `plays_at_db` includes.
   - Settings act on both filters. So `remove` goes alone in its group, and so
     does a `play` that switches, unless the same group loads that slot: the
     group's settings then come with the new filter, and the old one keeps its

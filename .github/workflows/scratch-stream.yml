@@ -30,3 +30,23 @@ jobs:
           -DCONVOLVER_WARNINGS_AS_ERRORS=ON
       - run: cmake --build build --config Release --target convolver_stream --parallel 4
       - run: python -u tests/native/stream_tests.py build/Release/convolver-stream.exe -v
+      - name: The guide's command in a Command Prompt
+        run: |
+          $m = Select-String -Path docs/develop/build.md -Pattern "^python -c .*NUL$"
+          $m.Line | Set-Content -Encoding ascii run.bat
+          Get-Content run.bat
+          $p = Start-Process cmd '/c run.bat' -RedirectStandardError err.txt -PassThru -NoNewWindow
+          Start-Sleep 10
+          Get-Content err.txt
+          python -c @'
+          import http.client, json, urllib.parse
+          url = urllib.parse.urlsplit(open('err.txt').read().strip().splitlines()[-1])
+          for data in ({'load': 1, 'slot': 'B'}, {'status': True}):
+              c = http.client.HTTPConnection(url.hostname, url.port, timeout=5)
+              c.request('POST', '/control', json.dumps(data), {'Origin': 'http://' + url.netloc,
+                        'Content-Type': 'application/json', 'X-Control': url.fragment})
+              r = json.loads(c.getresponse().read()); print(r); assert r['ok']
+          assert r['frames'] > 48000 and r['slots']['B'], r
+          '@
+          if ($LASTEXITCODE) { throw 'failed' }
+          taskkill /T /F /PID $p.Id
