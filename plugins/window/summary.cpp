@@ -280,7 +280,8 @@ void Said::next(const HostReport* report, std::optional<bool> load) {
                                                                     {fix_label, &top->fix},
                                                                     {cause_label, &top->cause},
                                                                     {"", own ? &own->note : &none}};
-        const std::size_t room = most_name - std::min(most_name, closing.size() + 1);
+        const std::size_t room =
+            closing.empty() ? most_name : most_name - std::min(most_name, closing.size() + 1);
         for (const auto& [label, line] : lines) {
             if (line->empty())
                 continue;

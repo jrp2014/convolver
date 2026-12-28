@@ -3265,6 +3265,13 @@ void says() {
                 said.words().find(" Cause: ") == std::string::npos &&
                 said.words().size() <= convolver::window::most_name,
             "a cause too long to say: " + said.words().substr(0, 600));
+    // With nothing to close it, the text has all of `most_name`.
+    report->cause = std::string(
+        convolver::window::most_name - said.words().size() - std::string(" Cause: .").size(), 'x');
+    said.next(&*report, false);
+    require(said.words().size() == convolver::window::most_name &&
+                said.words().find(" Cause: xxx") != std::string::npos,
+            "a cause that fits to the byte: " + said.words().substr(0, 600));
     report->cause = "It is not sound\nor not a file";
     said.next(&*report, false);
     require(said.words().ends_with(" Cause: It is not sound. or not a file."),
