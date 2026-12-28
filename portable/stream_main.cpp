@@ -58,6 +58,7 @@ void pump(HostProcessor& processor, StreamControl& control, HostLayout layout, s
             throw std::runtime_error("Reading the input PCM failed");
         // Only the last read can be short. Its complete frames still play
         // before a partial frame at the end is reported.
+        // native_run() took counts of 1 or more: NOLINTNEXTLINE(clang-analyzer-core.DivideZero)
         const auto count = bytes / stride;
         partial = bytes % stride;
         if (!count) {
