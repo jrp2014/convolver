@@ -195,7 +195,7 @@ void a_preset_of_one() {
             w.does(Do::reference, A, true);
         w.beside(state(alone), "/music/kept.vstpreset");
         const auto now = in(w.bank(), marked ? C : B);
-        require(w.bank().slots.size() == (marked ? 3 : 2) && now.name == "Fourth" &&
+        require(w.bank().slots.size() == (marked ? 3u : 2u) && now.name == "Fourth" &&
                     !now.preset_name && now.source == "four.wav" && now.offset_db == 0 &&
                     now.reference != marked && in(w.bank(), A).reference == marked,
                 "a preset of one filter from a comparison");

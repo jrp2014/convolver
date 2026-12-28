@@ -5179,7 +5179,7 @@ void comparison_among_eight(const fs::path& picture) {
     // Return opens it from the keyboard; the one there now is ticked.
     SetFocus(with);
     {
-        const FilterMenu menu(shown, win::compare_with, {VK_HOME, VK_RETURN});
+        const FilterMenu menu(shown, win::compare_with, {VK_DOWN, VK_RETURN});
         require(menu.items.size() == 2 && menu.items[0].title == L"B \u00B7 two.wav" &&
                     !menu.items[0].ticked && menu.items[1].title == L"C \u00B7 three.wav" &&
                     menu.items[1].ticked,

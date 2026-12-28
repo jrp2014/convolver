@@ -371,7 +371,16 @@ void the_version_chosen_last() {
         w->load(decode_host_state(encode_host_state(s.view())), Kind::restore);
         require(w->filter().slot().letter == A && head.partner == hidden,
                 what + ": a restore changed what A is compared with");
-        w->does(Do::compare, shown);
+        // One with the other chosen brings that beside A, and asks the processor
+        // anew, as the slots change places.
+        w->does(Do::play, hidden);
+        w->settled();
+        asks(A);
+        const auto requests = w->playing().requests();
+        w->load(decode_host_state(encode_host_state(s.view())), Kind::restore);
+        require(w->filter().slot().letter == A && head.partner == shown &&
+                    head.before_chosen == before && w->playing().requests() > requests,
+                what + ": a restore of the other version");
         w->does(Do::remove, *w->filter().comparison().partner);
         w->settled();
         require(w->bank().playing == A && w->bank().partner == B && !w->bank().before &&

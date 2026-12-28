@@ -1253,8 +1253,8 @@ struct HostProcessor::Impl {
     }
     // Any thread: asks for the filter in `slot`, if it can play and, for the
     // host, is one it may choose. A load may give the slot another place
-    // meanwhile (keep()), and is then followed there: its own request came
-    // before this one, so this one decides.
+    // meanwhile (keep()), and is then followed there: that load makes a request
+    // of its own after it, so either this one sees the change or that decides.
     bool select(std::size_t slot, bool host) noexcept {
         for (;;) {
             const auto word = slot_map.load(std::memory_order_acquire);
@@ -2659,6 +2659,7 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
     std::size_t count = 0;
     unsigned filled = 0, offered = 0;
     auto map = impl_->slot_map.load(std::memory_order_relaxed) & (Impl::slot_word(0, 1) - 1);
+    const auto map_before = map;
     const bool all = Impl::each_of(p, [&](const HostPlayback& one) {
         const auto place = impl_->held(one);
         if (!place || one.slot >= max_bank_slots || (filled >> *place & 1))
@@ -2708,7 +2709,8 @@ bool HostProcessor::keep(const HostPlayback& p) noexcept {
         set_match_levels(p.match_levels);
     const bool pairs = beside < Impl::places && beside != impl_->to_compare();
     impl_->slot_map.store(Impl::slot_word(map, offered), std::memory_order_release);
-    if (switches || (!since && pairs))
+    // Slots that change places are requested too: see Impl::select().
+    if (switches || map != map_before || (!since && pairs))
         impl_->request(plays, since ? Impl::no_place : beside, 0);
     impl_->remove(~filled, plays); // The filter left takes over if it did not play.
     return true;
